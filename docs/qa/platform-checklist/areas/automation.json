@@ -2007,7 +2007,7 @@
       "title": "Disabling a packaged flow writes a durable sys_metadata_activation row that survives a cold restart with the trigger left unbound; re-enable UPDATES the row and restores firing",
       "since": "v17",
       "status": "active",
-      "revision": 10,
+      "revision": 11,
       "priority": "P0",
       "surface": "api",
       "personas": [
@@ -2037,7 +2037,7 @@
         {
           "clause": "the toggle writes the durable row, not (only) process state: after {enabled:false} a sys_metadata_activation row exists with metadata_type='flow', name='showcase_urgent_task_alert', package_id='com.example.showcase', active=false — and NO organization_id key on it. The row is DEPLOYMENT-level state no organization owns: ADR-0131 D7 WITHDREW ADR-0126 §5 D3's reserved-and-never-written column before 17.3 and names this table as not getting it back, so the column is not 'reserved', it is absent from the physical table",
           "oracle": "api",
-          "verify": "the step-4 data-API read returns exactly one such row (unique per (metadata_type, name) via the declared unique:'global' index over exactly those two required key parts — ⚠️ NOT the NULL-collapsed 'organization' spelling this line used to name: with no tenant column normalizeDeclaredIndex has no part to prepend, so there is no COALESCE arm to reach, ADR-0120 D3 notwithstanding). toggleFlow writes this row FIRST and only then updates the in-process projection (engine.ts, core/src/utils/metadata-activation-store.ts) — so a 2xx toggle with no row is a FAIL even if the same-boot kill switch works. ⛔ Score the tenant half from the row's KEY SET, never from a value: `row.organization_id ?? null` is `null` for a column that does not exist, so a value read passes while measuring nothing (platform-core.activation-ledger-row-contract owns the schema-side probe)",
+          "verify": "the step-4 data-API read returns exactly one such row (unique per (metadata_type, package_id, name) via the declared unique:'global' index over exactly those three key parts — ⚠️ NOT the NULL-collapsed 'organization' spelling this line used to name: with no tenant column normalizeDeclaredIndex has no part to prepend, so there is no COALESCE arm to reach, ADR-0120 D3 notwithstanding). toggleFlow writes this row FIRST and only then updates the in-process projection (engine.ts, core/src/utils/metadata-activation-store.ts) — so a 2xx toggle with no row is a FAIL even if the same-boot kill switch works. ⛔ Score the tenant half from the row's KEY SET, never from a value: `row.organization_id ?? null` is `null` for a column that does not exist, so a value read passes while measuring nothing (platform-core.activation-ledger-row-contract owns the schema-side probe)",
           "evidence": "the row read (the four ledger columns, and the key set showing no tenant column) + the toggle response"
         },
         {
@@ -2148,6 +2148,12 @@
           "date": "2026-11-02",
           "change": "The producer now names the live door: describeTurnedOffPackagedItem('flow') (@objectstack/types) tells the reader an administrator can turn the flow on again in its package's Automations in Studio, or copy it there under a new name (New similar), not the retired Setup › Packaged automation page. acceptance[1] (clause and the verbatim sentence in its verify) and negative[3]'s remedy phrase are re-pointed to it, as fixtures.knownGaps[0] said they would be, and that TRANSITIONAL entry, the item's only known gap, is retired. The item still drives the API doors only; the code FLOW_DISABLED and the ledger-vs-status distinction by message are unchanged",
           "ref": "#29374"
+        },
+        {
+          "revision": 11,
+          "date": "2026-12-22",
+          "change": "acceptance[0].verify: the declared unique:'global' index carries package_id beside (metadata_type, name). QA record #42725 read the index. Not re-run",
+          "ref": "#42853"
         }
       ]
     },

@@ -27,8 +27,8 @@
         },
         {
           "step": 2,
-          "call": "as admin, resolve the new principal's sys_user id: GET /api/v1/data/sys_user?email=<the step-1 address> (a bare query parameter is a field filter on the data list door). ⛔ Not an OData `$filter=email eq '…'`: the list door takes JSON filters only and answers that text 400 (metadata-protocol protocol.ts, 'must be valid JSON')",
-          "expect": "one row. Needed because step 3 binds by user id, not by email.",
+          "call": "as admin, resolve the new principal's sys_user id: GET /api/v1/data/sys_user?email=<the step-1 address> (a bare query parameter is a field filter on the data list door), then attach it to the organization: POST /api/v1/auth/organization/add-member { userId: <that id>, role: 'member', organizationId: <the Default Organization's id> }. An invited sign-up joins no organization until its address is verified, and a stock boot has no mailbox, so without this call step 3 answers 400 VALIDATION_FAILED, 'is not a member of the organization' (packages/plugins/plugin-auth/src/organization-add-member.ts; scripts/qa/qa-fixture.mjs makes the same call). ⛔ Not an OData `$filter=email eq '…'`: the list door takes JSON filters only and answers that text 400 (metadata-protocol protocol.ts, 'must be valid JSON')",
+          "expect": "one sys_user row, and one sys_member row for it in that organization. Needed because step 3 binds by user id, not by email, and only for a member.",
           "source": "the house pattern access-security.json's items already use ('fresh sign-ups whose sys_user ids are resolved system-side')"
         },
         {

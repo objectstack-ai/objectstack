@@ -3,6 +3,50 @@
   "area": "integration-system",
   "axis": "workflow",
   "title": "Integration & system services — connectors, webhooks, jobs, email templates, notifications",
+  "fixtures": {
+    "$comment": "AREA-LEVEL standing fixtures. An item opts in with fixtures.provisioning = { use: \"<key>\", why: \"…\" }; the recipe is written ONCE here. It stands up servers of the run's own in containers and touches no repo file. Shape copied from qa-scratch-authz in areas/attachments-storage.json (#7716/#7670).",
+    "qa-oracle-sqlserver-containers": {
+      "title": "Oracle Database Free 23ai and SQL Server 2022 in containers of the run's own, each bound to the showcase as a federated datasource with its tables imported as objects",
+      "why": "No stock boot, CI job or qa-fixture command provides either server: `node scripts/qa/qa-fixture.mjs external-database` provisions PostgreSQL only. Without this recipe integration-system.oracle-federated-read-write, integration-system.oracle-raw16-uuid-reference and integration-system.mssql-federated-read-write are blocked(fixture).",
+      "provenance": "QA record #42775 (2026-12-21): both containers were ready in about two minutes in a cloud container, the three items were driven for the first time, and their write clauses failed on product defects #42785, #42787 and #42789, fixed since (#42924, #42984, #43113). Not re-run since the fixes",
+      "app": "showcase",
+      "requires": [
+        "a host where the run may start a Docker daemon as root (a cloud container qualifies), with about 4 GB of memory free for the two servers",
+        "outbound access to ghcr.io and mcr.microsoft.com",
+        "a signed-in admin session on the showcase holding manage_metadata"
+      ],
+      "sequence": [
+        {
+          "step": 1,
+          "call": "start the Docker daemon as root if none runs (dockerd in the background), then run ghcr.io/gvenzl/oracle-free:23-slim-faststart with port 1521 published and mcr.microsoft.com/mssql/server:2022-latest with port 1433 published, each with an administrator password generated for the run",
+          "expect": "both servers accept a login within about two minutes. Take the Oracle image from ghcr.io: Docker Hub rate-limits the same image",
+          "source": "packages/drivers/driver-sql/src/sql-driver-oracle-federation-conformance.test.ts (its Provisioning note names the same image and the FREEPDB1 service)"
+        },
+        {
+          "step": 2,
+          "call": "create one login on each server and the tables the items name: QA_TICKET, QA_PARENT and QA_CHILD on Oracle, dbo.qa_device on SQL Server, with a few rows each",
+          "expect": "the login reads and writes them. Beside each table an item writes, create a twin that also carries created_at, updated_at, created_by, updated_by and owner_id: at #42775 a write to the bare table failed on those columns (#42785, fixed by #42984), and the twin is what let the run read past that. Drive both, the bare table first",
+          "source": "the fixtures.requires of the three items"
+        },
+        {
+          "step": 3,
+          "call": "create a writable package for the imported objects, POST /api/v1/packages {manifest:{id:'com.qa.fed', namespace:'qaf', version:'1.0.0', type:'app', name:'QA federation'}}, then POST /api/v1/datasources with each item's body and package: 'com.qa.fed'",
+          "expect": "the datasource is listed with status ok. A create that names no writable package is refused 422 WRITABLE_PACKAGE_REQUIRED",
+          "source": "packages/metadata-protocol/src/protocol-packageless-create.ts"
+        },
+        {
+          "step": 4,
+          "call": "import each table as an object through Sync objects, into that package (integration-system.external-schema-introspection)",
+          "expect": "the objects are named qaf_TABLE and GET /api/v1/data/qaf_TABLE lists the rows. The draft maps a RAW(16) foreign key to text (mapped lossy): for oracle-raw16-uuid-reference set PARENT_ID to a lookup on the parent object by hand and save it with &force=true",
+          "source": "packages/spec/src/data/type-compat.ts"
+        }
+      ],
+      "teardown": "remove the two containers and discard the run's DB file; stop the Docker daemon only if the run started it",
+      "knownGaps": [
+        "the driver's live conformance suites read the same servers through OS_TEST_ORACLE_URL and OS_TEST_MSSQL_URL; a run that has them up can run those suites too and cite them as the driver layer's evidence"
+      ]
+    }
+  },
   "items": [
     {
       "id": "integration-system.connector-declarative-boot",
@@ -356,7 +400,7 @@
       "title": "Connector openapi spec file refs resolve package-relative only: './…' works, absolute and '../' escapes reject with the confinement error, missing files fail loudly",
       "since": "v15.1",
       "status": "active",
-      "revision": 3,
+      "revision": 4,
       "priority": "P2",
       "surface": "build",
       "fixtures": {
@@ -407,7 +451,7 @@
         }
       ],
       "negative": [
-        "any read landing OUTSIDE the declaring package root is a security FAIL whatever the error text — the confinement, not the message, is the contract",
+        "any file ref that RESOLVES outside the declaring package root and is read is a security FAIL whatever the error text — the confinement, not the message, is the contract. The ref is judged by the path it resolves to, not by where a symlink sitting inside the root points: the package's own author placed that link, and the guard documents it (resolveInsidePackageRoot)",
         "a missing spec producing a silently-actionless connector (instead of the loud failure) is a FAIL"
       ],
       "source": [
@@ -434,6 +478,12 @@
           "date": "2026-11-15",
           "change": "step-text correction, no clause change. steps[1] names which layer answers: on a compiling `os dev` / `os build` boot the compile-time bundler (bundle-connector-spec-files.ts) refuses a bad ref first in its own wording, and the runtime loader texts the clauses quote appear only when the loaded artifact still carries a path string. Read from source at base 895783a1. Source records: QA records #33829 (comment 6893937847) and #33910 (comment 6895587997) on #33761. Batch D of the #33761 close-out, card #33966",
           "ref": "#33984"
+        },
+        {
+          "revision": 4,
+          "date": "2026-12-22",
+          "change": "negative[0] says what 'outside' means: a file ref is judged by where it sits, not by where a symlink points, as resolveInsidePackageRoot documents. QA record #42775 read it. Not re-run",
+          "ref": "#42853"
         }
       ]
     },
@@ -442,7 +492,7 @@
       "title": "Descriptor-only connector contracts are audited at boot: declared-with-actions-but-unregistered warns with names + remedy; enabled:false is the deliberate, quiet catalog opt-out",
       "since": "v15.1",
       "status": "active",
-      "revision": 3,
+      "revision": 4,
       "priority": "P2",
       "surface": "cli",
       "fixtures": {
@@ -455,7 +505,7 @@
       "steps": [
         "boot the stock showcase and grep the full boot log for the inert-connector audit warning — there must be NONE (the only actions-bearing descriptor is enabled:false)",
         "add the scratch enabled:true descriptor (actions, no provider, no plugin registration); boot; capture the warning verbatim",
-        "add a same-named RUNTIME registration for it (any connector plugin) and boot again — the audit must go quiet because the name is now live",
+        "add a same-named RUNTIME registration for it (any connector plugin; a second ConnectorRestPlugin needs its own plugin name, or it does not register) and boot again — the audit must go quiet because the name is now live",
         "flip the scratch entry back to enabled:false; boot; confirm quiet"
       ],
       "acceptance": [
@@ -510,6 +560,12 @@
           "date": "2026-10-26",
           "change": "acceptance[1].verify, acceptance[2].verify and automated.ref scoped to what the pin drives — checklist-accuracy findings of QA run #25815 (18.2.0 sweep, release-18.2.0-tier1, 6679644a; wave anchor #25807; card #25844). a2: plugin.ts calls auditDeclaredConnectors on the metadata:reloaded and the kernel:ready paths, and the pin drives only kernel:ready, so the reload half had no pin. a1(c)/n1: no case feeds a provider-bound instance to findInertDeclaredConnectors or the kernel audit. Read on main 9753d163. No clause changed",
           "ref": "#25844"
+        },
+        {
+          "revision": 4,
+          "date": "2026-12-22",
+          "change": "steps[2]: a second ConnectorRestPlugin needs a name of its own, or it does not register and the audit stays loud for the wrong reason. QA record #42775 read it. Not re-run",
+          "ref": "#42853"
         }
       ]
     },
@@ -518,7 +574,7 @@
       "title": "The flow designer's connector picker mirrors GET /automation/connectors: same instances, declarative ones annotated, actions and their input schemas offered per pick",
       "since": "v15.1",
       "status": "active",
-      "revision": 8,
+      "revision": 9,
       "priority": "P2",
       "surface": "browser",
       "personas": [
@@ -528,10 +584,10 @@
         "app": "showcase",
         "requires": [
           "the stock showcase connector registry: three declarative instances + the plugin-registered rest/slack connectors from objectstack.config.ts (so the picker has BOTH origins to distinguish)",
-          "a flow that is EDITABLE in Studio — use a shipped one (showcase_declarative_connector_ping) or create it from the console's own create page; see the knownGap before authoring one over the metadata API. A flow authored through POST /api/v1/automation for this item gives its connector_action node a `connectorConfig` block ({ connectorId, actionId, input }) naming a REAL connector: a node carrying config: { connectorId … } instead is refused 422 INVALID_METADATA 'a `connector_action` node requires a `connectorConfig` block …' (packages/spec/src/automation/flow.zod.ts), and a blank connectorId is refused 400 VALIDATION_FAILED"
+          "a flow that is EDITABLE in Studio — use a shipped one (showcase_declarative_connector_ping) or create one in a writable package, from the console's own create page or with PUT /api/v1/meta/flow/NAME?package=PKG. Such a flow gives its connector_action node a `connectorConfig` block ({ connectorId, actionId, input }) naming a REAL connector: a node carrying config: { connectorId … } instead is refused 422 INVALID_METADATA 'a `connector_action` node requires a `connectorConfig` block …' (packages/spec/src/automation/flow.zod.ts), and a blank connectorId is refused 400 VALIDATION_FAILED"
         ],
         "knownGaps": [
-          "A FLOW AUTHORED OVER THE METADATA API IS NOT EDITABLE IN STUDIO (run #7690, cross-observed by run #7695 / #7753 item 3) — with or without `?package=`, it opens behind 'This flow is provided by an installed package, so it is read-only at runtime', so a run that provisions its fixture flow via PUT /api/v1/meta/flows/... cannot then drive the picker on it. objectui's ResourceEditPage treats an item as artifact-backed when `layered.code != null && _packageId !== 'sys_metadata'`, and `flow` declares allowEnvironmentOverlay:false — so for THIS type the banner is arguably telling the truth (the server would refuse the overlay write anyway). The editable path is the console's own create page. MEASURED AGAIN (QA run #23163, objectstack 36b2889c, objectui 1fb1ced36243): an ENV-WIDE flow authored through POST /api/v1/automation opened EDITABLE in Studio with no lock banner, and the picker was driven on it — so that door is a working way to provision the fixture flow. Whether a flow written through PUT /api/v1/meta/flow/… still opens behind the banner was not re-measured Recorded, not filed: the polarity-reversed case, where the same heuristic locks a WRITABLE-package object it should not, is the real defect and lives at objectui#4308"
+          "A FLOW AUTHORED OVER THE METADATA API IS NOT EDITABLE IN STUDIO (run #7690, cross-observed by run #7695 / #7753 item 3) — with or without `?package=`, it opens behind 'This flow is provided by an installed package, so it is read-only at runtime', so a run that provisions its fixture flow via PUT /api/v1/meta/flows/... cannot then drive the picker on it. objectui's ResourceEditPage treats an item as artifact-backed when `layered.code != null && _packageId !== 'sys_metadata'`, and `flow` declares allowEnvironmentOverlay:false — so for THIS type the banner is arguably telling the truth (the server would refuse the overlay write anyway). The editable path is the console's own create page. MEASURED AGAIN (QA run #23163, objectstack 36b2889c, objectui 1fb1ced36243): an env-wide flow opened EDITABLE in Studio with no lock banner, and the picker was driven on it. The door it was saved through, POST /api/v1/automation, is retired since and answers 404; save the fixture flow with PUT /api/v1/meta/flow/NAME?package=PKG into a writable package. Recorded, not filed: the polarity-reversed case, where the same heuristic locks a WRITABLE-package object it should not, is the real defect and lives at objectui#4308"
         ]
       },
       "steps": [
@@ -622,6 +678,12 @@
           "date": "2026-12-06",
           "change": "re-pointed at the new Studio shell (ADR-0084 as amended, ADR-0146 D1; card #36910): the env-wide scratch flow and the ~org address this step named are gone (FOLLOW-UPS §20, §21). Measured on the showcase at 54f3450e: POST /api/v1/automation answers 404 ENDPOINT_NOT_FOUND; /studio/~org and /studio/~org/automations land on /studio/~all/metadata/flow?source=loose; a flow's page is /studio/PKG/metadata/flow/NAME, and Customize on a read-only base's flow makes its inspector editable; /apps/setup/metadata/flow/NAME lands on /studio/~all/metadata/flow/NAME, the generic item page. The picker itself was not re-driven, and fixtures.knownGaps[0] still tells the env-wide door's history: its re-measure is FOLLOW-UPS §21's. No clause changed.",
           "ref": "#40018"
+        },
+        {
+          "revision": 9,
+          "date": "2026-12-22",
+          "change": "fixtures.requires[1] and fixtures.knownGaps[0]: a new flow is saved with PUT /api/v1/meta/flow/NAME?package=PKG. POST /api/v1/automation is retired and answers 404 (FOLLOW-UPS §20). QA record #42775 read it. Not re-run",
+          "ref": "#42853"
         }
       ]
     },
@@ -1061,7 +1123,7 @@
       "title": "Email templates resolve from the registry (no sys_email_template row since ADR-0131 D6/D10), resolve (name, locale) with en-US fallback, render {{path}} holes, gate on required variables and active:false, survive admin edits across redeploys — and the raw POST /api/v1/email/send door authenticates, requires manage_platform_settings, bounds sentBy, from, headers, organizationId and identityMail, refuses anonymous, and 400s malformed input",
       "since": "v15",
       "status": "active",
-      "revision": 19,
+      "revision": 20,
       "priority": "P2",
       "surface": "mixed",
       "fixtures": {
@@ -1074,7 +1136,7 @@
         ],
         "knownGaps": [
           "no stock example exercises an email template end-to-end; needs a small fixture flow with a notify/email step",
-          "refinement of the gap above: the TEMPLATE fixture exists (showcase_task_done_email) and the send path is pinned by packages/qa/dogfood/test/email-template-materialization.dogfood.test.ts, but no shipped FLOW invokes sendTemplate. The workable door, measured by QA run #23922 and corrected by QA run #28656 at 6e11a929: a SCRATCH flow authored through POST /api/v1/automation (a runtime flow registers on stock showcase) of type 'api', whose start node's config is { triggerType: 'api', hookId, secret } — an api flow needs a non-blank config.secret or a config.secretRef, and without one its registration is refused (service-automation flow-registration-checks.ts validateApiTriggerSecret; 400 when #28656 met it) — and whose notify node names channels ['email'], template 'showcase_task_done_email' and templateData (CEL value envelopes for title / project) and carries NO inline title or message: template and inline title/message are mutually exclusive (NotifyConfigSchema, packages/spec/src/automation/io-node-config.zod.ts; 400). Fire it as the admin with POST /api/v1/automation/NAME/trigger. Not type 'autolaunched': #28656's autolaunched flow was refused at that door, 403 (the door refuses an elevated, runAs: 'system', self-triggered type with PERMISSION_DENIED, packages/runtime/src/flow-start-admission.ts) — the email channel calls sendTemplate per recipient, and each delivery lands in sys_email (admin GET /api/v1/data/sys_email) with the rendered subject and body. Address it to a USER: the email channel sends to the recipient's sys_user address, so a recipient that is not a user (a bare outside address) fails the notify step by design — the resolver passes an unmatched email through as an id (packages/services/service-messaging/src/recipient-resolver.ts#RecipientResolver) and the channel reports a recipient with no resolvable address as a failure (packages/services/service-messaging/src/email-channel.ts#createEmailChannel). On the dev `log` transport the email channel is suppressed (skipped as transport_not_configured, CHANNEL_UNAVAILABLE_REASONS in packages/services/service-messaging/src/channel.ts), so arm the SMTP sink first, as identity-auth.email-verification-loop fixtures.requires[2] does: plugin-email's fake-smtp.testkit.ts under tsx, then PUT /api/settings/mail {provider: 'smtp', smtp_host: '127.0.0.1', smtp_port: PORT, smtp_secure: false, from_email, from_name}"
+          "refinement of the gap above: the TEMPLATE fixture exists (showcase_task_done_email) and the send path is pinned by packages/qa/dogfood/test/email-template-materialization.dogfood.test.ts, but no shipped FLOW invokes sendTemplate. The workable door, measured by QA run #23922 and corrected by QA run #28656 at 6e11a929: a SCRATCH flow saved with PUT /api/v1/meta/flow/NAME?package=com.example.showcase.custom (after POST /api/v1/packages/com.example.showcase/ensure-customization; POST /api/v1/automation is retired and answers 404) of type 'api', whose start node's config is { triggerType: 'api', hookId, secret } — an api flow needs a non-blank config.secret or a config.secretRef, and without one its registration is refused (service-automation flow-registration-checks.ts validateApiTriggerSecret; 400 when #28656 met it) — and whose notify node names channels ['email'], template 'showcase_task_done_email' and templateData (CEL value envelopes for title / project; a recipient read from the run is an envelope too, a {var} hole in recipients is refused 422) and carries NO inline title or message: template and inline title/message are mutually exclusive (NotifyConfigSchema, packages/spec/src/automation/io-node-config.zod.ts; 400). Fire it as the admin with POST /api/v1/automation/NAME/trigger. Not type 'autolaunched': #28656's autolaunched flow was refused at that door, 403 (the door refuses an elevated, runAs: 'system', self-triggered type with PERMISSION_DENIED, packages/runtime/src/flow-start-admission.ts) — the email channel calls sendTemplate per recipient, and each delivery lands in sys_email (admin GET /api/v1/data/sys_email) with the rendered subject and body. Address it to a USER: the email channel sends to the recipient's sys_user address, so a recipient that is not a user (a bare outside address) fails the notify step by design — the resolver passes an unmatched email through as an id (packages/services/service-messaging/src/recipient-resolver.ts#RecipientResolver) and the channel reports a recipient with no resolvable address as a failure (packages/services/service-messaging/src/email-channel.ts#createEmailChannel). On the dev `log` transport the email channel is suppressed (skipped as transport_not_configured, CHANNEL_UNAVAILABLE_REASONS in packages/services/service-messaging/src/channel.ts), so arm the SMTP sink first, as identity-auth.email-verification-loop fixtures.requires[2] does: plugin-email's fake-smtp.testkit.ts under tsx, then PUT /api/settings/mail {provider: 'smtp', smtp_host: '127.0.0.1', smtp_port: PORT, smtp_secure: false, from_email, from_name}"
         ]
       },
       "variants": [
@@ -1087,7 +1149,7 @@
       ],
       "steps": [
         "boot the showcase; GET /api/v1/meta/email_template/showcase_task_done_email and read the served item — subject, bodyHtml, variables, active. The REGISTRY serves it: since ADR-0131 D6/D10 (#22875) a declared template is read by (name, locale) from the registry, and no sys_email_template row backs it — the table holds 0 rows on a stock boot (QA run #23166) and its organization door is closed (packages/plugins/plugin-email/src/email-template-door.ts)",
-        "drive a send with full data ({ title, project }) through the scratch notify flow of knownGaps[1] (POST /api/v1/automation; channels ['email'], template, templateData; fired through its api trigger); capture the rendered subject/body from the sys_email row it lands (the dev log transport logs no body)",
+        "drive a send with full data ({ title, project }) through the scratch notify flow of knownGaps[1] (channels ['email'], template, templateData; fired through its api trigger); capture the rendered subject/body from the sys_email row it lands (the dev log transport logs no body)",
         "drive a send MISSING the required `title`; capture the fast failure",
         "make the template inactive (a Studio save of the item with active:false, which on the read-only showcase goes into the pair com.example.showcase.custom as steps[6] says, or a scratch template authored active:false) and send; capture the TEMPLATE_INACTIVE error",
         "author the zh-CN twin; send to a zh-CN-locale recipient, to a zh-locale recipient (a tag the bundle folds) and to a recipient whose language the bundle lacks (e.g. ja-JP); capture which row rendered each. The showcase declares i18n fallbackLocale 'en' (examples/app-showcase/objectstack.config.ts), which folds to the en-US row. To read one member back by name, select it with ?member= (GET /api/v1/meta/email_template/NAME?member=zh-CN): on that read ?locale= is the response's translation locale and selects no member (META_ITEM_MEMBER_PARAM, packages/rest/src/meta-item-read-gate.ts)",
@@ -1120,8 +1182,8 @@
         {
           "clause": "(name, locale) resolution walks the ladder of record, SendTemplateInput.locale in packages/spec/src/contracts/email-service.ts: two rows with one name are an i18n bundle, the name is matched exactly and only the locale member is resolved, and every rung loads one row at one tag exactly, so en and en-US stay two distinct rows (folding chooses which row is read, it never merges two). A call that NAMES a locale, over the built-in registry template loader, walks: (1) this locale, folded against the bundle's locale tags by resolveBundleLocale, which runs resolveLocaleAmong's five steps — exact, then case-insensitive (zh-cn → zh-CN), then the platform locale table language (platformLocaleTagOf: zh → zh-CN, zh-TW / zh-HK / zh-MO → a zh-Hant tag), then base language (en-GB → en), then variant expansion (zh-TW → zh-CN when the bundle holds no zh-Hant tag), the first match in ascending tag order; (2) the stack's declared fallback locale (II18nService.getFallbackLocale(): i18n.fallbackLocale, else defaultLocale), folded the same way, skipped when none is declared; (3) en-US, exactly; (4) TEMPLATE_NOT_FOUND, which is permanent. A rung that resolves to a tag already tried is skipped; a replacement TemplateLoader keeps the exact ladder. A call that names no locale starts at en-US exactly, with no fold and no declared fallback, then takes the loader's own no-locale answer (the built-in loader: the bundle's lowest locale tag)",
           "oracle": "log",
-          "verify": "the zh-CN recipient gets the zh-CN render; the zh recipient gets the zh-CN render too (the platform locale table step); a recipient whose language the bundle lacks (e.g. ja-JP) gets the en-US row, through the showcase's declared fallback en folding to en-US. A zh recipient getting the en-US row is the FAIL. The clause's no-locale branch cannot be driven from the HTTP door: the email channel always names a locale, the recipient's sys_user.locale or else the deployment default (resolveRecipientLocale, packages/services/service-messaging/src/recipient-locale.ts), so score that branch from source, never as a live FAIL",
-          "evidence": "the two renders"
+          "verify": "the zh-CN recipient gets the zh-CN render; the zh recipient gets the zh-CN render too (the platform locale table step); a recipient whose language the bundle lacks (e.g. ja-JP) gets the en-US row, through the showcase's declared fallback en folding to en-US. A zh recipient getting the en-US row is the FAIL. The clause's no-locale branch is driven through the render door: as the admin, POST /api/v1/email/render naming the template and no locale answers the en-US render (packages/rest/src/email-routes.ts). A send cannot reach it: the email channel always names a locale, the recipient's sys_user.locale or else the deployment default (resolveRecipientLocale, packages/services/service-messaging/src/recipient-locale.ts)",
+          "evidence": "the zh-CN, zh and ja-JP renders + the no-locale render"
         },
         {
           "clause": "fromOverride and replyTo are honored on the outbound message; an omitted bodyText is derived from HTML at send time (and stays absent on the row so re-seeds never blank it)",
@@ -1284,6 +1346,12 @@
           "date": "2026-12-02",
           "change": "acceptance[7].clause: the 200 body a send through the dev `log` transport answers is {id, status:'logged', messageId}, not status 'sent'. A log-only transport's send is now recorded and answered as 'logged' (EmailDeliveryStatus gained 'logged'; plugin-email email-service.ts deliverNormalized). Real transports still answer 'sent'.",
           "ref": "#39139"
+        },
+        {
+          "revision": 20,
+          "date": "2026-12-22",
+          "change": "steps[1], fixtures.knownGaps[1] and acceptance[3].verify: the scratch notify flow is saved with PUT /api/v1/meta/flow/NAME?package=PKG (POST /api/v1/automation is retired, 404), its recipients are CEL value envelopes ({var} is refused 422), and the no-locale branch can be driven: POST /api/v1/email/render takes no locale (#39566, packages/rest/src/email-routes.ts). QA record #42775 read it. Not re-run",
+          "ref": "#42853"
         }
       ]
     },
@@ -1292,7 +1360,7 @@
       "title": "The flow notify node delivers to the recipient's inbox (sys_inbox_message + receipt), readable and markable over /notifications, recipient-scoped — with unimplemented channels dead-lettering, never faking delivery",
       "since": "v15",
       "status": "active",
-      "revision": 9,
+      "revision": 10,
       "priority": "P1",
       "surface": "mixed",
       "personas": [
@@ -1326,7 +1394,7 @@
         "unauthenticated GET /api/v1/notifications; capture the 401",
         "as the assignee, POST /api/v1/notifications/read with { ids: [<id>] }; re-list with ?read=false and confirm it dropped out; then POST /notifications/read/all",
         "AS THE RECIPIENT, read the backing rows over the data API (sys_inbox_message + sys_notification_receipt keyed (notification_id, user_id, channel:'inbox')) to confirm the surface reflects storage — not as the admin: QA run #24575 found the admin's /data view of sys_notification_receipt owner-scoped, so it does not show the assignee's receipt",
-        "author a scratch flow copy whose notify node names channels ['push'] (POST /api/v1/automation registers a runtime flow on stock showcase); run it; capture the server's WARN refusal and confirm that NO inbox row and NO sys_notification_delivery row were written — emit refuses a delivery on an unregistered channel up front rather than enqueueing a row the dispatcher could only dead-letter"
+        "author a scratch flow copy whose notify node names channels ['push'] (PUT /api/v1/meta/flow/NAME?package=com.example.showcase.custom, after POST /api/v1/packages/com.example.showcase/ensure-customization); run it; capture the server's WARN refusal and confirm that NO inbox row and NO sys_notification_delivery row were written — emit refuses a delivery on an unregistered channel up front rather than enqueueing a row the dispatcher could only dead-letter"
       ],
       "acceptance": [
         {
@@ -1429,6 +1497,12 @@
           "date": "2026-12-09",
           "change": "acceptance[4].verify re-pointed to ruling 7535247132 on #40440 (PR #40527, ADR-0057 §3.6 amended): no boot provisions a telemetry sibling by default any more, so a file count of sys_notification and sys_notification_delivery reads the primary (trigger.db), or the OS_TELEMETRY_DB file when the boot sets one, never trigger.telemetry.db as revision 8 said. No clause changed. Read from source at base 85c3a4cc (packages/cli/src/utils/telemetry-datasource.ts), not driven live",
           "ref": "#40529"
+        },
+        {
+          "revision": 10,
+          "date": "2026-12-22",
+          "change": "steps[6]: the scratch flow is saved with PUT /api/v1/meta/flow/NAME?package=PKG; POST /api/v1/automation is retired and answers 404. QA record #42775 read it. Not re-run",
+          "ref": "#42853"
         }
       ]
     },
@@ -1505,7 +1579,7 @@
       "title": "The /api/v1/datasources admin lifecycle: all 11 routes behind ONE manage_platform_settings floor (drivers catalog included), runtime create with provenance+health, draft test probe, credential migration into the store, secret never echoes (hasSecret only), bad drafts 400 DATASOURCE_ADMIN_ERROR, unwired federation degrades 503 naming external-datasource",
       "since": "v16",
       "status": "active",
-      "revision": 9,
+      "revision": 10,
       "priority": "P1",
       "surface": "api",
       "personas": [
@@ -1528,7 +1602,7 @@
         "probe the uniform floor: GET /api/v1/datasources, GET /api/v1/datasources/drivers and one write (POST /api/v1/datasources) each anonymous (expect 401 UNAUTHENTICATED — do NOT misread the drivers 401 as 'catalog gone': the route is static but gated since #9391) and as the no-capability session (expect 403 PERMISSION_DENIED naming manage_platform_settings) — requireDatasourceAdmin runs on all 11 routes BEFORE any service resolution",
         "GET /api/v1/datasources/drivers as the admin; confirm the static catalog (seven drivers: memory/sqlite/postgres/mysql/mongodb/oracle/mssql, each with a configSchema) — the route has NO service dependency (it answers even when the datasource-admin service is unwired), but it is NOT anonymous-available",
         "POST /api/v1/datasources/test with an UNSAVED sqlite draft { name: 'qa_ds_probe', driver: 'sqlite', config: { filename: '<writable path>' }, secret: '...' } — the wizard's pre-Save probe; capture the result AND confirm nothing persisted (the subsequent list is unchanged); the literal 'test' segment is never captured as a datasource name because no POST route takes a bare :name (the POST :name routes all carry a suffix: /:name/test, /:name/migrate-credential, /:name/object-draft), NOT because of registration order: POST /test is registered AFTER every :name route, whatever the comment above it in admin-routes.ts says. A GET /api/v1/datasources/test IS captured as a name (404 'Datasource \"test\" does not exist.', QA run #24615). The sqlite key is `filename`; `file` is an alias authoring refuses with a rename hint (packages/spec/src/data/driver/sqlite.zod.ts#SqliteConfigSchema)",
-        "POST /api/v1/datasources with a sqlite-file draft { name: 'qa_ds_probe', driver: 'sqlite', config: { filename: '<writable path>' }, secret?: '...' }; capture status + the returned datasource",
+        "POST /api/v1/packages/com.example.showcase/ensure-customization, then POST /api/v1/datasources with a sqlite-file draft { package: 'com.example.showcase.custom', name: 'qa_ds_probe', driver: 'sqlite', config: { filename: '<writable path>' }, secret?: '...' }; capture status + the returned datasource",
         "GET /api/v1/datasources; confirm qa_ds_probe appears with origin:'runtime' and its health in `status` ('ok' | 'error' | 'blocked' | 'unvalidated', with `statusReason` beside 'error' and 'blocked' — packages/services/service-datasource/src/contracts/datasource-admin-service.ts#DatasourceSummary)",
         "GET /api/v1/datasources/qa_ds_probe; inspect the body for config + a hasSecret flag and confirm the cleartext secret value is ABSENT",
         "POST /api/v1/datasources with a bad draft (invalid config shape / missing required); capture status + code",
@@ -1671,6 +1745,12 @@
           "date": "2026-11-14",
           "change": "steps[2] and acceptance[0]: DRIVER_CATALOG holds seven drivers, oracle and mssql beside the five the text named (packages/services/service-datasource/src/driver-catalog.ts). No clause weakened. Read from source at base 87330e89. Source record: QA record #33081 (comment 6850173588) on #32908. Batch E of the #32908 close-out, card #33331",
           "ref": "#33331"
+        },
+        {
+          "revision": 10,
+          "date": "2026-12-22",
+          "change": "steps[4]: a datasource created at the admin door belongs to a writable package. A save of a new name with no package answers 422 WRITABLE_PACKAGE_REQUIRED (ADR-0070 D1, #38174, packages/metadata-protocol/src/protocol-packageless-create.ts). QA record #42775 read it. Not re-run",
+          "ref": "#42853"
         }
       ]
     },
@@ -1829,7 +1909,7 @@
       "title": "Boot-time external-schema drift gate (ADR-0015 §5.2 Gate 2): onMismatch defaults to 'fail' and refuses boot naming the object and mismatched column; 'warn' proceeds logging the diff; 'ignore' is silent; checkOnBoot:false skips a datasource with a loud info line (boot step only — the interval sweep is unaffected); a partial metadata read withholds the all-clear instead of faking one",
       "since": "v16",
       "status": "active",
-      "revision": 6,
+      "revision": 7,
       "priority": "P1",
       "surface": "cli",
       "personas": [
@@ -1862,7 +1942,7 @@
         {
           "clause": "the DEFAULT is 'fail' and it refuses boot: with drift present and onMismatch undeclared (or explicit 'fail'), boot aborts — the gate throws ExternalSchemaMismatchError, and the served boot exits 1 before serving, printing that error's message: renderDiffMessage's text, naming the object, the datasource, and the mismatched column per diff line. The class name is not printed — the highest-consequence branch here: a mis-typed federation must not come up serving garbage",
           "oracle": "log",
-          "verify": "the induced-drift boot's abort output against external-errors.ts: after 'Bootstrap failed after plugins started', the '✗ Object '<o>' does not match its remote table on datasource '<d>':' header and one '✗ <kind>: <table>.<column>' line per diff, exit 1, no serving line (match the message, never the class name: serve.ts prints the message only); the default pinned at external-validation-plugin.ts (resolveOnMismatch `?? 'fail'`; an unreadable datasource definition ALSO lands on it — the memoized def loader answers undefined on a failed read). Only MEASURED diffs reach this throw — an 'unreachable' row warns and continues by ruling (#11166), see knownGaps. The unit pins external-validation-plugin.test.ts 'throws … default (fail) policy' and 'defaults to fail when the datasource definition is unavailable' drive runValidation over stubbed services and assert the error class, not this message: plugin-layer evidence, never this clause's pass (RUNNER rule 6, a pin scores only the layer it drives). Without an induced-drift boot the clause is blocked(fixture) (knownGaps[0], [1])",
+          "verify": "the induced-drift boot's abort output against external-errors.ts: after 'Bootstrap failed after plugins initialised', the '✗ Object '<o>' does not match its remote table on datasource '<d>':' header and one '✗ <kind>: <table>.<column>' line per diff, exit 1, no serving line (match the message, never the class name: serve.ts prints the message only); the default pinned at external-validation-plugin.ts (resolveOnMismatch `?? 'fail'`; an unreadable datasource definition ALSO lands on it — the memoized def loader answers undefined on a failed read). Only MEASURED diffs reach this throw — an 'unreachable' row warns and continues by ruling (#11166), see knownGaps. The unit pins external-validation-plugin.test.ts 'throws … default (fail) policy' and 'defaults to fail when the datasource definition is unavailable' drive runValidation over stubbed services and assert the error class, not this message: plugin-layer evidence, never this clause's pass (RUNNER rule 6, a pin scores only the layer it drives). Without an induced-drift boot the clause is blocked(fixture) (knownGaps[0], [1])",
           "evidence": "the boot abort log; when the live arm is blocked(fixture), that verdict with its fixture cited, the unit-test output beside it as lower-layer evidence"
         },
         {
@@ -1962,6 +2042,12 @@
           "date": "2026-10-31",
           "change": "acceptance[0] and steps[2] said the boot 'aborts with ExternalSchemaMismatchError'. QA run #27438 measured the served boot printing renderDiffMessage's lines after 'Bootstrap failed after plugins started', with no class name. serve.ts's boot catch prints the error's message through printError, and only DEBUG adds the stack. The step and clause now name the printed text and exit 1. Also, a gap #27438 parked: negative[5]'s federation-free boot was not driven. steps[7] (new, after the pins step) gives the recipe: a stock app-todo boot at --log-level info, read for zero [external-validation] warn or error lines. The CLI always composes the external-datasource service, so the debug no-op arm stays the pin's. Not loosened: a drifted boot that serves still fails. Read from source at base 22ce3d13fe. Wave anchor #27377, wave-3 accuracy slice S7 (#28341)",
           "ref": "#27438"
+        },
+        {
+          "revision": 7,
+          "date": "2026-12-22",
+          "change": "acceptance[0].verify quotes the boot line as it prints today, 'Bootstrap failed after plugins initialised'. QA record #42775 read it. Not re-run",
+          "ref": "#42853"
         }
       ]
     },
@@ -2282,7 +2368,7 @@
       "title": "Declarative connector static auth kinds (none/api-key/basic/bearer) resolve credentialRef at materialization and land on the wire in exactly their header/query shape; an unresolvable credentialRef degrades its instance, naming the reference, instead of failing the boot; every authored auth kind refuses an inline secret, and oauth2 is open tier with strict keys and a required grant (ADR-0143 D1)",
       "since": "v15.1",
       "status": "active",
-      "revision": 7,
+      "revision": 8,
       "priority": "P1",
       "surface": "api",
       "fixtures": {
@@ -2308,7 +2394,7 @@
       ],
       "steps": [
         "start the echo upstream; export the probe env vars (e.g. QA_BEARER_TOK, QA_API_KEY, QA_BASIC_PW); author five scratch rest-provider instances against it in a writable package: auth none / {type:'bearer',credentialRef:'QA_BEARER_TOK'} / {type:'basic',username:'qa',credentialRef:'QA_BASIC_PW'} / {type:'api-key',credentialRef:'QA_API_KEY'} / {type:'api-key',credentialRef:'QA_API_KEY',paramName:'api_key'}; boot",
-        "dispatch each instance's `request` action (through a runtime flow: POST /api/v1/automation with a start → connector_action node, then POST /api/v1/automation/NAME/trigger, the vehicle QA run #24615 used on a stock-shaped boot; no HTTP route dispatches a connector action directly) at an echo path; capture what the upstream received per instance. The node's connectorConfig takes only connectorId, actionId and input (a closed block, packages/spec/src/automation/flow.zod.ts), so an outputVariable there is refused; a later node reads the action's output under the node's id (NODE_ID.KEY, packages/services/service-automation/src/dag-traversal.ts). Take the evidence from the echo upstream's own capture: a reflecting echo returns the credentials it received, and that output lands in the flow run's variables, so never grep run records or paste them into evidence",
+        "dispatch each instance's `request` action (through a runtime flow: PUT /api/v1/meta/flow/NAME?package=PKG, PKG a writable package, with a start → connector_action node, then POST /api/v1/automation/NAME/trigger, the vehicle QA run #24615 used on a stock-shaped boot; no HTTP route dispatches a connector action directly) at an echo path; capture what the upstream received per instance. The node's connectorConfig takes only connectorId, actionId and input (a closed block, packages/spec/src/automation/flow.zod.ts), so an outputVariable there is refused; a later node reads the action's output under the node's id (NODE_ID.KEY, packages/services/service-automation/src/dag-traversal.ts). Take the evidence from the echo upstream's own capture: a reflecting echo returns the credentials it received, and that output lands in the flow run's variables, so never grep run records or paste them into evidence",
         "read the authored rows back over GET /api/v1/meta and GET /api/v1/automation/connectors; grep both full bodies for every resolved secret value",
         "unset QA_BEARER_TOK and boot again; capture the boot log's degrade line verbatim, the bearer instance's entry on GET /api/v1/automation/connectors, and what a dispatch to it (the step-2 vehicle) answers",
         "in a scratch copy, author and build (objectstack compile) one entry per case, each alone: the well-formed oauth2 control {type:'oauth2', grant:'client_credentials', tokenUrl:'https://example.invalid/token', clientId:'qa', credentialRef:'QA_OAUTH_SECRET'} (expected to build clean); that control without `grant`; that control plus clientSecret:'x'; that control plus accessToken:'x'; a bearer auth plus token:'x'; an auth {type:'oauth1', credentialRef:'X'}; and a catalog/instance entry with inline authentication {type:'api-key', key:'x'}; capture the control's clean build and each rejection's text and path",
@@ -2328,7 +2414,7 @@
           "evidence": "the meta read + the matching echo capture"
         },
         {
-          "clause": "an unresolvable credentialRef DEGRADES its instance and never fails the boot — the app comes up, the instance is listed on GET /api/v1/automation/connectors with state 'degraded' and a degradedReason naming the reference and its remedies ('credential 'REF' is not set. Set it under Setup → Connector credentials (PUT /api/v1/automation/connectors/credential-refs/REF) or as the environment variable 'REF' …; the instance materializes once it is set, with no restart'), its provider factory is never called without the credential, and a connector_action dispatch to it fails naming that reason",
+          "clause": "an unresolvable credentialRef DEGRADES its instance and never fails the boot — the app comes up, the instance is listed on GET /api/v1/automation/connectors with state 'degraded' and a degradedReason naming the reference and its remedies ('credential 'REF' is not set. Set it under Setup → Integrations & Developer → Connector Credentials (PUT /api/v1/automation/connectors/credential-refs/REF) or as the environment variable 'REF' …; the instance materializes once it is set, with no restart'), its provider factory is never called without the credential, and a connector_action dispatch to it fails naming that reason",
           "oracle": "api",
           "verify": "the unset-env boot completes; read the bearer instance's descriptor and the boot log's warn line (plugin.ts#degradeConnectorForCredential, the reason from connector-credentials.ts#missingCredentialReason) and match the reference and the remedies; dispatch it through the step-2 vehicle and read the failure. connector-materialization.test.ts ('degrades the instance, naming the reference, when credentialRef does not resolve') and connector-credential-door.test.ts ('missing → degraded naming the reference; set → ready; clear → degraded again') assert on an in-process kernel that the reason names the reference and the factory is not called — lower-layer evidence only, never this clause's pass (RUNNER rule 6)",
           "evidence": "the served boot's degrade line, the degraded descriptor and the dispatch failure"
@@ -2408,6 +2494,12 @@
           "date": "2026-11-04",
           "change": "steps[1] corrected from QA run #29890 (W5-FAIL, at 589049b0): connectorConfig is closed (connectorId, actionId, input), so an outputVariable is refused and the output is read under the node's id; a reflecting echo writes the received credentials into the run's variables, so the evidence is the echo's capture, never the run records. Read at base f68b47ca",
           "ref": "#29906"
+        },
+        {
+          "revision": 8,
+          "date": "2026-12-22",
+          "change": "steps[1] and acceptance[2]: the dispatch flow is saved with PUT /api/v1/meta/flow/NAME?package=PKG (POST /api/v1/automation is retired, 404), and the credential page sits at Setup → Integrations & Developer → Connector Credentials. QA record #42775 read it. Not re-run",
+          "ref": "#42853"
         }
       ]
     },
@@ -2580,7 +2672,7 @@
       "title": "Inbound mail (new on v18): with requires:[\"mailbox\"] and an IMAP mailbox, a synced message is stored as sys_mail_message and associated with the record whose mailAssociation email field matches (inline forwards by an org member match on the original participants), attachments land as sys_file + sys_attachment, and an unmatched message is visible only to manage_mailboxes holders",
       "since": "v18",
       "status": "active",
-      "revision": 4,
+      "revision": 5,
       "priority": "P2",
       "surface": "mixed",
       "personas": [
@@ -2591,10 +2683,10 @@
         "app": "showcase",
         "requires": [
           "a SCRATCH copy of examples/app-showcase (or a scaffolded blank app) for every planted-metadata step — never edit the shared fixtures; a file DB under /tmp/RUN/ for every boot",
-          "a scratch app that mounts MailboxServicePlugin WITH its IMAP sync composed (new MailboxServicePlugin({ imap: { accountFor } }) — requires: [\"mailbox\"] alone constructs the plugin with no options, so nothing is synced), a contact-like object with an email field marked mailAssociation (no object under examples/ has one), and an IMAP mailbox the sync job can reach (a local IMAP double) — there is NO HTTP ingest door"
+          "a scratch app that mounts MailboxServicePlugin WITH its IMAP sync composed (new MailboxServicePlugin({ imap: { accountFor } }) — requires: [\"mailbox\"] alone constructs the plugin with no options, so nothing is synced), a contact-like object with an email field marked mailAssociation (no object under examples/ has one), and an IMAP mailbox the sync job can reach (the IMAP double the repository ships, @objectstack/connector-imap/testing) — there is NO HTTP ingest door"
         ],
         "knownGaps": [
-          "the showcase DOES compose the mailbox service: its requires lists 'mailbox', so MailboxServicePlugin loads and GET /api/v1/data/sys_mailbox, sys_mail_message and sys_mail_association answer 200 with total 0 (QA run #24558). But the capability boot constructs it with no options, so no IMAP sync runs (packages/services/service-mailbox/src/mailbox-service-plugin.ts#MailboxServicePlugin; at info level the boot says 'no IMAP account source is composed'). What no in-repo app provides is the IMAP sync composition, an object with a mailAssociation email field, and an IMAP double (none ships; Python's standard library has only the imaplib client). Until a run provides all three, the live clauses are blocked(fixture); the Tier-1 pins compose a kernel with an IMAP double and are the evidence in the meantime"
+          "the showcase DOES compose the mailbox service: its requires lists 'mailbox', so MailboxServicePlugin loads and GET /api/v1/data/sys_mailbox, sys_mail_message and sys_mail_association answer 200 with total 0 (QA run #24558). But the capability boot constructs it with no options, so no IMAP sync runs (packages/services/service-mailbox/src/mailbox-service-plugin.ts#MailboxServicePlugin; at info level the boot says 'no IMAP account source is composed'). What no in-repo app provides is the IMAP sync composition and an object with a mailAssociation email field; the IMAP double ships as @objectstack/connector-imap/testing. Until a run provides the scratch app, the live clauses are blocked(fixture); the Tier-1 pins compose a kernel with an IMAP double and are the evidence in the meantime"
         ]
       },
       "steps": [
@@ -2622,7 +2714,7 @@
           "evidence": "the rows"
         },
         {
-          "clause": "the unmatched message → 404 RECORD_NOT_FOUND for the member, visible to the manage_mailboxes holder",
+          "clause": "the unmatched message → 404 RECORD_NOT_FOUND for a member whose grants let them read sys_mail_message (a member without that object read answers 403 PERMISSION_DENIED), visible to the manage_mailboxes holder",
           "oracle": "api",
           "verify": "status per persona",
           "evidence": "two lines"
@@ -2662,6 +2754,12 @@
           "date": "2026-11-15",
           "change": "acceptance[0].verify names `--reporter=tree`, the reporter that prints the one line per pin file this is scored on: in a runner's non-TTY shell vitest's default reporter prints the run's totals only (RUNNER.md's environment facts; QA run #33784's note 10, comment 6893243542). No clause or threshold changed. Card #33969",
           "ref": "#34068"
+        },
+        {
+          "revision": 5,
+          "date": "2026-12-22",
+          "change": "fixtures.requires[1], fixtures.knownGaps[0] and acceptance[3]: an IMAP double ships now, @objectstack/connector-imap/testing, so a run no longer writes one; the 404 is the answer to a member who may read the object, and one without object read answers 403. QA record #42775 read it. Not re-run",
+          "ref": "#42853"
         }
       ]
     },
@@ -2914,7 +3012,7 @@
       "title": "A managed datasource on a federation-only driver is refused at the admin door and at build, naming schemaMode and the fix; an oracle config refuses an inline password and a URL with the sentence that says what to write",
       "since": "v18.4",
       "status": "active",
-      "revision": 1,
+      "revision": 2,
       "priority": "P1",
       "surface": "mixed",
       "personas": [
@@ -2929,8 +3027,8 @@
         ]
       },
       "steps": [
-        "POST /api/v1/datasources { name: 'qa_ora_managed', driver: 'oracle', config: { host: 'oracle.qa.invalid', serviceName: 'FREEPDB1', username: 'qa' } }; then GET /api/v1/datasources",
-        "POST /api/v1/datasources { name: 'qa_mssql_managed', driver: 'mssql', schemaMode: 'managed', config: { host: 'mssql.qa.invalid', database: 'qa', username: 'qa' } }",
+        "POST /api/v1/packages/com.example.showcase/ensure-customization once: every create of this item names package 'com.example.showcase.custom'. POST /api/v1/datasources { package: 'com.example.showcase.custom', name: 'qa_ora_managed', driver: 'oracle', config: { host: 'oracle.qa.invalid', serviceName: 'FREEPDB1', username: 'qa' } }; then GET /api/v1/datasources",
+        "POST /api/v1/datasources { package: 'com.example.showcase.custom', name: 'qa_mssql_managed', driver: 'mssql', schemaMode: 'managed', config: { host: 'mssql.qa.invalid', database: 'qa', username: 'qa' } }",
         "POST the oracle body with config.password 'x'; then with config.url 'oracle://qa@oracle.qa.invalid/FREEPDB1' in place of host and serviceName",
         "run `os validate` in the scratch app directory"
       ],
@@ -2938,7 +3036,7 @@
         {
           "clause": "a managed oracle datasource is refused 400 at schemaMode with the federation-only sentence, and nothing is stored",
           "oracle": "api",
-          "verify": "400; the message opens \"Invalid datasource 'qa_ora_managed'.\" and carries \"schemaMode: the 'oracle' driver serves federation only\" and \"Set `schemaMode: 'external'`\"; the GET lists no qa_ora_managed (packages/spec/src/data/datasource.zod.ts#federationOnlyDriverOnManagedRefusal)",
+          "verify": "400; the message reads \"Invalid datasource 'qa_ora_managed': 1 issue(s) found.\" and details.hint carries \"schemaMode: the 'oracle' driver serves federation only\" and \"Set `schemaMode: 'external'`\"; the GET lists no qa_ora_managed (packages/spec/src/data/datasource.zod.ts#federationOnlyDriverOnManagedRefusal)",
           "evidence": "status, body and the GET"
         },
         {
@@ -2980,6 +3078,12 @@
           "date": "2026-11-10",
           "change": "initial — ADR-0015 §4.6: a federation-only driver never holds a managed datasource. Scoped sweep #32269 (epic #32022 M3, theme 8: federation and CLI), read from source at 9091955b; no live run made",
           "ref": "#32269"
+        },
+        {
+          "revision": 2,
+          "date": "2026-12-22",
+          "change": "acceptance[0].verify, steps[0] and steps[1]: the message counts the issues and the federation-only sentence is in details.hint; the create names a writable package, or that refusal answers first. QA record #42775 read it. Not re-run",
+          "ref": "#42853"
         }
       ]
     },
@@ -2988,7 +3092,7 @@
       "title": "An Oracle datasource reads its tables as objects, refuses an empty-string comparand (Oracle stores '' as NULL), writes only under the double opt-in, and refuses upsert as a capability gap",
       "since": "v18.4",
       "status": "active",
-      "revision": 2,
+      "revision": 3,
       "priority": "P1",
       "surface": "api",
       "personas": [
@@ -3000,8 +3104,12 @@
           "an Oracle Database (Oracle Database Free 23ai qualifies) with a login and one table QA_TICKET (ID NUMBER primary key, TITLE VARCHAR2, NOTE VARCHAR2 with at least one NULL) holding a few rows, bound through POST /api/v1/datasources { name: 'qa_oracle_fed', driver: 'oracle', schemaMode: 'external', config: { host: HOST, port: 1521, serviceName: SERVICE, username: USER }, secret: PASSWORD, external: { allowWrites: true } } (the password in the top-level `secret`, never in `config`, so the door binds external.credentialsRef), then its tables imported as objects through Sync objects (integration-system.external-schema-introspection)",
           "a second import of the same table with the object's external.writable left off, for the opt-in leg"
         ],
+        "provisioning": {
+          "use": "qa-oracle-sqlserver-containers",
+          "why": "unblocks every live clause of this item: an Oracle Database with QA_TICKET imported as an object"
+        },
         "knownGaps": [
-          "BLOCKED(fixture) until a run provisions a credentialed Oracle Database. The one fixture command, `node scripts/qa/qa-fixture.mjs external-database` (#32233, merged as #32277), provisions PostgreSQL only: it replays its recipe on a local PostgreSQL install or takes OS_TEST_EXTERNAL_DB_URL, and refuses any URL that is not postgres:// (scripts/qa/qa-fixture.mjs, the external-database step). No CI job runs Oracle Database; the driver's live suite reads OS_TEST_ORACLE_URL. The run that brings a reachable Oracle Database with a login records the recipe at the area level and lifts `blocked` in the same revision. FOLLOW-UPS §18c"
+          "CLOSED by the area recipe qa-oracle-sqlserver-containers (QA record #42775, FOLLOW-UPS §18c). `node scripts/qa/qa-fixture.mjs external-database` still provisions PostgreSQL only, and no CI job runs an Oracle Database. Where the run may not start a Docker daemon, score the live clauses blocked(environment) and fall back to the pins in automated.ref. At #42775 the reads passed and acceptance[2]'s writes failed on defects fixed since (#42785, #42787, #42789): score the write clause fresh, on the bare table and on its twin"
         ]
       },
       "steps": [
@@ -3039,10 +3147,6 @@
         "a NOTE = '' filter answering 200 with zero rows is a FAIL: that is the silent wrong answer the refusal exists for",
         "a write landing without both opt-ins is a FAIL"
       ],
-      "blocked": {
-        "by": "fixture",
-        "ref": "fixture gap: no credentialed Oracle Database; qa-fixture external-database is PostgreSQL only (FOLLOW-UPS §18c, #32233)"
-      },
       "automated": {
         "kind": "unit",
         "ref": "packages/drivers/driver-sql/src/sql-driver-oracle-dialect.test.ts, packages/drivers/driver-sql/src/sql-driver-oracle-federation-conformance.test.ts (live, skipped without OS_TEST_ORACLE_URL)"
@@ -3066,6 +3170,12 @@
           "date": "2026-11-15",
           "change": "acceptance[3].verify names `--reporter=tree`, the reporter that prints the one line per pin file this is scored on: in a runner's non-TTY shell vitest's default reporter prints the run's totals only (RUNNER.md's environment facts; QA run #33784's note 10, comment 6893243542). No clause or threshold changed. Card #33969",
           "ref": "#34068"
+        },
+        {
+          "revision": 3,
+          "date": "2026-12-22",
+          "change": "blocked is lifted: the area recipe qa-oracle-sqlserver-containers provisions an Oracle Database, first stood up by QA record #42775. Its reads passed there and its write clause failed on product defects fixed since, so the clauses stand as written. Not re-run",
+          "ref": "#42853"
         }
       ]
     },
@@ -3074,7 +3184,7 @@
       "title": "An Oracle RAW(16) key reads as a lower-case uuid, is filtered and written by that text, a reference over it resolves, and a comparand or written value that is not uuid text is refused",
       "since": "v18.4",
       "status": "active",
-      "revision": 1,
+      "revision": 2,
       "priority": "P2",
       "surface": "api",
       "personas": [
@@ -3083,17 +3193,21 @@
       "fixtures": {
         "app": "showcase",
         "requires": [
-          "the Oracle datasource of integration-system.oracle-federated-read-write, with two more tables: QA_PARENT (ID RAW(16) DEFAULT SYS_GUID() primary key, NAME VARCHAR2) and QA_CHILD (ID NUMBER primary key, PARENT_ID RAW(16) referencing QA_PARENT), both imported; the draft maps PARENT_ID to a lookup to the QA_PARENT object"
+          "the Oracle datasource of integration-system.oracle-federated-read-write, with two more tables: QA_PARENT (ID RAW(16) DEFAULT SYS_GUID() primary key, NAME VARCHAR2) and QA_CHILD (ID NUMBER primary key, PARENT_ID RAW(16) referencing QA_PARENT), both imported. The import draft maps PARENT_ID to text (mapped lossy), so set it to a lookup to the QA_PARENT object by hand (PUT /api/v1/meta/object/QA_CHILD_OBJECT?package=PKG&force=true), and import QA_CHILD a second time with PARENT_ID left as text for steps[3]'s last call"
         ],
+        "provisioning": {
+          "use": "qa-oracle-sqlserver-containers",
+          "why": "unblocks every live clause of this item: an Oracle Database with QA_PARENT and QA_CHILD imported as objects"
+        },
         "knownGaps": [
-          "BLOCKED(fixture) until a run provisions a credentialed Oracle Database. The one fixture command, `node scripts/qa/qa-fixture.mjs external-database` (#32233, merged as #32277), provisions PostgreSQL only: it replays its recipe on a local PostgreSQL install or takes OS_TEST_EXTERNAL_DB_URL, and refuses any URL that is not postgres:// (scripts/qa/qa-fixture.mjs, the external-database step). No CI job runs Oracle Database; the driver's live suite reads OS_TEST_ORACLE_URL. The run that brings a reachable Oracle Database with a login records the recipe at the area level and lifts `blocked` in the same revision. FOLLOW-UPS §18c"
+          "CLOSED by the area recipe qa-oracle-sqlserver-containers (QA record #42775, FOLLOW-UPS §18c). Where the run may not start a Docker daemon, score the live clauses blocked(environment) and fall back to the pins in automated.ref. At #42775 acceptance[1]'s written reference failed on a defect fixed since (#42789): score it fresh"
         ]
       },
       "steps": [
         "GET the QA_PARENT list; record one id",
         "GET QA_PARENT by that id; GET the list filtered ID = that id, then ID = 'not-a-uuid'",
         "GET the QA_CHILD list with the lookup expanded",
-        "POST a QA_CHILD row with PARENT_ID set to the recorded id; then with 'not-a-uuid'"
+        "POST a QA_CHILD row with PARENT_ID set to the recorded id; then with 'not-a-uuid', on the lookup and on the second import's text field"
       ],
       "acceptance": [
         {
@@ -3109,19 +3223,15 @@
           "evidence": "the expanded list and the POST"
         },
         {
-          "clause": "a comparand that is not uuid text is refused INVALID_FILTER 400, and a written one VALIDATION_ERROR 400",
+          "clause": "a comparand that is not uuid text is refused INVALID_FILTER 400, and a written one 400: VALIDATION_ERROR from the driver on a text field over the column, VALIDATION_FAILED reference_not_found on a lookup, whose reference check answers first",
           "oracle": "api",
-          "verify": "both say the value 'is not a uuid' and that the column is a RAW(16) uuid on an Oracle table (packages/drivers/driver-sql/src/sql-driver-oracle-dialect.ts#assertOracleUuidComparand)",
-          "evidence": "both answers"
+          "verify": "the comparand's answer and the text field's say the value 'is not a uuid' and that the column is a RAW(16) uuid on an Oracle table (packages/drivers/driver-sql/src/sql-driver-oracle-dialect.ts#assertOracleUuidComparand)",
+          "evidence": "the three answers, and the row count unchanged after the two writes"
         }
       ],
       "negative": [
         "a non-uuid comparand answering 200 with zero rows is a FAIL: it is refused, never silently unmatched"
       ],
-      "blocked": {
-        "by": "fixture",
-        "ref": "fixture gap: no credentialed Oracle Database; qa-fixture external-database is PostgreSQL only (FOLLOW-UPS §18c, #32233)"
-      },
       "automated": {
         "kind": "unit",
         "ref": "packages/drivers/driver-sql/src/sql-driver-oracle-dialect.test.ts, packages/spec/src/data/type-compat.test.ts, packages/drivers/driver-sql/src/sql-driver-oracle-federation-conformance.test.ts (live, skipped without OS_TEST_ORACLE_URL)"
@@ -3140,6 +3250,12 @@
           "date": "2026-11-10",
           "change": "initial — Oracle RAW(16) uuid keys and the references over them (#31390, #31786). Blocked(fixture): no credentialed Oracle. Scoped sweep #32269 (epic #32022 M3, theme 8: federation and CLI), read from source at 9091955b; no live run made",
           "ref": "#32269"
+        },
+        {
+          "revision": 2,
+          "date": "2026-12-22",
+          "change": "blocked is lifted: the area recipe qa-oracle-sqlserver-containers provisions an Oracle Database, first stood up by QA record #42775. fixtures.requires[0]: the import draft maps PARENT_ID to text, so the run sets the lookup by hand. acceptance[2] and steps[3]: on a lookup the reference check answers a value that names no row first (VALIDATION_FAILED, reference_not_found), and the driver's 'is not a uuid' refusal shows on a RAW(16) field left as text; both are refusals and neither stores a row. Not re-run",
+          "ref": "#42853"
         }
       ]
     },
@@ -3148,7 +3264,7 @@
       "title": "A SQL Server datasource reads its tables as objects, matches a uniqueidentifier column in text operators by the lower-case text every read answers, keeps case-exact matching exact, and writes only under the double opt-in",
       "since": "v18.4",
       "status": "active",
-      "revision": 2,
+      "revision": 3,
       "priority": "P1",
       "surface": "api",
       "personas": [
@@ -3159,8 +3275,12 @@
         "requires": [
           "a SQL Server 2017 or later (the TRANSLATE floor) with a login and one table qa_device (id uniqueidentifier DEFAULT NEWID() primary key, label nvarchar with mixed-case values) holding a few rows, bound through POST /api/v1/datasources { name: 'qa_mssql_fed', driver: 'mssql', schemaMode: 'external', config: { host: HOST, port: 1433, database: DATABASE, username: USER }, secret: PASSWORD, external: { allowWrites: true } } (the password in the top-level `secret`, never in `config`, so the door binds external.credentialsRef), then its tables imported as objects through Sync objects (integration-system.external-schema-introspection)"
         ],
+        "provisioning": {
+          "use": "qa-oracle-sqlserver-containers",
+          "why": "unblocks every live clause of this item: a SQL Server with qa_device imported as an object"
+        },
         "knownGaps": [
-          "BLOCKED(fixture) until a run provisions a credentialed SQL Server. The one fixture command, `node scripts/qa/qa-fixture.mjs external-database` (#32233, merged as #32277), provisions PostgreSQL only: it replays its recipe on a local PostgreSQL install or takes OS_TEST_EXTERNAL_DB_URL, and refuses any URL that is not postgres:// (scripts/qa/qa-fixture.mjs, the external-database step). No CI job runs SQL Server; the driver's live suite reads OS_TEST_MSSQL_URL. The run that brings a reachable SQL Server with a login records the recipe at the area level and lifts `blocked` in the same revision. FOLLOW-UPS §18c"
+          "CLOSED by the area recipe qa-oracle-sqlserver-containers (QA record #42775, FOLLOW-UPS §18c). `node scripts/qa/qa-fixture.mjs external-database` still provisions PostgreSQL only, and no CI job runs a SQL Server. Where the run may not start a Docker daemon, score the live clauses blocked(environment) and fall back to the pins in automated.ref. At #42775 the reads passed and acceptance[2]'s writes failed on defects fixed since (#42785, #42787, #42789): score the write clause fresh, on the bare table and on its twin"
         ]
       },
       "steps": [
@@ -3198,10 +3318,6 @@
       "negative": [
         "a lower-case fragment of a read id matching nothing is a FAIL: the match reads the text the read answers"
       ],
-      "blocked": {
-        "by": "fixture",
-        "ref": "fixture gap: no credentialed SQL Server; qa-fixture external-database is PostgreSQL only (FOLLOW-UPS §18c, #32233)"
-      },
       "automated": {
         "kind": "unit",
         "ref": "packages/drivers/driver-sql/src/sql-driver-mssql-dialect.test.ts, packages/services/service-analytics/src/__tests__/text-match-mssql-oracle.test.ts, packages/drivers/driver-sql/src/sql-driver-mssql-federation-conformance.test.ts (live, skipped without OS_TEST_MSSQL_URL)"
@@ -3229,6 +3345,12 @@
           "date": "2026-11-15",
           "change": "acceptance[3].verify names `--reporter=tree`, the reporter that prints the one line per pin file this is scored on: in a runner's non-TTY shell vitest's default reporter prints the run's totals only (RUNNER.md's environment facts; QA run #33784's note 10, comment 6893243542). No clause or threshold changed. Card #33969",
           "ref": "#34068"
+        },
+        {
+          "revision": 3,
+          "date": "2026-12-22",
+          "change": "blocked is lifted: the area recipe qa-oracle-sqlserver-containers provisions a SQL Server, first stood up by QA record #42775. Its reads passed there and its write clause failed on product defects fixed since, so the clauses stand as written. Not re-run",
+          "ref": "#42853"
         }
       ]
     },
@@ -3237,7 +3359,7 @@
       "title": "Mobile push: a device registers under the caller's session with its server origin, the push service boots on the hosted relay only where requires names push, and an air-gapped or unrequested push key says why at boot",
       "since": "v18.4",
       "status": "active",
-      "revision": 3,
+      "revision": 4,
       "priority": "P2",
       "surface": "mixed",
       "personas": [
@@ -3289,7 +3411,7 @@
         {
           "clause": "with 'push' in requires the push service boots on the hosted relay, and an unbound server is told once at ready that nothing is delivered yet",
           "oracle": "log",
-          "verify": "the boot log reads 'PushServicePlugin: push service registered (apns, fcm through the hosted push relay)', and after kernel:ready the warning 'PushServicePlugin: this server is not bound to the cloud, so the hosted push relay delivers nothing until it is. …'; the server stays up (packages/services/service-push/src/push-plugin.ts#PushServicePlugin). The push channel mounts lazily, on the first delivery that needs it, so its own '[messaging] push channel registered …' line is not expected at boot. Every info-level boot also prints '[messaging] channel provider registered: push (resolved per lookup)', push requested or not: service-messaging registers the lazy push provider at kernel:ready (packages/services/service-messaging/src/messaging-service-plugin.ts; the line is packages/services/service-messaging/src/messaging-service.ts#registerChannelProvider). It is not the push channel's mount announcement and is evidence of nothing here",
+          "verify": "the boot log reads 'PushServicePlugin: push service registered (apns, fcm through the hosted push relay)', and after kernel:ready the warning 'PushServicePlugin: this server is not bound to the cloud, so the hosted push relay delivers nothing until it is. …'; the server stays up (packages/services/service-push/src/push-plugin.ts#PushServicePlugin). The push channel mounts lazily, on the first delivery that needs it, so its own '[messaging] push channel registered …' line proves nothing here: QA record #42775 saw it on a push boot, earlier runs did not. Every info-level boot also prints '[messaging] channel provider registered: push (resolved per lookup)', push requested or not: service-messaging registers the lazy push provider at kernel:ready (packages/services/service-messaging/src/messaging-service-plugin.ts; the line is packages/services/service-messaging/src/messaging-service.ts#registerChannelProvider). It is not the push channel's mount announcement and is evidence of nothing here",
           "evidence": "the two log lines"
         },
         {
@@ -3346,6 +3468,12 @@
           "date": "2026-11-15",
           "change": "fixture-text correction, no clause change. fixtures.knownGaps[2] CLOSED: the scratch boots were booted by QA runs #33853 and #33914 and every quoted line printed verbatim. Source records: QA record #33853 (comment 6894307378) and QA record #33914 (comment 6895723718) on #33761. Batch D of the #33761 close-out, card #33966",
           "ref": "#33984"
+        },
+        {
+          "revision": 4,
+          "date": "2026-12-22",
+          "change": "acceptance[3].verify: the '[messaging] push channel registered …' line may print on a push boot, so its presence is no finding. QA record #42775 read it. Not re-run",
+          "ref": "#42853"
         }
       ]
     },

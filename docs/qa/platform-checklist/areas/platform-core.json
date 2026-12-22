@@ -3,6 +3,56 @@
   "area": "platform-core",
   "axis": "package",
   "title": "Platform core — boot, health, console shell, metadata pipeline",
+  "fixtures": {
+    "$comment": "AREA-LEVEL standing fixtures. An item opts in with fixtures.provisioning = { use: \"<key>\", why: \"…\" }; the recipe is written ONCE here. It boots processes of the run's own from a scratch app and touches no repo file. Shape copied from qa-scratch-authz in areas/attachments-storage.json (#7716/#7670).",
+    "qa-two-replicas-redis": {
+      "title": "Two declared replicas (`os start` twice) on one Redis and one Postgres, from a scratch copy of the showcase whose own @objectstack/service-cluster registers an admitting multi-node gate",
+      "why": "The open tree registers no multi-node gate: packages/services/service-cluster/src/multi-node-gate.ts#checkMultiNodeAllowed fails closed when none is registered, os serve then drops the redis driver for the in-process one, and the split-brain guard refuses the declared topology at ClusterServicePlugin.init. So no declared multi-replica boot reaches kernel:ready on a stock tree, and the multi-replica items are blocked(fixture) without this recipe.",
+      "provenance": "QA record #42739 (2026-12-21) stood it up first, for ready-cluster-driver-health, shared-redis-cache-across-replicas and cluster-membership-heartbeat; QA record #42801 repeated it for multi-replica-package-change-refusal and settings-change-reaches-every-replica, and QA record #42765 used one declared replica of it for attachments-storage.multi-replica-local-root-refusal. The gate route is the CLI pin's own (packages/cli/test/serve-multi-node-gate-declaration.integration.test.ts#writeApp), with the real redis driver instead of the pin's memory stand-in",
+      "app": "showcase",
+      "requires": [
+        "a Redis server the run owns, so it can stop and start it",
+        "one PostgreSQL 16 database the run owns: os serve refuses a file database under this declaration (cli.serve-multi-replica-local-database-refusal)",
+        "the framework packages built, because the scratch app imports their dist"
+      ],
+      "sequence": [
+        {
+          "step": 1,
+          "call": "copy examples/app-showcase outside the repository and link its dependencies; add @objectstack/service-cluster and @objectstack/service-cluster-redis to its package.json dependencies",
+          "expect": "the copy boots on its own as a single node",
+          "source": "packages/cli/test/serve-multi-node-gate-declaration.integration.test.ts#writeApp"
+        },
+        {
+          "step": 2,
+          "call": "in the copy's node_modules, make @objectstack/service-cluster a small package of its own: an ESM entry that re-exports everything from the framework's built ESM entry of that package and then calls registerMultiNodeGate({ allowMultiNode() { return { allowed: true }; } }) imported from the same entry. Leave @objectstack/service-cluster-redis the real one",
+          "expect": "os serve imports this module from the host app, so the gate is registered on the instance it consults",
+          "source": "packages/services/service-cluster/src/multi-node-gate.ts#registerMultiNodeGate"
+        },
+        {
+          "step": 3,
+          "call": "set the environment both replicas share: OS_DATABASE_URL (the Postgres), OS_REDIS_URL, OS_CLUSTER_DRIVER=redis, OS_CLUSTER_REPLICAS=2, one OS_AUTH_SECRET, one OS_SECRET_KEY, both generated for the run, and storage: OS_STORAGE_LOCAL_ROOT_SHARED=true over one storage root both replicas use, or S3",
+          "expect": "without the storage declaration the boot is refused by design (attachments-storage.multi-replica-local-root-refusal scores that refusal); without a shared OS_AUTH_SECRET os start refuses (cli.start-multi-replica-auth-secret-refusal)",
+          "source": "packages/services/service-storage/src/multi-replica-local-root.ts#LOCAL_ROOT_SHARED_ENV"
+        },
+        {
+          "step": 4,
+          "call": "os start replica A on its own port and its own --home; wait for GET /api/v1/ready to answer 200; only then os start replica B on another port and another --home",
+          "expect": "A creates the schema before B starts. Started together, both create it",
+          "source": "packages/runtime/src/http-dispatcher.ts#withClusterReading (the cluster reading both answer)"
+        },
+        {
+          "step": 5,
+          "call": "PROVE THE PREMISE before any clause: search both boot logs for `[cluster] multi-node not authorized (`, and GET /api/v1/ready on each replica",
+          "expect": "no such line in either log, and each body carries cluster { driver: 'redis', reachable: true }. Either failing means the run is on the in-process driver and no verdict may rest on it",
+          "source": "packages/services/service-cluster/src/driver-health.ts#ClusterDriverHealth"
+        }
+      ],
+      "teardown": "stop both replicas, then Redis; drop the database and delete the scratch copy",
+      "knownGaps": [
+        "The gate is opened by the fixture. A verdict from this recipe says how declared replicas behave; it says nothing about who may run several nodes, which the gate's carrier in a distribution decides"
+      ]
+    }
+  },
   "items": [
     {
       "id": "platform-core.boot-health",
@@ -451,7 +501,7 @@
       "title": "The metadata registry is served over REST: /meta lists every registered type with its spec-derived create seed",
       "since": "v15",
       "status": "active",
-      "revision": 5,
+      "revision": 6,
       "priority": "P1",
       "surface": "api",
       "personas": ["seeded admin (admin@objectos.ai / admin123)"],
@@ -465,7 +515,7 @@
         "authenticated GET /api/v1/meta — the types listing (entries[]); capture the response",
         "check the entries against DEFAULT_METADATA_TYPE_REGISTRY (packages/spec/src/kernel/metadata-plugin.zod.ts): the built-in kinds the showcase registers are present (object, view, page, dashboard, app, action, report, dataset, flow, seed, mapping, permission, position, translation, email_template, doc, book, datasource, api, …)",
         "GET /api/v1/meta/types and capture it: the same handler as GET /meta at a second path, so its body equals steps[0]'s (the dogfood pin asserts the two bodies equal, #7526). The route ledger's 'richer types listing' note (packages/runtime/src/route-ledger.ts) is stale: there is no richer body",
-        "GET /api/v1/meta/view/showcase_task and confirm the stored view item is served with its authored shape (list + listViews + formViews keys)",
+        "GET /api/v1/meta/view/showcase_task and confirm the stored view item is served with its authored shape (list + listViews keys), then GET /api/v1/meta/form and confirm the task's forms are listed there (forms are items of their own, ADR-0159)",
         "GET /api/v1/meta/:type for 'view' and confirm the showcase's authored views are enumerated",
         "run the pinned create-seed contract: pnpm --filter @objectstack/dogfood exec vitest run test/meta-types-create-seed.dogfood.test.ts",
         "object-extension overlay: GET /api/v1/meta/object/showcase_account and confirm the additive fields contributed by examples/app-showcase/src/data/extensions/account.extension.ts (loyalty_tier select bronze/silver/gold/platinum, linkedin_url url, csat_score number 0–100) are present in the MERGED object — the extension carries priority 210 and never re-declares showcase_account (defineObjectExtension, merged at registerApp)",
@@ -493,7 +543,7 @@
         {
           "clause": "a stored item is retrievable by type+name with its authored shape: GET /api/v1/meta/view/showcase_task returns the task view gallery as authored",
           "oracle": "api",
-          "verify": "the response carries the authored keys (list, listViews incl. in_progress/board/gantt, formViews incl. wizard/quick)",
+          "verify": "the response carries the authored keys (list, listViews incl. in_progress/board/gantt) and no formViews; GET /api/v1/meta/form lists showcase_task.form, .tabbed, .wizard, .split and .quick",
           "evidence": "the response's key inventory"
         },
         {
@@ -544,7 +594,8 @@
           "change": "steps[2], acceptance[2] and acceptance[0].verify corrected. Checklist-accuracy findings of QA run #27438 (18.3.0 wave 3, parked on anchor #27377; slice S4, #28338): GET /meta/types is not a richer listing distinct from GET /meta, it is the same handler at a second path, and packages/qa/dogfood/test/meta-types-create-seed.dogfood.test.ts pins the two bodies equal (a live read at 3fd80337 answered byte-identical bodies); and that pin asserts more than acceptance[0].verify said (every seeded registered type's exact seed, and the parity). acceptance[2] is now the stronger parity clause. The stale route-ledger note is outside this file and is reported, not edited here. Re-read at 3fd80337",
           "ref": "#27438"
         },
-        { "revision": 5, "date": "2026-11-14", "change": "fixtures.knownGaps added (environment, ledger row 79 of #32908): acceptance[6]'s form screenshot needs a Console build and a browser, so an API-only slice records that half blocked(environment) and scores the round-trip", "ref": "#33351" }
+        { "revision": 5, "date": "2026-11-14", "change": "fixtures.knownGaps added (environment, ledger row 79 of #32908): acceptance[6]'s form screenshot needs a Console build and a browser, so an API-only slice records that half blocked(environment) and scores the round-trip", "ref": "#33351" },
+        { "revision": 6, "date": "2026-12-22", "change": "steps[3] and acceptance[3].verify: forms are a metadata type of their own (ADR-0159, protocol 19), so a view item carries no formViews; the forms are read at GET /api/v1/meta/form. QA record #42739 read it. Not re-run", "ref": "#42853" }
       ]
     },
     {
@@ -648,7 +699,7 @@
       "title": "The built-in apps a stock boot REGISTERS (Setup / Account) render every merged-nav destination; app-level and entry-level gates are enforced, not errored — and Studio's deliberate absence is asserted, never hunted",
       "since": "v15",
       "status": "active",
-      "revision": 26,
+      "revision": 27,
       "priority": "P0",
       "surface": "browser",
       "personas": [
@@ -670,10 +721,10 @@
       "steps": [
         "as admin, GET /api/v1/meta/app?id=setup and extract every merged nav destination — Setup is a SHELL of empty group anchors (packages/platform-objects/src/apps/setup.app.ts: group_users_org/access_sharing/apps_ai/routing_approvals/audit_data/company/currency_units/notifications/login_security/integrations_dev, with the System Overview entry nav_system_overview pinned above them) filled by SETUP_NAV_CONTRIBUTIONS (setup-nav.contributions.ts) plus capability-plugin contributions (plugin-security Positions/Permission Sets, plugin-sharing Sharing Rules/Record Shares, plugin-approvals, plugin-webhooks)",
         "GET /api/v1/meta/app with NO query first and record the names actually served — a stock boot answers exactly showcase_app, setup, account and workbench (the workbench is where a fresh sign-in lands, platform-core.console-login; this item does not walk its pages). Then GET /api/v1/meta/app?id=account (account.app.ts — Profile + Inbox/Security/Developer groups). ⚠️ GET /api/v1/meta/app?id=studio answers 200 {\"items\":[]} on every stock boot and that is the expected result (knownGap): record the absence as an assertion and move on — do NOT install @objectstack/studio to make the step runnable",
-        "as admin, hand-walk each destination in each app. At a window narrower than 1280 px a browser with no choice kept opens Setup and Account with the sidebar collapsed, and from 1280 px expanded (ui/packages/app-shell/src/layout/consoleSidebarRail.ts CONSOLE_SIDEBAR_RAIL_BELOW_WIDTH, ruling 7069868269 on objectstack#36112); a reader's own collapse or expand is kept per browser, on each side of that width. Collapsed, the sidebar is hidden, with no icon column (ruling 6973617688 on objectstack#35062): press the expand button at the page header's left edge, or press Ctrl/⌘+B, which does the same (ruling 7074574380 on objectstack#36112), to put it back beside the page before expanding any group — or rest the pointer on the window's left edge to float the full menu over the page; the float folds back after each chosen entry, so float it again for the next destination. EXPAND every nav group first: some render collapsed by default — Setup's Advanced group and Account's Developer group declare `expanded: false` (packages/platform-objects/src/apps/setup.app.ts, account.app.ts), and QA run #24557 found Setup's Configuration group collapsed as well — so a walk that never expands them never reaches their entries. Then navigate, wait for render, SCREENSHOT FIRST, then read the DOM — assert no pageerror, no 'failed to load', no blank <main>, no 'no actions configured' placeholder",
-        "Setup detail: confirm each settings URL entry (nav_settings_* → /apps/setup/system/settings/<namespace>) opens the settings namespace form — the 11 namespaces of a stock single-posture showcase boot, localization/company/branding/auth/access_policy/mail/sms/storage/ai/lifecycle/knowledge: the nav_settings_* entries of packages/platform-objects/src/apps/setup-nav.contributions.ts, plus nav_settings_branding, which packages/services/service-settings/src/settings-service-plugin.ts contributes only where no organization wall stands (Knowledge, nav_settings_knowledge, is contributed by packages/services/service-knowledge/src/knowledge-settings-contribution.ts only where the knowledge service is mounted, and the showcase mounts it: KnowledgeServicePlugin in examples/app-showcase/objectstack.config.ts, ADR-0161 K4; QA run #38417, at ff69bcab, read all 11 namespaces), and Users / Organization / Business Units / Teams / Sessions / OAuth Applications render. User preferences and identity links are not Setup destinations: open a user's record page, /_console/apps/setup/sys_user/record/ID (a row click on the Users list opens a side panel at ?recordId=, which is not that page: take the id from the row or the panel), and confirm the user page's Preferences and Linked Accounts tabs (packages/platform-objects/src/pages/sys-user.page.ts#SysUserDetailPage) render that user's rows",
+        "as admin, hand-walk each destination in each app. At a window narrower than 1280 px a browser with no choice kept opens Setup and Account with the sidebar collapsed, and from 1280 px expanded (ui/packages/app-shell/src/layout/consoleSidebarRail.ts CONSOLE_SIDEBAR_RAIL_BELOW_WIDTH, ruling 7069868269 on objectstack#36112); a reader's own collapse or expand is kept per browser, on each side of that width. Collapsed, the sidebar is hidden, with no icon column (ruling 6973617688 on objectstack#35062): press the expand button at the page header's left edge, or press Ctrl/⌘+B, which does the same (ruling 7074574380 on objectstack#36112), to put it back beside the page before expanding any group — or rest the pointer on the window's left edge to float the full menu over the page; the float folds back after each chosen entry, so float it again for the next destination. EXPAND every nav group first: some render collapsed by default — a group that declares `expanded: false`, as Account's Developer group does (packages/platform-objects/src/apps/setup.app.ts, account.app.ts), and QA run #24557 found Setup's Configuration group collapsed as well — so a walk that never expands them never reaches their entries. Then navigate, wait for render, SCREENSHOT FIRST, then read the DOM — assert no pageerror, no 'failed to load', no blank <main>, no 'no actions configured' placeholder",
+        "Setup detail: confirm each settings URL entry (nav_settings_* → /apps/setup/system/settings/<namespace>) opens the settings namespace form — the 12 namespaces of a stock single-posture showcase boot, localization/company/branding/auth/access_policy/calendar_feeds/mail/sms/storage/ai/lifecycle/knowledge: the nav_settings_* entries of packages/platform-objects/src/apps/setup-nav.contributions.ts, plus nav_settings_branding, which packages/services/service-settings/src/settings-service-plugin.ts contributes only where no organization wall stands (Knowledge, nav_settings_knowledge, is contributed by packages/services/service-knowledge/src/knowledge-settings-contribution.ts only where the knowledge service is mounted, and the showcase mounts it: KnowledgeServicePlugin in examples/app-showcase/objectstack.config.ts, ADR-0161 K4; QA run #38417, at ff69bcab, read all 11 namespaces), and Users / Organization / Business Units / Teams / Sessions / OAuth Applications render. User preferences and identity links are not Setup destinations: open a user's record page, /_console/apps/setup/sys_user/record/ID (a row click on the Users list opens a side panel at ?recordId=, which is not that page: take the id from the row or the panel), and confirm the user page's Preferences and Linked Accounts tabs (packages/platform-objects/src/pages/sys-user.page.ts#SysUserDetailPage) render that user's rows",
         "Studio detail is NOT walked from here — the app is not registered on a stock boot (knownGap), so there is no merged nav to render. Its metadata:resource lists and component surfaces (App Builder, All Metadata Types, Packages, API Console, Flow Runs, and the form designer on the form list) are reached through the console surface at /_console/studio/<pkg> and are covered by area studio-authoring. What THIS item asserts about Studio is the absence itself, per clause 6",
-        "Account detail: confirm Profile (account:profile_card), Preferences (nav_account_preferences, the account:preferences_card page: this account's language, this browser's theme and announcement switches; #39902, after the reading below, so a stock boot now shows one more Account destination than it records), Notification Settings (nav_account_notification_settings), Linked Accounts (nav_account_linked, the account:linked_accounts page; objectstack#41397), Active Sessions (sys_session/mine), API Keys (sys_api_key/mine), OAuth Applications (sys_oauth_application/mine) Connect an Agent (nav_connect_agent), Out of Office (nav_account_approval_delegations, which packages/plugins/plugin-approvals/src/approvals-plugin.ts contributes into the Inbox group) and Authorized AI Assistants (nav_authorized_assistants, which packages/plugins/plugin-auth/src/authorized-assistants-ui.ts contributes into the Security group) each render — 10 Account sidebar destinations and 54 Setup destinations for the admin on a stock single-org showcase boot (QA runs #41870 and #41871, at ce0c0e20; QA run #38417, at ff69bcab, read 10 Account and 55 Setup served, before Mobile App left). Recount both from the served payload each run. The Account ten are packages/platform-objects/src/apps/account.app.ts's sidebar entries less nav_account_memberships (gated on the org-scoping service, absent single-org), plus Connect an Agent (nav_connect_agent, packages/mcp/src/connect-ui.ts, the AI Assistant group's one entry, grp_account_ai_assistant), Out of Office and Authorized AI Assistants. Notifications (nav_account_notifications) and Approvals (nav_account_approvals) left Account in objectstack#39886 (the bell and the workbench own those pages): their absence is expected, and an Account entry for either is a FAIL. Mobile App (nav_account_mobile_app) is withdrawn until the mobile app is published (#39903): its absence is expected, while the page stays registered at …/component/account/mobile_app. The served Account tree also carries grp_account_menu (#39901), the avatar menu's rows (My Organizations, Create Organization, Account Settings, Setup), which the sidebar deliberately does not draw: they are walked from the account menu, not counted as sidebar destinations, so the served leaves no longer match the sidebar one for one. Setup's 54 include the knowledge service's two entries, nav_settings_knowledge and nav_knowledge_sync_states (packages/services/service-knowledge), now that the showcase mounts that service. Earlier readings: 46 read from source after #33933 took Knowledge (nav_settings_knowledge) out of the stock Setup tree (47 before it, after objectstack#34724 retired Setup › Packaged Actions, nav_packaged_actions, whose switch moved onto the action in Studio); QA runs #32953 (at 5fb79bc0) and #33087 (at 8e3d4a54) read 48 before objectstack#34724 (GET /api/v1/meta/app leaves, which match the nav source minus its gates). QA run #29877 read 46 at 589049b0, before Access policy (nav_settings_access_policy, the access_policy namespace) joined the Configuration group. Since QA run #28545's reading Setup's Packaged automation page retired under ADR-0146 D11, leaving Packaged Actions (nav_packaged_actions, automation:packaged-actions; #28785, itself retired by objectstack#34724), and its unfiltered Packages entry moved to Studio (#29547) (47 for #28927, 50 at eeec88d1 for QA run #28545, 48 re-measured at 3fd80337 for #28338, QA run #27481 read 44 and 8, QA run #24557 read 42 at 5b14b7f3, 45 on 2026-10-01, and #9453 recorded 43 and 7). Recount from the payload each run",
+        "Account detail: confirm Profile (account:profile_card), Preferences (nav_account_preferences, the account:preferences_card page: this account's language, this browser's theme and announcement switches; #39902, after the reading below, so a stock boot now shows one more Account destination than it records), Notification Settings (nav_account_notification_settings), Linked Accounts (nav_account_linked, the account:linked_accounts page; objectstack#41397), Active Sessions (sys_session/mine), API Keys (sys_api_key/mine), OAuth Applications (sys_oauth_application/mine) Connect an Agent (nav_connect_agent), Out of Office (nav_account_approval_delegations, which packages/plugins/plugin-approvals/src/approvals-plugin.ts contributes into the Inbox group) and Authorized AI Assistants (nav_authorized_assistants, which packages/plugins/plugin-auth/src/authorized-assistants-ui.ts contributes into the Security group) each render — 11 Account sidebar destinations and 56 Setup destinations for the admin on a stock single-org showcase boot (QA records #42725, #42739 and #42740; 10 and 54 in QA runs #41870 and #41871, at ce0c0e20; QA run #38417, at ff69bcab, read 10 Account and 55 Setup served, before Mobile App left). Recount both from the served payload each run. The Account ten are packages/platform-objects/src/apps/account.app.ts's sidebar entries less nav_account_memberships (gated on the org-scoping service, absent single-org), plus Connect an Agent (nav_connect_agent, packages/mcp/src/connect-ui.ts, the AI Assistant group's one entry, grp_account_ai_assistant), Out of Office and Authorized AI Assistants. Notifications (nav_account_notifications) and Approvals (nav_account_approvals) left Account in objectstack#39886 (the bell and the workbench own those pages): their absence is expected, and an Account entry for either is a FAIL. Mobile App (nav_account_mobile_app) is withdrawn until the mobile app is published (#39903): its absence is expected, while the page stays registered at …/component/account/mobile_app. The served Account tree also carries grp_account_menu (#39901), the avatar menu's rows (My Organizations, Create Organization, Account Settings, Setup), which the sidebar deliberately does not draw: they are walked from the account menu, not counted as sidebar destinations, so the served leaves no longer match the sidebar one for one. Setup's 56 include the knowledge service's two entries, nav_settings_knowledge and nav_knowledge_sync_states (packages/services/service-knowledge), now that the showcase mounts that service. Earlier readings: 46 read from source after #33933 took Knowledge (nav_settings_knowledge) out of the stock Setup tree (47 before it, after objectstack#34724 retired Setup › Packaged Actions, nav_packaged_actions, whose switch moved onto the action in Studio); QA runs #32953 (at 5fb79bc0) and #33087 (at 8e3d4a54) read 48 before objectstack#34724 (GET /api/v1/meta/app leaves, which match the nav source minus its gates). QA run #29877 read 46 at 589049b0, before Access policy (nav_settings_access_policy, the access_policy namespace) joined the Configuration group. Since QA run #28545's reading Setup's Packaged automation page retired under ADR-0146 D11, leaving Packaged Actions (nav_packaged_actions, automation:packaged-actions; #28785, itself retired by objectstack#34724), and its unfiltered Packages entry moved to Studio (#29547) (47 for #28927, 50 at eeec88d1 for QA run #28545, 48 re-measured at 3fd80337 for #28338, QA run #27481 read 44 and 8, QA run #24557 read 42 at 5b14b7f3, 45 on 2026-10-01, and #9453 recorded 43 and 7). Recount from the payload each run",
         "confirm the gated entries resolve to ABSENT-not-erroring for the admin: nav_organizations (requiresService org-scoping) is absent in single-org mode; nav_jwks Signing Keys is ABSENT for EVERY persona, admin included — the entry was removed in #7544 because sys_jwks declares apiEnabled:false, so its list answers OBJECT_API_DISABLED (404) for all callers and no permission gate could prune it; SSO Providers is absent unless OS_SSO_ENABLED (knownGap)",
         "sign in as the plain member: attempt to open Setup (app name setup) — capture the app-level refusal (App.requiredPermissions setup.access); open Account (declares no requiredPermissions) — capture it opening. Studio is not part of this comparison: it is absent for EVERY persona including the admin, so a member failing to reach it proves nothing about the gate (the same reasoning #7544 applied to nav_jwks)",
         "as the member, GET /api/v1/meta/app for a reachable app and confirm every manage_platform_settings-gated entry (API Keys, the manage_platform_settings settings URLs) is ABSENT from the member's payload — the server prunes, the client does not merely hide. JWKS is deliberately NOT in this list any more: it is absent for admins too, so finding it absent for a member proves nothing about the gate (#7544)",
@@ -869,7 +920,8 @@
         },
         { "revision": 24, "date": "2026-12-08", "change": "steps Account list and acceptance verify re-pointed: objectstack#39886 removed Account's Notifications (nav_account_notifications) and Approvals (nav_account_approvals) entries, so the stock single-org reading is 8 Account sidebar destinations, not 9, and the presence-gate example names nav_account_notification_settings in place of nav_account_approvals", "ref": "#39886" },
         { "revision": 25, "date": "2026-12-15", "change": "steps Account list re-pointed: the Account app's Linked Accounts entry (nav_account_linked) opens the account:linked_accounts console page instead of the sys_account list (ADR-0166 D5); it keeps its id, label, icon and requiresObject gate, so the destination count is unchanged. No clause changed", "ref": "#41397" },
-        { "revision": 26, "date": "2026-12-19", "change": "fixtures.requires[0] and steps[1]: a stock GET /api/v1/meta/app serves four apps, the workbench beside showcase_app, setup and account; steps[5]: Account draws 10 sidebar destinations (Out of Office and Authorized AI Assistants named beside Connect an Agent) and Setup serves 54 leaves, per QA runs #41870 and #41871, at ce0c0e20; knownGaps[2] no longer says the QA sandbox always denies the marketplace host; acceptance[4] cites the 10 vs 10 control of those runs. Re-read against main at 4cbf301e (dev-plugin.ts and serve.ts app-package loops, account.app.ts, approvals-plugin.ts, authorized-assistants-ui.ts); the 54 is the runs' reading, not re-measured here. Parked on #41775 by comment 7828266788", "ref": "#41775" }
+        { "revision": 26, "date": "2026-12-19", "change": "fixtures.requires[0] and steps[1]: a stock GET /api/v1/meta/app serves four apps, the workbench beside showcase_app, setup and account; steps[5]: Account draws 10 sidebar destinations (Out of Office and Authorized AI Assistants named beside Connect an Agent) and Setup serves 54 leaves, per QA runs #41870 and #41871, at ce0c0e20; knownGaps[2] no longer says the QA sandbox always denies the marketplace host; acceptance[4] cites the 10 vs 10 control of those runs. Re-read against main at 4cbf301e (dev-plugin.ts and serve.ts app-package loops, account.app.ts, approvals-plugin.ts, authorized-assistants-ui.ts); the 54 is the runs' reading, not re-measured here. Parked on #41775 by comment 7828266788", "ref": "#41775" },
+        { "revision": 27, "date": "2026-12-22", "change": "steps[3], steps[5] and steps[2] re-counted: 56 Setup and 11 Account sidebar destinations and 12 settings namespaces, calendar_feeds the new one; Setup has no Advanced group. QA records #42725 and #42740 counted them, #42739 too. Not re-run", "ref": "#42853" }
       ]
     },
     {
@@ -877,7 +929,7 @@
       "title": "Settings hub round-trip: a value saves, PERSISTS, reaches an observable consumer, audits, env-locks, tests honestly, and stores secrets as handles served MASKED — anonymous denied",
       "since": "v15",
       "status": "active",
-      "revision": 10,
+      "revision": 11,
       "priority": "P1",
       "surface": "mixed",
       "personas": [
@@ -887,7 +939,7 @@
       "fixtures": {
         "app": "showcase",
         "requires": [
-          "the 10 open-framework settings namespaces a stock boot serves: the 9 in builtinSettingsManifests (packages/services/service-settings/src/manifests: localization, company, branding, auth, access_policy, mail, sms, storage, ai; access_policy is tenant-scoped, ADR-0069) PLUS lifecycle (5 specifiers), which is NOT in that aggregate — ObjectQLPlugin registers it at kernel:ready whenever a SettingsService is present (packages/objectql/src/lifecycle/lifecycle-settings.ts). Enumerating only the manifests directory undercounts by one. The stock showcase also env-pins one key: examples/app-showcase/.env sets OS_LOCALIZATION_CURRENCY=USD, so on every stock boot localization.currency reads source 'env', locked, the console shows Locked by env on Default currency, and a PUT of currency answers 409 SETTINGS_LOCKED. That is the env lock working (steps' env-lock leg), not leakage from the runner's shell; keep currency out of the round-trip and source-badge legs",
+          "the 12 settings namespaces a stock showcase boot serves: the 10 in builtinSettingsManifests (packages/services/service-settings/src/manifests: localization, company, branding, auth, access_policy, calendar_feeds, mail, sms, storage, ai; access_policy is tenant-scoped, ADR-0069) PLUS lifecycle (5 specifiers), which is NOT in that aggregate — ObjectQLPlugin registers it at kernel:ready whenever a SettingsService is present (packages/objectql/src/lifecycle/lifecycle-settings.ts). The twelfth is knowledge, contributed by service-knowledge, which the showcase mounts. The stock showcase also env-pins one key: examples/app-showcase/.env sets OS_LOCALIZATION_CURRENCY=USD, so on every stock boot localization.currency reads source 'env', locked, the console shows Locked by env on Default currency, and a PUT of currency answers 409 SETTINGS_LOCKED. That is the env lock working (steps' env-lock leg), not leakage from the runner's shell; keep currency out of the round-trip and source-badge legs",
           "the settings service wired with a data engine so it swaps from in-memory to the sys_setting table, and with the sys_secret store + auditWriter (SettingsServicePlugin binds these on kernel:ready; the showcase stack mounts the engine)"
         ],
         "knownGaps": [
@@ -895,7 +947,7 @@
         ]
       },
       "steps": [
-        "as admin, GET /api/settings — capture the visible manifests (the 10 open-framework namespaces above, and no knowledge namespace: service-knowledge contributes it, with the ai embedder_* keys, only where it is mounted; the route is the SettingsService REST surface in settings-routes.ts)",
+        "as admin, GET /api/settings — capture the visible manifests (the 12 namespaces above; service-knowledge contributes knowledge, with the ai embedder_* keys, only where it is mounted, as the showcase does; the route is the SettingsService REST surface in settings-routes.ts)",
         "pick localization (an OBSERVABLE-CONSUMER namespace — packages/core/src/security/resolve-authz-context.ts reads localization.timezone/locale/currency onto ExecutionContext). GET /api/settings/localization — capture {manifest, values}; note the timezone value and its source. On a fresh database the timezone reads UTC with source 'default' and the currency holds no stored row, on an `os dev --seed-admin` boot as on any other: the dev admin seed writes no localization setting (ruling record 7359875657 on #39043; packages/plugins/plugin-auth/src/auth-plugin.ts), so the first-run checklist offers the browser's zone and currency there. Source reads 'tenant' before any PUT only where an administrator already saved the key",
         "change it: PUT /api/settings/localization { timezone: 'Asia/Tokyo' }; re-read GET /api/settings/localization and confirm the value persists and source is the scope, 'tenant' (localization scope is 'tenant'): on a fresh database the source flips from 'default'; where steps[1] already read 'tenant', the value is what round-trips. For the console badge (steps[5]) pick a localization key this run has not saved (e.g. default_country), so its source starts at 'default'",
         "prove EFFECT (not just the saved form): re-derive an ExecutionContext-dependent output and confirm it now resolves against the saved zone, not UTC. Two stock consumers serve: GET /api/v1/auth/me/localization (the resolved timezone the session carries), and a datetime the console renders — e.g. showcase_field_zoo's f_datetime on its record page, which shifts by exactly the zone offset. ⛔ The analytics date bucket has no stock observable (the only date-typed time dimension is due_date, and the seeded admin holds no export grant), so do not reach for it. If no localization effect is observable at all, fall back to branding.workspace_name visible in the console shell — but never tick effect off the form alone",
@@ -984,7 +1036,7 @@
           "evidence": "the two 401 bodies"
         },
         {
-          "clause": "each of the 10 open-framework namespaces resolves GET /api/settings/:ns with its manifest + values — no namespace 500s or serves an empty manifest",
+          "clause": "each of the 12 namespaces resolves GET /api/settings/:ns with its manifest + values — no namespace 500s or serves an empty manifest",
           "oracle": "api",
           "verify": "one GET per variant in variants[]; each returns {manifest, values} with the manifest's specifiers",
           "evidence": "the per-namespace responses"
@@ -1059,6 +1111,12 @@
           "date": "2026-12-03",
           "change": "steps[1], steps[2], steps[5] and acceptance[0].clause re-pointed: the `os dev --seed-admin` dev seed no longer writes the host's time zone or currency as the organization's settings (ruling record 7359875657, option A), so a fresh dev-seeded database reads timezone source 'default' and holds no currency row, as a production one does, and the round-trip is a flip from 'default' on every fresh boot. steps[1] no longer says the zone is already tenant-scoped (UTC in these containers). Not loosened: the PUT still has to persist, read back with source 'tenant', and the badge still has to flip on a key whose source was 'default' before the save",
           "ref": "#39043"
+        },
+        {
+          "revision": 11,
+          "date": "2026-12-22",
+          "change": "fixtures.requires[0], steps[0] and acceptance[12]: a stock showcase boot serves 12 settings namespaces. calendar_feeds joined builtinSettingsManifests (packages/services/service-settings/src/manifests/index.ts), and knowledge is served because the showcase mounts service-knowledge. QA record #42739 read it. Not re-run",
+          "ref": "#42853"
         }
       ]
     },
@@ -1176,10 +1234,10 @@
     },
     {
       "id": "platform-core.notification-center",
-      "title": "Notification center (bell / InboxPopover): badge counts distinct unread topics + pending approvals, repeats coalesce, per-group and global mark-read drop the badge",
+      "title": "Notification center (the bell: the inbox page on a desktop, the panel on a phone): badge counts distinct unread topics + pending approvals, repeats coalesce, per-group and global mark-read drop the badge",
       "since": "v16",
       "status": "active",
-      "revision": 8,
+      "revision": 9,
       "priority": "P1",
       "surface": "mixed",
       "personas": ["seeded admin (admin@objectos.ai / admin123)"],
@@ -1195,14 +1253,14 @@
         ]
       },
       "steps": [
-        "open the console as admin; the header bell's feed polls `sys_inbox_message` joined with `sys_notification_receipt` through the data API (objectui packages/app-shell/src/hooks/sharedUserFeeds.ts at the console pin), not GET /api/v1/notifications?view=mine — capture the initial inbox rows from those two reads. The approvals addend comes from a third poll, GET /api/v1/approvals/requests?status=pending&approverId=<the user's id, email and position:<p> identities>&limit=5, whose `total` is the count (useSharedPendingApprovalRequests in the same file), not from a sys_approval_request read",
+        "open the console as admin; the bell's feed polls `sys_inbox_message` joined with `sys_notification_receipt` through the data API (objectui packages/app-shell/src/hooks/sharedUserFeeds.ts at the console pin), not GET /api/v1/notifications?view=mine — capture the initial inbox rows from those two reads. The approvals addend comes from a third poll, GET /api/v1/approvals/requests?status=pending&approverId=<the user's id, email and position:<p> identities>&limit=5, whose `total` is the count (useSharedPendingApprovalRequests in the same file), not from a sys_approval_request read",
         "read the bell badge: it must equal distinct unread TOPICS (one topic, title and linked record or request) + pending approvals, NOT raw row count (#2765) — the recurring digest producing many identical rows must not inflate it to 9+ off one topic",
         "cross-check: count distinct unread groups from the payload by topic, title and the record or request action_url names (groupNotifications in inboxGrouping.ts) + pendingApprovalsCount and confirm it equals the rendered totalBadge",
-        "open the popover; confirm THREE tabs render: Notifications / Approvals / Activity",
+        "click the bell: at 768 px and wider it opens the full-page inbox (#36741), and at phone width (390 px) the panel (data-testid inbox-panel). On each confirm THREE tabs render: Notifications / Approvals / Activity",
         "confirm coalescing: repeats of the same topic and title about one record collapse into ONE expandable group with a ×N count pill; click the chevron to expand and reveal the members. The mention on the other record is its own row, opens that record, and stays unread when the first record's mentions are opened",
         "per-group mark-read: click a group's 'Mark read' → capture POST /api/v1/notifications/read {ids:[...]} on the wire (ONE request for the whole group, not N); the group's unread dot clears and the badge drops by one topic. ⚠️ Mark a group that nothing is still adding to (the mentions on one record, or a topic raised a fixed number of times), never the live showcase_scheduled_digest group: on a boot with OS_AUTOMATION_SCHEDULED_WORK_ENABLED=1 the digest lands a fresh unread row every minute, and one landing between the mark-read and the badge read re-opens the group, so the badge does not drop and a correct mark-read reads as a FAIL",
         "global mark-all-read: click 'Mark all read' → capture POST /api/v1/notifications/read/all; the notifications portion of the badge drops to 0; the approvals portion is unaffected",
-        "Approvals tab: confirm it shows the pending count with a 'View approvals' link to the app's system/approvals page — the tab is a count and a link, not a list of requests (objectui packages/app-shell/src/layout/InboxPopover.tsx) — and pendingApprovalsCount equals the `total` of the bell's own approvals read (step 0). There is no door for the my_pending view's count (GET /api/v1/meta/view/sys_approval_request.my_pending answers 404 and ?view=my_pending on the data list door 400 INVALID_FIELD), so cross-check it with the my_pending view's filter replayed over the data API",
+        "Approvals tab: confirm it shows the pending count, lists the pending requests, which can be decided in place (#34589), and links to the app's system/approvals page with 'View approvals' (ui/packages/app-shell/src/layout/InboxPopover.tsx) — and pendingApprovalsCount equals the `total` of the bell's own approvals read (step 0). There is no door for the my_pending view's count (GET /api/v1/meta/view/sys_approval_request.my_pending answers 404 and ?view=my_pending on the data list door 400 INVALID_FIELD), so cross-check it with the my_pending view's filter replayed over the data API",
         "persistence: reload; read-state persists — the marked rows read read: true in the post-reload GET /notifications (sys_notification_receipt upsert, ADR-0030); a row that flips back is either synthetic (its sys_inbox_message row has no notification_id — knownGap) or the receipt bug"
       ],
       "acceptance": [
@@ -1215,13 +1273,13 @@
         {
           "clause": "three tabs render (Notifications / Approvals / Activity)",
           "oracle": "screenshot",
-          "verify": "the popover shows all three TabsTrigger surfaces",
-          "evidence": "popover screenshot"
+          "verify": "the inbox page (desktop) and the panel (phone) each show all three tabs",
+          "evidence": "the inbox page's and the panel's screenshots"
         },
         {
           "clause": "repeats of one topic and title about one record COALESCE into one expandable group with a ×N pill; expanding reveals the members (a group of one renders as a plain row, no pill). The same title about two records is two rows, and opening one leaves the other unread",
           "oracle": "dom",
-          "verify": "after the screenshot confirms the popover rendered, assert the group row carries the ×N pill and the expanded list holds N members",
+          "verify": "after the screenshot confirms the inbox rendered, assert the group row carries the ×N pill and the expanded list holds N members",
           "evidence": "collapsed + expanded screenshots + DOM excerpt"
         },
         {
@@ -1302,6 +1360,12 @@
           "date": "2026-12-22",
           "change": "The bell groups by topic, title and the record or request a row links to, no longer by topic and title alone: mentions on two records were one entry that opened only the newest and marked both read (QA run #42800). steps[1], steps[2], steps[4], acceptance[0].verify, acceptance[2] and source[1] state the new key; acceptance[2] also requires two records to be two rows. The seeded approval.requested rows each link their own request and no longer coalesce, so fixtures.requires and steps[5] use repeated mentions on one record instead",
           "ref": "#42810"
+        },
+        {
+          "revision": 9,
+          "date": "2026-12-22",
+          "change": "title, steps[0], steps[3], steps[7], acceptance[1] and acceptance[5]: from 768 px up the bell sits in the sidebar and opens the full-page inbox (#36741, ui/packages/app-shell/src/views/inbox/inboxPageModel.ts isDesktopViewport); the panel is the phone's. Both draw the three tabs, and the Approvals tab lists the requests, decidable in place (#34589). QA record #42739 read it at both widths. Not re-run",
+          "ref": "#42853"
         }
       ]
     },
@@ -1724,7 +1788,7 @@
       "title": "The package manifest is enforced at the install boundary: an incompatible `engines` range is refused before the registry write, the namespace gate holds ownership, and a namespace-less runtime package has one derived",
       "since": "v15",
       "status": "active",
-      "revision": 11,
+      "revision": 12,
       "priority": "P1",
       "surface": "api",
       "personas": [
@@ -1752,7 +1816,7 @@
         "LEGACY leg: POST 'com.example.qa-manifest-probe-legacy' with NO `engines` and engine: { objectstack: '^(RT-1).0.0' } → expect refusal whose diagnostic names `engine.objectstack` as the source; repeat with '^RT.0.0' → expect install. The legacy range must be a FULL semver (the manifest schema's engine.objectstack regex wants major.minor.patch): a bare '^(RT-1)' is refused 400 VALIDATION_ERROR at parse and never reaches the handshake. This proves the third precedence rung is wired, not merely typed",
         "GRANDFATHERED: POST 'com.example.qa-manifest-probe-norange' with no `engines` and no `engine` at all → expect install, plus the server's `[protocol] package '…' declares no engines.protocol range` warning in the log",
         "UNPARSED: POST 'com.example.qa-manifest-probe-wsrange' with engines: { protocol: 'workspace:*' } → expect install, plus the `declares an unrecognized engines.protocol range` warning. This is the direction that would break every workspace-linked package if it inverted",
-        "NAMESPACE OWNERSHIP, three legs: (a) POST 'com.example.qa-manifest-probe-b' declaring namespace 'qa_mfp' — the one probe A already owns → expect refusal naming the namespace, the current owner and the incoming id; (b) re-POST probe A's OWN manifest unchanged (same id, same namespace) as a reinstall — POST /api/v1/packages?overwrite=true, since a plain re-POST of an installed id meets the install door's own already-installed refusal (api-backend.package-rest-lifecycle) before the namespace gate — → expect NO namespace conflict (reinstall/HMR is a normal path); (c) POST 'com.example.qa-manifest-probe-shared' declaring a shareable platform namespace (base / system / sys) → expect NO conflict (shareable namespaces are exempt)",
+        "NAMESPACE OWNERSHIP, three legs: (a) POST 'com.example.qa-manifest-probe-b' declaring namespace 'qa_mfp' — the one probe A already owns → expect refusal naming the namespace, the current owner and the incoming id; (b) re-POST probe A's OWN manifest unchanged (same id, same namespace) as a reinstall — POST /api/v1/packages?overwrite=true, since a plain re-POST of an installed id meets the install door's own already-installed refusal (api-backend.package-rest-lifecycle) before the namespace gate — → expect NO namespace conflict (reinstall/HMR is a normal path); (c) POST 'com.example.qa-manifest-probe-shared' declaring a platform namespace (base / system / sys) → expect 400 INVALID_REQUEST naming the reserved namespace, and nothing installed: the ownership gate exempts these names for the platform's own packages, and no author's package may claim one (packages/metadata-core/src/platform-reserved-markers.ts)",
         "NAMESPACE DERIVATION: POST id 'com.example.leave' with NO namespace declared → GET it back and read manifest.namespace; then POST 'com.example.holiday' WITH an explicit namespace 'timeoff' → GET it back and confirm the declared value survived untouched",
         "teardown: DELETE every scratch package created above, or simply discard the run's own file DB — the cheaper path a boot on its own port and DB makes free. ⚠️ Several legs here are NOT re-runnable in place (step 8b depends on probe A still being installed, and 8a stops being a conflict once probe A is gone), so a re-run starts from a clean DB rather than from the tail of the previous one"
       ],
@@ -1782,7 +1846,7 @@
           "evidence": "the two install responses and the two log lines"
         },
         {
-          "clause": "the install-time namespace gate holds OWNERSHIP on all three legs: a second package declaring a namespace another installed package already owns is refused, and the refusal names the namespace, the current owner and the incoming id; the SAME package re-declaring its own namespace is NOT a conflict; and a shareable platform namespace (base / system / sys) is exempt. One leg does not prove the gate — an over-strict gate breaks reinstall, an under-strict one lets a package silently take another's object-name prefix",
+          "clause": "the install-time namespace gate holds OWNERSHIP on all three legs: a second package declaring a namespace another installed package already owns is refused, and the refusal names the namespace, the current owner and the incoming id; the SAME package re-declaring its own namespace is NOT a conflict; and a platform namespace (base / system / sys) is refused to an author's package as reserved, before the ownership question. One leg does not prove the gate — an over-strict gate breaks reinstall, an under-strict one lets a package silently take another's object-name prefix",
           "oracle": "api",
           "verify": "the three probes of step 8; the conflict message must name all three identities (the ADR-0048 refusal text at registry.ts), not merely say 'conflict'",
           "evidence": "the three responses, with the conflict message quoted in full"
@@ -1880,6 +1944,12 @@
           "date": "2026-11-15",
           "change": "acceptance[1] scopes migrateCommand to the migrate-meta support floor. Loose end of #33031 (PR #33466): the clause said every declared target major at or below the runtime's carries `objectstack migrate meta --from <targetMajor>`, but checkProtocolCompat (packages/metadata-core/src/protocol-handshake.ts) leaves migrateCommand out when the target major is below MIGRATE_META_SUPPORT_FLOOR (16, held equal to the spec's MIGRATION_SUPPORT_FLOOR) and its message names the two remedies that apply. The clause also says every refusal carries targetMajor. The steps' probes (^(RT-1), ^(RT+1)) and the verify text are unchanged: on an 18 runtime ^(RT-1) targets 17, above the floor. Read from source at base 895783a1e8, not driven live",
           "ref": "#33618"
+        },
+        {
+          "revision": 12,
+          "date": "2026-12-22",
+          "change": "steps[7] and acceptance[4]: leg (c) is the refusal of a platform-reserved namespace. base, system and sys belong to the platform (packages/metadata-core/src/platform-reserved-markers.ts), so the install door answers 400 INVALID_REQUEST before the ownership gate and the exemption cannot be reached over HTTP. QA record #42739 met the refusal. Not re-run",
+          "ref": "#42853"
         }
       ]
     },
@@ -2012,7 +2082,7 @@
       "title": "sys_metadata_activation row contract: reads open / generic-data-API writes 405, one row per (metadata_type, package_id, name) with NO tenant column on the table at all, re-enable updates never deletes, and rows exist ONLY for the metadata types a shipped door writes — flow, action, position, permission, sharing_rule, webhook, queue, assignment_rule (the ADR-0126 scope wall, as ADR-0131 D2, D3 and D6 and ADR-0142 D1 and D5 widen it)",
       "since": "v17",
       "status": "active",
-      "revision": 10,
+      "revision": 11,
       "priority": "P2",
       "surface": "api",
       "personas": ["seeded admin (admin@objectos.ai / admin123)"],
@@ -2023,14 +2093,14 @@
           "the shipped switches as row producers: the flow toggle (POST /api/v1/automation/showcase_task_completed/toggle), the action activation door (POST /api/v1/actions/_activation/showcase_task/showcase_mark_done), and the security catalog activation door POST /api/v1/security/_activation/:type/:name for :type position, permission, sharing_rule and webhook — the door also switches queue and assignment_rule (ADR-0142 D1/D5), but the stock showcase declares neither (examples/app-showcase/src/coverage.ts records both as not yet demonstrated), so no stock switch writes those two (packages/runtime/src/domains/catalog-activation.ts — e.g. position legal, permission set showcase_auditor, the declared sharing rule showcase_share_new_inquiries_with_field_ops and the declared webhook showcase_task_changed (examples/app-showcase/src/automation/webhooks/index.ts, shipped isActive false); ⛔ never admin_full_access, which the last-admin guard refuses to switch off). Their own door contracts belong to automation.packaged-flow-disable-durable, api-backend.packaged-action-disabled-dispatch and access-security.security-catalog-activation-and-clone-doors — this item owns the ROWS they leave behind"
         ],
         "knownGaps": [
-          "metadata_type is an untyped Field.text (maxLength 100) with three writer sites and eight values in the tree — 'flow' (packages/services/service-automation/src/flow-activation-store.ts), 'action' (packages/objectql/src/action-activation.ts), and 'position' / 'permission' / 'sharing_rule' / 'webhook' / 'queue' / 'assignment_rule' (packages/runtime/src/domains/catalog-activation.ts, which constructs the shared store with the path's :type and closes that :type to exactly those six in CATALOG_ACTIVATION_SUBJECTS — sharing_rule since ADR-0131 D6, webhook since ADR-0131 D2/D6 put a stack-declared webhook under regime C, queue and assignment_rule since ADR-0142 D1/D5 gave a declared ownership queue and a declared assignment rule a switch). There is NO spec enum to pin: the variants below are enumerated BY HAND and deliberately carry no enumSource, so a further writer (ADR-0126 §8 pre-charts tool/skill) lands without failing any ratchet. Re-derive the writer list (grep the METADATA_TYPE literals and every `new ObjectStoreMetadataActivationStore(` call site) before scoring the scope wall, and bump this item's variants when a new writer ships — revision 3 is that bump for the catalog door, revision 5 the one for its sharing_rule :type, revision 8 the one for its webhook :type, revision 9 the one for its queue and assignment_rule :types",
+          "metadata_type is an untyped Field.text (maxLength 100) with three writer sites and nine values in the tree — 'flow' (packages/services/service-automation/src/flow-activation-store.ts), 'action' (packages/objectql/src/action-activation.ts), and 'position' / 'permission' / 'sharing_rule' / 'webhook' / 'queue' / 'assignment_rule' / 'agent' (packages/runtime/src/domains/catalog-activation.ts, which constructs the shared store with the path's :type and closes that :type to exactly those seven in CATALOG_ACTIVATION_SUBJECTS — sharing_rule since ADR-0131 D6, webhook since ADR-0131 D2/D6 put a stack-declared webhook under regime C, queue and assignment_rule since ADR-0142 D1/D5 gave a declared ownership queue and a declared assignment rule a switch). There is NO spec enum to pin: the variants below are enumerated BY HAND and deliberately carry no enumSource, so a further writer (ADR-0126 §8 pre-charts tool/skill) lands without failing any ratchet. Re-derive the writer list (grep the METADATA_TYPE literals and every `new ObjectStoreMetadataActivationStore(` call site) before scoring the scope wall, and bump this item's variants when a new writer ships — revision 3 is that bump for the catalog door, revision 5 the one for its sharing_rule :type, revision 8 the one for its webhook :type, revision 9 the one for its queue and assignment_rule :types",
           "the tenant-column leg is a SCHEMA probe, not a row probe: there is no organization_id column left to hand-seed (systemFields { tenant: false } — ADR-0131 D7 withdrew ADR-0126 D3's reserved-and-never-written column before it ever shipped), so it is staged by reading the physical column list and by an INSERT that NAMES the column and is refused. Its anti-vacuity control INSERT does land a row — that row is the run's own artifact and must be deleted before the restart (or the DB discarded)"
         ]
       },
       "steps": [
         "boot on its own port with that file DB; as admin flip EVERY shipped switch off — the flow toggle (showcase_task_completed), the action flip (showcase_mark_done), and the catalog door for one position, one permission set, one declared sharing rule and the declared webhook (POST /api/v1/security/_activation/position/showcase_legal, /permission/showcase_auditor, /sharing_rule/showcase_share_new_inquiries_with_field_ops and /webhook/showcase_task_changed, body {\"enabled\": false} — the webhook ships isActive false, so its switch-off writes a row and changes no delivery); capture the six 200s",
         "read the ledger through the open read path: GET /api/v1/data/sys_metadata_activation — capture every row; each carries the four declared ledger columns (metadata_type, name, package_id, active) beside the driver's id and the injected audit family, and NO tenant column: organization_id is ABSENT from the row's key set, never present-and-NULL on it. ⛔ Assert the KEY SET, never a value read — a value assertion of the shape `row.organization_id ?? null` is `null` for a column that does not exist, so it passes while measuring nothing (the dogfood pin was inverted into a key-set assertion for exactly this reason)",
-        "scope wall sweep: the distinct metadata_type set over ALL rows is exactly {'flow','action','position','permission','sharing_rule','webhook'} — the six values steps[0]'s stock switches write. The wall itself is eight values: those six plus 'queue' and 'assignment_rule', which the same catalog door writes for a declared queue or assignment rule (ADR-0142 D1/D5), and the stock showcase declares neither. Any other value (hook/capability/tool/skill/…) is a FAIL of the model, not a coverage discovery: hooks are code-only by ADR-0126 §3 amendment ruling 1 (no ledger row, no disable switch), and a capability is code-only on the regime with no switch (catalog-activation.ts CATALOG_ACTIVATION_SUBJECTS). Then probe the door's own wall: POST /api/v1/security/_activation/capability/showcase.export_data {\"enabled\": false} answers 400 naming the six types it switches (position, permission, sharing_rule, webhook, queue, assignment_rule), and POST /api/v1/security/_activation/position/everyone {\"enabled\": false} answers 400 (an audience anchor) — re-read the ledger: neither left a row. Position and permission rows are no longer foreign here: ADR-0131 D3 moved the on/off switch of a position and of a permission set off the catalog row into this ledger (regime C as ADR-0131 D6 amends ADR-0126 §3; readDisabledCatalogNames in packages/core/src/security/resolve-authz-context.ts reads these two types and never the row's active column), which supersedes the 2026-08-26 #12159 ruling that a packaged permission set rides its kind's own active field. sharing_rule rows are not foreign either: ADR-0131 D6 charts a package-declared sharing rule under regime C, and the same door writes its row (packages/runtime/src/domains/catalog-activation.ts, CATALOG_ACTIVATION_SUBJECTS) — an organization-authored sys_sharing_rule row keeps its own switch and writes none. webhook rows are not foreign either: ADR-0131 D2/D6 put a stack-declared webhook (defineStack({ webhooks })) under regime C, the same door writes its row (CATALOG_ACTIVATION_SUBJECTS, WEBHOOK_ACTIVATION_SUBJECT), and plugin-webhooks reads it back (packages/plugins/plugin-webhooks/src/declared-webhooks.ts#readWebhookActivation) — an organization-authored sys_webhook row keeps its own active field and writes none",
+        "scope wall sweep: the distinct metadata_type set over ALL rows is exactly {'flow','action','position','permission','sharing_rule','webhook'} — the six values steps[0]'s stock switches write. The wall itself is nine values: those six plus 'queue', 'assignment_rule' and 'agent', which the same catalog door writes for a declared queue, assignment rule (ADR-0142 D1/D5) or agent, and steps[0] switches none of them. Any other value (hook/capability/tool/skill/…) is a FAIL of the model, not a coverage discovery: hooks are code-only by ADR-0126 §3 amendment ruling 1 (no ledger row, no disable switch), and a capability is code-only on the regime with no switch (catalog-activation.ts CATALOG_ACTIVATION_SUBJECTS). Then probe the door's own wall: POST /api/v1/security/_activation/capability/showcase.export_data {\"enabled\": false} answers 400 naming the seven types it switches (position, permission, sharing_rule, webhook, queue, assignment_rule, agent), and POST /api/v1/security/_activation/position/everyone {\"enabled\": false} answers 400 (an audience anchor) — re-read the ledger: neither left a row. Position and permission rows are no longer foreign here: ADR-0131 D3 moved the on/off switch of a position and of a permission set off the catalog row into this ledger (regime C as ADR-0131 D6 amends ADR-0126 §3; readDisabledCatalogNames in packages/core/src/security/resolve-authz-context.ts reads these two types and never the row's active column), which supersedes the 2026-08-26 #12159 ruling that a packaged permission set rides its kind's own active field. sharing_rule rows are not foreign either: ADR-0131 D6 charts a package-declared sharing rule under regime C, and the same door writes its row (packages/runtime/src/domains/catalog-activation.ts, CATALOG_ACTIVATION_SUBJECTS) — an organization-authored sys_sharing_rule row keeps its own switch and writes none. webhook rows are not foreign either: ADR-0131 D2/D6 put a stack-declared webhook (defineStack({ webhooks })) under regime C, the same door writes its row (CATALOG_ACTIVATION_SUBJECTS, WEBHOOK_ACTIVATION_SUBJECT), and plugin-webhooks reads it back (packages/plugins/plugin-webhooks/src/declared-webhooks.ts#readWebhookActivation) — an organization-authored sys_webhook row keeps its own active field and writes none",
         "write-refusal probes, all three verbs: POST /api/v1/data/sys_metadata_activation {metadata_type:'action',name:'qa_probe',package_id:'qa',active:false}, PATCH /api/v1/data/sys_metadata_activation/<existing id> {active:true}, DELETE /api/v1/data/sys_metadata_activation/<existing id> — each answers 405 naming the refused operation and the allowed set; re-read confirms every row unchanged",
         "re-enable every switch flipped in step 1 — the SAME rows update to active true (same ids, row count unchanged, nothing vanished). The webhook is the exception to \"on\": switch it on and then back off ({\"enabled\": true}, then {\"enabled\": false}) so it ends in its declared state — left on, it posts a failed delivery to the placeholder hooks.example endpoint on every task change — and its one row updates both times",
         "uniqueness probe (direct DB): stop the server; in the sqlite file (a) INSERT a second row for an existing (metadata_type, package_id, name) triple — the declared unique:'global' index over those three columns refuses with a UNIQUE constraint error; (b) INSERT a second package-less row (package_id NULL) for an existing package-less (metadata_type, name) pair — the partial index uniq_sys_metadata_activation_packageless (rows WHERE package_id IS NULL, built at boot, not declared) refuses it; (c) CONTROL: INSERT a row for an existing (metadata_type, name) with a package_id no row carries — it lands; DELETE it. UNIQUE is NULL-distinct, which is why (b) needs the partial index. On a database an earlier release built, (c) is refused until os migrate apply retires the earlier (metadata_type, name) index: that path is platform-core.activation-ledger-package-key-upgrade, not this item, whose boot is fresh. There is still no tenant key part: the earlier unique:'organization' spelling asked the driver to prepend the tenant column in its COALESCE'd form (ADR-0120 D3) against the #5030 NULL-distinct hole, and with the column gone normalizeDeclaredIndex resolves tenantField to null (sys-metadata-activation.object.ts records it)",
@@ -2065,7 +2135,7 @@
         {
           "clause": "the scope wall: after exercising every shipped switch, rows exist ONLY for metadata_type ∈ {'flow','action','position','permission','sharing_rule','webhook','queue','assignment_rule'} — hand-enumerated, because no pinnable enum exists (the column is untyped Field.text; the values are string literals at the flow and action stores and the catalog door's closed :type set). Position and permission rows belong here since ADR-0131 D3 moved those two kinds' on/off switch off the catalog row into this ledger (written by POST /api/v1/security/_activation/:type/:name, read by readDisabledCatalogNames), superseding the #12159 'permission rides its own active field' ruling; sharing_rule rows belong here since ADR-0131 D6 charts a package-declared sharing rule under regime C and the same door writes them; webhook rows belong here since ADR-0131 D2/D6 put a stack-declared webhook under regime C and the same door writes them; queue and assignment_rule rows belong here since ADR-0142 D1/D5 put a declared ownership queue and a declared assignment rule under the same door, and a stock showcase run writes neither because the showcase declares none. A hook/capability (or any other) row is a FAIL of the model (ADR-0126 §3: hook reclassified code-only by amendment ruling 1; a capability is code-only with no switch), and the catalog door refuses every other :type, and the audience anchors, with a 400 that writes nothing",
           "oracle": "api",
-          "verify": "distinct metadata_type over the full table equals exactly the six values the stock switches write (steps[2]; the wall's other two, queue and assignment_rule, have no stock declaration to switch); the capability-type and audience-anchor door probes each answer 400 and the ledger's row count is unchanged after them; re-derive the writer list (the METADATA_TYPE literals and the `new ObjectStoreMetadataActivationStore(` call sites) first, per knownGaps — a new LEGITIMATE writer means this item needs a revision, a value outside the eight, or a stock run leaving a value outside the six, means the wall fell",
+          "verify": "distinct metadata_type over the full table equals exactly the six values the stock switches write (steps[2]; the wall's other three are queue, assignment_rule and agent); the capability-type and audience-anchor door probes each answer 400 and the ledger's row count is unchanged after them; re-derive the writer list (the METADATA_TYPE literals and the `new ObjectStoreMetadataActivationStore(` call sites) first, per knownGaps — a new LEGITIMATE writer means this item needs a revision, a value outside the nine, or a stock run leaving a value outside the six, means the wall fell",
           "evidence": "the distinct-set query result + the two door refusals with the unchanged row count + the writer-grep excerpt"
         },
         {
@@ -2105,7 +2175,7 @@
         "packages/core/src/utils/metadata-activation-store.ts#list — list() is the whole read path: scoped by metadata_type and by nothing else, because the ledger is deployment-wide and has no second axis. ⚠️ There is no org-row skip here any more — the module header records that the NULL-organization filter and the org-row skip both went with the column",
         "packages/runtime/src/api-exposure.ts#checkApiExposure (checkApiExposure — the 405 shape for a whitelisted-methods object)",
         "packages/services/service-automation/src/flow-activation-store.ts + packages/objectql/src/action-activation.ts (the flow and action metadata_type string literals)",
-        "packages/runtime/src/domains/catalog-activation.ts#handleCatalogActivationWrite (POST /security/_activation/:type/:name — the position, permission, sharing_rule, webhook, queue and assignment_rule writer; :type closed to those six (CATALOG_ACTIVATION_SUBJECTS), audience anchors refused, ADR-0126 §3 regime C as ADR-0131 D6 amends it and ADR-0142 D1/D5 extends it)",
+        "packages/runtime/src/domains/catalog-activation.ts#handleCatalogActivationWrite (POST /security/_activation/:type/:name — the position, permission, sharing_rule, webhook, queue, assignment_rule and agent writer; :type closed to those seven (CATALOG_ACTIVATION_SUBJECTS), audience anchors refused, ADR-0126 §3 regime C as ADR-0131 D6 amends it and ADR-0142 D1/D5 extends it)",
         "packages/core/src/security/resolve-authz-context.ts#readDisabledCatalogNames (ADR-0131 D3 — the ledger's position and permission rows are the catalog's on/off switch; the catalog row's active column is not read)",
         "packages/objectql/src/engine.ts#listDisabledActions (listDisabledActions — zero route consumers; the data-API read is the only operability surface)",
         "docs/adr/0126-packaged-metadata-customization-model.md §3 (scope wall + amendment ruling 1), §4 (row contract), §6 wall 3 (record the choice, never erase it) — ⚠️ §5 D3's 'the org column is reserved' bullet is WITHDRAWN, not merely unimplemented; §5's operator-gate half stands and is owned by access-security.activation-write-operator-gate",
@@ -2172,6 +2242,12 @@
           "date": "2026-11-10",
           "change": "title, steps[5], acceptance[1], negative[3], source[0] and source[2] re-keyed. ADR-0150 D4 (D8 row R4) widened the declared unique:'global' index to (metadata_type, package_id, name), so two packages may each hold a row for one name (sys-metadata-activation.object.ts), and the boot builds a partial index uniq_sys_metadata_activation_packageless that keeps one row per (metadata_type, name) among package-less rows (activation-ledger-packageless-index.ts). The item said one row per (metadata_type, name) over exactly two key parts, which no longer holds. The 18.3.0 upgrade path is platform-core.activation-ledger-package-key-upgrade. Checklist-accuracy finding of scoped sweep #32019 (#31727, #31831), read from source at 60f8149e",
           "ref": "#32019"
+        },
+        {
+          "revision": 11,
+          "date": "2026-12-22",
+          "change": "fixtures.knownGaps[0], steps[2], acceptance[4].verify and source[6]: the catalog door switches a seventh type, agent, so the wall is nine values (packages/runtime/src/domains/catalog-activation.ts CATALOG_ACTIVATION_SUBJECTS). The six values the stock switches write are unchanged. QA record #42739 read it. Not re-run",
+          "ref": "#42853"
         }
       ]
     },
@@ -3023,10 +3099,10 @@
     },
     {
       "id": "platform-core.home-admin-cluster-links",
-      "title": "Shell-hard-coded Administration targets + the retired System hub: every Administration target URL resolves to a real page (no RouteNotFound, no RecordDetailView for an object named 'system'), /apps/:app/system lands on the settings hub in one hop and every hub entry resolves, the five legacy system/* URLs redirect (users and organizations to their object routes, roles, positions and permissions to Studio's All metadata catalog in its environment scope), and a member's shell offers no Administration entry",
+      "title": "Shell-hard-coded Administration targets + the retired System hub: every Administration target URL resolves to a real page (no RouteNotFound, no RecordDetailView for an object named 'system'), /apps/:app/system lands on the settings hub in one hop and every hub entry resolves, the five legacy system/* URLs redirect (users and organizations to their object routes, roles, positions and permissions to Setup's access directory page), and a member's shell offers no Administration entry",
       "since": "v16",
       "status": "active",
-      "revision": 7,
+      "revision": 8,
       "priority": "P1",
       "surface": "browser",
       "personas": [
@@ -3047,7 +3123,7 @@
         "as admin, enumerate the Administration target list from source — UnifiedSidebar's adminItems: sys-settings → /apps/setup/system, sys-apps → …/system/apps, sys-marketplace → …/system/marketplace, sys-datasources → /apps/setup/metadata/datasource, sys-users → …/system/users, sys-orgs → …/system/organizations, sys-roles → …/system/roles, sys-config → …/system/settings (8 entries: sys-objects left with #28818, ADR-0146 D1 — Setup carries no metadata editor or catalog; sys-datasources keeps the canonical /metadata/datasource route, #3660, and stays in Setup, the one metadata type D1 keeps there). No sidebar renders this list at the pin (see knownGaps), so it is walked as URLs",
         "navigate to EVERY target URL directly: each lands on a real page — screenshot first, then assert no RouteNotFound, no 'No Apps Configured' empty state, and above all no RecordDetailView rendering for an object literally named 'system' (the historical failure: short words fell through to the record-id tail — objectui#3655's two measured landings)",
         "open /apps/setup/system: besides the console's app-id canonicalisation hop, which rewrites the alias /apps/setup/… to the package-id address /apps/com.objectstack.setup/… (canonicalAppPathname, ui/packages/app-shell/src/utils/appRoute.ts, #26183), it redirects in ONE hop to …/system/settings (SystemLandingRedirect — the SystemHubPage card wall, its cards and count badges, was retired by objectui#3743, carried out in objectui#10507), where SettingsHub lists the settings manifests the server returns for this user; click every hub entry the same way. The ungated bare system/ai-approvals route is ai.console-ai-surface-gating's subject, not this walk's",
-        "legacy redirects: navigate directly to /apps/setup/system/users, …/organizations, …/roles, …/positions, …/permissions. users and organizations redirect to their object routes per the #3655 map (users→sys_user, organizations→sys_organization list). roles, positions and permissions redirect in ONE hop to Studio's All metadata catalog in its environment scope (SystemCatalogRedirect → setupMetadataStudioPath, ADR-0146 D1, #28818; positions and permission sets are registry items, ADR-0131 D3): roles→/studio/~all/metadata/position?scope=environment [ADR-0090 D3 rename — 'Roles' and 'Positions' are one surface], positions→the same, permissions→/studio/~all/metadata/permission?scope=environment [#3655 decision A: the permission-set surface]. Each landing page renders",
+        "legacy redirects: navigate directly to /apps/setup/system/users, …/organizations, …/roles, …/positions, …/permissions. users and organizations redirect to their object routes per the #3655 map (users→sys_user, organizations→sys_organization list). roles, positions and permissions redirect in ONE hop to Setup's access directory page in its environment scope (SystemCatalogRedirect → setupMetadataStudioPath with Setup access, #37565; positions and permission sets are registry items, ADR-0131 D3): roles→/apps/setup/component/security/access-directory/position?scope=environment [ADR-0090 D3 rename — 'Roles' and 'Positions' are one surface], positions→the same, permissions→/apps/setup/component/security/access-directory/permission?scope=environment [#3655 decision A: the permission-set surface]. Each landing page renders",
         "as the plain member, open /home and one app: the shell offers no Administration entry anywhere — /home has no sidebar (HomeLayout omits it) and the top-bar Help menu offers documentation only; the server-side half (Setup app refusal for the member) is platform-core.builtin-apps-nav-render clause 2/3 — cross-reference, do not re-score here"
       ],
       "acceptance": [
@@ -3064,9 +3140,9 @@
           "evidence": "the redirect trace + the per-entry verdict table"
         },
         {
-          "clause": "the five legacy system/* URLs redirect and land on rendering pages — bookmarks and the URLs the retired hub once emitted keep working. users and organizations land on their object routes (sys_user, the sys_organization list — the #3655 map). roles and positions land in ONE hop on Studio's All metadata catalog at /studio/~all/metadata/position?scope=environment (the ADR-0090 rename, one surface under two vocabularies), and permissions at /studio/~all/metadata/permission?scope=environment (decision A: rules-and-assignments is layer 2) — Studio's catalog since #28818 (ADR-0146 D1: Setup carries no metadata catalog), never the sys_position / sys_permission_set object routes (ADR-0131 D3: positions and permission sets are registry items)",
+          "clause": "the five legacy system/* URLs redirect and land on rendering pages — bookmarks and the URLs the retired hub once emitted keep working. users and organizations land on their object routes (sys_user, the sys_organization list — the #3655 map). roles and positions land in ONE hop on Setup's access directory page at /apps/setup/component/security/access-directory/position?scope=environment (the ADR-0090 rename, one surface under two vocabularies), and permissions at /apps/setup/component/security/access-directory/permission?scope=environment (decision A: rules-and-assignments is layer 2) — Setup's own directory since #37565 for a reader who may open Setup (one who may not lands on Studio's All metadata catalog, ADR-0146 D1), never the sys_position / sys_permission_set object routes (ADR-0131 D3: positions and permission sets are registry items)",
           "oracle": "network",
-          "verify": "the navigation trace per legacy URL shows the redirect target: the object route for users and organizations, /studio/~all/metadata/TYPE?scope=environment for roles, positions and permissions, reached without a stop on any /apps/setup/metadata/… URL (the app-id canonicalisation hop to /apps/com.objectstack.setup/… may come first, canonicalAppPathname); the landing renders. QA run #28981 measured exactly these landings at 7fa9873f. A roles, positions or permissions URL landing on the Setup catalog (/apps/setup/metadata/TYPE) or on the sys_position / sys_permission_set object route is a pre-#28818 shape, so suspect the stale-console-bundle trap before scoring it",
+          "verify": "the navigation trace per legacy URL shows the redirect target: the object route for users and organizations, /apps/setup/component/security/access-directory/TYPE?scope=environment for roles, positions and permissions, reached without a stop on any /apps/setup/metadata/… URL (the app-id canonicalisation hop to /apps/com.objectstack.setup/… may come first, canonicalAppPathname); the landing renders. QA record #42739 measured these landings as the admin. A roles, positions or permissions URL landing on the Setup catalog (/apps/setup/metadata/TYPE) or on the sys_position / sys_permission_set object route is a pre-#28818 shape, and the admin landing on /studio/~all/metadata/TYPE a pre-#37565 one, so suspect the stale-console-bundle trap before scoring it",
           "evidence": "the five redirect traces + landings"
         },
         {
@@ -3085,7 +3161,7 @@
       "source": [
         "ui/packages/app-shell/src/layout/UnifiedSidebar.tsx (homeNavigation: base Home + Documentation, and the isWorkspaceAdmin-gated adminItems cluster — 8 entries since sys-objects left with #28818 — with the #3590 /system targeting note and the #3660 canonical datasource-route note; the target list this item walks; mounted only by ConsoleLayout, which sets the app context) + ui/packages/app-shell/src/console/home/HomeLayout.tsx (/home deliberately omits the sidebar)",
         "ui/apps/console/src/AppContent.tsx (SystemLandingRedirect: the bare …/system landing forwards to …/system/settings; SystemHubPage — its cards and count badges — retired by objectui#3743, carried out in objectui#10507) + ui/apps/console/src/pages/settings/SettingsHub.tsx (the registry-driven hub: the settings manifests the server returns for this user)",
-        "ui/apps/console/src/AppContent.tsx (SystemObjectRedirect — users and organizations, the #3655 object map and the measured pre-fix landings; SystemCatalogRedirect — roles, positions and permissions onto Studio's All metadata catalog in its environment scope through setupMetadataStudioPath since #28818, after objectui#7611 had moved them onto the Setup catalog; the ADR-0090 roles→position note and decision A's permissions→permission note) + ui/packages/app-shell/src/views/studio-design/setupMetadataRedirect.ts#setupMetadataStudioPath + ui/packages/app-shell/src/views/metadata-admin/catalog-scope.ts (ENVIRONMENT_SCOPE_QUERY, scope=environment) + the exported systemRoutes fragment",
+        "ui/apps/console/src/AppContent.tsx (SystemObjectRedirect — users and organizations, the #3655 object map and the measured pre-fix landings; SystemCatalogRedirect — roles, positions and permissions onto Setup's access directory page through setupMetadataStudioPath since #37565, or Studio's All metadata catalog for a reader without Setup access (#28818); the ADR-0090 roles→position note and decision A's permissions→permission note) + ui/packages/app-shell/src/views/studio-design/setupMetadataRedirect.ts#setupMetadataStudioPath + ui/packages/app-shell/src/views/metadata-admin/catalog-scope.ts (ENVIRONMENT_SCOPE_QUERY, scope=environment) + the exported systemRoutes fragment",
         "objectui apps/console/src/__tests__/AppContent.systemHubRoutes.test.tsx + AppContent.legacyRedirects.test.tsx (the objectui-side pins — see knownGaps)",
         "platform-core.builtin-apps-nav-render (owns the server-side Setup refusal for the member — this item owns the shell-hard-coded home cluster, which that item does not touch)"
       ],
@@ -3131,6 +3207,12 @@
           "date": "2026-11-04",
           "change": "steps[2], acceptance[1].verify, acceptance[2].verify and acceptance[3] corrected from QA run #29890 (W5-FAIL, at 589049b0): the console rewrites the alias /apps/setup to /apps/com.objectstack.setup (canonicalAppPathname, #26183), a hop the traces show beside the one redirect, and the Help menu offers Keyboard shortcuts only inside an app (on /home: All documentation, Online documentation, About). Read at base f68b47ca",
           "ref": "#29906"
+        },
+        {
+          "revision": 8,
+          "date": "2026-12-22",
+          "change": "title, steps[3], acceptance[2] and source[2]: for a reader who may open Setup, roles, positions and permissions land on Setup's access directory page (/component/security/access-directory/TYPE?scope=environment, #37565, ui/apps/console/src/AppContent.tsx SystemCatalogRedirect), not on Studio's catalog, which stays the landing for one who may not. QA record #42739 read it. Not re-run",
+          "ref": "#42853"
         }
       ]
     },
@@ -3465,7 +3547,7 @@
       "title": "Theme mode: dark/light apply the root class immediately and survive reload via localStorage (object-ui-theme, the console shell's storage key); system/auto resolves the OS preference at evaluation time (#2942 — never a dead 'auto' class); no half-themed surface after a toggle",
       "since": "v15",
       "status": "active",
-      "revision": 2,
+      "revision": 3,
       "priority": "P2",
       "surface": "browser",
       "personas": ["seeded admin (admin@objectos.ai / admin123)"],
@@ -3474,7 +3556,7 @@
         "requires": ["any stock console boot; a driver that can emulate the OS color-scheme preference (CDP prefers-color-scheme override) for the system-mode cells"]
       },
       "steps": [
-        "open the console; open the avatar menu in the AppHeader and find Theme under its Preferences group (the ModeToggle lives in that dropdown, not as a standalone top-bar button); read the initial documentElement class and localStorage['object-ui-theme']",
+        "open the console; open Account → Preferences (the avatar menu's Account Settings) and find the theme control there; the avatar menu no longer holds one; read the initial documentElement class and localStorage['object-ui-theme']",
         "pick Dark: documentElement gains class 'dark' IMMEDIATELY (no reload); the toggle shows the checkmark on Dark; screenshot a data-dense surface (list + header + sidebar) and confirm no half-themed region (a light-styled panel inside the dark shell)",
         "reload: the dark class is present on load (localStorage read at provider init); localStorage carries 'dark'",
         "pick Light: class flips to 'light' immediately; reload-persists the same way",
@@ -3509,7 +3591,7 @@
       "traps": ["shared-browser-tab", "hydration-race"],
       "source": [
         "objectui packages/app-shell/src/chrome/ThemeProvider.tsx (the storageKey PROP, whose default 'vite-ui-theme' the console overrides; initial read), (the class effect — 'auto'/'system' resolve matchMedia ONCE per evaluation; the #2942 note: branching on 'system' alone sent 'auto' into classList.add('auto'), a class no Tailwind variant matches), (setTheme persists then applies) + packages/app-shell/src/console/ConsoleShell.tsx (mounts ThemeProvider with storageKey=\"object-ui-theme\": the key this item reads)",
-        "objectui packages/app-shell/src/layout/ModeToggle.tsx (the three-way menu with checkmarks) + AppHeader.tsx (mounted inside the avatar dropdown's Preferences group, beside the language switcher)",
+        "objectui packages/app-shell/src/layout/ModeToggle.tsx (the three-way menu with checkmarks) + the Account app's Preferences page, where the control sits since it left the avatar menu",
         "objectui#2942 (the auto-class regression this item's last step re-probes)"
       ],
       "history": [
@@ -3524,6 +3606,12 @@
           "date": "2026-10-13",
           "change": "the storage key and the toggle's location corrected in the title, steps[0] and [5], acceptance[0] and source[0] and [1] (stale step text, #23104 C0; parked on #23121, carried by #23169; also reported on #21782's closeout). The console's ThemeProvider is mounted by ConsoleShell.tsx with storageKey=\"object-ui-theme\"; 'vite-ui-theme' is only the provider's default prop, which the console overrides. ModeToggle lives under the AppHeader's avatar menu, in its Preferences group. QA run #23163 read the key object-ui-theme live (objectstack 36b2889c, objectui 1fb1ced36243). Re-read from objectui source at that pin, still this repo's .objectui-sha: ConsoleShell.tsx, ThemeProvider.tsx, AppHeader.tsx. No clause's verdict logic changed",
           "ref": "#23169"
+        },
+        {
+          "revision": 3,
+          "date": "2026-12-22",
+          "change": "steps[0] and source[1]: the theme control moved from the avatar menu to Account → Preferences. QA record #42739 read it. Not re-run",
+          "ref": "#42853"
         }
       ]
     },
@@ -4517,7 +4605,7 @@
       "title": "Packages that share a namespace keep each behavioural name unique across it: a second co-owner holding a sharing rule, queue, assignment rule, hook, job, app, page, dashboard, report, book, cube or tool name is refused at os validate, os build and install, while base, system and sys are exempt",
       "since": "v18.4",
       "status": "active",
-      "revision": 5,
+      "revision": 6,
       "priority": "P1",
       "surface": "mixed",
       "personas": ["developer at the CLI", "admin (the seeded admin): the install leg"],
@@ -4532,7 +4620,7 @@
         "os validate and objectstack build on a stack that composes both qa_n packages; record exit codes and output",
         "install each build of com.qa.n-two into the boot that holds com.qa.n-one; record status and body for each, then GET /api/v1/packages",
         "os validate the packages[] stack whose residual items repeat qa_board; record the exit code and output",
-        "repeat the install leg in the shareable namespace base with the fresh-id pair: install com.qa.b-one, then com.qa.b-two; record each answer"
+        "the shareable namespace base, with the fresh-id pair: run os validate on a stack composing com.qa.b-one and com.qa.b-two and record the exit; then install com.qa.b-one and record the refusal"
       ],
       "acceptance": [
         {
@@ -4554,10 +4642,10 @@
           "evidence": "the os validate exit code and output, and the pin file's vitest summary line with the subject sha"
         },
         {
-          "clause": "the shareable namespaces base, system and sys are not judged",
+          "clause": "the shareable namespaces base, system and sys are not judged for a shared name, and no package a run installs can claim one",
           "oracle": "api",
-          "verify": "the install in base answers 200 (packages/objectql/src/namespace-co-owner-names.ts#isNamespaceJudged)",
-          "evidence": "the 200 answer"
+          "verify": "os validate exits 0 on the two packages sharing base and qa_board (packages/objectql/src/namespace-co-owner-names.ts#isNamespaceJudged); the install of either answers 400 INVALID_REQUEST naming the platform-reserved namespace (packages/metadata-core/src/platform-reserved-markers.ts), before any co-owner judgement, and nothing is installed",
+          "evidence": "the exit code + the 400 body"
         }
       ],
       "negative": [
@@ -4609,6 +4697,12 @@
           "date": "2026-11-14",
           "change": "fixtures.requires[0] and steps[3] give the shareable-namespace leg its own fresh-id pair (card #33330, row 224 of the #32908 close-out ledger; QA run #33089 comment 6850460138 on #32908). Repeating the install in base with the qa_n ids rebuilt com.qa.n-one under an id the boot already holds, so the door ran it as an upgrade of the installed package (exit 0, namespace moved to base) and never judged two co-owners of base; com.qa.b-one and com.qa.b-two make the leg judge what acceptance[3] states. No acceptance clause changed. Read from source at base 87330e89, not driven live",
           "ref": "#33330"
+        },
+        {
+          "revision": 6,
+          "date": "2026-12-22",
+          "change": "steps[3], acceptance[3], fixtures.requires[0] and the title's reading: base, system and sys are the platform's own namespaces, so the install door refuses them 400 before any co-owner judgement (packages/metadata-core/src/platform-reserved-markers.ts). The 'not judged' half is read at os validate, the one door that reaches it. QA record #42739 read it. Not re-run",
+          "ref": "#42853"
         }
       ]
     },
@@ -4700,7 +4794,7 @@
       "title": "An 18.3.0 database's activation ledger moves to the (metadata_type, package_id, name) key on its first boot: the package-less index is built, each package-less row binds to its one holder, ambiguous and environment rows stay null, a second boot writes nothing, and os migrate plan offers the old index as a safe replacement",
       "since": "v18.4",
       "status": "active",
-      "revision": 4,
+      "revision": 5,
       "priority": "P1",
       "surface": "mixed",
       "personas": ["operator at the CLI, with direct access to the database file"],
@@ -4716,7 +4810,7 @@
       },
       "steps": [
         "os migrate plan against the untouched 18.3.0-shaped copy, before any boot of this tree; record the operations offered for sys_metadata_activation",
-        "boot this tree on the copy (boot 1); read the boot log; then, with the server stopped, read the indexes on sys_metadata_activation (PRAGMA index_list('sys_metadata_activation')) and every row",
+        "An 18.3.0 database also needs `os migrate protocol --to 19 --apply` before this tree serves it: the boot refuses FORM_TYPE_SWITCH_REQUIRED and writes nothing (packages/runtime/src/form-type-switch-boot-guard.ts). On route (a) run it now. Then boot this tree on the copy (boot 1); read the boot log; then, with the server stopped, read the indexes on sys_metadata_activation (PRAGMA index_list('sys_metadata_activation')) and every row",
         "os migrate plan; record the operation offered for the earlier (metadata_type, name) index; os migrate apply, then os migrate plan again. ⛔ Before boot 2, not after it: a boot's schema sync applies that replacement itself once the package-less index stands",
         "boot it again (boot 2); read the log and the rows",
         "boot the conflict copy; read the log; delete one of the two rows, restart, and read the indexes"
@@ -4795,6 +4889,12 @@
           "date": "2026-11-15",
           "change": "fixtures.requires[0] route (b) and requires[1] re-pointed (rows 106 and 218 of ledger 6896511848 on #33761; QA runs #33853 at a557fa38 and #33914 at b914e724). Dropping uniq_sys_metadata_activation_packageless alone left this release's three-column key (metadata_type, package_id, name) standing, so plan 1 and plan 2 never showed acceptance[3]'s create_index then replace_unique_index; both runs had to drop that key and recreate 18.3.0's UNIQUE (metadata_type, name) as uniq_sys_metadata_activation_metadata_type_name. Route (b) now says so, requires[1]'s pair needs that recreated index dropped too, and the two-holder name names the composeStacks scratch app both runs used. No clause changed. Index names read at base 0ac112fc (sys-metadata-activation.object.ts, schema-drift.ts buildIndexName)",
           "ref": "#34004"
+        },
+        {
+          "revision": 5,
+          "date": "2026-12-22",
+          "change": "steps[1]: on route (a) the copy is migrated to protocol 19 before boot 1, because a protocol-19 boot refuses an 18.3.0 database with FORM_TYPE_SWITCH_REQUIRED (packages/runtime/src/form-type-switch-boot-guard.ts). QA record #42739 read it on a real 18.3.0 database. Not re-run",
+          "ref": "#42853"
         }
       ]
     },
@@ -4908,7 +5008,7 @@
       "title": "An 18.3.0 database's stored references gain the package that holds them on the first boot: grants, binding suggestions, managed sharing rules, queue members, assignment cursors, open approvals, paused runs, flow credentials, connector connections and email templates are bound to their one holder, refused names stay null with one warning per table, dispatch keys are re-keyed by package, and a second boot writes nothing",
       "since": "v18.4",
       "status": "active",
-      "revision": 5,
+      "revision": 6,
       "priority": "P1",
       "surface": "mixed",
       "personas": ["operator, with direct access to the database file", "admin (the seeded admin): the permission parity read"],
@@ -4922,7 +5022,7 @@
       },
       "steps": [
         "on the copy BEFORE the upgrade boot (18.3.0, or the planted copy), with every planted ledger switch in place, sign in as the granted member and read GET /api/v1/auth/me/permissions; keep the body. Read the same body on the fresh install",
-        "boot this tree on the copy; read the boot log; with the server stopped, read each planted row's new package column and every sys_flow_dispatch key",
+        "An 18.3.0 database also needs `os migrate protocol --to 19 --apply` before this tree serves it: the boot refuses FORM_TYPE_SWITCH_REQUIRED and writes nothing (packages/runtime/src/form-type-switch-boot-guard.ts). On route (a) run it now. Then boot this tree on the copy; read the boot log; with the server stopped, read each planted row's new package column and every sys_flow_dispatch key",
         "restart; read the same permissions body as the member; then boot once more and diff every row"
       ],
       "acceptance": [
@@ -5004,6 +5104,12 @@
           "date": "2026-12-09",
           "change": "fixtures.requires[0] route (a) says where the planted lifecycle-classed rows are read after the upgrade boot (ruling 7535247132 on #40440, PR #40527): 18.3.0's `os dev` kept them, the paused sys_automation_run among them, in X.telemetry.db, and this tree's first serving boot copies them into X.db once and stops reading the sibling (packages/cli/src/utils/telemetry-merge-back.ts), so steps[1] and steps[2] read their new package column in X.db, not in the sibling, which the boot leaves unchanged. The fixture keeps its sibling: 18.3.0 really wrote one. No clause changed. Read from source at base 85c3a4cc, not driven live",
           "ref": "#40529"
+        },
+        {
+          "revision": 6,
+          "date": "2026-12-22",
+          "change": "steps[1]: on route (a) the copy is migrated to protocol 19 before the first boot, because a protocol-19 boot refuses an 18.3.0 database with FORM_TYPE_SWITCH_REQUIRED (packages/runtime/src/form-type-switch-boot-guard.ts). QA record #42739 read it on a real 18.3.0 database. Not re-run",
+          "ref": "#42853"
         }
       ]
     },
@@ -5012,7 +5118,7 @@
       "title": "Under declared replicas on Redis a runtime package change is refused 409 MULTI_REPLICA_PACKAGE_CHANGE_REFUSED on every package door, on marketplace install-local, and on a clone that would create a customization package; nothing is written",
       "since": "v18.4",
       "status": "active",
-      "revision": 1,
+      "revision": 2,
       "priority": "P1",
       "surface": "api",
       "personas": [
@@ -5024,8 +5130,12 @@
           "two replicas declared on Redis: a Redis server both reach (OS_REDIS_URL), ONE shared Postgres (OS_DATABASE_URL=postgres://…, never a file database: os serve refuses one under this declaration, cli.serve-multi-replica-local-database-refusal), OS_CLUSTER_DRIVER=redis with OS_CLUSTER_REPLICAS=2 on both, the same OS_AUTH_SECRET on both (os start refuses without one, cli.start-multi-replica-auth-secret-refusal), an app that declares @objectstack/service-cluster and @objectstack/service-cluster-redis, and a multi-node gate registered on the module instance os serve consults (packages/services/service-cluster/src/multi-node-gate.ts#registerMultiNodeGate). Two os start processes, each on its own port and its own home (--home), are replica A and replica B. Premise check before any clause: neither boot log carries `[cluster] multi-node not authorized (`, and GET /api/v1/ready on each answers a body whose cluster.driver is redis",
           "a scratch app package built with objectstack build (its dist/objectstack.json) for the install probes"
         ],
+        "provisioning": {
+          "use": "qa-two-replicas-redis",
+          "why": "unblocks every live clause of this item: the refusals on replica A and the unchanged lists on both. Without it a stock tree reaches none of them"
+        },
         "knownGaps": [
-          "BLOCKED(fixture) until a run provisions REPLICA_FIXTURE. The open tree registers no multi-node gate: checkMultiNodeAllowed fails closed when none is registered (packages/services/service-cluster/src/multi-node-gate.ts#checkMultiNodeAllowed), os serve then drops the redis driver for the in-process one, and the split-brain guard refuses the declared topology at ClusterServicePlugin.init, so no declared multi-replica boot on Redis reaches kernel:ready on a stock tree. The gate carriers ship with a distribution, not this repository. The unproven open-tree route is the one the CLI pin uses: an app whose own copy of @objectstack/service-cluster calls registerMultiNodeGate on the instance os serve imports from the host (packages/cli/test/serve-multi-node-gate-declaration.integration.test.ts#writeApp), here with the real redis driver instead of the pin's memory stand-in. The first run that boots two replicas that way names the recipe and lifts `blocked` in the same revision. FOLLOW-UPS §17c"
+          "CLOSED by the recipe qa-two-replicas-redis (QA record #42801, FOLLOW-UPS §17c). Where a run cannot provide Redis and Postgres, score the live clauses blocked(environment), fall back to the pins in automated.ref, and record which of the two the verdict rests on"
         ]
       },
       "steps": [
@@ -5058,10 +5168,6 @@
         "a package door that changes replica A alone (the list differs between A and B) is a FAIL",
         "reading these 409s on a single-node boot is wrong: each door proceeds as before when the declaration is absent (packages/runtime/src/multi-replica-package-refusal.ts#refuseMultiReplicaPackageChange)"
       ],
-      "blocked": {
-        "by": "fixture",
-        "ref": "fixture gap: no multi-node gate the open tree can register, so no declared multi-replica boot on Redis reaches kernel:ready (FOLLOW-UPS §17c, #32020)"
-      },
       "automated": {
         "kind": "unit",
         "ref": "packages/runtime/src/domains/packages-capability-gate.test.ts, packages/runtime/src/domains/automation-flow-clone-custom-package.test.ts, packages/runtime/src/domains/permission-set-clone.test.ts and packages/cloud-connection/src/marketplace-install-local-register-refusal.test.ts; no live spec boots declared replicas"
@@ -5080,6 +5186,12 @@
           "date": "2026-11-10",
           "change": "initial — multi-replica on Redis: runtime package changes and install-local are refused (#31751, #31712). Blocked(fixture): no multi-node gate in the open tree. Scoped sweep #32020 (epic #32022 M2), read from source at 43a51b55; no live run made",
           "ref": "#32020"
+        },
+        {
+          "revision": 2,
+          "date": "2026-12-22",
+          "change": "blocked is lifted: the area recipe qa-two-replicas-redis boots two declared replicas on the open tree, and QA record #42801 drove this item's clauses on it. Not re-run",
+          "ref": "#42853"
         }
       ]
     },
@@ -5088,7 +5200,7 @@
       "title": "GET /api/v1/ready reports the redis cluster driver's health under declared replicas: a cluster entry when it answers, and status degraded (still 200) when it does not; a single node's body is unchanged",
       "since": "v18.4",
       "status": "active",
-      "revision": 1,
+      "revision": 2,
       "priority": "P1",
       "surface": "api",
       "personas": [
@@ -5101,8 +5213,12 @@
           "a way to stop the Redis server and start it again during the run (its own process or container)",
           "for the control, a single-node showcase boot with no cluster variables"
         ],
+        "provisioning": {
+          "use": "qa-two-replicas-redis",
+          "why": "unblocks every live clause of this item: the healthy, degraded and recovered readings of /ready. Without it a stock tree reaches none of them"
+        },
         "knownGaps": [
-          "BLOCKED(fixture) until a run provisions REPLICA_FIXTURE. The open tree registers no multi-node gate: checkMultiNodeAllowed fails closed when none is registered (packages/services/service-cluster/src/multi-node-gate.ts#checkMultiNodeAllowed), os serve then drops the redis driver for the in-process one, and the split-brain guard refuses the declared topology at ClusterServicePlugin.init, so no declared multi-replica boot on Redis reaches kernel:ready on a stock tree. The gate carriers ship with a distribution, not this repository. The unproven open-tree route is the one the CLI pin uses: an app whose own copy of @objectstack/service-cluster calls registerMultiNodeGate on the instance os serve imports from the host (packages/cli/test/serve-multi-node-gate-declaration.integration.test.ts#writeApp), here with the real redis driver instead of the pin's memory stand-in. The first run that boots two replicas that way names the recipe and lifts `blocked` in the same revision. FOLLOW-UPS §17c"
+          "CLOSED by the recipe qa-two-replicas-redis (QA record #42739, FOLLOW-UPS §17c). Where a run cannot provide Redis and Postgres, score the live clauses blocked(environment), fall back to the pins in automated.ref, and record which of the two the verdict rests on"
         ]
       },
       "steps": [
@@ -5137,10 +5253,6 @@
       "traps": [
         "cache-staleness"
       ],
-      "blocked": {
-        "by": "fixture",
-        "ref": "fixture gap: no multi-node gate the open tree can register, so no declared multi-replica boot on Redis reaches kernel:ready (FOLLOW-UPS §17c, #32020)"
-      },
       "automated": {
         "kind": "unit",
         "ref": "packages/runtime/src/http-dispatcher.ready.test.ts and packages/services/service-cluster/src/driver-health.test.ts; no live spec boots declared replicas"
@@ -5157,6 +5269,12 @@
           "date": "2026-11-10",
           "change": "initial — multi-replica on Redis: /ready reports the cluster driver's health (#31711). Blocked(fixture): no multi-node gate in the open tree. Scoped sweep #32020 (epic #32022 M2), read from source at 43a51b55; no live run made",
           "ref": "#32020"
+        },
+        {
+          "revision": 2,
+          "date": "2026-12-22",
+          "change": "blocked is lifted: the area recipe qa-two-replicas-redis boots two declared replicas on the open tree, and QA record #42739 drove this item's clauses on it. Not re-run",
+          "ref": "#42853"
         }
       ]
     },
@@ -5165,7 +5283,7 @@
       "title": "Under declared replicas on Redis each replica keeps a membership key alive by heartbeat and lists itself in the roster; a killed replica drops out within the TTL and a stopped one at once",
       "since": "v18.4",
       "status": "active",
-      "revision": 1,
+      "revision": 2,
       "priority": "P2",
       "surface": "mixed",
       "personas": [
@@ -5177,8 +5295,12 @@
           "two replicas declared on Redis: a Redis server both reach (OS_REDIS_URL), ONE shared Postgres (OS_DATABASE_URL=postgres://…, never a file database: os serve refuses one under this declaration, cli.serve-multi-replica-local-database-refusal), OS_CLUSTER_DRIVER=redis with OS_CLUSTER_REPLICAS=2 on both, the same OS_AUTH_SECRET on both (os start refuses without one, cli.start-multi-replica-auth-secret-refusal), an app that declares @objectstack/service-cluster and @objectstack/service-cluster-redis, and a multi-node gate registered on the module instance os serve consults (packages/services/service-cluster/src/multi-node-gate.ts#registerMultiNodeGate). Two os start processes, each on its own port and its own home (--home), are replica A and replica B. Premise check before any clause: neither boot log carries `[cluster] multi-node not authorized (`, and GET /api/v1/ready on each answers a body whose cluster.driver is redis",
           "redis-cli against the same Redis, and the default cluster key prefix os:"
         ],
+        "provisioning": {
+          "use": "qa-two-replicas-redis",
+          "why": "unblocks every live clause of this item: two member keys, a killed replica and a stopped one. Without it a stock tree reaches none of them"
+        },
         "knownGaps": [
-          "BLOCKED(fixture) until a run provisions REPLICA_FIXTURE. The open tree registers no multi-node gate: checkMultiNodeAllowed fails closed when none is registered (packages/services/service-cluster/src/multi-node-gate.ts#checkMultiNodeAllowed), os serve then drops the redis driver for the in-process one, and the split-brain guard refuses the declared topology at ClusterServicePlugin.init, so no declared multi-replica boot on Redis reaches kernel:ready on a stock tree. The gate carriers ship with a distribution, not this repository. The unproven open-tree route is the one the CLI pin uses: an app whose own copy of @objectstack/service-cluster calls registerMultiNodeGate on the instance os serve imports from the host (packages/cli/test/serve-multi-node-gate-declaration.integration.test.ts#writeApp), here with the real redis driver instead of the pin's memory stand-in. The first run that boots two replicas that way names the recipe and lifts `blocked` in the same revision. FOLLOW-UPS §17c",
+          "CLOSED by the recipe qa-two-replicas-redis (QA record #42739, FOLLOW-UPS §17c). Where a run cannot provide Redis and Postgres, score the live clauses blocked(environment), fall back to the pins in automated.ref, and record which of the two the verdict rests on",
           "readClusterMembers() has no HTTP door or CLI command at the base sha; the item reads the keys it reads, in Redis"
         ]
       },
@@ -5214,10 +5336,6 @@
         "eventual-consistency",
         "clock-skew"
       ],
-      "blocked": {
-        "by": "fixture",
-        "ref": "fixture gap: no multi-node gate the open tree can register, so no declared multi-replica boot on Redis reaches kernel:ready (FOLLOW-UPS §17c, #32020)"
-      },
       "automated": {
         "kind": "unit",
         "ref": "packages/services/service-cluster/src/cluster-membership.test.ts; no live spec boots declared replicas"
@@ -5234,6 +5352,12 @@
           "date": "2026-11-10",
           "change": "initial — multi-replica on Redis: membership heartbeat keys and readClusterMembers() (#31942). Blocked(fixture): no multi-node gate in the open tree. Scoped sweep #32020 (epic #32022 M2), read from source at 43a51b55; no live run made",
           "ref": "#32020"
+        },
+        {
+          "revision": 2,
+          "date": "2026-12-22",
+          "change": "blocked is lifted: the area recipe qa-two-replicas-redis boots two declared replicas on the open tree, and QA record #42739 drove this item's clauses on it. Not re-run",
+          "ref": "#42853"
         }
       ]
     },
@@ -5242,7 +5366,7 @@
       "title": "Under declared replicas on Redis a settings change made through one replica takes effect on the others without a restart (the settings lane)",
       "since": "v18.4",
       "status": "active",
-      "revision": 1,
+      "revision": 2,
       "priority": "P1",
       "surface": "api",
       "personas": [
@@ -5255,8 +5379,12 @@
           "two replicas declared on Redis: a Redis server both reach (OS_REDIS_URL), ONE shared Postgres (OS_DATABASE_URL=postgres://…, never a file database: os serve refuses one under this declaration, cli.serve-multi-replica-local-database-refusal), OS_CLUSTER_DRIVER=redis with OS_CLUSTER_REPLICAS=2 on both, the same OS_AUTH_SECRET on both (os start refuses without one, cli.start-multi-replica-auth-secret-refusal), an app that declares @objectstack/service-cluster and @objectstack/service-cluster-redis, and a multi-node gate registered on the module instance os serve consults (packages/services/service-cluster/src/multi-node-gate.ts#registerMultiNodeGate). Two os start processes, each on its own port and its own home (--home), are replica A and replica B. Premise check before any clause: neither boot log carries `[cluster] multi-node not authorized (`, and GET /api/v1/ready on each answers a body whose cluster.driver is redis",
           "redis-cli against the same Redis for the channel probe"
         ],
+        "provisioning": {
+          "use": "qa-two-replicas-redis",
+          "why": "unblocks every live clause of this item: the message on the channel and replica B reading the new value. Without it a stock tree reaches none of them"
+        },
         "knownGaps": [
-          "BLOCKED(fixture) until a run provisions REPLICA_FIXTURE. The open tree registers no multi-node gate: checkMultiNodeAllowed fails closed when none is registered (packages/services/service-cluster/src/multi-node-gate.ts#checkMultiNodeAllowed), os serve then drops the redis driver for the in-process one, and the split-brain guard refuses the declared topology at ClusterServicePlugin.init, so no declared multi-replica boot on Redis reaches kernel:ready on a stock tree. The gate carriers ship with a distribution, not this repository. The unproven open-tree route is the one the CLI pin uses: an app whose own copy of @objectstack/service-cluster calls registerMultiNodeGate on the instance os serve imports from the host (packages/cli/test/serve-multi-node-gate-declaration.integration.test.ts#writeApp), here with the real redis driver instead of the pin's memory stand-in. The first run that boots two replicas that way names the recipe and lifts `blocked` in the same revision. FOLLOW-UPS §17c"
+          "CLOSED by the recipe qa-two-replicas-redis (QA record #42801, FOLLOW-UPS §17c). Where a run cannot provide Redis and Postgres, score the live clauses blocked(environment), fall back to the pins in automated.ref, and record which of the two the verdict rests on"
         ]
       },
       "steps": [
@@ -5286,10 +5414,6 @@
         "eventual-consistency",
         "cache-staleness"
       ],
-      "blocked": {
-        "by": "fixture",
-        "ref": "fixture gap: no multi-node gate the open tree can register, so no declared multi-replica boot on Redis reaches kernel:ready (FOLLOW-UPS §17c, #32020)"
-      },
       "automated": {
         "kind": "unit",
         "ref": "packages/services/service-settings/src/settings-cluster-lane.test.ts; no live spec boots declared replicas"
@@ -5307,6 +5431,12 @@
           "date": "2026-11-10",
           "change": "initial — multi-replica on Redis: settings changes reach every replica (#31785). Blocked(fixture): no multi-node gate in the open tree. Scoped sweep #32020 (epic #32022 M2), read from source at 43a51b55; no live run made",
           "ref": "#32020"
+        },
+        {
+          "revision": 2,
+          "date": "2026-12-22",
+          "change": "blocked is lifted: the area recipe qa-two-replicas-redis boots two declared replicas on the open tree, and QA record #42801 drove this item's clauses on it. Not re-run",
+          "ref": "#42853"
         }
       ]
     },
@@ -5315,7 +5445,7 @@
       "title": "Under declared replicas on Redis the cache service is the one shared Redis cache, so a cache-backed limit such as the sign-in rate limit holds across replicas",
       "since": "v18.4",
       "status": "active",
-      "revision": 1,
+      "revision": 2,
       "priority": "P1",
       "surface": "api",
       "personas": [
@@ -5328,8 +5458,12 @@
           "redis-cli against the same Redis",
           "the auth rate limit read first with GET /api/settings/auth (rate_limit_max and rate_limit_window_seconds), lowered by an admin for the run if it is large"
         ],
+        "provisioning": {
+          "use": "qa-two-replicas-redis",
+          "why": "unblocks every live clause of this item: one shared counter seen from both replicas. Without it a stock tree reaches none of them"
+        },
         "knownGaps": [
-          "BLOCKED(fixture) until a run provisions REPLICA_FIXTURE. The open tree registers no multi-node gate: checkMultiNodeAllowed fails closed when none is registered (packages/services/service-cluster/src/multi-node-gate.ts#checkMultiNodeAllowed), os serve then drops the redis driver for the in-process one, and the split-brain guard refuses the declared topology at ClusterServicePlugin.init, so no declared multi-replica boot on Redis reaches kernel:ready on a stock tree. The gate carriers ship with a distribution, not this repository. The unproven open-tree route is the one the CLI pin uses: an app whose own copy of @objectstack/service-cluster calls registerMultiNodeGate on the instance os serve imports from the host (packages/cli/test/serve-multi-node-gate-declaration.integration.test.ts#writeApp), here with the real redis driver instead of the pin's memory stand-in. The first run that boots two replicas that way names the recipe and lifts `blocked` in the same revision. FOLLOW-UPS §17c"
+          "CLOSED by the recipe qa-two-replicas-redis (QA record #42739, FOLLOW-UPS §17c). Where a run cannot provide Redis and Postgres, score the live clauses blocked(environment), fall back to the pins in automated.ref, and record which of the two the verdict rests on"
         ]
       },
       "steps": [
@@ -5357,10 +5491,6 @@
       "traps": [
         "eventual-consistency"
       ],
-      "blocked": {
-        "by": "fixture",
-        "ref": "fixture gap: no multi-node gate the open tree can register, so no declared multi-replica boot on Redis reaches kernel:ready (FOLLOW-UPS §17c, #32020)"
-      },
       "automated": {
         "kind": "unit",
         "ref": "packages/plugins/plugin-auth/src/rate-limit-storage.shared-redis.test.ts and packages/services/service-cache/src/cache-service-plugin.topology.test.ts; no live spec boots declared replicas"
@@ -5378,6 +5508,12 @@
           "date": "2026-11-10",
           "change": "initial — multi-replica on Redis: one shared Redis cache, so cache-backed limits hold across replicas (#31624). Blocked(fixture): no multi-node gate in the open tree. Scoped sweep #32020 (epic #32022 M2), read from source at 43a51b55; no live run made",
           "ref": "#32020"
+        },
+        {
+          "revision": 2,
+          "date": "2026-12-22",
+          "change": "blocked is lifted: the area recipe qa-two-replicas-redis boots two declared replicas on the open tree, and QA record #42739 drove this item's clauses on it. Not re-run",
+          "ref": "#42853"
         }
       ]
     },
@@ -5442,7 +5578,7 @@
       "title": "Every released major has a curated, navigable release page, every breaking change carries its migration in its changeset and its ADR-0087 disposition, and the protocol upgrade guide is generated from the change registry — each gate can go red",
       "since": "v18",
       "status": "active",
-      "revision": 1,
+      "revision": 2,
       "priority": "P1",
       "surface": "build",
       "personas": [
@@ -5460,7 +5596,7 @@
         "run pnpm check:release-notes; record the verdict and the released majors it read",
         "run pnpm check:adr-0087-registration; record the verdict",
         "run pnpm --filter @objectstack/spec check:upgrade-guide and check:spec-changes; record the verdicts",
-        "run each gate's --self-test; record that each red path is exercised",
+        "run the --self-test of check:release-notes and check:adr-0087-registration; record that each red path is exercised (check:upgrade-guide and check:spec-changes compare a generated file with the registries and have no --self-test)",
         "red probe: in a scratch copy, remove the newest major's entry from content/docs/releases/meta.json; run check:release-notes against it; record the red; revert"
       ],
       "acceptance": [
@@ -5483,9 +5619,9 @@
           "evidence": "the gate output"
         },
         {
-          "clause": "the self-tests prove each gate can go red",
+          "clause": "the self-tests prove the two judging gates, check:release-notes and check:adr-0087-registration, can go red",
           "oracle": "build",
-          "verify": "every --self-test passes its batteries",
+          "verify": "both --self-test runs pass their batteries",
           "evidence": "the self-test outputs"
         }
       ],
@@ -5506,6 +5642,12 @@
           "date": "2026-11-25",
           "change": "initial — maps North Star core feature package 4 to an item; read from source at 49c8e0f0, no live run made",
           "ref": "#35212"
+        },
+        {
+          "revision": 2,
+          "date": "2026-12-22",
+          "change": "steps[3] and acceptance[3]: check:upgrade-guide and check:spec-changes are generators run with --check and have no --self-test (packages/spec/package.json), so the self-test clause covers the two gates that have one. QA record #42739 read it. Not re-run",
+          "ref": "#42853"
         }
       ]
     }

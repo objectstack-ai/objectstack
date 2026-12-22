@@ -1956,7 +1956,7 @@
       "title": "POST /actions/_activation/:object/:action — the activation door's ordered arms: authority before body and lookup, the exact 400 shapes, 404 undeclared, 409 ambiguity, 501/503 honesty, and the reserved segment surviving the real mount",
       "since": "v17",
       "status": "active",
-      "revision": 10,
+      "revision": 11,
       "priority": "P2",
       "surface": "api",
       "personas": [
@@ -1973,7 +1973,7 @@
         "knownGaps": [
           "The AMBIGUITY arm (409 RESOURCE_CONFLICT from refuseAmbiguousActionActivation — two objects declaring one action name) has NO stock fixture: every showcase action name is unique across both action files (verified — the machine names are all showcase_-prefixed and declared once), so the live leg needs an authored scratch package declaring the SAME action name on two objects. Do not fake it; the arm is pinned at unit level (action-activation-posture-gate.test.ts: 409 RESOURCE_CONFLICT and setActionActive NEVER called — no row on refusal; of the owners it asserts only that the message contains the TWIN's name, 'crm_account', never the declaring object's), and a run without the scratch package scores the clause from that pin, recorded as such and partial on the every-owner-named half. Since #26572 that scratch package exists: packages/qa/dogfood/test/fixtures/activation-ambiguity-fixture.ts declares actamb_archive on actamb_invoice and actamb_order, and action-activation-door-live.dogfood.test.ts drives the arm live with every owner named, so the pin above is no longer the only evidence.",
           "The 501 arm (engine without setActionActive) and the 503 arm (attached store that throws / no ledger attached) are unreachable on a stock boot — the stock engine implements the projection and the plugin attaches the store. Both are pinned at unit level (action-activation-posture-gate.test.ts: 501 naming ADR-0126 §8; 503 SERVICE_UNAVAILABLE rather than a 200 for a write that did not persist). #12359 measured the 503 live once (actions-without-automation composition) and the registration MOVE closed it — packaged-activation-ledger-reach.dogfood.test.ts keeps that composition green.",
-          "The group/isolated POSTURE legs of the §5 operator gate run on a walled boot provisioned per RUNNER.md's environment-facts entry 'A walled boot is a fixture of its own' (a scratch app declaring the open @objectstack/organizations, which no example app declares). The gate itself (both tiers, all postures) is access-security territory (activation-write-operator-gate); this item asserts only the ORDER, authority before body and lookup (packages/runtime/src/domains/actions.ts#handleActionActivationWrite), which the stock single-posture boot proves through the manage_metadata tier and a walled boot through the operator tier: on both postures QA run #24783's org admin holding manage_metadata got the posture/operator 403 for the mis-bodied, undeclared probe, never the 400 or the 404.",
+          "The group/isolated POSTURE legs of the §5 operator gate run on a walled boot provisioned per RUNNER.md's environment-facts entry 'A walled boot is a fixture of its own' (the open @objectstack/organizations, which examples/app-showcase declares). The gate itself (both tiers, all postures) is access-security territory (activation-write-operator-gate); this item asserts only the ORDER, authority before body and lookup (packages/runtime/src/domains/actions.ts#handleActionActivationWrite), which the stock single-posture boot proves through the manage_metadata tier and a walled boot through the operator tier: on both postures QA run #24783's org admin holding manage_metadata got the posture/operator 403 for the mis-bodied, undeclared probe, never the 400 or the 404.",
           "acceptance[4]'s metadata-plane 503 arm — the declaration lookup reports `degraded` (packages/runtime/src/domains/actions.ts, the 'Cannot verify the declaration … the metadata plane is unavailable' refusal) — is unreachable on a stock boot and pinned by no file in automated.ref: action-activation-posture-gate.test.ts's 503 is the store that cannot persist the row, a different arm, and http-dispatcher.actions-type-dispatch.test.ts '503s rather than running ungated when the metadata plane cannot answer' pins the DISPATCH door's use of the same lookup, not this door. Record that arm as not covered — no live door, no pin — never as a pass carried by the 404"
         ]
       },
@@ -2122,6 +2122,12 @@
           "date": "2026-12-08",
           "change": "acceptance[3] inverted by ruling 7493986190 (option A): the empty body no longer ENABLES; {} (and no body, null) is refused 400 VALIDATION_FAILED on `enabled` (`required`) and switches nothing, because the activation body declares `enabled` required (ActivationRequestSchema, @objectstack/spec/api) as the flow toggle's does. automated.ref's unit-pin and dogfood acceptance[3] summaries follow; the dogfood acceptance[3] case now asserts the refusal and that no row was written",
           "ref": "#40203"
+        },
+        {
+          "revision": 11,
+          "date": "2026-12-22",
+          "change": "fixtures.knownGaps[2]: the showcase declares @objectstack/organizations itself, so a walled boot needs no scratch app to provide it. QA record #42723 read the declaration. Not re-run",
+          "ref": "#42853"
         }
       ]
     },
