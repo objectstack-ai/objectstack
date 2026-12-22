@@ -70,6 +70,7 @@ import {
   type DeclaredRuleReconcileHalf,
   type KeysetReadPort,
 } from './declared-rule-reconcile.js';
+import { withdrawRetiredRecipientsOfDeclaredRule } from './declared-rule-recipient-check.js';
 
 /**
  * System-elevated context for the rule evaluator's own reconcile writes.
@@ -1912,6 +1913,38 @@ export class SharingRuleService implements ISharingRuleService {
       } as any);
     }
     return stale.length;
+  }
+
+  /**
+   * The boot's recipient check for the declared rule `name`
+   * (`declared-rule-recipient-check.ts`): withdraw the grants it made to
+   * recipients it does not reach now, in every organization it is served in,
+   * reading none of the records it matches and creating no grant. Answers how
+   * many recipients lost its grants; `0` when it is served nowhere, where the
+   * orphaned-grant sweep decides instead.
+   */
+  async withdrawDeclaredRuleGrantsFromRetiredRecipients(
+    name: string,
+    options: { shouldStop?: () => boolean } = {},
+  ): Promise<number> {
+    if (this.declaredScopes === null) return 0;
+    const projections = await this.declaredRules(SYSTEM_CTX, { name });
+    const { engine } = this;
+    if (typeof engine.aggregate !== 'function') {
+      let retired = 0;
+      for (const projection of projections) retired += await this.revokeRuleGrantsForRetiredRecipients(projection);
+      return retired;
+    }
+    return withdrawRetiredRecipientsOfDeclaredRule({
+      aggregate: (query) => engine.aggregate!('sys_record_share', query, { context: SYSTEM_CTX }),
+      expandRecipient: (rule) => this.expandRecipient(rule),
+      grantScope: ruleGrantScope,
+      deploymentWide: isDeploymentWideSharingRule,
+      deleteGrants: async (where) => {
+        await this.engine.delete('sys_record_share', { where, multi: true, context: SYSTEM_CTX } as any);
+      },
+      shouldStop: options.shouldStop,
+    }, projections);
   }
 
   /**

@@ -107,6 +107,7 @@ import { bindPrimaryBuHooks, backfillPrimaryBu } from './primary-bu-projection.j
 import { bindBusinessUnitTreeRecompute } from './bu-tree-recompute.js';
 import { bindBusinessUnitParentCycleGuard } from './business-unit-parent-cycle-guard.js';
 import { bindRecipientMembershipRecompute } from './recipient-membership-recompute.js';
+import { bindPositionSwitchRecompute } from './position-switch-recompute.js';
 import { bindRecordShareCascade } from './record-share-cascade.js';
 import { createDeclaredSharingRuleSource } from './declared-sharing-rules.js';
 import { normalizeTenancyPosture, postureEnforcesWall, type TenancyPosture } from '@objectstack/spec/security';
@@ -1134,13 +1135,17 @@ export class SharingServicePlugin implements Plugin {
           });
 
           // …and a rule whose recipient is a POSITION or a TEAM changes
-          // audience when a membership row (`sys_user_position`,
+          // audience when a membership row (`sys_user_position`, `sys_member`,
           // `sys_team_member`) is written. Each such write re-evaluates the rules naming that
           // recipient for the one user the row names, so a new holder gains
           // the rule's grants and a former holder loses them before the write
           // returns. Bound outside the rebind seam for the same reason as the
           // BU recompute above: it reads `listRules()` live on every write.
           bindRecipientMembershipRecompute(engine, this.ruleService, ctx.logger as any, this.queues);
+
+          // …and when the position itself is switched off or on in the
+          // activation ledger, which writes no membership row.
+          bindPositionSwitchRecompute(engine, this.ruleService, ctx.logger as any, this.queues);
 
           // [ADR-0142 D7] …and a rule whose recipient is a QUEUE changes
           // audience when the queue's own rows move: a member specification
@@ -1535,8 +1540,9 @@ export class SharingServicePlugin implements Plugin {
         ctx.logger.warn('SharingServicePlugin: orphaned rule-grant sweep (kernel:bootstrapped) failed', { error: err?.message });
       }
       // The declared-rule backfill's revoke half, before listening, for each
-      // declared rule whose version is not recorded; with it, the markers of
-      // rules no longer declared go. See `declared-rule-backfill.ts`.
+      // declared rule whose version is not recorded; with it, the recipient
+      // check of every other declared rule, and the markers of rules no longer
+      // declared go. See `declared-rule-backfill.ts`.
       if (this.engine) {
         try {
           this.declaredRuleBackfillPlan = await prepareDeclaredRuleBackfill({

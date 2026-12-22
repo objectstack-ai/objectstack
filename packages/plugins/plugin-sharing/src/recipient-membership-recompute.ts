@@ -15,6 +15,7 @@
  * | recipient_type | membership table    | recipient column | read by                                   |
  * |----------------|---------------------|------------------|-------------------------------------------|
  * | `position`     | `sys_user_position` | `position`       | `PositionGraphService` (source of truth, ADR-0057 D4) |
+ * | `position`     | `sys_member`        | `role`           | `PositionGraphService`, through `TeamGraphService.expandRoleUsers` (ADR-0057 D4's transition source) |
  * | `team`         | `sys_team_member`   | `team_id`        | `TeamGraphService.expandUsers`            |
  *
  * So when one of those rows is inserted, deleted, or updated in a column the
@@ -38,9 +39,12 @@
  * position or team rule. A write to the queue's own rows (`sys_queue_member`)
  * names a set, not a user, and is recomputed by `queue-hooks.ts`.
  *
- * The position expansion also unions `sys_member.role`, the ADR-0057 D4
- * transition source, and so does the holder check: a user who still holds the
- * position there keeps the rule's grants when an assignment row goes.
+ * The two position tables are a UNION, for the expansion and for the holder
+ * check alike: a user who loses the position in one of them and still holds it
+ * in the other keeps the rule's grants.
+ *
+ * A position also stops or starts conferring access with no membership row
+ * written, when the activation ledger switches it: `position-switch-recompute.ts`.
  *
  * ## Cost: scoped to one user and to the rules that name the recipient
  *
@@ -83,8 +87,8 @@
  * delete still knows whose membership it removed.
  *
  * System writes are NOT skipped. The realistic producers of these rows are an
- * HRIS or directory sync, a seed, and — for team membership — better-auth's own
- * adapter, which writes through the engine as a system context. Skipping them would leave the
+ * HRIS or directory sync, a seed, and — for organization and team membership —
+ * better-auth's own adapter, which writes through the engine as a system context. Skipping them would leave the
  * invariant false on the paths most likely to exercise it. The rule-hook
  * materialisation reached the same conclusion (`rule-hooks.ts`, the retired
  * `isSystem` skip).
@@ -137,6 +141,9 @@ export interface RecipientMembershipSource {
  *    for an organization rule, `organization_id`; it projects `user_id` and
  *    drops a holder outside `valid_from` / `valid_until` (ADR-0091 D2), so a
  *    change to the window moves the holding as surely as a change of user.
+ *  - `sys_member` — the same service unions the members whose `role` is the
+ *    position's name, under the same organization scope; the row has no
+ *    validity window.
  *  - `sys_team_member` — `TeamGraphService.expandUsers` filters on `team_id`
  *    alone, with no organization scope.
  */
@@ -147,6 +154,13 @@ export const RECIPIENT_MEMBERSHIP_SOURCES: readonly RecipientMembershipSource[] 
     recipientColumn: 'position',
     organizationScoped: true,
     expansionColumns: ['user_id', 'position', 'organization_id', 'valid_from', 'valid_until'],
+  },
+  {
+    object: 'sys_member',
+    recipientType: 'position',
+    recipientColumn: 'role',
+    organizationScoped: true,
+    expansionColumns: ['user_id', 'role', 'organization_id'],
   },
   {
     object: 'sys_team_member',

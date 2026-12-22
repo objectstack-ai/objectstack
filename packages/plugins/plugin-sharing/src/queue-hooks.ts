@@ -31,12 +31,13 @@
  *
  * A sharing rule whose recipient is a queue materialises its grants per member
  * (ADR-0142 D7), so a write that changes who is in the queue must move them.
- * Three write paths can:
+ * These write paths can:
  *
  * | written table                       | module                                |
  * |-------------------------------------|---------------------------------------|
  * | `sys_queue_member`, `sys_queue`     | this one — the queue's own rows       |
- * | `sys_user_position`, `sys_team_member` | `recipient-membership-recompute.ts`, which looks through queues naming the written position or team |
+ * | `sys_user_position`, `sys_member`, `sys_team_member` | `recipient-membership-recompute.ts`, which looks through queues naming the written position or team |
+ * | `sys_metadata_activation`, a `position` row | `position-switch-recompute.ts`, for a queue with the position among its members |
  * | `sys_business_unit(_member)`        | `bu-tree-recompute.ts`, for a queue with a business-unit member |
  *
  * A member row names a SET of people, not one user, so this module recomputes
@@ -201,7 +202,7 @@ export interface QueueRecipientRuleService {
   evaluateRule(idOrName: string, context: any): Promise<unknown>;
 }
 
-/** Rules with a queue-membership re-grant queued and not yet started. */
+/** Rules with a re-grant queued by {@link recomputeRuleRecipients} and not yet started. */
 const pendingQueueRegrants = new Set<string>();
 
 /** Test seam: are any coalesced queue re-grants outstanding? */
@@ -223,19 +224,38 @@ export async function recomputeQueueRecipientRules(
   if (queueNames.size === 0) return;
   const rules = await service.listRules({ activeOnly: true }, SYSTEM_CTX as any);
   const affected = (rules ?? []).filter((r) => r.recipient_type === 'queue' && queueNames.has(String(r.recipient_id)));
+  await recomputeRuleRecipients(service, affected, logger, { cause: 'queue membership changed', ...source });
+}
+
+/**
+ * Recompute `affected` after a write that moved a SET of recipients: per rule,
+ * revoke from the recipients it no longer reaches now, then queue one
+ * whole-rule pass on the shared re-grant queue for those it reaches anew. A
+ * rule whose revocation fails does not stop the next; the errors are logged
+ * and answered, for a caller whose write must fail with them.
+ */
+export async function recomputeRuleRecipients(
+  service: QueueRecipientRuleService,
+  affected: readonly SharingRuleRow[],
+  logger: OptionalSharingLogger | undefined,
+  source: { cause: string; object: string; event: string },
+): Promise<unknown[]> {
+  const failures: unknown[] = [];
+  const { cause, ...meta } = source;
   for (const rule of affected) {
     try {
       const retired = await service.revokeRuleGrantsForRetiredRecipients(rule);
       if (retired > 0) {
-        logger?.info?.('[sharing-rule] queue membership changed — withdrew grants from members the rule no longer reaches', {
-          rule: rule.name ?? rule.id, ...source, recipientsRetired: retired,
+        logger?.info?.(`[sharing-rule] ${cause} — withdrew grants from recipients the rule no longer reaches`, {
+          rule: rule.name ?? rule.id, ...meta, recipientsRetired: retired,
         });
       }
     } catch (err: any) {
+      failures.push(err);
       logger?.warn?.(
-        '[sharing-rule] queue-membership revocation failed — this rule may still grant access to former members ' +
+        `[sharing-rule] ${cause}: the revocation failed — this rule may still grant access to former recipients ` +
           'until the next reconcile',
-        { rule: rule.name ?? rule.id, ...source, error: err?.message },
+        { rule: rule.name ?? rule.id, ...meta, error: err?.message },
       );
     }
     const ruleId = String(rule.id);
@@ -249,13 +269,14 @@ export async function recomputeQueueRecipientRules(
       (err: any) => {
         pendingQueueRegrants.delete(ruleId);
         logger?.warn?.(
-          '[sharing-rule] queue-membership re-grant failed — new members stay without the rule\'s access until the ' +
+          `[sharing-rule] ${cause}: the re-grant failed — new recipients stay without the rule's access until the ` +
             'next reconcile (any sharing-rule write, or a restart)',
           { rule: rule.name ?? ruleId, error: err?.message },
         );
       },
     );
   }
+  return failures;
 }
 
 /** The queue names a `sys_queue` / `sys_queue_member` hook context touches, before and after. */
