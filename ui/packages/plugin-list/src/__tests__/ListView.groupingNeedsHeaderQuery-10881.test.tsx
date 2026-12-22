@@ -163,10 +163,10 @@ describe('ListView refuses a grouped grid over a data source with no header quer
       </SchemaRendererProvider>,
     );
 
-    await waitFor(() => expect(ds.find).toHaveBeenCalled());
     await waitFor(() => expect(screen.getByTestId('grid-stub')).toBeInTheDocument());
     await settle();
-    expect(ds.find.mock.calls.at(-1)[1].$search, 'the searched state is reached').toBe('Task');
+    expect(lastGridProps.search, 'the searched state is reached').toBe('Task');
+    expect(ds.find, 'and no window is fetched (objectstack#42687)').not.toHaveBeenCalled();
     expect(lastGridProps.schema.grouping.fields.map((f: { field: string }) => f.field)).toEqual(['business_unit']);
     expect(lastGridProps.data).toBeUndefined();
     expect(lastGridProps.manualPagination).toBeUndefined();

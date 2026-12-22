@@ -20,7 +20,7 @@ import {
   type GroupAggregationConfig, type GroupOptionRanks, type ServerGroupSource, type TemporalAggregateFaces,
 } from './useGroupedData';
 import {
-  groupSearchOf, useServerGroupHeaders, useServerGroupRows, type ServerGroupHeaders, type ServerGroupLeaf,
+  groupSearchOf, useServerGroupHeaders, useServerGroupRows, type ServerGroupHeaders, type ServerGroupLeaf, type ServerGroupRowsPage,
 } from './useServerGrouping';
 import { useLookupTargetDefs } from './lookupGroupTargets';
 import { normalizeColumns } from './objectGridColumns';
@@ -100,11 +100,18 @@ export function serverGroupTotalOf(
   return (groupHeaders.headers[0] ?? []).reduce((sum, row) => sum + (Number(row.count) || 0), 0);
 }
 
+/** An open group's page that has not answered: not asked yet, or in flight. */
+const isOutstanding = (page: ServerGroupRowsPage | undefined): boolean => !page || page.loading;
+
+/** Some open groups are still answering while others already hold rows. */
+const openPagesSettling = (pages: ReadonlyArray<ServerGroupRowsPage | undefined>): boolean =>
+  pages.some(isOutstanding) && pages.some((page) => (page?.rows.length ?? 0) > 0);
+
 export function useObjectGridGrouping({
   schema, dataSource, objectName, objectFields, objectTypesPending, data, setData, setTotalMatching,
   t, translateOptions, groupedPage, setGroupedPage, groupedPageSize, refreshKey, serverPageSize,
   groupRowQuery, groupingKeyReadable, groupingRefusesNothing, unmaskedGroupingFields,
-  serverGroupedFetch, invalidationNonce, savedFigureNonce, regroupNonce,
+  serverGroupedFetch, invalidationNonce, hostReloadKey, savedFigureNonce, regroupNonce,
 }: {
   schema: ObjectGridSchema;
   dataSource: DataSource | undefined;
@@ -127,6 +134,8 @@ export function useObjectGridGrouping({
   unmaskedGroupingFields: GroupingDecisions['unmaskedGroupingFields'];
   serverGroupedFetch: GroupingDecisions['serverGroupedFetch'];
   invalidationNonce: RowLoad['invalidationNonce'];
+  /** objectstack#42687 — the host list's refresh signal, when it handed this grid its fetch. */
+  hostReloadKey?: string;
   /**
    * objectstack#35689 — bumped when a select-first save changed a figure but
    * no group: the server's headers are asked again, the rows on screen stay.
@@ -341,7 +350,7 @@ export function useObjectGridGrouping({
       return { error: err instanceof Error ? err : new Error(String(err)) };
     }
   }, [groupRowQueryKey]);
-  const groupReloadKey = `${refreshKey}:${invalidationNonce}:${regroupNonce}`;
+  const groupReloadKey = `${refreshKey}:${invalidationNonce}:${regroupNonce}:${hostReloadKey ?? ''}`;
   const groupHeaderReloadKey = `${groupReloadKey}:${savedFigureNonce}`;
   // [ADR-0144 D6, ADR-0158 U7 R1] A measure aggregate over a `record`-mode
   // amount or quantity stands only in groups bucketed by its code or unit
@@ -491,12 +500,14 @@ export function useObjectGridGrouping({
   const serverLeafKeys = JSON.stringify(serverGroupLeaves.map((leaf) => leaf.key));
   useEffect(() => {
     if (!serverGroupedFetch) return;
-    const keys = JSON.parse(serverLeafKeys) as string[];
-    const pages = keys.map((key) => groupRows.pages[key]);
-    const outstanding = pages.some((page) => !page || page.loading);
-    if (outstanding && pages.some((page) => (page?.rows.length ?? 0) > 0)) return;
-    setData(outstanding ? [] : pages.flatMap((page) => page?.rows ?? []));
+    const pages = (JSON.parse(serverLeafKeys) as string[]).map((key) => groupRows.pages[key]);
+    if (openPagesSettling(pages)) return;
+    setData(pages.some(isOutstanding) ? [] : pages.flatMap((page) => page?.rows ?? []));
   }, [serverGroupedFetch, serverLeafKeys, groupRows.pages]);
+  // objectstack#42687 — the same rule for the rows a host is told of
+  // (`onRowGroupsChange`), which it asks one question about per report.
+  const groupRowsSettling = serverGroupedFetch
+    && openPagesSettling(serverGroupLeaves.map((leaf) => groupRows.pages[leaf.key]));
   // …and the match total is the QUERY's: the top-level group counts summed —
   // over a WHOLE answer only (`serverGroupTotalOf`).
   const serverGroupTotal = serverGroupedFetch ? serverGroupTotalOf(groupHeaders) : undefined;
@@ -505,6 +516,6 @@ export function useObjectGridGrouping({
   }, [serverGroupTotal]);
 
   return {
-    temporalGroupFaces, groupWhere, groupHeaders, groups, isGrouped, toggleGroup, groupRows,
+    temporalGroupFaces, groupWhere, groupHeaders, groups, isGrouped, toggleGroup, groupRows, groupRowsSettling,
   };
 }

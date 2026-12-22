@@ -85,7 +85,7 @@ function refersToDraftOnly(ref: unknown, draftOnly: ReadonlySet<string>): boolea
 }
 
 export function useObjectGridRowLoad({
-  schema, dataSource, objectName, dataConfig, hasInlineData, perms, refreshKey, hostFindParams,
+  schema, dataSource, objectName, dataConfig, hasInlineData, perms, refreshKey, hostReloadKey, hostFindParams,
   lastFindParamsRef, setData, setLoading, setError, setObjectSchema, setTotalMatching,
   setSelectAllMatching, schemaFields, schemaColumns, carriesConcurrencyToken, rowColorField,
   groupingProjectionKey, predicateProjectionKey, schemaFilter, schemaFilterRefusal, schemaSort,
@@ -100,6 +100,8 @@ export function useObjectGridRowLoad({
   hasInlineData: boolean;
   perms: ReturnType<typeof usePermissions>;
   refreshKey: number;
+  /** objectstack#42687 — the host list's refresh signal, when it handed this grid its fetch. */
+  hostReloadKey?: string;
   hostFindParams: ObjectGridExternalPaginationProps['findParams'];
   lastFindParamsRef: React.RefObject<Record<string, unknown> | null>;
   setData: React.Dispatch<React.SetStateAction<unknown[]>>;
@@ -867,7 +869,7 @@ export function useObjectGridRowLoad({
   // edit on re-reads the rows WITH their token — see its declaration above.
   // `rowColorField` (objectui#12393): a string, so a rule naming a new field
   // re-reads the rows with it — see its declaration above.
-  }, [objectName, schemaFields, schemaColumns, schemaFilter, schemaFilterRefusal, schemaSort, headerSort, querySearchTerm, schemaPagination, schemaPageSize, serverPage, fetchWindow, dataSource, hasInlineData, dataConfig, refreshKey, perms.isLoaded, groupingProjectionKey, predicateProjectionKey, searchFieldsKey, invalidationNonce, serverGroupedFetch, groupingNeedsHeaderQuery, carriesConcurrencyToken, rowColorField]);
+  }, [objectName, schemaFields, schemaColumns, schemaFilter, schemaFilterRefusal, schemaSort, headerSort, querySearchTerm, schemaPagination, schemaPageSize, serverPage, fetchWindow, dataSource, hasInlineData, dataConfig, refreshKey, hostReloadKey, perms.isLoaded, groupingProjectionKey, predicateProjectionKey, searchFieldsKey, invalidationNonce, serverGroupedFetch, groupingNeedsHeaderQuery, carriesConcurrencyToken, rowColorField]);
 
   // The same reset, for the path the loader above never runs on (objectui#4501
   // clause 2). "All N matching are selected" is a claim about ONE query, so it

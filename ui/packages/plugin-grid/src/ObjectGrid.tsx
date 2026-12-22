@@ -124,6 +124,7 @@ import { useObjectGridQueryInputs } from './objectGridQueryInputs';
 import { useObjectGridGroupingDecisions } from './objectGridGroupingDecisions';
 import { useObjectGridRowLoad } from './objectGridRowLoad';
 import { useObjectGridGrouping } from './objectGridGrouping';
+import { hostedLoadOf, useHostedLoadReport, type ObjectGridHostedFetch } from './objectGridHostedFetch';
 import { temporalCellText } from './temporalCellFace';
 import { useObjectGridSummaries, declaredColumnSummaryKey } from './objectGridSummaries';
 import { SummaryCellPicker } from './objectGridSummaryPicker';
@@ -351,13 +352,21 @@ export interface ObjectGridComponentProps extends ObjectGridExternalPaginationPr
    * open leaf group on the current page of groups, in display order, with its
    * heading and the rows drawn under it (a server-grouped group's current
    * page). A collapsed group draws no rows and is left out, and so is an open
-   * group with none yet. An ungrouped grid reports nothing; a grouped one that
-   * stops drawing its groups reports none. Reported on a change of CONTENT —
-   * the keys, headings and row ids — never of identity. `ListView` passes it
-   * so a record pane opened from a row steps within that row's group. A
-   * RUNTIME prop, never authored metadata.
+   * group with none. Reported once every open group's page has answered, never
+   * one group at a time (objectstack#42687). An ungrouped grid reports nothing;
+   * a grouped one that stops drawing its groups reports none. Reported on a
+   * change of CONTENT — the keys, headings and row ids — never of identity.
+   * `ListView` passes it so a record pane opened from a row steps within that
+   * row's group. A RUNTIME prop, never authored metadata.
    */
   onRowGroupsChange?: (groups: readonly ObjectGridRowGroup[]) => void;
+  /**
+   * [objectstack#42687] The host list handed this grid its own fetch and sends
+   * none itself: its refresh signal, and where the grid tells how its load
+   * stands. `ListView` passes it to a grid that groups on the server. A RUNTIME
+   * prop, never authored metadata.
+   */
+  hostedFetch?: ObjectGridHostedFetch;
   /**
    * [objectui#8674] Narrow ONE row's generic Edit / Delete entries — the layer
    * that lets a host withhold an operation the record itself cannot accept.
@@ -891,12 +900,19 @@ export type ObjectGridDataTableSchema =
  * keys, headings and row ids, never on an array's identity (AGENTS.md #10):
  * every render builds new arrays, and an equal set sends nothing. Unmounting —
  * the grid stops drawing groups — reports none.
+ *
+ * While the open groups' pages are still answering (`settling`) nothing is
+ * sent and the last report stands (objectstack#42687): the host reads once
+ * over the rows reported (`ListView`'s comment dots), and a report per group
+ * made it read once per group.
  */
 function RowGroupsReport({
   groups,
+  settling,
   onChange,
 }: {
   groups: readonly ObjectGridRowGroup[];
+  settling: boolean;
   onChange: (groups: readonly ObjectGridRowGroup[]) => void;
 }) {
   const key = JSON.stringify(
@@ -904,9 +920,12 @@ function RowGroupsReport({
   );
   const latest = React.useRef({ groups, onChange });
   latest.current = { groups, onChange };
+  const sentKey = React.useRef<string | null>(null);
   useEffect(() => {
+    if (settling || sentKey.current === key) return;
+    sentKey.current = key;
     latest.current.onChange(latest.current.groups);
-  }, [key]);
+  }, [key, settling]);
   useEffect(() => () => latest.current.onChange([]), []);
   return null;
 }
@@ -1058,6 +1077,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   summaryPickFields,
   onResidentSummaryRowChange,
   onRowGroupsChange,
+  hostedFetch,
 }) => {
   const [data, setData] = useState<any[]>([]);
   // objectstack#36290 — the field change-history card a cell's context menu
@@ -1868,8 +1888,8 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   const localOwnWrites = React.useMemo(createOwnWrites, []);
   const ownWrites = hostOwnWrites ?? localOwnWrites;
   const { invalidationNonce } = useObjectGridRowLoad({
-    schema, dataSource, objectName, dataConfig, hasInlineData, perms, refreshKey, hostFindParams,
-    lastFindParamsRef, setData, setLoading, setError, setObjectSchema, setTotalMatching,
+    schema, dataSource, objectName, dataConfig, hasInlineData, perms, refreshKey,
+    hostReloadKey: hostedFetch?.reloadKey, hostFindParams, lastFindParamsRef, setData, setLoading, setError, setObjectSchema, setTotalMatching,
     setSelectAllMatching, schemaFields, schemaColumns, carriesConcurrencyToken, rowColorField,
     groupingProjectionKey, predicateProjectionKey, schemaFilter, schemaFilterRefusal, schemaSort,
     schemaPagination, schemaPageSize, serverPage, setServerPage, headerSort, querySearchTerm,
@@ -2192,12 +2212,13 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   const savedData = useMemo(() => rowsAsSaved(data, rowPatches), [data, rowPatches]);
   const groupedData = useMemo(() => rowsAsSaved(data, rowPatches, heldInGroup), [data, rowPatches, heldInGroup]);
   const {
-    temporalGroupFaces, groupWhere, groupHeaders, groups, isGrouped, toggleGroup, groupRows,
+    temporalGroupFaces, groupWhere, groupHeaders, groups, isGrouped, toggleGroup, groupRows, groupRowsSettling,
   } = useObjectGridGrouping({
     schema, dataSource, objectName, objectFields, objectTypesPending, data: groupedData, setData,
     setTotalMatching, t, translateOptions, groupedPage, setGroupedPage, groupedPageSize, refreshKey,
     serverPageSize, groupRowQuery, groupingKeyReadable, groupingRefusesNothing,
-    unmaskedGroupingFields, serverGroupedFetch, invalidationNonce, savedFigureNonce, regroupNonce,
+    unmaskedGroupingFields, serverGroupedFetch, invalidationNonce, hostReloadKey: hostedFetch?.reloadKey,
+    savedFigureNonce, regroupNonce,
   });
   // objectstack#35685 — the rows the grid read, as an undo finds its record
   // among them when it runs: the page's rows, and a server-grouped group's.
@@ -2508,6 +2529,21 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     ? { role: 'region' as const, 'aria-labelledby': gridTitleId }
     : {};
 
+  // [objectui#7189] A server-grouped grid fails like any other load: the
+  // header query refused, or a view filter that would not lower for it.
+  const loadError = error
+    ?? (serverGroupedFetch ? (groupWhere.error ?? groupHeaders.error ?? null) : null);
+  // …and it is loading until its group set has first arrived: the flat fetch
+  // it skips never clears `data`'s emptiness, so `loading` alone says nothing.
+  const serverGroupsFirstLoad = serverGroupedFetch && !groupHeaders.headers;
+  const drawsFirstLoad = (loading && data.length === 0) || serverGroupsFirstLoad;
+  useHostedLoadReport(hostedFetch, hostedLoadOf({
+    error: loadError,
+    firstLoad: drawsFirstLoad,
+    asking: loading || groupHeaders.loading,
+    drawsNothing: isGrouped ? groups.length === 0 : data.length === 0,
+  }));
+
   // objectui#9050 step 2 — a refused filter: `schema.filter` (a render-time
   // `useMemo`, which would otherwise have thrown out of render), or a
   // `FilterOperatorError` the load effect caught. The second entry used to be
@@ -2555,10 +2591,6 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     );
   }
 
-  // [objectui#7189] A server-grouped grid fails like any other load: the
-  // header query refused, or a view filter that would not lower for it.
-  const loadError = error
-    ?? (serverGroupedFetch ? (groupWhere.error ?? groupHeaders.error ?? null) : null);
   if (loadError) {
     return (
       <div className="p-3 sm:p-4 border border-red-300 bg-red-50 rounded-md">
@@ -2568,10 +2600,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     );
   }
 
-  // …and it is loading until its group set has first arrived: the flat fetch
-  // it skips never clears `data`'s emptiness, so `loading` alone says nothing.
-  const serverGroupsFirstLoad = serverGroupedFetch && !groupHeaders.headers;
-  if ((loading && data.length === 0) || serverGroupsFirstLoad) {
+  if (drawsFirstLoad) {
     if (useCardView) {
       return (
         <div className="space-y-2 p-2">
@@ -5520,8 +5549,8 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   //
   // This grid has no user-filter or quick-filter control of its own. The one
   // host that merges its user's filters into `filter` (`ListView`, for a grid
-  // grouping on the server) draws its own empty state before it mounts this
-  // grid, from its window fetched under the same filter.
+  // grouping on the server) draws its own empty state in place of this grid,
+  // once the grid has told it that the query matched nothing (`hostedFetch`).
   const userQueryEmptiedRows = querySearchTerm.trim() !== '';
   const drawsDefaultEmptyState = authoredEmptyState == null
     && holdsNoRows
@@ -5674,7 +5703,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
         <GridCellSelectionProvider value={gridCellSelection}>{renderedGridContent}</GridCellSelectionProvider>
       </GridHeaderMenuProvider>
       {isGrouped && onRowGroupsChange && (
-        <RowGroupsReport groups={shownRowGroups} onChange={onRowGroupsChange} />
+        <RowGroupsReport groups={shownRowGroups} settling={groupRowsSettling} onChange={onRowGroupsChange} />
       )}
       {navigation.isOverlay && (
         <NavigationOverlay
