@@ -53,3 +53,43 @@ export function openTransactionKind(engine: unknown, threaded?: unknown): OpenTr
   if (threadedOpen && (!ambientOpen || threaded !== ambient)) return 'separate';
   return ambientOpen || threadedOpen ? 'joined' : 'none';
 }
+
+/** A unit entry as the engine's ambient store and its unit ledger hold it. */
+interface UnitEntry { transaction?: unknown; scope?: unknown }
+
+interface TransactionJoinableEngine {
+  txStore?: { getStore(): UnitEntry | undefined; run?<R>(entry: UnitEntry, body: () => R): R };
+  openedUnits?: { set(handle: object, entry: UnitEntry): unknown };
+}
+
+/**
+ * Run `write` in a savepoint of the engine's ambient transaction, so that a
+ * statement the database refuses there leaves the transaction usable: a throw
+ * rolls back to the savepoint and reaches the caller, who may go on in the
+ * transaction. PostgreSQL ends a transaction on a refused statement otherwise.
+ *
+ * The savepoint is the open handle's own nested transaction, the form
+ * `SqlDriver` opens for itself, and it is published as the ambient one while
+ * `write` runs. So everything the write sets off, its hooks included, runs in
+ * it, belongs to the same driver and waits for the same commit as the
+ * transaction around it, and a savepoint opened inside nests under it. `write`
+ * must not name a transaction handle of its own: knex starts a second savepoint
+ * of one handle only when the first has ended.
+ *
+ * With no ambient transaction open, or a handle with no nested form (the memory
+ * driver, MongoDB), `write` runs as it is.
+ */
+export async function runInSavepoint<T>(engine: unknown, write: () => Promise<T>): Promise<T> {
+  const e = engine as TransactionJoinableEngine | undefined;
+  const store = e?.txStore;
+  const unit = openTransactionKind(engine) === 'joined' ? store?.getStore() : undefined;
+  const handle = unit?.transaction as { transaction?: (body: (nested: object) => Promise<T>) => Promise<T> } | undefined;
+  if (typeof handle?.transaction !== 'function' || typeof store?.run !== 'function') return write();
+  return handle.transaction((nested) => {
+    const entry: UnitEntry = { ...unit, transaction: nested };
+    e?.openedUnits?.set(nested, entry);
+    // Emptied when the write settles, as the engine empties a unit's own entry,
+    // so work it started and did not await keeps no hold on the savepoint.
+    return store.run!(entry, write).finally(() => { entry.transaction = undefined; entry.scope = undefined; });
+  });
+}

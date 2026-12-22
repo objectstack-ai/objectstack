@@ -264,6 +264,42 @@ for (const live of [false, true]) {
       expect(deals.map((d) => d.stage)).toEqual(['before', 'after']);
     });
 
+    it('a write that a grant sets off goes to its own datasource, inside a transaction as outside one', async () => {
+      const t = await boot(live);
+      const ledgerDriver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true } as never);
+      Object.defineProperty(ledgerDriver, 'name', { value: 'telemetry' });
+      open.push(ledgerDriver);
+      t.ql.registerDriver(ledgerDriver as never);
+      await ledgerDriver.connect();
+      for (const object of [
+        {
+          name: 'grant_row_ledger', label: 'Ledger', lifecycle: { class: 'audit', retention: { maxAge: '365d' } },
+          fields: { note: { type: 'text', label: 'Note' } },
+        },
+        // Numbering takes a savepoint of its own, in the transaction the grant is written in.
+        {
+          name: 'grant_row_ticket', label: 'Ticket',
+          fields: { note: { type: 'text', label: 'Note' }, no: { type: 'autonumber', label: 'No', autonumberFormat: 'T{0000}' } },
+        },
+      ]) {
+        t.ql.registerObject(object as never);
+        await t.ql.syncObjectSchema(object.name);
+      }
+      t.ql.registerHook('afterInsert', (async (ctx: { api: any; input: { data: Row } }) => {
+        for (const object of ['grant_row_ledger', 'grant_row_ticket']) {
+          await ctx.api.sudo().object(object).create({ note: ctx.input.data.recipient_id, organization_id: ORG });
+        }
+      }) as never, { object: 'sys_record_share' } as never);
+      const notes = async (object: string) =>
+        ((await t.ql.find(object, { context: SYSTEM } as never)) as Row[]).map((r) => r.note).sort();
+
+      await t.share('u_bob');
+      await t.ql.transaction(() => Promise.all([t.share('u_eve'), t.share('u_sam')]), SYSTEM);
+      expect(await t.rows()).toHaveLength(3);
+      expect(await notes('grant_row_ledger')).toEqual(['u_bob', 'u_eve', 'u_sam']);
+      expect(await notes('grant_row_ticket')).toEqual(['u_bob', 'u_eve', 'u_sam']);
+    });
+
     it('a rolled-back transaction takes its grant with it', async () => {
       const t = await boot(live);
       await expect(t.ql.transaction(async () => {

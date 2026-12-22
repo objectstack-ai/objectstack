@@ -21,7 +21,6 @@
 
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
-import { openTransactionKind } from '@objectstack/objectql';
 
 import { ACCESS_LEVELS, normalizeStoredAccessLevel } from './access-level.js';
 
@@ -71,39 +70,4 @@ export function rowsByGrant<T>(rows: readonly T[], keyOf: (row: T) => string): M
 /** Is this grant one row at `level`, with nothing left to write? */
 export function isOneRowAt(rows: ReadonlyArray<{ access_level?: unknown }>, level: unknown): boolean {
   return rows.length === 1 && rows[0]!.access_level === level;
-}
-
-/** The engine surface {@link inSavepoint} reads an open transaction through. */
-export interface SavepointEngine {
-  transaction?<T>(callback: (trxCtx: any) => Promise<T>, baseContext?: any): Promise<T>;
-}
-
-/**
- * Run `write` under `context`, leaving an open transaction usable when the
- * unique key refuses it.
- *
- * A rule's grants are written inside the record write that caused them. On
- * PostgreSQL a refused statement ends the transaction it ran in, so there the
- * insert runs in a savepoint: the refusal rolls back to it, and the record
- * write goes on. The savepoint is the open transaction's own nested one, as
- * `SqlDriver` opens it. With no transaction open a refused insert ends nothing,
- * and `write` runs as it is.
- *
- * So it does under a transaction handle with no nested form (the memory driver,
- * MongoDB). MongoDB ends its transaction on a refused write, so there the whole
- * record write fails; it never leaves a second row.
- */
-export async function inSavepoint<T>(
-  engine: SavepointEngine,
-  context: Record<string, unknown>,
-  write: (context: Record<string, unknown>) => Promise<T>,
-): Promise<T> {
-  if (typeof engine.transaction !== 'function' || openTransactionKind(engine) === 'none') return write(context);
-  return engine.transaction(async (open) => {
-    const handle = (open as { transaction?: unknown } | undefined)?.transaction as
-      { transaction?: (body: (nested: unknown) => Promise<T>) => Promise<T> } | undefined;
-    return typeof handle?.transaction === 'function'
-      ? handle.transaction((nested) => write({ ...context, transaction: nested }))
-      : write(context);
-  }, context);
 }

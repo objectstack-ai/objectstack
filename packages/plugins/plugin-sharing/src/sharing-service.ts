@@ -37,6 +37,7 @@ import {
   driverEvaluatesFixedReadLeaf,
   organizationMemberStanding,
   resolveTenantFieldName,
+  runInSavepoint,
 } from '@objectstack/objectql';
 // [Ruling of record 6355206139] The EXTERNAL rung's OWD floor — the stamp
 // plugin-security makes and this service reads, named once in core.
@@ -44,7 +45,7 @@ import { owdForAudience } from '@objectstack/core';
 import { MEMBERSHIP_ROLE_EXTERNAL } from '@objectstack/spec/identity';
 import { isUniqueViolationError } from '@objectstack/types';
 import { WRITE_ACCESS_LEVELS, normalizeAccessLevel } from './access-level.js';
-import { inSavepoint, keptRowFirst, shareGrantKey, type ShareGrantParts } from './share-grant-row.js';
+import { keptRowFirst, shareGrantKey, type ShareGrantParts } from './share-grant-row.js';
 import { primaryRecordReadArms, type PrimaryRecordArmEngine } from './primary-record-read-arm.js';
 import { hasPhantomOwnerAnchor, isFederatedObject } from './federated-phantom-anchors.js';
 import { DEFAULT_BYPASS_OBJECTS, ownedObjectBypassDisregardedNotice } from './bypass-objects.js';
@@ -81,12 +82,6 @@ export interface SharingEngine extends PrimaryRecordArmEngine {
   insert(object: string, data: any, options?: any): Promise<any>;
   update(object: string, idOrData: any, dataOrOptions?: any, options?: any): Promise<any>;
   delete(object: string, options?: any): Promise<any>;
-  /**
-   * Run `callback` in a transaction, or in the one already open (ObjectQL
-   * `transaction`), handing it the open handle. Optional: without it a grant is
-   * a plain insert (`inSavepoint`).
-   */
-  transaction?<T>(callback: (trxCtx: any) => Promise<T>, baseContext?: any): Promise<T>;
   getSchema?(object: string): any | undefined;
   /**
    * [#21197] The engine's privileged batch accessor for a field declared
@@ -2793,8 +2788,12 @@ export class SharingService implements ISharingService {
       };
       // [commit 3f64fe6c6] Same write context as the update half — see the note there.
       try {
-        await inSavepoint(this.engine, { ...SYSTEM_CTX, tenantId: organizationId ?? undefined }, (writeContext) =>
-          this.engine.insert('sys_record_share', { ...created, grant_key: shareGrantKey(parts) }, { context: writeContext }));
+        // A rule's grants are written inside the record write that caused them, and
+        // that write goes on when the unique key refuses one: hence the savepoint.
+        await runInSavepoint(this.engine, () =>
+          this.engine.insert('sys_record_share', { ...created, grant_key: shareGrantKey(parts) }, {
+            context: { ...SYSTEM_CTX, tenantId: organizationId ?? undefined },
+          }));
         return created as RecordShare;
       } catch (err) {
         if (attempt >= GRANT_ATTEMPTS || !isUniqueViolationError(err)) throw err;
@@ -2986,7 +2985,7 @@ export class SharingService implements ISharingService {
       );
     }
     // Every row of the grant, not the one named: a grant stored as more than one
-    // row is still one grant, and any row left would keep the access open.
+    // row is still one grant.
     await this.engine.delete('sys_record_share', {
       where: {
         object_name: row.object_name,

@@ -28,9 +28,9 @@ a row or a number here — fix the code, or the census, and regenerate.
 | …and decidably tenancy-enabled | 0 |
 | Options argument unreadable | 6 |
 | …and decidably tenancy-enabled | 4 |
-| Threading a decidably elevated (`isSystem`) context | 20 |
+| Threading a decidably elevated (`isSystem`) context | 21 |
 | Threading a decidably non-elevated context | 0 |
-| Threading a context of undecidable elevation | 7 |
+| Threading a context of undecidable elevation | 6 |
 | Receiver carried a readable engine type | 27 |
 | Receiver erased, placed by the object NAME | 0 |
 | Receiver erased, placed by an `object: string` PARAMETER | 0 |
@@ -63,6 +63,6 @@ a row or a number here — fix the code, or the census, and regenerate.
 | `packages/plugins/plugin-sharing/src/sharing-rule-service.ts` | `insert` | `sys_sharing_rule` | enabled | elevated | 1 |
 | `packages/plugins/plugin-sharing/src/sharing-rule-service.ts` | `update` | `sys_sharing_rule` | enabled | elevated | 1 |
 | `packages/plugins/plugin-sharing/src/sharing-service.ts` | `delete` | `sys_record_share` | enabled | elevated | 3 |
-| `packages/plugins/plugin-sharing/src/sharing-service.ts` | `insert` | `sys_record_share` | enabled | context, elevation undecidable | 1 |
+| `packages/plugins/plugin-sharing/src/sharing-service.ts` | `insert` | `sys_record_share` | enabled | elevated | 1 |
 | `packages/plugins/plugin-sharing/src/sharing-service.ts` | `update` | `sys_record_share` | enabled | elevated | 1 |
 | `packages/plugins/plugin-sharing/src/stored-declaration-package-backfill.ts` | `update` | `object` | undecidable | elevated | 1 |

@@ -434,6 +434,9 @@ export { platformSystemApi } from './platform-system-api.js';
 // Whether a write runs inside a transaction a write beside it joins, or one it
 // cannot reach: read by the runtime's script-body doors.
 export { openTransactionKind } from './open-transaction.js';
+// A write the database may refuse, inside a transaction that goes on: read by
+// plugin-sharing's grant writer.
+export { runInSavepoint } from './open-transaction.js';
 export type { OpenTransactionKind } from './open-transaction.js';
 export type { HookRunAs, HookRunAsRef, RunAsDerivableApi } from './hook-run-as.js';
 // Boot guard: thrown by `ObjectQL.init()` when a registered driver's connect()
