@@ -105,12 +105,12 @@ function expectCertified(file: string): void {
 const rowsOf = (body: any): any[] => (Array.isArray(body) ? body : (body?.records ?? body?.data ?? []));
 
 /**
- * The limit of case 3, whose first act is to stop a booted stack. The stop
- * waits for the webhook delivery in flight, which 2b caused, and that delivery
- * waits for `hooks.example` to fail to resolve. The whole case is normally
+ * The limit of the two cases whose first act is to stop a booted stack: case 3
+ * and its 18.0.0 twin. The stop waits for the webhook deliveries in flight, and
+ * those wait for `hooks.example` to fail to resolve. The whole case is normally
  * under 300 ms (10 merge-queue builds of 2026-12-22). In job 154782557809 the
- * stop took 18.6 s and ended 60 ms after that name failed to resolve, and the
- * case met Vitest's default of 5000 ms. The kernel gives up on a shutdown after
+ * stop took 18.6 s and ended 60 ms after that name failed to resolve, and case
+ * 3 met Vitest's default of 5000 ms. The kernel gives up on a shutdown after
  * 60 s, so this limit is above the longest stop it allows.
  */
 const STACK_STOP_LIMIT_MS = 120_000;
@@ -459,7 +459,7 @@ describe(`[#24884] an 18.0.0 database (fixture from ${gaManifest.ref} @ ${gaMani
     } finally {
       db.close();
     }
-  });
+  }, STACK_STOP_LIMIT_MS);
 
   it('[ADR-0131 D1] after the voluntary ceremony the advisory lists only the residue it leaves, and the ceremony reports HEAD\'s shard NOT NULL', () => {
     expect(stack, 'HEAD has stopped before the ceremony reads the file').toBeUndefined();
