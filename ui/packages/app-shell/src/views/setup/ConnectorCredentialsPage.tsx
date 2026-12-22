@@ -45,6 +45,7 @@ import {
   TableHeader,
   TableRow,
 } from '@object-ui/components';
+import { formatDateTimeStamp } from '@object-ui/core';
 import { useDisplayLocale, useObjectTranslation } from '@object-ui/i18n';
 import type { ConnectorCredentialRef } from '@objectstack/spec/contracts';
 import { ColumnPage as ConsoleColumnPage } from '../../layout/ColumnPage.js';
@@ -162,8 +163,7 @@ export function ConnectorCredentialsPage() {
 
   const formatAt = (at: string | undefined): string | null => {
     if (!at) return null;
-    const d = new Date(at);
-    return Number.isNaN(d.getTime()) ? at : d.toLocaleString(displayLocale);
+    return Number.isNaN(Date.parse(at)) ? at : formatDateTimeStamp(at, { locale: displayLocale });
   };
 
   let body: ReactNode;

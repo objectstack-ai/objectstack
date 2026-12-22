@@ -255,6 +255,9 @@ const en = {
     // the word order around it.
     undoneOperation: 'Undo: {{description}}',
     redoneOperation: 'Redo: {{description}}',
+    // The body of the "Save conflict" toast when an Undo or Redo is refused
+    // because the record changed after the operation (objectstack#42809).
+    undoConflict: 'This record was changed after that action, so its latest values were kept.',
   },
   validation: {
     required: '{{field}} is required',
@@ -1891,6 +1894,9 @@ const en = {
     approvalAdminRescueYours: "Awaiting your approval · approvers not found",
     approvalAdminRescueStep: "In approval · {{step}} · passed to administrators",
     approvalAdminRescue: "In approval · passed to administrators",
+    approvalNoApprover: "No approver yet",
+    approvalNoApproverAsk: "No approver · ask an administrator",
+    approvalNoApproverHandOn: "No approver · reassign it",
     approvalPendingNotEditableTooltip: 'This record has a pending approval request',
     approvalProgress: 'Approvals — {{got}} of {{need}}',
     approvalProgressGroups: 'Sign-off — {{got}} of {{need}} groups',
@@ -6512,6 +6518,9 @@ const en = {
     waitingOn: 'Waiting on',
     adminRescueNotice: "No approver this step names could be found, so the request went to the organization's administrators. The activity below says why.",
     adminRescueHint: "Give the step its approvers (a holder for a position, for one) so later requests reach them, and hand this one to the right person with Reassign.",
+    noApproverNotice: "No one can approve this request yet.",
+    noApproverAsk: "Ask an administrator of your organization to reassign it to someone who can approve it.",
+    noApproverHandOn: "Hand it to someone who can approve it with Reassign. If no member can, add one to the organization first.",
     approverNameSeparator: ', ',
     approverUnstaffed: '{{seat}} (no current holder)',
     history: 'Activity',
