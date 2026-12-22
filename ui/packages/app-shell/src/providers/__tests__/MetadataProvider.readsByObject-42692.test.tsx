@@ -60,7 +60,7 @@ vi.mock('../../views/RecordDetailView', () => ({
 import '@objectstack/formula/eval-permissions';
 import { MetadataProvider, useMetadata } from '../MetadataProvider';
 import { PreviewModeProvider } from '../../preview/PreviewModeContext';
-import { useObjectsReferencing } from '../../console/appObjectScope';
+import { useLinkTargets, useObjectsReferencing } from '../../console/appObjectScope';
 import { InboxEmbeddedRecord } from '../../views/inbox/InboxPageDetail';
 
 type Doc = { name: string; [key: string]: any };
@@ -73,7 +73,8 @@ const OBJECTS: Doc[] = [
   { name: 'sales_zeta', fields: pointsAt('sales_deal') },
   { name: 'sales_deal', fields: { title: { type: 'text' }, parent: { type: 'lookup', reference: 'sales_deal' } }, relatedLists: ['*', 'sys_task'] },
   { name: 'sales_secret', fields: pointsAt('sales_deal') },
-  { name: 'sales_alpha', fields: pointsAt('sales_deal', 'master_detail') },
+  { name: 'sales_alpha', fields: { ...pointsAt('sales_deal', 'master_detail'), item: { type: 'lookup', reference: 'sales_item' } } },
+  { name: 'sales_item', fields: { title: { type: 'text' } } },
   { name: 'lone_line', fields: pointsAt('lone_order', 'master_detail') },
   { name: 'lone_order', fields: { title: { type: 'text' } } },
   { name: 'unrelated', fields: { title: { type: 'text' } } },
@@ -166,10 +167,13 @@ let ctx: ReturnType<typeof useMetadata>;
 let childObjects: Array<{ name: string }> = [];
 /** Whether the embedded record was ever taken down once drawn. */
 let undrawn = 0;
+/** The child tables the probe draws, as the approval page does; `null` for none. */
+let linksOf: string[] | null = null;
 
 function Probe({ objectName }: { objectName: string }) {
   ctx = useMetadata();
   childObjects = useObjectsReferencing(objectName);
+  useLinkTargets(linksOf === null ? [] : childObjects.filter((o) => linksOf!.includes(o.name)));
   return null;
 }
 
@@ -216,6 +220,7 @@ beforeEach(() => {
   drawn.objects = [];
   childObjects = [];
   undrawn = 0;
+  linksOf = null;
   sessionStorage.clear();
 });
 afterEach(cleanup);
@@ -247,6 +252,24 @@ describe('a record embedded in the inbox reads by object (objectstack#42692)', (
     expect(names(drawn.objects)).not.toContain('sales_secret');
     expect(names(childObjects)).not.toContain('sales_secret');
     expect(screen.queryByTestId('route-object-read-failed')).toBeNull();
+  });
+
+  it('what a related row links to is held too: a lookup value is a link only when its target is', async () => {
+    const { calls } = await open('sales_deal');
+    await waitFor(() => expect(names(drawn.objects)).toContain('sales_item'));
+    expect(calls.filter((c) => c.includes('sales_item'))).toEqual([expect.stringMatching(/^object\?names=.*sales_item/)]);
+  });
+
+  it('CONTROL: a record its app bundle answers asks for no link target', async () => {
+    const { calls } = await open('desk_case');
+    expect(calls.filter((c) => c.includes('sales_item'))).toEqual([]);
+  });
+
+  it('a component that draws child tables itself asks for their link targets, which join the objects held', async () => {
+    linksOf = ['sales_alpha'];
+    const { calls } = await open('sales_deal');
+    await waitFor(() => expect(names(ctx.readObjectScope!({ names: ['sales_deal'] }).objects as never)).toContain('sales_item'));
+    expect(calls.filter((c) => c.includes('sales_item'))).toHaveLength(1);
   });
 
   it('of an object no app lists in its menu: the same', async () => {

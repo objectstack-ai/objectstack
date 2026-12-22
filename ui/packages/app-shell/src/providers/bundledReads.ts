@@ -67,8 +67,15 @@ export interface BundledReads {
    * a read that failed, or the whole object list already in hand. The reader
    * then reads the whole list.
    */
-  objectsReferencing(appName: string | undefined, objectName: string): BundledRead<readonly string[]>;
+  objectsReferencing(appName: string | undefined, objectName: string): ReferencingRead;
 }
+
+/**
+ * What {@link BundledReads.objectsReferencing} answers. `byServer`: the
+ * reference read answered, not the app bundle, so what those objects link to
+ * may be outside the bundle too.
+ */
+export type ReferencingRead = BundledRead<readonly string[]> & { readonly byServer?: true };
 
 /**
  * objectstack#40888 — the children an object's own `relatedLists` names (a

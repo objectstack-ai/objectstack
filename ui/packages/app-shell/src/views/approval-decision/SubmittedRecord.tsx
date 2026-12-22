@@ -198,7 +198,7 @@ import {
 import { ExternalLink, Paperclip } from 'lucide-react';
 import { deriveRecordDetailSections } from '../recordDetailSections.js';
 import { deriveRelatedLists } from '../../utils/deriveRelatedLists.js';
-import { useObjectsReferencing } from '../../console/appObjectScope.js';
+import { useLinkTargets, useObjectsReferencing } from '../../console/appObjectScope.js';
 import { servedObjectLabel, servedObjectPluralLabel } from '../../hooks/servedObjectLabel.js';
 import { useReportRecordRead } from './recordReadReport.js';
 import { LazyRelatedList } from '../lazyDetailSurfaces.js';
@@ -791,6 +791,12 @@ export function SubmittedChildTables({ model, className }: { model: SubmittedRec
     const children = derived.filter((relation) => relation.isPrimary || relation.isOwned);
     return [...children.filter((r) => r.isPrimary), ...children.filter((r) => !r.isPrimary)];
   }, [readable, model.objectDef, objects, perms, language, objectPluralLabel]);
+
+  // A lookup value in a row (a line's product) links to its record.
+  useLinkTargets(React.useMemo(() => {
+    const drawn = new Set(tables.map((relation) => relation.childObject));
+    return (objects as Array<{ name?: string }>).filter((o) => o?.name !== undefined && drawn.has(o.name));
+  }, [tables, objects]));
 
   if (!readable || tables.length === 0 || !dataSource) return null;
   const note = String(t('approvalsInbox.snapshotChildCurrent', {

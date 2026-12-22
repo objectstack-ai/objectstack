@@ -53,6 +53,7 @@ import {
   objectsNamedByReferences,
   type BundledRead,
   type BundledReads,
+  type ReferencingRead,
 } from './bundledReads.js';
 import { KeyedReads } from './keyedReads.js';
 import { recordPagesOf } from './recordPagesRead.js';
@@ -1016,10 +1017,10 @@ function joinedViews(answers: readonly unknown[][]): unknown[] {
 }
 
 /** One `hit` per answered list of names, so a reader's memo on it holds. */
-const REFERENCING_HITS = new WeakMap<readonly string[], BundledRead<readonly string[]>>();
-function referencingHit(names: readonly string[]): BundledRead<readonly string[]> {
+const REFERENCING_HITS = new WeakMap<readonly string[], ReferencingRead>();
+function referencingHit(names: readonly string[]): ReferencingRead {
   let hit = REFERENCING_HITS.get(names);
-  if (!hit) REFERENCING_HITS.set(names, (hit = Object.freeze({ state: 'hit' as const, value: names })));
+  if (!hit) REFERENCING_HITS.set(names, (hit = Object.freeze({ state: 'hit' as const, value: names, byServer: true as const })));
   return hit;
 }
 
@@ -2006,7 +2007,7 @@ export function MetadataProvider({ children, adapter, ttlMs = DEFAULT_TTL_MS }: 
 
   /** See `BundledReads.objectsReferencing`: the app bundle's answer, else the server's. */
   const readObjectsReferencing = useCallback(
-    (appName: string | undefined, objectName: string): BundledRead<readonly string[]> => {
+    (appName: string | undefined, objectName: string): ReferencingRead => {
       const bundled = readBundledReferencing(appName, objectName);
       if (bundled.state !== 'miss' || previewClientRef.current) return bundled;
       if (!referencing.peek(objectName)) {

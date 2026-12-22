@@ -114,7 +114,7 @@ import { APP_ROUTE_METADATA_READS } from './appRouteMetadataReads.js';
 import { matchAppBySegment } from '../utils/appRoute.js';
 import { COMMAND_PALETTE_PARAM, RECORD_FORM_OBJECT_PARAM, RECORD_FORM_PARAM } from '../urlParams.js';
 import type { ReadNamesWithoutViews } from '../hooks/useObjectPresence.js';
-import { BUNDLE_MISS, BUNDLE_PENDING, declaredPointerChildren, useBundledReads, type BundledRead } from '../providers/bundledReads.js';
+import { BUNDLE_MISS, BUNDLE_PENDING, declaredPointerChildren, useBundledReads, type ReferencingRead } from '../providers/bundledReads.js';
 import { authoredRecordPageApplies } from '../views/recordPageSurface.js';
 import { usePhoneViewport } from '../hooks/usePhoneViewport.js';
 
@@ -592,6 +592,7 @@ export interface ObjectPresenceRead {
   held: ReadonlySet<string> | null;
 }
 
+const NO_NAMES: readonly string[] = [];
 const NO_NAMES_HELD: ReadonlySet<string> = new Set();
 const NO_PRESENCE = Object.freeze({ objects: Object.freeze([]) as readonly unknown[], missing: Object.freeze([]) as readonly string[], settled: true });
 
@@ -775,7 +776,7 @@ export function readAppObjectScope(
   readPage?: (pageName: string) => PageRead,
   readPages?: (objectName: string) => PagesRead,
   readDashboard?: (dashboardName: string) => DashboardRead,
-  readObjectsReferencing?: (objectName: string) => BundledRead<readonly string[]>,
+  readObjectsReferencing?: (objectName: string) => ReferencingRead,
   /** objectstack#36150 — the viewport is a phone's (`usePhoneViewport`), as the record view reads it. */
   phone = false,
 ): AppObjectScopeRead {
@@ -838,7 +839,7 @@ export function readAppObjectScope(
       if (referencing?.state !== 'hit') return { candidate, scope: null, ready: false, ...NOT_READ };
       return {
         candidate,
-        ...readObjectRouteNames(readObjectScope, app, route.objectName, search, referencing.value, true),
+        ...readObjectRouteNames(readObjectScope, app, route.objectName, search, referencing.value, true, referencing.byServer === true),
       };
     }
     const extra = [route.objectName, ...servedRequiredObjectNames(readObjectScope, app)];
@@ -891,6 +892,9 @@ export function readAppObjectScope(
  * (objectstack#29878): the route is a record route with no declared record
  * page, whose synthesized page also reads the objects its record streams need
  * ({@link recordStreamObjectNames}); the route waits for those too.
+ * `relatedLinks` (objectstack#42692): the related objects are not the app
+ * bundle's, so what their rows link to is asked beside them, and not waited for
+ * ({@link askLinkTargets}).
  */
 function readObjectRouteNames(
   readObjectScope: ReadObjectScope,
@@ -899,6 +903,7 @@ function readObjectRouteNames(
   search: string,
   relatedNames: readonly string[] = [],
   synthesizedRecordPage = false,
+  relatedLinks = false,
 ): Omit<AppObjectScopeRead, 'candidate'> {
   // With no name, nothing: the provider reads an empty names-only ask as the
   // whole registry (objectstack#29552, an app's root).
@@ -928,6 +933,7 @@ function readObjectRouteNames(
   const asked = read(names);
   const first = relatedNames.length > 0 ? inRelatedOrder(asked, relatedNames) : asked;
   const routeDef = objectName ? first.objects.find((o: any) => o?.name === objectName) : undefined;
+  if (relatedLinks) askLinkTargets(readObjectScope, names, first.objects.filter((o: any) => relatedNames.includes(o?.name)));
   // objectstack#41809 — a synthesized record page's stream objects (the ones
   // it waits for, and the discussion's reaction object it asks beside them)
   // ride the lookup targets' ONE presence read, instead of a by-name read
@@ -981,6 +987,26 @@ function readObjectRouteNames(
     failedNamesOf(streamRead).length > 0 ||
     (streamRead.settled && streamNames.every((name) => first.objects.some((o: any) => o?.name === name)));
   return { scope: first, ready: ready && childrenDone && decided && streamDone, ...routeOutcome };
+}
+
+/**
+ * objectstack#42692 — asks for the objects the rows of `definitions`' lists
+ * link to: a lookup value is a link only when the page holds its target object
+ * (`routableObjectNames`), which the whole registry used to hold. One presence
+ * read, then the served ones join the names-only scope, as a route object's own
+ * lookup targets do; until they land a value is drawn without its link. `known`
+ * are the names already asked.
+ */
+function askLinkTargets(readObjectScope: ReadObjectScope, known: readonly string[], definitions: readonly unknown[]): void {
+  const targets = [...new Set(definitions.flatMap(lookupTargetNames))].filter((name) => !known.includes(name));
+  const served = servedByName(readObjectScope, undefined, known, targets);
+  if (served.length > 0) (readObjectScope as ReadNamesWithoutViews)({ names: served, views: false });
+}
+
+/** {@link askLinkTargets} for the lists of `definitions` a component draws itself. */
+export function useLinkTargets(definitions: readonly unknown[]): void {
+  const { readObjectScope } = useMetadata();
+  if (readObjectScope && definitions.length > 0) askLinkTargets(readObjectScope, NO_NAMES, definitions);
 }
 
 /** `relatedNames` with the pointer children `def` declares after them; the same array while the answer is the same. */
@@ -1230,7 +1256,7 @@ export function useAppObjectScopePrefetch(): void {
  */
 function useReferencingInApp(): {
   appName: string | undefined;
-  objectsReferencing: (objectName: string) => BundledRead<readonly string[]>;
+  objectsReferencing: (objectName: string) => ReferencingRead;
 } {
   const { apps, loading } = useMetadata();
   const bundledReads = useBundledReads();
