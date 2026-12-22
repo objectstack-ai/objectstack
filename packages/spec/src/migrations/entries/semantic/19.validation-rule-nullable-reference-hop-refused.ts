@@ -21,8 +21,11 @@ export const entry: SemanticMigration = {
     + 'affected: a read through a reference there is already refused',
   replacement:
     'Make the rule the then of a conditional rule whose when is record.parent != null (the rule is skipped while '
-    + 'parent is empty), or make the reference required: true (an empty one is refused at the field). A test inside '
-    + 'the same predicate is no guard.',
+    + 'parent is empty), or make the reference required: true (an empty one is refused at the field). For a '
+    + 'blocking rule, required: true keeps today\'s refusal of an empty reference, while the conditional starts '
+    + 'accepting that write with the rule skipped; for an advisory rule (severity warning or info) the conditional '
+    + 'keeps today\'s behaviour, while required: true starts refusing that write. A test inside the same predicate is '
+    + 'no guard.',
   reason:
     'Both doors accepted the rule, and every write that left the reference empty was then refused at run time: the '
     + 'engine resolves each one-hop read before it evaluates the predicate, so with the reference empty there is no '
