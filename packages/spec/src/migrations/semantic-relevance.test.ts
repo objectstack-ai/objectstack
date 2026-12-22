@@ -157,6 +157,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:publish-refuses-seeds-and-actions-that-save-and-do-not-work': ['data', 'flows', 'actions', 'objects'],
   '19:publish-refuses-views-and-dashboards-that-save-and-do-not-work':
     ['views', 'viewItems', 'objects', 'dashboards', 'apps'],
+  '19:pull-job-organization-required-under-walled-posture': ['jobs'],
   '19:record-site-date-number-ordering-refused':
     ['objects', 'objectExtensions', 'actions', 'pages', 'hooks', 'sharingRules', 'permissions', 'flows'],
   '19:refusal-reasons-list-literal-judged': ['hooks', 'actions', 'objects'],
