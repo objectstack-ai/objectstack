@@ -666,6 +666,7 @@ export function LoginForm({
       <ForcedPasswordChangeStep
         temporaryPassword={handOff.stepPassword}
         strings={forcedPasswordChangeStrings(labels)}
+        errorMessages={errorMessages}
         hideHeader={hideHeader}
         hideIcon={hideIcon}
         onChanged={() => void handOff.changed()}

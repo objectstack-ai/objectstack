@@ -16,7 +16,7 @@
 import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
-import { readPasswordLengthRule, servedPasswordLengthProblem, useAuth, usePasswordLengthRule } from '@object-ui/auth';
+import { readPasswordLengthRule, refusalText, servedPasswordLengthProblem, useAuth, usePasswordLengthRule } from '@object-ui/auth';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { passwordDoorRefusalMessages } from '@object-ui/app-shell';
 import {
@@ -96,7 +96,7 @@ export function SetPasswordPage() {
       if (code === 'PASSWORD_TOO_SHORT' || code === 'PASSWORD_TOO_LONG') setRuleStale(true);
       toast.error(
         t('auth.setPassword.failed'),
-        { description: (code && refusals[code]) || (err as Error).message },
+        { description: refusalText(err as Error, refusals) },
       );
     } finally {
       setSubmitting(false);

@@ -134,8 +134,34 @@ describe('passwordDoorRefusalMessages — the length bounds (objectstack#40296)'
   });
 });
 
+describe('a default password reads its own sentence, never the bare code (objectstack#43177)', () => {
+  const CHOICE = 'PASSWORD_POLICY_VIOLATION:dev_seed_password';
+  const zh = builtInLocales['zh-Hans'].auth.login.errors;
+
+  it('chosen: one sentence in every map a password-setting page reads', () => {
+    for (const map of [signInRefusalMessages(zhT), signUpRefusalMessages(zhT), passwordDoorRefusalMessages(zhT)]) {
+      expect(map[CHOICE]).toBe(zh.defaultPasswordChoice);
+      expect(map.PASSWORD_POLICY_VIOLATION).toBeUndefined();
+    }
+  });
+
+  it('used to sign in: the sign-in map only', () => {
+    expect(signInRefusalMessages(zhT)['PERMISSION_DENIED:dev_seed_password']).toBe(zh.defaultPasswordSignIn);
+    expect(signInRefusalMessages(zhT).PERMISSION_DENIED).toBeUndefined();
+    expect(passwordDoorRefusalMessages(zhT)['PERMISSION_DENIED:dev_seed_password']).toBeUndefined();
+  });
+});
+
 describe('every shipped pack carries the new sentences (objectstack#40296)', () => {
-  const LOGIN_KEYS = ['invalidOrigin', 'invalidOriginNoUrl', 'accountDisabled', 'passwordTooShort', 'passwordTooLong'] as const;
+  const LOGIN_KEYS = [
+    'invalidOrigin',
+    'invalidOriginNoUrl',
+    'accountDisabled',
+    'passwordTooShort',
+    'passwordTooLong',
+    'defaultPasswordChoice',
+    'defaultPasswordSignIn',
+  ] as const;
   const REGISTER_KEYS = ['invalidOrigin', 'invalidOriginNoUrl'] as const;
   const en = builtInLocales.en.auth;
 

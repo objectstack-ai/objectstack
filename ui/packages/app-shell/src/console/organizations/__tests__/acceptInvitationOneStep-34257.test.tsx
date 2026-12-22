@@ -244,6 +244,20 @@ describe('AcceptInvitationPage — the served password length rule', () => {
     expect(screen.queryByText(rule.atLeast.replace('{{min}}', '8'))).toBeNull();
   });
 
+  it('a default password reads its own sentence (objectstack#43177)', async () => {
+    auth.acceptInvitationOneStep.mockImplementation(async () => {
+      throw Object.assign(new Error('server text'), {
+        code: 'PASSWORD_POLICY_VIOLATION',
+        status: 400,
+        details: { cause: 'dev_seed_password' },
+      });
+    });
+    arriveAt('/accept-invitation/inv-1#proof=p-1', false);
+    await screen.findByLabelText(en.proofPasswordLabel);
+    fillAndSubmit();
+    expect(await screen.findByRole('alert')).toHaveTextContent(builtInLocales.en.auth.login.errors.defaultPasswordChoice);
+  });
+
   it('a server that serves no rule states nothing and sends the password as today', async () => {
     arriveAt('/accept-invitation/inv-1#proof=p-1', false);
     const field = await screen.findByLabelText(en.proofPasswordLabel);

@@ -12,6 +12,7 @@ import { SocialSignInButtons } from './SocialSignInButtons.js';
 import { TurnstileWidget } from './TurnstileWidget.js';
 import { fillPasswordLengthRule, passwordLengthProblem, usePasswordLengthRule } from './password-length-rule.js';
 import type { AuthLinkComponentProps } from './types.js';
+import { refusalSentence } from './refusal-text.js';
 import {
   AUTH_FIELD_LABEL_CLASS,
   AUTH_INPUT_CLASS,
@@ -351,7 +352,7 @@ export function RegisterForm({
       const authError = err instanceof Error ? err : new Error(String(err));
       const code = (authError as Error & { code?: string }).code;
       const captchaRefusal = captchaRequired && (CAPTCHA_REFUSAL_CODES as readonly string[]).includes(code ?? '');
-      setError((code && errorMessages?.[code]) || (captchaRefusal ? l.captchaFailed : authError.message));
+      setError(refusalSentence(authError, errorMessages) ?? (captchaRefusal ? l.captchaFailed : authError.message));
       onError?.(authError);
     } finally {
       // The token is spent whatever the server answered: draw a fresh one.

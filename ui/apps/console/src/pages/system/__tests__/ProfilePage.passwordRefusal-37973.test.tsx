@@ -216,3 +216,22 @@ describe('profile password card — a server length refusal names no number', ()
     expect(document.getElementById('new-password')).not.toHaveAccessibleDescription('Use at least 12 characters.');
   });
 });
+
+describe('profile password card — a default password is refused by its cause (objectstack#43177)', () => {
+  it.each([
+    ['the cause', { details: { cause: 'dev_seed_password' } }, /^This is a default password meant for development only/],
+    ['CONTROL: no cause', {}, 'server text'],
+  ])('with %s', async (_label, extra, shown) => {
+    auth.changePassword = async () => {
+      throw Object.assign(refusal('server text', 'PASSWORD_POLICY_VIOLATION'), extra);
+    };
+    render(<ProfilePage />);
+    const button = await screen.findByRole('button', { name: 'Change password' });
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.change(screen.getByLabelText('Current password'), { target: { value: 'old-password-1' } });
+    fireEvent.change(document.getElementById('new-password')!, { target: { value: 'a'.repeat(12) } });
+    fireEvent.change(document.getElementById('confirm-password')!, { target: { value: 'a'.repeat(12) } });
+    fireEvent.click(button);
+    expect(await screen.findByText(shown)).toBeInTheDocument();
+  });
+});
