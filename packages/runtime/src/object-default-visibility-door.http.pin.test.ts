@@ -21,7 +21,7 @@
  * the nested ADR-0112 `error.code`.
  */
 
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
 import { ObjectKernel } from '@objectstack/core';
 import { ObjectQLPlugin } from '@objectstack/objectql';
 import { HonoServerPlugin } from '@objectstack/plugin-hono-server';
@@ -43,6 +43,8 @@ const DOOR = '/security/object-default-visibility';
 const ADMIN = { email: 'admin@objectos.ai', password: 'admin123' };
 const MEMBER = { email: 'pin-odv-member@example.com', password: 'pin-odv-member-123' };
 const OBJECT = 'pin_odv_deal';
+const LINE = 'pin_odv_deal_line';
+const PAIR = 'com.pin.odv.custom';
 
 const PIN_APP: any = {
   // A namespace, so the door can ensure the app's `.custom` pair (ADR-0146 D3).
@@ -54,7 +56,18 @@ const PIN_APP: any = {
       sharingModel: 'public_read',
       fields: { title: { type: 'text', label: 'Title' } },
     },
+    {
+      name: LINE,
+      label: 'Pin deal line',
+      sharingModel: 'controlled_by_parent',
+      fields: {
+        deal: { type: 'master_detail', reference: OBJECT, required: true, label: 'Deal' },
+        currency_code: { type: 'text', label: 'Currency' },
+        amount: { type: 'currency', label: 'Amount', currencyConfig: { currencyMode: 'record', currencyField: 'currency_code' } },
+      },
+    },
   ],
+  permissions: [{ name: 'pin_odv_reader', label: 'Pin reader', isDefault: true, objects: { [OBJECT]: { allowRead: true, allowCreate: true, allowEdit: true } } }],
 };
 
 let kernel: any;
@@ -180,5 +193,76 @@ describe('[ADR-0168 D3.1] the default visibility door over HTTP', () => {
 
     const after = await as(adminToken, 'GET', `${DOOR}/${OBJECT}`);
     expect(after.body?.data).toMatchObject({ effective: 'private' });
+  });
+});
+
+describe('[ADR-0168 D2, D4.7] the default visibility stands on its own when the rest of its stored row does not load', () => {
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  /** As a new process starts: the pair's row is read from the store into a registry that holds none of it. */
+  async function hydrateAsBoot(): Promise<{ errors: number }> {
+    const ql: any = await kernel.getServiceAsync('objectql');
+    ql.registry.withdrawObjectExtension(OBJECT, PAIR);
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    // The boot reads the store before any request exists; on a running kernel its reads need the system opt-in.
+    const find = ql.find.bind(ql);
+    vi.spyOn(ql, 'find').mockImplementation((...args: unknown[]) => {
+      const [object, query, ...rest] = args as [string, Record<string, unknown> | undefined, ...unknown[]];
+      const asBoot = object.startsWith('sys_metadata') && query?.context === undefined;
+      return find(object, asBoot ? { ...query, context: { isSystem: true } } : query, ...rest);
+    });
+    const protocol: any = await kernel.getServiceAsync('protocol');
+    const result = await protocol.loadMetaFromDb();
+    vi.restoreAllMocks();
+    return result;
+  }
+  const storedRow = async (): Promise<any> => {
+    const ql: any = await kernel.getServiceAsync('objectql');
+    return (await ql.find('sys_metadata', { where: { type: 'object_extension', name: OBJECT, package_id: PAIR, state: 'active' }, context: { isSystem: true } }))?.[0];
+  };
+  const recordsOf = (res: { body: any }): any[] => res.body?.records ?? res.body?.data?.records ?? res.body?.data ?? [];
+
+  it('after the boot hydration members read what the administrator set; Setup shows it, changes it, restores it, and the row deletes', async () => {
+    const created = await as(adminToken, 'POST', `/data/${OBJECT}`, { title: 'admin deal' });
+    expect(created.status, JSON.stringify(created.body)).toBeLessThan(300);
+    // Read by the member while the app's own value is served: the reading below is the visibility's, not a missing grant.
+    expect((await as(adminToken, 'PUT', `${DOOR}/${OBJECT}`, { sharingModel: null })).status).toBe(200);
+    const open = await as(memberToken, 'GET', `/data/${OBJECT}`);
+    expect(open.status, JSON.stringify(open.body)).toBe(200);
+    expect(recordsOf(open)).toHaveLength(1);
+
+    expect((await as(adminToken, 'PUT', `${DOOR}/${OBJECT}`, { sharingModel: 'private' })).status).toBe(200);
+    // The row also carries a roll-up that no longer fits the app: the registry refuses the row.
+    const row = await storedRow();
+    const body = typeof row.metadata === 'string' ? JSON.parse(row.metadata) : row.metadata;
+    const ql: any = await kernel.getServiceAsync('objectql');
+    await ql.update('sys_metadata', {
+      id: row.id,
+      metadata: JSON.stringify({
+        ...body, fields: { total__c: { type: 'summary', label: 'Total', summaryOperations: { object: LINE, function: 'sum', field: 'amount' } } },
+      }),
+    }, { where: { id: row.id }, context: { isSystem: true } });
+
+    expect((await hydrateAsBoot()).errors).toBeGreaterThan(0);
+    expect(Object.keys(ql.registry.getObject(OBJECT).fields)).not.toContain('total__c');
+    const entry = await as(adminToken, 'GET', `${DOOR}/${OBJECT}`);
+    expect(entry.body?.data).toMatchObject({ effective: 'private', appDefault: 'public_read', adjusted: true });
+    expect(entry.body?.data?.unreadable).toBeUndefined();
+    const closed = await as(memberToken, 'GET', `/data/${OBJECT}`);
+    expect(closed.status, JSON.stringify(closed.body)).toBe(200);
+    expect(recordsOf(closed)).toEqual([]);
+
+    const widened = await as(adminToken, 'PUT', `${DOOR}/${OBJECT}`, { sharingModel: 'public_read_write', confirmWidening: true, changeNote: 'pin' });
+    expect(widened.status, JSON.stringify(widened.body)).toBe(200);
+    expect(widened.body?.data).toMatchObject({ effective: 'public_read_write', adjusted: true });
+    const tightened = await as(adminToken, 'PUT', `${DOOR}/${OBJECT}`, { sharingModel: 'private' });
+    expect(tightened.body?.data).toMatchObject({ effective: 'private', adjusted: true });
+
+    const restored = await as(adminToken, 'PUT', `${DOOR}/${OBJECT}`, { sharingModel: null });
+    expect(restored.status, JSON.stringify(restored.body)).toBe(200);
+    expect(restored.body?.data).toMatchObject({ effective: 'public_read', adjusted: false });
+    const deleted = await as(adminToken, 'DELETE', `/meta/object_extension/${OBJECT}?package=${PAIR}`);
+    expect(deleted.status, JSON.stringify(deleted.body)).toBe(200);
+    expect(await storedRow()).toBeUndefined();
   });
 });

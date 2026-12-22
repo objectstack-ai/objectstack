@@ -302,6 +302,7 @@ import {
 import { RECORD_DELETE_CANCEL_LIMIT } from './approval-service/limits.js';
 import type { ApprovalNodeAutoOutcome, ApprovalRecordRun, ApprovalRootRun } from './approval-service/node-runs.js';
 import { type RunStepRecord, runStoredLabel } from './approval-service/run-step-record.js';
+import { stepLineBody } from './approval-service/waiting-run-body.js';
 export {
   HISTORY_STEPS_KEPT,
   MAX_RUNS_READ_PER_APPROVAL,
@@ -9167,17 +9168,25 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * unless the run provably ran the armed body ({@link runStepRecord}), a step
    * one of the run's requests stored a label for is named by that stored
    * label, the label the request's own `step_label` serves; a run that did is
-   * named as before. A step no request of the run reached has no stored label
-   * and keeps the armed node's: the body the run ran is not readable here.
+   * named as before.
+   *
+   * [#40337] A step no request of the run reached has no stored label. While
+   * the run waits, the engine answers the body it resumes on
+   * ({@link stepLineBody}), and both the route and the steps are drawn from
+   * that body: its labels and its graph, so the steps ahead are the ones this
+   * run will take. A run that is not waiting, or whose body cannot be read, is
+   * drawn from the armed body, as before. The witness behind "ended" stays on
+   * the armed body.
    */
   private async attachFlowSteps(row: ApprovalRequestRow, labels: ReaderLabels | undefined, raw: any): Promise<void> {
     try {
       const flowName = row.process_name?.startsWith('flow:') ? row.process_name.slice(5) : undefined;
       if (!flowName || typeof this.automation?.getFlow !== 'function') return;
-      const flow: any = await this.runs.requestFlow(raw, flowName);
-      if (!flow?.nodes?.length) return;
+      const armed: any = await this.runs.requestFlow(raw, flowName);
+      if (!armed?.nodes?.length) return;
+      const flow: any = await stepLineBody(this.automation, row.flow_run_id, armed);
       const nodesById = new Map<string, any>(flow.nodes.map((n: any) => [n.id, n]));
-      const run = await this.runStepRecord(row, flow);
+      const run = await this.runStepRecord(row, armed);
       await this.attachFlowRoute(row, flowName, flow, nodesById, labels, raw, run);
       const steps: Array<{ id: string; label: string }> = [];
       const seen = new Set<string>();

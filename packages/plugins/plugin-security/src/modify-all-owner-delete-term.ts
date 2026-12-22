@@ -36,8 +36,11 @@
  * verdict asked without the bypass. A holder's share or queue row stays
  * bounded by the authored policy. On update the term is also the holder's
  * share of the defaulted post-image check (ADR-0058 D4: the `using`
- * composition the row was admitted by), so a holder's row stays the holder's
- * on its new image unless the floor or an authored term admits it.
+ * composition the row was admitted by). A row the holder OWNS is not held to
+ * that check ([#40217], ruling of record 7879726543): record access admits it
+ * (`modify-all-holder-record-access.ts`), so the holder may hand it to someone
+ * else, as a plain owner may. The term stays in the check for the holder's
+ * other rows, one the floor or an authored term admitted.
  *
  * What it does NOT carry: someone above the owner by write depth. A Modify All
  * set declares no depth of its own (the spec refuses a `writeScope` beside

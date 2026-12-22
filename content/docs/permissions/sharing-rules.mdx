@@ -87,7 +87,8 @@ Two things the bits do **not** override, regardless of the OWD:
   `modifyAllRecords` bypass. For a delete that is the owner and write depth
   over the owner; for an update also an `edit` share and the record's queue,
   and on a `public_read_write` object every row, for an internal member. A
-  `modifyAllRecords` holder keeps the rows they own beside the policy, and on
+  `modifyAllRecords` holder keeps the rows they own beside the policy, and may
+  hand one to someone else even where they did not create it, and on
   an update an `edit` share or a queue admits that holder as it admits any
   member: the bypass itself is not a term. The policy bounds every other row. The master check of a `controlled_by_parent`
   detail write composes its master row the same way, so whoever may edit the
