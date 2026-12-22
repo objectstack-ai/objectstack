@@ -222,7 +222,8 @@ export async function refuseDevSeedPasswordSignIn(ctx: { path?: unknown; body?: 
   if (typeof ctx?.path !== 'string' || !PASSWORD_SIGN_IN_PATHS.has(ctx.path)) return;
   if (!isDevSeedPassword((ctx.body as { password?: unknown } | undefined)?.password)) return;
   const { APIError } = await import('better-auth/api');
-  throw new APIError('FORBIDDEN', { ...DEV_SEED_PASSWORD_REFUSAL });
+  const { code, message, details } = DEV_SEED_PASSWORD_REFUSAL;
+  throw new APIError('FORBIDDEN', { code, message, details });
 }
 
 // ── Rule 4: the seed password is never chosen ───────────────────────────────
@@ -248,7 +249,8 @@ export async function refuseDevSeedPasswordChoice(ctx: { path?: unknown; body?: 
   const refusal = devSeedPasswordChoiceRefusal(body?.password) ?? devSeedPasswordChoiceRefusal(body?.newPassword);
   if (!refusal) return;
   const { APIError } = await import('better-auth/api');
-  throw new APIError('BAD_REQUEST', { ...refusal });
+  const { code, message, details } = refusal;
+  throw new APIError('BAD_REQUEST', { code, message, details });
 }
 
 // ── Rule 2: the verifier ─────────────────────────────────────────────────────
