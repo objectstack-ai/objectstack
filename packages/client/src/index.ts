@@ -4370,11 +4370,14 @@ export class ObjectStackClient {
        * const { packages } = client.environments;
        * try {
        *   await packages.upgrade('env_1', 'com.acme.crm', '2.0.0');
-       * } catch (err: any) {
-       *   if (err.code !== 'SCHEMA_UPGRADE_CONFIRMATION_REQUIRED') throw err;
-       *   const { findings, findingSet } = err.details;
-       *   if (await personAccepts(findings.map((f: { describe: string }) => f.describe))) {
-       *     await packages.upgrade('env_1', 'com.acme.crm', '2.0.0', { confirmSchemaUpgrade: findingSet });
+       * } catch (err) {
+       *   const { code, details } = err as {
+       *     code?: string;
+       *     details: { findings: Array<{ describe: string }>; findingSet: string };
+       *   };
+       *   if (code !== 'SCHEMA_UPGRADE_CONFIRMATION_REQUIRED') throw err;
+       *   if (await personAccepts(details.findings.map((f) => f.describe))) {
+       *     await packages.upgrade('env_1', 'com.acme.crm', '2.0.0', { confirmSchemaUpgrade: details.findingSet });
        *   }
        * }
        * ```
