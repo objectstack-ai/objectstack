@@ -11,8 +11,6 @@ import type { BaseSchema, DeclaredNode } from '@object-ui/types';
 import {
   ComponentRegistry,
   ExpressionEvaluator,
-  getDisplayTimeZone,
-  subscribeDisplayTimeZone,
   isObjectUIError,
   type ObjectUIError,
   ERROR_CODES,
@@ -40,6 +38,7 @@ import {
 import { usePageVariables } from './hooks/usePageVariables.js';
 import { resolveKeyedI18nLabel } from './utils/i18n.js';
 import { isConfigBag } from './utils/configBag.js';
+import { useExpressionDisplayZone } from './utils/expressionDisplayZone.js';
 import { PARAMS_KEY, isParamsBag, mapParamsLeaves } from './utils/paramsBag.js';
 import { isInlineLocaleMap, mapLocaleMapMembers } from './utils/localeMap.js';
 import { reportUnevaluatedExpressions } from './utils/unevaluatedExpression.js';
@@ -1318,8 +1317,8 @@ export const SchemaRenderer: ForwardRefExoticComponent<
   // Stable fallback id for scoping a styled node that didn't declare an `id`.
   const autoStyleId = React.useId();
 
-  // `DATEFORMAT` prints an instant in the display zone, which arrives after the first render.
-  const displayZone = React.useSyncExternalStore(subscribeDisplayTimeZone, getDisplayTimeZone, getDisplayTimeZone);
+  // The zone `DATEFORMAT` prints in, when this node names it; it can arrive after the first render.
+  const displayZone = useExpressionDisplayZone(schema);
 
   // Evaluate schema expressions against the data source
   const evaluatedSchema = useMemo(() => {

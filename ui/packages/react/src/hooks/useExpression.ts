@@ -6,8 +6,9 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-import { createContext, createElement, useContext, useMemo, useSyncExternalStore, type ReactNode } from 'react';
-import { ExpressionEvaluator, evalRowPredicate, getDisplayTimeZone, subscribeDisplayTimeZone } from '@object-ui/core';
+import { createContext, createElement, useContext, useMemo, type ReactNode } from 'react';
+import { ExpressionEvaluator, evalRowPredicate } from '@object-ui/core';
+import { useExpressionDisplayZone } from '../utils/expressionDisplayZone.js';
 
 /**
  * Global predicate scope — populated by host shells (e.g. app-shell's
@@ -174,7 +175,7 @@ export function useExpression(
   context: Record<string, any> = {}
 ): any {
   const scope = usePredicateScope();
-  const displayZone = useSyncExternalStore(subscribeDisplayTimeZone, getDisplayTimeZone, getDisplayTimeZone);
+  const displayZone = useExpressionDisplayZone(expression);
   // We evaluate directly without caching the evaluator to avoid issues with context changes
   return useMemo(
     () => {
@@ -205,6 +206,7 @@ export function useCondition(
   options?: { throwOnError?: boolean; label?: string }
 ): boolean {
   const scope = usePredicateScope();
+  const displayZone = useExpressionDisplayZone(condition);
   // We evaluate directly without caching the evaluator to avoid issues with context changes
   return useMemo(
     () => {
@@ -241,7 +243,7 @@ export function useCondition(
       }
       return evaluator.evaluateCondition(condition);
     },
-    [condition, context, scope, options?.throwOnError, options?.label]
+    [condition, context, scope, options?.throwOnError, options?.label, displayZone]
   );
 }
 

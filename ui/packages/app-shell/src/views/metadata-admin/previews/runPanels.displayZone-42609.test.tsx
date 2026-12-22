@@ -7,7 +7,7 @@
  */
 
 /**
- * objectstack#42609 — Studio's flow runs and a job's next runs name a moment by
+ * objectstack#42609 — Studio's flow runs, agent runs and a job's next runs name a moment by
  * the clock a `datetime` cell names it by: the display zone's, or the viewer's
  * own when the host declares none.
  *
@@ -28,6 +28,8 @@ import { act, cleanup, render, screen } from '@testing-library/react';
 import { formatDateTimeCompactParts } from '@object-ui/core';
 import { I18nProvider, LocalizationProvider } from '@object-ui/i18n';
 import { t } from '../i18n';
+import type { AiAgentRun } from '@objectstack/spec/contracts';
+import { AgentRunsPanel } from './AgentRunsPanel';
 import { FlowRunsPanel } from './FlowRunsPanel';
 import { JobPreview } from './JobPreview';
 
@@ -72,6 +74,33 @@ const cellClock = () => formatDateTimeCompactParts(INSTANT, { locale: 'en-US' })
 /** `1:04:05 PM` and `01:04 PM` both read `1:04 pm`. */
 const asCellClock = (clock: string) => clock.replace(/^0/, '').replace(/^(\d+:\d+):\d+/, '$1').toLowerCase();
 
+const AGENT_RUN: AiAgentRun = {
+  id: 'run_1',
+  agentName: 'ticket_summarizer',
+  version: 'published',
+  definitionVersion: '3',
+  object: 'support_ticket',
+  recordId: 'T-1',
+  field: 'ai_summary',
+  startedAt: INSTANT,
+  status: 'succeeded',
+  dryRun: false,
+  writeBack: 'written',
+};
+
+function agentRuns(startedAt = INSTANT): React.ReactNode {
+  return (
+    <AgentRunsPanel
+      state={{ status: 'ready', runs: [{ ...AGENT_RUN, startedAt }] }}
+      selection={{ statuses: [], trigger: 'all' }}
+      onSelectionChange={() => {}}
+      onLoadMore={() => {}}
+      onReload={() => {}}
+      locale="en-US"
+    />
+  );
+}
+
 /** The five fire times of `schedule` at {@link NOW}, as the list shows them. */
 const NOW = '2026-12-21T21:30:00.000Z';
 function fires(schedule: Record<string, unknown>, timezone: string | undefined): string[] {
@@ -107,6 +136,15 @@ function displayZoneCases(browser?: string): void {
     stubRuns('2026, some day');
     render(session(EAST, <FlowRunsPanel flowName="sync" />));
     expect(await screen.findByText('2026, some day')).toBeInTheDocument();
+  });
+
+  at('an agent run starts at the same clock, and moves when the served zone arrives', async () => {
+    const view = render(session('Asia/Kolkata', agentRuns()));
+    expect(text()).toContain('12/22/2026, 2:34:05 AM');
+    await act(async () => view.rerender(session(EAST, agentRuns())));
+    expect(text()).toContain('12/22/2026, 5:04:05 AM');
+    view.rerender(session(EAST, agentRuns('2026, some day')));
+    expect(text()).toContain('2026, some day');
   });
 
   at('a one-off job runs at the display zone clock, as the datetime cell reads it', () => {

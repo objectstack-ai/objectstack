@@ -16,7 +16,10 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import React from 'react';
 import { MemoryRouter, Routes } from 'react-router-dom';
 import { formatDateTime } from '@object-ui/core';
-import { useLocalization } from '@object-ui/i18n';
+import { useDisplayLocale, useLocalization } from '@object-ui/i18n';
+
+/** What the control plane declares: each viewer sees their own zone (objectstack#42495). */
+const host = { viewerTimeZone: false };
 
 const auth = { isAuthenticated: true, isLoading: false, user: { id: 'u1' } };
 
@@ -42,9 +45,10 @@ vi.mock('@object-ui/app-shell', async (importOriginal) => ({
   ConnectedShell: ({ children }: { children?: React.ReactNode }) => <>{children}</>,
   RequireOrganization: ({ children }: { children?: React.ReactNode }) => <>{children}</>,
   StudioDesignSurface: () => {
-    useLocalization();
-    return <time>{formatDateTime('2026-12-21T21:04:00Z', { style: 'compact', locale: 'en-US' })}</time>;
+    const { currency } = useLocalization();
+    return <time>{`${formatDateTime('2026-12-21T21:04:00Z', { style: 'compact', locale: 'en-US' })} ${useDisplayLocale()} ${currency}`}</time>;
   },
+  isViewerTimeZoneDeclared: () => host.viewerTimeZone,
 }));
 
 import { studioRoutes } from './StudioRoute';
@@ -52,21 +56,36 @@ import { studioRoutes } from './StudioRoute';
 beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) =>
     jsonResponse(String(input).endsWith('/auth/me/localization')
-      ? { authenticated: true, locale: 'en-US', timezone: 'Asia/Shanghai' }
+      ? { authenticated: true, locale: 'de-DE', currency: 'EUR', timezone: 'Asia/Shanghai' }
       : { data: [] })));
 });
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
+  host.viewerTimeZone = false;
 });
 
-it('Studio draws a time in the zone the server serves, not the browser zone', async () => {
+async function studioTime(expected: RegExp) {
   render(
     <MemoryRouter initialEntries={['/studio/crm/metadata/flow']}>
       <Routes>{studioRoutes}</Routes>
     </MemoryRouter>,
   );
   const time = await screen.findByText(/2026/, undefined, { timeout: 10_000 });
-  await waitFor(() => expect(time).toHaveTextContent(/^Dec 22, 2026 5:04\sam$/));
+  await waitFor(() => expect(time).toHaveTextContent(expected));
+}
+
+it('Studio draws a time in the zone the server serves, and reads the served locale and currency with it', async () => {
+  await studioTime(/^Dec 22, 2026 5:04\sam de-DE EUR$/);
+});
+
+it('Studio on a host that shows each viewer their own zone draws the browser zone (objectstack#42495)', async () => {
+  host.viewerTimeZone = true;
+  const real = Intl.DateTimeFormat.prototype.resolvedOptions;
+  vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockImplementation(function (this: Intl.DateTimeFormat) {
+    return { ...real.call(this), timeZone: 'America/New_York' };
+  });
+  await studioTime(/^Dec 21, 2026 4:04\spm de-DE EUR$/);
 });
