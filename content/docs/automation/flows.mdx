@@ -684,8 +684,10 @@ with an error starting `http: EGRESS_REFUSED` and sends nothing; a refused
 `durable` callout dead-letters in the outbox as `EGRESS_REFUSED`, as a webhook
 delivery does. From the first redirect to another origin on, for example from
 `http` to `https` or to a `www.` host, a request carries only the headers that
-describe it, not the node's own `headers` or its signature, so set `url` to the
-service's final address. See
+describe it, not the node's own `headers` or its signature; a `307` or `308`
+still sends the body on. Set `url` to the service's final address: a service
+that does not check the signature shows no error, only a warning in the server
+log. See
 [Webhooks](/docs/automation/webhooks#7-egress-safety) and
 [Environment variables](/docs/deployment/environment-variables#outbound-requests).
 

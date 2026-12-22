@@ -271,6 +271,35 @@ describe('a followed redirect to another origin is sent only the headers that de
         expect(received[1]).toMatchObject({ method: 'POST', body: '{"n":1}' });
     });
 
+    it('logs one warning naming the two origins only, whatever the answer; none where no header was left behind', async () => {
+        const warn = vi.fn();
+        const logged = createEgressGuard({
+            policy: createEnvEgressPolicy({ allowedTargets: 'a.example,b.example' }),
+            resolve: resolver(),
+            logger: { warn },
+        });
+        const twice = `http://b.example:${port}/redirect?to=${encodeURIComponent('/landed?key=k-2')}`;
+        const url = `http://a.example:${port}/redirect?to=${encodeURIComponent(twice)}`;
+        expect((await logged.fetch(url, { headers }, ctx)).status).toBe(200);
+        expect(warn.mock.calls).toEqual([
+            [
+                `[egress] a request to http://a.example:${port} was redirected to another origin, http://b.example:${port}, ` +
+                    'and was sent on without its own headers or signature: set the url to the final address',
+                { source: 'webhook', organizationId: 'org_1' },
+            ],
+        ]);
+
+        warn.mockClear();
+        await logged.fetch(`http://a.example:${port}/redirect?to=${encodeURIComponent('/next')}`, { headers }, ctx);
+        await logged.fetch(`http://a.example:${port}/redirect?to=${to('b.example', '/landed')}`, { headers: { Accept: 'text/plain' } }, ctx);
+        await logged.fetch(
+            `http://a.example:${port}/redirect?to=${encodeURIComponent('/next')}`,
+            { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: 'x' },
+            ctx,
+        );
+        expect(warn).not.toHaveBeenCalled();
+    });
+
     it("the 'error' mode still fails on a redirect and follows nothing", async () => {
         await expect(
             guard('a.example,b.example').fetch(

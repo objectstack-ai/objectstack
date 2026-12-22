@@ -345,9 +345,22 @@ export function createEgressGuard(options: EgressGuardOptions = {}): EgressGuard
             if (init.redirect === 'manual' || init.redirect === 'error') return sendHop(url, init, ctx);
             // Followed here, one hop at a time, so what each hop is sent is
             // decided by where it goes.
-            const follow = fetchWithinCredentialOrigin(
-                ((hop: string, hopInit: EgressFetchInit) => sendHop(hop, hopInit, ctx)) as unknown as typeof fetch,
-            );
+            const names = Object.keys(init.headers ?? {}).filter((name) => !/^content-/i.test(name));
+            let warned = false;
+            const follow = fetchWithinCredentialOrigin(((hop: string, hopInit: EgressFetchInit) => {
+                const sent = new Headers(hopInit.headers);
+                if (!warned && names.some((name) => !sent.has(name))) {
+                    // Said even when the other origin answers 2xx: nothing else tells
+                    // the operator that it was sent less than was configured.
+                    warned = true;
+                    logger?.warn(
+                        `[egress] a request to ${new URL(url).origin} was redirected to another origin, ${new URL(hop).origin}, ` +
+                            `and was sent on without its own headers or signature: set the url to the final address`,
+                        { source: ctx.source, organizationId: ctx.organizationId },
+                    );
+                }
+                return sendHop(hop, hopInit, ctx);
+            }) as unknown as typeof fetch);
             return follow(url, init);
         },
         async judgeUrl(url, ctx) {
