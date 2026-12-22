@@ -31,8 +31,19 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import type { ActionParamDef } from '@object-ui/core';
 import { validateActionParams } from '@objectstack/spec/ui';
 import { SchemaRendererProvider } from '@object-ui/react';
+import { getLazyFieldWidget } from '@object-ui/fields';
 import { ActionParamDialog, filterVisibleParams, serializeParamValues } from './ActionParamDialog';
 import { expectedParamShape, classifyValueShape } from '../utils/paramValueShape';
+
+// The dialog mounts `getLazyFieldWidget(field.type)` behind `<Suspense>`, and
+// the permission-set picker case waits only on `findByRole('combobox')`, so
+// under queue load the picker could still be on its skeleton when that wait
+// ran out. Settle the picker's face here, at module scope, where no test or
+// hook timeout applies (ui/AGENTS.md 测试纪律). `getLazyFieldWidget` caches one
+// component per key, so the face settled here is the one the dialog mounts;
+// `permission-ref` is the key `paramToField()` resolves for that case's
+// `widget`. Through the barrel, not the widget file, as the source imports it.
+await (getLazyFieldWidget('permission-ref') as unknown as { load(): Promise<unknown> }).load();
 
 const p = (name: string, visible?: string): ActionParamDef => ({
   name,
