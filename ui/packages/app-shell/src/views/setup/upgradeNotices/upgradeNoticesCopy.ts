@@ -9,14 +9,19 @@
  * one (`phase2-customization-design.md` on the evidence branch of
  * epic objectstack#41276: S8 (c), S9, S32, S34 (f), S35 case 1, S36 (c)); the
  * default-visibility value names in them are the design's too
- * (「仅负责人」「所有人可查看」). A cell's own name and a permission value reuse
- * the permission-set page's words (`permissionSetsCopy.ts`), so a cell reads
- * the same on the notice as on the set.
+ * (「仅负责人」「所有人可查看」).
+ *
+ * A cell, its operation and a value are not in this table: they are the
+ * served access vocabulary (`../accessVocabularyWords.ts`), the words the
+ * permission-set page and the server's access notice say too. The formatter
+ * answers those keys (`cell.*`, `value.*`, `obj.*`, `scope.*`, `apps.*`) from it.
  */
 
+import * as React from 'react';
 import { isZhLocale } from '../../metadata-admin/schema-field-label.js';
 import { useMetadataLocale } from '../../metadata-admin/i18n.js';
 import { fill } from '../positions/positionsCopy.js';
+import { fillAccessWord, isAccessWordKey, useAccessWords, type AccessWordKey } from '../accessVocabularyWords.js';
 
 const EN = {
   'title': 'Upgrade Notices',
@@ -37,10 +42,6 @@ const EN = {
   'subject.set': 'Permission set “{set}”',
   'subject.position': 'Position “{position}”',
   'subject.positionSet': 'Position “{position}” · permission set “{set}”',
-  'cell.object': '{object} × {cell}',
-  'cell.field': '{field} × {cell}',
-  'cell.system': 'system function “{name}”',
-  'cell.tab': 'app “{app}” visibility',
 
   'sentence.wider': '{subject}: app {version}’s default is “{app}”. Your setting is “{mine}”, still in force, wider than the app’s default.',
   'sentence.widerNoVersion': '{subject}: the app’s default is “{app}”. Your setting is “{mine}”, still in force, wider than the app’s default.',
@@ -54,17 +55,12 @@ const EN = {
   'sentence.unreadable': '{subject}: this adjustment cannot be read ({reason}), so it does not apply. Delete it, then set it again.',
   'sentence.vendorAdded': 'The app added permission set “{set}” to “{position}”; it is in force.',
 
-  'value.allowed': 'Allowed',
-  'value.notAllowed': 'Not allowed',
-  'value.private': 'Only the owner',
-  'value.public_read': 'Everyone can view',
-  'value.public_read_write': 'Everyone can edit',
-
   'action.adopt': 'Adopt the app’s default',
   'action.cleanup': 'Clean up',
   'action.moveToNewName': 'Move to the new name',
   'action.deleteAdjustment': 'Delete this adjustment',
   'row.keep': 'Keep my settings',
+  'suggestions.open': 'Review',
 
   'confirm.adoptTitle': 'Adopt the app’s default?',
   'confirm.adoptBody': '{subject}: the app’s value “{app}” gives more than your setting “{mine}”. The people it applies to gain access as soon as you confirm.',
@@ -111,10 +107,6 @@ const ZH: Record<UpgradeNoticesCopyKey, string> = {
   'subject.set': '权限集「{set}」',
   'subject.position': '岗位「{position}」',
   'subject.positionSet': '岗位「{position}」·权限集「{set}」',
-  'cell.object': '{object} × {cell}',
-  'cell.field': '{field} × {cell}',
-  'cell.system': '系统功能「{name}」',
-  'cell.tab': '应用「{app}」的可见',
 
   'sentence.wider': '{subject}：应用 {version} 的默认是「{app}」。你的设置是「{mine}」，仍在生效，比应用默认更宽。',
   'sentence.widerNoVersion': '{subject}：应用的默认是「{app}」。你的设置是「{mine}」，仍在生效，比应用默认更宽。',
@@ -128,17 +120,12 @@ const ZH: Record<UpgradeNoticesCopyKey, string> = {
   'sentence.unreadable': '{subject}：这份调整读不出来（{reason}），它不起作用。删除后重新设置。',
   'sentence.vendorAdded': '应用给「{position}」新增了权限集「{set}」，已生效。',
 
-  'value.allowed': '允许',
-  'value.notAllowed': '不允许',
-  'value.private': '仅负责人',
-  'value.public_read': '所有人可查看',
-  'value.public_read_write': '所有人可编辑',
-
   'action.adopt': '采用应用默认',
   'action.cleanup': '清理',
   'action.moveToNewName': '迁到新名字',
   'action.deleteAdjustment': '删除这份调整',
   'row.keep': '保持我的设置',
+  'suggestions.open': '去处理',
 
   'confirm.adoptTitle': '采用应用默认？',
   'confirm.adoptBody': '{subject}：应用的值「{app}」比你的设置「{mine}」更宽。确认之后，相关的人马上会多出这些权限。',
@@ -169,11 +156,22 @@ export function upgradeNoticesCopy(locale: string): Record<UpgradeNoticesCopyKey
   return isZhLocale(locale) ? ZH : EN;
 }
 
-export type UpgradeNoticesC = (key: UpgradeNoticesCopyKey, values?: Record<string, string | number>) => string;
+export type UpgradeNoticesC = (
+  key: UpgradeNoticesCopyKey | AccessWordKey,
+  values?: Record<string, string | number>,
+) => string;
 
-/** The copy in the designer locale, and a formatter over it. */
+/** The copy in the designer locale, the access words in the console's, and a formatter over both. */
 export function useUpgradeNoticesCopy(): { locale: string; c: UpgradeNoticesC } {
   const locale = useMetadataLocale();
   const table = upgradeNoticesCopy(locale);
-  return { locale, c: (key, values) => (values ? fill(table[key], values) : table[key]) };
+  const words = useAccessWords();
+  const c = React.useCallback<UpgradeNoticesC>(
+    (key, values) => {
+      if (isAccessWordKey(key)) return fillAccessWord(words[key], values);
+      return values ? fill(table[key], values) : table[key];
+    },
+    [table, words],
+  );
+  return { locale, c };
 }

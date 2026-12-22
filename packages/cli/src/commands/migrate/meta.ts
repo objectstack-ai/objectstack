@@ -93,10 +93,11 @@ const VALUE_SHAPE_GATE_MAJOR = 17;
  * ## Why not `PROTOCOL_MAJOR` (the answer this replaces)
  *
  * A tombstone closes with the house sentence "Run `os migrate meta --from N`
- * to list the mechanical edits for existing sources", and its `N` is the major
- * the source was AUTHORED against — one below the `toMajor` of the ADR-0087
- * conversion that performs the rename. That template presumes the default
- * terminus is at least the conversion's own `toMajor`.
+ * to list the mechanical edits for existing sources", and its `N` is the
+ * newest start that still replays the ADR-0087 conversion that performs the
+ * rename: the major below its `toMajor`, or, for a shape a later release of
+ * that major retired, the release that last accepted it (`19.0`). That template
+ * presumes the default terminus is at least the conversion's own `toMajor`.
  *
  * The presumption held only AFTER the next major shipped. Retirements land
  * throughout a major's line: `@objectstack/spec@17.4.0` tombstones keys whose
@@ -680,9 +681,30 @@ function rangeEntry(range: RangeOutcome): { path: string; conversionId: string }
   return { path: range.rewrite.path, conversionId: RANGE_ENTRY_ID };
 }
 
+/**
+ * The plan as it stands after the run. A write that was undone or refused wrote
+ * nothing, whatever the plan meant to write: each of its sites is left for the
+ * author, with the reason, and so is the declared range.
+ */
+function standingPlan(outcome: WriteOutcome): AuthoredSourceWritePlan {
+  const { plan, status } = outcome;
+  if (status === 'written') return plan;
+  const refusal: CodemodRefusal = {
+    kind: 'unverified',
+    reason: `${status === 'restored' ? 'it was written, and every file was then restored to its previous bytes' : 'nothing was written'}: ${outcome.error}`,
+  };
+  return {
+    ...plan,
+    rewrites: [],
+    written: [],
+    manual: [...plan.manual, ...plan.written.map((w) => ({ application: w.application, refusal }))],
+    ...(plan.range?.status === 'written' ? { range: { rewrite: plan.range.rewrite, status: 'manual', refusal } } : {}),
+  };
+}
+
 /** The `--json` face of a {@link WriteOutcome}. */
 export function writeOutcomeJson(outcome: WriteOutcome) {
-  const { plan } = outcome;
+  const plan = standingPlan(outcome);
   return {
     status: outcome.status,
     files: plan.rewrites.map((r) => ({
@@ -749,7 +771,7 @@ export function leftByHand(outcome: WriteOutcome): boolean {
 const LEFT_BECAUSE: Readonly<Record<CodemodRefusalKind, string>> = {
   computed: 'a value computed, not written as a literal',
   helper: 'a value built by a helper call --write does not follow',
-  spread: 'a key a spread supplies or may override',
+  spread: 'a key a spread supplies, may override or would bring back',
   shared: 'a literal something else also references',
   'outside-project': 'a site outside the project',
   mismatch: 'a literal that does not match the loaded value',

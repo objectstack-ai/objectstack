@@ -3,7 +3,7 @@
   "measured": {
     "zod": "4.4.3",
     "publishedSchemasWithDroppedRefinements": 296,
-    "droppedRefinementSites": 1300,
+    "droppedRefinementSites": 1301,
     "refinementSitesThatDidProject": 880,
     "refinementSitesWithNoJsonFormToCompare": 0
   },
@@ -2360,6 +2360,7 @@
     "ui/RecordDetailsProps": {
       "sites": [
         "emptyState.link.url",
+        "sections",
         "sections.element"
       ]
     },

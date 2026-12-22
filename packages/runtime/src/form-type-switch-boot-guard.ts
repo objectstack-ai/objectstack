@@ -69,8 +69,9 @@ import { resolveRuntimeVersion } from './runtime-version.js';
  * already prove the refusal: the organization-ownership act is done (its row
  * verified at this release's shape generation, so that guard would pass and
  * this refusal is the one owed) and the switch row is absent or not verified.
- * It decides nothing there when the ledger cannot be read yet (a store the
- * schema sync is about to create), when the older act is still owed, or when
+ * It decides nothing there when the ledger cannot be read yet, or when the
+ * driver's catalog says its table is not there (a store the schema sync is
+ * about to create), when the older act is still owed, or when
  * the stack's `datasourceMapping` could still move the ledger to another
  * store (a declared datasource, or a second registered driver): those boots
  * are judged in `start()`, below, as before.
@@ -346,6 +347,8 @@ interface GuardDriver {
 
 /** The driver read the early probe makes: one row by id, before the engine has installed any object. */
 interface ProbeDriver {
+  /** A SQL driver's own catalog read: the table's column names, `[]` when the table does not exist. */
+  listPhysicalColumns?: (object: string) => Promise<string[]>;
   findOne?: (object: string, query: Record<string, unknown>) => Promise<Record<string, unknown> | null>;
 }
 
@@ -622,6 +625,24 @@ function ledgerStoreIsFinal(ctx: ProbeContext, engine: GuardEngine, ledger: Guar
 }
 
 /**
+ * Does the store's own catalog say the ledger table is not there? On a database
+ * the schema sync is about to create it is not, and reading it anyway makes a
+ * SQL driver report a refused read on a boot that is healthy. Only a catalog
+ * that answered with no column says so: a driver without the catalog read, or
+ * one whose catalog read failed, answers `false`, and the ledger is read as
+ * before, so a read that fails on a table that is there is still reported.
+ */
+async function ledgerTableIsAbsent(ledger: ProbeDriver): Promise<boolean> {
+  if (typeof ledger.listPhysicalColumns !== 'function') return false;
+  try {
+    const columns = await ledger.listPhysicalColumns(DATA_MIGRATION_FLAG_OBJECT);
+    return Array.isArray(columns) && columns.length === 0;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * [ADR-0159 D7] The early half of the guard, run at `objectql:drivers-ready`:
  * throws {@link FormTypeSwitchBootRefusal} when the ledger already proves the
  * refusal, before the schema sync or any other boot step writes to the
@@ -635,6 +656,7 @@ async function refuseBeforeWrites(ctx: ProbeContext, engine: GuardEngine, opts: 
   if (!ledger || typeof ledger.findOne !== 'function') return;
   if (storeOf(engine, METADATA_OBJECT) !== ledger) return;
   if (!ledgerStoreIsFinal(ctx, engine, ledger)) return;
+  if (await ledgerTableIsAbsent(ledger)) return;
   const refusal = await formTypeSwitchRefusalBeforeWrites(
     (id) => ledger.findOne!(DATA_MIGRATION_FLAG_OBJECT, { where: { id } }),
     opts,
