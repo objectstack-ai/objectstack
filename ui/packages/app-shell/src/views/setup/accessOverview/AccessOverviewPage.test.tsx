@@ -643,7 +643,7 @@ describe('[#41795] who sees records by default, set through the default visibili
   });
 
   // [objectstack#43407] No layout in the test DOM: that Save is ON SCREEN was measured in Chromium, on the pull request.
-  it('keeps its title and buttons outside its one scrolling region, and opens on the first choice', async () => {
+  it('keeps its title, confirm step and buttons outside its one scrolling region, and opens on the first choice', async () => {
     fakeDoor(SEED, { appDefaults: { crm_account: 'private' } });
     await openPage();
     fireEvent.click(within(row('crm_account')).getByTestId('access-overview-owd-edit'));
@@ -660,11 +660,12 @@ describe('[#41795] who sees records by default, set through the default visibili
     fireEvent.click(within(dialog).getAllByRole('radio')[1]!);
     fireEvent.click(within(dialog).getByTestId('owd-save'));
     await within(dialog).findByTestId('owd-confirm');
-    for (const id of ['owd-consequence', 'owd-impact', 'owd-confirm-needed', 'owd-confirm']) {
+    for (const id of ['owd-consequence', 'owd-impact']) {
       expect(body).toContainElement(within(dialog).getByTestId(id));
     }
-    for (const outside of [within(dialog).getByRole('heading', { level: 2 }), within(dialog).getByTestId('owd-cancel'), within(dialog).getByTestId('owd-save')]) {
-      expect(body).not.toContainElement(outside);
+    expect(body).not.toContainElement(within(dialog).getByRole('heading', { level: 2 }));
+    for (const id of ['owd-confirm-needed', 'owd-confirm', 'owd-cancel', 'owd-save']) {
+      expect(body).not.toContainElement(within(dialog).getByTestId(id));
     }
   });
 

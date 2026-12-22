@@ -772,8 +772,8 @@ function DefaultCell({
  * is affected, by name and count); until it is served the fixed sentences
  * stand alone. No note field yet: the door takes no change note.
  *
- * (objectstack#43407) The dialog is at most 90vh tall: its header and its
- * buttons stay on screen, and everything between them is one scrolling region.
+ * (objectstack#43407) The dialog is at most 90vh tall: its header, the confirm
+ * step and its buttons stay on screen; the rest is one scrolling region.
  */
 export function DefaultVisibilityDialog({
   open,
@@ -947,27 +947,28 @@ export function DefaultVisibilityDialog({
               />
             </div>
           ) : null}
-          {needsConfirm ? (
-            <div ref={serverAsked ? showRefusal : undefined} className="space-y-1">
-              {!widensCurrent ? (
-                <p className="text-sm text-muted-foreground" data-testid="owd-confirm-needed">
-                  {widerThanApp
-                    ? c('owd.widerThanApp', { owd: c(sharingCopyKey(entry.appDefault)) })
-                    : c('owd.confirmNeeded')}
-                </p>
-              ) : null}
-              <label className="flex cursor-pointer items-start gap-2 text-sm" data-testid="owd-confirm">
-                <input type="checkbox" className="mt-0.5" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />
-                <span>{c(confirmKey)}</span>
-              </label>
-            </div>
-          ) : null}
           {failure ? (
             <p ref={showRefusal} className="text-sm text-destructive" role="alert" data-testid="owd-failed">
               {c('owd.saveFailed', { reason: failure })}
             </p>
           ) : null}
         </div>
+        {/* Outside the scrolling region: Save waits for this checkbox, so it is on screen whenever Save is. */}
+        {needsConfirm ? (
+          <div className="space-y-1">
+            {!widensCurrent ? (
+              <p className="text-sm text-muted-foreground" data-testid="owd-confirm-needed">
+                {widerThanApp
+                  ? c('owd.widerThanApp', { owd: c(sharingCopyKey(entry.appDefault)) })
+                  : c('owd.confirmNeeded')}
+              </p>
+            ) : null}
+            <label className="flex cursor-pointer items-start gap-2 text-sm" data-testid="owd-confirm">
+              <input type="checkbox" className="mt-0.5" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />
+              <span>{c(confirmKey)}</span>
+            </label>
+          </div>
+        ) : null}
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} data-testid="owd-cancel">
             {c('owd.cancel')}
