@@ -5,7 +5,7 @@
 
 fix(trigger-record-change, objectql): a flow that runs after a record change no longer holds the save's database connection
 
-Clause-②: no
+Clause-②: yes
 Metadata-protocol: none
 
 A `record-after-*` flow now runs once the write that triggered it has committed. The save still answers only when the run has returned or paused, so a `save_notice` still reaches the person saving.
