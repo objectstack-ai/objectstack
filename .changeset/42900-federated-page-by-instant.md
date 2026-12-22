@@ -13,6 +13,8 @@ A read that pages with a cursor on a `datetime` field ("later than the last `upd
 
 An index on the sorted column is still used for a page, and on Oracle an index on a `TIMESTAMP WITH TIME ZONE` column now serves the page where it did not before. A page that no index can serve evaluates the filter up to three times and can take up to about four times as long as before; a very deep `offset` costs more too, so prefer a cursor there.
 
+On PostgreSQL, a page sorted by a `datetime` field whose filter carries more than about 21,800 values is served again; the earlier fix there sent more parameters than PostgreSQL accepts.
+
 Which columns are finer than the millisecond is read from the remote catalog, once per table while the server runs. If a column that kept the millisecond or less is widened on the remote system, restart the server to have it sorted this way. Columns that store the millisecond or less keep the statement they had.
 
 Not covered: a SQL Server column of the older `datetime` type, whose steps are 3.33 ms. A filter on such a column still misses or repeats rows at its own bound, whatever the sort.

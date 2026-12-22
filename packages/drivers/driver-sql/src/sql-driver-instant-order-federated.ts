@@ -24,12 +24,13 @@
  * ## The statement (N = offset + limit), ascending
  *
  * ```sql
- * WITH bound AS (SELECT <end of the millisecond of max(k)> AS v, count(k) AS n
- *                  FROM (<the first N values of k in the stored order>))
+ * WITH read AS (SELECT * FROM t WHERE <where>),
+ *      bound AS (SELECT <end of the millisecond of max(k)> AS v, count(k) AS n
+ *                  FROM (<the first N values of k in read, in the stored order>))
  * SELECT … FROM (
- *   <first N by <ms(k)>, <rest> of (t WHERE <where> AND k <= v, walked in the order of k>
+ *   <first N by <ms(k)>, <rest> of (read WHERE k <= v, walked in the order of k>
  *   UNION ALL
- *   <first N by <rest> of t WHERE <where> AND k IS NULL>
+ *   <first N by <rest> of read WHERE k IS NULL>
  * ) page ORDER BY <ms(k)>, <rest> OFFSET … FETCH …
  * ```
  *
@@ -37,6 +38,11 @@
  * another way because these planners do other things with it, each measured on
  * 1M rows:
  *
+ * - **`read` holds the filter once.** Both planners put a named query back into
+ *   each place that names it (Oracle is told to), so each still seeks on the
+ *   filter, and its values are bound once: SQL Server takes 2,098 parameters
+ *   in a statement, and three copies of a filter over a related record, which
+ *   is lowered to a list of up to 1,000 ids, pass that.
  * - **`bound` is an aggregate**, so it always has one row, and needs no "beyond
  *   every instant" literal: with fewer than N rows `max(k)` is the last of
  *   them all, and with N NULLs first `v` is NULL and no valued row is read.
@@ -268,6 +274,7 @@ export function federatedWindow(
   return builder;
 }
 
+const READ = '__os_instant_read';
 const BOUND = '__os_instant_bound';
 const BOUND_VALUE = '__os_instant';
 const BOUND_COUNT = '__os_instant_count';
@@ -282,7 +289,7 @@ export function overColumn(knex: Knex, sql: string, column: string, tail = '', .
 }
 
 /**
- * The statement of the module head over clones of `read` (scoped and filtered;
+ * The statement of the module head over `read` (scoped and filtered;
  * no select, order or window yet). Neither ordered nor windowed: the caller
  * does both, as it does for a read that needs no cut. `order` appends the
  * page's order by the keys it is handed.
@@ -299,14 +306,16 @@ export function federatedInstantPage(
   const [{ column, direction }, ...rest] = keys;
   const { key, last, first } = instant as FederatedInstant;
   const ascending = direction === 'asc';
+  // Every inner read is of these rows: the tenant wall and the filter are in READ, once.
+  const filtered = () => knex.queryBuilder().from(READ);
   const stored = (builder: Knex.QueryBuilder) => builder.orderByRaw(overColumn(knex, key, column, ` ${direction}`));
   const over = (inner: Knex.QueryBuilder) => knex.queryBuilder().select('*').from(inner.as(PART));
   const within = (value: Knex.Raw) =>
-    stored(read.clone().whereRaw(`? ${ascending ? '<=' : '>='} ?`, [overColumn(knex, key, column), value]));
-  const unvalued = order(read.clone().whereRaw(overColumn(knex, key, column, ' is null')), rest).select('*');
+    stored(filtered().whereRaw(`? ${ascending ? '<=' : '>='} ?`, [overColumn(knex, key, column), value]));
+  const unvalued = order(filtered().whereRaw(overColumn(knex, key, column, ' is null')), rest).select('*');
   const nullsLast = ascending === (dialect === 'oracle');
 
-  const reached = stored(read.clone().select(overColumn(knex, key, column, ' as ??', PART)));
+  const reached = stored(filtered().select(overColumn(knex, key, column, ' as ??', PART)));
   const bound = knex.queryBuilder().select(
     overColumn(knex, ascending ? last : first, PART, ' as ??', BOUND_VALUE),
     knex.raw('count(??) as ??', [PART, BOUND_COUNT]),
@@ -315,10 +324,11 @@ export function federatedInstantPage(
   if (dialect === 'mssql') {
     const value = knex.raw('??.??', [BOUND, BOUND_VALUE]);
     const count = knex.raw('??.??', [BOUND, BOUND_COUNT]);
-    const walked = within(knex.raw('(select max(v) from (values (?)) s(v))', [value])).select(knex.raw(`top (cast(${UNLIMITED} as bigint) + ?) *`, [count]));
+    const walked = within(knex.raw('(select max(v) from (values (?)) s(v))', [value]))
+      .select(knex.raw(`top (cast(${UNLIMITED} as bigint) + ?) *`, [count]));
     if (nullsLast) unvalued.whereRaw('? < ?', [count, reach]);
     const arms = over(order(over(walked), keys).limit(reach)).unionAll([over(unvalued.limit(reach))]);
-    return knex.queryBuilder().from(
+    return knex.queryBuilder().with(READ, read.clone().select('*')).from(
       knex.queryBuilder().select(`${PAGE}.*`)
         .from(knex.raw('? as ?? cross apply ? as ??', [bound.from(reached.limit(reach).as(PART)), BOUND, arms, PAGE]))
         .as(PAGE),
@@ -332,6 +342,7 @@ export function federatedInstantPage(
   if (nullsLast) unvalued.whereRaw('? < ?', [count, reach]);
   const arms = top(order(over(walked), keys), reach).unionAll([top(unvalued, reach)]);
   return knex.queryBuilder()
+    .with(READ, read.clone().hintComment('INLINE').select('*'))
     .with(BOUND, bound.hintComment('INLINE').from(top(reached, reach).as(PART)))
     .from(arms.as(PAGE));
 }

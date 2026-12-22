@@ -38,6 +38,8 @@ const CATALOG = /dm_exec_describe_first_result_set|all_tab_columns/;
 /** A driver over a remote `EVT` whose catalog answers `catalog` and whose reads are recorded, not sent. */
 class RecordingDriver extends SqlDriver {
   readonly sent: string[] = [];
+  /** The parameters of the last statement. */
+  bound = 0;
   constructor(dialect: Dialect, public catalog: Row[] | Error) {
     super(CONFIG[dialect]);
     this.registerExternalObject({
@@ -50,6 +52,7 @@ class RecordingDriver extends SqlDriver {
     client.releaseConnection = async () => undefined;
     client._query = async (_connection: unknown, query: any) => {
       this.sent.push(query.sql);
+      this.bound = query.bindings.length;
       if (CATALOG.test(query.sql) && this.catalog instanceof Error) throw this.catalog;
       const rows = CATALOG.test(query.sql) ? (this.catalog as Row[]) : [];
       // tedious hands a row over as its list of columns.
@@ -76,37 +79,41 @@ const byAt = (order: Direction): QueryAST['orderBy'] => [{ field: 'at', order }]
 const STATEMENT: Record<Dialect, Record<Direction, string>> = {
   mssql: {
     asc:
-      'select * from (select [__os_instant_page].* from (select dateadd(nanosecond, 999900 - (datepart(nanosecond, max([__os_instant_part])) % 1000000), max([__os_instant_part])) as [__os_instant], count([__os_instant_part]) as [__os_instant_count]'
-      + ' from (select top (@p0) [AT] as [__os_instant_part] from [EVT] where [STATUS] = @p1 order by [AT] asc) as [__os_instant_part]) as [__os_instant_bound]'
-      + ' cross apply (select * from (select top (@p2) * from (select top (cast(1000000000000 as bigint) + [__os_instant_bound].[__os_instant_count]) * from [EVT]'
-      + ' where [STATUS] = @p3 and [AT] <= (select max(v) from (values ([__os_instant_bound].[__os_instant])) s(v)) order by [AT] asc) as [__os_instant_part]'
+      'with [__os_instant_read] as (select * from [EVT] where [STATUS] = @p0)'
+      + ' select * from (select [__os_instant_page].* from (select dateadd(nanosecond, 999900 - (datepart(nanosecond, max([__os_instant_part])) % 1000000), max([__os_instant_part])) as [__os_instant], count([__os_instant_part]) as [__os_instant_count]'
+      + ' from (select top (@p1) [AT] as [__os_instant_part] from [__os_instant_read] order by [AT] asc) as [__os_instant_part]) as [__os_instant_bound]'
+      + ' cross apply (select * from (select top (@p2) * from (select top (cast(1000000000000 as bigint) + [__os_instant_bound].[__os_instant_count]) * from [__os_instant_read]'
+      + ' where [AT] <= (select max(v) from (values ([__os_instant_bound].[__os_instant])) s(v)) order by [AT] asc) as [__os_instant_part]'
       + ' order by dateadd(nanosecond, -(datepart(nanosecond, [AT]) % 1000000), [AT]) asc, [ID] asc) as [__os_instant_part]'
-      + ' union all select * from (select top (@p4) * from [EVT] where [STATUS] = @p5 and [AT] is null order by [ID] asc) as [__os_instant_part]) as [__os_instant_page]) as [__os_instant_page]'
-      + ' order by dateadd(nanosecond, -(datepart(nanosecond, [AT]) % 1000000), [AT]) asc, [ID] asc offset @p6 rows fetch next @p7 rows only',
+      + ' union all select * from (select top (@p3) * from [__os_instant_read] where [AT] is null order by [ID] asc) as [__os_instant_part]) as [__os_instant_page]) as [__os_instant_page]'
+      + ' order by dateadd(nanosecond, -(datepart(nanosecond, [AT]) % 1000000), [AT]) asc, [ID] asc offset @p4 rows fetch next @p5 rows only',
     desc:
-      'select * from (select [__os_instant_page].* from (select dateadd(nanosecond, -(datepart(nanosecond, min([__os_instant_part])) % 1000000), min([__os_instant_part])) as [__os_instant], count([__os_instant_part]) as [__os_instant_count]'
-      + ' from (select top (@p0) [AT] as [__os_instant_part] from [EVT] where [STATUS] = @p1 order by [AT] desc) as [__os_instant_part]) as [__os_instant_bound]'
-      + ' cross apply (select * from (select top (@p2) * from (select top (cast(1000000000000 as bigint) + [__os_instant_bound].[__os_instant_count]) * from [EVT]'
-      + ' where [STATUS] = @p3 and [AT] >= (select max(v) from (values ([__os_instant_bound].[__os_instant])) s(v)) order by [AT] desc) as [__os_instant_part]'
+      'with [__os_instant_read] as (select * from [EVT] where [STATUS] = @p0)'
+      + ' select * from (select [__os_instant_page].* from (select dateadd(nanosecond, -(datepart(nanosecond, min([__os_instant_part])) % 1000000), min([__os_instant_part])) as [__os_instant], count([__os_instant_part]) as [__os_instant_count]'
+      + ' from (select top (@p1) [AT] as [__os_instant_part] from [__os_instant_read] order by [AT] desc) as [__os_instant_part]) as [__os_instant_bound]'
+      + ' cross apply (select * from (select top (@p2) * from (select top (cast(1000000000000 as bigint) + [__os_instant_bound].[__os_instant_count]) * from [__os_instant_read]'
+      + ' where [AT] >= (select max(v) from (values ([__os_instant_bound].[__os_instant])) s(v)) order by [AT] desc) as [__os_instant_part]'
       + ' order by dateadd(nanosecond, -(datepart(nanosecond, [AT]) % 1000000), [AT]) desc, [ID] desc) as [__os_instant_part]'
-      + ' union all select * from (select top (@p4) * from [EVT] where [STATUS] = @p5 and [AT] is null and [__os_instant_bound].[__os_instant_count] < @p6 order by [ID] desc) as [__os_instant_part]) as [__os_instant_page]) as [__os_instant_page]'
-      + ' order by dateadd(nanosecond, -(datepart(nanosecond, [AT]) % 1000000), [AT]) desc, [ID] desc offset @p7 rows fetch next @p8 rows only',
+      + ' union all select * from (select top (@p3) * from [__os_instant_read] where [AT] is null and [__os_instant_bound].[__os_instant_count] < @p4 order by [ID] desc) as [__os_instant_part]) as [__os_instant_page]) as [__os_instant_page]'
+      + ' order by dateadd(nanosecond, -(datepart(nanosecond, [AT]) % 1000000), [AT]) desc, [ID] desc offset @p5 rows fetch next @p6 rows only',
   },
   oracle: {
     asc:
-      `with "__os_instant_bound" as (select /*+ INLINE */ (max("__os_instant_part") - numtodsinterval(mod(extract(second from max("__os_instant_part")), 0.001), 'SECOND') + interval '0.000999999' second(0, 9)) as "__os_instant", count("__os_instant_part") as "__os_instant_count"`
-      + ' from (select * from (select "AT" as "__os_instant_part" from "EVT" where "STATUS" = :1 order by "AT" asc) "__os_instant_part" where rownum <= :2) "__os_instant_part")'
-      + ' select * from (select * from (select * from (select * from (select * from "EVT" where "STATUS" = :3 and "AT" <= (select "__os_instant" from "__os_instant_bound") order by "AT" asc) "__os_instant_part"'
-      + ` where rownum <= (select 1000000000000 + "__os_instant_count" from "__os_instant_bound")) "__os_instant_part" order by ("AT" - numtodsinterval(mod(extract(second from "AT"), 0.001), 'SECOND')) asc, "ID" asc) "__os_instant_part" where rownum <= :4`
-      + ' union all select * from (select * from "EVT" where "STATUS" = :5 and "AT" is null and (select "__os_instant_count" from "__os_instant_bound") < :6 order by "ID" asc) "__os_instant_part" where rownum <= :7) "__os_instant_page"'
-      + ` order by ("AT" - numtodsinterval(mod(extract(second from "AT"), 0.001), 'SECOND')) asc, "ID" asc offset :8 rows fetch next :9 rows only`,
+      'with "__os_instant_read" as (select /*+ INLINE */ * from "EVT" where "STATUS" = :1),'
+      + ` "__os_instant_bound" as (select /*+ INLINE */ (max("__os_instant_part") - numtodsinterval(mod(extract(second from max("__os_instant_part")), 0.001), 'SECOND') + interval '0.000999999' second(0, 9)) as "__os_instant", count("__os_instant_part") as "__os_instant_count"`
+      + ' from (select * from (select "AT" as "__os_instant_part" from "__os_instant_read" order by "AT" asc) "__os_instant_part" where rownum <= :2) "__os_instant_part")'
+      + ' select * from (select * from (select * from (select * from (select * from "__os_instant_read" where "AT" <= (select "__os_instant" from "__os_instant_bound") order by "AT" asc) "__os_instant_part"'
+      + ` where rownum <= (select 1000000000000 + "__os_instant_count" from "__os_instant_bound")) "__os_instant_part" order by ("AT" - numtodsinterval(mod(extract(second from "AT"), 0.001), 'SECOND')) asc, "ID" asc) "__os_instant_part" where rownum <= :3`
+      + ' union all select * from (select * from "__os_instant_read" where "AT" is null and (select "__os_instant_count" from "__os_instant_bound") < :4 order by "ID" asc) "__os_instant_part" where rownum <= :5) "__os_instant_page"'
+      + ` order by ("AT" - numtodsinterval(mod(extract(second from "AT"), 0.001), 'SECOND')) asc, "ID" asc offset :6 rows fetch next :7 rows only`,
     desc:
-      `with "__os_instant_bound" as (select /*+ INLINE */ (min("__os_instant_part") - numtodsinterval(mod(extract(second from min("__os_instant_part")), 0.001), 'SECOND')) as "__os_instant", count("__os_instant_part") as "__os_instant_count"`
-      + ' from (select * from (select "AT" as "__os_instant_part" from "EVT" where "STATUS" = :1 order by "AT" desc) "__os_instant_part" where rownum <= :2) "__os_instant_part")'
-      + ' select * from (select * from (select * from (select * from (select * from "EVT" where "STATUS" = :3 and "AT" >= (select "__os_instant" from "__os_instant_bound") order by "AT" desc) "__os_instant_part"'
-      + ` where rownum <= (select 1000000000000 + "__os_instant_count" from "__os_instant_bound")) "__os_instant_part" order by ("AT" - numtodsinterval(mod(extract(second from "AT"), 0.001), 'SECOND')) desc, "ID" desc) "__os_instant_part" where rownum <= :4`
-      + ' union all select * from (select * from "EVT" where "STATUS" = :5 and "AT" is null order by "ID" desc) "__os_instant_part" where rownum <= :6) "__os_instant_page"'
-      + ` order by ("AT" - numtodsinterval(mod(extract(second from "AT"), 0.001), 'SECOND')) desc, "ID" desc offset :7 rows fetch next :8 rows only`,
+      'with "__os_instant_read" as (select /*+ INLINE */ * from "EVT" where "STATUS" = :1),'
+      + ` "__os_instant_bound" as (select /*+ INLINE */ (min("__os_instant_part") - numtodsinterval(mod(extract(second from min("__os_instant_part")), 0.001), 'SECOND')) as "__os_instant", count("__os_instant_part") as "__os_instant_count"`
+      + ' from (select * from (select "AT" as "__os_instant_part" from "__os_instant_read" order by "AT" desc) "__os_instant_part" where rownum <= :2) "__os_instant_part")'
+      + ' select * from (select * from (select * from (select * from (select * from "__os_instant_read" where "AT" >= (select "__os_instant" from "__os_instant_bound") order by "AT" desc) "__os_instant_part"'
+      + ` where rownum <= (select 1000000000000 + "__os_instant_count" from "__os_instant_bound")) "__os_instant_part" order by ("AT" - numtodsinterval(mod(extract(second from "AT"), 0.001), 'SECOND')) desc, "ID" desc) "__os_instant_part" where rownum <= :3`
+      + ' union all select * from (select * from "__os_instant_read" where "AT" is null order by "ID" desc) "__os_instant_part" where rownum <= :4) "__os_instant_page"'
+      + ` order by ("AT" - numtodsinterval(mod(extract(second from "AT"), 0.001), 'SECOND')) desc, "ID" desc offset :5 rows fetch next :6 rows only`,
   },
 };
 
@@ -160,6 +167,22 @@ for (const dialect of ['mssql', 'oracle'] as const) {
         expect(await driver.read({ ...query, orderBy: byAt('asc') })).not.toContain('__os_instant');
         driver.catalog = GRAIN[dialect].finer[0];
         expect(await driver.read({ ...query, orderBy: byAt('asc') })).toContain('__os_instant_bound');
+      }
+    });
+
+    // SQL Server serves 2,098 parameters in one statement, Oracle 65,535 (both
+    // measured). The cut carries the filter once and at most six of its own.
+    const longest = (dialect === 'mssql' ? 2_098 : 65_535) - 6;
+    it(`a list of up to ${longest} values in the filter is bound once; one more is read by the plain order`, async () => {
+      const list = (length: number) => ({ status: { $in: Array.from({ length }, (_, i) => `s${i}`) } }) as FilterCondition;
+      for (const direction of ['asc', 'desc'] as const) {
+        const driver = new RecordingDriver(dialect, GRAIN[dialect].finer[0]);
+        expect(await driver.read({ where: list(longest), orderBy: byAt(direction), limit: 5, offset: 10 })).toContain('__os_instant_bound');
+        expect(driver.bound).toBeLessThanOrEqual(longest + 6);
+        const over = await driver.read({ where: list(longest + 1), orderBy: byAt(direction), limit: 5, offset: 10 });
+        expect(over).not.toContain('__os_instant');
+        expect(over).toMatch(/order by .*(% 1000000|, 0\.001)/);
+        expect(driver.bound).toBe(longest + 1 + 2);
       }
     });
 
@@ -376,6 +399,13 @@ function measureLive(remote: Remote): void {
             .toEqual(all.slice(2, 11));
         }
       }
+    });
+
+    it('a filter with a list of 1,000 values, as a condition on a related record is lowered to', async () => {
+      const all = await reference('updated_at', `owner_id = 'me'`, 'desc');
+      const list = ['me', ...Array.from({ length: 999 }, (_, i) => `nobody${i}`)];
+      expect(await idsOf({ where: { owner_id: { $in: list } } as FilterCondition, orderBy: orderBy('updated_at', 'desc'), limit: 9, offset: 2 }))
+        .toEqual(all.slice(2, 11));
     });
 
     it('nothing matches, and a limit of zero: an empty page', async () => {
