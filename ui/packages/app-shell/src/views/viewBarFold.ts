@@ -16,8 +16,8 @@
  *   an undone step has to be taken again at the same width under the same name,
  *   it then asks for more room than it was undone with: a row that keeps
  *   changing under the reading settles too.
- * - Steps are taken before the browser paints, except those that follow a
- *   resize or a late act, which are seen by an observer.
+ * - Steps are taken before the browser paints, except those an observer sees:
+ *   a resize, an act that arrives late, another view's name.
  */
 
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
