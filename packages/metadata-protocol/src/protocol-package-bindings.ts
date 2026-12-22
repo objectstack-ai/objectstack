@@ -462,8 +462,8 @@ function declinesBorrowedEnvelope(canonicalType: string, packageId: unknown, art
  * with every consumer that re-parses a SERVED document (`spec`'s
  * `metadata-read-decorations.ts`), and its header states on purpose that the
  * protection envelope stays on a served body so provenance survives a
- * re-parse. This strip runs where a body is written, or hashed to compare
- * with a written one ({@link stripDerivedProvenance}), never on a served body.
+ * re-parse. This strip is the WRITE door's: it runs on a body being stored, or
+ * on a copy being hashed to match a stored one, ⛔ never on a body being served.
  */
 const DERIVED_PROVENANCE_KEYS = ['_packageId', '_packageVersion', '_provenance'] as const;
 
