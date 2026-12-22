@@ -192,6 +192,7 @@ const ko = {
     undone: '변경 실행 취소됨',
     undoneOperation: '실행 취소: {{description}}',
     redoneOperation: '다시 실행: {{description}}',
+    undoConflict: '이 작업 이후에 레코드가 변경되어 최신 내용을 유지했습니다.',
   },
   validation: {
     required: "{{field}}은(는) 필수입니다",
