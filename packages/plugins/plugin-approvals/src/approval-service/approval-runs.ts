@@ -645,17 +645,9 @@ export class ApprovalRuns {
   }
 
   /**
-   * [#42744] The pause the run `runId` waits at, when it is ANOTHER approval
-   * request's: that request's id, else `undefined`. An approval step parks its
-   * run under the id of the request it opened, so the pause names its request.
-   *
-   * A `resubmit` is issued from the revise window, whose pause names no
-   * request, so there only a pause that names one is another request's.
-   *
-   * Permissive where the question cannot be asked: an engine without
-   * `suspensionOf`, a pause with no correlation, a run that is not parked (the
-   * resume answers for that itself), and a store that cannot be read, as
-   * {@link assertRunResumable} is.
+   * [#42744] A request acts only on a run that waits on it. What the run waits
+   * on when that is not `requestId`, else `undefined`, also where it cannot be
+   * told.
    */
   private async otherRequestWaitedOn(
     runId: string, requestId: string, decision?: string,
@@ -671,38 +663,38 @@ export class ApprovalRuns {
       return undefined;
     }
     if (!correlation || correlation === requestId) return undefined;
-    // Outside the revise window any other pause is not this request's.
+    // The revise window's own pause names no request.
     if (decision !== 'resubmit') return correlation;
     return correlation.startsWith(`${REQUEST_ID_PREFIX}_`) ? correlation : undefined;
   }
 
   /**
-   * [#42744] Refuse a door whose request is not the one its run waits on,
-   * before anything is written: 409 `INVALID_STATE`.
+   * [#42744] A request acts only on a run that waits on it: refuses with 409
+   * `INVALID_STATE`, before anything is written.
    */
   async assertRunWaitsOn(runId: string | null | undefined, requestId: string, decision?: string): Promise<void> {
     if (!runId) return;
     const other = await this.otherRequestWaitedOn(runId, requestId, decision);
     if (other === undefined) return;
     throw new Error(
-      `INVALID_STATE: the flow run '${runId}' behind request ${requestId} has moved on and waits on '${other}'. `
+      `INVALID_STATE: the flow run '${runId}' does not wait on this request (${requestId}). `
       + `Nothing was recorded. An administrator can recall the request to release the record.`,
     );
   }
 
   /**
-   * [#42744] The same question asked again right before the resume, once the
-   * outcome is recorded. Answers the reason the run is not resumed, told at
-   * `error`: the request reads its outcome and no flow followed it.
+   * [#42744] A request acts only on a run that waits on it: asked where the
+   * outcome is already recorded, so it answers why the run is not resumed, and
+   * tells it at `error`.
    */
   async waitsElsewhere(runId: string, requestId: string, what: string, decision?: string): Promise<string | undefined> {
     const other = await this.otherRequestWaitedOn(runId, requestId, decision);
     if (other === undefined) return undefined;
-    this.logger?.error?.('[approvals] the flow run waits on another pause — it was not resumed', undefined, {
+    this.logger?.error?.('[approvals] the flow run does not wait on this request — it was not resumed', undefined, {
       request: requestId, run: runId, outcome: what, waitsOn: other,
     });
     return `resume of run '${runId}' failed [RESUME_FAILED]: ${what} was recorded on request ${requestId}, but the `
-      + `run waits on '${other}', so it was not resumed`;
+      + `run does not wait on this request, so it was not resumed`;
   }
 
   /**
@@ -830,8 +822,7 @@ export class ApprovalRuns {
     if (missing) return { resumed: false, resumeError: missing };
     const elsewhere = await this.waitsElsewhere(runId, requestId, what, decision);
     if (elsewhere) {
-      // The run is not stranded: it waits where it stands, and nothing resumed
-      // it. No suspension was consumed, so there is none to put back.
+      // No suspension was consumed, so there is none to put back.
       throw strandedDecisionFailure(`RESUME_FAILED: ${elsewhere}`, { finalized: true, decision, runId, repairable: false });
     }
     try {

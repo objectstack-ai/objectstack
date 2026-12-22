@@ -29,7 +29,7 @@ export interface TransitionHost {
   systemContext: unknown;
 }
 
-/** What a request's id starts with (`uid`), by which a pause that names a request is told from any other. */
+/** What a request's id starts with (`uid`). */
 export const REQUEST_ID_PREFIX = 'areq';
 
 /**

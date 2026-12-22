@@ -23,8 +23,8 @@
  *     votes count, whichever is recorded last;
  *  3. an action that cannot be recorded takes the move back, and where the move
  *     cannot be taken back either, that is told at `error`;
- *  4. a call that comes after another call moved the run gets the same 409
- *     before anything is written, and a recall still releases the record;
+ *  4. a request acts only on a run that waits on it: 409 before anything is
+ *     written, and a recall still releases the record;
  *  5. the system's own doors, a deleted record's cancel and the SLA hand-off:
  *     a vote that lands first does not stop them, an outcome that does, does.
  */
@@ -369,7 +369,7 @@ describe('[#42744] a co-sign step: a vote moves the slate and the request stays 
     ]);
     expect(answers).toMatchObject([{ ok: true }, { ok: true }]);
     expect(answers.map((a) => a.ok && a.value.finalized).sort()).toEqual([false, true]);
-    // The flow's mark appends, so a second resume would read `>yes>yes`.
+    // The flow's mark appends, so one `>yes` says the branch ran once.
     expect(await told(at)).toEqual({ ...OUTCOMES.approved, timeline: ['approve', 'approve'] });
     expect(errors).toEqual([]);
   });
@@ -469,9 +469,9 @@ describe('[#42744] an action that cannot be recorded', () => {
   }
 });
 
-describe('[#42744] a call that comes after another call moved the run', () => {
-  /** The run's pause reads as another request's from the `after`-th time it is asked. */
-  async function waitingElsewhere<T>(after: number, call: () => Promise<T>): Promise<T> {
+describe('[#42744] a request acts only on a run that waits on it', () => {
+  /** `call`, with a run that does not wait on the request from the `after`-th time it is asked. */
+  async function notWaitedOn<T>(after: number, call: () => Promise<T>): Promise<T> {
     const real = automation.suspensionOf.bind(automation);
     let asked = 0;
     (automation as any).suspensionOf = async (run: string) => {
@@ -485,8 +485,8 @@ describe('[#42744] a call that comes after another call moved the run', () => {
     it(`${door}: 409, nothing recorded, the run stays where it is`, async () => {
       const at = await opened('first_response');
       const before = await told(at);
-      expect(await waitingElsewhere(0, () => answered(DOORS[door](at.request))))
-        .toEqual({ ok: false, message: expect.stringMatching(/^INVALID_STATE: .*waits on 'areq_other'.*Nothing was recorded/) });
+      expect(await notWaitedOn(0, () => answered(DOORS[door](at.request))))
+        .toEqual({ ok: false, message: expect.stringMatching(/^INVALID_STATE: .*does not wait on this request.*Nothing was recorded/) });
       expect(await told(at)).toEqual(before);
     });
   }
@@ -495,24 +495,24 @@ describe('[#42744] a call that comes after another call moved the run', () => {
     const at = await opened('first_response');
     await DOORS['ben sends back'](at.request);
     const before = await told(at);
-    expect(await waitingElsewhere(0, () => answered(DOORS['the submitter resubmits'](at.request))))
+    expect(await notWaitedOn(0, () => answered(DOORS['the submitter resubmits'](at.request))))
       .toEqual({ ok: false, message: expect.stringMatching(/^INVALID_STATE: /) });
     expect(await told(at)).toEqual(before);
   });
 
   it('the submitter recalls: the record is released, the run is left alone, and both are told', async () => {
     const at = await opened('first_response');
-    const answer = await waitingElsewhere(0, () => answered(DOORS['the submitter recalls'](at.request)));
-    expect(answer).toMatchObject({ ok: true, value: { resumed: false, resumeError: expect.stringContaining("waits on 'areq_other'") } });
+    const answer = await notWaitedOn(0, () => answered(DOORS['the submitter recalls'](at.request)));
+    expect(answer).toMatchObject({ ok: true, value: { resumed: false, resumeError: expect.stringContaining('does not wait on this request') } });
     expect(await told(at)).toMatchObject({ request: 'recalled', field: 'recalled', run: 'paused', branch: null });
     expect(errors.map((e) => e.meta)).toContainEqual(expect.objectContaining({ request: at.request, run: at.run, waitsOn: 'areq_other' }));
   });
 
   it('seen only once the decision is recorded: the caller gets RESUME_FAILED, and it is told at error', async () => {
     const at = await opened('first_response');
-    // The door asks once before it writes; the next question is the resume's.
-    const answer = await waitingElsewhere(1, () => answered(DOORS['ann approves'](at.request)));
-    expect(answer).toEqual({ ok: false, message: expect.stringMatching(/^RESUME_FAILED: .*waits on 'areq_other'/) });
+    // Asked once before the door writes, and again before the resume.
+    const answer = await notWaitedOn(1, () => answered(DOORS['ann approves'](at.request)));
+    expect(answer).toEqual({ ok: false, message: expect.stringMatching(/^RESUME_FAILED: .*does not wait on this request/) });
     expect(await told(at)).toMatchObject({ request: 'approved', run: 'paused', branch: null, timeline: ['approve'] });
     expect(errors.map((e) => e.meta)).toContainEqual(expect.objectContaining({ request: at.request, run: at.run, waitsOn: 'areq_other' }));
   });

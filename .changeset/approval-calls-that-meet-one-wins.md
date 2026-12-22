@@ -12,6 +12,5 @@ Approve, reject, recall, send back, resubmit and reassign now move a request onl
 - On a step that needs several approvers, votes that arrive together all count, and the vote recorded last completes the step. A call that only met another vote or a hand-over is judged again on the current approvers instead of being refused.
 - A call that ends a request no longer answers `404` because another call had already cleared its approver rows.
 - A decision whose timeline row cannot be written is taken back, so a request does not read as decided with nobody on its timeline.
-- A decision, send-back or resubmit that comes after another call has moved the request's flow run is refused the same way, with nothing recorded. The submitter can still recall the request, which releases the record.
 
 Requests that were already left inconsistent are not changed.
