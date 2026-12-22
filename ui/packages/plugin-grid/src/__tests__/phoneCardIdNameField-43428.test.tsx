@@ -17,12 +17,12 @@
  */
 
 import { describe, it, expect, vi, beforeAll, afterEach } from 'vitest';
-import { render, screen, cleanup, within } from '@testing-library/react';
+import { render, screen, cleanup, within, fireEvent } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import React from 'react';
 
 import { ObjectGrid } from '../ObjectGrid';
-import { registerAllFields } from '@object-ui/fields';
+import { listCellRendererTypes, registerAllFields } from '@object-ui/fields';
 import { ActionProvider, SchemaRendererProvider } from '@object-ui/react';
 
 registerAllFields();
@@ -151,6 +151,58 @@ describe('a card of an object whose name field is `id` (objectstack#43428)', () 
     const title = titleOf((await cards())[0]);
     expect(title).not.toHaveTextContent('s3cr3t');
     expect(title).not.toHaveTextContent('frt_004877');
+  });
+});
+
+describe('a title holds no link and no button of its own (objectstack#43428)', () => {
+  const FILE = { id: 'file_0001', name: 'survey.pdf', url: 'https://files.example.com/survey.pdf', mimeType: 'application/pdf' };
+  const IMAGES = ['a', 'b', 'c', 'd'].map((n) => ({ id: `img_${n}`, name: `${n}.png`, url: `https://files.example.com/${n}.png`, mimeType: 'image/png' }));
+
+  // Longer than the 80 characters the markdown cell draws while its renderer loads.
+  const MARKDOWN = `See [the plan](https://example.com/p) ${'before the site visit '.repeat(4)}`;
+
+  /** Draws one card titled by `field`, and checks a tap on the title's innermost element opens the record. */
+  async function titleOpeningRecord(field: Record<string, unknown>, value: unknown): Promise<HTMLElement> {
+    const onRowClick = vi.fn();
+    const row = { ...ROWS[0], lead: value };
+    renderCards(['lead', 'note'], {
+      object: { fields: { ...FIELDS, lead: { label: 'Lead', ...field } } },
+      rows: [row],
+      props: { onRowClick },
+    });
+    const title = titleOf((await cards())[0]);
+    expect(title.querySelector('a, button, [role="button"], [role="link"]')).toBeNull();
+    let target: Element = title;
+    while (target.firstElementChild) target = target.firstElementChild;
+    fireEvent.click(target);
+    expect(onRowClick).toHaveBeenCalledTimes(1);
+    expect(onRowClick.mock.calls[0][0]).toMatchObject({ id: 'frt_004877' });
+    return title;
+  }
+
+  it.each([
+    ['a phone number', { type: 'phone' }, '+44 20 7946 0958', '+44 20 7946 0958'],
+    ['an email', { type: 'email' }, 'ada@example.com', 'ada@example.com'],
+    ['a web address', { type: 'url' }, 'https://example.com/a', 'https://example.com/a'],
+    ['a text field formatted as a phone number', { type: 'text', format: 'phone' }, '+44 20 7946 0958', '+44 20 7946 0958'],
+    ['markdown with a link in it', { type: 'markdown' }, MARKDOWN, MARKDOWN],
+    ['markdown under a preview widget', { type: 'markdown', widget: 'notification-template-preview' }, MARKDOWN, MARKDOWN],
+    ['HTML with a link in it', { type: 'richtext' }, '<a href="https://example.com/p">Plan</a>', '<a href="https://example.com/p">Plan</a>'],
+    ['a file, by its name', { type: 'file' }, FILE, 'survey.pdf'],
+    ['a file stored as a bare id, never by that id', { type: 'file' }, 'file_0001', 'File'],
+    ['an image, by its name', { type: 'image' }, IMAGES[0], 'a.png'],
+    ['more images than a cell shows', { type: 'image', multiple: true }, IMAGES, 'a.pngb.pngc.pngd.png'],
+    ['a file the reader may not open', { type: 'image' }, { id: 'file_0001', metadataRefused: true }, 'File'],
+    ['a placeholder address, as empty', { type: 'email' }, 'u1@placeholder.invalid', '—'],
+    ['no file, as empty', { type: 'image' }, [], '—'],
+  ])('%s', async (_name, field, value, text) => {
+    expect((await titleOpeningRecord(field, value)).textContent).toBe(text);
+  });
+
+  // A masked column's title is the column's own cell, whose link opens this same record.
+  const DRAWN_TYPES = listCellRendererTypes().filter((type) => type !== 'password' && type !== 'secret');
+  it.each(DRAWN_TYPES.map((type) => [type]))('a `%s` field', async (type) => {
+    await titleOpeningRecord({ type, reference: 'project' }, 'https://example.com/x.png');
   });
 });
 

@@ -135,7 +135,7 @@ import { useObjectGridRowHeightSync } from './objectGridRowHeight';
 import { OBJECT_GRID_COMPACT_CELL_CLASS } from './objectGridCompactRow';
 import { useObjectGridColumnState } from './objectGridColumnState';
 import { useObjectGridMobile } from './objectGridMobile';
-import { phoneCardHostTitleKey, phoneCardIdColumnLast, phoneCardNameFieldKey, phoneCardPartIsBoolean, phoneCardPartIsNumeric, phoneCardPercentPart, phoneCardTitleDrawsFace, PhoneCardFigures, PhoneCardSubtitle, PhoneCardTitleFace } from './objectGridPhoneCardFace';
+import { phoneCardHostTitleKey, phoneCardIdColumnLast, phoneCardNameFieldKey, phoneCardPartIsBoolean, phoneCardPartIsNumeric, phoneCardPercentPart, phoneCardTitleDrawsFace, phoneCardUnlinkedTitle, PhoneCardFigures, PhoneCardSubtitle, PhoneCardTitleFace } from './objectGridPhoneCardFace';
 import { useObjectGridGenerateColumns } from './objectGridGenerateColumns';
 import { resolveObjectGridPersistedColumns } from './objectGridPersistedColumns';
 import { resolveObjectGridActionsColumn, resolveObjectGridRowActionOffer } from './objectGridActionsColumn';
@@ -4641,6 +4641,8 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     // with no record link around it, since the card itself opens the record.
     // A first shown column titles the card through its field's face too, so a
     // date, an option or a number reads as its table cell does, not as stored.
+    // A cell with a link or a button of its own gives them up in the title
+    // (`phoneCardUnlinkedTitle`), so a tap there always opens the record.
     const titleFace = titleKey !== undefined && (firstColumnTitles || phoneCardTitleDrawsFace(objectFields?.[titleKey]))
       ? synthesizeFieldColumn(titleKey)
       : null;
@@ -4944,7 +4946,10 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
                   : titleFace?.cell && !(firstColumnTitles && isEmptyCardValue(row[titleKey]))
                   ? (
                     <PhoneCardTitleFace label={firstColumnTitles ? cardBooleanLabel(titleFace) : undefined}>
-                      {(firstColumnTitles ? phoneCardPercentPart(titleFace, row[titleKey], objectFields)?.value : undefined)
+                      {(firstColumnTitles
+                        ? phoneCardUnlinkedTitle(objectFields?.[titleKey], row[titleKey])
+                          ?? phoneCardPercentPart(titleFace, row[titleKey], objectFields)?.value
+                        : undefined)
                         ?? titleFace.cell(row[titleKey], row)}
                     </PhoneCardTitleFace>
                   )

@@ -22,9 +22,9 @@
  * row's actions menu, and the figures keep about the room they had.
  */
 import * as React from 'react';
-import { cn } from '@object-ui/components';
+import { cn, isPlaceholderEmail } from '@object-ui/components';
 import { declaredNameField } from '@object-ui/core';
-import { PercentCellRenderer, resolveFormulaValueType } from '@object-ui/fields';
+import { coerceToSafeValue, FileCellRenderer, PercentCellRenderer, readFileValues, resolveFormulaValueType } from '@object-ui/fields';
 import { RelatedRecordActionsProvider, useRelatedRecordActions } from '@object-ui/react';
 import { resolveGridCellRendering } from './cellRendererResolution';
 
@@ -110,6 +110,36 @@ export function titleFieldDrawsWidgetFace(fieldDef: unknown): boolean {
   if (typeof def.type !== 'string' || def.type === '') return false;
   if (typeof def.widget !== 'string' || def.widget === '') return false;
   return resolveGridCellRendering(def as Parameters<typeof resolveGridCellRendering>[0]).rendererType === def.widget;
+}
+
+/** Cells that draw a stored text with links of their own: an address, or rich text, which may hold some. */
+const LINKED_TEXT_RENDERER_TYPES: ReadonlySet<string> = new Set([
+  'email', 'phone', 'url', 'markdown', 'html', 'richtext', 'notification-template-preview',
+]);
+
+/** Cells that open the file they draw, in a new tab, a preview or a lightbox. */
+const FILE_RENDERER_TYPES: ReadonlySet<string> = new Set(['file', 'video', 'audio', 'image', 'avatar', 'signature']);
+
+/**
+ * A first shown column's title where its cell carries a link or a button of
+ * its own (objectstack#43428), drawn without them: the title is the card's tap
+ * target, so a tap on it opens the record and never dials, mails or opens a
+ * file. An address or a rich text is its stored text, as it is when the field
+ * is the declared name field; a file is its name. `undefined` for every other
+ * field, which draws its cell.
+ */
+export function phoneCardUnlinkedTitle(fieldDef: unknown, value: unknown): React.ReactNode | undefined {
+  if (!fieldDef || typeof fieldDef !== 'object') return undefined;
+  const { rendererType } = resolveGridCellRendering(fieldDef as Parameters<typeof resolveGridCellRendering>[0]);
+  if (rendererType === null) return undefined;
+  if (FILE_RENDERER_TYPES.has(rendererType)) {
+    // Names alone, with no id or URL to open: the file cell then draws text.
+    const names = readFileValues(value, '').map(({ name }) => ({ name }));
+    return names.length > 0 ? <FileCellRenderer value={names} field={fieldDef as never} /> : '—';
+  }
+  if (!LINKED_TEXT_RENDERER_TYPES.has(rendererType)) return undefined;
+  const text = String(coerceToSafeValue(value) ?? '');
+  return text.trim() === '' || (rendererType === 'email' && isPlaceholderEmail(text)) ? '—' : text;
 }
 
 /**
