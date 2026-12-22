@@ -13,6 +13,7 @@ An app's stored access adjustment row (`object_extension`, `position_extension` 
 - A Setup save of the value the row held before it was damaged replaces the row. For a body that parses but cannot be read, the object, position and permission-set doors answered 200 and left the damaged row stored.
 - An unparseable row stored without a `checksum` is read, deleted and replaced as a stamped one is; those doors answered 500 or 503. Its version is the hash of its stored bytes.
 - An unparseable pending draft no longer fails the draft read (`?state=draft`) or the Setup save with 500, and a draft can be saved while the published row is unreadable.
+- Publishing a pending draft that cannot be read answers 422 `INVALID_METADATA` and changes nothing. For `position_extension` and `permission_extension` it answered 200 when the published row could not be read either.
 
 Replacing a row that cannot be read stores the target and the value set in Setup, and nothing else of the damaged body: an `object_extension` row's added fields and arrangement are saved again in Studio. Earlier saved versions stay in the item's history.
 

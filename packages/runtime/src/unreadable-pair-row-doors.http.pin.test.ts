@@ -521,6 +521,27 @@ describe('[ADR-0168 D4.7] each door repairs an unreadable pair row, whatever mak
       expect(await visibility()).toMatchObject({ effective: 'private', unreadable: true });
     });
 
+    it(`${row.label}, on the draft and the published row: publishing the draft is refused and nothing changes, for each shape`, async () => {
+      const ql: any = await kernel.getServiceAsync('objectql');
+      for (const [type, name, door, payload] of [
+        ['object_extension', OBJECT, VISIBILITY, { sharingModel: 'private' }],
+        ['position_extension', POSITION, POSITION_DOOR, { removeSets: [SET] }],
+        ['permission_extension', SET, SET_DOOR, { permissionSet: { objects: { [OBJECT]: { ...DEAL, allowExport: false } } } }],
+      ] as const) {
+        const seeded = await as('PUT', door, payload);
+        expect(seeded.status, JSON.stringify(seeded.body)).toBe(200);
+        await handEdit(type, name, row);
+        await ql.insert('sys_metadata', { ...(await storedRow(type, name)), id: `draft_${type}`, state: 'draft' }, { context: { isSystem: true } });
+        const published = await as('POST', `/meta/${type}/${name}/publish?package=${PAIR}`, {});
+        expect(published.status, JSON.stringify(published.body)).toBe(422);
+        expect(published.body?.code ?? published.body?.error?.code).toBe('INVALID_METADATA');
+        expect((await storedRow(type, name)).metadata).toBe(row.bytes);
+        await expectNamedUnreadable(type, name);
+        const discarded = await as('DELETE', `/meta/${type}/${name}?package=${PAIR}&state=draft`);
+        expect(discarded.status, JSON.stringify(discarded.body)).toBe(200);
+      }
+    });
+
     it(`permission_extension, ${row.label}: the Setup door replaces the row, and restores the app's default`, async () => {
       const tightened = { permissionSet: { objects: { [OBJECT]: { ...DEAL, allowExport: false } } }, confirmWidening: true };
       const appsOwn = { permissionSet: { objects: { [OBJECT]: DEAL } }, confirmWidening: true };

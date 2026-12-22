@@ -1962,6 +1962,19 @@ export class SysMetadataRepository implements MetadataRepository {
     if (opts.expectedDraftHash !== undefined && draft.hash !== opts.expectedDraftHash) {
       throw new DraftConflictError(this.fullRef(ref), opts.expectedDraftHash, draft.hash);
     }
+    // [ADR-0168 D4.7] A pair adjustment draft that cannot be read has no
+    // content to publish: storing its stand-in would replace what the published
+    // row still says (the names an unreadable set keeps closed among it).
+    const unreadable = unreadableStoredBodyReason(draft.body);
+    if (unreadable !== undefined) {
+      const err: any = new Error(
+        `The pending draft of ${ref.type}/${ref.name} cannot be published: ${unreadable}. `
+        + 'Nothing was published. Discard the draft and make the change again.',
+      );
+      err.code = 'INVALID_METADATA';
+      err.status = 422;
+      throw err;
+    }
     // Read the active row through the SAME package scope we will write, so the
     // optimistic-lock `parentVersion` matches the exact row `put` upserts.
     // (Package-less drafts → packageId null → identical to the prior behaviour.)
