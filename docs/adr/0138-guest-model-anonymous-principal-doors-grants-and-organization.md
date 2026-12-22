@@ -48,7 +48,9 @@ with the deferral of this note recorded on [#42448](https://github.com/objectsta
 ([the 2026-12-21 note under D2's table](#d2--the-closed-list-of-doors)).
 · **Amended** (2026-12-22, PRs [#42680](https://github.com/objectstack-ai/objectstack/pull/42680) and
 [#42864](https://github.com/objectstack-ai/objectstack/pull/42864), the second on the maintainer's 2026-12-21 choice
-「一起删除」, recorded in that pull request) — D2: three more events stop or end a calendar link: an account-scope
+「一起删除」, recorded in
+[`7937904333`](https://github.com/objectstack-ai/objectstack/pull/42864#issuecomment-7937904333))
+— D2: three more events stop or end a calendar link: an account-scope
 authentication policy that holds its owner, a directory deactivation, and the deletion of an SSO provider that leaves its
 owner no way to sign in ([the 2026-12-22 note under D2's table](#d2--the-closed-list-of-doors)).
 **Decided by**: the maintainer's ruling on [#22146](https://github.com/objectstack-ai/objectstack/issues/22146)
@@ -546,7 +548,9 @@ credential.
 landed in PR [#42680](https://github.com/objectstack-ai/objectstack/pull/42680), the third in PR
 [#42864](https://github.com/objectstack-ai/objectstack/pull/42864). The first two follow the scope's own sentence, that a
 link is revoked by the API key's rules. The third is the maintainer's choice of 2026-12-21, 「一起删除」, recorded in
-the body of #42864. The door keeps its class-2 shape, and what admits a request and what it runs as do not change.
+the body of #42864 and in
+[`7937904333`](https://github.com/objectstack-ai/objectstack/pull/42864#issuecomment-7937904333).
+The door keeps its class-2 shape, and what admits a request and what it runs as do not change.
 
 1. **A policy that holds the owner stops the link.** On every read, after the membership question and before the view,
    the door asks whether an `account`-scope ADR-0069 policy holds the owner in the link's organization. `AUTH_GATE_SCOPES`
@@ -555,11 +559,11 @@ the body of #42864. The door keeps its class-2 shape, and what admits a request 
    This is a hold, not a revocation: nothing is deleted, and the same link serves again once the owner meets the policy.
    A `credential`-scope posture (an expired password, an administrator's forced change) leaves the link serving, as it
    leaves an API key working.
-2. **A directory deactivation deletes the links.** A SCIM `active: false` or `DELETE /Users/{id}` that leaves the user
-   inactive deletes every calendar link the user owns, in every organization, beside the revocation of their API keys.
-   A re-activation restores none; the person makes a new link from the view. A deletion that does not finish never fails
-   the SCIM request: it is logged once at `error` with the remedy, and the next SCIM write that leaves the user inactive
-   runs it again.
+2. **A directory deactivation deletes the links.** Every change in the directory that leaves the user inactive, a SCIM
+   `active: false` or `DELETE /Users/{id}` among them, deletes every calendar link the user owns, in every
+   organization, beside the revocation of their API keys. A re-activation restores none; the person makes a new link
+   from the view. A deletion that does not finish never fails the SCIM request: it is logged once at `error` with the
+   remedy, and the next SCIM write that leaves the user inactive runs it again.
 3. **Deleting a sign-in provider deletes the links of the people it leaves with no way to sign in.** A completed delete
    of an SSO provider suspends the access of every user it leaves with no password and no other linked provider. The
    same step deletes the user's calendar links, in every organization, unless the user can still sign in with no
@@ -587,12 +591,12 @@ Which sentences of the 2026-12-21 note to read with these rules:
   `503` gains one case: the policy computation rejects. A lookup that fails inside the auth service's computation is not
   that case: it answers no posture, as the API-key door's own question is answered, and the read goes on.
 - **What a working link costs on each request.** The list gains the policy question, between the owner's grants and the
-  view. With no such policy in force, and no forced password change outstanding on the deployment, it reads nothing for
-  the request. Otherwise it reads the owner's row again and, where they bear on the answer, the organization's own
-  policy and whether the owner is an administrator. The first time it finds that an owner has to enroll, it starts
-  their grace period, one write to the owner's row. What it knows of which policies are in force across the deployment
-  is a snapshot, refreshed in the background about once a minute. Rules 2 and 3 run when their event happens and add
-  nothing to a read.
+  view. With no multi-factor requirement in force, password expiry off and no forced password change outstanding on the
+  deployment, it reads nothing for the request. Otherwise it reads the owner's row again and, where they bear on the
+  answer, the organization's own policy and whether the owner is an administrator. The first time it finds that an
+  owner has to enroll, it starts their grace period, one write to the owner's row. What it knows of which policies are
+  in force across the deployment is a snapshot: a request that finds it more than a minute old starts its refresh in
+  the background. Rules 2 and 3 run when their event happens and add nothing to a read.
 
 This note does not touch the sentences on the door's rate limit and on an object whose metadata cannot be read. PR
 [#42799](https://github.com/objectstack-ai/objectstack/pull/42799) changed both behaviours, and their revision is carried
