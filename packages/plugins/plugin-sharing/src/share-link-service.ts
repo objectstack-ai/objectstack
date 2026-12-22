@@ -359,6 +359,20 @@ function redactFieldsShape(raw: unknown): string[] {
 }
 
 /**
+ * The password a mint asks for: absent (or `null`) is a link without one, and
+ * anything sent is a non-empty string. Any other value is refused with the
+ * door's request-shape family (`400 VALIDATION_FAILED`), so a caller that sent
+ * a password is never answered with a link that has none.
+ */
+function passwordShape(raw: unknown): string | null {
+  if (raw === undefined || raw === null) return null;
+  if (typeof raw !== 'string' || raw === '') {
+    throw makeError(400, 'VALIDATION_FAILED', 'password must be a non-empty string; omit it for a link without one');
+  }
+  return raw;
+}
+
+/**
  * [#29130] Every `redactFields` entry must name a column a read of `object`
  * serves (`declaredColumnSet`). Refused with the door's request-shape family
  * (`400 VALIDATION_FAILED`), naming every unknown entry, so nothing is minted.
@@ -604,6 +618,7 @@ export class ShareLinkService implements IShareLinkService {
     // above; whether each name is a column of the object is judged after the
     // authority check below.
     const redactFields = redactFieldsShape(input.redactFields);
+    const password = passwordShape(input.password);
 
     // Confirm the target record exists AND — for an HTTP caller — that the
     // caller holds authority over it. [Finding-2] Reading under the caller's
@@ -705,7 +720,7 @@ export class ShareLinkService implements IShareLinkService {
     const maxDays = policy.maxExpiryDays ?? DEFAULT_MAX_EXPIRY_DAYS;
     const expires_at = normaliseExpiresAt(input.expiresAt, maxDays);
 
-    const passwordHash = input.password ? await this.hashPassword(input.password) : null;
+    const passwordHash = password === null ? null : await this.hashPassword(password);
 
     const row: ShareLink = {
       id: `shl_${generateToken(16)}`,

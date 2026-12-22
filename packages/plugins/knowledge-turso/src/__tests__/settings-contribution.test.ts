@@ -31,7 +31,7 @@
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import { LiteKernel } from '@objectstack/core';
 import type { Plugin, PluginContext } from '@objectstack/core';
 import type { IHttpRequest, IHttpResponse, IHttpServer, RouteHandler } from '@objectstack/spec/contracts';
@@ -491,5 +491,108 @@ describe('KnowledgeTursoPlugin — a store-from-settings whose page cannot carry
     const { ctx, warns } = ctxWith(undefined);
     await new KnowledgeTursoPlugin({ url: ':memory:', urlFromSettings: true, projectRoot: '/srv/app', env: {} }).init(ctx);
     expect(warns.filter((m) => NOT_ON_PAGE.test(m))).toEqual([]);
+  });
+});
+
+/**
+ * The connection URL names where the store is; the credential has a field of
+ * its own, `turso_auth_token`, which is held as a secret. So `turso_url` takes
+ * a URL that carries none, at every door a value comes in by.
+ */
+describe('turso_url holds an address; the credential has its own field', async () => {
+  /** Marks the credential in every refused URL, so an answer or a log line that repeats it is found. */
+  const MARK = 'cr3dMark';
+  const withCredential = [
+    `libsql://tenant.turso.io?authToken=${MARK}`,
+    `libsql://tenant.turso.io/?tls=1&authToken=${MARK}`,
+    `libsql://tenant.turso.io?auth%54oken=${MARK}`,
+    `libsql://tenant.turso.io?AUTHTOKEN=${MARK}`,
+    `libsql://tenant.turso.io?token=${MARK}`,
+    `libsql://tenant.turso.io#${MARK}`,
+    `libsql://${MARK}@tenant.turso.io`,
+    `  https://user:${MARK}@tenant.turso.io:8080/db`,
+    `wss://:${MARK}@tenant.turso.io`,
+  ];
+  const addresses = [
+    'libsql://tenant.turso.io',
+    ' libsql://tenant.turso.io ',
+    'libsql://127.0.0.1:8080?tls=0',
+    'https://tenant.turso.io/db',
+    'wss://[::1]:8080/?tls=1',
+    'file:./.objectstack/data/knowledge.db',
+    'file:/data/team@home/knowledge.db',
+    ':memory:',
+    'file::memory:?cache=shared',
+  ];
+  const put = (http: MockHttp, url: string) =>
+    call(http, 'PUT /api/settings/:namespace', { namespace: 'knowledge' }, { turso_url: url });
+  const test = (http: MockHttp, body: unknown) =>
+    call(http, 'POST /api/settings/:namespace/:actionId', { namespace: 'knowledge', actionId: 'test' }, body);
+
+  it('a save refuses a URL carrying one, points at the token field, repeats nothing and stores nothing', async () => {
+    const { settings, http } = await boot('turso-from-settings');
+    for (const url of withCredential) {
+      const write = await put(http, url);
+      expect(write.status, url).toBe(400);
+      expect(write.body?.error?.code, url).toBe('SETTINGS_VALIDATION');
+      expect(JSON.stringify(write.body), url).toContain('Auth token');
+      expect(JSON.stringify(write.body), url).not.toContain(MARK);
+      expect(await settings.get('knowledge', 'turso_url'), url).toMatchObject({ source: 'default' });
+    }
+    const page = await call(http, 'GET /api/settings/:namespace', { namespace: 'knowledge' });
+    expect(page.status).toBe(200);
+    expect(JSON.stringify(page.body)).not.toContain(MARK);
+  });
+
+  it('a save takes an address as written', async () => {
+    const { settings, http } = await boot('turso-from-settings');
+    for (const url of addresses) {
+      expect((await put(http, url)).status, url).toBe(200);
+      expect((await settings.get('knowledge', 'turso_url'))?.value, url).toBe(url);
+    }
+  });
+
+  it('Test connection refuses such a URL, sent or stored, and repeats nothing of it', async () => {
+    const { http } = await boot('turso-from-settings');
+    for (const url of withCredential) {
+      const sent = await test(http, { values: { turso_url: url, turso_auth_token: 't' } });
+      expect(sent.status, url).toBe(400);
+      expect(JSON.stringify(sent.body), url).not.toContain(MARK);
+      // Stored before the rule: the handler is handed the row as it is.
+      const stored = await knowledgeTestActionHandler({ values: { turso_url: url, turso_auth_token: 't' } });
+      expect(stored, url).toMatchObject({ ok: false, severity: 'error' });
+      expect(stored.message, url).toContain('Auth token');
+      expect(stored.message, url).not.toContain(MARK);
+    }
+    for (const url of addresses) {
+      expect(await knowledgeTestActionHandler({ values: { turso_url: url, turso_auth_token: 't' } }), url).toMatchObject({ ok: true });
+    }
+  });
+
+  it('an OS_* override carrying one is not in force: the store opens no other database, and no log line repeats it', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'knowledge-turso-settings-'));
+    dirs.push(root);
+    const env = { OS_KNOWLEDGE_TURSO_URL: `libsql://tenant.turso.io?authToken=${MARK}` };
+    const lines: string[] = [];
+    const record = (chunk: unknown): boolean => { lines.push(String(chunk)); return true; };
+    const spies = [process.stdout, process.stderr].map((stream) => vi.spyOn(stream, 'write').mockImplementation(record as never));
+    const kernel = new LiteKernel({ logger: { level: 'debug' } });
+    try {
+      kernel.use(new KnowledgeTursoPlugin({ urlFromSettings: true, projectRoot: root, env }));
+      kernel.use(new KnowledgeServicePlugin({ enableEventSync: false, buildAtBoot: false }));
+      kernel.use(new SettingsServicePlugin({ env, registerRoutes: false }));
+      await kernel.bootstrap();
+      const settings = kernel.getService<SettingsService>('settings');
+      expect(JSON.stringify(await settings.getNamespace('knowledge', {} as never))).not.toContain(MARK);
+      const knowledge = kernel.getService<{ getAdapter(id: string): { healthCheck(): Promise<unknown> } }>(KNOWLEDGE_SERVICE);
+      expect(await knowledge.getAdapter('turso').healthCheck()).toMatchObject({ ok: false });
+      expect(existsSync(join(dataDirectoryOf(root), 'knowledge.db'))).toBe(false);
+      // Non-vacuity: the refusal was said, by both.
+      expect(lines.filter((l) => l.includes('OS_KNOWLEDGE_TURSO_URL')).length).toBeGreaterThan(0);
+      expect(lines.join('\n')).not.toContain(MARK);
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+      await kernel.shutdown();
+    }
   });
 });

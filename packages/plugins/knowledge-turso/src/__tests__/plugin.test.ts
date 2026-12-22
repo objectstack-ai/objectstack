@@ -472,6 +472,26 @@ describe('KnowledgeTursoPlugin — the store URL from settings (urlFromSettings)
     expect(acceptsAuthToken(undefined)).toBe(true);
   });
 
+  it('a URL saved before the setting took an address alone still opens, and one warning asks for it to be saved again', async () => {
+    const createClient = vi.fn((): never => {
+      throw new Error('refused by the double');
+    });
+    vi.doMock('@libsql/client', () => ({ createClient }));
+    vi.resetModules();
+    const { KnowledgeTursoPlugin: Fresh } = await import('../plugin.js');
+    const asksAgain = (logs: Array<[string, string]>) =>
+      logs.filter(([level, m]) => level === 'warn' && m.includes('is not an address alone'));
+    const earlier = 'libsql://tenant.example.turso.io?authToken=cr3dMark';
+    for (const [url, warnings] of [[earlier, 1], ['libsql://tenant.example.turso.io', 0]] as const) {
+      const settings = settingsOf({ turso_url: url });
+      const host = contextOf({ settings });
+      await boot(new Fresh({ projectRoot: tempDir(), env: {}, urlFromSettings: true }), host, settings);
+      expect(createClient).toHaveBeenLastCalledWith(expect.objectContaining({ url }));
+      expect(asksAgain(host.logs), url).toHaveLength(warnings);
+      expect(JSON.stringify(host.logs), url).not.toContain('cr3dMark');
+    }
+  });
+
   it('a settings read that fails opens nothing: the store says why', async () => {
     const root = tempDir();
     const settings = settingsOf({}, new Error('database is locked'));

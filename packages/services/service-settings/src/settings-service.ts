@@ -795,8 +795,13 @@ function firstFormatMiss(type: string, value: unknown): FormatMiss | null {
     type,
     code: declared.code,
     expected: declared.expected,
-    shape: `a string of ${value.length} character${value.length === 1 ? '' : 's'}`,
+    shape: stringShape(value),
   };
+}
+
+/** What a line may say of a text value it does not print: its length, never its content. */
+function stringShape(value: string): string {
+  return `a string of ${value.length} character${value.length === 1 ? '' : 's'}`;
 }
 
 /** A `json` value that is not a JSON object or array — see {@link jsonShapeMiss}. */
@@ -839,7 +844,7 @@ function jsonShapeMiss(type: string, value: unknown): JsonShapeMiss | null {
     return { shape: 'a non-plain object' };
   }
   if (typeof value === 'string') {
-    return { shape: `a string of ${value.length} character${value.length === 1 ? '' : 's'}` };
+    return { shape: stringShape(value) };
   }
   return { shape: `a ${typeof value}` };
 }
@@ -874,7 +879,7 @@ function mapMissConstraint(miss: MapShapeMiss, allowedKeys: string[]): Record<st
 
 /** A rejected override's map value, described for the log line without its content. */
 function describedMapValue(value: unknown): string {
-  if (typeof value === 'string') return `a string of ${value.length} character${value.length === 1 ? '' : 's'}`;
+  if (typeof value === 'string') return stringShape(value);
   if (value && typeof value === 'object' && !Array.isArray(value)) {
     const n = Object.keys(value).length;
     return `an object of ${n} entr${n === 1 ? 'y' : 'ies'}`;
@@ -1729,7 +1734,8 @@ export class SettingsService {
     // there: after the option table, before the domain membership and the
     // value window. A key with no compilable pattern has nothing to enforce
     // ({@link declaredPattern} — the write gate's invalid-RegExp tolerance,
-    // shared by construction).
+    // shared by construction). The line gives the value's length, never the
+    // value: a pattern may be there to keep a credential out of the key.
     const pattern = reg.patterns.get(key);
     if (pattern) {
       const miss = firstPatternMiss(pattern, value);
@@ -1738,6 +1744,7 @@ export class SettingsService {
           what: 'does not match the declared pattern for',
           detail: `Allowed values: strings matching /${pattern.source}/.`,
           fix: 'a value matching the declared pattern',
+          shape: stringShape(miss.value),
         });
         return null;
       }
@@ -1879,8 +1886,8 @@ export class SettingsService {
      * consequence/fix prose instead of growing a second reporter beside them.
      *
      * `shape`, when given, replaces the value in the line for EVERY key, not
-     * only an encrypted one: the format family (#24882) reports what the value
-     * looks like (its length) and never the value itself.
+     * only an encrypted one: the pattern and format (#24882) families report
+     * what the value looks like (its length) and never the value itself.
      */
     rejection: { what: string; detail: string; fix: string; shape?: string },
   ): void {
