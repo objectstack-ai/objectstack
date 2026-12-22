@@ -108,8 +108,9 @@ export class InternalHelpersFacet {
     if (options?.transaction) {
       builder = builder.transacting(options.transaction as Knex.Transaction);
     }
-    // [#43022] A remote table does not name the object: several may be bound to it.
-    if (physical !== object) builder = forObject(builder, object);
+    // [#43022] A remote table does not name the object, not even one spelled like
+    // it: several objects may be bound to it.
+    if (this.physicalTableByObject[object] !== undefined) builder = forObject(builder, object);
     return builder;
   }
 

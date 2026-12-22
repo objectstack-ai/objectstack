@@ -32,18 +32,24 @@ const MAPS: Record<string, Record<string, string>> = {
 const bind = (driver: SqlDriver, object: { name: string }, remoteName: string) =>
   driver.registerExternalObject({ ...object, external: { remoteName, columnMap: MAPS[object.name] } } as any);
 
-for (const [label, order] of [['the first bound', [ALL, KEY]], ['the last bound', [KEY, ALL]]] as const) {
-  describe(`[#43022] an object that is ${label} of two on one remote table`, () => {
+for (const [label, order, table] of [
+  ['the first bound of two on one remote table', [ALL, KEY], 'CUSTOMERS'],
+  ['the last bound of two on one remote table', [KEY, ALL], 'CUSTOMERS'],
+  // An import names the object after its table when the table's name allows it.
+  ['the first bound of two on the remote table it is named after', [ALL, KEY], 'all_customers'],
+  ['the last bound of two on the remote table it is named after', [KEY, ALL], 'all_customers'],
+] as const) {
+  describe(`[#43022] an object that is ${label}`, () => {
     let driver: SqlDriver;
     const where = (filter: Row): QueryAST => ({ object: 'all_customers', where: filter as FilterCondition }) as QueryAST;
     const ids = async (filter: Row) => (await driver.find('all_customers', where(filter), BYPASS)).map((row: Row) => row.id);
 
     beforeEach(async () => {
       driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true, schemaMode: 'external' } as SqlDriverConfig);
-      await driver.getKnex().raw('create table CUSTOMERS (CUST_ID text primary key, CUST_NAME text, IS_ACTIVE integer, SINCE text, SPEND real)');
-      await driver.getKnex().raw(`insert into CUSTOMERS values
+      await driver.getKnex().raw(`create table ${table} (CUST_ID text primary key, CUST_NAME text, IS_ACTIVE integer, SINCE text, SPEND real)`);
+      await driver.getKnex().raw(`insert into ${table} values
         ('c1', 'Ada', 1, '2026-02-01T10:00:00.000Z', 10), ('c2', 'Bo', 0, '2026-02-02T10:00:00.000Z', 20), ('c3', 'Cy', 1, null, 30)`);
-      for (const object of order) bind(driver, object, 'CUSTOMERS');
+      for (const object of order) bind(driver, object, table);
     });
     afterEach(() => driver.disconnect());
 
@@ -66,11 +72,13 @@ for (const [label, order] of [['the first bound', [ALL, KEY]], ['the last bound'
   });
 }
 
-it('[#43022] a builder names its object only where the table does not, and a clone keeps it', async () => {
+it('[#43022] the builder of every external object names it, and a clone keeps it', async () => {
   const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true } as SqlDriverConfig);
   bind(driver, ALL, 'CUSTOMERS');
+  bind(driver, KEY, 'key_accounts');
   const open = (object: string) => (driver as any).getBuilder(object);
   expect(objectOf(open('all_customers'))).toBe('all_customers');
+  expect(objectOf(open('key_accounts'))).toBe('key_accounts');
   expect(objectOf(open('all_customers').clone().where({ a: 1 }))).toBe('all_customers');
   expect(objectOf(open('managed_table'))).toBeUndefined();
   await driver.disconnect();
