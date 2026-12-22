@@ -125,6 +125,7 @@ const OBJECTS_READERS: Record<string, { kind: Kind; why: string }> = {
   'packages/app-shell/src/views/metadata-admin/ContextPackRelatedEntries.tsx': { kind: 'off', why: "the metadata admin's context-pack related lists (objectstack#37143)" },
   'packages/app-shell/src/views/setup/RecycleBinPage.tsx': { kind: 'off', why: 'Setup → Recycle Bin, not mounted on an app object-list open' },
   'packages/app-shell/src/views/setup/positions/members/MembersTab.tsx': { kind: 'off', why: "Setup → a position's Members tab, not mounted on an app object-list open (objectstack#41278)" },
+  'packages/app-shell/src/views/setup/positions/HeldDeleteDialog.tsx': { kind: 'off', why: "Setup → the delete dialog of a position or a permission set, not mounted on an app object-list open (objectstack#43089)" },
   'packages/app-shell/src/views/setup/permission-sets/exceptions/PersonalExceptionsSection.tsx': { kind: 'off', why: "Setup → a permission set's usage tab (personal exceptions), not mounted on an app object-list open (objectstack#41281)" },
   'packages/app-shell/src/views/setup/accessOverview/ExplainAccessDialog.tsx': { kind: 'off', why: "Setup → Access overview's \"check if someone can access\" dialog: the membership organization for its person list, not mounted on an app object-list open (objectstack#41583)" },
   'packages/app-shell/src/views/setup/PublicFormsSetupPage.tsx': { kind: 'off', why: 'Setup → Public forms, not mounted on an app object-list open (objectstack#36444)' },
