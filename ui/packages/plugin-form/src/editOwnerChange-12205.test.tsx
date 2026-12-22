@@ -488,6 +488,6 @@ describe('master-detail — an untouched owner stays off every operation of the 
     const ops = batchTransaction.mock.calls[0][0];
     for (const op of ops) expect(op.data ?? {}).not.toHaveProperty('owner_id');
     // Control: the header's change is on the wire.
-    expect(ops[0]).toEqual({ object: 'crm_case', action: 'update', id: 'c1', data: { subject: 'Printer fixed' } });
+    expect(ops[0]).toEqual({ object: 'crm_case', action: 'update', id: 'c1', data: { subject: 'Printer fixed' }, expectedVersion: VERSION });
   });
 });
