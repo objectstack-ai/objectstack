@@ -286,12 +286,14 @@ export function toDisplayWallClock(date: Date, timeZone: string | undefined = di
  *
  * ## A reading that is not exactly one instant
  *
- * On a daylight-saving transition day a declared zone resolves both cases by
- * the platform's one rule (`zonedWallClockToUtcMs` in `@objectstack/spec`,
- * ADR-0157 D11), the rule bulk import and the server's day ranges read by: a
- * reading that happens twice is its FIRST occurrence, and a reading the clocks
- * skip lands the length of the gap EARLIER (`02:30` on a US spring-forward day
- * is stored as `01:30`). With no declared zone the runtime's own local reading
+ * On a daylight-saving transition day the clocks skip an hour or repeat one. A
+ * declared zone resolves both by the platform's ONE rule, `zonedWallClockToUtcMs`
+ * in `@objectstack/spec` (ADR-0157 D11): the primitive bulk import and the
+ * server's day ranges read a zone-less clock with, so a time typed here and the
+ * same time imported are one instant. ⛔ No second rule here. A repeated reading
+ * is one of its two occurrences and reads back as typed; a skipped one is
+ * stored within the gap's length of it and reads back as the time it became.
+ * With no declared zone the runtime's own local reading
  * applies, as it does for every other value then.
  */
 export function fromDisplayWallClock(wallClock: number, timeZone: string | undefined = displayTimeZone): Date {

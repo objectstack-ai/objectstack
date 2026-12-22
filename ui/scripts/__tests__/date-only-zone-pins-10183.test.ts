@@ -36,6 +36,8 @@ import { fileURLToPath } from 'node:url';
  * dropped on a DST day, from a viewer zone whose DST differs from the chart's,
  * and the gantt's drags, which move every value by calendar days across a DST
  * change, as objectui#11005 ruled for the calendar.
+ * objectstack#42896 added the calendar's events on the workspace's zone, whose
+ * pins hold that the browser's zone changes none of them.
  * A later date-only read site registers here the same way.
  *
  * ## Why a driver, and why the forks pool
@@ -134,6 +136,9 @@ const PINS = [
   // query by local midnight, so a cell typed on the first day reads back in it,
   // at UTC+13 and at UTC-8.
   'packages/plugin-timesheet/src/__tests__/timesheet.dateTimeZone-34382.test.ts',
+  // objectstack#42896: the calendar places, moves, resizes, creates and marks
+  // today on the workspace's zone, whatever zone the browser is in.
+  'packages/plugin-calendar/src/__tests__/calendar.displayZone-42896.test.tsx',
 ] as const;
 
 /** The vitest CLI entry, resolved rather than assumed at a `node_modules` path. */

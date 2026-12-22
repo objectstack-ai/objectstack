@@ -89,7 +89,7 @@
  */
 
 import { wallClockToUtcMs } from '@objectstack/spec/browser-safe';
-import { fromDisplayWallClock, isRealCalendarDate, toDisplayDate, toDisplayWallClock } from './date-display.js';
+import { fromDisplayWallClock, isRealCalendarDate, toDisplayWallClock } from './date-display.js';
 
 /** The control's own zone-less spelling: year, month, day, hour, minute, then optional second and fraction. */
 const WALL_CLOCK_RE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3})\d*)?)?$/;
@@ -134,7 +134,7 @@ export function toDateTimeInputValue(value: unknown): string {
     const local = value.match(/^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})(?::\d{2}(?:\.\d+)?)?$/);
     if (local) return `${local[1]}T${local[2]}`;
   }
-  const d = value instanceof Date ? value : toDisplayDate(String(value));
+  const d = value instanceof Date ? value : new Date(String(value));
   if (Number.isNaN(d.getTime())) return '';
   const wall = new Date(toDisplayWallClock(d));
   return (
