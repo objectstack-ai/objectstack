@@ -1349,8 +1349,15 @@ export const SUBJECT_PASS_ENTRIES: ReadonlySet<string> = new Set(['validateRefer
  * refuse. Against the live self it is new, and a dataset already ungrouped
  * before the edit still cancels. Every other entry keeps the full fold, so a
  * draft that breaks a live sibling under another rule cancels as before.
+ *
+ * [#37397] `validateTransferCascades` has the same shape: turning Change Owner
+ * off on a parent puts the finding on the stored child that cascades to it, so
+ * "Publish all" with only the parent drafted published what a save refuses.
  */
-export const LIVE_SELF_PASS_ENTRIES: ReadonlySet<string> = new Set(['validateDatasetRecordModeMeasures']);
+export const LIVE_SELF_PASS_ENTRIES: ReadonlySet<string> = new Set([
+  'validateDatasetRecordModeMeasures',
+  'validateTransferCascades',
+]);
 
 /** [#32666] `context` with every judged-subject collection withheld. */
 function withoutSubjectCollections(context: RuntimeStackContext | undefined): RuntimeStackContext | undefined {

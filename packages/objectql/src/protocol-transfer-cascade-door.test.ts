@@ -207,6 +207,26 @@ describe('a save of a cascade Change Owner can never offer is refused (#37397)',
         expect(registered(h, 'casc_deal').label).toBe('Deals');
     });
 
+    it('"Publish all" with only the parent drafted is refused as the save is, and publishes once the child is drafted too', async () => {
+        const h = await hostWith(object('casc_deal'), object('casc_note', {}, { parent: cascadeTo('casc_deal') }));
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        const draft = (item: Rec) => h.protocol.saveMetaItem({ type: 'object', name: item.name, packageId: P, item, mode: 'draft' });
+        await draft(object('casc_deal', OFF));
+
+        const refused = await h.protocol.publishPackageDrafts({ packageId: P });
+        expect(refused.success).toBe(false);
+        expect(refused.failed).toMatchObject([{ type: 'object', name: 'casc_deal', code: 'INVALID_METADATA' }]);
+        expect(refused.failed[0].issues.map((i: any) => [i.rule, i.path])).toEqual([
+            ['transfer-cascade-parent-without-change-owner', 'objects.casc_note.fields.parent.transferBehavior'],
+        ]);
+        expect(registered(h, 'casc_deal').userActions).toBeUndefined();
+
+        await draft(object('casc_note', {}, { parent: { ...cascadeTo('casc_deal'), transferBehavior: 'none' } }));
+        const published = await h.protocol.publishPackageDrafts({ packageId: P });
+        expect(published.failed).toEqual([]);
+        expect(registered(h, 'casc_deal').userActions).toEqual({ transfer: false });
+    });
+
     it('an object save that leaves its own extension\'s cascade unable to run is refused', async () => {
         const h = await hostWith(
             object('casc_deal'),

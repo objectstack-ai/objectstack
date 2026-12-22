@@ -17,7 +17,7 @@ Refused at the door:
 - a cascade to a parent that does not offer Change Owner;
 - a cascade an object extension adds to an object that cannot take one, and an object save that leaves its own package's extension in that state;
 - a cascade on an object whose `enable` block does not serve `update`;
-- a save that makes a cascade stored on another object unable to run, such as turning `userActions.transfer` off on the parent it points at. The refusal names the stored field.
+- a save that makes a cascade stored on another object unable to run, such as turning `userActions.transfer` off on the parent it points at. The refusal names the stored field. Publishing a package's drafts together answers the same.
 
 Not refused: a save of any other object while such a conflict is already stored, and a cascade to an object outside the saved package's declared dependencies, which the door cannot judge.
 

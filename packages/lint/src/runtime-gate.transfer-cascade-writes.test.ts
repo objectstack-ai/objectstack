@@ -103,6 +103,26 @@ describe('an object write', () => {
   });
 });
 
+describe('an object draft published in a batch', () => {
+  // The host folds the batch's drafts into the context, the written one
+  // included, and states the live objects as `subjectObjects`.
+  const publish = (draft: Rec, live: Rec[]) => {
+    const drafted = live.map((o) => (o.name === draft.name ? draft : o));
+    const result = runRuntimeAuthoringRules({ type: 'object', item: draft, context: { objects: drafted }, subjectObjects: live });
+    return result.errors.filter((e) => e.rule.startsWith('transfer-cascade-'));
+  };
+
+  it('refuses the parent draft that turns Change Owner off under a stored cascade, once', () => {
+    expect(at(publish(authored('deal', OFF), [served('deal'), served(...NOTE())]))).toEqual([
+      [TRANSFER_CASCADE_PARENT_WITHOUT_CHANGE_OWNER, 'objects.deal_note.fields.deal.transferBehavior'],
+    ]);
+  });
+
+  it('publishes a parent draft over a conflict already live (the control)', () => {
+    expect(publish(authored('deal', { ...OFF, label: 'Deals' }), [served('deal', OFF), served(...NOTE())])).toEqual([]);
+  });
+});
+
 describe('an object_extension write', () => {
   const extension = (extend: string, fields: Rec): Rec => ({ extend, fields });
 
