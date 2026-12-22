@@ -9,6 +9,7 @@ import {
     // be RESOLVED leaves the caller's permissions equally undetermined, so it
     // takes the same loud answer rather than the quiet 403 it used to wear.
     AuthzStoreUnavailableError,
+    isAuthzStoreUnavailableError,
     // [ruling record 6227928430, letter A] The ONE request-to-ExecutionContext
     // composition `computeExecCtx` calls, and the shape of the tenancy wiring
     // it hands over: [#13906 / #16013] the composition classifies the
@@ -427,6 +428,7 @@ import {
 } from './served-endpoints.js';
 
 import { logError, logWarn } from './log.js';
+import { rethrowUnjudgedCallerFault } from './exec-ctx-fault.js';
 // [commit 8664a2c99] The ADR-0112 error/fault-classification prologue — how a thrown thing
 // becomes an HTTP answer — was module-level code sitting ahead of this class for
 // historical reasons and now lives in its own module. A move, not a redesign:
@@ -447,9 +449,8 @@ import {
     // `registerOpenApiEndpoints`' body to `discovery-routes.ts` (#23050 slice 7).
     sendDeclaredFault,
     sendFieldVisibilityFault,
-    // `handleRouteError`, read only by the object state-machine read's and the published read's
-    // catches, moved with those doors to `meta-object-state-routes.ts` and
-    // `meta-item-history-routes.ts` (#23050 slice 13e).
+    // Read here by the `/meta` umbrella's own catch.
+    handleRouteError,
     // `thrownAnswerIsBareNotFound`: the item read's catch moved to `meta-item-read-routes.ts`
     // (#23050 slice 13b) and the diff door's to `meta-item-history-routes.ts` (#23050
     // slice 13d); the event doors' refusal here still reads it (#24210).
@@ -3140,10 +3141,11 @@ export class RestServer {
      *    SYSTEM subject — both of which would answer 200. The swallow fails
      *    CLOSED; ⛔ it is not a permission-adjacent fail-open.
      *  - ⭐ This `.catch` is the SECOND net, not the first. {@link computeExecCtx}
-     *    wraps its whole body in `try { … } catch { return undefined; }`, so a
-     *    production resolve RESOLVES with `undefined` on a fault instead of
-     *    rejecting — this `.catch` has nothing to catch on that path, and the
-     *    fault-to-anonymous conversion happens one level down.
+     *    wraps its whole body in a `try` whose catch RESOLVES with `undefined` on
+     *    a fault instead of rejecting — this `.catch` has nothing to catch on
+     *    that path, and the fault-to-anonymous conversion happens one level
+     *    down. The two exceptions, re-raised by both nets, are the ones
+     *    `rethrowUnjudgedCallerFault` names (`./exec-ctx-fault.ts`).
      *  - What the swallow costs is DIAGNOSABILITY, not permission: a faulting
      *    resolver, an unwired resolver and a genuinely anonymous caller are ONE
      *    answer, byte-identical on the wire.
@@ -3154,7 +3156,7 @@ export class RestServer {
      */
     resolvePackageRouteExecutionContext(req: any): Promise<any | undefined> {
         const environmentId = req?.params?.environmentId ?? undefined;
-        return this.resolveExecCtx(environmentId, req).catch(rethrowAuthzStoreUnavailable);
+        return this.resolveExecCtx(environmentId, req).catch(rethrowUnjudgedCallerFault);
     }
 
     /**
@@ -3768,7 +3770,10 @@ export class RestServer {
                 this.apiKeyLifecycleRefusals.set(req, err);
                 return undefined;
             }
-            return rethrowAuthzStoreUnavailable(err);
+            // A fault that declares a 5xx of its own (an environment that is
+            // still starting declares 503) is re-raised the same way: nobody
+            // judged this caller, so "not signed in" is not the answer.
+            return rethrowUnjudgedCallerFault(err);
         }
     }
 
@@ -5560,7 +5565,19 @@ export class RestServer {
                         // the `isScoped ? req.params.environmentId : undefined`
                         // each `/data` handler derives.
                         const environmentId = req?.params?.environmentId;
-                        const context = await this.resolveExecCtx(environmentId, req).catch(rethrowAuthzStoreUnavailable);
+                        let context: any;
+                        try {
+                            context = await this.resolveExecCtx(environmentId, req).catch(rethrowUnjudgedCallerFault);
+                        } catch (err) {
+                            // The permission-store outage carries a registered
+                            // code, so the host's error handler already answers
+                            // it as the 503 it is. A declared 5xx without one
+                            // would leave there as a 500, so it is answered
+                            // here, through the exit the `/meta` handlers use.
+                            if (isAuthzStoreUnavailableError(err)) throw err;
+                            handleRouteError(res, err);
+                            return;
+                        }
                         // [#3963] `audience: 'public'` is a DECLARED capability, so it
                         // must not depend on a deployment flipping its whole data plane
                         // open. An anonymous read of the
