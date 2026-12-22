@@ -63,7 +63,7 @@ const mockClient = vi.hoisted(() => ({
   get: vi.fn(async () => undefined),
   save: vi.fn(async () => ({})),
   publish: vi.fn(async () => ({})),
-  reset: vi.fn(async () => ({})),
+  reset: vi.fn(async (_type: string, _name: string, _options?: Record<string, unknown>) => ({})),
   publishPackageDrafts: vi.fn(async () => ({
     success: false,
     outcome: 'refused',
