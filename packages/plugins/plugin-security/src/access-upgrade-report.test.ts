@@ -756,6 +756,33 @@ describe('item 6: the access adjustments after the upgrade are the plan\'s findi
     expect(accessUpgradeSummary(corrected.report)).not.toHaveProperty('keptDefaultVisibility');
   });
 
+  it('[ADR-0168 D4.7] names an object as keeping the customer\'s default visibility only where that value is in force', async () => {
+    const ql = new ObjectQL();
+    (ql.registry as { logLevel?: string }).logLevel = 'silent';
+    const zone = { name: 'crm_zone', sharingModel: 'private', fields: { name: text } };
+    // Beside two objects that take the adjustment, stored in the reverse of the listing order: one that takes none,
+    // one another app ships, and one this app no longer ships.
+    const OTHER = 'com.example.other';
+    ql.registerApp({ id: OTHER, name: OTHER, version: '1.0.0', type: 'app', namespace: 'other', objects: [{ name: 'other_note', sharingModel: 'private', fields: { name: text } }] } as any);
+    ql.registerApp({ ...V410, objects: [...(V410 as any).objects, zone,
+      { name: 'crm_account_line', sharingModel: 'controlled_by_parent', fields: { account: { type: 'master_detail', reference: 'crm_account', required: true } } },
+    ] } as any);
+    ql.registerApp({ ...PAIR_BODY, objectExtensions: [], positionExtensions: [], permissionExtensions: [] } as any);
+    const protocol = new ObjectStackProtocolImplementation(ql as any, () => new Map(), undefined) as any;
+    const targets = ['crm_zone', 'other_note', 'crm_gone', 'crm_account_line', 'crm_account'];
+    for (const extend of targets) {
+      expect(() => protocol.registerStoredObjectExtension({ extend, sharingModel: 'public_read', fields: { odd__c: { label: 'Odd' } } }, PAIR)).toThrow();
+    }
+    // Each value is held by the registry, so only the verdict on it tells them apart.
+    expect(targets.filter((name) => ql.registry.getObjectContributors(name).some((c) => c.packageId === PAIR))).toEqual(targets);
+    const d = deployment({});
+    (d.engine as any).registry = ql.registry;
+    const report = await collectAccessUpgradeFindings(d.engine, d);
+    expect(report.adjustments.filter((f) => f.class === 'orphan_harmless').map((f) => f.name)).toEqual(['crm_gone', 'other_note']);
+    expect(report.adjustments.map(shape)).toContainEqual(['orphan_tightening_lost', 'object_extension', 'crm_account_line', 'sharingModel']);
+    expect(report.keptDefaultVisibility?.map((k) => k.object)).toEqual(['crm_account', 'crm_zone']);
+  });
+
   it('the boot report lists the plan\'s findings (less the plan-only information line), and the rows are untouched', async () => {
     // The installed version, booted with the engine plugin: its `manifest` service answers the plan.
     const kernel = new ObjectKernel({ logger: { level: 'silent' }, gracefulShutdown: false } as any);

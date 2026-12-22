@@ -19,8 +19,9 @@
  *
  * `registerStoredObjectExtension` (`protocol-class-head.ts`), the one function
  * every stored-row sync registers through, asks this when the registry
- * refuses the row, and still throws the refusal: each sync names the row in
- * its own line, with {@link accessKeyServingPhrase} saying what is served.
+ * refuses the row, and still throws the refusal: the boot hydration, the
+ * resync and the write-through name the row in their own line, with
+ * {@link accessKeyServingPhrase} saying what is served.
  */
 
 import { extensionAccessKeys, isCustomSharingModel } from '@objectstack/spec/data';
@@ -48,7 +49,7 @@ export function serveStoredAccessKey(
         withdrawStoredAccessKey(registry, extend, packageId);
         return;
     }
-    const where = `Where '${packageId}' is the pair of the app that ships object '${extend}', the default visibility`;
+    const where = `Where '${packageId}' is the pair of the app that ships object '${extend}' and the object takes its default visibility from an adjustment, the default visibility`;
     let phrase: string | undefined;
     if (isCustomSharingModel(sharingModel)) {
         try {

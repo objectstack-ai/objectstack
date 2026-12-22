@@ -725,7 +725,7 @@ function readBootAdjustments(
     if (rows.length > 0 && rows.every((row) => typeof row.body?.basedOn === 'string' && row.body.basedOn === installedVersion(row.base))) {
       report.adjustedOnInstalledVersions = true;
     }
-    const kept = rows.flatMap((row) => keptDefaultVisibilityOf(registry, row));
+    const kept = findings.flatMap((f) => keptDefaultVisibilityOf(registry, rows, f));
     if (kept.length > 0) report.keptDefaultVisibility = kept;
     const labels = adjustmentLabelsOf(findings, (base) => manifestOf(base), engine);
     if (labels !== undefined) report.adjustmentLabels = labels;
@@ -749,16 +749,25 @@ function readBootAdjustments(
   }
 }
 
+/** The finding classes whose value is in force: the customer's own answer is the one served. */
+const IN_FORCE_CLASSES: ReadonlySet<AccessAdjustmentFinding['class']> = new Set(['in_force_wider_than_app', 'in_force_narrower_than_app', 'equal_to_app']);
+
 /**
- * Item 6: the row's object, when the registry holds only the row's access key
- * (`_accessKeyOnly`, `serveStoredAccessKey` of `@objectstack/metadata-protocol`):
- * the rest of the stored row was refused.
+ * Item 6: the finding's object, when its value is in force and the registry
+ * holds only the access key of the row (`_accessKeyOnly`, `serveStoredAccessKey`
+ * of `@objectstack/metadata-protocol`): the rest of the stored row was refused.
+ * Read from the findings, in their order: whether a value is in force is the
+ * classification's verdict, and an object the app no longer ships, or one that
+ * takes no adjustment, keeps nothing.
  */
 function keptDefaultVisibilityOf(
   registry: { getObjectContributors?: (name: string) => ReadonlyArray<{ packageId: string; ownership: string; definition?: unknown }> },
-  row: AccessAdjustmentRow,
+  rows: readonly AccessAdjustmentRow[],
+  finding: AccessAdjustmentFinding,
 ): KeptDefaultVisibility[] {
-  if (row.type !== 'object_extension' || typeof row.body?.sharingModel !== 'string') return [];
+  if (finding.type !== 'object_extension' || !IN_FORCE_CLASSES.has(finding.class)) return [];
+  const row = rows.find((r) => r.type === finding.type && r.name === finding.name && r.base === finding.package);
+  if (typeof row?.body?.sharingModel !== 'string') return [];
   const held = registry.getObjectContributors?.(row.name)?.find((c) => c.ownership === 'extend' && c.packageId === row.pair)?.definition;
   if (!isRecord(held) || held._accessKeyOnly !== true) return [];
   return [{ object: row.name, packageId: row.pair, sharingModel: row.body.sharingModel }];
