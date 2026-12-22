@@ -2370,6 +2370,37 @@ describe('[#23715] the strict draft read naming no package serves its content fr
         expect((await doors.layered()).draft).toBeNull();
     });
 
+    it('[#42922] an object drafted in the enabled customization pair of a disabled holder: the pair still counts, alone it is served, beside an enabled package\'s draft both are named', async () => {
+        const BASE = 'com.qa.pairbase';
+        const PAIR = `${BASE}.custom`;
+        for (const beside of [false, true]) {
+            const f = { ...makeProtocol(), name: `u42922_pair_${beside ? 'beside' : 'alone'}` };
+            Object.assign(f.engine.registry, {
+                isPackageDisabled: (id: string) => id === BASE,
+                packageScopedHoldersOf: (_type: string, _name: string, _caller: unknown, options?: { includeDisabledPackages?: boolean }) =>
+                    (options?.includeDisabledPackages ? [BASE] : []),
+            });
+            for (const pkg of [BASE, Q]) {
+                f.seedRow({
+                    type: 'object', name: f.name, state: 'active', package_id: pkg, checksum: `sha-live-${pkg}`,
+                    metadata: JSON.stringify({ name: f.name, label: `live ${pkg}` }),
+                });
+            }
+            seedDraft(f, 'object', PAIR);
+            if (beside) seedDraft(f, 'object', Q);
+            const doors = doorsOf(f, 'object');
+            if (beside) {
+                for (const door of Object.values(doors)) {
+                    expect((await refusalOf(door)).refusal.candidates).toEqual([PAIR, Q].sort().map((packageId) => ({ kind: 'package', packageId })));
+                }
+            } else {
+                expect((await doors.strict()).item).toMatchObject({ label: PAIR });
+                expect((await doors.preview()).item).toMatchObject({ label: PAIR, _draft: true });
+                expect((await doors.layered()).draft).toMatchObject({ label: PAIR });
+            }
+        }
+    });
+
     it('[#42922] a disabled package\'s draft of an object an enabled package ships in code: no pending draft, naming no package or naming it, and the shipped object is served', async () => {
         const name = 'u42922_shipped';
         const item: Record<string, unknown> = { name, label: 'shipped', fields: { name: { type: 'text', label: 'Name' } } };

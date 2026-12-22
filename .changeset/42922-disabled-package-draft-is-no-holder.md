@@ -15,4 +15,6 @@ A disabled package's draft is now no holder for any type but `package`, which a 
 - several enabled packages hold one: still refused `409`, and the refusal names the enabled packages only;
 - only disabled packages hold one: there is no pending draft, the answer a single disabled holder already gets. `?state=draft` answers `404 NO_DRAFT` instead of the `409`.
 
+Unchanged for such a type: the enabled customization pair (`PACKAGE.custom`) of a disabled package still holds its own draft. A name drafted in that pair and in another enabled package is still refused `409` naming both.
+
 Nothing is deleted: enabling the package again brings its draft back. The save, publish and discard doors are unchanged.

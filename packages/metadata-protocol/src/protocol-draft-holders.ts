@@ -15,13 +15,18 @@
  * package-unbound draft there first and asks this when it finds none, so no
  * first match is left (ADR-0048 §3.3).
  *
- * The holders are the packages the name's draft rows are bound to, counted as
- * the read naming no package counts them ({@link countedRowHolders}): a
- * disabled package, and the customization pair of a disabled holder, hold no
- * name (ruling 6893582352). [#42922] So they are for every type, whether or
- * not the registry reads it by package, as the preview list and `listDrafts`
- * leave a disabled package's draft out for every type. A `package` is never
- * hidden, so it alone counts every binding.
+ * The holders are the packages the name's draft rows are bound to, less those
+ * that hold no name (ruling 6893582352):
+ *
+ *  - a type the registry reads by package: counted as the read naming no
+ *    package counts them ({@link countedRowHolders}), without a disabled
+ *    package and the customization pair of a disabled holder;
+ *  - [#42922] any other type: without a disabled package, as `listDrafts`
+ *    leaves its draft out. The pair of a disabled holder still counts, as
+ *    `listDrafts` still names its draft;
+ *  - a `package`: every binding, as a disable never hides one.
+ *
+ * The judgment:
  *
  *  - two or more → `refused`: `409 RESOURCE_CONFLICT`,
  *    `ambiguous-in-environment`, naming them (ruling 6893582352 on #33264);
@@ -70,10 +75,21 @@ export async function judgeAmbiguousDraftHolders(
 ): Promise<DraftHolderJudgment> {
     const singularType = pluralToSingular(type);
     const bound = (await host.packagelessAddress(singularType, name, member, 'draft')).candidates;
-    const holders = singularType === 'package' ? [...bound] : countedRowHolders(host, singularType, name, bound);
+    const holders = draftHoldersOf(host, singularType, name, bound);
     if (holders.length > 1) return { kind: 'refused', error: draftHoldersRefusal(singularType, name, holders) };
     if (holders.length === 1) return { kind: 'served', packageId: holders[0] };
     return { kind: 'none' };
+}
+
+/** The packages among `bound` that hold a draft of `(type, name)`; the module docblock has the rule. */
+function draftHoldersOf(host: Pick<ProtocolHost, 'engine'>, type: string, name: string, bound: readonly string[]): string[] {
+    if (type === 'package') return [...bound];
+    const registry = host.engine?.registry as {
+        readsByPackage?(type: string): boolean;
+        isPackageDisabled?(id: string): boolean;
+    } | undefined;
+    if (registry?.readsByPackage?.(type) === true) return countedRowHolders(host, type, name, bound);
+    return bound.filter((id) => registry?.isPackageDisabled?.(id) !== true);
 }
 
 /**
