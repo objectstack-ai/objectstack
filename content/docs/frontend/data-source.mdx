@@ -355,15 +355,16 @@ The console's product-page blocks — `hero`, `stat`, `usage-bar`, `checklist`,
 `tile-grid`, `row-table` and `avatar-stack` — accept this binding in their arms; see the
 `@object-ui/app-shell` README. `row-table` draws every row of a list in the
 answer as a table: `rows: '${data.actors}'` names the list, and each column
-declares a `path` into one row, a `label`, and a `format` of `text`, `datetime`
-or `enum`. It may also declare `rowActions`: each row draws a trailing
+declares a `path` into one row, a `label`, and a `format` of `text`, `date`,
+`datetime`, `enum` or `badge`. It may also declare `rowActions`: each row draws a trailing
 "⋮" menu of the actions whose `visible` predicate (CEL over the row as
 `record`) admits it, each a `url` or `api` action run through the page's action
 runner with an optional `confirmText`, after which the page's bound lists read
 again; `variant: 'danger'` (the object action's own key and value) draws the
 entry in the destructive colour and asks its `confirmText` with a destructive
 confirm button. An `api` action's `params` (`text`, `textarea` or `tags` inputs) are
-filled in a dialog `confirmText` heads and sent beside its `values`; a column's
+filled in a dialog `confirmText` heads and sent beside its `values`, and its
+`successMessage` is what the success toast says; a column's
 `secondary` parts draw a muted second line under its value; and below `md` each
 row is a stacked card that keeps the row's menu beside its first column. `tile-grid` and `avatar-stack` take a list the same way
 (`items: '${data.apps}'`): one tile or one avatar per item.
