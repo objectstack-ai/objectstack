@@ -12813,7 +12813,7 @@ async function selfTest() {
         refused.out.includes('no authorized APPROVED review is on record') && refused.out.includes('no `## Contract review` record names its current head') && refused.out.includes('an authorized APPROVED review, or the ruled-narrowing arm in its place'), said(refused));
       const refusedJson = JSON.parse((await ask({}, ['--pr', '7', '--json'])).out);
       assert('--json-carries-the-same-answer-in-narrowed-with-the-guards-own-exit-code-while-the-path-tier-and-size-answers-stay-as-they-read',
-        refusedJson.narrowed?.refuses === true && refusedJson.narrowed.measured === true && refusedJson.narrowed.state === 'refused' && refusedJson.narrowed.guardExit === armed.guard.EXIT_REFUSED_NARROWED && refusedJson.governed === false && refusedJson.tier === null && refusedJson.size.exceeds === false, JSON.stringify(refusedJson.narrowed).slice(0, 600));
+        refusedJson.narrowed?.refuses === true && refusedJson.narrowed.measured === true && refusedJson.narrowed.state === 'refused' && refusedJson.narrowed.guardExit === armed.guard.EXIT_REFUSED_NARROWED && refusedJson.governed === false && refusedJson.tier === null && refusedJson.size.exceeds === false, JSON.stringify(refusedJson.narrowed ?? null).slice(0, 600));
       const edited = await ask({ files: [file(CODE, 'modified'), file(CS, 'modified')] });
       assert('⭐ an-EDITED-changeset-another-pull-wrote-is-read-too-the-shape-of-PR-42455', edited.status === EXIT_TEST_GOVERNED && edited.out.includes('DO NOT ENQUEUE'), said(edited));
 
