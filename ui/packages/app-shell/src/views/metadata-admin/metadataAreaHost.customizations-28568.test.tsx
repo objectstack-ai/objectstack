@@ -63,8 +63,7 @@ const LISTS: Record<string, Record<string, unknown>[]> = {
 };
 
 const CLIENT = {
-  list: async (type: string) =>
-    type === 'package' ? [{ manifest: { id: BASE, name: 'HotCRM', scope: 'installed' } }] : (LISTS[type] ?? []),
+  list: async (type: string) => LISTS[type] ?? [],
 };
 
 const entry = (type: string, domain: string) => ({
@@ -81,6 +80,11 @@ const ENTRIES = [
   entry('permission', 'security'),
   entry('page', 'ui'),
 ];
+
+/** The package summary the page takes its scope from (objectstack#43259). */
+vi.mock('../studio-design/packageSummaryRead', () => ({
+  fetchPackageSummaries: async () => [{ id: BASE, name: 'HotCRM', writable: true, namespace: null }],
+}));
 
 vi.mock('./useMetadata', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),

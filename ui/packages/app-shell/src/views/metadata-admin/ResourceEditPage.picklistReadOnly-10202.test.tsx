@@ -104,6 +104,11 @@ const client = vi.hoisted(() => ({
   },
 }));
 
+/** The package summary the list page takes its scope from (objectstack#43259). */
+vi.mock('../studio-design/packageSummaryRead', () => ({
+  fetchPackageSummaries: async () => [{ id: 'com.example.showcase', name: 'ObjectStack Showcase', writable: true, namespace: null }],
+}));
+
 vi.mock('./useMetadata', async (importOriginal) => {
   const mod = await importOriginal<typeof import('./useMetadata')>();
   return {
