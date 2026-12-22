@@ -79,23 +79,26 @@ function suite(cell: DialectCell) {
     });
 
     it.skipIf(!cell.live)('the connection died before COMMIT', async () => {
-      // A second pool, so no later statement here can draw the dead connection.
-      const observer = new SqlDriver(cell.config());
+      // The transaction runs on a pool of its own, thrown away after COMMIT.
+      // The session dies before the client sees its socket close, and until then
+      // the pool hands the dead connection to the next statement: `driver` reads
+      // the outcome here and drops the table after the case, so it never holds it.
+      const victim = new SqlDriver(cell.config());
       try {
-        const trx = await driver.beginTransaction();
+        const trx = await victim.beginTransaction();
         await trx(TABLE).insert({ id: 'a', code: 'A' });
         if (cell.id === 'pg') {
           const { rows } = await trx.raw('select pg_backend_pid() as id');
-          await observer.getKnex().raw('select pg_terminate_backend(?)', [rows[0].id]);
+          await driver.getKnex().raw('select pg_terminate_backend(?)', [rows[0].id]);
         } else {
           const [rows] = await trx.raw('select connection_id() as id');
-          await observer.getKnex().raw(`kill ${Number(rows[0].id)}`);
+          await driver.getKnex().raw(`kill ${Number(rows[0].id)}`);
         }
-        const { error, rows } = await outcome(driver, trx, observer);
+        const { error, rows } = await outcome(victim, trx, driver);
         expect(error).toBeInstanceOf(Error);
         expect(rows).toEqual(['seed']);
       } finally {
-        await observer.disconnect();
+        await victim.disconnect();
       }
     });
 
