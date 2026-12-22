@@ -45,7 +45,24 @@ interface Write {
   body: Record<string, unknown> | null;
 }
 const writes: Write[] = [];
-const door = { refusePublish: false };
+const door = { refusePublish: false, refuseUsing: '' };
+
+/** The gate's finding on the one USING the door refuses (objectstack#42818), as the publish's 422 spells it. */
+const USING_REFUSAL = 'the `using` predicate reads `record.dbl`, a formula field the database cannot filter on';
+function gateIssues(body: Record<string, unknown> | null | undefined) {
+  const rows = (body?.rowLevelSecurity ?? []) as Array<{ using?: string; object?: string }>;
+  return rows.flatMap((row, i) =>
+    door.refuseUsing !== '' && row.using === door.refuseUsing && row.object === 'a_account'
+      ? [{
+          path: `permissions[0].rowLevelSecurity[${i}].using`,
+          message: USING_REFUSAL,
+          code: 'rls-predicate-unenforceable',
+          rule: 'rls-predicate-unenforceable',
+          severity: 'error',
+        }]
+      : [],
+  );
+}
 
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
@@ -55,6 +72,15 @@ async function serve(input: RequestInfo | URL, init?: RequestInit): Promise<Resp
   const method = (init?.method ?? 'GET').toUpperCase();
   if (method === 'GET') return json(404, { error: { code: 'NOT_FOUND', message: 'absent' } });
   writes.push({ method, url, body: init?.body ? JSON.parse(String(init.body)) : null });
+  const issues = method === 'POST' ? gateIssues(writes.filter((w) => w.method === 'PUT').at(-1)?.body) : [];
+  if (issues.length > 0) {
+    return json(422, {
+      success: false,
+      error: { code: 'INVALID_METADATA', message: 'permission/sales_perms failed the authoring gate' },
+      code: 'INVALID_METADATA',
+      issues,
+    });
+  }
   if (method === 'POST' && door.refusePublish) {
     return json(422, { success: false, error: { code: 'INVALID_METADATA', message: 'The set grants on an object that is not live.' } });
   }
@@ -103,7 +129,7 @@ vi.mock('../../components/SuggestedBindingsPanel', () => ({ SuggestedBindingsPan
 import { toast } from 'sonner';
 import { StudioPermissionSetPage } from '../studio-design/StudioPermissionSetPage';
 import { StudioSaveHarness, pressStudioCancel, pressStudioSave } from '../studio-design/__tests__/studioSaveHarness';
-import { tFormat } from './i18n';
+import { t, tFormat } from './i18n';
 
 window.matchMedia = ((query: string) => ({
   matches: false,
@@ -145,6 +171,7 @@ afterEach(() => {
   cleanup();
   writes.length = 0;
   door.refusePublish = false;
+  door.refuseUsing = '';
   vi.mocked(toast.success).mockClear();
   vi.mocked(toast.error).mockClear();
 });
@@ -200,5 +227,110 @@ describe('Access — a permission set saves with the top bar, live at once (obje
     expect(screen.getByTestId('studio-save'), 'and still offered to Save').toBeInTheDocument();
     expect(await screen.findByText(/The set grants on an object that is not live\./)).toBeInTheDocument();
     expect(toast.success).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * objectstack#42818 — a rule only the server refuses. The Save takes its draft
+ * back, so no draft read carries the verdict; the refusal's own findings are
+ * shown at the clause they name and hold the next Save while it reads as judged.
+ */
+describe('a refused Save shows its reason at the record scope rule and holds the next one (objectstack#42818)', () => {
+  const REFUSED = 'record.dbl > 5';
+  const ACCEPTED = 'record.amount > 5';
+  const USING = 'organization_id == current_user.organization_id';
+  const CHECK = 'optional — defaults to USING';
+  const LINTED = { timeout: 4000 };
+
+  const usingBox = () => screen.getByPlaceholderText(USING);
+  const edit = (placeholder: string, value: string) =>
+    fireEvent.change(screen.getByPlaceholderText(placeholder), { target: { value } });
+  const openRules = () => fireEvent.click(screen.getByRole('button', { name: /Record Scope Rules/ }));
+
+  /** A named policy on `a_account` with the refused USING, saved once and refused. */
+  async function refuseOnce(): Promise<void> {
+    door.refuseUsing = REFUSED;
+    await mount();
+    openRules();
+    fireEvent.click(screen.getByRole('button', { name: t('perm.rls.add', 'en') }));
+    edit(t('perm.rls.name', 'en'), 'hot_deals');
+    edit(t('perm.rls.object', 'en'), 'a_account');
+    edit(USING, REFUSED);
+    // No client copy of the rule: the lint passes the text and Save sends it.
+    expect(await screen.findByText(t('perm.cel.valid', 'en'), {}, LINTED)).toBeInTheDocument();
+    await pressStudioSave();
+    await waitFor(() => expect(writes.map((w) => w.method)).toEqual(['PUT', 'POST', 'DELETE']), LINTED);
+    writes.length = 0;
+  }
+
+  it('the edit stays, the clause says why instead of "Valid CEL", and the banner\'s Details are on the page', async () => {
+    await refuseOnce();
+    expect(usingBox()).toHaveValue(REFUSED);
+    expect(await screen.findByTestId('cel-server-error')).toHaveTextContent(USING_REFUSAL);
+    expect(screen.queryByText(t('perm.cel.valid', 'en'))).toBeNull();
+
+    expect(screen.getByTestId('studio-refusal-message')).toHaveTextContent(
+      tFormat('engine.studio.refusal.publishWhere', 'en', {
+        where: tFormat('engine.studio.refusal.policyClause', 'en', { policy: 'hot_deals', clause: t('perm.rls.using', 'en') }),
+      }),
+    );
+    expect(screen.getByTestId('studio-refusal-detail')).toHaveTextContent(USING_REFUSAL);
+  });
+
+  it('a second Save sends no request, nor does one after an edit beside the clause', async () => {
+    await refuseOnce();
+    await screen.findByTestId('cel-server-error');
+    await pressStudioSave();
+    expect(writes.map(describeWrite)).toEqual([]);
+    expect(toast.error).toHaveBeenLastCalledWith(
+      tFormat('engine.studio.save.held', 'en', { clause: t('perm.cel.saveBlocked', 'en') }),
+    );
+
+    edit(CHECK, ACCEPTED);
+    fireEvent.click(readBox());
+    await pressStudioSave();
+    expect(writes.map(describeWrite)).toEqual([]);
+    expect(screen.getByTestId('cel-server-error')).toBeInTheDocument();
+  });
+
+  it('changing the clause releases the hold, and the set goes live', async () => {
+    await refuseOnce();
+    await screen.findByTestId('cel-server-error');
+    edit(USING, ACCEPTED);
+    await waitFor(() => expect(screen.queryByTestId('cel-server-error')).toBeNull());
+    await pressStudioSave();
+    await waitFor(() => expect(writes.map((w) => w.method)).toEqual(['PUT', 'POST']), LINTED);
+    const [policy] = writes[0]!.body?.rowLevelSecurity as Array<{ using?: string }>;
+    expect(policy?.using).toBe(ACCEPTED);
+    await waitFor(() => expect(screen.queryByTestId('studio-save')).toBeNull());
+    expect(screen.queryByTestId('studio-refusal')).toBeNull();
+  });
+
+  it('typed back to the judged text, it is held again', async () => {
+    await refuseOnce();
+    await screen.findByTestId('cel-server-error');
+    edit(USING, ACCEPTED);
+    await waitFor(() => expect(screen.queryByTestId('cel-server-error')).toBeNull());
+    edit(USING, REFUSED);
+    expect(await screen.findByTestId('cel-server-error')).toHaveTextContent(USING_REFUSAL);
+    await pressStudioSave();
+    expect(writes.map(describeWrite)).toEqual([]);
+  });
+
+  it('pointing the policy at another object is the server\'s to judge again', async () => {
+    await refuseOnce();
+    await screen.findByTestId('cel-server-error');
+    edit(t('perm.rls.object', 'en'), 'b_deal');
+    await waitFor(() => expect(screen.queryByTestId('cel-server-error')).toBeNull());
+    await pressStudioSave();
+    await waitFor(() => expect(writes.map((w) => w.method)).toEqual(['PUT', 'POST']), LINTED);
+  });
+
+  it('refused from another tab, "Show me" opens the rules', async () => {
+    await refuseOnce();
+    fireEvent.click(screen.getByRole('button', { name: /^Objects/ }));
+    fireEvent.click(screen.getByRole('button', { name: t('engine.studio.refusal.show', 'en') }));
+    expect(screen.getByTestId('perm-facet-rls')).not.toHaveAttribute('hidden');
+    expect(screen.queryByRole('button', { name: t('engine.studio.refusal.show', 'en') })).toBeNull();
   });
 });

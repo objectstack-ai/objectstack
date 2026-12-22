@@ -19,7 +19,7 @@
 import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
-import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, cleanup, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 // The CEL authoring code loads `@objectstack/lint` lazily; warmed here so its
 // first load is paid at import, not inside a test's clock.
@@ -151,7 +151,7 @@ import { StudioSaveHarness, pressStudioSave } from './__tests__/studioSaveHarnes
 import { createEmptyDataSource, failOnAbsorbedFetchError } from './__tests__/emptyDataSource';
 import { registerBuiltinInspectors } from '../metadata-admin/inspectors';
 import { __setCelFormulaLoader } from '../metadata-admin/celAuthoring';
-import { t } from '../metadata-admin/i18n';
+import { t, tFormat } from '../metadata-admin/i18n';
 
 const dataSource = createEmptyDataSource();
 failOnAbsorbedFetchError();
@@ -351,5 +351,115 @@ describe('a rename keeps the served verdict\'s hold on the rule (objectstack#274
     await waitFor(() => expect(server.sent).toHaveLength(1), AUTOSAVE);
     const sent = server.sent[0]!.validations as Array<{ name?: string }>;
     expect(sent[0]!.name).toBe('status_needed');
+  });
+});
+
+/**
+ * objectstack#42818 — the common Save: no draft was pending, so the refused one
+ * is taken back and no draft read is left to carry the verdict. The refusal's
+ * own findings are the rule's, on the same terms.
+ */
+describe('a refused Save with no draft left shows its reason at the rule and holds the next one (objectstack#42818)', () => {
+  /** The gate's own spelling of the finding, rooted at its snapshot entry. */
+  const gateRefuses = (stillRefused: (rule: { condition?: unknown }, body: Record<string, unknown>) => boolean) => {
+    vi.mocked(mockClient.publish as () => Promise<unknown>).mockImplementation(async () => {
+      const body = server.draft ?? {};
+      const rules = (body.validations ?? []) as Array<{ condition?: unknown }>;
+      const issues = rules.flatMap((r, i) =>
+        stillRefused(r, body)
+          ? [{ path: `objects[0].validations[${i}].condition`, message: REFUSAL, code: 'expression-invalid' }]
+          : [],
+      );
+      if (issues.length > 0) {
+        throw Object.assign(new Error('object/showcase_task failed the authoring gate'), {
+          status: 422, code: 'INVALID_METADATA', issues,
+        });
+      }
+      server.draft = null;
+      return {};
+    });
+  };
+  let published: ((...args: never[]) => unknown) | undefined;
+  beforeEach(() => {
+    published = vi.mocked(mockClient.publish as () => unknown).getMockImplementation();
+    gateRefuses((r) => r.condition === REFUSED);
+  });
+  afterEach(() => {
+    vi.mocked(mockClient.publish as () => unknown).mockImplementation(published as () => unknown);
+  });
+
+  /** The rule's guard set to the refused text, saved once and refused; the page on the Validations tab. */
+  async function refuseOnce() {
+    mount(null);
+    await openRule();
+    const box = await rawGuard();
+    fireEvent.change(box, { target: { value: REFUSED } });
+    await screen.findByText('Valid CEL', {}, { timeout: 3000 });
+    await pressStudioSave();
+    expect(server.sent).toHaveLength(1);
+    expect(server.draft, 'the refused draft is taken back').toBeNull();
+  }
+
+  it('the edit stays, the rule says why instead of "Valid CEL", and the strip names the rule', async () => {
+    await refuseOnce();
+    expect(guardRaw().value).toBe(REFUSED);
+    expect(await screen.findByTestId('cel-server-error')).toHaveTextContent(REFUSAL);
+    expect(screen.queryByText('Valid CEL')).toBeNull();
+    expect(screen.getByTestId('studio-refusal-message')).toHaveTextContent(
+      tFormat('engine.studio.refusal.publishWhere', 'en', {
+        where: tFormat('engine.studio.refusal.rule', 'en', { rule: 'Amount cap' }),
+      }),
+    );
+    expect(screen.getByTestId('studio-refusal-detail')).toHaveTextContent(REFUSAL);
+  });
+
+  it('a second Save sends no request, nor does one after an edit beside the condition', async () => {
+    await refuseOnce();
+    await screen.findByTestId('cel-server-error');
+    await pressStudioSave();
+    expect(server.sent).toHaveLength(1);
+    editMessage('Amount is over the cap');
+    await pressStudioSave();
+    expect(server.sent).toHaveLength(1);
+    expect(screen.getByTestId('studio-held-message')).toHaveTextContent('Amount cap');
+  });
+
+  it('it holds with the Validations tab left, and "Show me" comes back to the rule', async () => {
+    await refuseOnce();
+    fireEvent.click(screen.getByRole('button', { name: 'Field layout' }));
+    await waitFor(() => expect(screen.queryByTestId('cel-server-error')).toBeNull());
+    await pressStudioSave();
+    expect(server.sent).toHaveLength(1);
+
+    const strip = screen.getByTestId('studio-refusal');
+    fireEvent.click(within(strip).getByRole('button', { name: t('engine.studio.refusal.show', 'en') }));
+    expect(await screen.findByText(REFUSAL, { selector: '[data-testid="cel-server-error"] *' })).toBeInTheDocument();
+  });
+
+  it('changing the condition releases the hold: Save sends it and it goes live', async () => {
+    await refuseOnce();
+    await screen.findByTestId('cel-server-error');
+    fireEvent.change(guardRaw(), { target: { value: ACCEPTED } });
+    await waitFor(() => expect(screen.queryByTestId('cel-server-error')).toBeNull());
+    await pressStudioSave();
+    await waitFor(() => expect(server.sent).toHaveLength(2), AUTOSAVE);
+    expect((server.sent[1]!.validations as Array<{ condition?: string }>)[1]!.condition).toBe(ACCEPTED);
+    await waitFor(() => expect(screen.queryByTestId('studio-held')).toBeNull(), AUTOSAVE);
+  });
+
+  it('making the field required is the other repair the server names: it releases the hold too', async () => {
+    const amountOf = (body: Record<string, unknown>) =>
+      (body.fields as Array<{ name: string; required?: boolean }>).find((f) => f.name === 'amount');
+    gateRefuses((r, body) => r.condition === REFUSED && amountOf(body)?.required !== true);
+    await refuseOnce();
+    await screen.findByTestId('cel-server-error');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Field layout' }));
+    fireEvent.click((await screen.findByText('Amount', { selector: '.cursor-grab *' })).closest('.cursor-grab') as HTMLElement);
+    fireEvent.click(await screen.findByLabelText(t('designer.field.required', 'en')));
+    await pressStudioSave();
+    await waitFor(() => expect(server.sent).toHaveLength(2), AUTOSAVE);
+    expect(amountOf(server.sent[1]!)?.required).toBe(true);
+    await waitFor(() => expect(screen.queryByTestId('studio-held')).toBeNull(), AUTOSAVE);
   });
 });

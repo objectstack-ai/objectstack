@@ -232,3 +232,41 @@ describe('a refused dataset publish is placed on its measure or dimension (objec
     expect(unplaced.message).toBe(t('engine.studio.refusal.publishUnlocated', 'en'));
   });
 });
+
+describe('a refused rule is placed on the rule (objectstack#42818)', () => {
+  const REASON = 'reads a formula field the database cannot filter on';
+  const refusedAt = (type: string, name: string, path: string): PublishFailure => ({
+    type, name, error: 'refused', issues: [{ path, message: REASON, code: 'rule-id' }],
+  });
+  const SET = { name: 'sales', rowLevelSecurity: [{ name: 'hot_deals', object: 'deal', using: 'record.dbl > 5' }, { using: 'x' }] };
+
+  it.each(['permissions[0].rowLevelSecurity[0].using', 'rowLevelSecurity.0.using'])('a permission set, %s', (path) => {
+    const refusal = publishRefusal(refusedAt('permission', 'sales', path), 'permission', SET, 'en');
+    expect(refusal.message).toBe(
+      tFormat('engine.studio.refusal.publishWhere', 'en', {
+        where: tFormat('engine.studio.refusal.policyClause', 'en', { policy: 'hot_deals', clause: t('perm.rls.using', 'en') }),
+      }),
+    );
+    expect(refusal.target).toEqual({ kind: 'policy', id: '0' });
+    expect(refusal.detail).toContain(REASON);
+  });
+
+  it('a policy with no name is named by its row, and a finding on no clause names the policy alone', () => {
+    const refusal = publishRefusal(refusedAt('permission', 'sales', 'permissions[0].rowLevelSecurity[1]'), 'permission', SET, 'en');
+    expect(refusal.message).toContain(tFormat('engine.studio.refusal.policy', 'en', { policy: '2' }));
+  });
+
+  it.each([
+    ['object', 'objects[0].validations[0].condition'],
+    ['object_extension', 'objectExtensions[0].validations[0].condition'],
+  ])('a validation rule of an %s, by its label', (type, path) => {
+    const body = { name: 'order', validations: [{ name: 'cap', label: 'Amount cap', condition: 'record.amount > 1' }] };
+    const refusal = publishRefusal(refusedAt(type, 'order', path), type, body, 'en');
+    expect(refusal.message).toBe(
+      tFormat('engine.studio.refusal.publishWhere', 'en', {
+        where: tFormat('engine.studio.refusal.rule', 'en', { rule: 'Amount cap' }),
+      }),
+    );
+    expect(refusal.target).toEqual({ kind: 'rule', id: 'cap' });
+  });
+});
