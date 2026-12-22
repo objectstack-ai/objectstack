@@ -16,13 +16,16 @@
  *
  * An error that remounting cannot clear (a `lazy()` chunk that failed to load
  * keeps its rejection for the page's life) gets a page reload instead of
- * Try Again, through `reloadFor`.
+ * Try Again, through `reloadFor`. Without `reloadFor`, the shared recogniser
+ * `isChunkFetchError` decides: a chunk fetch error offers Refresh, which
+ * reloads the page on click only (objectstack#43262).
  */
 
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 import { Button, Empty, EmptyTitle, EmptyDescription } from '@object-ui/components';
 import { AlertTriangle, RotateCcw, RefreshCw, Home } from 'lucide-react';
 import { useObjectTranslation } from '@object-ui/i18n';
+import { isChunkFetchError } from '@object-ui/react';
 import { captureError } from '../observability/index.js';
 
 /** Inner fallback component that uses the i18n hook */
@@ -103,8 +106,22 @@ interface ErrorBoundaryProps {
    * error that remounting the children cannot clear; `undefined` keeps
    * Try Again. Called while the fallback renders, so it must only answer:
    * whatever it returns runs on the user's click, never on its own.
+   * Omitted: {@link defaultReloadFor}, a plain reload for a chunk fetch error.
    */
   reloadFor?: (error: Error) => (() => void) | undefined;
+}
+
+/** A plain page reload, run only from the fallback's Refresh click. */
+function reloadPage(): void {
+  window.location.reload();
+}
+
+/**
+ * The fallback's answer when no `reloadFor` is given: Refresh for a chunk that
+ * failed to load, which no remount can clear; Try Again for anything else.
+ */
+function defaultReloadFor(error: Error): (() => void) | undefined {
+  return isChunkFetchError(error) ? reloadPage : undefined;
 }
 
 interface ErrorBoundaryState {
@@ -151,7 +168,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
         <DefaultErrorFallback
           error={this.state.error}
           onReset={this.resetErrorBoundary}
-          onReload={this.props.reloadFor?.(this.state.error)}
+          onReload={(this.props.reloadFor ?? defaultReloadFor)(this.state.error)}
         />
       );
     }
