@@ -20,7 +20,7 @@ import { describeTurnedOffPackagedItem } from '@objectstack/types';
 import type { AutomationEngine } from './engine.js';
 import type { FlowCatalogModule } from './engine-flow-catalog.js';
 import type { EnablementModule } from './engine-enablement.js';
-import type { SuspensionModule } from './engine-suspension.js';
+import type { SuspendedRunsModule } from './engine-suspended-runs.js';
 import type { ExtensionsModule } from './engine-extensions.js';
 import { subflowNoticeTrap, transitiveSubflowCallers } from './subflow-notice-guard.js';
 import { regionSuspendingCall, subflowCalls } from './subflow-region-guard.js';
@@ -37,7 +37,7 @@ import type { FlowSlotsModule } from './engine-flow-slots.js';
  * the caller-to-flow key function. A member the extension registries own
  * (#38905 item 3) is typed off `ExtensionsModule`: arming and disarming, and
  * the flow-to-trigger bindings as what its read accessor answers. The
- * parked-run read is typed off `SuspensionModule` (#38905 item 5), which owns
+ * parked-run read is typed off `SuspendedRunsModule` (#40550), which owns
  * the parked runs and calls {@link parkedRunsOf}. Each function takes the
  * `Pick` of the members its own body reads, and its caller passes exactly
  * those. Methods go as late-bound closures, so a spy or test double set on the
@@ -50,7 +50,7 @@ export interface SubflowGuardsHost {
     readonly flows: AutomationEngine['flows'];
     readonly isPackagedFlow: FlowSlotsModule['isPackagedFlow'];
     readonly subflowTargets: EnablementModule['subflowTargets'];
-    readonly readSuspendedRuns: SuspensionModule['readSuspendedRuns'];
+    readonly readSuspendedRuns: SuspendedRunsModule['readSuspendedRuns'];
     readonly isFlowEnabled: EnablementModule['isFlowEnabled'];
     readonly flowStatusDisabled: ReturnType<FlowCatalogModule['readFlowStatusDisabled']>;
     readonly ledgerDisabledChainReaches: EnablementModule['ledgerDisabledChainReaches'];
@@ -97,7 +97,7 @@ export function packagedSubflowCallers(this: Pick<SubflowGuardsHost, 'flows' | '
     return callers;
 }
 
-/** The body of `SuspensionModule#parkedRunsOf`, moved unedited; that method's docblock is its contract. */
+/** The body of `SuspendedRunsModule#parkedRunsOf`, moved unedited; that method's docblock is its contract. */
 export async function parkedRunsOf(this: Pick<SubflowGuardsHost, 'readSuspendedRuns'>, flowNames: ReadonlySet<string>): Promise<Map<string, string[]>> {
     const parked = new Map<string, string[]>();
     if (flowNames.size === 0) return parked;
