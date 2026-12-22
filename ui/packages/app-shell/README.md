@@ -1892,6 +1892,19 @@ const declaration: Pick<AppShellRuntimeConfig, 'viewerTimeZone'> = {
 - ⛔ Not for a workspace or environment console, where everybody shares one
   `today`.
 
+## Customer agents and the plan (host flag)
+
+A host whose plan has no customer agents serves `features.customerAgents: false`
+in its runtime config. The console then says so before the form is filled in:
+
+- The agent list draws a 「Paid feature」 chip, and an 「Upgrade plan」 button
+  where New would be. The button opens the served `upgradeUrl` in a new tab; a
+  host that serves none gets no button. Existing agents still open.
+- The create address, opened directly, shows the same above the form and holds
+  Save.
+- Only the literal `false` withholds. A runtime that serves no key has no plan to
+  ask, and its agent pages do not change. The write doors decide either way.
+
 ## Links
 
 - 📚 [Documentation](https://objectstack.ai/docs/frontend/app-shell)

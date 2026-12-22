@@ -137,6 +137,7 @@ import { usePackageCreateAsk } from './PackageCreateAsk.js';
 // objectstack#36902 — Save takes effect at once; the AI draft's notice is the designers'.
 import { isAiDraft, publishDetailSave } from './detailSaveAtOnce.js';
 import { agentSaveRefusalSentence } from './agentSaveRefusal.js';
+import { AgentPlanNotice, agentPlanSentence, isTypeWithheldByPlan } from './AgentPlanUpgrade.js';
 import { StudioAiDraftNotice, aiDraftDiscardConfirmUnsaved } from '../studio-design/StudioAiDraftNotice.js';
 import { publishFailureOf, publishRefusal, type StudioRefusal } from '../studio-design/metadataError.js';
 import { publishCreated } from '../studio-design/studioSaveBar.js';
@@ -2069,6 +2070,10 @@ function MetadataResourceEditPageImpl({
         ? !!entry?.allowEnvironmentOverlay
         : !!(entry?.allowEnvironmentOverlay || entry?.allowRuntimeCreate);
   const itemWritable = canWriteByType && (createMode || lockEditable);
+  // objectstack#43141 — the plan has no customer agents, so a new one cannot
+  // be saved: the page says so above the form and holds both save doors. An
+  // agent that exists still opens, and its save is the server's to answer.
+  const planWithheld = createMode && isTypeWithheldByPlan(type);
 
   // ── …and may THIS CALLER write it? The caller tier, decided here too ────
   //
@@ -3160,14 +3165,14 @@ function MetadataResourceEditPageImpl({
         e.preventDefault();
         // Second save door — the shortcut must respect the same gate as the
         // button (objectui#4306).
-        if (!saving && (createMode || isDirty) && inspectorBlocking === 0 && refusalBlocking === 0) {
+        if (!saving && !planWithheld && (createMode || isDirty) && inspectorBlocking === 0 && refusalBlocking === 0) {
           doSaveRef.current(false);
         }
       }
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [canWrite, readOnly, editing, createMode, saving, isDirty, inspectorBlocking, refusalBlocking]);
+  }, [canWrite, readOnly, editing, createMode, saving, isDirty, inspectorBlocking, refusalBlocking, planWithheld]);
 
   // Leave guard (objectui#13231) — registered with the shell's unsaved-edits
   // seam, which guards every departure it can see while the draft is dirty:
@@ -3402,20 +3407,22 @@ function MetadataResourceEditPageImpl({
   // withheld Save keeps its name "Save" and is described by it instead.
   const saveTitle = saving
     ? t('engine.edit.saving', locale)
-    : inspectorBlocking > 0
-      // Neutral: the inspector channel carries more than CEL faults (a
-      // dataset dimension with no field, for one), so the title names no one
-      // kind (objectui#6900, ruling 5831744213).
-      ? t('perm.inspector.saveBlocked', locale)
-      : refusalBlocking > 0
-        ? tFormat('engine.validation.serverRefused', locale, {
-            issue: saveRefusal?.summary ?? '',
-          })
-        : !createMode && !isDirty
-          ? t('engine.edit.noChanges', locale)
-          : `${t('engine.edit.save', locale)} (⌘S)`;
+    : planWithheld
+      ? agentPlanSentence(locale)
+      : inspectorBlocking > 0
+        // Neutral: the inspector channel carries more than CEL faults (a
+        // dataset dimension with no field, for one), so the title names no one
+        // kind (objectui#6900, ruling 5831744213).
+        ? t('perm.inspector.saveBlocked', locale)
+        : refusalBlocking > 0
+          ? tFormat('engine.validation.serverRefused', locale, {
+              issue: saveRefusal?.summary ?? '',
+            })
+          : !createMode && !isDirty
+            ? t('engine.edit.noChanges', locale)
+            : `${t('engine.edit.save', locale)} (⌘S)`;
   const saveDisabled =
-    saving || (!createMode && !isDirty) || inspectorBlocking > 0 || refusalBlocking > 0;
+    saving || planWithheld || (!createMode && !isDirty) || inspectorBlocking > 0 || refusalBlocking > 0;
   // Why Save is withheld, while it is: the same sentence as `saveTitle`. A save
   // in flight is no withholding, so it gives none.
   const saveReason = saveDisabled && !saving ? saveTitle : undefined;
@@ -3641,7 +3648,7 @@ function MetadataResourceEditPageImpl({
             : 'p-6 space-y-6 max-w-7xl'
         }
       >
-        {(error || publishRefused || readOnly || hasDraft || isLocked || walledDeciding) && (
+        {(planWithheld || error || publishRefused || readOnly || hasDraft || isLocked || walledDeciding) && (
           <div
             className={
               canvasOpen
@@ -3649,6 +3656,7 @@ function MetadataResourceEditPageImpl({
                 : 'space-y-3'
             }
           >
+            {planWithheld && <AgentPlanNotice locale={locale} />}
             {error && (
               // objectstack#33346 (row 147) — wraps anywhere: a refusal can be one
               // unbroken token (a Zod enum list `"text"|"textarea"|…`), which ran

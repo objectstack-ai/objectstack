@@ -10,6 +10,9 @@
  * The REAL `useCanAuthorMetadata` answers here, from the set the entry gate
  * loaded (`StudioEntryPermissionsProvider`), with no session permission
  * provider around it, as the console draws `/studio/*`.
+ *
+ * objectstack#43141 — the same New where the plan has no customer agents: the
+ * agent list draws the upgrade entry in its place.
  */
 
 // Paid at collection, not inside a case's clock (check:test-source-alias).
@@ -36,7 +39,8 @@ const CLIENT = {
   },
 };
 const entry = (type: string, domain: string) => ({ type, label: type, domain, allowEnvironmentOverlay: false, allowRuntimeCreate: true });
-const ENTRIES = [entry('flow', 'automation'), entry('object', 'data')];
+const ENTRIES = [entry('flow', 'automation'), entry('object', 'data'), entry('agent', 'ai')];
+const localeFixture = vi.hoisted(() => ({ current: 'en-US' }));
 
 vi.mock('./useMetadata', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -45,12 +49,13 @@ vi.mock('./useMetadata', async (importOriginal) => ({
 }));
 vi.mock('./i18n', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  useMetadataLocale: () => 'en-US',
+  useMetadataLocale: () => localeFixture.current,
 }));
 
 import { MetadataResourceListPage } from './ResourceListPage';
 import { registerDefaultMetadataSchemas } from './default-schemas';
-import { tFormat, translateMetadataType } from './i18n';
+import { t, tFormat, translateMetadataType } from './i18n';
+import { initRuntimeConfig, resetRuntimeConfigForTesting } from '../../runtime-config';
 
 registerDefaultMetadataSchemas();
 
@@ -71,9 +76,11 @@ beforeEach(() => {
   fetchMock.mockClear();
   vi.stubGlobal('fetch', fetchMock);
   EMPTY_TYPES.clear();
+  localeFixture.current = 'en-US';
 });
 afterEach(() => {
   cleanup();
+  resetRuntimeConfigForTesting();
   vi.unstubAllGlobals();
 });
 
@@ -139,5 +146,71 @@ describe("the Studio list's New for a Studio reader who may not author (objectst
     await emptyState('flow');
     // The header's New and the empty state's.
     expect(newControls('flow')).toHaveLength(2);
+  });
+});
+
+describe('the agent list where the plan has no customer agents (objectstack#43141)', () => {
+  const UPGRADE = 'https://cloud.example.com/apps/cloud/page/plans';
+  /** The runtime config this host serves. */
+  async function serve(config: Record<string, unknown>) {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(config), { status: 200, headers: { 'Content-Type': 'application/json' } })));
+    await initRuntimeConfig();
+    vi.stubGlobal('fetch', fetchMock);
+  }
+  const row = () => screen.findByTestId('metadata-row-fs_agent_one', undefined, { timeout: 8000 });
+  const upgrades = () => screen.queryAllByTestId('agent-plan-upgrade');
+
+  it('zh-CN, one agent: the chip and the upgrade entry stand where New was; the agent still opens', async () => {
+    localeFixture.current = 'zh-CN';
+    await serve({ features: { customerAgents: false }, upgradeUrl: UPGRADE });
+    mount('agent', HOLDER);
+    const link = (await row()).querySelector('a') ?? screen.getByRole('link', { name: /One agent/ });
+    expect(link).toHaveAttribute('href', expect.stringContaining('fs_agent_one'));
+    expect(screen.getByTestId('paid-feature-chip')).toHaveTextContent('付费功能');
+    expect(createButtons()).toHaveLength(0);
+    expect(upgrades()).toHaveLength(1);
+    expect(upgrades()[0]).toHaveTextContent('升级套餐');
+    expect(upgrades()[0]).toHaveAttribute('href', UPGRADE);
+    expect(upgrades()[0]).toHaveAttribute('target', '_blank');
+  });
+
+  it('an empty list: the plan is the hint, not the read-only line, and no New is left', async () => {
+    EMPTY_TYPES.add('agent');
+    await serve({ features: { customerAgents: false }, upgradeUrl: UPGRADE });
+    mount('agent', HOLDER);
+    await emptyState('agent');
+    expect(screen.getByTestId('metadata-list-empty-hint')).toHaveTextContent(t('engine.agentSave.refused.freePlan', 'en-US'));
+    expect(newControls('agent')).toHaveLength(0);
+    // The header's and the empty state's, as New had.
+    expect(upgrades()).toHaveLength(2);
+  });
+
+  it('a host that serves no upgrade address: the chip, and no button', async () => {
+    await serve({ features: { customerAgents: false } });
+    mount('agent', HOLDER);
+    await row();
+    expect(screen.getByTestId('paid-feature-chip')).toBeInTheDocument();
+    expect(upgrades()).toHaveLength(0);
+    expect(createButtons()).toHaveLength(0);
+  });
+
+  it('a reader who was offered no New is offered no upgrade either', async () => {
+    await serve({ features: { customerAgents: false }, upgradeUrl: UPGRADE });
+    mount('agent', READER);
+    await row();
+    expect(upgrades()).toHaveLength(0);
+  });
+
+  it.each([
+    ['the plan has them', 'agent', { customerAgents: true }],
+    ['no key is served', 'agent', {}],
+    ['another type', 'flow', { customerAgents: false }],
+  ])('CONTROL — %s: New, no chip, no upgrade entry', async (_case, type, features) => {
+    await serve({ features, upgradeUrl: UPGRADE });
+    mount(type, HOLDER);
+    await screen.findByTestId(`metadata-row-fs_${type}_one`, undefined, { timeout: 8000 });
+    expect(createButtons()).toHaveLength(1);
+    expect(screen.queryByTestId('paid-feature-chip')).toBeNull();
+    expect(upgrades()).toHaveLength(0);
   });
 });

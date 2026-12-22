@@ -142,6 +142,7 @@ import { formatChangedAt, useListChangedAt } from './listChangedAt.js';
 import { useListDraftMarks } from './listDraftMarks.js';
 import { ListChangedCell } from './ListChangedCell.js';
 import { StudioListHeader } from './StudioListHeader.js';
+import { agentPlanSentence, isTypeWithheldByPlan, PaidFeatureChip, UpgradePlanButton } from './AgentPlanUpgrade.js';
 // [cloud ADR-0118 D5] Each app's ask skill text against the cap, on the Skills list.
 import { SkillTextCapTotals } from './SkillTextCapTotals.js';
 import { STUDIO_MENU_TYPE_ICONS } from '../studio-design/StudioMenu.js';
@@ -935,7 +936,11 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
   const dashboardNew = useStudioDashboardNew(
     canCreateHere && type === 'dashboard' && host?.packageId ? host.packageId : null,
   );
-  const canCreate = canCreateHere && (dashboardNew === 'off' || dashboardNew === 'offered');
+  // objectstack#43141 — where the plan has no customer agents the upgrade
+  // entry stands where New would, for whoever New would be offered to.
+  const planWithheld = isTypeWithheldByPlan(type);
+  const canCreate = canCreateHere && !planWithheld && (dashboardNew === 'off' || dashboardNew === 'offered');
+  const paidChip = planWithheld ? <PaidFeatureChip locale={locale} /> : null;
   // The wall is the gate to NAME only where the type would otherwise admit a
   // write: a type with no runtime write channel is read-only for the operator
   // too, and its page says nothing about the wall.
@@ -1018,17 +1023,18 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
   // list whose New is withheld never falls through to the read-only hint: the
   // package is writable. While its apps are read it says nothing yet; on a
   // phone it says where a dashboard is made; with no app, why there is no New.
-  const emptyHint: string | null =
-    config.emptyStateHint ??
-    (canCreate
-      ? tFormat('engine.list.createHint', locale, { type: typeLabel })
-      : dashboardNew === 'no-app'
-        ? t('engine.list.dashboardNewNoApp', locale)
-        : dashboardNew === 'phone'
-          ? t('engine.list.dashboardNewWiderScreen', locale)
-          : dashboardNew === 'pending'
-            ? null
-            : t('engine.list.readOnlyHint', locale));
+  const emptyHint: string | null = planWithheld
+    ? agentPlanSentence(locale)
+    : (config.emptyStateHint ??
+      (canCreate
+        ? tFormat('engine.list.createHint', locale, { type: typeLabel })
+        : dashboardNew === 'no-app'
+          ? t('engine.list.dashboardNewNoApp', locale)
+          : dashboardNew === 'phone'
+            ? t('engine.list.dashboardNewWiderScreen', locale)
+            : dashboardNew === 'pending'
+              ? null
+              : t('engine.list.readOnlyHint', locale)));
   // objectstack#37918 (decision 8 of epic objectstack#37424) — on a read-only
   // base, New is offered because the item goes to the base's `.custom` pair
   // (ADR-0146 D3), and its tooltip says so: the package is read-only, the new
@@ -1084,7 +1090,9 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
   ) : (
     studioNewButton
   );
-  const createButton = (canCreate && newButton) || (dashboardNew === 'no-app' && (
+  const createButton = (canCreate && newButton) || (planWithheld && canCreateHere && (
+    <UpgradePlanButton locale={locale} />
+  )) || (dashboardNew === 'no-app' && (
     <span role="note" className="max-w-xs text-xs text-muted-foreground" data-testid="metadata-list-create-unavailable">
       {t('engine.list.dashboardNewNoApp', locale)}
     </span>
@@ -1897,6 +1905,9 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
                 </Button>
               </div>
             )}
+            {scopedItems.length === 0 && planWithheld && canCreateHere && (
+              <UpgradePlanButton locale={locale} className="mt-4" />
+            )}
           </Empty>
         )}
         {/* objectstack#38150 — the "Loose" list's selection bar: select every
@@ -2025,6 +2036,7 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
           badge={
             <span className="inline-flex shrink-0 items-center gap-1.5">
               <WritabilityBadge entry={entry} readOnly={!!authoredObject} locale={locale} />
+              {paidChip}
               {diagnosticStats.map((s, i) => (
                 <span key={i} className="inline-flex items-center gap-1 text-xs" title={s.label}>
                   {s.value}
@@ -2057,8 +2069,9 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
           })}
           title={typeLabel}
           badge={
-            diagnosticStats.length > 0 ? (
+            paidChip || diagnosticStats.length > 0 ? (
               <span className="inline-flex shrink-0 items-center gap-1.5">
+                {paidChip}
                 {diagnosticStats.map((s, i) => (
                   <span key={i} className="inline-flex items-center gap-1 text-xs" title={s.label}>
                     {s.value}
@@ -2090,6 +2103,7 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
       ]}
       actions={
         <>
+          {paidChip}
           {typeActions}
           <Button
             variant="ghost"
