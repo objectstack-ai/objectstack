@@ -101,6 +101,15 @@ type _ParamIsTheDeclaredContract = Assert<
 type _ParamIsNoLongerUnknown = Assert<Equal<Equal<Param, unknown>, false>>;
 
 /**
+ * The one member that is a fact of the session rather than of the person is a
+ * second, OPTIONAL argument (objectstack#42330): a call that passes the user
+ * alone still compiles, and an unchecked value is still refused.
+ */
+type _ActiveOrganizationIsOptionalAndDeclared = Assert<
+  Equal<Parameters<typeof buildExpressionUser>, [user: Param, activeOrganizationId?: string | null]>
+>;
+
+/**
  * The narrowing did not overshoot. Every production call site passes
  * `useAuth().user`, typed `AuthUser | null` by `@object-ui/auth`, and the
  * signed-out branch is reached by passing `null`. Without these, "reds when the

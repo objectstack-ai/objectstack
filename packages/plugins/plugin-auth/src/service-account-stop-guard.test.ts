@@ -15,7 +15,14 @@ import {
   runAsPlatformAdministratorBan,
   runAsServiceAccountResume,
 } from './service-account-stop-guard.js';
-import { isServiceAccountSuspensionReason, SERVICE_ACCOUNT_SUSPENDED_REASON } from './service-account-lifecycle.js';
+import {
+  isServiceAccountFamilyStop,
+  isServiceAccountSuspensionReason,
+  SERVICE_ACCOUNT_SUSPENDED_REASON,
+} from './service-account-lifecycle.js';
+
+/** The lifecycle module's predicates, as `/admin/ban-user` hands them in. */
+const FAMILY = { isFamilyStop: isServiceAccountFamilyStop, isFamilyReason: isServiceAccountSuspensionReason };
 
 const ID = 'usr_agent';
 const SUSPENDED = { id: ID, principal_kind: 'agent', banned: true, ban_reason: 'Accountable owner banned by an administrator', ban_expires: null };
@@ -112,20 +119,20 @@ describe('ADR-0151 D6 judgeServiceAccountStopWrite', () => {
   });
 
   it('a platform administrator\'s ban admits relabelling a stop in force to the reason it named, once, and nothing else', async () => {
-    await runAsPlatformAdministratorBan(ID, 'Abuse', isServiceAccountSuspensionReason, async () => {
+    await runAsPlatformAdministratorBan(ID, 'Abuse', FAMILY, async () => {
       expect(verdict({ banned: true, banReason: 'Abuse', banExpires: null }, SUSPENDED)).toBe('admitted');
       expect(verdict({ banned: true, banReason: 'Abuse', banExpires: null }, SUSPENDED), 'spent').toEqual(REFUSED);
     });
-    await runAsPlatformAdministratorBan(ID, 'Abuse', isServiceAccountSuspensionReason, async () => {
+    await runAsPlatformAdministratorBan(ID, 'Abuse', FAMILY, async () => {
       expect(verdict({ banned: true, banReason: 'Something else' }, SUSPENDED)).toEqual(REFUSED);
     });
-    await runAsPlatformAdministratorBan(ID, 'Abuse', isServiceAccountSuspensionReason, async () => {
+    await runAsPlatformAdministratorBan(ID, 'Abuse', FAMILY, async () => {
       expect(verdict({ banned: false, banReason: null, banExpires: null }, SUSPENDED)).toEqual(REFUSED);
     });
-    await runAsPlatformAdministratorBan(ID, 'Abuse', isServiceAccountSuspensionReason, async () => {
+    await runAsPlatformAdministratorBan(ID, 'Abuse', FAMILY, async () => {
       expect(verdict({ banned: true, banReason: 'Abuse', banExpires: new Date(Date.now() + 60_000) }, SUSPENDED)).toEqual(REFUSED);
     });
-    await runAsPlatformAdministratorBan(ID, 'Abuse', isServiceAccountSuspensionReason, async () => {
+    await runAsPlatformAdministratorBan(ID, 'Abuse', FAMILY, async () => {
       expect(verdict({ banned: true, banReason: 'Abuse' }, { ...SUSPENDED, id: 'usr_other_agent' })).toEqual(REFUSED);
     });
     expect(verdict({ banned: true, banReason: 'Abuse' }, SUSPENDED), 'outside the scope').toEqual(REFUSED);
@@ -133,18 +140,73 @@ describe('ADR-0151 D6 judgeServiceAccountStopWrite', () => {
 
   it('a platform administrator\'s ban admits only a relabel from a reason this family wrote to one it does not write', async () => {
     const adminStop = { ...SUSPENDED, ban_reason: 'Cooling off' };
-    await runAsPlatformAdministratorBan(ID, 'Abuse', isServiceAccountSuspensionReason, async () => {
+    await runAsPlatformAdministratorBan(ID, 'Abuse', FAMILY, async () => {
       expect(verdict({ banned: true, banReason: 'Abuse', banExpires: null }, adminStop), 'a platform administrator\'s stop').toEqual(REFUSED);
     });
-    await runAsPlatformAdministratorBan(ID, SERVICE_ACCOUNT_SUSPENDED_REASON, isServiceAccountSuspensionReason, async () => {
+    await runAsPlatformAdministratorBan(ID, SERVICE_ACCOUNT_SUSPENDED_REASON, FAMILY, async () => {
       expect(
         verdict({ banned: true, banReason: SERVICE_ACCOUNT_SUSPENDED_REASON, banExpires: null }, SUSPENDED),
         'to a reason this family writes',
       ).toEqual(REFUSED);
     });
     // CONTROL: the same write from this family's stop to the administrator's reason.
-    await runAsPlatformAdministratorBan(ID, 'Abuse', isServiceAccountSuspensionReason, async () => {
+    await runAsPlatformAdministratorBan(ID, 'Abuse', FAMILY, async () => {
       expect(verdict({ banned: true, banReason: 'Abuse', banExpires: null }, SUSPENDED)).toBe('admitted');
+    });
+  });
+
+  // ── #42235: the stop's cause is a ban column ───────────────────────────────
+  // A stop written since the cause existed carries the closed code in
+  // `ban_cause` and the caller's own words (or none) in `ban_reason`.
+  const NEW_FORM = { id: ID, principal_kind: 'agent', banned: true, ban_reason: null, ban_cause: 'owner_banned', ban_expires: null };
+  const WORDED = { ...NEW_FORM, ban_reason: 'Rotating its keys', ban_cause: 'service_account_suspended' };
+
+  it('#42235 refuses relabelling the cause of a stop in force, to another code or to none; CONTROL: its own cause again', () => {
+    expect(verdict({ ban_cause: 'owner_left' }, NEW_FORM)).toEqual(REFUSED);
+    expect(verdict({ ban_cause: null }, NEW_FORM)).toEqual(REFUSED);
+    expect(verdict({ banCause: null }, NEW_FORM), 'either spelling').toEqual(REFUSED);
+    expect(verdict({ banned: true, ban_reason: null, ban_cause: 'owner_banned' }, NEW_FORM)).toBe('admitted');
+    expect(verdict({ banned: true, ban_reason: '', ban_cause: 'owner_banned' }, NEW_FORM), 'an empty reason is none').toBe('admitted');
+  });
+
+  it('#42235 refuses giving a platform administrator\'s stop a family cause, which would hand its lift to an organization administrator', () => {
+    const adminStop = { ...NEW_FORM, ban_reason: 'Abuse', ban_cause: null };
+    expect(verdict({ ban_cause: 'service_account_suspended' }, adminStop)).toEqual(REFUSED);
+    // CONTROL: a running account may be stopped with a cause.
+    expect(verdict({ banned: true, ban_reason: null, ban_cause: 'owner_left', ban_expires: null }, RUNNING)).toBe('admitted');
+  });
+
+  it('#42235 a platform administrator\'s ban takes over a new-form family stop: the reason, then the cause, each once', async () => {
+    for (const stop of [NEW_FORM, WORDED]) {
+      await runAsPlatformAdministratorBan(ID, 'Abuse', FAMILY, async () => {
+        // The vendor's write lands the reason first; the stored cause still names the family.
+        expect(verdict({ banned: true, banReason: 'Abuse', banExpires: null }, stop)).toBe('admitted');
+        const relabelled = { ...stop, ban_reason: 'Abuse' };
+        expect(verdict({ ban_cause: null }, relabelled)).toBe('admitted');
+        expect(verdict({ ban_cause: null }, relabelled), 'the cause half is spent').toEqual(REFUSED);
+      });
+    }
+    // The engine writer lands both halves in one write.
+    await runAsPlatformAdministratorBan(ID, null, FAMILY, async () => {
+      expect(verdict({ banned: true, ban_reason: null, ban_cause: null, ban_expires: null }, WORDED)).toBe('admitted');
+    });
+  });
+
+  it('#42235 a platform administrator\'s ban admits the cause only to none, and only from a family stop', async () => {
+    await runAsPlatformAdministratorBan(ID, 'Abuse', FAMILY, async () => {
+      expect(verdict({ ban_cause: 'owner_left' }, NEW_FORM), 'to another code').toEqual(REFUSED);
+    });
+    await runAsPlatformAdministratorBan(ID, 'Abuse', FAMILY, async () => {
+      const adminStop = { ...NEW_FORM, ban_reason: 'Cooling off', ban_cause: null };
+      expect(verdict({ banned: true, banReason: 'Abuse', banExpires: null }, adminStop), 'a platform administrator\'s stop').toEqual(REFUSED);
+    });
+    expect(verdict({ ban_cause: null }, NEW_FORM), 'outside the scope').toEqual(REFUSED);
+  });
+
+  it('#42235 a write naming neither half spends the ban admission whole', async () => {
+    await runAsPlatformAdministratorBan(ID, 'Abuse', FAMILY, async () => {
+      expect(verdict({ ban_expires: null }, NEW_FORM)).toBe('admitted');
+      expect(verdict({ banned: true, banReason: 'Abuse' }, NEW_FORM), 'spent').toEqual(REFUSED);
     });
   });
 });
