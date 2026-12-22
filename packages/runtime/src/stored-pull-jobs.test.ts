@@ -15,6 +15,9 @@ import type { PluginContext } from '@objectstack/core';
 import { SCHEDULED_WORK_ENV } from '@objectstack/types';
 import { StoredPullJobsPlugin, storedPullJobKey } from './stored-pull-jobs.js';
 import { withScheduledWorkOn } from './scheduled-work.test-support.js';
+// The source under test reaches `@objectstack/metadata` by dynamic import
+// (`app-plugin.ts`); paid here, at collection, not inside a case's clock.
+import '@objectstack/metadata';
 
 withScheduledWorkOn();
 
