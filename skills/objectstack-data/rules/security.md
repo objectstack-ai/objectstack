@@ -3,7 +3,7 @@
 ## Object-level permissions (RBAC)
 
 <!-- os:check -->
-```typescript
+```ts
 import { definePermissionSet } from '@objectstack/spec';
 
 export const salesUser = definePermissionSet({
@@ -113,8 +113,11 @@ must match a `using` or stay one they own or created, so transferring away a
 row they did not create needs a matching `using`. To restrict edit, tighten
 `sharingModel` or declare `check`.
 
-```typescript
-rowLevelSecurity: [
+<!-- os:check -->
+```ts
+import { definePermissionSet } from '@objectstack/spec';
+
+definePermissionSet({ name: 'crm_own_rows', objects: {}, rowLevelSecurity: [
   {
     name: 'own_records',
     object: 'account', // REQUIRED per policy
@@ -128,7 +131,7 @@ rowLevelSecurity: [
     operation: 'insert',
     check: 'assignee == current_user.id',
   },
-]
+] });
 ```
 
 A `check` over a field the request never names refuses a plain create ("add a
@@ -142,7 +145,7 @@ Predicates are **canonical CEL** (ADR-0058): `field == current_user.<prop>`,
 traversal or subqueries: a compile error (ADR-0055), never silently dropped.
 
 | Placeholder | Resolves to |
-|:--|:--|
+|:-|:-|
 | `current_user.id` | the caller's user id (ownership) |
 | `current_user.email` | the caller's email (ADR-0056) |
 | `current_user.organization_id` | the caller's tenant |
@@ -160,7 +163,7 @@ traversal or subqueries: a compile error (ADR-0055), never silently dropped.
 ## Membership keys — a `current_user.KEY` set the roster object declares
 
 <!-- os:check -->
-```typescript
+```ts
 import { ObjectSchema } from '@objectstack/spec/data';
 
 // one row per (portal user, account)
@@ -178,14 +181,11 @@ export const AccountMember = ObjectSchema.create({
 });
 ```
 
-```typescript
-rowLevelSecurity: [
-  { name: 'portal_orders', object: 'order', operation: 'select', using: 'account in current_user.portal_account_ids' },
-  // the person is a record: roster `employee` declares
-  // my_employee_ids: { userField: 'user', valueField: 'id' }
-  { name: 'own_leave', object: 'leave_request', operation: 'select', using: 'employee in current_user.my_employee_ids' },
-]
-```
+A policy tests the set:
+`{ name: 'portal_orders', object: 'order', operation: 'select', using: 'account in current_user.portal_account_ids' }`.
+The person is a record: roster `employee` declares
+`my_employee_ids: { userField: 'user', valueField: 'id' }`, tested by
+`{ name: 'own_leave', object: 'leave_request', operation: 'select', using: 'employee in current_user.my_employee_ids' }`.
 
 - `userField`: the roster's user column (`user`, or a lookup to `sys_user`);
   `valueField`: the reference column whose values form the set, or `id`
@@ -268,14 +268,9 @@ A set's `fields` entry (`'OBJECT.FIELD': { readable, editable }`) may carry
 - Locked for **everyone** at that stage → a [validation rule](./validation.md)
   on the object.
 - Locked for **some permission sets** only → `when` on the field entries of
-  each set that loses the edit; the other sets keep their grant.
-
-```typescript
-// finance: the legal terms lock after approval
-fields: {
-  'clm_contract.governing_law': { readable: true, editable: false, when: "status in ['approved', 'signing', 'active']" },
-}
-```
+  each set that loses the edit; the other sets keep their grant. Finance, whose
+  legal terms lock after approval:
+  `'clm_contract.governing_law': { readable: true, editable: false, when: "status in ['approved', 'signing', 'active']" }`
 
 - **Edit vote only.** Reads are row-blind; `readable: false` beside `when` is
   refused at parse time.
@@ -290,26 +285,17 @@ fields: {
 **`type: 'secret'` (ADR-0100): query a credential only for presence.** A
 `secret` / `password` column is never a filter, sort, group-by or import `matchFields` key (`400 INVALID_FIELD`;
 an import row naming it fails). Search never scans it: keep it out of
-`searchableFields`.
-
-```typescript
-fields: {
-  api_key: { type: 'secret', label: 'API Key' },
-}
-// also `null`, `$exists`, `$empty` / `is_not_empty`
-where: { api_key: { $null: false } }  // ObjectQL, hook `query.filter`
-filter: [{ field: 'api_key', operator: 'is_not_null' }]  // list view
-```
+`searchableFields`. For `api_key: { type: 'secret', label: 'API Key' }`:
+`where: { api_key: { $null: false } }` (ObjectQL, hook `query.filter`) or
+`filter: [{ field: 'api_key', operator: 'is_not_null' }]` (list view); also
+`null`, `$exists`, `$empty` / `is_not_empty`.
 
 **High-sensitivity fields — `requiredPermissions` (ADR-0066 D3).** The field
 is **stripped on read and denied on write** unless the caller holds ALL listed
 capabilities (a set's `systemPermissions`): strictest-wins over every field
 row and `viewAllFields`. With `maskingRule`, a caller
-without them reads the partial value.
-
-```typescript
-id_number: { type: 'text', requiredPermissions: ['hr.view_identity'], maskingRule: 'id_card' },
-```
+without them reads the partial value:
+`id_number: { type: 'text', requiredPermissions: ['hr.view_identity'], maskingRule: 'id_card' }`.
 
 ## Multi-tenancy
 
@@ -321,14 +307,8 @@ ADR-0132): ⛔ never `single` + your own RLS. See ADR-0093,
 https://objectstack.ai/docs/deployment/tenancy-modes.
 
 Within a posture, `tenancy` on the object is the row-level knob (stamped on
-write, enforced on read); **strict**, two keys:
-
-```typescript
-tenancy: {
-  enabled: true,
-  // tenantField: no default — omit it ⇒ `organization_id`
-}
-```
+write, enforced on read); **strict**, two keys: `tenancy: { enabled: true }`,
+and `tenantField`, which has no default: omit it ⇒ `organization_id`.
 
 ## Platform-global / admin-only objects (visibility posture)
 
@@ -348,12 +328,8 @@ none:
   platform-exclusive capability (`manage_metadata`, `manage_platform_settings`,
   `studio.access`, `manage_users`) on one of those postures.
 
-**Recipe:**
-
-```typescript
-tenancy: { enabled: false },
-requiredPermissions: ['manage_platform_settings'], // capability AND-gate → members get 403
-```
+**Recipe:** `tenancy: { enabled: false }` beside
+`requiredPermissions: ['manage_platform_settings']` (capability AND-gate → members get 403).
 
 > ⚠️ **Both keys are load-bearing.** `tenancy: { enabled:
 > false }` alone switches the wall off for **every** caller, so any set with a
@@ -434,7 +410,7 @@ the queue on the stack; a declared queue's members are positions only, an
 organization adds users and teams through `sys_queue_member` rows:
 
 <!-- os:check -->
-```typescript
+```ts
 import { defineQueue } from '@objectstack/spec/security';
 
 export const supportIntake = defineQueue({
