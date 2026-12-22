@@ -23,9 +23,10 @@
 //   3. the ban door cannot reach the last platform admin either: an
 //      administrator cannot ban themselves, and the ban door is a
 //      platform-admin door;
-//   4. controls: beside a second `admin_full_access` holder the revoke lands,
-//      and on a deployment with a configured platform owner
-//      (`OS_PLATFORM_OWNER_EMAIL`) it lands too.
+//   4. controls: beside a second `admin_full_access` holder with no end date
+//      the revoke lands, and beside one whose grant ends it is refused; on a
+//      deployment with a configured platform owner (`OS_PLATFORM_OWNER_EMAIL`)
+//      it lands too.
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -158,7 +159,7 @@ describe('single posture: the last platform administrator who also owns the Defa
     expect(row[0]?.banned ? true : false, 'the admin is not banned').toBe(false);
   });
 
-  it('CONTROL: beside a second admin_full_access holder the revoke lands', async () => {
+  it('CONTROL: beside a second admin_full_access holder with no end date the revoke lands; beside one whose grant ends it is refused', async () => {
     const invite = await call(admin, 'POST', '/auth/organization/invite-member', {
       email: SECOND, role: 'member', organizationId: orgId,
     });
@@ -181,11 +182,22 @@ describe('single posture: the last platform administrator who also owns the Defa
 
     const grantSecond = await call(admin, 'POST', '/data/sys_user_permission_set', {
       user_id: secondId, permission_set: ADMIN_SET, organization_id: orgId,
+      valid_until: '2099-01-01T00:00:00.000Z', reason: 'QA fixture grant',
     });
     expect(grantSecond.status, JSON.stringify(grantSecond.body)).toBe(201);
     expect((await adminSetHolders()).map((g) => g.user_id).sort()).toEqual([adminId, secondId].sort());
 
+    // A set given to a person directly must state its end date, and from that
+    // date on nobody would be left: the revoke is refused, naming the way out.
     const own = (await adminSetHolders()).find((g) => g.user_id === adminId)!;
+    const early = await call(admin, 'DELETE', `/data/sys_user_permission_set/${own.id}`);
+    expect({ status: early.status, code: codeOf(early) }, JSON.stringify(early.body)).toEqual({ status: 403, code: 'PERMISSION_DENIED' });
+    expect(JSON.stringify(early.body)).toContain('Create another user with the');
+
+    // Setup, not the subject: the second holder stands with no end date, as one
+    // given the set in Create User does (that door is off on this host).
+    const [granted] = (await adminSetHolders()).filter((g) => g.user_id === secondId);
+    await ql.update('sys_user_permission_set', { id: granted.id, valid_until: null }, { context: SYS });
     const revoke = await call(admin, 'DELETE', `/data/sys_user_permission_set/${own.id}`);
     expect(revoke.status, JSON.stringify(revoke.body)).toBe(200);
     expect((await adminSetHolders()).map((g) => g.user_id)).toEqual([secondId]);
