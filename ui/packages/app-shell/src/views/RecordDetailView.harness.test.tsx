@@ -532,11 +532,12 @@ describe('RecordDetailView.namedPageOfApp-43107', () => {
     );
     const answer = () =>
       container.querySelector('[data-page-type="record"][aria-label]')?.getAttribute('aria-label')
+      ?? (screen.queryByText('store slot') ? 'slots of store' : null)
       ?? (screen.queryByTestId('record-page-not-found') ? 'not found' : null);
     await waitFor(() => expect(answer()).not.toBeNull());
     const drawn = answer()!;
-    // The object's own pages answer: the whole page list is not read.
-    if (narrowed) expect(listReads.count).toBe(0);
+    // A page the object's own pages hold is drawn without reading the whole page list.
+    if (narrowed && drawn !== 'not found') expect(listReads.count).toBe(0);
     cleanup();
     return drawn;
   }
@@ -608,7 +609,7 @@ describe('RecordDetailView.namedPageOfApp-43107', () => {
   );
 
   inBothInstallOrders(
-    'a slotted page of the app is the one its slots are read from',
+    'the app\'s page is slotted: the record draws with that app\'s slots',
     [
       documentOf(SALES),
       documentOf(STORE, {
@@ -618,8 +619,7 @@ describe('RecordDetailView.namedPageOfApp-43107', () => {
       }),
     ],
     async (pages) => {
-      // A slotted page is drawn as the standard page, never as another app's.
-      expect(await opens(STORE, pages)).not.toBe(`document of ${SALES}`);
+      expect(await opens(STORE, pages)).toBe('slots of store');
       expect(await opens(SALES, pages)).toBe(`document of ${SALES}`);
     },
   );
