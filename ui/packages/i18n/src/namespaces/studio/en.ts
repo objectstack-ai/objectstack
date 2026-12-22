@@ -4060,6 +4060,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.held.needsThenCondition': 'the “Then” rule of “{rule}” needs a condition',
   'engine.studio.held.needsRuleField': 'the rule “{rule}” needs a field',
   'engine.studio.held.needsRuleMessage': 'the rule “{rule}” needs an error message',
+  'engine.studio.held.needsRuleStartingState': 'the rule “{rule}” needs a starting state',
   // objectui#11910 — a dashboard widget held until it is bound; `input` is the
   // widget inspector's own label for it (Dataset, Values (measures)).
   'engine.studio.held.widgetNeedsInput': '{input} on the widget “{widget}” needs a value',
@@ -4382,6 +4383,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.rules.notSaved': 'Not saved — needs a condition',
   'engine.studio.rules.notSavedField': 'Not saved — needs a field',
   'engine.studio.rules.notSavedMessage': 'Not saved — needs a message',
+  'engine.studio.rules.notSavedStartingState': 'Not saved — no starting state',
   'engine.studio.rules.structured': '“{type}” rules carry structured configuration (state-machine transitions / format constraints etc.) and cannot be edited here yet — maintain them in the code package. Message: {message}',
   'engine.studio.rules.none2': '(none)',
   'engine.studio.rules.deleteRule': 'Delete rule',
@@ -4409,6 +4411,11 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.rules.label': 'Label (optional)',
   'engine.studio.rules.field': 'Field',
   'engine.studio.rules.statusField': 'Status field',
+  'engine.studio.rules.startingStates': 'Starting states',
+  'engine.studio.rules.startingStatesHint': 'The states a record may start in: on Create, and on Update once its field was cleared.',
+  'engine.studio.rules.startingStatesPlaceholder': 'Starting states (comma-separated)',
+  'engine.studio.rules.startingStateNotOption': '{value} (not an option of this field)',
+  'engine.studio.rules.startingStatesOwed': 'Choose at least one starting state. The object cannot be published while this rule has none.',
   'engine.studio.rules.fields': 'Participating fields',
   'engine.studio.rules.noFields': 'This object has no fields yet.',
   'engine.studio.rules.pickField': '— pick a field —',
