@@ -27,7 +27,7 @@ import '@objectstack/lint';
 import '@objectstack/metadata-core';
 import '@objectstack/formula/formula-return';
 import * as React from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { SidebarProvider } from '@object-ui/components';
@@ -39,6 +39,12 @@ import type { SetupPermissionSetsData } from './useSetupPermissionSets.js';
 import type { ServedPermissionSetUsage } from './permissionSetsModel.js';
 import type { PackageFacts, ServedPosition } from '../positions/positionsModel.js';
 import { permissionSetsCopy } from './permissionSetsCopy.js';
+import {
+  i18nWithServedMessages,
+  loadServedVocabulary,
+  servedMessagesFor,
+  type ServedVocabulary,
+} from '../__tests__/accessVocabularyServed.js';
 import { fill } from '../positions/positionsCopy.js';
 
 const held = vi.hoisted(() => ({ canWrite: true, locale: 'zh-CN' }));
@@ -698,5 +704,64 @@ describe('[#42658] an own set offers only the record scopes the deployment enfor
     const getDiscovery = await openSet(enforced(true), { readScope: 'unit' });
     expect(screen.getByTestId('permission-set-read-scope')).toHaveValue('unit');
     expect(getDiscovery).not.toHaveBeenCalled();
+  });
+});
+
+describe('[#42617] the set page says its cells in the served catalog\'s words', () => {
+  let tables: ServedVocabulary;
+  beforeAll(async () => {
+    tables = await loadServedVocabulary();
+  });
+
+  /** The page in `locale`, the console's boot load having left `messages` (none = no bundle). */
+  function mountServed(path: string, locale: string, messages?: Record<string, string>) {
+    held.locale = locale;
+    return render(
+      <I18nProvider instance={i18nWithServedMessages(locale, messages)} persistLanguage={false}>
+        <MemoryRouter initialEntries={[`${BASE}${path}`]}>
+          <Routes>
+            <Route path={`${BASE}/*`} element={<SetupPermissionSetsPage />} />
+          </Routes>
+        </MemoryRouter>
+      </I18nProvider>,
+    );
+  }
+  const headers = () => screen.getAllByRole('columnheader').map((h) => h.textContent);
+  const options = (testId: string) =>
+    [...(screen.getAllByTestId(testId)[0] as HTMLSelectElement).options].map((o) => o.textContent);
+
+  it('zh: the operation columns, the record scopes and the app visibility values are the served zh words', () => {
+    const zh = servedMessagesFor(tables, 'zh-CN');
+    mountServed('/crm_sales_user/objects', 'zh-CN', zh);
+    expect(headers()).toEqual(expect.arrayContaining(['读取', '创建', '编辑', '删除', '记录范围（看）', '记录范围（改）', '导出', '转移', '查看全部', '修改全部']));
+    // Hierarchy depths are offered only where enforced; this page offers own and the whole organization.
+    expect(options('permission-set-read-scope')).toEqual(expect.arrayContaining(['本人', '全组织']));
+    cleanup();
+    mountServed('/crm_sales_user/apps', 'zh-CN', zh);
+    expect(options('permission-set-app-visibility')).toEqual(expect.arrayContaining(['隐藏', '显示', '显示，并在首次登录时打开', '显示，不默认打开']));
+  });
+
+  it('en: the served en words', () => {
+    const en = servedMessagesFor(tables, 'en');
+    mountServed('/crm_sales_user/objects', 'en', en);
+    expect(headers()).toEqual(expect.arrayContaining(['Read', 'Create', 'Edit', 'Delete', 'Record scope (view)', 'View all', 'Modify all']));
+    expect(options('permission-set-read-scope')).toEqual(expect.arrayContaining(['Own', 'Whole organization']));
+    cleanup();
+    mountServed('/crm_sales_user/apps', 'en', en);
+    expect(options('permission-set-app-visibility')).toEqual(expect.arrayContaining(['Hidden', 'Shown, and opened at first sign-in']));
+  });
+
+  it('a word the served bundle says differently reads as served, not as a local copy', () => {
+    const zh = { ...servedMessagesFor(tables, 'zh-CN'), securityAccessOperationAllowRead: '查阅' };
+    mountServed('/crm_sales_user/objects', 'zh-CN', zh);
+    expect(headers()).toContain('查阅');
+    expect(headers()).not.toContain('读取');
+  });
+
+  it('no bundle loaded: a zh page reads the English words, never a key', () => {
+    mountServed('/crm_sales_user/objects', 'zh-CN');
+    expect(headers()).toEqual(expect.arrayContaining(['Read', 'Create', 'Record scope (view)']));
+    expect(headers().join(' ')).not.toMatch(/obj\.|securityAccess/);
+    expect(options('permission-set-read-scope')).toEqual(expect.arrayContaining(['Own', 'Whole organization']));
   });
 });

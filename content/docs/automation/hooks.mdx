@@ -434,6 +434,10 @@ open, join it and roll back with it. Its bounds:
 - **No transactions, no unit.** On a driver with no transactions (Turso's
   remote transport), the callback runs anyway, with no transaction and no
   warning: each write is stored as it is made, and a throw undoes none of them.
+  When the writes must not land without a rollback, pass `{ require: true }`:
+  `ctx.api.transaction(fn, { require: true })` is refused with
+  `ERR_TRANSACTION_UNSUPPORTED` before `fn` runs. Joining an open unit satisfies
+  it.
 
 ### `async: true` after hooks run after the commit
 
