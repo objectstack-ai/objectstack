@@ -656,6 +656,42 @@ function ledgerStoreCreatedFromEmpty(engine: GuardEngine): boolean {
   }
 }
 
+/** What {@link missingLedgerTableRefusal} reads about the role a PostgreSQL server connects as. */
+const POSTGRES_LEDGER_RIGHTS_SQL =
+  'SELECT current_user AS role_name, current_schema() AS schema_name, ' +
+  `to_regclass('${DATA_MIGRATION_FLAG_OBJECT}') IS NOT NULL AS ledger_exists, ` +
+  `has_schema_privilege(current_schema(), 'CREATE') AS may_create`;
+
+/**
+ * [#42845] Why the marker of a PostgreSQL database could not be read, when the
+ * reason is that its table was never created because the server's role may not
+ * create tables: an empty database served by a role without DDL rights. No
+ * ceremony clears that, so the refusal names the privilege instead of the marker.
+ *
+ * Read from the catalog, and `undefined` whenever the catalog does not say
+ * exactly this (or cannot be read): the unread-marker refusal then stands.
+ */
+async function missingLedgerTableRefusal(engine: GuardEngine): Promise<string | undefined> {
+  const store = ledgerStore(engine);
+  if (dialectOfDriver(store) !== 'postgres' || typeof store?.execute !== 'function') return undefined;
+  let rights: Record<string, unknown> | undefined;
+  try {
+    rights = rowsOf(await store.execute(POSTGRES_LEDGER_RIGHTS_SQL))[0];
+  } catch {
+    return undefined;
+  }
+  if (rights?.ledger_exists !== false || rights.may_create === true) return undefined;
+  const role = `"${String(rights.role_name)}"`;
+  const schema = typeof rights.schema_name === 'string' ? `schema "${rights.schema_name}"` : 'any schema on its search_path';
+  return (
+    `The server refuses to start: this database does not have the ObjectStack tables, and the database user ${role} may ` +
+    `not create them: it has no CREATE privilege on ${schema}. Run 'os migrate apply' with a role that has that ` +
+    `privilege and give ${role} SELECT, INSERT, UPDATE and DELETE on the tables it creates, or grant ${role} the ` +
+    `privilege, then start again. OS_SKIP_SCHEMA_SYNC=1 starts the server without creating or checking tables; use it ` +
+    `only on a database that is up to date.`
+  );
+}
+
 /**
  * Write the birth marker: the ceremony's row, verified, with `details.birth`
  * naming the generation the store was created in. Only where no row exists.
@@ -743,6 +779,10 @@ export async function assertOrganizationOwnershipMigrated(
     );
     return;
   }
+  // A plain error, not the refusal class: its code tells a host that the
+  // ceremony is owed, and here it is not.
+  const missing = marker.state === 'unreadable' ? await missingLedgerTableRefusal(engine) : undefined;
+  if (missing !== undefined) throw new Error(missing);
   const state: OrganizationOwnershipMarkerState = marker.state === 'verified' ? 'outdated' : marker.state;
   throw new OrganizationOwnershipBootRefusal(
     organizationOwnershipRefusalMessage(tables, state, {
