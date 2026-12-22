@@ -31,12 +31,25 @@ import { PROTOCOL_MAJOR, PROTOCOL_VERSION } from '@objectstack/spec/kernel';
 // The runtime binder the door's step 1d loads lazily — paid here, at module
 // top, never inside a clocked `it` (`scripts/check-test-source-alias.mjs`).
 import '@objectstack/runtime';
-import { ObjectKernel } from '@objectstack/core';
+import { ObjectKernel, bindSecurityCatalogReader, securityCatalogReaderOf } from '@objectstack/core';
 import { ObjectQLPlugin, type ObjectQL } from '@objectstack/objectql';
 import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
 import { MarketplaceInstallLocalPlugin } from './marketplace-install-local-plugin.js';
 import { installerAuthService, withInstallerGrants } from './install-local-principal.fixtures.js';
 import { LocalManifestSource } from './local-manifest-source.js';
+
+/**
+ * [#42515] The save door's judge, per case: the harness below stands fake
+ * doors in for the protocol, which the real judge cannot run on. That the
+ * judge answers what the save answers is pinned beside it
+ * (`protocol-save-judge.test.ts`), and the two over one real server in
+ * `organization-customization-export-reinstall.dogfood.test.ts`.
+ */
+const { judge } = vi.hoisted(() => ({ judge: vi.fn() }));
+vi.mock('@objectstack/metadata-protocol', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('@objectstack/metadata-protocol')>()),
+    judgeMetaItemSave: judge,
+}));
 
 const ROUTE = '/api/v1/marketplace/install-local';
 const INSTALLER = 'usr_installer';
@@ -89,9 +102,21 @@ interface MountOptions {
     ledgered?: Record<string, unknown>;
     /** [ADR-0168 D2] The object extensions the pair already holds here. */
     heldExtensions?: Array<Record<string, unknown>>;
+    /** [#42515] What the save door's judge answers per item; every item is accepted when absent. */
+    judge?: (request: any) => { error: unknown; missingGrantObjects?: string[] } | undefined;
+    /** [#42515] The permission sets the platform ships here, by the objects they grant on. */
+    platformSets?: Record<string, string[]>;
 }
 
+/** The package the platform's own permission sets come from, in the fakes. */
+const PLATFORM = 'com.objectstack.plugin-security';
+
 async function mount(dir: string, opts: MountOptions = {}) {
+    judge.mockReset();
+    judge.mockImplementation(async (_protocol: unknown, request: any) => {
+        const refused = opts.judge?.(request);
+        return refused ? { accepted: false, missingGrantObjects: [], ...refused } : { accepted: true };
+    });
     const routes = new Map<string, Handler>();
     const rawApp = {
         get: (p: string, h: Handler) => routes.set(`GET ${p}`, h),
@@ -117,8 +142,12 @@ async function mount(dir: string, opts: MountOptions = {}) {
     })));
     const packages: Record<string, { manifest: Record<string, unknown> }> = {
         [BASE]: { manifest: { id: BASE, namespace: 'showcase', version: '0.1.0', name: 'Showcase' } },
+        ...(opts.platformSets ? { [PLATFORM]: { manifest: { id: PLATFORM, namespace: 'sys' } } } : {}),
         ...(opts.packages ?? {}),
     };
+    const platformSets = Object.entries(opts.platformSets ?? {}).map(([name, objects]) => ({
+        name, _packageId: PLATFORM, objects: Object.fromEntries(objects.map((o) => [o, { allowRead: true }])),
+    }));
     const services: Record<string, any> = {
         manifest: { register },
         auth: installerAuthService(INSTALLER),
@@ -130,10 +159,21 @@ async function mount(dir: string, opts: MountOptions = {}) {
                 getNamespaceOwners: () => [],
                 getPackage: (id: string) => packages[id],
                 getObjectExtensionsOf: (id: string) => (id === PAIR ? opts.heldExtensions ?? [] : []),
+                getArtifactItem: (type: string, name: string) =>
+                    (type === 'permission' ? platformSets.find((set) => set.name === name) : undefined),
             },
         }, INSTALLER),
         protocol: opts.noDoors ? {} : { ensureCustomizationPackage, ensureOrganizationCustomizationPackage, saveMetaItem, deletePackage },
     };
+    if (opts.platformSets) {
+        // Beside the installer's own set, which the fixture's reader resolves.
+        bindSecurityCatalogReader(services.objectql, {
+            ...securityCatalogReaderOf(services.objectql)!,
+            list: async () => platformSets.map((definition) => ({
+                type: 'permission' as const, name: definition.name, definition, source: 'registry' as const, packageId: PLATFORM,
+            })),
+        });
+    }
     const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
     const ctx = {
         hook: (e: string, h: any) => hooks.set(e, h),
@@ -511,8 +551,8 @@ describe('install-local — the organization customization package is installed 
         expect(h.ensureOrganizationCustomizationPackage).toHaveBeenCalledWith({});
         expect(h.ensureCustomizationPackage).not.toHaveBeenCalled();
         expect(h.saveMetaItem.mock.calls.map(([r]: any[]) => r)).toEqual([
-            { type: 'permission', name: 'sales_read', mode: 'publish', packageId: ORG, actor: INSTALLER, item: { name: 'sales_read', label: 'Sales read', objects: {} } },
-            { type: 'position', name: 'sales_rep', mode: 'publish', packageId: ORG, actor: INSTALLER, item: { name: 'sales_rep', label: 'Sales rep' } },
+            { type: 'permission', name: 'sales_read', mode: 'publish', packageId: ORG, inheritedGrantObjects: [], actor: INSTALLER, item: { name: 'sales_read', label: 'Sales read', objects: {} } },
+            { type: 'position', name: 'sales_rep', mode: 'publish', packageId: ORG, inheritedGrantObjects: [], actor: INSTALLER, item: { name: 'sales_rep', label: 'Sales rep' } },
         ]);
         expect(res.payload.data).toMatchObject({
             manifestId: ORG,
@@ -584,7 +624,9 @@ describe('install-local — the organization customization package is installed 
         }
     });
 
-    it('a save refused mid-way answers failure with its code; the package is kept, never deleted', async () => {
+    // [#42515] Only a write that fails after the check passed: a holder
+    // assigned in between, a store that failed.
+    it('a save refused after the check passed answers failure with its code and what was written; the package is kept', async () => {
         const h = await mount(dir, {
             save: async (request: any) => {
                 if (request.type === 'position') {
@@ -603,6 +645,118 @@ describe('install-local — the organization customization package is installed 
             notWritten: [],
         });
         expectNoOrgCodeInstall(h);
+    });
+
+    describe('[#42515] is checked whole before anything is written', () => {
+        const refusal = (message: string, status = 422, code = 'INVALID_METADATA') => Object.assign(new Error(message), { status, code });
+        const unknownGrant = (set: string, objects: string[]) => ({
+            error: refusal(`permission/${set} failed spec validation: ${objects.map((o) => `Permission '${set}' grants on object '${o}' which is not defined in objects`).join('; ')}`),
+            missingGrantObjects: objects,
+        });
+        const threeSets = () => exportedOrg({
+            permissions: [
+                { name: 'plain', label: 'Plain', objects: {} },
+                { name: 'on_project', label: 'On project', objects: { app_project: { allowRead: true }, app_task: { allowRead: true } } },
+                { name: 'on_task', label: 'On task', objects: { app_task: { allowRead: true } } },
+            ],
+        });
+        const refuseGrants = (request: any) => (request.name === 'on_project'
+            ? unknownGrant('on_project', ['app_project', 'app_task'])
+            : request.name === 'on_task' ? unknownGrant('on_task', ['app_task']) : undefined);
+        const existing = async () => ({ packageId: ORG, namespace: ORG_NS, created: false, writable: true });
+
+        it('one 422 lists every refused set with every object missing here; no item is saved', async () => {
+            const h = await mount(dir, { judge: refuseGrants, ensureOrg: existing });
+            const res = await h.install(threeSets());
+            expect(res.status).toBe(422);
+            const { code, message, details } = res.payload.error;
+            expect(code).toBe('INVALID_METADATA');
+            expect(details).toEqual({
+                refused: [
+                    { type: 'permission', name: 'on_project', path: 'permissions[1]', code: 'INVALID_METADATA', message: expect.any(String), missingObjects: ['app_project', 'app_task'] },
+                    { type: 'permission', name: 'on_task', path: 'permissions[2]', code: 'INVALID_METADATA', message: expect.any(String), missingObjects: ['app_task'] },
+                ],
+            });
+            expect(message).toContain('2 of its 4 items cannot be saved here');
+            expect(message).toContain("permission 'on_project' grants on objects this environment does not have: app_project, app_task.");
+            expect(message).toContain("permission 'on_task' grants on an object this environment does not have: app_task.");
+            expect(message).toContain('Nothing was installed or written.');
+            // Both ways out.
+            expect(message).toMatch(/Install the app .* and install this package again, or take the named permission sets, or their grants .*, out of the file\./);
+            expect(h.saveMetaItem).not.toHaveBeenCalled();
+            expectNoOrgCodeInstall(h);
+        });
+
+        it('every item is asked, permission sets first, as it would be saved', async () => {
+            const h = await mount(dir, { judge: refuseGrants });
+            await h.install(threeSets());
+            expect(judge.mock.calls.map(([, request]) => [request.type, request.name])).toEqual([
+                ['permission', 'plain'], ['permission', 'on_project'], ['permission', 'on_task'], ['position', 'sales_rep'],
+            ]);
+            expect(judge.mock.calls[0][1]).toEqual({
+                type: 'permission', name: 'plain', mode: 'publish', packageId: ORG, inheritedGrantObjects: [], actor: INSTALLER,
+                item: { name: 'plain', label: 'Plain', objects: {} },
+            });
+        });
+
+        it('a refusal that is not about objects keeps its own code and sentence, beside the missing objects of another item', async () => {
+            const h = await mount(dir, {
+                ensureOrg: existing,
+                judge: (request) => (request.type === 'position'
+                    ? { error: refusal("Cannot create position 'sales_rep': assignments already name it.", 409, 'RESOURCE_CONFLICT') }
+                    : unknownGrant('sales_read', ['app_task'])),
+            });
+            const res = await h.install(exportedOrg());
+            expect(res.status).toBe(422);
+            expect(res.payload.error.code).toBe('INVALID_METADATA');
+            expect(res.payload.error.details.refused.map((r: any) => [r.name, r.code, r.missingObjects])).toEqual([
+                ['sales_read', 'INVALID_METADATA', ['app_task']],
+                ['sales_rep', 'RESOURCE_CONFLICT', undefined],
+            ]);
+            expect(res.payload.error.message).toContain("position 'sales_rep': Cannot create position 'sales_rep': assignments already name it.");
+            expect(res.payload.error.message).toContain('Correct the other named items in the file');
+            expect(h.saveMetaItem).not.toHaveBeenCalled();
+        });
+
+        it('a set refused for another reason still lists its missing objects', async () => {
+            const h = await mount(dir, {
+                judge: (request) => (request.type === 'permission'
+                    ? { error: refusal('Its name is not its address.', 400, 'VALIDATION_ERROR'), missingGrantObjects: ['app_task'] } : undefined),
+            });
+            const res = await h.install(exportedOrg());
+            expect(res.payload.error.message).toContain(
+                "permission 'sales_read': Its name is not its address. Also, permission 'sales_read' grants on an object this environment does not have: app_task.");
+        });
+
+        it('a package the ensure door had to create stays, empty, and the answer says so', async () => {
+            const h = await mount(dir, { judge: refuseGrants });
+            const res = await h.install(threeSets());
+            expect(res.status).toBe(422);
+            expect(res.payload.error.message).toContain('No position and no permission set was written.');
+            expect(res.payload.error.message).toContain('it was created and is empty');
+            expect(res.payload.error.message).not.toContain('Nothing was installed or written');
+            expect(h.deletePackage).not.toHaveBeenCalled();
+        });
+
+        it('a check that itself fails answers that status, names no item, and writes nothing', async () => {
+            const h = await mount(dir, { ensureOrg: existing, judge: () => ({ error: refusal('connection lost', 503, 'SERVICE_UNAVAILABLE') }) });
+            const res = await h.install(exportedOrg());
+            expect(res.status).toBe(503);
+            expect(res.payload.error.message).toMatch(/could not be checked.*Nothing was installed or written\./);
+            expect(res.payload.error.message).not.toContain('connection lost');
+            expect(res.payload.error.details).toBeUndefined();
+            expect(h.logger.error).toHaveBeenCalledWith(expect.stringContaining('connection lost'));
+            expect(h.saveMetaItem).not.toHaveBeenCalled();
+        });
+
+        it('the objects the platform\'s own sets grant on here are stated to the check and to every save', async () => {
+            const h = await mount(dir, { platformSets: { member_default: ['sys_comment', '*'], guest_portal: ['sys_file', 'sys_comment'] } });
+            const res = await h.install(exportedOrg());
+            expect(res.status).toBe(200);
+            for (const requests of [judge.mock.calls.map(([, r]) => r), h.saveMetaItem.mock.calls.map(([r]: any[]) => r)]) {
+                expect(requests.map((r: any) => r.inheritedGrantObjects)).toEqual([['sys_comment', 'sys_file'], ['sys_comment', 'sys_file']]);
+            }
+        });
     });
 
     it('a runtime without the ensure door answers 503 before any write', async () => {

@@ -1,0 +1,191 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * [#42515, ruling 7968260606] The whole-package check of an organization
+ * customization package's install
+ * (`MarketplaceInstallLocalPlugin.installOrganizationCustomization`): every
+ * position and permission set of the file is asked of the save door before the
+ * first one is written, so the install writes all of them or none, and one
+ * answer names everything that stands in its way.
+ *
+ * Before it, the items were saved one by one and the first refusal ended the
+ * install: the sets before it stayed published, and an administrator met the
+ * next problem only on the next try.
+ *
+ *  - The judge is the save door itself, stopped at its write
+ *    (`@objectstack/metadata-protocol`'s `judgeMetaItemSave`). ⛔ No check of a
+ *    part of its refusals stands here.
+ *  - A grant on an object this environment does not have is accepted when a
+ *    permission set the PLATFORM ships here grants on it too
+ *    ({@link platformGrantObjects}): a copy of `member_default` carries the
+ *    platform's own grants on objects of optional services, and those grants
+ *    are in force here already. Every other grant on a missing object is
+ *    refused.
+ */
+
+import { permissionSetHolderIsPlatform, securityCatalogReaderOf } from '@objectstack/core';
+import { judgeMetaItemSave, type ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
+import { resolveThrownHttpError } from '@objectstack/types';
+import type { PairInstallItem } from './marketplace-install-local-customization-pair.js';
+
+/** One item the install would be refused at, as `details.refused[]` carries it. */
+export interface OrganizationItemRefusal {
+    type: string;
+    name: string;
+    /** Where the item stands in the file. */
+    path: string;
+    /** The save door's own code. */
+    code: string;
+    /** The save door's own sentence. */
+    message: string;
+    /** For a permission set: every object it grants on that this environment does not have. */
+    missingObjects?: string[];
+}
+
+export type OrganizationCustomizationCheck =
+    /** Every item would be saved; the saves state `inheritedGrantObjects`, as the check did. */
+    | { outcome: 'clean'; inheritedGrantObjects: readonly string[] }
+    | { outcome: 'refused'; refused: OrganizationItemRefusal[] }
+    /** The check itself failed (a store that cannot be read): nothing is known about the file. */
+    | { outcome: 'failed'; error: unknown };
+
+/** The registry read {@link platformGrantObjects} makes: an item as its package ships it. */
+interface ShippedItemRegistry {
+    getArtifactItem?(type: string, name: string, currentPackageId?: string): unknown;
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+    value !== null && typeof value === 'object' && !Array.isArray(value);
+
+/**
+ * Every object a permission set of the platform grants on, on `engine`: the
+ * sets the security catalog lists whose holder is a package of the platform's
+ * own namespace, each read as that package SHIPS it.
+ *
+ * ⛔ Nothing made in this environment adds a name. A set authored here names no
+ * package, and `permissionSetHolderIsPlatform` answers `true` for that, so the
+ * package id is asked for first; an adjustment or a stored edit of a platform
+ * set shows in the catalog's definition, so the grants are read off the
+ * shipped body instead. ⛔ Nor is this the platform's closed list of object
+ * names: a name is accepted because a set here grants on it, never because the
+ * platform could.
+ *
+ * Empty with no catalog bound to the engine (no security plugin): nothing
+ * extra is accepted.
+ */
+export async function platformGrantObjects(engine: unknown): Promise<string[]> {
+    const registry = (engine as { registry?: ShippedItemRegistry } | null | undefined)?.registry;
+    const reader = securityCatalogReaderOf(engine);
+    if (reader === undefined || typeof registry?.getArtifactItem !== 'function') return [];
+    const objects = new Set<string>();
+    for (const { name, packageId } of await reader.list('permission')) {
+        if (typeof packageId !== 'string' || packageId === '' || packageId === 'sys_metadata') continue;
+        if (!permissionSetHolderIsPlatform(engine, packageId)) continue;
+        const shipped = registry.getArtifactItem('permission', name, packageId);
+        // The read prefers `packageId`'s item and may answer another's.
+        if (!isRecord(shipped) || shipped._packageId !== packageId || !isRecord(shipped.objects)) continue;
+        for (const object of Object.keys(shipped.objects)) if (object !== '*') objects.add(object);
+    }
+    return [...objects];
+}
+
+/**
+ * Ask the save door about every item, in the order the install writes them,
+ * and write none. `refusalText` is the door's own reading of a refusal's
+ * sentence, so an item is told here what its save would be told.
+ */
+export async function checkOrganizationCustomizationItems(args: {
+    protocol: ObjectStackProtocolImplementation;
+    engine: unknown;
+    packageId: string;
+    items: readonly PairInstallItem[];
+    actor: string | null;
+    refusalText: (error: unknown, resolved: { status: number }, fallback: string) => string;
+}): Promise<OrganizationCustomizationCheck> {
+    const { protocol, engine, packageId, items, actor, refusalText } = args;
+    try {
+        const inheritedGrantObjects = await platformGrantObjects(engine);
+        const refused: OrganizationItemRefusal[] = [];
+        for (const { type, name, path, item } of items) {
+            const verdict = await judgeMetaItemSave(protocol, {
+                type, name, item, mode: 'publish', packageId, inheritedGrantObjects,
+                ...(actor ? { actor } : {}),
+            });
+            if (verdict.accepted) continue;
+            const resolved = resolveThrownHttpError(verdict.error, 500);
+            // No verdict on the item: the file is not judged by halves.
+            if (resolved.status >= 500) return { outcome: 'failed', error: verdict.error };
+            refused.push({
+                type,
+                name,
+                path,
+                code: resolved.code,
+                message: refusalText(verdict.error, resolved, `${type} '${name}' cannot be saved here`),
+                ...(verdict.missingGrantObjects.length > 0 ? { missingObjects: [...verdict.missingGrantObjects] } : {}),
+            });
+        }
+        return refused.length > 0 ? { outcome: 'refused', refused } : { outcome: 'clean', inheritedGrantObjects };
+    } catch (error) {
+        return { outcome: 'failed', error };
+    }
+}
+
+/**
+ * What a refused or failed check left here. The ensure door runs before the
+ * check, because the save door judges an item against its package, so a
+ * deployment that had no such package now holds an empty one.
+ */
+export function nothingWrittenSentence(packageCreated: boolean): string {
+    return packageCreated
+        ? 'No position and no permission set was written. The organization customization package did not exist here, so it was '
+            + 'created and is empty; it stays (it is never uninstalled), and installing again writes into it.'
+        : 'Nothing was installed or written.';
+}
+
+const missingSentence = (refusal: OrganizationItemRefusal): string =>
+    `${refusal.type} '${refusal.name}' grants on ${refusal.missingObjects!.length > 1 ? 'objects' : 'an object'} this environment does not have: `
+    + `${refusal.missingObjects!.join(', ')}`;
+
+/** One refused item in the answer's sentence: its missing objects, its own refusal, or both. */
+function itemSentence(refusal: OrganizationItemRefusal): string {
+    const own = `${refusal.type} '${refusal.name}': ${refusal.message.replace(/[.\s]+$/, '')}`;
+    if (refusal.missingObjects === undefined) return own;
+    // The grant refusal says of every object what `missingSentence` says once.
+    return refusal.missingObjects.every((object) => refusal.message.includes(`grants on object '${object}'`))
+        ? missingSentence(refusal)
+        : `${own}. Also, ${missingSentence(refusal)}`;
+}
+
+/**
+ * The body of the `422 INVALID_METADATA` a refused check answers. Its message
+ * names every refused item, not the first few: whoever installs a package
+ * reads the message, and corrects the file once.
+ */
+export function organizationCheckRefusalBody(args: {
+    packageId: string;
+    itemCount: number;
+    refused: readonly OrganizationItemRefusal[];
+    packageCreated: boolean;
+}) {
+    const { packageId, itemCount, refused, packageCreated } = args;
+    const lacksObjects = refused.some((refusal) => refusal.missingObjects !== undefined);
+    const otherwise = refused.some((refusal) => refusal.missingObjects === undefined);
+    const waysOut = [
+        ...(lacksObjects
+            ? ['Install the app the missing objects belong to and install this package again, or take the named permission sets, '
+                + 'or their grants on those objects, out of the file.']
+            : []),
+        ...(otherwise
+            ? [`Correct ${lacksObjects ? 'the other named items' : 'the named items'} in the file, or take them out of it, and install again.`]
+            : []),
+    ].join(' ');
+    return {
+        success: false,
+        error: {
+            code: 'INVALID_METADATA',
+            message: `Package '${packageId}' was not installed: ${refused.length} of its ${itemCount} item${itemCount > 1 ? 's' : ''} `
+                + `cannot be saved here. ${refused.map(itemSentence).join('. ')}. ${nothingWrittenSentence(packageCreated)} ${waysOut}`,
+            details: { refused: [...refused] },
+        },
+    };
+}
