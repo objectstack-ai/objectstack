@@ -1,0 +1,265 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * What the restore puts back where approvals overlap on one record.
+ *
+ * A returned request does not hold its record, and neither does an approval
+ * between two steps, so another approval can open there before the first one
+ * ends. The rule, over all of them: when an approval ends without approving,
+ * each field it changed goes back to the value of the last approval on the
+ * record that was approved, or, where none was, to the earliest value. While
+ * another approval that opened since is still open, nothing is put back: the
+ * one that ends last puts back the fields of all of them.
+ *
+ * Nothing is stored for this. Every request already keeps what it read of the
+ * record and when (`held-readings-store.ts`): the values its approval's save
+ * replaced, the record as it opened, the record as it was sent back. Read
+ * together, oldest first, those readings say what each approval changed and
+ * what stood there before.
+ *
+ * What counts as changed by an approval is what R2 and R8 of ADR-0019 count:
+ * the fields of its triggering save, and the fields that changed in one of its
+ * revise windows. A window that was open while another approval was approved
+ * counts from the approved values, and only once its request was submitted
+ * again: until then nothing in it was put to an approver.
+ *
+ * A leaf module: it imports nothing from `../approval-service.ts`.
+ */
+
+import type { ExecutionContext } from '@objectstack/spec/kernel';
+import { HELD_READINGS_COLUMN } from '../payload-redaction-middleware.js';
+import { sameHeldValue, storedHeldReadings, type HeldReadings } from './held-readings-store.js';
+import type { ApprovalEngine } from './options.js';
+import { parseJson } from './parse-json.js';
+import { ABANDONED_KEY } from './status-mirror.js';
+
+/** How many requests of one record are read (the newest). */
+const RECORD_SCAN_LIMIT = 500;
+
+type Row = Record<string, any>;
+type Values = Record<string, unknown>;
+
+export interface OverlapHost {
+  readonly engine: Pick<ApprovalEngine, 'find'>;
+  readonly systemContext: ExecutionContext;
+}
+
+const isValues = (v: unknown): v is Values => v !== null && typeof v === 'object' && !Array.isArray(v);
+const timeOf = (v: unknown): number => (v == null ? NaN : new Date(v as string).getTime());
+
+/** The approval a request belongs to: its root run, else its run, else the request alone. */
+export function approvalKeyOf(request: Row): string {
+  return String(request.root_run_id ?? request.flow_run_id ?? request.id);
+}
+
+/** Whether `other` is a request of another approval than `request`: of another root run, or of another run where either records none. */
+export function isOfAnotherApproval(other: Row, request: Row): boolean {
+  return other.root_run_id && request.root_run_id
+    ? String(other.root_run_id) !== String(request.root_run_id)
+    : String(other.flow_run_id ?? '') !== String(request.flow_run_id ?? '');
+}
+
+/** Whether an approval whose newest request is `latest` still has a request open. */
+export function isOpen(latest: Row): boolean {
+  return latest.status === 'pending' || latest.status === 'returned';
+}
+
+/**
+ * Those of `latest`, each the newest request of an approval, whose approval
+ * was abandoned between two steps though the request stays `approved`, with
+ * the time it was. The judgement of an approval marks the request; an approval
+ * whose next step could not open carries no mark, but a `recall` on the trail
+ * of its approved request.
+ */
+export async function abandonedAmong(host: OverlapHost, latest: readonly Row[]): Promise<Map<Row, number>> {
+  const out = new Map<Row, number>();
+  for (const r of latest) {
+    const mark = parseJson<Values>(r.node_config_json, {})?.[ABANDONED_KEY];
+    if (mark !== undefined) out.set(r, timeOf((mark as Values | null)?.at));
+  }
+  const approved = latest.filter((r) => r.status === 'approved' && !out.has(r));
+  if (approved.length === 0) return out;
+  const recalls = await host.engine.find('sys_approval_action', {
+    where: { request_id: { $in: approved.map((r) => r.id) }, action: 'recall' },
+    fields: ['id', 'request_id', 'created_at'], orderBy: [{ field: 'created_at', order: 'asc' }],
+    limit: RECORD_SCAN_LIMIT, context: host.systemContext,
+  });
+  for (const recall of Array.isArray(recalls) ? recalls : []) {
+    const r = approved.find((one) => String(one.id) === String(recall.request_id));
+    // The first one: a refused step can be told more than once.
+    if (r && !out.has(r)) out.set(r, timeOf(recall.created_at));
+  }
+  return out;
+}
+
+/** One approval on the record. */
+interface Approval {
+  /** Its requests, oldest first. */
+  requests: Row[];
+  openedAt: number;
+  /** When it ended without approving; `undefined` where it is open or was approved. */
+  endedAt?: number;
+  open: boolean;
+  statusField: string | null;
+  restores: boolean;
+}
+
+/** One value of a field, and when the record held it. */
+interface Reading { at: number; values: Values }
+
+/** The approvals whose changes end with one request, and what the record held over their time. */
+export interface OverlappingApprovals {
+  /** The values to put back, for the record as it now stands (`live`). */
+  valuesFor(live: Values): Values;
+}
+
+/**
+ * The approvals whose changes are put back as `request`'s approval ends: its
+ * own, and those that ended before it and left theirs. `undefined` where it is
+ * its own alone and no other approval was approved since it opened, so that
+ * its held set is the answer (`carriedPriorValues`).
+ */
+export async function overlappingApprovals(host: OverlapHost, request: Row): Promise<OverlappingApprovals | undefined> {
+  const found = await host.engine.find('sys_approval_request', {
+    where: { object_name: request.object_name, record_id: request.record_id },
+    fields: [
+      'id', 'status', 'flow_run_id', 'root_run_id', 'created_at', 'completed_at', 'node_config_json', HELD_READINGS_COLUMN,
+    ],
+    orderBy: [{ field: 'created_at', order: 'desc' }], limit: RECORD_SCAN_LIMIT, context: host.systemContext,
+  });
+  // The closing request as it now stands, never as an earlier read had it.
+  const rows = (Array.isArray(found) ? [...found].reverse() : []).map((r: Row) =>
+    (String(r?.id) === String(request.id) ? { ...r, ...request } : r));
+  if (!rows.some((r) => String(r.id) === String(request.id))) rows.push(request);
+  const others = rows.filter((r) => isOfAnotherApproval(r, request));
+  if (others.length === 0) return undefined;
+
+  const groups = new Map<string, Row[]>();
+  for (const r of others) groups.set(approvalKeyOf(r), [...(groups.get(approvalKeyOf(r)) ?? []), r]);
+  const newestOf = (requests: Row[]): Row => requests[requests.length - 1];
+  const abandoned = await abandonedAmong(host, [...groups.values()].map(newestOf));
+  const own = asApproval(rows.filter((r) => !isOfAnotherApproval(r, request)));
+  const rest = [...groups.values()].map((requests) => asApproval(requests, abandoned.get(newestOf(requests))));
+
+  // The last approval that was approved: what the record held then stands.
+  let approvedAt = -Infinity;
+  let approved: Values | undefined;
+  for (const a of rest) {
+    const last = newestOf(a.requests);
+    if (a.open || a.endedAt !== undefined || last.status !== 'approved') continue;
+    const at = timeOf(last.completed_at);
+    if (at > approvedAt) [approvedAt, approved] = [at, storedHeldReadings(last)?.opening_reading];
+  }
+
+  const ending = endingWith(own, rest);
+  if (ending.length === 1 && approvedAt < own.openedAt) return undefined;
+  const statusFields = new Set([own, ...rest].map((a) => a.statusField));
+  const readings = readingsOf([own, ...rest]);
+  return {
+    valuesFor: (live) => earliestOf(
+      ending.filter((a) => a.restores).flatMap((a) => changesOf(a, readings, live, { at: approvedAt, values: approved })), statusFields,
+    ),
+  };
+}
+
+function asApproval(requests: Row[], abandonedAt?: number): Approval {
+  const last = requests[requests.length - 1];
+  const open = isOpen(last);
+  const endedAt = open ? undefined
+    : last.status === 'rejected' || last.status === 'recalled' ? timeOf(last.completed_at) : abandonedAt;
+  const config = parseJson<Values>(last.node_config_json, {});
+  const field = config?.approvalStatusField;
+  return {
+    requests,
+    openedAt: timeOf(requests[0].created_at),
+    ...(endedAt !== undefined ? { endedAt } : {}),
+    open,
+    statusField: typeof field === 'string' && field ? field : null,
+    restores: config?.restorePriorValues !== false,
+  };
+}
+
+/**
+ * `own`, and every approval that ended before it and put nothing back because
+ * of it: one of `own`'s requests opened while that approval was on the record,
+ * or while one was that had left its changes the same way. Not one that still
+ * waits for another open approval, which then puts its changes back.
+ */
+function endingWith(own: Approval, rest: readonly Approval[]): Approval[] {
+  const openedDuring = (a: Approval, since: number, until: number) =>
+    a.requests.some((r) => timeOf(r.created_at) > since && timeOf(r.created_at) <= until);
+  const out = [own];
+  for (let i = 0; i < out.length; i++) {
+    for (const a of rest) {
+      if (out.includes(a) || a.endedAt === undefined) continue;
+      if (out[i].endedAt !== undefined && out[i] !== own && out[i].endedAt! < a.endedAt) continue;
+      if (openedDuring(out[i], a.openedAt, a.endedAt)) out.push(a);
+    }
+  }
+  return out.filter((a) => a === own || !rest.some((o) => o.open && openedDuring(o, a.openedAt, Infinity)));
+}
+
+/** Every reading of the record the approvals took, oldest first. */
+function readingsOf(approvals: readonly Approval[]): Reading[] {
+  const out: Reading[] = [];
+  for (const a of approvals) {
+    const saved = storedHeldReadings(a.requests[0])?.prior_values;
+    if (isValues(saved)) out.push({ at: a.openedAt, values: savedOver(saved, storedHeldReadings(a.requests[0])!) });
+    for (const r of a.requests) {
+      const held = storedHeldReadings(r);
+      if (held?.opening_reading) out.push({ at: timeOf(r.created_at), values: held.opening_reading });
+      if (held?.send_back_reading && held.send_back_read_at) out.push({ at: timeOf(held.send_back_read_at), values: held.send_back_reading });
+    }
+  }
+  return out.filter((r) => Number.isFinite(r.at)).sort((a, b) => a.at - b.at);
+}
+
+/** The fields of the first request's set that its triggering save changed, without those a revise window added. */
+function savedOver(prior: Values, first: HeldReadings): Values {
+  const opening = first.opening_reading;
+  return Object.fromEntries(Object.entries(prior).filter(([f, v]) => !opening || !(f in opening) || !sameHeldValue(opening[f], v)));
+}
+
+/** What `approval` changed on the record since `since`: each field with the value it replaced, and when that was read. */
+function changesOf(approval: Approval, readings: readonly Reading[], live: Values, since: { at: number; values?: Values }): Reading[] {
+  const { requests, openedAt } = approval;
+  const out: Reading[] = [];
+  const first = storedHeldReadings(requests[0]);
+  // A set that is `null` (no update of the record started the approval) or not
+  // recorded holds no value, and a revision does not grow it (R3, R8).
+  if (!isValues(first?.prior_values)) return out;
+  out.push({ at: openedAt, values: savedOver(first.prior_values, first) });
+  for (const [i, r] of requests.entries()) {
+    const held = storedHeldReadings(r);
+    const sentBackAt = timeOf(held?.send_back_read_at);
+    if (!held?.send_back_reading || !Number.isFinite(sentBackAt)) continue;
+    // The fields that joined the set as this window closed.
+    const joined = isValues(held.prior_values) ? Object.entries(held.prior_values).filter(([f, v]) =>
+      f in held.send_back_reading! && sameHeldValue(held.send_back_reading![f], v)) : [];
+    out.push({ at: sentBackAt, values: Object.fromEntries(joined) });
+    // And those that joined it earlier and changed again: any later reading
+    // taken in the window that differs from the one it opened on.
+    const next = requests.slice(i + 1).find((one) => timeOf(one.created_at) > sentBackAt);
+    const closedAt = next ? timeOf(next.created_at) : approval.endedAt ?? Infinity;
+    const spans = sentBackAt < since.at && since.at < closedAt;
+    if (spans && !next) continue;
+    const from: Reading | undefined = spans ? (since.values && { at: since.at, values: since.values }) : { at: sentBackAt, values: held.send_back_reading };
+    if (!from) continue;
+    const later = readings.filter((one) => one.at > from.at && one.at <= closedAt).map((one) => one.values);
+    if (closedAt === Infinity) later.push(live);
+    out.push({
+      at: from.at,
+      values: Object.fromEntries(Object.entries(from.values).filter(([f, v]) => later.some((one) => f in one && !sameHeldValue(one[f], v)))),
+    });
+  }
+  return out.filter((one) => one.at >= since.at);
+}
+
+/** Per field, the value read first. */
+function earliestOf(changes: Reading[], except: ReadonlySet<string | null>): Values {
+  const out: Values = {};
+  for (const { values } of changes.sort((a, b) => a.at - b.at)) {
+    for (const [f, v] of Object.entries(values)) if (!(f in out) && !except.has(f)) out[f] = v;
+  }
+  return out;
+}

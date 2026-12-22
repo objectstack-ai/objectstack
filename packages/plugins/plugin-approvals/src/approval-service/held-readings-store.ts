@@ -3,7 +3,7 @@
 /**
  * [ADR-0019 R2 / R3 / R8, #40399] What a request holds of its record beside the
  * snapshot, as the approvals plugin writes it: `sys_approval_request.prior_values_json`,
- * one JSON value with four members.
+ * one JSON value with three members.
  *
  *  - `prior_values` — for each field the triggering save changed (R2), the
  *    value it held before that save. `null` when an update of this record did
@@ -17,10 +17,6 @@
  *    the revise window opened (R8). Only on a request that was sent back.
  *    [N4] Beside it, `send_back_read_at`: when that reading was taken (ISO
  *    text). It names no field and no value.
- *  - `handed_over_values` — the older values another approval left to this one
- *    as it ended without approving, while this one was open on the record
- *    (`prior-values-handover.ts`). `prior_values` stays what this approval's
- *    own save replaced; only the restore reads this member, and it goes first.
  *
  * This module computes and stores them; `rows.ts` serves them, and the
  * redaction seams narrow them per reader as they narrow the snapshot
@@ -46,8 +42,6 @@ export interface HeldReadings {
   send_back_reading?: Record<string, unknown>;
   /** [N4] When {@link send_back_reading} was taken (ISO text); read by {@link carriedPriorValues}. */
   send_back_read_at?: string;
-  /** The older values another approval on the record left to this one; read by the restore alone. */
-  handed_over_values?: Record<string, unknown>;
   /**
    * [N8] Why `prior_values` is absent (not recorded), as the opening knew it:
    * an earlier request of the approval was opened before requests recorded
@@ -85,7 +79,7 @@ const isPlainObject = (v: unknown): v is Record<string, unknown> =>
   v !== null && typeof v === 'object' && !Array.isArray(v);
 
 /** Key-order-blind equality of two stored values (JSON-shaped). */
-function sameValue(a: unknown, b: unknown): boolean {
+export function sameHeldValue(a: unknown, b: unknown): boolean {
   return JSON.stringify(canonical(a ?? null)) === JSON.stringify(canonical(b ?? null));
 }
 
@@ -173,7 +167,7 @@ export function priorValuesOf(
   const out: Record<string, unknown> = {};
   for (const f of kind) {
     if (!(f in record) && !(f in previous)) continue;
-    if (sameValue(record[f], previous[f])) continue;
+    if (sameHeldValue(record[f], previous[f])) continue;
     out[f] = previous[f] === undefined ? null : previous[f];
   }
   return out;
@@ -197,7 +191,7 @@ export function grownPriorValues(
   for (const f of fields) {
     if (f in prior) continue;
     if (!(f in sendBackReading) && !(f in live)) continue;
-    if (sameValue(live[f], sendBackReading[f])) continue;
+    if (sameHeldValue(live[f], sendBackReading[f])) continue;
     grown ??= { ...prior };
     grown[f] = sendBackReading[f] === undefined ? null : sendBackReading[f];
   }
@@ -269,7 +263,7 @@ export function carriedPriorValues(
       // This request READ the value itself where its own send-back reading
       // holds it: the field joined the set here, at the window's close.
       const own = held.send_back_reading;
-      if (Number.isFinite(readAt) && isPlainObject(own) && f in own && sameValue(own[f], v)) {
+      if (Number.isFinite(readAt) && isPlainObject(own) && f in own && sameHeldValue(own[f], v)) {
         candidate.readAt = Math.min(candidate.readAt ?? Infinity, readAt);
       }
     }
@@ -287,24 +281,6 @@ export function carriedPriorValues(
     }
   }
   return { carried: merged };
-}
-
-/**
- * `carried` with the older values other approvals left to this one over it
- * ({@link HeldReadings.handed_over_values}), read off its requests, oldest
- * first; a later handover comes from an approval that opened earlier, so it
- * goes over an earlier one. `carried` itself where nothing was handed over.
- */
-export function withHandedOverValues(
-  requests: readonly unknown[],
-  carried: Record<string, unknown> | null,
-): Record<string, unknown> | null {
-  let out = carried;
-  for (const row of requests) {
-    const handed = storedHeldReadings(row)?.handed_over_values;
-    if (isPlainObject(handed)) out = { ...(out ?? {}), ...handed };
-  }
-  return out;
 }
 
 /** One distinct value of a field across the approval's requests, and the earliest time a request read it itself. */

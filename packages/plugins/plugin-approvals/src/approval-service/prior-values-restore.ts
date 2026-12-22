@@ -51,8 +51,8 @@
  * without refusing) is recorded as not landed.
  *
  * What it reads: the approval's set as stored, with the system read
- * (`carriedPriorValues` over every request of the approval), with the older
- * values another approval left to it over it (`prior-values-handover.ts`),
+ * (`carriedPriorValues` over every request of the approval), and, where other
+ * approvals overlap it on the record, theirs (`overlapping-approvals.ts`),
  * never the shape
  * a reader is served. A set that is not recorded restores nothing, from no
  * guess, and the outcome says why (N8).
@@ -80,10 +80,10 @@ import {
   grownPriorValues,
   heldFieldKindOf,
   storedHeldReadings,
-  withHandedOverValues,
 } from './held-readings-store.js';
 import { uid } from './ids.js';
 import type { ApprovalEngine, ApprovalServiceOptions } from './options.js';
+import { overlappingApprovals, type OverlappingApprovals } from './overlapping-approvals.js';
 import { parseJson } from './parse-json.js';
 import { fieldTypesOf, sameFieldValue, type FieldValueDef } from './stored-value-equality.js';
 
@@ -151,10 +151,7 @@ export function restoreSwitchedOff(request: Record<string, any>): boolean {
 }
 
 /** The requests of `request`'s approval on its record, oldest first, read as the system. */
-export async function approvalRequests(
-  host: Pick<PriorValuesRestoreHost, 'engine' | 'systemContext'>,
-  request: Record<string, any>,
-): Promise<unknown[]> {
+async function approvalRequests(host: PriorValuesRestoreHost, request: Record<string, any>): Promise<unknown[]> {
   const scope = request.root_run_id
     ? { root_run_id: request.root_run_id }
     : request.flow_run_id ? { flow_run_id: request.flow_run_id } : { id: request.id };
@@ -166,7 +163,6 @@ export async function approvalRequests(
     context: host.systemContext,
   });
   const list = Array.isArray(rows) ? [...rows].reverse() : [];
-  if (!(HELD_READINGS_COLUMN in request)) return list;
   // The closing request as it now stands, never as an earlier read had it.
   const own = list.findIndex((r: any) => String(r?.id) === String(request.id));
   if (own >= 0) list[own] = { ...(list[own] as object), [HELD_READINGS_COLUMN]: request[HELD_READINGS_COLUMN] };
@@ -174,7 +170,7 @@ export async function approvalRequests(
   return list;
 }
 
-export async function readRecord(host: Pick<PriorValuesRestoreHost, 'engine' | 'systemContext'>, object: string, recordId: string): Promise<Record<string, any> | undefined> {
+async function readRecord(host: PriorValuesRestoreHost, object: string, recordId: string): Promise<Record<string, any> | undefined> {
   const rows = await host.engine.find(object, { where: { id: recordId }, limit: 1, context: host.systemContext });
   const row = Array.isArray(rows) ? rows[0] : rows;
   return isPlainObject(row) ? row : undefined;
@@ -188,7 +184,7 @@ async function hasRestoreRow(host: PriorValuesRestoreHost, requestId: string): P
 }
 
 /** The decision for one reading of the record: what to write, and what each field becomes. */
-export function decide(
+function decide(
   prior: Record<string, unknown>,
   live: Record<string, any>,
   opening: Record<string, unknown> | undefined,
@@ -415,10 +411,10 @@ export async function restorePriorValues(
   if (!requestId || !object || !recordId || restoreSwitchedOff(request)) return undefined;
 
   let prior: Record<string, unknown> | null | undefined;
+  let overlap: OverlappingApprovals | undefined;
   try {
     if (await hasRestoreRow(host, requestId)) return undefined;
-    const requests = await approvalRequests(host, request);
-    const carry = carriedPriorValues(requests);
+    const carry = carriedPriorValues(await approvalRequests(host, request));
     if (!carry || carry.carried === undefined) {
       const notRecorded = carry?.unrecorded ?? 'opened_before_recording';
       host.logger?.warn?.('[approvals] the request ended without its approval and its prior values are not recorded: the record was not put back', {
@@ -426,21 +422,25 @@ export async function restorePriorValues(
       });
       return { status: 'not_recorded', restored: [], skipped: [], notRecorded };
     }
-    prior = withHandedOverValues(requests, carry.carried);
+    prior = carry.carried;
+    overlap = await overlappingApprovals(host, request);
   } catch (err: any) {
     host.logger?.warn?.('[approvals] the request ended without its approval and its prior values could not be read: the record was not put back', {
       ...log, error: err?.message ?? String(err),
     });
     return { status: 'not_recorded', restored: [], skipped: [], notRecorded: 'unreadable' };
   }
-  if (!isPlainObject(prior)) return undefined;
+  if (!isPlainObject(prior)) {
+    if (!overlap) return undefined;
+    prior = {};
+  }
 
   const held = storedHeldReadings(request) ?? {};
   // [N7] Only a request that ends in its revise window can grow its set (R8
   // ▲9). Any other request with an empty set restores nothing, known before
   // the record is read: no row, no outcome, no notice.
   const inWindow = request.status === 'returned' && !!held.send_back_reading;
-  if (!inWindow && Object.keys(prior).length === 0) return undefined;
+  if (!overlap && !inWindow && Object.keys(prior).length === 0) return undefined;
   const config = parseJson<Record<string, unknown>>(request.node_config_json, {});
   const statusField = typeof config?.approvalStatusField === 'string' ? config.approvalStatusField : null;
   const types = fieldTypesOf(host.engine, object);
@@ -475,7 +475,9 @@ export async function restorePriorValues(
       set = prior;
       // [R8 ▲9] A request that ends in its revise window grows the set by the
       // window's first changes, as a recall from the window grew it.
-      if (inWindow && held.send_back_reading) {
+      if (overlap) {
+        set = overlap.valuesFor(live);
+      } else if (inWindow && held.send_back_reading) {
         const kind = heldFieldKindOf(host.engine, object, statusField) ?? Object.keys(live);
         set = (grownPriorValues(prior, held.send_back_reading, live, kind) as Record<string, unknown>) ?? prior;
       }

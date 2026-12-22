@@ -2,13 +2,13 @@
 '@objectstack/plugin-approvals': patch
 ---
 
-fix(approvals): an approval that ends without approving leaves the record to another approval that opened on it since
+fix(approvals): where approvals overlap on one record, one that ends without approving puts back the last approved values
 
 Clause-②: no
 Metadata-protocol: none
 
-When a request is rejected, recalled or closed because its run ended, the record's values stay as they are if another approval opened on the record after this approval began, and that one was approved or is still open. If the other one was itself rejected, recalled or abandoned between two steps, or there is none, the record is put back, as before.
+A returned request does not hold its record, so another approval can open on it before the first one ends. When an approval is rejected, recalled or closed because its run ended, each field it changed now goes back to the value of the last approval on the record that was approved, or, where none was, to the earliest value. A value that somebody else changed meanwhile, outside any approval, stays.
 
-An approval that leaves the record to one that is still open also leaves its older values with it. If that one is rejected or recalled too, the record goes back to its values from before both, in whatever order they end. If it is approved, its own values stay. Each request still shows the prior values it was opened with.
+While another approval that opened since is still open, no value is put back: the approval that ends last puts back the fields of all of them. Changes made in a revise window during which another approval was approved, and not submitted again, stay on the record. Each request still shows the prior values it was opened with. With no other approval on the record, nothing changes.
 
 A returned request that is closed writes its status field only where no newer approval writes the same one; a newer approval that was abandoned between two steps does not count. A pending request writes its own.
