@@ -2752,7 +2752,7 @@ export class ObjectQL implements IObjectQLEngine {
   private async masterDetailHeadersCallerReads(
     master: string,
     ids: ReadonlyArray<unknown>,
-    context: ExecutionContext | undefined,
+    context: ExecutionContext | undefined, faults?: 'as-missing' | 'throw', // [#42785]
   ): Promise<ReadonlySet<string>> {
     // [#25522 cut 10] The body moved to `engine-referential-integrity.ts`, its docblock with it (see `ReferentialIntegrityHost`).
     const readLogger = () => this.logger;
@@ -2760,7 +2760,7 @@ export class ObjectQL implements IObjectQLEngine {
       find: (...a) => this.find(...a),
       get logger() { return readLogger(); },
     };
-    return masterDetailHeadersCallerReads.call(host, master, ids, context);
+    return masterDetailHeadersCallerReads.call(host, master, ids, context, faults);
   }
 
   private async settleMasterDetailLanding<H>(args: {

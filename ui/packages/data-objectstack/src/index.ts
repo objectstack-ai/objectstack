@@ -5959,8 +5959,10 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
    * `GET /api/v1/data/:object/export?template=true` (objectui#9600).
    *
    * Same route as {@link exportDownload}, with the server's template switch. It
-   * sends only `template=true`: the server refuses the export's row parameters
-   * on a template request, and its answer is always an xlsx workbook.
+   * sends `template=true` and, when the caller names the columns, `fields`: the
+   * server refuses the export's row parameters on a template request, and its
+   * answer is always an xlsx workbook. A related list's import names every column
+   * but the parent it already fills (objectstack#42538).
    *
    * The server writes the template's labels in the request's locale, and the
    * import accepts a translated label only in its own request's locale. The
@@ -5970,11 +5972,12 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
    * stamps the client's locale the same way. Both requests then carry the same
    * locale.
    */
-  async downloadImportTemplate(resource: string): Promise<Blob> {
+  async downloadImportTemplate(resource: string, options?: { fields?: readonly string[] }): Promise<Blob> {
     const locale = this.client.getLocale();
+    const fields = options?.fields ?? [];
     return this.fetchExportBlob(
       resource,
-      new URLSearchParams({ template: 'true' }),
+      new URLSearchParams({ template: 'true', ...(fields.length > 0 ? { fields: fields.join(',') } : {}) }),
       locale ? { 'Accept-Language': locale } : undefined,
     );
   }
