@@ -7,7 +7,8 @@ import { FieldWidgetComponentProps } from './types.js';
 import { toDomProps } from './toDomProps.js';
 import { useUploadingSignal } from './useUploadingSignal.js';
 import { useUploadingScopeHold } from './uploadingScope.js';
-import type { TranslateFn } from './file-size-guard.js';
+import { maxSizeError, type TranslateFn } from './file-size-guard.js';
+import { acceptError } from './file-accept-guard.js';
 // The error row for a failed OR incomplete upload — the same translated keys
 // FileField and ImageField render for the same outcomes (objectui#7699).
 import { uploadErrorMessage } from './upload-error-message.js';
@@ -23,6 +24,9 @@ import { getPersonInitials } from './personDisplay.js';
 
 /** The largest picture a pick may be, in MB: the guard and the hint under the button read this one number. */
 const MAX_AVATAR_MB = 5;
+
+/** What a pick may be: the native picker's filter and the guard behind it read this one value. */
+const AVATAR_ACCEPT = 'image/*';
 
 /**
  * Avatar field widget - provides an avatar/profile picture uploader.
@@ -50,7 +54,7 @@ export function AvatarField({ value, onChange, field, readonly, onUploadingChang
   const { upload } = useUpload();
   const { t } = useObjectTranslation();
   const [uploading, setUploading] = React.useState(false);
-  /** The last pick's failure, cleared on the next attempt. */
+  /** The last pick's failure, a refusal before the upload or a failed upload, cleared on the next attempt. */
   const [uploadError, setUploadError] = React.useState<string | null>(null);
   // The display view of a just-uploaded avatar, keyed by its new `sys_file`
   // id: the id the field now holds carries no URL of its own, so this keeps
@@ -77,19 +81,16 @@ export function AvatarField({ value, onChange, field, readonly, onUploadingChang
     if (fileInputRef.current) fileInputRef.current.value = '';
     if (!file) return;
 
-    // Check file type
-    if (!file.type.startsWith('image/')) {
-      console.error('Please select an image file');
-      return;
-    }
+    // Refused before anything touches the network, type first, with the
+    // sentences ImageField and FileField give the same picks. A pick the
+    // browser could not type is weighed as unknown binary: `acceptError` admits
+    // an untyped pick, and this field takes only what is known to be a picture.
+    const rejection =
+      acceptError(t as TranslateFn, { name: file.name, type: file.type || 'application/octet-stream' }, AVATAR_ACCEPT)
+      ?? maxSizeError(t as TranslateFn, file, MAX_AVATAR_MB * 1024 * 1024);
+    setUploadError(rejection);
+    if (rejection) return;
 
-    // Check file size
-    if (file.size > MAX_AVATAR_MB * 1024 * 1024) {
-      console.error(`File size must be less than ${MAX_AVATAR_MB}MB`);
-      return;
-    }
-
-    setUploadError(null);
     // Released only after `onChange` has handed the value over — see
     // FileField's pipeline.
     const releaseScope = holdScope();
@@ -161,7 +162,7 @@ export function AvatarField({ value, onChange, field, readonly, onUploadingChang
         <input
           ref={fileInputRef}
           type="file"
-          accept="image/*"
+          accept={AVATAR_ACCEPT}
           onChange={handleFileSelect}
           className="hidden"
         />
@@ -195,8 +196,9 @@ export function AvatarField({ value, onChange, field, readonly, onUploadingChang
         <p className="text-xs text-muted-foreground">
           {t('form.maxFileSize', { defaultValue: 'Max size: {{size}}', size: `${MAX_AVATAR_MB} MB` })}
         </p>
-        {/* A failed or refused pick — same presentation as ImageField's row. */}
-        {uploadError && <p className="text-xs text-destructive">{uploadError}</p>}
+        {/* A failed or refused pick — same presentation as ImageField's row,
+            announced: nothing else on the field changes when a pick is refused. */}
+        {uploadError && <p role="alert" className="text-xs text-destructive">{uploadError}</p>}
       </div>
     </div>
   );

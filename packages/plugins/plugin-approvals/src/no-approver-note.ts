@@ -33,7 +33,9 @@ import {
   type ApprovalTextParam,
 } from './approval-notification-text.js';
 import { enMessages, type ApprovalMessageId } from './translations/messages.js';
-import { slatePositions, type ApprovalSentenceRender, type PositionLabelOf } from './admin-rescue-note.js';
+import {
+  APPROVER_TYPE_WORDS, slatePositions, type ApprovalSentenceRender, type PositionLabelOf,
+} from './admin-rescue-note.js';
 import { isPlatformAdminAddress, slateNamesAPerson } from './approver-address.js';
 import { positionLabelKey } from './reader-locale-labels.js';
 
@@ -64,20 +66,6 @@ export function noApproverSlots(slate: readonly string[]): string[] | undefined 
   return slots.length ? slots : undefined;
 }
 
-/**
- * The catalog word of each approver type a no-approver slot is written under
- * (`resolveApproverSpec`'s `type:value` fallback). The `en` word IS the type's
- * machine token, so the English reads as it always did. A slot of any other
- * type (a stored `role:` or `queue:` slot, a `bu` dialect) is named by its
- * token, in every language, as the administrators' note names one.
- */
-const APPROVER_TYPE_WORDS: Readonly<Record<string, ApprovalMessageId>> = {
-  position: 'approvalApproverTypePosition',
-  team: 'approvalApproverTypeTeam',
-  department: 'approvalApproverTypeDepartment',
-  org_membership_level: 'approvalApproverTypeOrgMembershipLevel',
-};
-
 /** One literal of a slate, split at its first `:`. */
 interface Slot {
   readonly type: string;
@@ -96,10 +84,10 @@ function slotValue(slot: Slot, positionLabel: PositionLabelOf | undefined): stri
   return (slot.type === 'position' && positionLabel?.(slot.value)) || slot.value;
 }
 
-/** One slot's clause, `type 'value'`: in English, or in `render`'s language. */
+/** One slot's clause, `type 'value'`: in the English the row stores (the type's token), or in `render`'s language. */
 function slotClause(slot: Slot, value: string, render: ApprovalSentenceRender | undefined): string {
   const word = APPROVER_TYPE_WORDS[slot.type];
-  const english = interpolate(enMessages.approvalNoApproverSlot, { type: word ? enMessages[word] : slot.type, value });
+  const english = interpolate(enMessages.approvalNoApproverSlot, { type: slot.type, value });
   if (!render) return english;
   const type = word ? render(approvalMessageKey(word), {}) : slot.type;
   return (type !== undefined ? render(approvalMessageKey('approvalNoApproverSlot'), { type, value }) : undefined)
