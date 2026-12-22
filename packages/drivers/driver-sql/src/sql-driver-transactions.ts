@@ -9,7 +9,8 @@
  * A MOVE, not a redesign. Each function below is the body of the `SqlDriver`
  * method of the same name as it stood, re-indented one level and otherwise
  * unedited: the same open-transaction count, the same release on every close,
- * the same guard.
+ * the same guard. One body has changed since the move: `commit` reads the
+ * database's answer (see {@link commit}).
  *
  * `releaseTransaction` did NOT move. Its body deletes from the
  * `openTransactions` set (`this.openTransactions.delete(`), and the series
@@ -46,6 +47,7 @@
  * the published surface does not move.
  */
 
+import { StandardErrorCode } from '@objectstack/spec/api';
 import type { Knex } from 'knex';
 import type { SqlDriver } from './sql-driver.js';
 
@@ -90,10 +92,62 @@ export function assertBareKnexSafe(this: Pick<TransactionHost, 'activeTransactio
   );
 }
 
-/** The body of `SqlDriver#commit`; the method's docblock there is its contract. */
+/**
+ * PostgreSQL answered this COMMIT with a rollback.
+ *
+ * Once a statement fails inside a PostgreSQL transaction, the transaction is
+ * aborted, whether or not the caller caught that error. COMMIT then rolls
+ * everything back, answers the command tag `ROLLBACK` and raises nothing.
+ * `DATABASE_ERROR` / 500, as for every fault this driver cannot attribute to
+ * the request: the statement that failed was refused earlier, to a caller that
+ * caught it, so all this door knows is that nothing was stored.
+ */
+function commitRolledBackError(): Error {
+  const err = new Error(
+    'The database rolled this transaction back instead of committing it, so nothing written inside it was ' +
+      'stored. A statement inside the transaction had failed and its error was caught; PostgreSQL then keeps ' +
+      'none of the transaction. Let that error end the transaction, or run the statement that may fail outside it.',
+  ) as Error & { code?: string; status?: number };
+  err.code = StandardErrorCode.enum.DATABASE_ERROR;
+  err.status = 500;
+  return err;
+}
+
+/** What a SQLite connection offers, synchronously, on `better-sqlite3` and `libsql`. */
+interface SqliteConnectionFace {
+  readonly inTransaction?: unknown;
+  exec?: (sql: string) => unknown;
+}
+
+/**
+ * The body of `SqlDriver#commit`; the method's docblock there is its contract.
+ *
+ * It resolves only when the database committed. `await trx.commit()` alone does
+ * not say so, on two counts measured on knex 3.3:
+ *
+ *  - knex catches a COMMIT the database refused (a deferred constraint, a lost
+ *    connection, SQLite's `SQLITE_BUSY`) and resolves `commit()` anyway. The
+ *    refusal reaches only the handle's `executionPromise`, so that is awaited
+ *    too, and the database's own error is thrown as it came, like any refused
+ *    write's.
+ *  - PostgreSQL does not refuse the COMMIT of an aborted transaction; it answers
+ *    `ROLLBACK`. The answer's command tag is read for that.
+ *
+ * A SQLite COMMIT refused with `SQLITE_BUSY` leaves the transaction OPEN on the
+ * connection. knex hands that connection to the next caller, whose own commit
+ * would store the rows refused here. So the connection is rolled back inside
+ * the failure event, before knex settles the transaction and releases it.
+ */
 export async function commit(this: Pick<TransactionHost, 'releaseTransaction'>, transaction: unknown): Promise<void> {
   try {
-    await (transaction as Knex.Transaction).commit();
+    const trx = transaction as Knex.Transaction;
+    const connection: SqliteConnectionFace | undefined = await trx.client?.acquireConnection?.();
+    trx.client?.once?.('query-error', () => {
+      if (connection?.inTransaction === true) connection.exec?.('ROLLBACK');
+    });
+    const answer = (await trx.commit()) as { response?: { command?: unknown } } | undefined;
+    await trx.executionPromise;
+    if (answer?.response?.command === 'ROLLBACK') throw commitRolledBackError();
   } finally {
     this.releaseTransaction(transaction);
   }

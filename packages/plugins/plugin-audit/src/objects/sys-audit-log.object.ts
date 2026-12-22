@@ -196,9 +196,10 @@ export const SysAuditLog = ObjectSchema.create({
       columns: ['created_at', 'action', 'record_id', 'user_id'],
       // `restore` was removed (#8315) while no writer emitted it, and came back
       // WITH its writer (#40300): `restore-audit.ts` records a recycle-bin
-      // restore. The other three are what `actionFor()` in `audit-writers.ts`
-      // emits.
-      filter: [{ field: 'action', operator: 'in', value: ['create', 'update', 'delete', 'restore'] }],
+      // restore. `purge` joined with its writer (`recycle-bin-removal-audit.ts`):
+      // the removal that cannot be undone belongs beside the delete it finishes.
+      // The other three are what `actionFor()` in `audit-writers.ts` emits.
+      filter: [{ field: 'action', operator: 'in', value: ['create', 'update', 'delete', 'restore', 'purge'] }],
       sort: [{ field: 'created_at', order: 'desc' }],
       showRecordCount: false,
     },
@@ -553,6 +554,9 @@ export const SysAuditLog = ObjectSchema.create({
           // called from plugin-auth's account hooks), appended.
           { label: 'Identity Linked', value: 'identity_linked' },
           { label: 'Identity Unlinked', value: 'identity_unlinked' },
+          // Writer-first (`recycle-bin-removal-audit.ts`), appended: a recycle-bin
+          // entry purged, or an object's bin emptied, by a person.
+          { label: 'Permanent Delete', value: 'purge' },
         ],
         label: 'Action',
         required: true,

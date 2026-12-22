@@ -90,6 +90,7 @@ import type {
   UniqueConstraintMember,
 } from './sql-driver.js';
 import { postgresTableNameCollisionError, singleColumnUniqueColumns } from './sql-driver.js';
+import { postgresRelationSpellings, tableIntrospectionError } from './sql-driver-introspection-table.js';
 import { introspectOracleSchema } from './sql-driver-oracle-introspection.js';
 import {
   applyIndexKeyParts,
@@ -534,6 +535,10 @@ export async function introspectPrimaryKeys(
       // same addressing reasons as above. `indnkeyatts` exists on PG 11+;
       // this driver already requires 9.4+ syntax (`WITH ORDINALITY`) and CI
       // runs 16.
+      //
+      // The name is bound quoted, as the catalog spells it — see
+      // `postgresRelationSpellings`. The second arm is the THROWING cast, so a
+      // relation that does not exist is still an error here, not "no key".
       const result = await this.knex.raw(
         `
           SELECT a.attname as column_name
@@ -542,12 +547,12 @@ export async function introspectPrimaryKeys(
           JOIN pg_attribute a
             ON a.attrelid = i.indrelid
             AND a.attnum = k.attnum
-          WHERE i.indrelid = ?::regclass
+          WHERE i.indrelid = COALESCE(to_regclass(?), (?::text)::regclass)
             AND i.indisprimary
             AND k.ord <= i.indnkeyatts
           ORDER BY k.ord
         `,
-        [tableName],
+        postgresRelationSpellings(tableName),
       );
 
       for (const row of result.rows) {
@@ -851,17 +856,26 @@ export async function introspectSchema(this: Pick<IntrospectionHost, 'dialectNam
     // caller cannot correct a short read, and `introspectColumns` has never
     // swallowed — so a partially-readable database fails the whole-schema
     // introspection loudly instead of emitting tables whose keys silently
-    // read as absent (#11161). Every in-tree caller of `introspectSchema`
+    // read as absent (#11161), and the failure names the table it stopped at
+    // — see `tableIntrospectionError`. Every in-tree caller of `introspectSchema`
     // already handles a throw (the datasource health check reports
     // `{ ok: false }`, the REST/CLI seams surface the error).
     // On PostgreSQL the columns are read in the table's OWN schema (#24707);
     // the three key reads below already scope to `current_schemas(false)`
     // or resolve along `search_path`, which the refusal above makes
     // unambiguous among base tables.
-    const columns = await this.introspectColumns(tableName, schemaByTable.get(tableName));
-    const foreignKeys = await this.introspectForeignKeys(tableName);
-    const primaryKeys = await this.introspectPrimaryKeys(tableName);
-    const uniqueConstraints = await this.introspectUniqueConstraints(tableName);
+    let columns: IntrospectedColumn[];
+    let foreignKeys: IntrospectedForeignKey[];
+    let primaryKeys: string[];
+    let uniqueConstraints: string[];
+    try {
+      columns = await this.introspectColumns(tableName, schemaByTable.get(tableName));
+      foreignKeys = await this.introspectForeignKeys(tableName);
+      primaryKeys = await this.introspectPrimaryKeys(tableName);
+      uniqueConstraints = await this.introspectUniqueConstraints(tableName);
+    } catch (e) {
+      throw tableIntrospectionError(tableName, e);
+    }
 
     for (const col of columns) {
       if (primaryKeys.includes(col.name)) col.primaryKey = true;
@@ -944,16 +958,17 @@ export async function introspectIndexes(
       // turns into a refusal — a silent fail-open on the identity check.
       // Resolving by OID also removes the ambiguity a schema list would add:
       // two schemas on the path can hold the same table name, and only one of
-      // them is the one a query would hit.
+      // them is the one a query would hit. The name is bound quoted, as the
+      // catalog spells it — see `postgresRelationSpellings`.
       const res: any = await this.knex.raw(
         `SELECT i.relname AS index_name, ix.indisunique AS is_unique, ix.indisprimary AS is_primary,
                   (ix.indpred IS NOT NULL) AS is_partial,
                   pg_get_indexdef(ix.indexrelid) AS indexdef
              FROM pg_index ix
              JOIN pg_class i ON i.oid = ix.indexrelid
-            WHERE ix.indrelid = to_regclass(?)
+            WHERE ix.indrelid = COALESCE(to_regclass(?), to_regclass(?))
             ORDER BY i.relname`,
-        [tableName],
+        postgresRelationSpellings(tableName),
       );
       for (const r of res.rows) {
         const entry = upsert(r.index_name, r.is_unique === true, r.is_primary === true);

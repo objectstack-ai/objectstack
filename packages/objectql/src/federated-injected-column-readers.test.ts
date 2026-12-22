@@ -363,6 +363,11 @@ const READERS: Record<string, Row> = {
     disposition: 'row-value',
     why: "reads the tenant column off the snapshotted root row; a federated row has none, so the entry takes the deleting context's organization",
   },
+  // [#42681] A purge says which organization the entry it removes belongs to, so the audit row lands there.
+  'recycle-bin/purge.ts#purgeRecycleBinEntry :: resolveTenantFieldName()': {
+    disposition: 'row-value',
+    why: "reads the tenant column off the recycle bin's own entry, a row of a platform table the engine provisions, never of the federated object the entry came from",
+  },
   // [#30237] A restore's unique probe scopes a per-organization value to the snapshotted row's own organization.
   'recycle-bin/restore.ts#judgeRestore :: resolveTenantFieldName()': {
     disposition: 'row-value',
@@ -493,6 +498,10 @@ const READERS: Record<string, Row> = {
   },
   // The update stamps an all-dropped update leaves unwritten: a set of payload KEYS, judged
   // against the payload in hand, never a column read.
+  'engine-update-payload-id.ts#withoutAddressOnFederatedWrite :: isFederatedObject()': {
+    disposition: 'not-a-read',
+    why: 'keeps the row address out of the SET payload of an external table; it reads and names no injected column',
+  },
   'engine-update.ts#<module> :: updated_at': { disposition: 'not-a-read', why: VOCABULARY },
   'engine-update.ts#<module> :: updated_by': { disposition: 'not-a-read', why: VOCABULARY },
   'declared-read-columns.ts#<module> :: created_at': { disposition: 'not-a-read', why: VOCABULARY },
