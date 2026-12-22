@@ -36,6 +36,9 @@ import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+// `customizeOverride.ts` loads the override schema on demand: pay that transform
+// at collection, not inside a case (check:test-source-alias).
+import '@objectstack/spec/kernel';
 import { Workflow } from 'lucide-react';
 import { StudioItemHeader, useStudioItemHeaderFold, useStudioTabRowFold, type StudioFoldedTool } from './StudioItemHeader';
 import { STUDIO_FOLD_LABEL, STUDIO_KIND_CHIP } from './studio-tokens';
