@@ -3429,6 +3429,7 @@ const es = {
         invalidOrigin: "Este sistema no acepta inicios de sesión desde la dirección en la que se abrió esta página. Abre esta página en {{url}} e inténtalo de nuevo.",
         invalidOriginNoUrl: "Este sistema no acepta inicios de sesión desde la dirección en la que se abrió esta página. Ábrelo en la dirección que te dio tu administrador e inténtalo de nuevo.",
         accountDisabled: "Tu cuenta se ha desactivado, por lo que no puedes iniciar sesión. Pide a tu administrador que la vuelva a activar.",
+        serviceUnavailable: "No se puede iniciar sesión en este momento por un problema en el servidor. Espera un momento e inténtalo de nuevo. Si el problema continúa, contacta con tu administrador.",
         passwordTooShort: "Esta contraseña es más corta que la longitud mínima de este sistema. Elige una contraseña más larga o pregunta a tu administrador cuál es el mínimo.",
         passwordTooLong: "Esta contraseña es más larga de lo que permite este sistema. Elige una contraseña más corta.",
         invalidCredentials: "Correo o contraseña inválidos. Tras varios intentos fallidos, el inicio de sesión se pausa durante un tiempo. ¿Olvidaste tu contraseña? Restablécela para iniciar sesión de inmediato.",

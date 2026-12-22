@@ -3477,6 +3477,7 @@ const zhHant = {
         invalidOrigin: "本系統不接受從當前頁面地址發起的登入。請改用 {{url}} 開啟此頁面後重試。",
         invalidOriginNoUrl: "本系統不接受從當前頁面地址發起的登入。請使用管理員提供的地址開啟本系統後重試。",
         accountDisabled: "你的賬號已被停用，無法登入。請聯絡管理員重新啟用。",
+        serviceUnavailable: "伺服器出現問題，暫時無法登入。請稍後再試；如果問題持續，請聯絡管理員。",
         passwordTooShort: "該密碼短於本系統要求的最小長度。請設定更長的密碼，或向管理員詢問最小長度要求。",
         passwordTooLong: "該密碼超過了本系統允許的長度。請設定更短的密碼。",
       },
