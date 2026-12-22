@@ -6809,7 +6809,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     }
 
     // Client-side fallback (csv / json only).
-    const writeClientFile = (rows: any[]) => {
+    const writeClientFile = (rows: ReadonlyArray<Record<string, unknown>>) => {
       const exportData = maxRecords > 0 ? rows.slice(0, maxRecords) : rows;
 
       if (format === 'csv') {

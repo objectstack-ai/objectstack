@@ -472,7 +472,8 @@ describe('objectstack#36408 — the data page keeps its list\'s search, sort, gr
       </MePermissionsProvider>,
     );
     if (waitForRows) await screen.findByText('Globex', undefined, { timeout: 5000 });
-    else await waitFor(() => expect(queries.length).toBeGreaterThan(0), { timeout: 5000 });
+    // A grouped list asks for its groups first, and sends no flat query (objectstack#42687).
+    else await waitFor(() => expect(queries.length + groupQueries.length).toBeGreaterThan(0), { timeout: 5000 });
     await settle();
   }
 
