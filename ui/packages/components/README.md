@@ -140,10 +140,10 @@ from the object field definition the host forwards as the form field's `field`:
 
 ```ts
 // on the object
-fields: {
+const fields = {
   label: { type: 'text', label: 'Label' },
   name: { type: 'text', label: 'API name', suggestFrom: { field: 'label', transform: 'slugify' } },
-}
+};
 ```
 
 - **Create forms only.** Typing `Sales Order` in `label` fills `name` with

@@ -118,10 +118,10 @@ A select governed by the object's blocking `state_machine` validation offers onl
 A `text` field can declare `suggestFrom`, so a create form fills it from another field of the same object while the person types:
 
 ```ts
-fields: {
+const fields = {
   label: { type: 'text', label: 'Label' },
   name: { type: 'text', label: 'API name', suggestFrom: { field: 'label', transform: 'slugify' } },
-}
+};
 ```
 
 Typing `Sales Order` as the label fills the API name with `sales_order`. `slugify`, the only transform, romanises Chinese text as pinyin first. The form stops suggesting once the person edits the target (clearing it counts), keeps a value the form opened with, and never suggests on an edit form.
