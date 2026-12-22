@@ -5188,6 +5188,10 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.agentRun.webSearch.recheck': '重新检查',
   // 宿主按套餐拒绝保存或发布 AI 员工,由 `details.reason` 指明。
   'engine.agentSave.refused.freePlan': '免费版不含 AI 员工，升级套餐前不能保存或发布。',
+  // 套餐不含客户自建智能体时，智能体列表与新建表单上的标记和入口；与 cloud 页面用词一致。
+  'engine.agentPlan.paidFeature': '付费功能',
+  'engine.agentPlan.upgrade': '升级套餐',
+  'engine.agentPlan.listHint': '当前套餐不含 AI 员工，升级后即可新建和发布。',
   // AI 员工运行失败的原因,来自运行记录的失败原因词(`error.reason`,objectstack#42135)。
   'engine.agentRun.failure.limitExceeded': '运行在完成前达到了时间或 token 上限，没有写入',
   'engine.agentRun.failure.roundsExhausted': '运行在完成前用完了所有轮次，没有写入',

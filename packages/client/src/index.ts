@@ -1269,7 +1269,13 @@ export interface DeleteMetaItemOptions {
      * RESOURCE_CONFLICT`, naming the packages and deleting nothing, when two
      * or more hold the item. Naming one of them here is what that refusal
      * prescribes. A named package that holds no row removes nothing
-     * (`reset: false`).
+     * (`reset: false`), unless it ships the item and the read naming it serves
+     * the environment's own customization of it: that row is then removed
+     * (`reset: true`), and the receipt's `message` says so. Not where the
+     * same delete naming no package is refused `403 NOT_OVERRIDABLE`: nothing
+     * is removed there. For a read-only package that takes customizations, `os
+     * migrate packageless-overlays` moves the row into `<package>.custom`, and
+     * naming that package removes it; a kernel package has none.
      *
      * Same member name, same `package` query key and same truthy guard as
      * {@link SaveMetaItemOptions.packageId}, the save door's address for the
@@ -4292,16 +4298,88 @@ export class ObjectStackClient {
         return this.unwrapResponse<{ packages: any[]; total: number }>(res);
       },
 
-      /** Install a package into the environment. */
+      /**
+       * Install a package into the environment. Over an older installed version
+       * this is an upgrade, and the control plane can refuse it with the same
+       * three questions as `upgrade`. Each refusal rejects with
+       * `err.httpStatus` `409` before anything is written:
+       *
+       * - `err.code` `PERMISSION_RECONSENT_REQUIRED`: the version asks for
+       *   permissions this installation was not granted. `err.details.widened`
+       *   names them. Answer with `reconsent: true`.
+       * - `err.code` `ACCESS_UPGRADE_CONFIRMATION_REQUIRED`: the version changes
+       *   what access choices made in this environment cover.
+       *   `err.details.findings` lists each change, with a one-line `describe`.
+       *   Answer with `confirmAccessUpgrade`, the token in
+       *   `err.details.findingSet`.
+       * - `err.code` `SCHEMA_UPGRADE_CONFIRMATION_REQUIRED`: the version renames
+       *   or retypes stored fields. `err.details.findings` says which. Answer
+       *   with `confirmSchemaUpgrade`, the token in `err.details.findingSet`.
+       *
+       * ⛔ Show what the refusal names to the person who decides, and answer only
+       * once they agree. Then call again with the same `body`, its `version` set
+       * to `err.details.version`. One version can be refused for more than one of
+       * them, one after the other: the call that gets through carries every answer.
+       * A token answers only the refusal it came from.
+       *
+       * @example
+       * <!-- os:check -->
+       * ```ts
+       * import type { ObjectStackClient } from '@objectstack/client';
+       *
+       * declare const client: ObjectStackClient;
+       * declare function personAccepts(permissions: Record<string, string[]>): Promise<boolean>;
+       *
+       * const { packages } = client.environments;
+       * try {
+       *   await packages.install('env_1', { packageId: 'com.acme.crm', version: '2.0.0' });
+       * } catch (err) {
+       *   const { code, details } = err as { code?: string; details: { widened: Record<string, string[]> } };
+       *   if (code !== 'PERMISSION_RECONSENT_REQUIRED') throw err;
+       *   if (await personAccepts(details.widened)) {
+       *     await packages.install('env_1', { packageId: 'com.acme.crm', version: '2.0.0' }, { reconsent: true });
+       *   }
+       * }
+       * ```
+       */
       install: async (envId: string, body: {
         packageId: string;
         version?: string;
         settings?: Record<string, unknown>;
         enableOnInstall?: boolean;
+      }, opts?: {
+        /**
+         * The `findingSet` token of the `SCHEMA_UPGRADE_CONFIRMATION_REQUIRED`
+         * refusal this call answers, copied from `err.details.findingSet`. Omit
+         * it unless an install was refused for want of it.
+         */
+        confirmSchemaUpgrade?: string;
+        /**
+         * `true` grants the version the permissions a
+         * `PERMISSION_RECONSENT_REQUIRED` refusal named in `err.details.widened`,
+         * once a person agreed to them. Omit it unless an install was refused for
+         * want of it.
+         */
+        reconsent?: boolean;
+        /**
+         * The `findingSet` token of the `ACCESS_UPGRADE_CONFIRMATION_REQUIRED`
+         * refusal this call answers, copied from `err.details.findingSet` once a
+         * person agreed to the access changes in `err.details.findings`. Omit it
+         * unless an install was refused for want of it.
+         */
+        confirmAccessUpgrade?: string;
       }) => {
         const res = await this.fetch(`${this.baseUrl}/api/v1/cloud/environments/${encodeURIComponent(envId)}/packages`, {
           method: 'POST',
-          body: JSON.stringify(body),
+          // An absent answer is `undefined`, which JSON drops: the body is then
+          // `body` alone. `body` is spread last so an untyped caller that already
+          // puts these wire keys in it still sends them.
+          body: JSON.stringify({
+            confirm_schema_upgrade: opts?.confirmSchemaUpgrade,
+            reconsent: opts?.reconsent,
+            confirm_access_upgrade: opts?.confirmAccessUpgrade,
+            ...body,
+          }),
         });
         return this.unwrapResponse<{ package: any }>(res);
       },
@@ -4360,6 +4438,31 @@ export class ObjectStackClient {
        * changed since (another target version, another version installed in
        * between), the call rejects again, with the new findings and their token.
        *
+       * **An upgrade that asks for permissions this installation was not granted
+       * has to be agreed to.** Without that the call rejects before anything is
+       * written, with `err.httpStatus` `409` and `err.code`
+       * `PERMISSION_RECONSENT_REQUIRED`. `err.details.widened` names the added
+       * permissions by kind (`{ network: ['api.example.com'] }`), and
+       * `err.details.version` the version that asks for them. ⛔ Show them to the
+       * person who decides, and only once they agree call again with
+       * `reconsent: true`. Name that version as `targetVersion`: `reconsent`
+       * carries no token, so it grants whatever the upgraded version asks for.
+       *
+       * **An upgrade that changes what access choices made in this environment
+       * cover has to be confirmed too.** Without that the call rejects before
+       * anything is written, with `err.httpStatus` `409` and `err.code`
+       * `ACCESS_UPGRADE_CONFIRMATION_REQUIRED`. `err.details.findings` lists each
+       * access change, with a one-line `describe` to show to a person, and
+       * `err.details.findingSet` is the token that confirms exactly those. ⛔ Only
+       * once the person who decides agrees to the listed changes, call again with
+       * that token as `confirmAccessUpgrade`, naming the same `targetVersion`.
+       * When the changes are others by then, the call rejects again, with the new
+       * list and its token.
+       *
+       * One upgrade can be refused for more than one of these, one after the
+       * other. The call that gets through carries every answer, and a token
+       * answers only the refusal it came from.
+       *
        * @example
        * <!-- os:check -->
        * ```ts
@@ -4390,11 +4493,30 @@ export class ObjectStackClient {
          * it unless an upgrade was refused for want of it.
          */
         confirmSchemaUpgrade?: string;
+        /**
+         * `true` grants the version the permissions a
+         * `PERMISSION_RECONSENT_REQUIRED` refusal named in `err.details.widened`,
+         * once a person agreed to them. Omit it unless an upgrade was refused for
+         * want of it.
+         */
+        reconsent?: boolean;
+        /**
+         * The `findingSet` token of the `ACCESS_UPGRADE_CONFIRMATION_REQUIRED`
+         * refusal this call answers, copied from `err.details.findingSet` once a
+         * person agreed to the access changes in `err.details.findings`. Omit it
+         * unless an upgrade was refused for want of it.
+         */
+        confirmAccessUpgrade?: string;
       }) => {
         const res = await this.fetch(`${this.baseUrl}/api/v1/cloud/environments/${encodeURIComponent(envId)}/packages/${encodeURIComponent(pkgId)}/upgrade`, {
           method: 'POST',
-          // An absent confirmation is `undefined`, which JSON drops: the body is then `{ targetVersion }` alone.
-          body: JSON.stringify({ targetVersion, confirm_schema_upgrade: opts?.confirmSchemaUpgrade }),
+          // An absent answer is `undefined`, which JSON drops: the body is then `{ targetVersion }` alone.
+          body: JSON.stringify({
+            targetVersion,
+            confirm_schema_upgrade: opts?.confirmSchemaUpgrade,
+            reconsent: opts?.reconsent,
+            confirm_access_upgrade: opts?.confirmAccessUpgrade,
+          }),
         });
         return this.unwrapResponse<{ package: any }>(res);
       },

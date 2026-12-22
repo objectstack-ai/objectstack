@@ -126,6 +126,7 @@ import {
 } from './dataset-executor.js';
 import { measureDrillScopes, type MeasureSource } from './drill-scope.js';
 import type { GroupCountRequest } from './dataset-group-count.js';
+import { noteRowRestriction, type RowRestrictionRequest } from './dataset-row-restriction.js';
 import {
   resolveDimensionLabels,
   createOrderLabelResolver,
@@ -1900,6 +1901,8 @@ interface CubeScope {
    * which keep their ad-hoc members and their hint.
    */
   readonly datasetDoor?: boolean;
+  /** [#42678] Where this call's queries record whether a row restriction applied; absent when nobody asked. */
+  readonly rowRestriction?: RowRestrictionRequest;
 }
 
 /** The strategy context's three name-keyed reads, answered from one {@link CubeScope}. */
@@ -2516,6 +2519,9 @@ export class AnalyticsService implements IAnalyticsService {
     // provider may be async (the production `security.getReadFilter` bridge).
     // The strategy then reads each object's filter synchronously from the map.
     const scopes = await this.resolveReadScopes(objects, context);
+    if (scope.rowRestriction) {
+      noteRowRestriction(scope.rowRestriction, await this.rowRestrictionApplies(query, scope, scopes, context));
+    }
     return {
       ...this.baseCtx,
       ...reads,
@@ -2630,10 +2636,54 @@ export class AnalyticsService implements IAnalyticsService {
     const cube = scope.getCube(query.cube);
     if (!cube) return new Set<string>();
     const objects = this.cubeObjects(cube);
-    for (const { object } of namedQueryFields(query, cube, this.cubeReads(scope).getDatasetScope(query.cube), this.hopReference)) {
-      objects.add(object);
-    }
+    for (const object of this.namedObjects(query, cube, scope)) objects.add(object);
     return objects;
+  }
+
+  /** The objects the members and filters of `query` read a field of, each hop of a relationship path included. */
+  private namedObjects(query: AnalyticsQuery, cube: Cube, scope: CubeScope): Set<string> {
+    const datasetScope = query.cube ? this.cubeReads(scope).getDatasetScope(query.cube) : undefined;
+    return new Set(namedQueryFields(query, cube, datasetScope, this.hopReference).map(({ object }) => object));
+  }
+
+  /**
+   * [#42678] Whether a row-level restriction applies to what `query` reads,
+   * from the `scopes` it is about to run under (`dataset-row-restriction.ts`).
+   *
+   * Narrower than {@link queryObjects} on purpose: a declared join the query
+   * never uses is in that set, and no strategy applies its scope. Wider by the
+   * relations a filter condition nests into, which the engine reads as the
+   * caller: those are asked here, only when nothing else answered yes. One that
+   * cannot be asked counts as restricted and refuses nothing — the engine
+   * enforces that read, and this only words the answer.
+   *
+   * An object holding a middleware of its own (`hasObjectMiddleware`, the
+   * question `NativeSQLStrategy` declines on) counts too, and so does one the
+   * host cannot say that of: a read gate there narrows inside the engine
+   * (`sys_audit_log`'s, in `@objectstack/plugin-audit`) and no read scope
+   * names it. Whether it narrowed for this caller is not known here.
+   */
+  private async rowRestrictionApplies(
+    query: AnalyticsQuery,
+    scope: CubeScope,
+    scopes: ReadonlyMap<string, FilterCondition>,
+    context: ExecutionContext | undefined,
+  ): Promise<boolean> {
+    const cube = query.cube ? scope.getCube(query.cube) : undefined;
+    if (!cube) return scopes.size > 0;
+    const read = this.namedObjects(query, cube, scope);
+    if (typeof cube.sql === 'string' && cube.sql.trim()) read.add(cube.sql.trim());
+    const mayNarrow = (object: string) => this.baseCtx.hasObjectMiddleware?.(object) !== false;
+    if ([...read].some((object) => scopes.has(object) || mayNarrow(object))) return true;
+    for (const target of this.relationTargets(query, cube, this.cubeReads(scope).getDatasetScope(query.cube!))) {
+      if (mayNarrow(target)) return true;
+      try {
+        if ((await this.readScopeProvider?.(target, context)) != null) return true;
+      } catch {
+        return true;
+      }
+    }
+    return false;
   }
 
   /**
@@ -3461,7 +3511,7 @@ export class AnalyticsService implements IAnalyticsService {
    * before `callCtx` has admitted the request, and not after: an inferred cube
    * is dropped with its call exactly as an appended measure is.
    */
-  private requestScope(compiled?: CompiledDataset): CubeScope {
+  private requestScope(compiled?: CompiledDataset, rowRestriction?: RowRestrictionRequest): CubeScope {
     const shared = this.sharedScope;
     const cubes = new Map<string, Cube>();
     if (compiled) cubes.set(compiled.cube.name, compiled.cube);
@@ -3473,6 +3523,7 @@ export class AnalyticsService implements IAnalyticsService {
         cubes.set(cube.name, cube);
       },
       datasetDoor: compiled !== undefined,
+      rowRestriction,
     };
   }
 
@@ -3728,12 +3779,16 @@ export class AnalyticsService implements IAnalyticsService {
    * length of a whole grid the executor or the ObjectQL face windowed in
    * memory (`dataset-group-count.ts`). The draft-preview read and the degraded
    * "backing object unavailable" answer count nothing.
+   *
+   * [#42678] `options.rowRestriction` asks whether a row-level restriction
+   * applied to what the answer was computed from (`dataset-row-restriction.ts`).
+   * The draft-preview read leaves it unset.
    */
   async queryDataset(
     dataset: Dataset,
     selection: DatasetSelection,
     context?: ExecutionContext,
-    options?: { previewDrafts?: boolean; groupCount?: GroupCountRequest },
+    options?: { previewDrafts?: boolean; groupCount?: GroupCountRequest; rowRestriction?: RowRestrictionRequest },
   ): Promise<AnalyticsResult> {
     // The deployment's read limits judge the selection's own window — the
     // one a report or dashboard asked for — before anything runs (see
@@ -3762,7 +3817,7 @@ export class AnalyticsService implements IAnalyticsService {
     dataset: Dataset,
     selection: DatasetSelection,
     context?: ExecutionContext,
-    options?: { previewDrafts?: boolean; groupCount?: GroupCountRequest },
+    options?: { previewDrafts?: boolean; groupCount?: GroupCountRequest; rowRestriction?: RowRestrictionRequest },
   ): Promise<AnalyticsResult> {
     // [#21177] The dataset's own dimension/measure `field` text — inline or saved,
     // whichever branch supplied it — is judged here: a `field` that is not a
@@ -4076,7 +4131,7 @@ export class AnalyticsService implements IAnalyticsService {
       // [#20356] Through the call's own scope, never `this`: every query the
       // executor issues resolves `compiled`'s name to `compiled`, with no
       // registry write before, during or after admission.
-      const scoped = this.scopedService(this.requestScope(bound.compiled));
+      const scoped = this.scopedService(this.requestScope(bound.compiled, options?.rowRestriction));
       const executor = new DatasetExecutor(scoped, orderLabels);
       result = options?.groupCount
         ? await executor.execute(bound.compiled, bound.selection, context, { groupCount: options.groupCount })

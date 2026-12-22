@@ -279,15 +279,21 @@ export type PackagelessWriteOperation = 'save' | 'publish' | 'delete' | 'rollbac
  * The fix first, then the rule and the ceremony: the REST door bounds a
  * refusal's text (`CLIENT_MESSAGE_MAX`, 500 characters, `@objectstack/types`),
  * and the metadata item page shows that text as sent.
+ *
+ * [#42036] `hiddenWithHolders`: the item's stored package-less row is hidden,
+ * because every package that holds the name is disabled. The same code and
+ * status then carry {@link hiddenCustomizationSentence} in place of the pair.
  */
 export function packagelessOverlayWriteRefusal(
     request: { type: string; name: string },
     closed: OverlayWriteClose,
     operation: PackagelessWriteOperation,
+    hiddenWithHolders: boolean,
 ): Error {
     if (closed.kernelScope !== undefined) {
         return kernelOverlayWriteRefusal(request, closed.base, closed.kernelScope, 'packageless', operation);
     }
+    if (hiddenWithHolders) return closedOverlayWriteError(hiddenCustomizationSentence(request, operation));
     const { item, shipped, pair, declared, writeInto, ceremony } = closedOverlayWriteClauses(request, closed);
     const rule = `A write naming no package is closed where ${ceremony} can move its row `
         + `(ADR-0146 D11); a package-less row stored before it is served until that command moves it into '${closed.pair}'.`;
@@ -299,6 +305,34 @@ export function packagelessOverlayWriteRefusal(
             ? `${item} ${shipped}: remove its customization from ${pair}. ${rule}`
             : `${writeInto(operation)} ${rule}`;
     return closedOverlayWriteError(message);
+}
+
+/**
+ * [#42036, ADR-0150 D3 the 2026-11-26 note, ADR-0146 D11] The package-less
+ * close's sentence where the item's package-less row or draft is stored and
+ * every package holding the name is disabled. That row is the disabled
+ * holder's customization, hidden with it, and its remedy is the enable, never
+ * `?package=`: the pair write the close otherwise prescribes would succeed
+ * unseen, and the next enable would serve it in place of the hidden row. So
+ * the enable comes first and no package is named, as in the disabled-holders
+ * judgment's own refusal (`disabledHoldersCustomizationRefusal`,
+ * `protocol-save.ts`). It does not say to send the request again: enabled, the
+ * close still refuses it, with the sentence that names the pair and the
+ * ceremony.
+ *
+ * Under the REST door's 500-character bound for a name of ordinary length; a
+ * long name costs the tail, never the remedy.
+ */
+function hiddenCustomizationSentence(
+    request: { type: string; name: string },
+    operation: PackagelessWriteOperation,
+): string {
+    const nothing = operation === 'delete' ? 'Nothing was deleted.' : 'Nothing was written.';
+    return `Enable the package that holds ${pluralToSingular(request.type)} '${request.name}' first (GET /api/v1/packages `
+        + `shows which packages are disabled; PATCH /api/v1/packages/:id/enable enables one). ${nothing} Every package `
+        + `holding the name is disabled, and the row stored for it under no package is that package's customization, `
+        + `hidden with it. Naming a package (?package=) does not reach that row. Enabled, this ${operation} is still `
+        + `closed (ADR-0146 D11); its refusal then says where the row goes.`;
 }
 
 /**
@@ -465,6 +499,16 @@ export interface OverlayWriteClose {
     readonly base: string;
     readonly pair: string;
     readonly kernelScope?: string;
+    /**
+     * [#42036] What the package-less close read of the item's PACKAGE-LESS
+     * customization, present only where a row or a draft is stored under no
+     * package at the member the write addresses: that member, and the packages
+     * the item's other rows there are bound to. The gate asks the
+     * disabled-holders judgment with it, so no second store read is made
+     * (`ProtocolWriteGatesFacet.packagelessOverlayWriteRefusal`). The
+     * named-base close reads no row and never carries it.
+     */
+    readonly storedPackageless?: { readonly member: string | undefined; readonly boundTo: readonly string[] };
 }
 
 /** A written package and the closure of its declared dependencies, as `resolveWritePackageScope` answers it. */

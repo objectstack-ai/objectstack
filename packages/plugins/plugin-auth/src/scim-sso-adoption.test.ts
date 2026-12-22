@@ -35,6 +35,8 @@
  */
 
 import { describe, it, expect, afterEach, afterAll } from 'vitest';
+// The auth manager's SSO discovery loads this lazily; paid here, at collection, not inside a clocked case.
+import '@objectstack/core/egress';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { ADMIN_FULL_ACCESS } from '@objectstack/spec/identity';
@@ -45,7 +47,7 @@ import { mintScimConnectionCredential } from './scim-connection-service.js';
 import { registerLastAdminGuard, type LastAdminGuardEngine } from './last-admin-guard.js';
 import { registerIdentityWriteGuard, registerManagedUpdateWhitelist } from './identity-write-guard.js';
 import { SYS_USER_PROFILE_EDIT_FIELDS } from './sys-user-writable-fields.js';
-import { SCIM_DEACTIVATION_BAN_REASON } from './user-ban-write.js';
+import { SCIM_DEACTIVATED_BAN_CAUSE } from './user-ban-write.js';
 import {
   judgeScimSsoAdoption,
   type ScimSsoAdoptionRefusal,
@@ -362,11 +364,13 @@ describe('[#32148] SCIM adopts the account SSO JIT created when all three condit
     expect(deactivated.status, `deactivation failed: ${await deactivated.clone().text()}`).toBe(200);
     const after = (await h.engine.findOne(
       'sys_user',
-      { where: { id: userId }, fields: ['banned', 'ban_reason', 'source'] },
+      { where: { id: userId }, fields: ['banned', 'ban_reason', 'ban_cause', 'source'] },
       SYSTEM,
-    )) as { banned?: unknown; ban_reason?: unknown; source?: unknown };
+    )) as { banned?: unknown; ban_reason?: unknown; ban_cause?: unknown; source?: unknown };
     expect(after.banned === true || after.banned === 1).toBe(true);
-    expect(after.ban_reason).toBe(SCIM_DEACTIVATION_BAN_REASON);
+    // #42235: the directory's closed cause, and no English reason.
+    expect(after.ban_cause).toBe(SCIM_DEACTIVATED_BAN_CAUSE);
+    expect(after.ban_reason ?? null).toBeNull();
     expect(after.source).toBe('idp_provisioned');
   });
 
