@@ -817,7 +817,7 @@ an unknown or repeated query parameter with `400 VALIDATION_ERROR`.
 | `GET /api/v1/data/{object}/recycle-bin?limit=&offset=` | One page of the object's entries, newest first (`limit` 1 to 200, default 50) | `manageRecycleBin` on the object |
 | `POST /api/v1/data/{object}/recycle-bin/{entryId}/restore` | Write the entry back under its original ids | `allowRestoreOwnDeleted` for an entry you deleted; `manageRecycleBin` for anyone else's |
 | `DELETE /api/v1/data/{object}/recycle-bin/{entryId}` | Purge one entry: it can no longer be restored | `manageRecycleBin` |
-| `DELETE /api/v1/data/{object}/recycle-bin` | Empty the object's bin: purge every entry of your organization | `manageRecycleBin` |
+| `DELETE /api/v1/data/{object}/recycle-bin` | Empty the object's bin: purge every entry of your organization, or, under the `group` tenancy posture, of every organization you are a member of | `manageRecycleBin` |
 | `GET /api/v1/data/recycle-bin?limit=&offset=&object=` | The overview: one page of the entries of every object whose bin you manage, newest first, and each such object's entry count (`{ counts, entries, hasMore }`); `object` narrows the entries, never the counts | `manageRecycleBin`, per object: an object you do not manage, cannot read, or whose API is closed to `restore` is left out |
 
 Each listed entry carries `id`, `recordId`, `recordCount`, `deletedBy`, `deletedAt`,
