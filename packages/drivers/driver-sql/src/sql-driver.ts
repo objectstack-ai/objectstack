@@ -9614,6 +9614,7 @@ export class SqlDriver implements IDataDriver {
       get sequencesTableReady() { return driver.sequencesTableReady; },
       set sequencesTableReady(v) { driver.sequencesTableReady = v; },
       stampInsertTimestamps: (...a) => driver.stampInsertTimestamps(...a),
+      temporalFieldKind: (...a) => driver.temporalFieldKind(...a),
       unresolvableFilterColumnRefusal: (...a) => driver.unresolvableFilterColumnRefusal(...a),
     }));
     databaseHelpersHost.install((driver) => ({
