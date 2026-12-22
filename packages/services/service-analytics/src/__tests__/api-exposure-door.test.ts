@@ -744,7 +744,7 @@ describe.each(STRATEGIES)('the analytics door honours the generic-exit declarati
         host.draftRowsResolver = async (object: string) => ROWS[object];
         try {
           for (const [shape, membersFor] of SHAPES) {
-            for (const condition of [{ code: 'code-one' }, { code: { $gt: 'code-one' } }]) {
+            for (const condition of [{ code: { $eq: 'code-one' } }, { code: { $gt: 'code-one' } }]) {
               const got = await answer(define('mixed_blind', membersFor('code'), {}), { measures: ['row_count'], runtimeFilter: condition }, { previewDrafts: true });
               // Refused, or compared with the column the member reads: no row holds the credential's value there.
               const count = (got as { rows?: Array<Record<string, unknown>> }).rows?.[0]?.row_count;
@@ -760,7 +760,7 @@ describe.each(STRATEGIES)('the analytics door honours the generic-exit declarati
 
       it('the dataset catalogue leaves out what the query refuses, whatever member shares the field\'s name', async () => {
         for (const [shape, membersFor] of SHAPES) {
-          const admission = await service.admitDatasetCatalogEntry(define('mixed_cat', membersFor('code'), { dataset: { code: 'x' } }), context);
+          const admission = await service.admitDatasetCatalogEntry(define('mixed_cat', membersFor('code'), { dataset: { code: 'X' } }), context);
           expect(admission, shape).toMatchObject({ admitted: true, withheld: false, unresolved: false });
           if (admission.admitted) expect([...admission.dimensions, ...admission.measures], shape).toEqual([]);
         }
@@ -771,8 +771,8 @@ describe.each(STRATEGIES)('the analytics door honours the generic-exit declarati
       const run = (where: unknown) => () => service.query({ cube: MIXED, measures: ['count'], where } as never, context);
       const before = snapshot();
       for (const [where, object] of [
-        [{ owner_ref: { code: 'x' } }, USER],
-        [{ parent_ref: { code: 'x' } }, MIXED],
+        [{ owner_ref: { code: 'X' } }, USER],
+        [{ parent_ref: { code: 'X' } }, MIXED],
         [{ parent_ref: { owner_ref: { code: { $gt: 'a' } } } }, USER],
         [{ parent_ref: { title: { $lt: { $field: 'code' } } } }, MIXED],
       ] as const) {
