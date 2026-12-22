@@ -1,5 +1,5 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
-// test-budget: 250 — spawns the real producer once per single-cause fixture: one sealing child, then 18 serial spawns of the source CLI's os audit verify (9 runs against a project's database: clean, human, tampered, keyless, unreachable archive, no seal of its own and the usage errors; 9 offline --bundle judgements, one per trusted-key and flag case), each a distinct cause the 13 tests read; slowest CI reading 196.14 s (run 49490260321) of the eight merge_group CI runs 49490260321, 49493146447, 49494201215, 49494204781, 49499359427, 49501756127, 49503385619, 49508667129, x 1.25, rounded up
+// test-budget: 70 — spawns the real producer once per single-cause fixture: one sealing child, then 18 serial spawns of the built CLI's os audit verify (9 runs against a project's database: clean, human, tampered, keyless, unreachable archive, no seal of its own and the usage errors; 9 offline --bundle judgements, one per trusted-key and flag case), each a distinct cause the 13 tests read; no CI reading of this shape yet: the 164 s median of ten full merge_group runs of 2026-12-22 x the local before/after ratio 105.7 s -> 33.6 s (best of three each) = 52 s, x 1.25, rounded up
 
 /**
  * `os audit verify` (ADR-0154 D9) end to end: the real command, spawned from

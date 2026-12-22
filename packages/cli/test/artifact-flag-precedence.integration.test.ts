@@ -1,5 +1,5 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
-// test-budget: 260 — spawns the real producer once per single-cause fixture: ten boots in one beforeAll, each a distinct precedence leg: three `os dev`, seven `os start`, each a supervisor plus its `serve` child read through the metadata door; slowest CI reading 206.80 s (run 40424746941) of the two scheduled CI runs after the oclif test manifest (PR #26256: 40392443783, 40424746941), x 1.25, rounded up
+// test-budget: 220 — spawns the real producer once per single-cause fixture: ten boots in one beforeAll, each a distinct precedence leg: three `os dev` of the built CLI, seven `os start` of the source CLI, each a supervisor plus its `serve` child read through the metadata door; no CI reading of this shape yet: the 225 s median of ten full merge_group runs of 2026-12-22 x the local before/after ratio 164.4 s -> 125.6 s (best of three each) = 172 s, x 1.25, rounded up
 
 /**
  * #21501 — an explicitly named artifact is the stack that is SERVED, even from
@@ -71,9 +71,11 @@
  * entry, `bin/run.js` with `NODE_ENV` unset: `os dev` serves with `--dev`, so
  * the posture is the command's own. The `os start` legs are the tsx source
  * entry, because its `NODE_ENV=development` is what they read: the seeded
- * admin, and the ready banner under the dev door. Every boot runs in `beforeAll` and every `it` only reads what it
- * recorded: clocked cases measure behaviour, never loading. A boot that fails
- * is recorded against its own case, so one bad leg cannot hide the others.
+ * admin, and the ready banner under the dev door.
+ *
+ * Every boot runs in `beforeAll` and every `it` only reads what it recorded:
+ * clocked cases measure behaviour, never loading. A boot that fails is recorded
+ * against its own case, so one bad leg cannot hide the others.
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';

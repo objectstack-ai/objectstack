@@ -1,5 +1,5 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
-// test-budget: 110 — spawns the real producer once per single-cause fixture: one seed child and ten spawns of the source CLI over one upgraded fixture (unmapped-columns on four objects in its JSON and human faces, the misspelled object, the row cap, the platform object, and os migrate plan --json), every one a distinct triple; slowest CI reading 84.84 s (run 41255489006) of the five scheduled CI runs 41199450735, 41217827347, 41237094739, 41255489006, 41271604267, x 1.25, rounded up
+// test-budget: 60 — spawns the real producer once per single-cause fixture: one seed child and ten spawns of the built CLI over one upgraded fixture (unmapped-columns on four objects in its JSON and human faces, the misspelled object, the row cap, the platform object, and os migrate plan --json), every one a distinct triple; no CI reading of this shape yet: the 112 s median of ten full merge_group runs of 2026-12-22 x the local before/after ratio 74.4 s -> 28.6 s (best of three each) = 43 s, x 1.25, rounded up
 
 /**
  * `os migrate unmapped-columns` at the public door: the CLI spawned against a

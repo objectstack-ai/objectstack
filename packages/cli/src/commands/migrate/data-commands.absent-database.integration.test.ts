@@ -1,5 +1,5 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
-// test-budget: 450 — spawns the real producer once per single-cause fixture: two seed children and 49 spawns of the source CLI (three #21529 commands and twelve #21552 doors, each in its JSON and human faces on the absent database and in JSON on a booted control, plus the four doors that already exited 0), every one a distinct triple; slowest CI reading 355.51 s (run 41271604267) of the five scheduled CI runs 41199450735, 41217827347, 41237094739, 41255489006, 41271604267, x 1.25, rounded up
+// test-budget: 110 — spawns the real producer once per single-cause fixture: two seed children and 49 spawns of the built CLI (three #21529 commands and twelve #21552 doors, each in its JSON and human faces on the absent database and in JSON on a booted control, plus the four doors that already exited 0), every one a distinct triple; no CI reading of this shape yet: the 274 s median of ten full merge_group runs of 2026-12-22 x the local before/after ratio 158.3 s -> 48.0 s (best of three each) = 83 s, x 1.25, rounded up
 
 /**
  * [#21529] `os migrate resume`, `os migrate recorded-by` and `os migrate
