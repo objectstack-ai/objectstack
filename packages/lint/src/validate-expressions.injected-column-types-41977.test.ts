@@ -221,6 +221,70 @@ describe('an object\'s own predicates over an injected column get the declared f
     });
   }
 
+  // The other type families, one row each. Unlike the date arithmetic above,
+  // the text ones can evaluate today, so refusing them is a narrowing of
+  // expressions that run. Measured on the engine (sqlite, `ObjectQLPlugin`):
+  // `created_at < isoDate(today())` compares the stored text and answered on
+  // every row; `queue > 5` answered on a row whose queue is the text '1001'
+  // and faulted ("no such overload: dyn<string> > int") on 'support'.
+  const synced = { ...account, managedBy: 'synced', sharingModel: 'read' };
+  /** Each injected column's twin, authored under another name with the same type. */
+  const TWINS: Record<string, [name: string, def: Rec]> = {
+    // The stamped `created_at` owes no null guard at a rule, so its twin is required.
+    created_at: ['opened_at', { ...authored.opened_at, required: true }],
+    _sync_external_id: ['ext_key', { type: 'text', label: 'Ext' }],
+    _sync_source: ['ext_origin', { type: 'text', label: 'Origin' }],
+    _sync_run_id: ['ext_pull', { type: 'text', label: 'Pull' }],
+    queue: ['lane', { type: 'text', label: 'Lane' }],
+  };
+  const FAMILIES: Array<[family: string, column: string, source: string, rewrite: string, base: Rec]> = [
+    ['a date ordered against computed text', 'created_at', 'record.created_at < isoDate(today())', 'record.created_at < today()', account],
+    ['a date ordered against a text field', 'created_at', 'record.name != null && record.created_at < record.name', 'record.name != null && isoDate(date(record.created_at)) < record.name', account],
+    ['a date method', 'created_at', 'record.created_at.getFullYear() == 2026', 'date(record.created_at).getFullYear() == 2026', account],
+    ['`queue` ordered against a number', 'queue', 'record.queue != null && record.queue > 5', 'record.queue != null && double(record.queue) > 5', account],
+    ['`queue` in arithmetic', 'queue', 'record.queue != null && record.queue + 1 > 5', 'record.queue != null && double(record.queue) + 1 > 5', account],
+    ...['_sync_external_id', '_sync_source', '_sync_run_id'].map((column): [string, string, string, string, Rec] => [
+      `\`${column}\` ordered against a number`, column,
+      `record.${column} != null && record.${column} > 1000`, `record.${column} != null && double(record.${column}) > 1000`, synced,
+    ]),
+  ];
+  const ruleOn = (base: Rec, condition: string): Rec => ({ ...base, validations: [{ name: 'probe_rule', type: 'script', condition, message: 'Probe', severity: 'error' }] });
+  for (const [family, column, source, rewrite, base] of FAMILIES) {
+    it(`⭐ LIT — ${family}: a validation rule is refused at both doors, as over the declared twin, and its rewrite passes both`, () => {
+      const [twinName, twinDef] = TWINS[column]!;
+      const toTwin = (text: string) => text.replaceAll(column, twinName);
+      const obj = ruleOn(base, source);
+      const build = atBuild({ objects: [obj] });
+      expect(build).toHaveLength(1);
+      expect(build[0]!.severity).toBe('error');
+      expect(atDoor('object', obj, [base])).toEqual(build);
+      const declared = { ...ruleOn(base, toTwin(source)), fields: { ...account.fields, [twinName]: twinDef } };
+      expect(atBuild({ objects: [declared] })).toEqual(build.map((f) => ({ ...f, message: toTwin(f.message) })));
+
+      const rewritten = ruleOn(base, rewrite);
+      expect(atBuild({ objects: [rewritten] })).toEqual([]);
+      expect(atDoor('object', rewritten, [base])).toEqual([]);
+    });
+  }
+
+  it('⭐ LIT — where the fault refuses no write (a formula, a `visibleWhen`) the two text families are a warning at both doors, not a refusal', () => {
+    for (const source of ['record.created_at < isoDate(today())', 'record.queue > 5']) {
+      for (const site of ['formula', 'visibleWhen']) {
+        const obj = SITES[site]!(source);
+        const build = atBuild({ objects: [obj] });
+        expect(build.map((f) => f.severity), `${site}: ${source}`).toEqual(['warning']);
+        expect(atDoor('object', obj), `${site}: ${source}`).toEqual(build);
+      }
+    }
+  });
+
+  it('⭐ LIT — a required field\'s own `visibleWhen` reading through the injected `owner_id` earns the declared lookup\'s warning at both doors', () => {
+    const obj = withFields({ probe: { type: 'text', label: 'Probe', required: true, visibleWhen: "record.owner_id.name == 'x'" } });
+    const build = atBuild({ objects: [obj] });
+    expect(build.map((f) => f.severity)).toEqual(['warning']);
+    expect(atDoor('object', obj)).toEqual(build);
+  });
+
   it('⭐ LIT — a `requiredWhen` reading through the injected `owner_id` is refused at both doors, on the object and on an extension\'s field', () => {
     const requiredWhen = "record.owner_id.name == 'x'";
     const obj = SITES.requiredWhen!(requiredWhen);

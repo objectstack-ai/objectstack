@@ -481,7 +481,7 @@ function collectBoundRecordReads(source: string): Map<string, string> {
  * field; without it date arithmetic on `created_at` passed the build and was
  * refused at publish. An authored field keeps its own type, and a field two
  * packages tie on is carried, so it stays untyped. Without `servedObjects`,
- * the declared fields alone: what a site no runtime door judges reads.
+ * the declared fields alone.
  */
 function buildFieldTypeIndex(objects: AnyRec[], servedObjects: AnyRec[] = []): Map<string, Record<string, string>> {
   const idx = new Map<string, Record<string, string>>();
@@ -507,9 +507,10 @@ function buildFieldTypeIndex(objects: AnyRec[], servedObjects: AnyRec[] = []): M
   for (const obj of servedObjects) {
     const types = typeof obj.name === 'string' ? idx.get(obj.name) : undefined;
     if (!types) continue;
+    const notCarried = new Set(injectedColumnsNotCarried(obj));
     for (const [fn, def] of injectedColumnDefsFor(obj)) {
       const ft = def.type;
-      if (typeof ft === 'string' && injectedColumnsNotCarried(obj).includes(fn)) types[fn] = ft;
+      if (typeof ft === 'string' && notCarried.has(fn)) types[fn] = ft;
     }
   }
   return idx;
@@ -1866,10 +1867,10 @@ const FIELD_TRAVERSAL_CONSEQUENCE: Record<FieldTraversalSlot, string> = {
  * traversal-conflict arm asks. An object-valued field (`record.address.city`)
  * is not a reference and is left alone.
  *
- * Only DECLARED fields are judged: the injected system columns
- * (`owner_id`, `created_by`, …) carry no type in this pass's index, so a read
- * through one is not refused here — the safe direction, a missed finding and
- * never a false one.
+ * [#41977] The injected reference columns (`owner_id`, `created_by`, …) are
+ * judged as declared ones are: this pass's index types them, and the runtime
+ * hydrates neither at the field level. A name two packages tie on has no type
+ * there, so a read through it is not refused.
  */
 function fieldTraversalMessage(
   slot: FieldTraversalSlot,
@@ -2794,9 +2795,8 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
   const attachedOnReadIndex = buildAttachedOnReadIndex(objects);
   // [#41977] Every reader but two types the injected columns, as the door does.
   // The hook traversal index joins them itself, and a sharing rule reads the
-  // declared fields alone: it is declared in code only (no runtime door
-  // judges one), so an injected column there would be a refusal with no door
-  // behind it.
+  // declared fields alone because #41977 does not narrow a sharing rule: a
+  // scope line, not a claim that the rule is sound there.
   const declaredFieldTypeIndex = buildFieldTypeIndex(typedObjects);
   const fieldTypeIndex = buildFieldTypeIndex(typedObjects, servedObjects);
   const multiValueFieldIndex = buildMultiValueFieldIndex(typedObjects);
@@ -3230,7 +3230,9 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
      * evaluated as CEL (a sharing rule's `condition`), handed to the shared
      * validator as `ExprSchemaHint.filterCompiled`, so the `list-equality`
      * prescription is the membership spelling that lowers there
-     * (`record.<field>.contains(…)`). Absent, the call is byte for byte what it was.
+     * (`record.<field>.contains(…)`). [#41977] It also types the declared fields
+     * alone, not the injected columns: that card does not narrow a sharing rule.
+     * Absent, the call is byte for byte what it was.
      */
     filterCompiled?: boolean,
     /**
