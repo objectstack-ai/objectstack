@@ -73,10 +73,12 @@ const PACKAGE_SCOPED_CANDIDATES: RouteErrorOptions = { packageScopedCandidates: 
 import type { ServerScopedDataRequest } from './data-action-routes.js';
 import {
     apiAccessDenialFromEnable,
+    versionTokenRefusal,
     wiredEngineOrLoud,
     type RestServer,
 } from './rest-server.js';
 import { earnedWriteDespiteStaleSummary } from './stale-summary-answer.js';
+import { sendError } from '@objectstack/types';
 
 /**
  * The `RestServer` members {@link registerBatchEndpoints} reads — every one of
@@ -119,6 +121,12 @@ type CrossObjectBatchOp = {
     action: 'create' | 'update' | 'delete';
     id?: string;
     data?: Record<string, any>;
+    /**
+     * The single-record door's optimistic lock, per operation (update and
+     * delete only; the spec refuses it on a create), judged before the first
+     * op runs — see the route's version phase.
+     */
+    expectedVersion?: string;
 };
 
 /**
@@ -266,6 +274,11 @@ export function registerBatchEndpoints(this: BatchRouteHost, basePath: string): 
             // [#35726] The op being run when a throw left the transaction; see
             // {@link FailedBatchOperation}.
             let failedOperation: FailedBatchOperation | undefined;
+            // [#42729] Set only while the version phase runs: its refusal is
+            // the single-record door's, so it is answered for the op's object
+            // as `PATCH` / `DELETE /data/:object/:id` answer it (`object` in
+            // the 409 body), plus `failedOperation`.
+            let versionPhaseObject: string | undefined;
             try {
                 const environmentId = isScoped ? req.params?.environmentId : undefined;
                 const context = await this.resolveExecCtx(environmentId, req);
@@ -390,6 +403,26 @@ export function registerBatchEndpoints(this: BatchRouteHost, basePath: string): 
                     }
                 }
 
+                // An `expectedVersion` that can never carry a version (empty or
+                // blank) is refused as the single-record door refuses it
+                // (`versionTokenRefusal`), before the transaction opens. The
+                // spec has already refused a non-string and a token on a create.
+                // An op whose row is a `{ $ref }` addresses a record this batch
+                // creates, which has no version the caller could have read.
+                for (const [index, op] of ops.entries()) {
+                    const refusal = versionTokenRefusal(op.expectedVersion, `Operation ${index}'s \`expectedVersion\``)
+                        ?? (op.expectedVersion !== undefined && isBatchRef(batchOpRowAddress(op, op.data))
+                            ? `Operation ${index}'s \`expectedVersion\` addresses a record this batch creates, which has no stored version to compare: drop the token`
+                            : undefined);
+                    if (refusal) {
+                        // The declared envelope (#3843): the op it names rides in `error.details`.
+                        sendError(res, 400, 'VALIDATION_FAILED', refusal, {
+                            details: { failedOperation: { index, object: op.object } satisfies FailedBatchOperation },
+                        });
+                        return;
+                    }
+                }
+
                 // Enforce object-level API exposure (enable.apiEnabled /
                 // apiMethods) for EVERY op BEFORE opening the transaction — the
                 // batch write surface must honour the same per-object gate as the
@@ -404,6 +437,13 @@ export function registerBatchEndpoints(this: BatchRouteHost, basePath: string): 
                 // nothing under the short name, and the op passed on as unknown
                 // to an engine that does resolve it.
                 const p = await this.resolveProtocol(environmentId, req);
+                // [#42729] A protocol that cannot judge a version refuses a
+                // versioned batch rather than run it unguarded: the caller asked
+                // for a conditional write.
+                if (typeof p.assertRecordVersion !== 'function' && ops.some((op) => op.expectedVersion !== undefined)) {
+                    sendError(res, 501, 'NOT_IMPLEMENTED', 'This runtime cannot check expectedVersion on a batch operation: send the batch without it, or save each record through its own door with If-Match');
+                    return;
+                }
                 const objects = new Map<string, any>();
                 const checked = new Set<string>();
                 for (const op of ops) {
@@ -493,6 +533,39 @@ export function registerBatchEndpoints(this: BatchRouteHost, basePath: string): 
                 let entered = false;
                 const runOps = async (trxCtx: any): Promise<any[]> => {
                     entered = true;
+                    // [#42729] The version phase: every operation that carries
+                    // `expectedVersion` is judged by the protocol's comparison
+                    // (`assertRecordVersion`, the `assertVersionMatch` that
+                    // `PATCH` / `DELETE` also ask with `If-Match`) BEFORE the
+                    // first operation writes, inside this transaction. So a token is judged against the record
+                    // as it stood when the batch began: an earlier op of this
+                    // batch that moves a later op's record (a line write that
+                    // recomputes its header's roll-up, a header written last
+                    // because it closes the record) is the batch's own write,
+                    // not another writer's. A stale token throws the protocol's
+                    // `ConcurrentUpdateError` out of the transaction, which the
+                    // catch answers 409 CONCURRENT_UPDATE (`currentVersion`,
+                    // `currentRecord`) naming the op, and nothing is written.
+                    // The limit: this phase is a read. `PATCH` / `DELETE` also
+                    // pass the compared version to their write as `expect`, so
+                    // one of N writers holding a version wins; two batches
+                    // holding one version can both pass here and the later one
+                    // overwrites. Do not add a per-op `expect` to the writes
+                    // below: the roll-up above would make it refuse the batch's
+                    // own header write. Closing the gap needs the rows held from
+                    // this phase to the writes (row locks), not a per-op check.
+                    for (const [index, op] of ops.entries()) {
+                        if (op.expectedVersion === undefined) continue;
+                        failedOperation = { index, object: op.object };
+                        versionPhaseObject = op.object;
+                        await p.assertRecordVersion!({
+                            object: op.object,
+                            id: String(batchOpRowAddress(op, op.data)),
+                            expectedVersion: op.expectedVersion,
+                            context: trxCtx,
+                        });
+                    }
+                    versionPhaseObject = undefined;
                     const out: any[] = [];
                     for (const [index, op] of ops.entries()) {
                         failedOperation = { index, object: op.object };
@@ -599,7 +672,7 @@ export function registerBatchEndpoints(this: BatchRouteHost, basePath: string): 
                 // [#32250] A package-scoped refusal names its candidates
                 // (`details.candidates`), as on every `/data` door.
                 // [#35726] An op's own failure names that op (`failedOperation`).
-                handleRouteError(namingFailedOperation(res, failedOperation), error, undefined, PACKAGE_SCOPED_CANDIDATES);
+                handleRouteError(namingFailedOperation(res, failedOperation), error, versionPhaseObject, PACKAGE_SCOPED_CANDIDATES);
             }
         },
         metadata: {

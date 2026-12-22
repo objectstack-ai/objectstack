@@ -22,8 +22,8 @@
  *   session its placeholder and digit order are `YYYY/MM/DD`;
  * - (b) a typed day + Enter, + blur, and + a press outside the panel (which
  *   closes it) each apply the filter with `YYYY-MM-DD`;
- * - (c) a datetime row writes the zoneless local `YYYY-MM-DDTHH:mm` the
- *   native `datetime-local` input wrote;
+ * - (c) a datetime row writes an instant (objectstack#43017; it was the clock
+ *   with no zone that the native `datetime-local` input wrote);
  * - (d) CONTROL: a text and a number row draw the inputs they drew before.
  */
 import { describe, it, expect, vi, beforeAll } from 'vitest';
@@ -195,7 +195,7 @@ describe('ListView Filter panel — date / datetime rows draw the platform picke
     expect(lastRows(onFilterChange)[0].value).toBe('2026-10-20');
   });
 
-  it('(c) a datetime row writes the zoneless local YYYY-MM-DDTHH:mm, as datetime-local did', async () => {
+  it('(c) a datetime row writes the instant typed', async () => {
     const { dataSource, onFilterChange } = mount([
       { id: 'c1', field: 'remind_at', operator: 'equals', value: '2026-10-01T09:15' },
     ]);
@@ -204,7 +204,7 @@ describe('ListView Filter panel — date / datetime rows draw the platform picke
     expect(input.value).toBe('10/01/2026, 09:15 AM');
     typeInto(input, '10/20/2026 14:30');
     fireEvent.blur(input);
-    expect(lastRows(onFilterChange)[0].value).toBe('2026-10-20T14:30');
+    expect(lastRows(onFilterChange)[0].value).toBe('2026-10-20T14:30:00.000Z');
   });
 
   it('(d) CONTROL: text and number rows draw the inputs they drew before', async () => {

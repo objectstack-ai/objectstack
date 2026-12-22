@@ -10,6 +10,7 @@
  */
 
 import { describe, it, expect, vi } from 'vitest';
+import { PerfTiming, runWithPerfTiming } from '@objectstack/observability';
 import { SecurityPlugin } from './security-plugin.js';
 import type { PermissionSet } from '@objectstack/spec/security';
 import type { ISecurityService, PermissionSetUsageSummary } from '@objectstack/spec/contracts';
@@ -154,5 +155,14 @@ describe('[objectstack#41280] describePermissionSetUsage — whom a permission s
     const member = await svc.describePermissionSetUsage!(['crm_sales_user'], { userId: 'u2', tenantId: ORG, positions: [], permissions: [] } as any);
     expect(member[0].holderCount).toBeNull();
     expect(member[0].positions).toEqual(['sales_rep', 'sales_manager']);
+  });
+
+  it('[#42697] each step is one Server-Timing member; the answer is the same with none collected', async () => {
+    const { svc } = await boot();
+    const caller = { isSystem: true, tenantId: ORG } as any;
+    const timing = new PerfTiming();
+    const timed = await runWithPerfTiming(timing, () => svc.describePermissionSetUsage!(NAMES, caller));
+    expect(timing.marks().map((m) => m.name)).toEqual(['usage-reach', 'usage-adjustments']);
+    expect(timed).toEqual(await svc.describePermissionSetUsage!(NAMES, caller));
   });
 });

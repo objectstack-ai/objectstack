@@ -15,11 +15,13 @@
  * a refused read, a failed save, a concurrent edit) are said the way the other
  * Setup pages say them.
  *
- * Placeholders are `{token}`, filled by {@link fillMembers}.
+ * Placeholders are `{token}`, filled by {@link fill}; an English noun that
+ * follows a count is `{token|singular|plural}`.
  */
 
 import { isZhLocale } from '../../../metadata-admin/schema-field-label.js';
 import { useMetadataLocale } from '../../../metadata-admin/i18n.js';
+import { fill } from '../positionsCopy.js';
 
 const EN = {
   'filter.current': 'Current',
@@ -37,7 +39,7 @@ const EN = {
 
   'validity.longTerm': 'Long-term',
   'validity.until': 'Until {date}',
-  'validity.left': '({n} days left)',
+  'validity.left': '({n} {n|day|days} left)',
   'validity.ended': 'Ended on {date}',
   'validity.from': 'From {date}',
   'department.follow': 'Follows the person ({unit})',
@@ -86,10 +88,10 @@ const EN = {
   'add.candidatesFailed': 'Could not read the people you can add: {reason}',
   'add.noCandidates': 'Everyone who can be added already holds this position.',
   'add.noMatch': 'Nobody matches.',
-  'add.truncated': 'Only the first {n} people are listed.',
+  'add.truncated': 'Only the first {n} {n|person is|people are} listed.',
   'add.pickDay': 'Pick today or a later day.',
-  'add.done': 'Added {n} people, effective now',
-  'add.someFailed': '{n} people were not added:',
+  'add.done': 'Added {n} {n|person|people}, effective now',
+  'add.someFailed': '{n} {n|person was|people were} not added:',
   'add.failedLine': '{name}: {reason}',
 
   'remove.title': 'Remove {name} from “{position}”?',
@@ -255,13 +257,6 @@ export function membersCopy(locale: string): Record<MembersCopyKey, string> {
   return isZhLocale(locale) ? ZH : EN;
 }
 
-/** Fill `{token}` placeholders; a token with no value is left as written. */
-export function fillMembers(template: string, values: Record<string, string | number>): string {
-  return template.replace(/\{(\w+)\}/g, (whole, key: string) =>
-    Object.prototype.hasOwnProperty.call(values, key) ? String(values[key]) : whole,
-  );
-}
-
 export type MembersCopy = (key: MembersCopyKey, values?: Record<string, string | number>) => string;
 
 /** The copy in the designer locale, and a formatter over it. */
@@ -270,6 +265,6 @@ export function useMembersCopy(): { locale: string; c: MembersCopy } {
   const table = membersCopy(locale);
   return {
     locale,
-    c: (key, values) => (values ? fillMembers(table[key], values) : table[key]),
+    c: (key, values) => (values ? fill(table[key], values) : table[key]),
   };
 }

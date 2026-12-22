@@ -227,6 +227,31 @@ describe('product-page block arms (objectui#12197)', () => {
     });
   });
 
+  describe('row-table constant body fields (objectstack#41479)', () => {
+    const setRole = (extra: Record<string, unknown>) =>
+      RowTableRowActionSchema.safeParse({
+        name: 'make_admin', label: 'Make admin', type: 'api', target: '/api/v1/x', values: { memberId: 'id' }, ...extra,
+      });
+    const REASON = { name: 'reason', label: 'Reason', type: 'text' };
+
+    it('accepts constants of any JSON kind beside row values and inputs', () => {
+      const bodyExtra = { role: 'admin', notify: false, level: 2, tags: ['a'], scope: { all: true }, note: null };
+      expect(setRole({ bodyExtra, params: [REASON] }).success).toBe(true);
+    });
+
+    it.each([
+      ['that a row value fills too', { bodyExtra: { role: 'admin', memberId: 'm1' } }, 'bodyExtra.memberId'],
+      ['that an input fills too', { bodyExtra: { reason: 'x' }, params: [REASON] }, 'bodyExtra.reason'],
+      ['the runner keeps (recordId)', { bodyExtra: { recordId: 'x' } }, 'bodyExtra.recordId'],
+      ['the runner keeps (_…)', { bodyExtra: { _rowRecord: {} } }, 'bodyExtra._rowRecord'],
+      ['holding a row token', { bodyExtra: { owner: '${ctx.record.owner}' } }, 'bodyExtra.owner'],
+      ['holding a row token deeper in', { bodyExtra: { filter: { owner: ['${ctx.record.owner}'] } } }, 'bodyExtra.filter'],
+      ['on a url action, which sends no body', { type: 'url', target: '/x', values: undefined, bodyExtra: { role: 'admin' } }, 'bodyExtra'],
+    ])('refuses a constant %s, at the key', (_what, extra, path) => {
+      expect(setRole(extra).error?.issues.map((issue) => issue.path.join('.'))).toEqual([path]);
+    });
+  });
+
   describe('tile-grid columns, fallback and empty slot', () => {
     const grid = (extra: Record<string, unknown>) => ({
       type: 'tile-grid',

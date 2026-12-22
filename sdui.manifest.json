@@ -2677,7 +2677,11 @@
       "inputs": [
         {
           "name": "label",
-          "type": "string"
+          "type": [
+            "string",
+            "object"
+          ],
+          "description": "Dropdown trigger text. Accepts an inline translation map ({ en, \"zh-CN\", … }). Inline mode draws no group label"
         },
         {
           "name": "icon",
@@ -2752,7 +2756,11 @@
       "inputs": [
         {
           "name": "label",
-          "type": "string"
+          "type": [
+            "string",
+            "object"
+          ],
+          "description": "Trigger text and accessible label. Accepts an inline translation map ({ en, \"zh-CN\", … }). Omit for an icon-only trigger"
         },
         {
           "name": "icon",

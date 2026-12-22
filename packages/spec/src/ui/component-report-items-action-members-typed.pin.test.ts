@@ -413,11 +413,13 @@ describe('§3 each shape is the declaration the ruling names', () => {
     expect(keysOf(inner(item).shape!.items)).toEqual(['endDate', 'startDate', 'title', 'variant']);
   });
 
-  it('a container member declares `action:button`\'s keys by `type` — less the two no container forwards, plus `tags`', () => {
+  it('a container member declares `action:button`\'s keys by `type` — less the two no container forwards, plus `tags` and `disabledReason`', () => {
     const button = Object.keys(ActionButtonPropsSchema.shape)
       .map((key) => (key === 'actionType' ? 'type' : key))
       .filter((key) => key !== 'undoable' && key !== 'recordIdField');
-    const group = [...button, 'tags'].sort();
+    // `disabledReason`: the greyed item's reason, which the menu and the group
+    // draw (#41390); `action:button` does not declare it.
+    const group = [...button, 'tags', 'disabledReason'].sort();
     expect(keysOf(ActionGroupPropsSchema.shape.actions)).toEqual(group);
     // An `action:menu` item reads no `size` — the one difference between the two.
     expect(keysOf(ActionMenuPropsSchema.shape.actions)).toEqual(group.filter((key) => key !== 'size'));

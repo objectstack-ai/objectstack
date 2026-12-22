@@ -579,6 +579,15 @@ const CALLERS: Record<string, Classification> = {
       'whether FIELD is one the disable would withhold from it, from the registry\'s DECLARED metadata. It reads no ' +
       'record of the target and serves none of its fields; the door answers a `409` naming the rule, or proceeds',
   },
+  // [#43160] The sample-data purge's guard: which sample rows stay because a record still needs them.
+  'packages/cloud-connection/src/marketplace-install-local-purge-guard.ts': {
+    kind: 'not-a-served-read',
+    reason:
+      "the sample-data purge's guard (`refusingReferences`) names the object a reference field points at only to find " +
+      'the records whose reference refuses the delete of a sample row. As the system, it reads the `id` and the ' +
+      'reference value of the record that HOLDS the reference, and no field of the target; the purge and the count ' +
+      'before it answer what the guard found as numbers only (`kept: { count, holdingRecords, needed }`)',
+  },
 };
 
 const SCAN_TIMEOUT_MS = 60_000;

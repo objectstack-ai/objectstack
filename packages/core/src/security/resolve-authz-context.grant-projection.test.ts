@@ -30,7 +30,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { ADMIN_FULL_ACCESS } from '@objectstack/spec';
 import { resetPlatformAdminEmailMemo } from './platform-admin.js';
-import { countPositionHolders, resolveUserAuthzGrants } from './resolve-authz-context.js';
+import { countPositionHolders, describePermissionSetReach, resolveUserAuthzGrants } from './resolve-authz-context.js';
 import { FIXTURES, T0, makeRecordingQl } from './__tests__/resolve-authz-context.batch-equivalence.testkit.js';
 import { bindStaticSecurityCatalog } from './__tests__/security-catalog.testkit.js';
 
@@ -291,5 +291,57 @@ describe('[#30454] the prelude\'s membership reads name the columns the resolver
     expect(projectedCounts.get('org_owner')).toBe(1);
     const memberRead = projected.projections.find((p) => p.object === 'sys_member');
     expect([...(memberRead!.fields as string[])].sort()).toEqual(['organization_id', 'role', 'user_id', 'valid_from', 'valid_until']);
+  });
+});
+
+describe('[#42697] the organization-wide sys_user_position reads name the columns the readers decide on', () => {
+  /** An assignment row as stored: every column the object declares, and the title a full read computes. */
+  const positionRow = (user_id: string, cols: Record<string, unknown> = {}) => ({
+    id: `p_${user_id}`,
+    user_id,
+    position: 'sales_rep',
+    organization_id: ORG_A,
+    business_unit_id: 'bu_1',
+    granted_by: 'u_granter',
+    valid_from: null,
+    valid_until: null,
+    reason: 'pinned',
+    created_at: past,
+    ...cols,
+    display_title: `${user_id} → sales_rep`,
+  });
+  const tables: Record<string, unknown[]> = {
+    ...tablesFor([]),
+    sys_user_position: [
+      positionRow('u1'),
+      positionRow('u2', { valid_from: past, valid_until: future }),
+      positionRow('u_lapsed', { valid_until: past }),
+      positionRow('u_pending', { valid_from: future }),
+      positionRow('u_other_position', { position: 'analyst' }),
+    ],
+  };
+  const catalog = { ...definitions, positions: [{ name: 'sales_rep', permissionSets: ['tools'] }, { name: 'analyst', permissionSets: ['reports'] }] };
+  const COLUMNS = ['organization_id', 'position', 'user_id', 'valid_from', 'valid_until'];
+  const projectionOf = (projections: Projections) =>
+    projections.filter((p) => p.object === 'sys_user_position').map((p) => [...(p.fields as string[])].sort());
+
+  it('countPositionHolders counts the same from projected rows', async () => {
+    const full = engineOver(tables, false);
+    const projected = engineOver(tables, true);
+    const names = ['sales_rep', 'analyst', 'everyone'];
+    const counts = await countPositionHolders(projected.ql, ORG_A, names, { nowMs: T0 });
+    expect([...counts]).toEqual([...await countPositionHolders(full.ql, ORG_A, names, { nowMs: T0 })]);
+    // The lapsed and the pending assignments count nobody.
+    expect([...counts]).toEqual([['sales_rep', 2], ['analyst', 1], ['everyone', 1]]);
+    expect(projectionOf(projected.projections)).toEqual([COLUMNS]);
+  });
+
+  it('describePermissionSetReach answers the same from projected rows', async () => {
+    const full = engineOver(tables, false, catalog);
+    const projected = engineOver(tables, true, catalog);
+    const reach = await describePermissionSetReach(projected.ql, ORG_A, { nowMs: T0 });
+    expect(reach).toEqual(await describePermissionSetReach(full.ql, ORG_A, { nowMs: T0 }));
+    expect([...reach.holders!]).toEqual([['tools', 2], ['reports', 1]]);
+    expect(projectionOf(projected.projections)).toEqual([COLUMNS]);
   });
 });
