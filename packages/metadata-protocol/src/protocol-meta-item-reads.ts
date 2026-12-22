@@ -985,7 +985,7 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
             type: request.type,
             name: request.name,
             // [ADR-0168 D4.7] A pair adjustment draft that cannot be read is judged as
-            // the unreadable body, which no publish takes; it does not fail the read.
+            // the unreadable body; its bytes do not fail the read that names it.
             body: storedPairRowDocument(String(row.type ?? request.type), row),
             packageId: row.package_id ?? null,
             ...(request.userTextLocales !== undefined ? { userTextLocales: request.userTextLocales } : {}),
