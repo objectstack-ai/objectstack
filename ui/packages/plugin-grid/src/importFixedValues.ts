@@ -64,6 +64,22 @@ export function conflictingFixedCell(cell: string, fixed: ImportFixedValue): str
   return fixed.accepts?.includes(text) ? undefined : text;
 }
 
+/**
+ * The key an update or upsert matches by, inside the fixed values: a stated key
+ * with the fixed fields added. ⛔ They never stand in for a key. With none
+ * stated the answer is empty and the door refuses the request; the parent alone
+ * would match whichever child it has, whoever the row names.
+ */
+export function joinFixedMatchKey(key: readonly string[], fixedFields: readonly string[]): string[] {
+  return key.length === 0 ? [] : [...new Set([...key, ...fixedFields])];
+}
+
+/** The key a saved mapping writes by, as the door reads it: empty for a mapping that only inserts. */
+export function mappingMatchKey(m: SavedMapping | null): string[] {
+  if (m?.mode !== 'update' && m?.mode !== 'upsert') return [];
+  return (m.upsertKey ?? []).filter((f) => typeof f === 'string' && f.length > 0);
+}
+
 const only = (v: string | string[]): string | undefined =>
   Array.isArray(v) ? (v.length === 1 ? v[0] : undefined) : v;
 

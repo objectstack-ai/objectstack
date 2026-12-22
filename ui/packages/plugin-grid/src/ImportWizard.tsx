@@ -56,7 +56,7 @@ import {
 } from './sharedMappingDraft';
 import { identityRowErrorMessage, rowResultField } from './importIdentityRowErrors';
 import {
-  conflictingFixedCell, fixedFieldsNotCarried, fixedValueLabel, refusedRowResults, savedMappingSourceOf,
+  conflictingFixedCell, fixedFieldsNotCarried, fixedValueLabel, joinFixedMatchKey, mappingMatchKey, refusedRowResults, savedMappingSourceOf,
   toFileRows, withFixedValues,
   type ImportFixedValue,
 } from './importFixedValues';
@@ -1199,10 +1199,14 @@ function assembleImportRequest(
     csvFile?: boolean;
     /** The fields the import fixes ({@link ImportWizardProps.fixedValues}).
      *  They join the match key of an update or upsert, so a row matches only a
-     *  record that already holds the fixed value. On a named mapping that means
-     *  sending the key its `upsertKey` states with them added: the door reads
-     *  `matchFields` over the mapping's own key. */
+     *  record that already holds the fixed value (`joinFixedMatchKey`). */
     fixedFields?: readonly string[];
+    /** The key the named mapping writes by, read off the mapping itself
+     *  (`mappingMatchKey`) and never off `matchFields`, which holds only the
+     *  key fields the preview shows a column for. The door reads a sent
+     *  `matchFields` over the mapping's own key, so it is sent only to add the
+     *  fixed fields to that key. */
+    mappingKey?: readonly string[];
   },
 ): ImportRequestOptions {
   // A `json`-declared mapping is the one CSV-file request that keeps JSON rows:
@@ -1214,19 +1218,19 @@ function assembleImportRequest(
     ? { format: 'csv' as const, csv: sourceRowsToCsv(rows) }
     : { format: 'json' as const, rows };
   const fixedFields = opts.fixedFields ?? [];
-  const matchFields = [...new Set([...opts.matchFields, ...fixedFields])];
   if (opts.mappingName) {
+    const matchFields = joinFixedMatchKey(opts.mappingKey ?? [], fixedFields);
     return {
       ...payload,
       mappingName: opts.mappingName,
-      ...(fixedFields.length > 0 && opts.writeMode !== 'insert' ? { matchFields } : {}),
+      ...(fixedFields.length > 0 && matchFields.length > 0 ? { matchFields } : {}),
       ...(opts.dryRun ? { dryRun: true } : {}),
     };
   }
   return {
     ...payload,
     writeMode: opts.writeMode,
-    ...(opts.writeMode !== 'insert' ? { matchFields } : {}),
+    ...(opts.writeMode !== 'insert' ? { matchFields: joinFixedMatchKey(opts.matchFields, fixedFields) } : {}),
     createMissingOptions: opts.createMissingOptions,
     skipBlankMatchKey: opts.skipBlankMatchKey,
     ...(opts.dryRun ? { dryRun: true } : {}),
@@ -3261,7 +3265,7 @@ export const ImportWizard: React.FC<ImportWizardProps> = ({
       {
         writeMode, matchFields, createMissingOptions, skipBlankMatchKey, dryRun, csvFile,
         ...(fixedValues.length > 0 ? { fixedFields: fixedValues.map((f) => f.field) } : {}),
-        ...(mappingName ? { mappingName, mappingSourceFormat } : {}),
+        ...(mappingName ? { mappingName, mappingSourceFormat, mappingKey: mappingMatchKey(activeMapping) } : {}),
       },
     );
   };

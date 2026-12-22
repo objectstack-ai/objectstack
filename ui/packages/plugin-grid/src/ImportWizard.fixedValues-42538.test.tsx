@@ -236,6 +236,31 @@ describe('ImportWizard with a fixed parent: saved mappings', () => {
     expect(onComplete.mock.calls[0][0].errors).toEqual([expect.objectContaining({ row: 2, field: 'account' })]);
   });
 
+  // The parent joins a key and never stands in for one: matched on the parent
+  // alone, a one-row file updates whichever child the parent has.
+  const COMPANY = { source: 'Company', target: 'account', transform: 'lookup' } as const;
+  it.each<[string, Partial<SavedMapping>, string, string[] | undefined]>([
+    ['joined from two columns', {
+      mode: 'upsert', upsertKey: ['name'],
+      fieldMapping: [{ source: ['First', 'Last'], target: 'name', transform: 'join' }, COMPANY],
+    }, 'First\tLast\nAda\tLovelace', ['name', 'account']],
+    ['read from a column the file does not have', {
+      mode: 'upsert', upsertKey: ['email'],
+      fieldMapping: [{ source: 'Who', target: 'name' }, { source: 'Mail', target: 'email' }, COMPANY],
+    }, 'Who\nAda', ['email', 'account']],
+    ['not stated at all', {
+      mode: 'update', fieldMapping: [{ source: 'Who', target: 'name' }, COMPANY],
+    }, 'Who\nAda', undefined],
+  ])('keeps the mapping’s own key when it is %s', async (_case, over, file, matchFields) => {
+    const { sent, dataSource } = door();
+    const mapping = { name: 'm', label: 'M', targetObject: 'contact', fieldMapping: [], ...over } as SavedMapping;
+    const onComplete = open({ dataSource, savedMappings: [mapping] });
+    fireEvent.click(await toPreview(file));
+    await waitFor(() => expect(onComplete).toHaveBeenCalled());
+    expect(sent[0].mappingName).toBe('m');
+    expect(sent[0].matchFields).toEqual(matchFields);
+  });
+
   it('adds the mapping’s header when the file has no such column', async () => {
     const { sent, dataSource } = door();
     const onComplete = open({ dataSource, savedMappings: [HUBSPOT] });
@@ -264,6 +289,15 @@ describe('ImportWizard with a fixed parent: match key and template', () => {
     fireEvent.click(run);
     await waitFor(() => expect(onComplete).toHaveBeenCalled());
     expect(sent[0]).toMatchObject({ writeMode: 'upsert', matchFields: ['email', 'account'] });
+  });
+
+  it('sends no key for Validate data while no match field is ticked', async () => {
+    const { sent, dataSource } = door();
+    open({ dataSource, writeModes: ['upsert'] });
+    await toPreview('Name\tEmail\nAda\ta@x.co');
+    fireEvent.click(screen.getByRole('button', { name: 'Validate data' }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toMatchObject({ dryRun: true, writeMode: 'upsert', matchFields: [] });
   });
 
   it('asks for the template by the columns the file can fill, the parent left out', async () => {
