@@ -17,10 +17,10 @@ What is refused:
 
 1. **Never evaluated.** Date arithmetic (`updated_at - created_at`, `created_at + 1`), a date ordered against a number (`created_at > 5`), a date method (`created_at.getFullYear()`).
 2. **Evaluates today: a date column ordered against text that is computed or held in a field** (`created_at < isoDate(today())`, `created_at < record.name`). It compares the stored text. A quoted date (`created_at > '2026-01-01'`) stays accepted.
-3. **Evaluates today on some rows: a text column (`queue`, `_sync_source`, `_sync_external_id`, `_sync_run_id`) in arithmetic or ordered against a number** (`queue > 5`, `_sync_external_id + 1`). It answers on a row whose text is numeric and fails on any other. At a validation rule, a field rule, a hook and a record-triggered flow it was already refused without a `!= null` guard; the guarded spelling is refused now too.
+3. **Evaluates today on some rows: a text column (`queue`, `_sync_source`, `_sync_external_id`, `_sync_run_id`) in arithmetic or ordered against a number** (`queue > 5`, `_sync_external_id + 1`). It answers on a row whose text is numeric and fails on any other. At a validation rule, a field rule, a hook and a record-triggered flow it was already refused without a `!= null` guard; the guarded spelling is refused now too. At a time-relative flow that sweeps its own object, `os build` accepted both spellings and now refuses both.
 4. **A `requiredWhen`, `readonlyWhen` or option `visibleWhen` that reads a related record through an injected reference** (`record.owner_id.name`).
 
-Families 2 and 3 are an error where a fault refuses a write or fails a run (a validation rule, `requiredWhen` / `readonlyWhen`, an option `visibleWhen`, a hook condition, a record-triggered flow condition) and a warning elsewhere (a formula, a field's `visibleWhen`, a display predicate, an action). A required field's own `visibleWhen` that reads through an injected reference gets a new warning.
+Families 2 and 3 are an error where a fault refuses a write or fails a run (a validation rule, `requiredWhen` / `readonlyWhen`, an option `visibleWhen`, a hook condition, the condition of a record-triggered flow or of a time-relative flow that sweeps its own object) and a warning elsewhere (a formula, a field's `visibleWhen`, a display predicate, an action). A required field's own `visibleWhen` that reads through an injected reference gets a new warning.
 
 Where:
 
