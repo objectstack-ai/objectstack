@@ -27,6 +27,8 @@ import { actionRendersAt } from '@object-ui/types';
 import { PAGE_COMPONENT_ACTION_LOCATIONS } from '@objectstack/spec/browser-safe';
 import { useAction } from '@object-ui/react';
 import { useCondition, toPredicateInput, usePredicateRecordContext } from '@object-ui/react';
+import { useObjectTranslation } from '@object-ui/i18n';
+import type { I18nLabel } from '@objectstack/spec/ui';
 import { Button } from '../../ui';
 import {
   DropdownMenu,
@@ -41,7 +43,7 @@ import { resolveIcon } from './resolve-icon';
 import { hasDeclaredVisibilityGate } from './visibility-gate';
 import { readActionEntryParamValues } from './static-params';
 import { useRecordInScope, withRecordStash } from './record-stash';
-import { withRenderableLabel } from './renderable-label';
+import { useMemberTextLocalizer, withLocalizedTriggerLabel, withRenderableLabel } from './renderable-label';
 import { toButtonVariant, toRunnerVariant } from './runner-variant';
 import {
   DisabledReasonMenuLabel,
@@ -56,8 +58,11 @@ import type { RendererHostProps } from '../../lib/renderer-host-props';
 // below stopped publishing it. Each MEMBER's own `name` is what identifies it.
 export interface ActionGroupSchema {
   type: 'action:group';
-  /** Group label */
-  label?: string;
+  /**
+   * The dropdown trigger's label: a string, or an inline locale map resolved
+   * to the reader's language (objectstack#41390).
+   */
+  label?: I18nLabel;
   /** Group icon */
   icon?: string;
   /** Actions in this group */
@@ -311,14 +316,20 @@ const ActionGroupRenderer = forwardRef<HTMLDivElement, { schema: ActionGroupSche
       ...rest
     } = props;
 
-    // Every label read in this group goes through the shared guard (see
-    // `renderableLabel`): the group's own label here (its `visible` diagnostic
-    // and the dropdown trigger), and each member's below where `actions` is
-    // built, so both leaves and the runner's `label` read a guarded one.
+    // Every text in this group is resolved to the reader's language first
+    // (objectstack#41390): the group's own `label` here (its `visible`
+    // diagnostic and the dropdown trigger), collapsed from its inline locale
+    // map, and each member below through `useMemberTextLocalizer` — the
+    // localizer `element:button` runs its inline action through — so both
+    // leaves, the confirm prompt, the param dialog and the runner's `label`
+    // read one language. The shared guard (`renderableLabel`) still stands
+    // behind both for any other off-contract value.
+    const { language } = useObjectTranslation();
+    const localizeMember = useMemberTextLocalizer();
     const groupKey = dataObjId ?? 'action:group';
     const schema = React.useMemo(
-      () => withRenderableLabel(declaredSchema, groupKey, 'action:group'),
-      [declaredSchema, groupKey],
+      () => withRenderableLabel(withLocalizedTriggerLabel(declaredSchema, language), groupKey, 'action:group'),
+      [declaredSchema, groupKey, language],
     );
 
     const { execute: runnerExecute, runner } = useAction();
@@ -351,7 +362,7 @@ const ActionGroupRenderer = forwardRef<HTMLDivElement, { schema: ActionGroupSche
     const actions = declaredActions
       .filter(a => actionRendersAt(a, schema.location))
       .map((action, index) =>
-        withRenderableLabel(action, action.name ?? `${groupKey}#${index}`, 'action:group'),
+        withRenderableLabel(localizeMember(action), action.name ?? `${groupKey}#${index}`, 'action:group'),
       );
 
     const handleExecute = useCallback(
@@ -566,7 +577,7 @@ ComponentRegistry.register('group', ActionGroupRenderer, {
   //   accepts. `md` is not one of them; the renderer still maps a stored `md`
   //   to `default` in dropdown mode, as a back-compat read.
   inputs: [
-    { name: 'label', type: 'string' },
+    { name: 'label', type: ['string', 'object'], description: 'Dropdown trigger text. Accepts an inline translation map ({ en, "zh-CN", … }). Inline mode draws no group label' },
     { name: 'icon', type: 'string' },
     {
       name: 'actions',

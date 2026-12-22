@@ -174,7 +174,7 @@ const long: TimelineSchema['dateFormat'] = 'long'    // "January 15, 2024"
 const iso: TimelineSchema['dateFormat'] = 'iso'      // "2024-01-15"
 ```
 
-A date-only value (`2024-01-15`) names a calendar day, so every face prints that day in every viewer's time zone, and the object timeline buckets and sorts it as that day. A value with a time part is an instant: `short` and `long` print its day in the viewer's zone, and `iso` prints its UTC day.
+A date-only value (`2024-01-15`) names a calendar day, so every face prints that day in every viewer's time zone, and the object timeline buckets and sorts it as that day. A value with a time part is an instant: `short`, `long` and `iso` all print the day it falls on in the zone the console displays datetimes in (the workspace's time zone), the same day the record page shows, and the object timeline buckets it by that day too.
 
 Without a `groupByField`, the object timeline groups entries into date buckets (Earlier, Today, Tomorrow, This week, Next week, Later, No date). "This week" starts on the first day of the week of the user's display locale, the day the calendar's weeks start on: Sunday under `en-US`, Monday under `en-GB` or `zh-CN`.
 
@@ -190,7 +190,7 @@ const mediumProject: TimelineSchema['scale'] = 'week'  // medium projects
 const longProject: TimelineSchema['scale'] = 'month'   // long projects
 ```
 
-A date-only bar date, `minDate` or `maxDate` (`2024-01-15`) names a calendar day, so the axis headers, the bar positions and the bar tooltips all place it on that day in every viewer's time zone. A value with a time part is an instant and sits at its hour in the viewer's day. A plan with no bar dates and no pinned range shows a one-day axis on the viewer's today.
+A date-only bar date, `minDate` or `maxDate` (`2024-01-15`) names a calendar day, so the axis headers, the bar positions and the bar tooltips all place it on that day in every viewer's time zone. A value with a time part is an instant and sits at its hour in the zone the console displays datetimes in (the workspace's time zone). A plan with no bar dates and no pinned range shows a one-day axis on today in that zone.
 
 The headers and the bars share one axis. It runs from the start of the unit that holds the first date to the end of the unit that holds the last. Each header is as wide as its unit is long: hour, day and week columns are equal, and a month is as wide as its days. So a bar lines up under the header of the unit it starts in.
 

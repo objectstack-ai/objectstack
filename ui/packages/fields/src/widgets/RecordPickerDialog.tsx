@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useRef, useMemo, useSyncExternalStore } from 'react';
 import {
   Button,
   cn,
@@ -41,13 +41,14 @@ import type { DataSource, LookupColumnDef } from '@object-ui/types';
 // The repo's single filter sink (`packages/core/src/utils/filter-converter.ts`)
 // — shared with plugin-list's `buildEffectiveFilter` and plugin-view's
 // ObjectView, so a spec `ViewFilterRule[]` lowers in exactly one place.
-import { buildExpandFields, mergeFilterNodes, toFilterNodeSafely, toPredicateRecord, withoutDeniedFields, type FilterNodeResult } from '@object-ui/core';
+import { buildExpandFields, getDisplayTimeZone, mergeFilterNodes, subscribeDisplayTimeZone, toFilterNodeSafely, toPredicateRecord, withoutDeniedFields, type FilterNodeResult } from '@object-ui/core';
 import { useSafeFieldLabel, useDisplayLocale } from '@object-ui/i18n';
 import { usePermissions } from '@object-ui/permissions';
 import { RelatedRecordActionsProvider, useRelatedRecordActions } from '@object-ui/react';
 import { useFieldTranslation } from './useFieldTranslation.js';
 import { useRecordQuery } from './useRecordQuery.js';
 import { isRecordReference, type LookupFilterEntry } from './lookupRecordReference.js';
+import { filterColumnsFromLimit, isInstantField, wholeDayCondition } from './pickerFilterColumns.js';
 import { objectResolvesSearch } from './searchOffer.js';
 import { PHONE_TOUCH_HEIGHT } from './touchTarget.js';
 import { isImeKey } from './imeKey.js';
@@ -369,10 +370,14 @@ function matchOptionValue(
  * value is `''` cannot be expressed as an active filter. That predates #3422
  * and is unchanged by it — the round-trip above restores an option's TYPE, it
  * does not redefine what counts as an empty selection.
+ *
+ * `wholeDayOf` answers for a column whose picked day stands for a whole day of
+ * instants; a day still being typed there is no condition yet.
  */
 function filterValuesToRecord(
   values: Record<string, any>,
   filterColumns: RecordPickerFilterColumn[],
+  wholeDayOf: (col: RecordPickerFilterColumn) => ((day: unknown) => object | undefined) | undefined,
 ): Record<string, any> {
   const result: Record<string, any> = {};
   for (const col of filterColumns) {
@@ -383,7 +388,9 @@ function filterValuesToRecord(
     } else if (col.type === 'text') {
       result[col.field] = { $contains: v };
     } else {
-      result[col.field] = v;
+      const wholeDay = wholeDayOf(col);
+      const condition = wholeDay ? wholeDay(v) : v;
+      if (condition !== undefined) result[col.field] = condition;
     }
   }
   return result;
@@ -644,7 +651,10 @@ export function RecordPickerDialog({
 
   // Filter bar state
   const [filterBarOpen, setFilterBarOpen] = useState(false);
-  const [filterValues, setFilterValues] = useState<Record<string, any>>({});
+  // What was entered per field, with the control it was entered in.
+  const [enteredValues, setEnteredValues] = useState<
+    Record<string, { value: any; control: RecordPickerFilterColumn['type'] | undefined }>
+  >({});
 
   // Column resize state: widths keyed by field name
   const [columnWidths, setColumnWidths] = useState<Record<string, number>>({});
@@ -735,75 +745,57 @@ export function RecordPickerDialog({
     return kept.length > 0 ? kept : [{ field: idField, label: fieldToLabel(idField) }];
   }, [resolvedColumns, perms, objectName, idField]);
 
-  // Auto-generate filter columns from lookupFilters when no explicit filterColumns given.
-  // Each COLUMN the entries name becomes one filterable field with inferred type: the
-  // panel holds one value per column, so a from/to range is one control. An `in` list
-  // decides the control when there is one, because its members are the only values that
-  // can match; otherwise the column's first entry does.
-  const baseFilterColumns = useMemo<RecordPickerFilterColumn[] | undefined>(() => {
-    if (filterColumns && filterColumns.length > 0) return filterColumns;
-    if (lookupFilters && lookupFilters.length > 0) {
-      const byColumn = new Map<string, LookupFilterEntry>();
-      for (const f of lookupFilters) {
-        const held = byColumn.get(f.field);
-        if (!held || (f.operator === 'in' && held.operator !== 'in')) byColumn.set(f.field, f);
-      }
-      return [...byColumn.values()].map(f => {
-        // Infer filter input type from value type first, then fall back to operator
-        let type: RecordPickerFilterColumn['type'] = 'text';
-        if (typeof f.value === 'boolean') {
-          type = 'boolean';
-        } else if (Array.isArray(f.value)) {
-          type = 'select';
-        } else if (typeof f.value === 'number') {
-          type = 'number';
-        } else if (f.operator === 'gt' || f.operator === 'lt' || f.operator === 'gte' || f.operator === 'lte') {
-          type = 'number';
-        } else if (f.operator === 'in' || f.operator === 'notIn') {
-          type = 'select';
-        }
-        return {
-          field: f.field,
-          label: fieldToLabel(f.field),
-          type,
-          // An array value gives the selectable options. A `notIn` list does not: it
-          // names the values the limit leaves out, so none of them can match.
-          ...(Array.isArray(f.value) && f.operator !== 'notIn' ? {
-            options: (f.value as any[]).map(v => {
-              if (v != null && typeof v === 'object') {
-                const obj = v as Record<string, unknown>;
-                return { label: String(obj.name || obj.label || obj.title || v), value: v };
-              }
-              return { label: String(v), value: v };
-            }),
-          } : {}),
-        };
-      });
-    }
-    return undefined;
-  }, [filterColumns, lookupFilters]);
-
-  // Filter columns as the filter bar consumes them: every `select` filter
-  // carries the options its schema field declares. The filter panel's Select reads
-  // `col.options` — a derived select column (LookupField turns each typed picker
-  // column into a filter column) carries none, so the dropdown opened empty and
-  // the field could not be filtered at all (#3336).
+  // The filter columns as the filter bar consumes them. A picker that declares
+  // `filterColumns` gets those; otherwise they come from `lookupFilters`
+  // (`filterColumnsFromLimit`), and each control follows the field's type.
+  //
+  // A `select` column carries the options its schema field declares: the filter
+  // panel's Select reads `col.options`, and a declared select column (LookupField
+  // turns each typed picker column into a filter column) carries none, so the
+  // dropdown opened empty and the field could not be filtered at all (#3336).
   //
   // The options come from `fieldsMeta` through `resolveSchemaOptions`, i.e. the
   // SAME schema source + i18n translation the table cells use (#3333) — not a
   // second derivation that could drift from the cells. An explicitly authored
   // `options` list on the filter column always wins (it is the more specific
-  // statement), and a schema field with no options stays optionless: an empty
-  // dropdown for THAT field is the honest rendering of missing metadata.
+  // statement), and a declared select column whose field has no options stays
+  // optionless: an empty dropdown for THAT field is the honest rendering of
+  // missing metadata.
   const effectiveFilterColumns = useMemo<RecordPickerFilterColumn[] | undefined>(() => {
-    if (!baseFilterColumns) return undefined;
-    return baseFilterColumns.map(col => {
-      if (col.type !== 'select') return col;
-      if (col.options && col.options.length > 0) return col;
-      const options = resolveSchemaOptions(fieldsMeta?.[col.field], objectName, col.field, translateOptions);
-      return options ? { ...col, options } : col;
-    });
-  }, [baseFilterColumns, fieldsMeta, objectName, translateOptions]);
+    const schemaOptions = (field: string) =>
+      resolveSchemaOptions(fieldsMeta?.[field], objectName, field, translateOptions);
+    if (filterColumns && filterColumns.length > 0) {
+      return filterColumns.map(col => {
+        if (col.type !== 'select') return col;
+        if (col.options && col.options.length > 0) return col;
+        const options = schemaOptions(col.field);
+        return options ? { ...col, options } : col;
+      });
+    }
+    if (lookupFilters && lookupFilters.length > 0) {
+      return filterColumnsFromLimit(lookupFilters, fieldsMeta, schemaOptions);
+    }
+    return undefined;
+  }, [filterColumns, lookupFilters, fieldsMeta, objectName, translateOptions]);
+
+  // A value belongs to the control it was entered in. The metadata can arrive
+  // after someone typed, and change the control: a number is no date, so the
+  // value goes with the control that took it.
+  const controlTypes = useMemo(
+    () => new Map(effectiveFilterColumns?.map(col => [col.field, col.type])),
+    [effectiveFilterColumns],
+  );
+  const filterValues = useMemo<Record<string, any>>(
+    () => Object.fromEntries(
+      Object.entries(enteredValues)
+        .filter(([field, entered]) => controlTypes.get(field) === entered.control)
+        .map(([field, entered]) => [field, entered.value]),
+    ),
+    [enteredValues, controlTypes],
+  );
+
+  // A day is read in the display zone, which the console learns from a fetch.
+  const displayTimeZone = useSyncExternalStore(subscribeDisplayTimeZone, getDisplayTimeZone, getDisplayTimeZone);
 
   // Merge base lookupFilters with user filter bar values, then apply the hard
   // `baseFilter` constraint BY SHAPE (see the prop's own doc for why the two
@@ -836,7 +828,14 @@ export function RecordPickerDialog({
       ? lookupFiltersToRecord(lookupFilters)
       : {};
     const userFilter = effectiveFilterColumns?.length
-      ? filterValuesToRecord(filterValues, effectiveFilterColumns)
+      ? filterValuesToRecord(
+        filterValues,
+        effectiveFilterColumns,
+        // Declared columns too: a typed `datetime` picker column is a day control here.
+        (col) => col.type === 'date' && isInstantField(fieldsMeta?.[col.field])
+          ? (day) => wholeDayCondition(day, displayTimeZone)
+          : undefined,
+      )
       : {};
     const rules = Array.isArray(baseFilter) ? baseFilter : undefined;
     const recordBase = rules
@@ -860,7 +859,7 @@ export function RecordPickerDialog({
     const rulesNode = toFilterNodeSafely(rules);
     if (!rulesNode.ok) return rulesNode;
     return { ok: true, node: mergeFilterNodes(recordNode.node, rulesNode.node) };
-  }, [lookupFilters, effectiveFilterColumns, filterValues, baseFilter]);
+  }, [lookupFilters, effectiveFilterColumns, filterValues, baseFilter, fieldsMeta, displayTimeZone]);
   const filterRefusal = mergedFilter.ok ? undefined : mergedFilter.refusal;
 
   // Shared query kernel: builds params, fetches, and owns records/loading/error/
@@ -901,7 +900,7 @@ export function RecordPickerDialog({
     if (!open) {
       setFocusedRow(-1);
       setFilterBarOpen(false);
-      setFilterValues({});
+      setEnteredValues({});
       setColumnWidths({});
       setPageJumpValue('');
       setPendingSelection(new Set(
@@ -1152,15 +1151,15 @@ export function RecordPickerDialog({
   // Filter bar: update a single field value
   const handleFilterChange = useCallback(
     (field: string, val: any) => {
-      setFilterValues(prev => ({ ...prev, [field]: val }));
+      setEnteredValues(prev => ({ ...prev, [field]: { value: val, control: controlTypes.get(field) } }));
       setCurrentPage(1);
     },
-    [],
+    [controlTypes],
   );
 
   // Filter bar: clear all filter values
   const handleFilterClear = useCallback(() => {
-    setFilterValues({});
+    setEnteredValues({});
     setCurrentPage(1);
   }, []);
 
@@ -1222,6 +1221,7 @@ export function RecordPickerDialog({
               <Label className="text-xs text-muted-foreground">{label}</Label>
               <Input
                 type="date"
+                aria-label={label}
                 className="h-8 text-xs"
                 value={val ?? ''}
                 onChange={e => handleFilterChange(col.field, e.target.value)}

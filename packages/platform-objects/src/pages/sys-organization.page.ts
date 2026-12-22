@@ -1,6 +1,25 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
+import { resolveInjectedSystemColumns } from '@objectstack/spec/data';
 import type { Page } from '@objectstack/spec/ui';
+
+import { SysOrganization } from '../identity/sys-organization.object.js';
+
+/**
+ * Every field `sys_organization` has with no package extending it: the ones the
+ * object declares, and the ones the platform adds when it registers the object
+ * (the same plan the registry injects from; today that is `id` alone, because
+ * the object is `managedBy: 'better-auth'`).
+ *
+ * Read off the object, not listed by hand: a field this object gains later is
+ * hidden here too, so it reaches this page only by an edit to the page.
+ */
+const ORGANIZATION_OWN_FIELDS: string[] = [
+  ...new Set<string>([
+    ...Object.keys(SysOrganization.fields),
+    ...resolveInjectedSystemColumns(SysOrganization).names,
+  ]),
+];
 
 /**
  * sys_organization — Record Detail Page (`kind: 'full'`)
@@ -25,6 +44,16 @@ import type { Page } from '@objectstack/spec/ui';
  *    exactly the nodes it declares, so the header node is spelled out.
  *  - `record:highlights` over the object's `highlightFields` minus the title
  *    field (`slug`; `name` is the page H1).
+ *  - `record:details` for the fields an installed package adds to the object
+ *    (#42792), and only those: `{ group: '*' }` draws every field, and
+ *    `hideFields` names each one the object has of its own. An added field
+ *    placed in a group (`place`) shows under that group's heading, one with no
+ *    place after the last group. With no such field the block takes no space,
+ *    so the page is what it was before the block. It stands above the strip
+ *    because these are fields of the organization itself, where a field on any
+ *    other record page is read first, and because the strip keeps Members as
+ *    its first and open tab (ADR-0133): a Details tab would be there on every
+ *    deployment, empty on the ones no package extends.
  *  - the Members / Invitations / Teams strip, unchanged, Members at index 0
  *    (ADR-0133).
  *  - `record:discussion`, the synthesized discussion footer.
@@ -70,6 +99,7 @@ export const SysOrganizationDetailPage: Page = {
           },
         },
         { type: 'record:highlights', properties: { fields: ['slug'] } },
+        { type: 'record:details', properties: { hideFields: ORGANIZATION_OWN_FIELDS, sections: [{ group: '*' }] } },
         {
           type: 'page:tabs',
           properties: {

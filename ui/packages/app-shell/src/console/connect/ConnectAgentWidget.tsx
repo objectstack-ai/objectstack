@@ -6,8 +6,10 @@
  *
  * The page ships as METADATA with `@objectstack/mcp` (plugin-carried, like the
  * marketplace pages): its header is the page's own `page:header`, one line on
- * what connecting does. This widget is the body, two columns at desktop width
- * (one at phone width, the rail under the steps):
+ * what connecting does. This widget is the body, two columns when the page is
+ * wide enough (one when it is narrow — a phone, or a desktop with the AI side
+ * panel docked — the rail under the steps; the widths are the page's own,
+ * container queries, never the window's):
  *
  *  - the picker — which AI assistant the person uses, six tiles; the choice is
  *    the reader's, kept on this browser (`CONNECT_CLIENT_PREFERENCE`);
@@ -22,7 +24,7 @@
  *  - the Connected rail (`AuthorizedAccessList`): the assistants and API keys
  *    that act as the person, each revoked in place, and New API key at its
  *    bottom (`NewApiKey.tsx`). The rail's line under its title is the only
- *    place the page says they act as the person. At phone width a bar on top
+ *    place the page says they act as the person. In one column a bar on top
  *    says how many are connected and jumps to the rail.
  *
  * When `/discovery` does not advertise `routes.mcp` (deployment opted out via
@@ -99,13 +101,13 @@ function UpgradeLine() {
   );
 }
 
-/** Brings the Connected rail into view (it sits under the steps at phone width). */
+/** Brings the Connected rail into view (it sits under the steps in one column). */
 function scrollToRail(): void {
   document.getElementById(CONNECTED_RAIL_ID)?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
 }
 
 /**
- * Phone width only: how many assistants and keys are connected, and a jump to
+ * One column only: how many assistants and keys are connected, and a jump to
  * the rail where they are listed and revoked. Nothing until the count is read,
  * so the bar does not flip after a moment.
  */
@@ -118,7 +120,7 @@ function ConnectedJumpBar() {
       type="button"
       onClick={scrollToRail}
       data-testid="connected-jump"
-      className="flex w-full items-center justify-between rounded-md border bg-muted/40 px-3 py-2 text-left text-sm lg:hidden"
+      className="flex w-full items-center justify-between rounded-md border bg-muted/40 px-3 py-2 text-left text-sm @4xl:hidden"
     >
       <span className="flex items-center gap-1.5">
         {t('connectAgent.access.title')}
@@ -250,15 +252,20 @@ function ConnectAgentBody() {
     </Card>
   );
 
+  // objectstack#42693 — the columns follow the width the page is GIVEN, not
+  // the window's: with the AI side panel docked a 1280px window leaves the
+  // page about 540px, and a viewport `lg:` split there left the steps 188px,
+  // which drew the assistant names one character a line. Two columns only
+  // when the page itself is 56rem wide (the steps then keep at least ~30rem).
   return (
-    <div className="space-y-4">
+    <div className="@container space-y-4" data-testid="connect-agent">
       <ConnectedJumpBar />
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-start">
+      <div className="grid gap-4 @4xl:grid-cols-[minmax(0,1fr)_22rem] @4xl:items-start">
         <div className="min-w-0 space-y-4">
           {main}
           <UpgradeLine />
         </div>
-        <aside className="min-w-0 lg:sticky lg:top-4">
+        <aside className="min-w-0 @4xl:sticky @4xl:top-4">
           <AuthorizedAccessList footer={<NewApiKey open={newKeyOpen} onOpenChange={setNewKeyOpen} />} />
         </aside>
       </div>

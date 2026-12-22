@@ -165,7 +165,7 @@ describe('[#25573] excludeSubmitter keeps the submitter from approving their own
     const [row]: any[] = await engine.find('sys_approval_request', { where: { id: requestId }, context: SYSTEM });
     return JSON.parse(row.node_config_json);
   };
-  const EXCLUDED = "The request's submitter was removed from its approvers because this step sets excludeSubmitter";
+  const EXCLUDED = "The request's submitter was removed from its approvers because this step does not let the submitter approve their own request";
   const NO_ONE_ELSE = 'No one else can approve this request yet. An organization administrator must add a member '
     + 'who can approve it, then reassign the request to them.';
 
@@ -216,7 +216,7 @@ describe('[#25573] excludeSubmitter keeps the submitter from approving their own
       expect([...row.pending_approvers].sort()).toEqual(['u_admin', 'u_owner']);
       expect(await notesOf(row.id)).toEqual([
         "Routed to this organization's administrators because the approver slate named no one: the only approver "
-          + "it resolved to was the request's submitter, whom excludeSubmitter removes.",
+          + "it resolved to was the request's submitter, whom this step does not let approve their own request.",
         `${EXCLUDED}; this organization's administrators decide it.`,
       ]);
     });
@@ -226,7 +226,7 @@ describe('[#25573] excludeSubmitter keeps the submitter from approving their own
         ...ON, onEmptyApprovers: 'fallback', fallbackApprovers: [{ type: 'user', value: 'u_fallback' }],
       });
       expect(row.pending_approvers).toEqual(['u_fallback']);
-      expect(await notesOf(row.id)).toEqual([`${EXCLUDED}; the declared fallbackApprovers decide it.`]);
+      expect(await notesOf(row.id)).toEqual([`${EXCLUDED}; the step's fallback approvers decide it.`]);
       expect((await snapshotOf(row.id)).__submitterExclusionNote).toMatchObject({ route: 'fallback' });
     });
 
@@ -292,7 +292,7 @@ describe('[#25573] excludeSubmitter keeps the submitter from approving their own
       const row = await open('zh', [{ type: 'position', value: 'buyer' }], ON);
       const served = await reader.listActions(row.id, { ...SUB, locale: 'zh-CN' });
       expect(served.filter((a) => a.action === 'comment' && !a.actor_id).map((a) => a.comment))
-        .toEqual(['本步骤设置了 excludeSubmitter，提交人已从审批人中移除；由其余审批人决定。']);
+        .toEqual(['本步骤不允许提交人审批自己的请求，提交人已从审批人中移除；由其余审批人决定。']);
       // A read, never a write.
       expect(await notesOf(row.id)).toEqual([`${EXCLUDED}; the remaining approvers decide it.`]);
     });
