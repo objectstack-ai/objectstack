@@ -449,8 +449,8 @@ curl -X PUT "$OS_URL/api/v1/meta/job/orders_pull_hourly?package=com.example.ops"
   [switched off](#does-this-deployment-run-packaged-jobs-at-all), say), or that it
   is scheduled and its mapping is not there yet. `success: false` with an `error`
   means the job is stored and may not run as it is written.
-- **What is refused, and stores nothing.** A job with a `body` or a `handler`, alone
-  or beside a `pull` (`400`). Under the `group` and `isolated` postures, a job that
+- **What is refused, and stores nothing.** A job that runs a `body` or a `handler`
+  (`400`; beside a `pull`, `422`). Under the `group` and `isolated` postures, a job that
   declares no `organization`, and, except in a draft, one naming an organization
   that does not exist (`422`). Any job, on a host that does not schedule stored jobs
   (`501`): `os serve` and `os start` do, and a host that composes its own kernel adds
