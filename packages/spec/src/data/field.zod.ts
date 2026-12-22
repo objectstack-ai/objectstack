@@ -1750,29 +1750,43 @@ export type LookupFilterEntryParsed = z.infer<typeof LookupFilterEntrySchema>;
  *
  * ⛔ Runtime text — no tracker numbers (`check:doc-authoring`).
  */
-const MIGRATE_18_SENTENCE =
-  'Run `os migrate meta --from 18` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.';
+const MIGRATE_SENTENCE =
+  'Coming from 18.x, start from 18 instead of 19.0. Run `os migrate meta --from 19.0` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.';
 
-const FIELD_INLINE_EDIT_RETIRED =
+const FIELD_INLINE_EDIT_PLACE =
   '`field.inlineEdit` was removed in @objectstack/spec 19.1.0 (ADR-0049 enforce-or-remove) — how the parent\'s '
   + 'form edits a child is the parent\'s layout, not the relationship\'s: it is written on the field group of the '
-  + 'parent that places the child. Use `inlineEdit` (`\'grid\'` or `\'form\'`) on that group '
+  + 'parent that places the child. ';
+
+const FIELD_INLINE_EDIT_RETIRED =
+  FIELD_INLINE_EDIT_PLACE
+  + 'Use `inlineEdit` (`\'grid\'` or `\'form\'`) on that group '
   + '(`fieldGroups[].relatedList` names the child); absent is `\'grid\'`. Move the value; it is unchanged. '
-  + MIGRATE_18_SENTENCE;
+  + MIGRATE_SENTENCE;
+
+/**
+ * The boolean arm left in 19.0.0, a release before the key: only a source from
+ * 18.x still holds one, so its start is 18, which replays the conversion that
+ * deletes it (`field-inline-edit-boolean-removed`).
+ */
+const FIELD_INLINE_EDIT_BOOLEAN_RETIRED =
+  FIELD_INLINE_EDIT_PLACE
+  + '`true` and `false`, refused since 19.0.0, name no form factor: delete the key. '
+  + 'Run `os migrate meta --from 18` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.';
 
 const FIELD_INLINE_COLUMNS_RETIRED =
   '`field.inlineColumns` was removed in @objectstack/spec 19.1.0 (ADR-0049 enforce-or-remove) — the columns '
   + 'of the grid the parent\'s forms draw for a child are the parent\'s layout, not the relationship\'s. '
   + 'Use `formColumns` on the field group of the parent that places the child (`fieldGroups[].relatedList` '
   + 'names it). Move the value; the column entries are unchanged. '
-  + MIGRATE_18_SENTENCE;
+  + MIGRATE_SENTENCE;
 
 const FIELD_INLINE_AMOUNT_FIELD_RETIRED =
   '`field.inlineAmountField` was removed in @objectstack/spec 19.1.0 (ADR-0049 enforce-or-remove) — the '
   + 'column a placed child\'s grid totals is the parent\'s layout, not the relationship\'s. Use `amountField` '
   + 'on the field group of the parent that places the child (`fieldGroups[].relatedList` names it). Move the '
   + 'value; the column name is unchanged. '
-  + MIGRATE_18_SENTENCE;
+  + MIGRATE_SENTENCE;
 
 const FIELD_INLINE_TITLE_RETIRED =
   '`field.inlineTitle` was removed in @objectstack/spec 19.1.0 (ADR-0049 enforce-or-remove) — the heading of '
@@ -1780,7 +1794,7 @@ const FIELD_INLINE_TITLE_RETIRED =
   + '`label` of the field group of the parent that places the child (`fieldGroups[].relatedList` names it); a '
   + 'group that holds other fields keeps its own label. Translations move to '
   + '`objects.<parent>._sections.<group>.label`. '
-  + MIGRATE_18_SENTENCE;
+  + MIGRATE_SENTENCE;
 
 const FIELD_RELATED_LIST_TITLE_RETIRED =
   '`field.relatedListTitle` was removed in @objectstack/spec 19.1.0 (ADR-0049 enforce-or-remove) — the title '
@@ -1788,7 +1802,7 @@ const FIELD_RELATED_LIST_TITLE_RETIRED =
   + 'parent\'s `relatedLists` entry `{ list, label }` (`list` is the child object, or `<child>.<field>` when the '
   + 'child has several relationships to the parent); add `\'*\'` after it to keep the other lists. Translations '
   + 'move to `objects.<parent>._relatedLists.<list>.label`. '
-  + MIGRATE_18_SENTENCE;
+  + MIGRATE_SENTENCE;
 
 const FIELD_RELATED_LIST_COLUMNS_RETIRED =
   '`field.relatedListColumns` was removed in @objectstack/spec 19.1.0 (ADR-0049 enforce-or-remove) — the '
@@ -1799,7 +1813,7 @@ const FIELD_RELATED_LIST_COLUMNS_RETIRED =
   + 'another package brings declares them on that package\'s object extension of the parent: '
   + '`place: [{ list, columns }]`. Columns equal to the child\'s `highlightFields`, led by its name field, need no '
   + 'key: the list derives them. Move the value; the field names are unchanged. '
-  + MIGRATE_18_SENTENCE;
+  + MIGRATE_SENTENCE;
 
 /**
  * The prescription a layout value of a relationship's `relatedList` meets
@@ -1829,7 +1843,7 @@ const RELATED_LIST_PLACEMENT_RETIRED =
   + 'Delete the key; for a table in the record\'s body, add '
   + '`{ key, label, relatedList: \'<child object>.<field>\' }` to the parent\'s `fieldGroups`. '
   + '`relatedList: false` stays: this relationship derives no related list. '
-  + 'Run `os migrate meta --from 18` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.';
+  + 'Coming from 18.x, start from 18 instead of 19.0. Run `os migrate meta --from 19.0` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.';
 
 /**
  * The prose answer for a field-level spelling of "track this field's
@@ -2563,9 +2577,11 @@ export const FieldSchema = lazySchema(() => {
    * #41407, 「子表放在哪里属于布局，不应该定义在字段上」, Q4/Q5 of ruling
    * 7732150933): how a placed child is edited is the PARENT's layout, written
    * on the field group that places it (`ObjectFieldGroupSchema.inlineEdit`,
-   * #41414). Refused with {@link FIELD_INLINE_EDIT_RETIRED}.
+   * #41414). Refused with {@link FIELD_INLINE_EDIT_RETIRED}, a boolean with
+   * {@link FIELD_INLINE_EDIT_BOOLEAN_RETIRED}.
    */
-  inlineEdit: retiredKey(FIELD_INLINE_EDIT_RETIRED),
+  inlineEdit: retiredKey(FIELD_INLINE_EDIT_RETIRED, (input) =>
+    typeof input === 'boolean' ? FIELD_INLINE_EDIT_BOOLEAN_RETIRED : undefined),
   /**
    * Retired (protocol 19.1, as {@link inlineEdit}): the heading of the placed
    * child's table is the placing group's `label`. Refused with

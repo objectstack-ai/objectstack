@@ -249,9 +249,9 @@ const EN = {
   'edit.save': 'Save',
 
   'delete.title': 'Delete permission set “{label}”?',
-  'delete.used': 'It is used by “{positions}”. Take it out of them first; it cannot be deleted while a position uses it. ',
+  'delete.used': 'It is used by “{positions}”. Take it out of them first; it cannot be deleted while a position uses it.',
   'delete.unused': 'No position or person uses it.',
-  'delete.direct': 'It is given to {n} people directly. After deleting they lose these permissions at once. ',
+  'delete.direct': 'It is given to {n} people directly. After deleting they lose these permissions at once.',
   'delete.final': 'This cannot be undone.',
   'delete.confirm': 'Delete permission set',
   'delete.done': 'Deleted permission set “{label}”',

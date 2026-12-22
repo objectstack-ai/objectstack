@@ -806,3 +806,30 @@ describe('[#42617] the set page says its cells in the served catalog\'s words', 
     expect(options('permission-set-read-scope')).toEqual(expect.arrayContaining(['Own', 'Whole organization']));
   });
 });
+
+describe('[#42386] the delete confirmation', () => {
+  async function confirmText(locale: string, over: Partial<ServedPermissionSetUsage> = {}) {
+    held.locale = locale;
+    data = served({ sets: SETS.map((s) => (s.name === 'south_export' ? { ...s, ...over } : s)) });
+    mount('/south_export');
+    fireEvent.keyDown(screen.getByTestId('permission-set-more'), { key: 'Enter' });
+    fireEvent.click(await screen.findByTestId('permission-set-delete'));
+    return (await screen.findByTestId('permission-set-delete-confirm')).textContent;
+  }
+
+  it('en: a space between the sentences', async () => {
+    expect(await confirmText('en')).toContain(
+      'It is used by “华东区域经理”. Take it out of them first; it cannot be deleted while a position uses it. This cannot be undone.',
+    );
+    cleanup();
+    expect(await confirmText('en', { _usedByPositions: [], _holderCount: 0 })).toContain(
+      'No position or person uses it. This cannot be undone.',
+    );
+  });
+
+  it('zh-CN: reads as before, nothing between the sentences', async () => {
+    expect(await confirmText('zh-CN')).toContain(
+      '正在被「华东区域经理」使用，要先从这些岗位中移出，才能删除。删除后无法恢复。',
+    );
+  });
+});

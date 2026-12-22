@@ -62,6 +62,7 @@ import { SourceBadge } from '../positions/positionsUi.js';
 import { HeldDeleteDialog } from '../positions/HeldDeleteDialog.js';
 import { MEMBER_PAGE_SIZE, truncatedAnswer } from '../positions/members/membersModel.js';
 import { GRANT_OBJECT, GRANT_SET_FIELD, exceptionRowsOf } from './exceptions/exceptionsModel.js';
+import { joinSentences } from '../positions/PositionPage.js';
 import { isWriteConflict, refusalSentence } from '../positions/positionWrites.js';
 import { refusedForHierarchyScope, usePermissionSetsCopy, type PermissionSetsC } from './permissionSetsCopy.js';
 import {
@@ -215,7 +216,7 @@ export function PermissionSetPage(): React.ReactElement {
   const { pathname } = useLocation();
   const paths = setPaths(pathname, rest);
   const { data, canWrite } = usePermissionSetsContext();
-  const { c } = usePermissionSetsCopy();
+  const { c, locale } = usePermissionSetsCopy();
   const navigate = useNavigate();
   const client = useMetadataClient();
   const sourceOf = useSourceOf();
@@ -745,14 +746,14 @@ export function PermissionSetPage(): React.ReactElement {
         <HeldDeleteDialog
           testId="permission-set-delete-confirm"
           title={c('delete.title', { label })}
-          body={[
+          body={joinSentences(locale, [
             used.length > 0
               ? c('delete.used', { positions: used.map((p) => positionLabel(data.positionsByName, p)).join(c('delete.listSep')) })
               : direct
                 ? c('delete.direct', { n: direct })
                 : c('delete.unused'),
             c('delete.final'),
-          ].join('')}
+          ])}
           confirm={c('delete.confirm')}
           object={GRANT_OBJECT}
           readRows={async (source) => {

@@ -11,7 +11,8 @@
  * concurrent edit, a refused suggestion) are said the way the other Setup
  * pages say them.
  *
- * Placeholders are `{token}`, filled by {@link fill}.
+ * Placeholders are `{token}`, filled by {@link fill}; an English noun that
+ * follows a count is `{token|singular|plural}`.
  */
 
 import { isZhLocale } from '../../metadata-admin/schema-field-label.js';
@@ -27,7 +28,7 @@ const EN = {
   'list.colPeople': 'People',
   'list.colSets': 'Permission sets used',
   'list.none': 'None',
-  'list.pending': '{n} app suggestions to review',
+  'list.pending': '{n} app {n|suggestion|suggestions} to review',
   'list.noMatch': 'No position matches.',
   'list.empty': 'There are no positions yet.',
   'list.loadFailed': 'Could not read the positions.',
@@ -47,7 +48,7 @@ const EN = {
   'note.guest': 'Visitors who are not signed in',
 
   'page.crumb': 'Positions',
-  'page.people': '{n} people',
+  'page.people': '{n} {n|person|people}',
   'page.intro.everyone':
     'Every signed-in member holds this position. The permission sets here go to everyone; high privileges such as delete, export, view all and system functions cannot be placed here.',
   'page.intro.guest': 'Visitors who are not signed in. Only the read and submit access public pages need belongs here.',
@@ -154,20 +155,21 @@ const EN = {
   'suggest.unavailable': 'App suggestions could not be read: {reason}',
 
   'remove.title': 'Remove “{set}” from “{position}”?',
-  'remove.body': '{who} lose what this permission set grants at once, unless they also get it from another position.',
-  'remove.whoEveryone': 'All members',
-  'remove.whoCount': '{n} people',
-  'remove.whoUnknown': 'Holders of this position',
+  // Every `who` phrase stands in mid-sentence, here and in `save.effect` and `restore.effect`: no capital.
+  'remove.body': 'What this permission set grants ends at once for {who}, unless they also get it from another position.',
+  'remove.whoEveryone': 'all members',
+  'remove.whoCount': '{n} {n|person|people}',
+  'remove.whoUnknown': 'holders of this position',
   'remove.confirm': 'Remove',
   'remove.done': 'Removed “{set}”',
 
   'pick.title': 'Add a permission set to “{position}”',
   'pick.search': 'Search permission sets',
-  'pick.effect': 'Once added, it applies to {n} people at once.',
+  'pick.effect': 'Once added, it applies to {n} {n|person|people} at once.',
   'pick.none': 'No permission set can be added.',
   'pick.confirm': 'Add',
   'pick.done': 'Added “{set}”',
-  'pick.doneCount': 'Added “{set}”; it applies to {n} people now',
+  'pick.doneCount': 'Added “{set}”; it applies to {n} {n|person|people} now',
 
   'form.newTitle': 'New position',
   'form.editTitle': 'Edit position',
@@ -193,9 +195,9 @@ const EN = {
 
   'delete.title': 'Delete position “{position}”?',
   'delete.body':
-    '{who} lose what this position grants at once. The permission sets themselves are not deleted. This cannot be undone.',
-  'delete.whoCount': '{n} people',
-  'delete.whoUnknown': 'Its holders',
+    'What this position grants ends at once for {who}. The permission sets themselves are not deleted. This cannot be undone.',
+  'delete.whoCount': '{n} {n|person|people}',
+  'delete.whoUnknown': 'its holders',
   'delete.confirm': 'Delete position',
   'delete.done': 'Deleted position “{position}”',
   'delete.heldBody': 'You can remove the assignments you can see ({n}) and delete it in one step. Those people lose what it grants at once. This cannot be undone.',
@@ -247,8 +249,8 @@ const EN = {
   'compare.removedByOrg': 'Removed by your organization',
   'compare.close': 'Close',
   'restore.title': 'Restore “{position}” to the {app} default?',
-  'restore.dropAdded': 'Takes off the {n} permission sets you added.',
-  'restore.bringBack': 'Brings back the {n} permission sets of the app.',
+  'restore.dropAdded': 'Takes off the {n} permission {n|set|sets} you added.',
+  'restore.bringBack': 'Brings back the {n} permission {n|set|sets} of the app.',
   'restore.effect': 'It takes effect at once for {who}.',
   'restore.deleteSet': 'Also delete “{set}”, which no position will use any more',
   'restore.confirm': 'Restore app default',
@@ -545,11 +547,17 @@ export function positionsCopy(locale: string): Record<PositionsCopyKey, string> 
   return isZhLocale(locale) ? ZH : EN;
 }
 
-/** Fill `{token}` placeholders; a token with no value is left as written. */
+/**
+ * Fill `{token}` placeholders, and `{token|one|other}` with `one` when the
+ * token's value is 1 and `other` when it is not ("1 person", "2 people"). A
+ * token with no value is left as written.
+ */
 export function fill(template: string, values: Record<string, string | number>): string {
-  return template.replace(/\{(\w+)\}/g, (whole, key: string) =>
-    Object.prototype.hasOwnProperty.call(values, key) ? String(values[key]) : whole,
-  );
+  return template.replace(/\{(\w+)(?:\|([^{}|]*)\|([^{}|]*))?\}/g, (whole, key: string, one?: string, other?: string) => {
+    if (!Object.prototype.hasOwnProperty.call(values, key)) return whole;
+    if (one === undefined || other === undefined) return String(values[key]);
+    return Number(values[key]) === 1 ? one : other;
+  });
 }
 
 /** The copy in the designer locale, and a formatter over it. */
