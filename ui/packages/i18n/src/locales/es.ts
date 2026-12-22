@@ -2798,6 +2798,8 @@ const es = {
       defaultValueHint: "Predeterminado: {{value}}",
       envLockBadge: "Bloqueado por el entorno",
       envLockBadgeTitle: "Fijado por el administrador de la plataforma: no se puede cambiar aquí.",
+      inUseLockBadge: "Bloqueado: en uso",
+      inUseLockNote: "El aviso de la parte superior de esta página indica qué usa este valor y cuándo podrá volver a cambiarse.",
       savedBeneathPin: "También hay un valor guardado aquí. El valor de la variable de entorno sigue vigente; el guardado vuelve a aplicarse si se quita la variable.",
       clearSaved: "Borrar el valor guardado",
       clearSavedConfirm: "Se borra el valor guardado aquí, por lo que no vuelve a aplicarse al quitar la variable de entorno. El valor de la variable de entorno sigue vigente.",

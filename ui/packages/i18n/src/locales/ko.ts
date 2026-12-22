@@ -2724,6 +2724,8 @@ const ko = {
       defaultValueHint: "기본값: {{value}}",
       envLockBadge: "환경 변수로 잠김",
       envLockBadgeTitle: "플랫폼 관리자가 고정한 값이므로 여기에서 변경할 수 없습니다.",
+      inUseLockBadge: "사용 중이라 잠김",
+      inUseLockNote: "이 값을 무엇이 사용 중이고 언제 다시 변경할 수 있는지는 이 페이지 맨 위의 안내에서 확인하세요.",
       savedBeneathPin: "여기에도 값이 저장되어 있습니다. 환경 변수 값이 계속 적용되며, 변수를 제거하면 저장된 값이 다시 적용됩니다.",
       clearSaved: "저장된 값 지우기",
       clearSavedConfirm: "여기에 저장된 값을 지웁니다. 환경 변수를 제거해도 이 값으로 돌아가지 않습니다. 환경 변수 값은 계속 적용됩니다.",

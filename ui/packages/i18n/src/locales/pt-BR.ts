@@ -2793,6 +2793,8 @@ const pt = {
       defaultValueHint: "Padrão: {{value}}",
       envLockBadge: "Bloqueado pelo ambiente",
       envLockBadgeTitle: "Fixado pelo administrador da plataforma — não pode ser alterado aqui.",
+      inUseLockBadge: "Bloqueado: em uso",
+      inUseLockNote: "O aviso no topo desta página informa o que usa este valor e quando ele poderá ser alterado novamente.",
       savedBeneathPin: "Também há um valor salvo aqui. O valor da variável de ambiente continua em vigor; o valor salvo volta a valer se a variável for removida.",
       clearSaved: "Limpar o valor salvo",
       clearSavedConfirm: "O valor salvo aqui é limpo e não volta a valer quando a variável de ambiente for removida. O valor da variável de ambiente continua em vigor.",

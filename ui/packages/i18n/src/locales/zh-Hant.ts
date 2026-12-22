@@ -2594,6 +2594,8 @@ const zhHant = {
       defaultValueHint: '預設：{{value}}',
       envLockBadge: '環境變數鎖定',
       envLockBadgeTitle: '此值已由平台管理員固定，無法在這裡修改。',
+      inUseLockBadge: '使用中，已鎖定',
+      inUseLockNote: '此值被哪些內容使用、何時可以再修改，見本頁頂部的說明。',
       savedBeneathPin: '此處還儲存著一個值。環境變數的值仍然生效；移除該變數後，儲存的值會重新生效。',
       clearSaved: '清除儲存的值',
       clearSavedConfirm: '此處儲存的值將被清除，移除環境變數後不會再恢復。環境變數的值仍然生效。',

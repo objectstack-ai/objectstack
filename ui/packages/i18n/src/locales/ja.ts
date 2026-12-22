@@ -2726,6 +2726,8 @@ const ja = {
       defaultValueHint: "デフォルト: {{value}}",
       envLockBadge: "環境変数でロック",
       envLockBadgeTitle: "プラットフォーム管理者によって固定されているため、ここでは変更できません。",
+      inUseLockBadge: "使用中のためロック",
+      inUseLockNote: "この値を何が使用しているか、いつ再び変更できるかは、このページ上部のお知らせをご覧ください。",
       savedBeneathPin: "ここにも値が保存されています。環境変数の値が引き続き有効で、変数を削除すると保存された値が再び適用されます。",
       clearSaved: "保存された値をクリア",
       clearSavedConfirm: "ここに保存された値をクリアします。環境変数を削除しても、この値には戻りません。環境変数の値は引き続き有効です。",
