@@ -134,7 +134,7 @@ import { useObjectGridRowHeightSync } from './objectGridRowHeight';
 import { OBJECT_GRID_COMPACT_CELL_CLASS } from './objectGridCompactRow';
 import { useObjectGridColumnState } from './objectGridColumnState';
 import { useObjectGridMobile } from './objectGridMobile';
-import { phoneCardHostTitleKey, phoneCardNameFieldKey, phoneCardPartIsBoolean, phoneCardPartIsNumeric, phoneCardPercentPart, phoneCardTitleDrawsFace, PhoneCardBooleanLabel, PhoneCardFigures, PhoneCardSubtitle, PhoneCardTitleFace } from './objectGridPhoneCardFace';
+import { phoneCardHostTitleKey, phoneCardIdColumnLast, phoneCardNameFieldKey, phoneCardPartIsBoolean, phoneCardPartIsNumeric, phoneCardPercentPart, phoneCardTitleDrawsFace, PhoneCardBooleanLabel, PhoneCardFigures, PhoneCardSubtitle, PhoneCardTitleFace } from './objectGridPhoneCardFace';
 import { useObjectGridGenerateColumns } from './objectGridGenerateColumns';
 import { resolveObjectGridPersistedColumns } from './objectGridPersistedColumns';
 import { resolveObjectGridActionsColumn, resolveObjectGridRowActionOffer } from './objectGridActionsColumn';
@@ -4593,14 +4593,17 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     // objectui#13107; `ListView`'s harvest, objectui#13116), and a value the
     // row lacks (the viewer may not read it) draws the card's empty title,
     // never another field's value. Only an object that names its records by no
-    // field of their own (none declared, or `id`, objectstack#43428) keeps the
-    // first shown column as its title: `phoneCardNameFieldKey`.
+    // field of their own (none declared, or `id`, objectstack#43428:
+    // `phoneCardNameFieldKey`) is titled by its first shown column, an `id`
+    // column counting last.
     const nameFieldKey = phoneCardNameFieldKey(objectSchema);
     // objectstack#40193 — a host's `cardTitleField` titles the card instead.
     const hostTitleKey = phoneCardHostTitleKey(hostCardTitleField, colMap, objectFields);
+    const firstColumnTitles = hostTitleKey === undefined && nameFieldKey === undefined;
+    const cardColumns = firstColumnTitles ? phoneCardIdColumnLast(displayColumns) : displayColumns;
     const titleCol = hostTitleKey !== undefined
       ? colMap.get(hostTitleKey)
-      : nameFieldKey !== undefined ? colMap.get(nameFieldKey) : displayColumns[0];
+      : nameFieldKey !== undefined ? colMap.get(nameFieldKey) : cardColumns[0];
     const titleKey = hostTitleKey ?? titleCol?.accessorKey ?? nameFieldKey;
     // objectstack#40742 — a title field that stores a pointer (a reference, a
     // `referenceVia` pair, a `widget` face such as `recipient-picker`) is drawn
@@ -4609,14 +4612,13 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     // with no record link around it, since the card itself opens the record.
     // A first shown column titles the card through its field's face too, so a
     // date, an option or a number reads as its table cell does, not as stored.
-    const firstColumnTitles = hostTitleKey === undefined && nameFieldKey === undefined && titleCol !== undefined;
     const titleFace = titleKey !== undefined && (firstColumnTitles || phoneCardTitleDrawsFace(objectFields?.[titleKey]))
       ? synthesizeFieldColumn(titleKey)
       : null;
     // The body never repeats the title: it is every shown column but the one
     // that titles the card, so a first column the name field displaced (the
     // Owner above) reads as an ordinary body row.
-    const bodyColumns = displayColumns.filter((c) => c !== titleCol);
+    const bodyColumns = cardColumns.filter((c) => c !== titleCol);
     // objectstack#37010 — a name field that is a FORMULA titles the card with
     // the fields it reads (`case_number - subject`), and a view shows those
     // parts as columns of their own, usually its leading ones, since a table

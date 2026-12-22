@@ -366,10 +366,10 @@ passes one `rowAdornment` that draws both.
 On a phone, and wherever a host asks for the card view, each row is a card. Its
 title is the object's declared `nameField`, whether or not a column shows it, or
 the field a host names with `cardTitleField`. When the object has no name of its
-own (it declares none, or its name field is `id`, which the server sets on an
-object with no field fit to be a title), the first shown column titles the card,
-drawn as its table cell is, and is not repeated below. A checkbox or a switch on
-a card carries its field's label.
+own (it declares none, or its name field is `id`), the first shown column titles
+the card, drawn as its table cell is, and is not repeated below; an `id` column
+counts last, so it titles the card only when nothing else is shown. A checkbox
+or a switch on a card carries its field's label.
 
 ### Rows that open nothing
 

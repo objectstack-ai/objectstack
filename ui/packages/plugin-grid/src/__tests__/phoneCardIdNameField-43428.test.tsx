@@ -7,10 +7,10 @@
  */
 
 /**
- * objectstack#43428 — a card of an object whose name field is `id` (which the
- * server writes onto every object with no field fit to be a title) is titled
- * by its first shown column, drawn as the table's cell draws it, and that
- * column is not repeated in the body. A checkbox on a card carries its field's
+ * objectstack#43428 — a card of an object whose name field is `id` is titled by
+ * its first shown column, drawn as the table's cell draws it, and that column is
+ * not repeated in the body. An `id` column counts last: a default list leads
+ * with the name field, so there the first shown column is the id itself. A checkbox on a card carries its field's
  * label.
  *
  * Controls: a real name field, a host's `cardTitleField` and a masked first
@@ -99,6 +99,17 @@ describe('a card of an object whose name field is `id` (objectstack#43428)', () 
     expect(titleOf(second)).toHaveTextContent(/^Pier repair$/);
     expect(within(first).getByTestId('grid-card-subtitle')).toHaveTextContent(/^Site visit$/);
     expect(first).not.toHaveTextContent('frt_004877');
+  });
+
+  it('passes over a leading `id` column, and keeps it at the end of the body', async () => {
+    renderCards(['id', 'project', 'note']);
+    const [first] = await cards();
+    expect(titleOf(first)).toHaveTextContent(/^Harbour survey$/);
+    expect(within(first).getByTestId('grid-card-subtitle')).toHaveTextContent(/^Site visit · frt_004877$/);
+    cleanup();
+
+    renderCards(['id']);
+    expect(titleOf((await cards())[0])).toHaveTextContent(/^frt_004877$/);
   });
 
   it('reads the deprecated pointer the same way', async () => {

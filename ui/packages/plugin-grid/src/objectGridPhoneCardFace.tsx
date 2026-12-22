@@ -53,16 +53,26 @@ export function phoneCardHostTitleKey(
  * The declared name field the card is titled by, or `undefined` when the
  * object names its records by no field of their own.
  *
- * A pointer at `id` is the second case (objectstack#43428): the server writes
- * `nameField: 'id'` onto every object that has no field fit to be a title, so
- * the pointer reaches the grid looking declared, and an id tells a reader
- * nothing. Such a card is titled by its first shown column. The rule is the
- * card's alone: `declaredNameField` answers `id` for its other readers, the
- * record page heading among them (ADR-0079).
+ * A pointer at `id` is the second case (objectstack#43428). An author may write
+ * it, and the server writes it onto an object whose only field fit to be a title
+ * is an `id` field of its own, so it reaches the grid looking declared, and an
+ * id tells a reader nothing. Such a card is titled by its first shown column.
+ * The rule is the card's alone: `declaredNameField` answers `id` for its other
+ * readers, the record page heading among them (ADR-0079).
  */
 export function phoneCardNameFieldKey(objectSchema: unknown): string | undefined {
   const declared: unknown = declaredNameField(objectSchema);
   return typeof declared === 'string' && declared !== '' && declared !== 'id' ? declared : undefined;
+}
+
+/**
+ * The shown columns of a card with no name field, an `id` column moved to the
+ * end. A default list leads with the declared name field (`leadWithNameField`),
+ * so for a name field of `id` the first shown column IS the id; the card's
+ * title and its short body line take the columns that say something first.
+ */
+export function phoneCardIdColumnLast<C extends PhoneCardColumnLike>(columns: readonly C[]): C[] {
+  return [...columns.filter((c) => c.accessorKey !== 'id'), ...columns.filter((c) => c.accessorKey === 'id')];
 }
 
 /** Field types whose stored value is the id of another record. */
