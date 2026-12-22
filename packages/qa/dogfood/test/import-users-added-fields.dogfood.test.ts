@@ -109,6 +109,16 @@ describe('#42798: a bulk user import and the fields a package adds', () => {
     expect(summary).toMatchObject({ addedFields: { saved: 0, refused: 0 }, ignoredColumns: [{ column: 'acme_badge', rows: 1 }] });
   });
 
+  it('the served user object has no writable platform field the import screen does not know', async () => {
+    // The Console offers every writable served field as a package's, except the
+    // platform's own, which it names: `name` it offers itself, and the others are
+    // `PROFILE_FIELDS_NOT_OFFERED` in `ui/packages/app-shell/src/views/IdentityImportPanels.tsx`.
+    // A field added here has to be named there too.
+    const { body } = await call(admin, 'GET', '/meta/object/sys_user');
+    const writable = Object.entries<any>(body.item.fields).filter(([, field]) => !field.readonly).map(([name]) => name);
+    expect(writable.sort()).toEqual(['image', 'locale', 'name']);
+  });
+
   it('three new and two existing people all get the value, and the unknown column is named', async () => {
     expect((await call(admin, 'POST', INSTALL, { manifest: MANIFEST })).status).toBe(200);
     const names = ['new1', 'new2', 'new3', 'old1', 'old2'];

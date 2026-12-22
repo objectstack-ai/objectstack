@@ -4467,6 +4467,11 @@
       "pinned": 1
     },
     {
+      "file": "packages/plugins/plugin-auth/src/admin-import-users-added-fields.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/plugins/plugin-auth/src/admin-import-users-existing.test.ts",
       "verb": "update",
       "pinned": 1

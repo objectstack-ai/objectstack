@@ -44,8 +44,13 @@ function makeDeps(opts: {
   const insert = vi.fn(async () => ({}));
   const warn = vi.fn();
   const engine = {
-    find: async (_object: string, q: any) =>
-      users.filter((u) => Object.entries(q?.where ?? {}).every(([k, v]) => u[k] === v)),
+    find: async (_object: string, q: any) => {
+      const found = users.filter((u) => Object.entries(q?.where ?? {}).every(([k, v]) => {
+        if (k.startsWith('$')) throw new Error(`fake engine: unsupported operator ${k}`);
+        return u[k] === v;
+      }));
+      return typeof q?.limit === 'number' ? found.slice(0, q.limit) : found;
+    },
     update,
     insert,
     registry: {
