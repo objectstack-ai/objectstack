@@ -295,7 +295,7 @@ describe('an empty admin_rescue slate opens on the organization\'s administrator
     });
     expect([...row.pending_approvers].sort()).toEqual(['u_admin', 'u_owner']);
     expect((await snapshotOf(row.id)).__resolvedFrom['admin_rescue:reason']).toBe(
-      "position 'sales_manager' has no holder; the declared fallbackApprovers resolved to no one either",
+      "position 'sales_manager' has no holder; the step's fallback approvers resolved to no one either",
     );
   });
 
@@ -528,7 +528,7 @@ describe('an empty admin_rescue slate opens on the organization\'s administrator
       expect((await snapshotOf(row.id)).__adminRescueNote).toMatchObject({ fallback: 'resolved_to_no_one' });
       expect((await noteOf(row.id, 'zh-CN')).map((a) => a.comment)).toEqual([
         '审批人名单未指向任何人，因此已转交本组织管理员处理：岗位「sales_manager」无人任职；'
-          + '声明的 fallbackApprovers 也未解析到任何人。',
+          + '本步骤的备用审批人也未解析到任何人。',
       ]);
     });
 
