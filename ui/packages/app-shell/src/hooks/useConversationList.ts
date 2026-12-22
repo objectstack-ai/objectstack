@@ -12,6 +12,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { publishPlanApprovalPending } from '../assistant/assistantBus.js';
 import { isHitlContinuation } from '@object-ui/plugin-chatbot/core';
 import { createAuthenticatedFetch } from '@object-ui/auth';
+import type { ListAiConversationsRequest } from '@objectstack/spec/api';
 
 /** The console's authenticated fetch: the stored bearer token beside the session cookie. */
 function authFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
@@ -278,8 +279,8 @@ export function useConversationList(
     setError(undefined);
     (async () => {
       try {
-        const query = new URLSearchParams({ limit: String(limit) });
-        if (packageId) query.set('packageId', packageId);
+        const request: ListAiConversationsRequest = { limit, ...(packageId ? { packageId } : {}) };
+        const query = new URLSearchParams(Object.entries(request).map(([key, value]) => [key, String(value)]));
         const res = await authFetch(`${apiBase}/conversations?${query.toString()}`, { credentials: 'include' });
         if (!res.ok) throw new Error(`GET conversations failed: ${res.status}`);
         const body = (await res.json()) as

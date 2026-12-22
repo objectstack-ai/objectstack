@@ -33,6 +33,7 @@ import type { StoredAnswerData } from '@object-ui/plugin-chatbot/core';
 // Type-only, so it is erased and pulls no barrel closure into the hook.
 import type { AnswerSource } from '@object-ui/plugin-chatbot';
 import { createAuthenticatedFetch } from '@object-ui/auth';
+import type { CreateAiConversationRequest } from '@objectstack/spec/api';
 
 /** The console's authenticated fetch: the stored bearer token beside the session cookie. */
 function authFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
@@ -917,7 +918,7 @@ async function createConversation(
   packageId?: string,
   agentId?: string,
 ): Promise<ServerConversation> {
-  const body: Record<string, unknown> = {};
+  const body: CreateAiConversationRequest = {};
   if (metadata) body.metadata = metadata;
   if (packageId) body.packageId = packageId;
   if (agentId) body.agentId = agentId;
