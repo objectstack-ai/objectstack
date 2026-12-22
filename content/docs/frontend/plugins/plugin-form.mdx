@@ -113,6 +113,28 @@ Which fields an edit save sends, and which fields and line-item actions a caller
 
 A select governed by the object's blocking `state_machine` validation offers only the values the server accepts. On an edit form that is the stored value plus its declared next states; on a create form it is the machine's `initialStates`, plus the value the form opens with (a `default: true` option or a caller's pre-fill), which is never dropped. A machine that declares no `initialStates`, or a `warning`, inactive or update-only one, leaves a create form's options as they are. Every form layout, the master-detail header included, applies the same rule.
 
+## A value suggested from another field
+
+A `text` field can declare `suggestFrom`, so a create form fills it from another field of the same object while the person types:
+
+```ts
+const fields = {
+  label: { type: 'text', label: 'Label' },
+  name: { type: 'text', label: 'API name', suggestFrom: { field: 'label', transform: 'slugify' } },
+};
+```
+
+Typing `Sales Order` as the label fills the API name with `sales_order`. `slugify`, the only transform, romanises Chinese text as pinyin first. The form stops suggesting once the person edits the target (clearing it counts), keeps a value the form opened with, and never suggests on an edit form.
+
+| Where a record is created | Suggests |
+|---|---|
+| the record create form in a page, a dialog or a drawer | yes, in the simple, tabbed and wizard layouts; in a wizard the source may be answered on an earlier step |
+| a kanban quick-add | no |
+| a calendar quick create | no |
+| a line-item row | no |
+
+Where the answer is no, the record is created without that form, so the person types the value. Nothing on the server reads the key either: an import, an API write or a flow that omits the field gets no value. Which fields may declare it is under [Field](/docs/references/data/field).
+
 ## Editing in the line-item grid
 
 The child grid of a master-detail form (and of `record:line_items`) is typed into directly: click a cell or Tab to it and type, and Enter moves to the same column of the next line (on the last line it adds one). Choice cells open a panel under the cell, over the table, so the row keeps its height:

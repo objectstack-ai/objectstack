@@ -256,7 +256,10 @@ export type RegistryComponentMetaExtras = {
    * labelled `stat`, declares `true` and is rendered in that place instead,
    * handed `elementApiPending: { state, message, face }`, where `face` is the
    * renderer's dash for that state: it keeps its static copy and draws `face`
-   * where its bound figure goes. Only the quiet face is handed over; the panel
+   * where its bound figure goes. The node is not evaluated yet, so the frame
+   * props handed with it (`className`, the aria props, `data-obj-*`,
+   * `data-testid`) are the authored values: a `${…}` hole in one arrives as
+   * written. Only the quiet face is handed over; the panel
    * face replaces every block, and both are drawn before `visibleWhen` is
    * decided. Consequence: on a refused binding or a failed read the binding
    * never answers, so `visibleWhen` is never decided, and a declaring block

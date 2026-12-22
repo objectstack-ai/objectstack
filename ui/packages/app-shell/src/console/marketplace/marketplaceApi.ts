@@ -1094,9 +1094,16 @@ export interface LocalInstallEntry {
   disabled?: true;
 }
 
-/** objectstack#39798 — the sample rows an earlier install left, as the install door counted them. */
+/**
+ * objectstack#39798 — the sample rows an earlier install left, as the install
+ * door counted them: `count` is the number clearing them deletes, and `kept`
+ * the ones that stay ({@link KeptSampleRows}, objectstack#43160). The rows that
+ * are here are the two together.
+ */
 export interface EarlierSampleData {
   count: number;
+  /** Present only when rows would stay. */
+  kept?: KeptSampleRows;
   /** The languages (dataset `locale` tags) they were found in; empty when none is known. */
   locales: string[];
 }
@@ -1353,7 +1360,7 @@ export async function listOrgPackages(): Promise<OrgPackagesResult> {
  * `earlierSampleData: 'ask'` (objectstack#39798, sent only when set) asks the
  * door to hold a first install's sample load when rows an earlier install of
  * the package left are still here: the answer's `seeded.earlierSampleData`
- * then carries their count and languages, and the page asks the installer what
+ * then carries their counts and languages, and the page asks the installer what
  * to do with them. Absent, the door keeps them and loads beside them.
  *
  * `progressId` (objectstack#40908, sent only when set) is a fresh id of the
@@ -1538,6 +1545,17 @@ export async function uninstallLocal(manifestId: string): Promise<void> {
   }
 }
 
+/**
+ * The sample rows a purge leaves in place, because deleting them would delete a
+ * record the seed did not create or because a record that stays requires them
+ * (objectstack#43160). `count` is `holdingRecords + needed`.
+ */
+export interface KeptSampleRows {
+  count: number;
+  holdingRecords: number;
+  needed: number;
+}
+
 export interface LocalSampleDataResult {
   manifestId: string;
   inserted?: number;
@@ -1545,6 +1563,8 @@ export interface LocalSampleDataResult {
   deleted?: number;
   skipped?: number;
   errors?: number;
+  /** A purge only, and only when rows stayed. */
+  kept?: KeptSampleRows;
   withSampleData: boolean;
 }
 
@@ -1578,12 +1598,14 @@ export function purgeLocalSampleData(manifestId: string): Promise<LocalSampleDat
  * (objectstack#30616): how many of a local install's sample rows a purge
  * would delete right now, counted with the purge's own matcher and keep-rules,
  * so a page reached after a reload can still say it. `unidentified` are seed
- * records the purge would report and leave in place.
+ * records the purge would report and leave in place. `kept` is the rows it
+ * would leave because records people added depend on them; absent when none.
  */
 export interface LocalSampleDataCount {
   manifestId: string;
   count: number;
   unidentified: number;
+  kept?: KeptSampleRows;
 }
 
 /** {@link LocalSampleDataCount}, or `null` when the count could not be read (refused, failed, or no count in the answer). */
@@ -1601,6 +1623,7 @@ export async function countLocalSampleData(manifestId: string): Promise<LocalSam
       manifestId,
       count: data.count,
       unidentified: typeof data.unidentified === 'number' ? data.unidentified : 0,
+      ...(typeof data.kept?.count === 'number' ? { kept: data.kept as KeptSampleRows } : {}),
     };
   } catch {
     return null;
