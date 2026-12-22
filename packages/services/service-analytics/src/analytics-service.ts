@@ -4909,12 +4909,13 @@ export class AnalyticsService implements IAnalyticsService {
     // caller's own bogus spelling (it was inferred from the query moments ago),
     // so echoing the cube's measure list verbatim would offer the typo back as
     // a valid alternative — the one suggestion guaranteed to be wrong.
-    const invalid = new Set<string>();
-    for (const measure of measures) {
-      if (sourcesOf(measure).some(({ source }) => !known.has(source))) invalid.add(stripPrefix(measure));
-    }
-    if (invalid.size === 0) return;
-    const usable = declaredMeasures.filter((m) => !invalid.has(m));
+    // [#39769] A dataset's duration measures are declared beside the cube, so
+    // they are offered too, and every offered name is judged as the caller's
+    // is: one whose column the object does not have (a disabled package's
+    // withheld field included) would be refused next, so it is not offered.
+    const readsKnownFields = (m: string) => sourcesOf(m).every(({ source }) => known.has(source));
+    if (measures.every(readsKnownFields)) return;
+    const usable = [...declaredMeasures, ...Object.keys(durations ?? {})].filter(readsKnownFields);
 
     for (const measure of measures) {
       const unknown = sourcesOf(measure).find(({ source }) => !known.has(source));
