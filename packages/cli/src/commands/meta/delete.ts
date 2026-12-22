@@ -200,7 +200,11 @@ export default class MetaDelete extends Command {
       description:
         'Delete only the row of this package (a package id, e.g. com.acme.crm). Required when '
         + 'two or more packages hold the item: without it the server refuses with 409 '
-        + 'RESOURCE_CONFLICT and names the packages. Other packages\' rows are left in place.',
+        + 'RESOURCE_CONFLICT and names the packages. Other packages\' rows are left in place. '
+        + 'When the package ships the item and stores no row of it, the environment\'s own '
+        + 'customization of the item is removed, if that is what the package\'s address serves. '
+        + 'Not where the same delete without --package is refused with 403 NOT_OVERRIDABLE: that '
+        + 'refusal names the way to remove the customization, where there is one.',
     }),
   };
 
