@@ -18,6 +18,8 @@ import { describe, it, expect, vi } from 'vitest';
 import { AppMetadataBundleResponseSchema } from '@objectstack/spec/api';
 import { PerfTiming, runWithPerfTiming } from '@objectstack/observability';
 import { representationEtag } from '@objectstack/types';
+// `RestServer` imports the engine inside some handlers: its first load is paid here, not in a case's clock.
+import '@objectstack/objectql';
 // Explicit `.js` extension: NodeNext resolution (see the sibling meta tests).
 import { RestServer } from './rest-server.js';
 import { appNavigationReach, inboundRelationObjects, inObjectListOrder, META_APP_BUNDLE_PARAMS } from './meta-app-bundle-routes.js';
