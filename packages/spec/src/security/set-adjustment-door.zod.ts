@@ -11,11 +11,16 @@
  * (`PermissionExtensionSchema`). It never takes a difference a client
  * computed.
  *
- *  - A cell set to the app's current value is not stored; content equal to
- *    the app's whole set deletes the row (restore all). Restoring one cell is
- *    the same request with that cell at the app's value.
- *  - A cell the row already holds and the request leaves alone stays stored,
- *    equal to the app's value or not.
+ *  - A cell whose value the request changes to the app's is not stored: that
+ *    restores the one cell. A request that changes some cell of the set in
+ *    force keeps every stored cell it leaves alone, equal to the app's value
+ *    or not.
+ *  - Two requests take out stored cells equal to the app's value without
+ *    changing them: content equal to the app's whole set deletes the row with
+ *    every cell in it (restore all), and content equal to the set in force,
+ *    sent without `acknowledge`, removes every stored cell equal to the app's
+ *    value and keeps the others (clean-up). A request cannot name one such
+ *    cell: its value is the same with the stored cell and without it.
  *  - A change that gives the set's holders more than they have now is a
  *    WIDENING: it is saved only with `confirmWidening: true`. Without it the
  *    door answers `400 VALIDATION_FAILED` naming `confirmWidening`, lists the
@@ -159,7 +164,7 @@ export const PermissionSetAdjustmentAnswerSchema = lazySchema(() => z.object({
   customizationPackage: z.string().describe('The app\'s paired `.custom` package, where the row is stored'),
   dryRun: z.boolean(),
   outcome: z.enum(PERMISSION_SET_ADJUSTMENT_OUTCOMES).describe(
-    '`saved`: the row holds the differing cells; `deleted`: the row is gone, the app\'s set applies; `unchanged`: nothing to write',
+    '`saved`: the row holds the cells the request changes and the stored cells it leaves alone; `deleted`: the row is gone, the app\'s set applies; `unchanged`: nothing to write',
   ),
   extension: PermissionExtensionSchema.nullable().describe('The row as stored after the request (null: none)'),
   composed: z.object({

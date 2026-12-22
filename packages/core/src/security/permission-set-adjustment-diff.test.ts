@@ -167,6 +167,29 @@ describe('what the edit leaves out of the set in force is judged too', () => {
     expect(derive(asEdited(), added)).toMatchObject({ ok: true, derivation: { empty: true, widened: [] } });
   });
 
+  it('a customer-added entry sent with nothing to store leaves the set, and what the set gives without it is a widening', () => {
+    // An object entry falls back to the '*' entry, a field entry to its object as the customer set it.
+    const app = { ...APP, objects: { ...APP.objects, '*': { allowRead: true, allowCreate: true } } };
+    const inForce = {
+      ...app,
+      objects: { ...app.objects, crm_case: { allowCreate: false }, crm_lead: { allowRead: true, allowEdit: true, readScope: 'unit' } },
+      fields: { ...APP.fields, 'crm_lead.score': { editable: false } },
+    };
+    const { name: _n, label: _l, ...edited } = JSON.parse(JSON.stringify(inForce));
+    const out = derivePermissionSetAdjustment({ name: APP.name, app, inForce, edited });
+    expect(out.ok && out.derivation.widened).toEqual([
+      { kind: 'object', target: 'crm_case', cell: 'allowRead', from: false, to: true },
+      { kind: 'object', target: 'crm_case', cell: 'allowCreate', from: false, to: true },
+      { kind: 'field', target: 'crm_lead.score', cell: 'editable', from: false, to: undefined },
+    ]);
+    // Control: without a '*' entry the object gives nothing.
+    const { '*': _w, ...noWildcard } = edited.objects;
+    const plain = derivePermissionSetAdjustment({
+      name: APP.name, app: APP, inForce: { ...inForce, objects: noWildcard }, edited: { ...edited, objects: noWildcard },
+    });
+    expect(plain.ok && plain.derivation.widened.filter((w) => w.kind === 'object')).toEqual([]);
+  });
+
   it('a record scope: taken off widens, `unit` set where none was widens, `own` set where none was does not', () => {
     const scoped = { ...APP, objects: { ...APP.objects, crm_account: { ...APP.objects.crm_account, readScope: 'own' } } };
     expect(derive(asEdited(), scoped)).toMatchObject({

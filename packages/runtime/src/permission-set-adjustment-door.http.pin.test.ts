@@ -329,4 +329,35 @@ describe('[ADR-0168 D2] a stored cell stays the customer\'s through other saves 
     expect(restored.body?.data, JSON.stringify(restored.body)).toMatchObject({ outcome: 'deleted', extension: null });
     expect([200, 201]).toContain((await create('restored')).status);
   });
+
+  it('an entry the app no longer carries: another save and its preview keep it, and dropping it asks to confirm', async () => {
+    const closed = await as(adminToken, 'PUT', DOOR, { permissionSet: { objects: { [OBJECT]: { ...DEAL, allowCreate: false } } }, note: 'pin: no create' });
+    expect(closed.status, JSON.stringify(closed.body)).toBe(200);
+    // The next version answers the object with its '*' entry.
+    const engine: any = await kernel.getServiceAsync('objectql');
+    const manifest = structuredClone(engine.registry.getPackage(PIN_APP.manifest.id).manifest);
+    manifest.version = '1.3.0';
+    manifest.permissions.find((p: any) => p.name === SET).objects = { '*': DEAL };
+    engine.registerApp(manifest);
+    expect((await create('after the entry went')).status).toBe(403);
+
+    const inForce = { '*': DEAL, [OBJECT]: { allowCreate: false } };
+    const edited = { objects: { ...inForce, '*': { ...DEAL, allowExport: false } } };
+    const preview = await as(adminToken, 'POST', '/security/access-impact', { permissionSet: { name: SET, content: edited } });
+    expect(preview.status, JSON.stringify(preview.body)).toBe(200);
+    expect(preview.body.data.people.flatMap((p: any) => p.gained?.objects ?? [])).toEqual([]);
+    const dry = await as(adminToken, 'PUT', `${DOOR}?dryRun=true`, { permissionSet: edited });
+    expect(dry.body?.data, JSON.stringify(dry.body)).toMatchObject({ widened: [], extension: { objects: { [OBJECT]: { allowCreate: false } } } });
+
+    // 「保持」 changes nothing, so it asks nothing.
+    const kept = await as(adminToken, 'PUT', DOOR, { permissionSet: { objects: inForce }, acknowledge: true });
+    expect(kept.body?.data, JSON.stringify(kept.body)).toMatchObject({ outcome: 'saved', widened: [], composed: { objects: { [OBJECT]: { allowCreate: false } } } });
+
+    const dropped = await as(adminToken, 'PUT', DOOR, { permissionSet: { objects: inForce } });
+    expect(dropped.status, JSON.stringify(dropped.body)).toBe(400);
+    expect(JSON.stringify(dropped.body)).toContain('confirmWidening');
+    expect((await create('still closed')).status).toBe(403);
+    const confirmed = await as(adminToken, 'PUT', DOOR, { permissionSet: { objects: inForce }, confirmWidening: true });
+    expect(confirmed.body?.data, JSON.stringify(confirmed.body)).toMatchObject({ outcome: 'deleted' });
+  });
 });

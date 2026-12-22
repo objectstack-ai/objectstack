@@ -26,15 +26,15 @@ const APP = {
 const row = (cells: Partial<PermissionExtensionParsed>) => ({ extend: NAME, package: 'com.example.crm', ...cells }) as PermissionExtensionParsed;
 
 /** The set in force under `stored`, edited by `edit`, derived and kept. */
-function save(stored: PermissionExtensionParsed, edit: (content: any) => void) {
-  const inForce = composePermissionSetDefinition(APP, stored);
+function save(stored: PermissionExtensionParsed, edit: (content: any) => void, app: Record<string, unknown> = APP) {
+  const inForce = composePermissionSetDefinition(app, stored);
   if (!inForce.ok) throw new Error(inForce.reason);
   const { objects, fields, systemPermissions, tabPermissions } = structuredClone(inForce.definition) as any;
   const edited = { objects, fields, systemPermissions, tabPermissions };
   edit(edited);
-  const derived = derivePermissionSetAdjustment({ name: NAME, app: APP, inForce: inForce.definition, edited });
+  const derived = derivePermissionSetAdjustment({ name: NAME, app, inForce: inForce.definition, edited });
   if (!derived.ok) throw new Error(derived.refusal.message);
-  return keepStoredCells({ app: APP, edited, stored, derivation: derived.derivation });
+  return keepStoredCells({ app, inForce: inForce.definition, edited, stored, derivation: derived.derivation });
 }
 
 /** Every kind of cell, each equal to the app's value. */
@@ -83,5 +83,68 @@ describe('a save keeps every stored cell the request leaves alone', () => {
     expect(save(row({ objects: { crm_account: { allowExport: false } } }), () => {}).empty).toBe(true);
     const stored = row({ objects: { crm_account: { allowExport: false }, crm_lead: { allowExport: false } } });
     expect(save(stored, () => {}).cells).toEqual({ objects: { crm_lead: { allowExport: false } } });
+  });
+
+  describe('a field the app\'s set does not name reads as the edit says', () => {
+    // The app's set grants no read on the object, so the field with no entry
+    // is unreadable; the stored entry, which spells `editable` only, reads readable.
+    const app = { ...APP, objects: { ...APP.objects, crm_case: { allowRead: false, allowEdit: false } } };
+    const KEY = 'crm_case.notes';
+    const stored = row({ objects: { crm_account: { allowExport: false } }, fields: { [KEY]: { editable: false } } });
+
+    it('the cell the entry does not spell, changed beside another change, is spelled in the kept entry', () => {
+      const out = save(stored, (c) => { c.fields[KEY] = { readable: false, editable: false }; c.objects.crm_lead.allowExport = false; }, app);
+      expect(out.cells).toEqual({
+        objects: { crm_account: { allowExport: false }, crm_lead: { allowExport: false } },
+        fields: { [KEY]: { readable: false, editable: false } },
+      });
+      expect((out.composed.fields as any)[KEY]).toMatchObject({ readable: false, editable: false });
+      expect(out.widened).toEqual([]);
+    });
+
+    it('changed alone beside a stored differing cell, it is a change: the kept entry spells it and every stored cell stays', () => {
+      const withDiffering = row({ ...stored, objects: { ...stored.objects, crm_lead: { allowExport: false } } });
+      const out = save(withDiffering, (c) => { c.fields[KEY] = { readable: false, editable: false }; }, app);
+      expect(out.cells).toEqual({ objects: withDiffering.objects, fields: { [KEY]: { readable: false, editable: false } } });
+      expect((out.composed.fields as any)[KEY]).toMatchObject({ readable: false, editable: false });
+    });
+
+    it('changed alone so the content equals the app\'s set, the request restores all', () => {
+      expect(save(stored, (c) => { c.fields[KEY] = { readable: false, editable: false }; }, app).empty).toBe(true);
+    });
+
+    it('left alone beside another change, the entry keeps its stored cell and still reads readable', () => {
+      const out = save(stored, (c) => { c.objects.crm_lead.allowExport = false; }, app);
+      expect(out.cells.fields?.[KEY]).toMatchObject({ editable: false });
+      expect((out.composed.fields as any)[KEY]).toMatchObject({ editable: false });
+      expect((out.composed.fields as any)[KEY].readable).not.toBe(false);
+    });
+
+    it('the set in force unchanged is the clean-up request, also where the entry reads otherwise than the app\'s set', () => {
+      expect(save(stored, () => {}, app).cells).toEqual({ fields: { [KEY]: { readable: true } } });
+    });
+
+    it('a cell the object now gives, confirmed in the edit beside another change, is not taken by the kept entry', () => {
+      const now = { ...APP, objects: { ...APP.objects, crm_case: { allowRead: true, allowEdit: true } } };
+      const out = save(row({ ...stored, fields: { [KEY]: { readable: true } } }), (c) => {
+        c.fields[KEY] = { readable: true, editable: true }; c.objects.crm_lead.allowExport = false;
+      }, now);
+      expect(out.cells.fields).toEqual({ [KEY]: { readable: true, editable: true } });
+      expect(out.widened).toEqual([{ kind: 'field', target: KEY, cell: 'editable', from: false, to: true }]);
+    });
+  });
+
+  it('a kept entry the app\'s set does not carry is no widening beside a change; the clean-up that drops it is one', () => {
+    const app = { ...APP, objects: { ...APP.objects, '*': { allowRead: true, allowCreate: true } } };
+    const stored = row({ objects: { crm_case: { allowCreate: false }, crm_lead: { allowExport: false } } });
+    const beside = save(stored, (c) => { c.objects.crm_account.allowEdit = false; }, app);
+    expect(beside.cells.objects?.crm_case).toEqual({ allowCreate: false });
+    expect(beside.widened).toEqual([]);
+    const cleaned = save(stored, () => {}, app);
+    expect(cleaned.cells).toEqual({ objects: { crm_lead: { allowExport: false } } });
+    expect(cleaned.widened).toEqual([
+      { kind: 'object', target: 'crm_case', cell: 'allowRead', from: false, to: true },
+      { kind: 'object', target: 'crm_case', cell: 'allowCreate', from: false, to: true },
+    ]);
   });
 });

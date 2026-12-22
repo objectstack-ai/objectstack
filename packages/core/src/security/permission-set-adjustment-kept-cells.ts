@@ -22,13 +22,29 @@
  * Every other request changes some cell, and the stored cells it does not
  * change stay as stored. `acknowledge` never comes here: it writes the stored
  * row again as it is.
+ *
+ * ## "Changes" is the edit against the set in force
+ *
+ * Whether the request changes a cell is its value in the edited set against
+ * its value in the set in force, both read as the derivation reads them; the
+ * derived cells, a comparison with the app's set, do not say it. The two
+ * differ on a field the app's set does not name: an entry gives the cell it
+ * does not spell its default (`readable: true`, `editable: false`), and with
+ * no entry the field follows its object. So a kept entry of such a field also
+ * spells each cell whose default is not what the edit says
+ * ({@link spelledAsEdited}).
  */
 
-import type { PermissionExtensionParsed, PermissionSetAdjustmentContentParsed } from '@objectstack/spec/security';
+import {
+  PERMISSION_EXTENSION_OBJECT_CELLS,
+  type PermissionExtensionParsed,
+  type PermissionSetAdjustmentContentParsed,
+} from '@objectstack/spec/security';
 import { composePermissionSetDefinition } from './permission-set-adjustment.js';
 import {
   fieldValuesIn,
   objectEntryValues,
+  objectWidenings,
   type PermissionExtensionCells,
   type PermissionSetAdjustmentDerivation,
 } from './permission-set-adjustment-diff.js';
@@ -38,8 +54,12 @@ type Definition = Record<string, unknown>;
 const isRecord = (value: unknown): value is Definition =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 const recordOf = (value: unknown): Definition => (isRecord(value) ? value : {});
+const has = (map: unknown, key: string): boolean => Object.prototype.hasOwnProperty.call(recordOf(map), key);
 const strings = (value: unknown): string[] =>
   (Array.isArray(value) ? value.filter((n): n is string => typeof n === 'string') : []);
+
+const FIELD_CELLS = ['readable', 'editable'] as const;
+type FieldCell = (typeof FIELD_CELLS)[number];
 
 /** One cell of a row, flat: a feature permission's value is whether the set holds it. */
 interface RowCell {
@@ -84,55 +104,83 @@ function rowOf(cells: readonly RowCell[]): PermissionExtensionCells {
   return row as PermissionExtensionCells;
 }
 
-/** The app's value of a cell, read as `derivePermissionSetAdjustment` reads it. */
-function appValueOf(app: Readonly<Definition>, { kind, target, cell }: RowCell): unknown {
-  const objects = recordOf(app.objects);
+/** A cell's value in a set (the edited one, or the one in force), read as `derivePermissionSetAdjustment` reads it. */
+function valueIn(set: Readonly<Definition>, { kind, target, cell }: Omit<RowCell, 'value'>): unknown {
+  const objects = recordOf(set.objects);
   if (kind === 'objects') {
     const value = objectEntryValues(objects[target])[cell];
     return cell === 'readScope' || cell === 'writeScope' ? value : value === true;
   }
-  if (kind === 'fields') return fieldValuesIn({ fields: recordOf(app.fields), objects }, target)[cell as 'readable' | 'editable'];
-  if (kind === 'systemPermissions') return strings(app.systemPermissions).includes(target);
-  return recordOf(app.tabPermissions)[target];
+  if (kind === 'fields') return fieldValuesIn({ fields: recordOf(set.fields), objects }, target)[cell as FieldCell];
+  if (kind === 'systemPermissions') return strings(set.systemPermissions).includes(target);
+  return recordOf(set.tabPermissions)[target];
+}
+
+/** Does the edit change a cell of the set in force (module doc)? */
+function changesACell(edited: Readonly<Definition>, inForce: Readonly<Definition>): boolean {
+  const differs = (kind: RowCell['kind'], target: string, cell = ''): boolean =>
+    valueIn(edited, { kind, target, cell }) !== valueIn(inForce, { kind, target, cell });
+  for (const [kind, cells] of [['objects', PERMISSION_EXTENSION_OBJECT_CELLS], ['fields', FIELD_CELLS]] as const) {
+    if (Object.keys(recordOf(inForce[kind])).some((target) => !has(edited[kind], target))) return true;
+    if (Object.keys(recordOf(edited[kind])).some((target) => cells.some((cell) => differs(kind, target, cell)))) return true;
+  }
+  return [...strings(edited.systemPermissions), ...strings(inForce.systemPermissions)].some((n) => differs('systemPermissions', n))
+    || [...Object.keys(recordOf(edited.tabPermissions)), ...Object.keys(recordOf(inForce.tabPermissions))].some((tab) => differs('tabPermissions', tab));
 }
 
 /**
- * The derivation of an edit, with every stored cell equal to the app's value
- * that the request leaves alone kept in the row (module doc). `stored` is the
- * row the difference was worked out against. The set in force after the save
- * grants what `derivation` says it grants, so its widenings stand.
+ * The cells a kept entry of field `target`, which the app's set does not
+ * name, must also spell to read as the edit says: each one `spelled` leaves
+ * out whose default is not the edit's value.
+ */
+function spelledAsEdited(edited: Readonly<Definition>, target: string, spelled: ReadonlySet<string>): RowCell[] {
+  const byDefault = fieldValuesIn({ fields: { [target]: {} }, objects: {} }, target);
+  return FIELD_CELLS
+    .map((cell): RowCell => ({ kind: 'fields', target, cell, value: valueIn(edited, { kind: 'fields', target, cell }) }))
+    .filter((c) => !spelled.has(addressOf(c)) && c.value !== byDefault[c.cell as FieldCell]);
+}
+
+/**
+ * The derivation of an edit, with every stored cell the request leaves alone
+ * kept in the row (module doc). `inForce` is the set the derivation compared
+ * the edit with, and `stored` the row it composes. The derivation's widenings
+ * stand, except those of an entry it dropped and this keeps: that entry gives
+ * what the edit says, not what the set gives without it.
  */
 export function keepStoredCells(input: {
   readonly app: Readonly<Definition>;
+  readonly inForce: Readonly<Definition>;
   readonly edited: PermissionSetAdjustmentContentParsed;
   readonly stored: PermissionExtensionParsed;
   readonly derivation: PermissionSetAdjustmentDerivation;
 }): PermissionSetAdjustmentDerivation {
-  const { app, edited, stored, derivation } = input;
-  if (derivation.empty) return derivation;
+  const { app, inForce, edited, stored, derivation } = input;
+  if (derivation.empty || !changesACell(edited, inForce)) return derivation;
 
   const requested = cellsOf(derivation.cells);
-  const requestedValues = new Map(requested.map((c) => [addressOf(c), c.value]));
-  const equal: RowCell[] = [];
-  const differing: RowCell[] = [];
-  for (const c of cellsOf(stored)) (appValueOf(app, c) === c.value ? equal : differing).push(c);
-
-  // An entry only the customer's row carries, left out of the edit. One the
-  // app's set carries and the edit leaves out was refused before this.
-  const leftOut = (c: RowCell): boolean => (c.kind === 'objects' || c.kind === 'fields')
-    && !Object.prototype.hasOwnProperty.call(recordOf(app[c.kind]), c.target)
-    && !Object.prototype.hasOwnProperty.call(recordOf(edited[c.kind]), c.target);
-  const changesACell = equal.some(leftOut)
-    || differing.length !== requested.length
-    || differing.some((c) => requestedValues.get(addressOf(c)) !== c.value);
-  if (!changesACell) return derivation;
-
-  const kept = equal.filter((c) => !requestedValues.has(addressOf(c)) && !leftOut(c));
+  const spelled = new Set(requested.map(addressOf));
+  // An entry the edit leaves out is the customer's own (the derivation refused
+  // one the app's set carries), and goes with its cells.
+  const leftOut = (c: RowCell): boolean => (c.kind === 'objects' || c.kind === 'fields') && !has(edited[c.kind], c.target);
+  const kept = cellsOf(stored).filter((c) => !spelled.has(addressOf(c)) && !leftOut(c) && valueIn(edited, c) === c.value);
   if (kept.length === 0) return derivation;
-  const cells = rowOf([...requested, ...kept]);
+  for (const c of kept) spelled.add(addressOf(c));
+  const unnamed = new Set(kept.filter((c) => c.kind === 'fields' && !has(app.fields, c.target)).map((c) => c.target));
+  const completed = [...unnamed].flatMap((target) => spelledAsEdited(edited, target, spelled));
+
+  const cells = rowOf([...requested, ...kept, ...completed]);
   const composed = composePermissionSetDefinition(app, { extend: stored.extend, package: stored.package, ...cells });
   // A kept cell holds the value the edit asks for, so this composes whenever
   // the derivation did. Were it not to, the save fails: never a row without them.
   if (!composed.ok) throw new Error(`The stored cells of permission set '${stored.extend}' cannot be kept: ${composed.reason}`);
-  return { ...derivation, cells, composed: composed.definition };
+  const keptEntry = (kind: 'objects' | 'fields', target: string): boolean =>
+    !has(derivation.composed[kind], target) && has(composed.definition[kind], target);
+  const widened = derivation.widened.filter((w) => !(w.kind === 'object' && keptEntry('objects', w.target))
+    && !(w.kind === 'field' && keptEntry('fields', w.target) && w.to === undefined));
+  for (const target of Object.keys(recordOf(composed.definition.objects))) {
+    if (keptEntry('objects', target)) {
+      widened.push(...objectWidenings(target, objectEntryValues(recordOf(inForce.objects)[target]), objectEntryValues(recordOf(edited.objects)[target])));
+    }
+  }
+  return { ...derivation, cells, composed: composed.definition, widened };
 }

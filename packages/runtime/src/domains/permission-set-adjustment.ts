@@ -15,12 +15,15 @@
  * never a served or translated read, never a client's difference), works out
  * the cells that differ (`derivePermissionSetAdjustment`, `@objectstack/core`)
  * and stores them as the set's `permission_extension` row in the app's paired
- * `.custom` package, stamped with `package` and `basedOn`. A cell the request
- * sets to the app's value is dropped; a cell the row already holds and the
- * request leaves alone is kept, equal to the app's value or not
- * (`keepStoredCells`); content equal to the app's whole set deletes the row.
- * Restoring one cell, or every cell, is this same request with that cell (or
- * every cell) at the app's value.
+ * `.custom` package, stamped with `package` and `basedOn`. A request that
+ * changes some cell of the set in force keeps every stored cell it leaves
+ * alone, equal to the app's value or not (`keepStoredCells`), and drops a
+ * differing cell it sets to the app's value: that restores the one cell. Two
+ * requests take out stored cells equal to the app's value without changing
+ * them: content equal to the app's whole set deletes the row (restore all),
+ * and content equal to the set in force, sent without `acknowledge`, drops
+ * every one of them. No request names a single stored cell that equals the
+ * app's value.
  *
  * `acknowledge: true` is 「保持我的设置」 after an app upgrade (#41804, ruling
  * 7910347415): `permissionSet` is the set as it is in force, no cell changes,
@@ -54,8 +57,8 @@
  *    reads `false` (ADR-0168 R12). The sentence is the publish gate's
  *    (`hierarchyScopeUnenforcedSentence`), on a save and a dry run alike.
  *    Only the derived difference is judged: a depth the app's own set ships
- *    and the request leaves as it is stays out of the row, so it is not
- *    refused, and restoring every cell is never refused;
+ *    and the request leaves as it is is not in it (a stored cell equal to it
+ *    may be kept in the row), so it is not refused, and restoring every cell is never refused;
  *  - `400 VALIDATION_FAILED`: a row that leaves the set above the agent
  *    ceiling while an AI service account holds it (ADR-0151 D3), with one
  *    `fields` entry per breaching item and a `userMessage` in the caller's
@@ -220,7 +223,8 @@ interface AdjustmentProtocol {
 /**
  * [ADR-0057 D1, ADR-0168 R12] The refusal of a changed hierarchy depth on a
  * runtime that cannot enforce one, or `undefined` when nothing refuses.
- * `cells` is the derived difference (the row's object cells): a scope cell is
+ * `cells` is the derived difference's object cells, before any stored cell is
+ * kept beside them: a scope cell is
  * there only when it differs from the app's, so a depth the app ships and the
  * request leaves untouched is never judged. Enforced only when the protocol
  * answers `true`: no protocol, or a predicate that cannot answer, refuses —
@@ -530,8 +534,8 @@ export async function handlePermissionSetAdjustmentWrite(
         // to the app's value included (ADR-0168 D2). 「保持」 writes the stored row
         // again as it is, and compares the content sent as derived.
         const storedRow = entry.adjustment?.status === 'adjusted' && isRecord(entry.adjustment.extension) ? entry.adjustment.extension : undefined;
-        const derivation = storedRow !== undefined && request.acknowledge !== true
-            ? keepStoredCells({ app, edited: request.permissionSet, stored: storedRow, derivation: derived.derivation })
+        let derivation = storedRow !== undefined && request.acknowledge !== true
+            ? keepStoredCells({ app, inForce: entry.definition, edited: request.permissionSet, stored: storedRow, derivation: derived.derivation })
             : derived.derivation;
 
         // ── a hierarchy depth this runtime cannot enforce (save and dry run) ─
@@ -605,6 +609,8 @@ export async function handlePermissionSetAdjustmentWrite(
                     [{ field: 'acknowledge', code: 'invalid_value', message: 'the content sent is not the adjusted set in force' }],
                 );
             }
+            // The stored row stays whole, so the set in force stays as it is.
+            derivation = { ...derivation, composed: entry.definition, widened: [] };
             const { basedOn: _previous, ...cells } = kept as PermissionExtensionParsed;
             row = {
                 ...cells,
