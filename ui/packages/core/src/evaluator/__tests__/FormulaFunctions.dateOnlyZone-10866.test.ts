@@ -182,7 +182,8 @@ function instantControls(zone: string | undefined, expected: { formatted: string
 
 describe('formula date functions, in the suite zone (objectui#10866)', () => {
   everyZoneCases();
-  instantControls(undefined, { formatted: '2026-09-01 03:00', months: 1 });
+  // Driven, the fork may still hold the zone an earlier pin file entered.
+  instantControls(DRIVEN ? 'UTC' : undefined, { formatted: '2026-09-01 03:00', months: 1 });
 });
 
 describe.runIf(DRIVEN)('formula date functions west of UTC (objectui#10866)', () => {
