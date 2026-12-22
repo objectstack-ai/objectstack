@@ -2,9 +2,9 @@
   "number": 43057,
   "kind": "pull_request",
   "title": "test(ui): live specs follow the name-only new-app dialog and the Upgrade Notices entry",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
-  "draft": true,
+  "draft": false,
   "author": {
     "login": "objectstack-fleet[bot]",
     "id": 332303061,
@@ -21,11 +21,15 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-22T07:51:38Z",
-  "updated_at": "2026-12-22T07:57:52Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
-  "comments": 1,
+  "updated_at": "2026-12-22T12:51:31Z",
+  "closed_at": "2026-12-22T12:51:29Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T12:51:29Z",
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/43057",
   "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9AucMBM8P7yYwMWh4pmrymP)_\n\nPart of #43032\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- **用户能看到什么变化**:用户无感,只改夜间自动检查的脚本。\n- **为什么做**:夜间检查昨晚有五项变红。其中四项是界面按计划改了、检查没跟上:「新建空白应用」改成只填名字,「设置」里多了「应用升级提示」。这次让检查跟上新界面,第五项是真的产品问题,没有改检查去迁就它。\n- **出错会怎样**:只影响夜间检查的结果,可直接撤回。合并后夜间仍会有一项变红:客户详情页的「发票」「项目」两个标签被挤到了后面,窗口较窄时要点「更多」才看得到,需另行修复产品。\n- **要你做什么**:无。\n\n## What changes\n\nTest files only: two live Playwright files, four of the five red tests. Each red was reproduced locally on unedited files, with the nightly's exact assertion, before any edit.\n\n| Red test (nightly run 50981970947) | Cause, confirmed in a run | Here |\n|---|---|---|\n| `workbench-journey-39888.spec.ts`, en-US and zh-CN | \"New blank app\" opens the name-only dialog, not the package form (PR 42543, ruling record 7902262538) | follows the dialog |\n| `setup-nav-39060` admin, phone and desktop | \"Upgrade Notices\" stands after \"Access Overview\" (PR 42579) | the exact list gains the entry |\n| `examples/app-showcase/e2e/detail-shapes.spec.ts`, related-heavy | **a product break** (PR 42445), see below | **not edited, stays red** |\n\n- **Journey.** From the switcher: the dialog opens over the workbench, has one text box, and Create is off until a name is typed. The create request answers ok and carries the typed name. The browser then goes to the new app. Everything after that is unchanged: the address is the package id, the switcher names the app, its first row leads back to the workbench, and the app is on the Dock. The step through Studio's package Overview is gone because the product no longer goes there.\n- **Setup navigation.** The administrator's `Access & Sharing` list stays exact and in order, now with `Upgrade Notices`. The entry needs `studio.access`, so it also joins the `notShown` list of the auditor and the department administrator.\n\n## The one that stays red: related-heavy\n\nPR 42445 gave `showcase_account` a `relatedLists` to carry two column lists. Its comment says \"no tab moved\". They moved. Tab ids read from Contoso's page at this branch's base `016bb1ab28`, 1600 px wide, with and without that key:\n\n| `relatedLists` on the account | Tabs after Details |\n|---|---|\n| absent (the page before PR 42445) | **Invoices, Projects**, Contacts, Field Zoo ×2, Timeline |\n| as committed | Contacts, Field Zoo ×2, **Invoices, Projects**, Timeline |\n\nAt the test's 900 px window the row holds only Details, Contacts and one Field Zoo tab, so Invoices and Projects are inside \"More 4\".\n\nWhy: with no `relatedLists`, the record page draws the lists a field group places first (`orderedRelations` in `RecordDetailView.tsx`). The conversion `field-related-list-columns-to-parent` writes its entries in plain registration order and does not account for that. The committed entries equal the conversion's own output, by PR 42445's measurement, so an upgraded app whose field group places a list can see the same move. This last step is read from the code, not run.\n\nThe nightly stays red on this one test until the product is fixed.\n\n## Tests\n\nBackend booted by `ui/e2e/live/ci/start-backend.sh`, Console built with `VITE_BASE_PATH=/` and served by `vite preview`, as the nightly does. Only the affected specs were run.\n\n- Before the edit: 8 run, 4 failed (the four above), 4 passed.\n- After the edit: both setup-nav files and the journey file, each test twice: 40 passed, 0 failed.\n- `detail-shapes.spec.ts` related-heavy, through the showcase smoke's own config: red at line 227, as in the nightly.\n- `pnpm --dir ui type-check:e2e`: exit 0. eslint on the two files: exit 0.\n\nThe live runs were on the edited files over base `016bb1ab28`; `origin/main` was merged afterwards and the specs were not run again.\n\n<details><summary>Gates derived by dispatch-gates.mjs, at f39fa2f611</summary>\n\nExit 0 (17): check-closing-keyword-parity (and its self-test), check:adr-anchors, check:cross-package-test-inputs, check:driver-memory-census, check:engine-double-contract, check:gitlink-declared, check:nul-bytes, check:published-files, check:refd-timer-probe, check:registry-log-declared, check:rest-log-spy-declared, check:tier-file-adoption, check:type-check-coverage, check:undeclared-dep-imports, check:watch-hint-literal, check:where-matcher.\n\nNOT MEASURED, left to CI: `pnpm --dir ui exec vitest run scripts/` (hit the 10-minute foreground limit; no failing test was printed), check-comment-mask-corpus, check:query-options-erasure, check:type-check-debt (do not finish in this container).\n</details>\n\n## Acceptance notes\n\n- **No changeset.** Nothing under `ui/e2e/` ships in a package, so this PR needs the `skip-changeset` label.\n- **No screenshots.** No product UI changes.\n- The claim lists `ui/e2e/live/detail-shapes.spec.ts`; the file is at `examples/app-showcase/e2e/detail-shapes.spec.ts`. It is not touched.\n\n## Verification\n\nRead first: the create step in `ui/e2e/live/workbench-journey-39888.spec.ts`.\n\nTwo-minute check, with a backend and a Console running: `pnpm --dir ui exec playwright test --config=playwright.live.config.ts workbench-journey setup-nav --trace off`. Expect 20 passed.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmP1osixURZLyoyKFfT\n"

@@ -12,18 +12,20 @@
   },
   "labels": [
     "area:ux",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-steve"
+  ],
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-15T11:47:18Z",
-  "updated_at": "2026-12-15T12:21:00Z",
+  "updated_at": "2026-12-22T14:01:17Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41482",
   "body": "repo:cloud@hotlong · hotlong · session_01Q4EjjQzFqHGjUAXt8kBQhV\n\nSource: cloud#5749 (T3 of topic objectstack-ai/cloud#5744), PR objectstack-ai/cloud#5777 merged as f19c2e60, which ships the fallback named below.\n\n\nToday the related list (objectui plugin-detail `RelatedList.tsx`) always draws its own `Card` (border, header) with a bordered table inside it, and on a phone a bordered row card per record. A page node's `responsiveStyles` compiles to a class on the renderer's wrapper `div`, two levels above that `Card`, so a page cannot take the card's outline off. Put inside a `page:card`, the list reads as a box in a box (Jack on the cloud 成员 page, 2026-12-15: 「为什么要套两层框」). cloud#5749 moved its lists out of the card instead.\n\nAsk: a property (e.g. `chrome: 'flat'`) that drops the list's own card outline, fill and side inset, so its title and table line up with the page card's content; or apply the node's scoped class to the list's own card."

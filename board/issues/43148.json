@@ -1,0 +1,33 @@
+{
+  "number": 43148,
+  "kind": "pull_request",
+  "title": "fix(verify): judge a writeRequiresMasterRead detail by read on its master",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T11:33:46Z",
+  "updated_at": "2026-12-22T12:39:57Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43148",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9QEpNg4MyQR42a8prhjBzBi)_\n\nFixes #43025\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：给明细表打开“能看主记录就能改明细”的应用，跑访问自检时不再被误报为有矛盾，也不再因此失败退出。\n- 为什么做：这个开关是平台正式支持的写法，自检却一直按“必须能改主记录”来判断，正确的应用被判为不合格。\n- 出错会怎样：只影响自检命令的结论，不改动任何真实的访问控制；可以直接撤回。\n- 要你做什么：无\n\n## What changes\n\n`os verify --parent-write-reach` compared every `controlled_by_parent` detail write with \"the persona holds the verb on the detail and can **edit** the master\". ADR-0055 §3 as amended (#33250, ruling A+) says a detail that declares `sharing.controlledByParent.writeRequiresMasterRead: true` is written by anyone who can **read** the master, under the detail's own permissions.\n\n- The declaration is read once, through the spec's `controlledByParentWriteRequiresMasterRead`, on the detail's own parse. A detail with the key is judged by the persona's own **measured** read of the master. A detail without it is judged as before.\n- Under the key, an unreadable master is a refusal the rule makes, so it is probed instead of skipped. A create must meet the platform's `403 PERMISSION_DENIED` on the detail. An edit or a delete must meet that `403`, or `404 RECORD_NOT_FOUND` when the persona's own read of the record returned no row. An admitted write is `contradicted`.\n- The three existing verifier personas all read every root master, so none of them would exercise that refusal. An app with such a detail runs one more, `master-unreadable`: granted nothing on the root, and writing only the details that declare the key. An app without the key gets the same personas and probes as before.\n- The printed line and the JSON result say which rule applied.\n- `packages/cli/src/commands/verify.ts`: the flag description and the header sentence said \"can edit the master\" for every detail; both now name the exception. Text only.\n- `packages/verify/README.md`, `content/docs/deployment/cli.mdx` (the `--parent-write-reach` sentences only) and two comments in `packages/verify/src/index.ts`: they stated only the edit rule and three verifier personas. They now say that a detail with the key is judged by read on its master, that `master-unreadable` runs only then, and that a `404` on a detail record the persona cannot read counts as its refusal. Text only.\n\nRead first: `packages/verify/src/parent-write-reach.ts`, the `hidden` argument of `judge` (the one place a `404` counts as held) and `expect` in `runParentWriteReachProofs`.\n\nHow the runtime gate reads the key, checked against `security-plugin-cbp-write-gate.ts`:\n\n- **Chain:** the gate swaps the question at the hop whose detail declares the key, and stops there. A detail without the key under a master with it still needs edit on that master, and the empty update of the master already measures that.\n- **Optional master:** a record that names no master keeps the owner rule; the key does not reach it.\n- **Re-pointing a detail to another master:** the gate asks read on the new master. This family's edit probe is an empty update, so it probes no re-point, with or without the key.\n\n## Tests\n\nOn `60c3e9b1` (main merged in): `parent-write-reach.test.ts` 15 passed; `pnpm --filter @objectstack/verify typecheck` exit 0; the docs and published-README gates derived for the changed paths all exit 0. The ablations below were run on `f13f51c5`; the family's code has not changed since.\n\n- The pair: `pwr_note` is `pwr_quote` plus the key. The persona that reads every account and edits none is expected refused, and held, on `pwr_quote`, and expected allowed, and held, on `pwr_note`.\n- Unreadable master: both causes (no read grant; a row scope that leaves the row out), every verb refused with the expected code.\n- Chain: the key on the upper hop only, and on the lower hop only.\n- Negative control: a write gate broken for one object admits a create under an unread master, and the family reports it `contradicted`.\n\n<details><summary>Ablations (one run each, restored and checked against HEAD)</summary>\n\n- The runtime gate no longer asks the read (marker proven present in `plugin-security/dist`): 4 failed, 11 passed. `pwr_note` and `pwr_quote_memo` drop from `proven` to `inconclusive`, because the engine's own reference check still refuses the create with `400 VALIDATION_FAILED`. The negative control therefore breaks both layers.\n- The family ignores the key (the old rule): 5 failed, 10 passed.\n- Before the fix, on a scratch app: the keyed detail was `CONTRADICTED on 15 of 35 write(s)`, all by personas that read the master and may not edit it.\n\n</details>\n\n## Acceptance notes\n\n- The sibling key `ownerMayEdit: true` has the same false contradiction: on the scratch app, 3 of 35 writes of such a detail were reported `CONTRADICTED`, each an owner editing their own record with read on the master. Not fixed here: this card keeps a detail without `writeRequiresMasterRead` exactly as today.\n- With the gate alone broken, the run reports `inconclusive` and exits 0, since no write is admitted.\n\n## Verification\n\n`pnpm --filter @objectstack/verify exec vitest run src/parent-write-reach.test.ts` prints 15 passed.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmP1VHjxoRVrubqYvxQ\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmP1VHjxoRVrubqYvxQ -->"
+}

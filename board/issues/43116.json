@@ -1,0 +1,32 @@
+{
+  "number": 43116,
+  "kind": "issue",
+  "title": "Judge a position switch's sharing-rule recipients across organizations in one pass",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "domain:server",
+    "enhancement",
+    "pm:blocked",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-22T10:44:57Z",
+  "updated_at": "2026-12-22T12:55:49Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43116",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CaV1tBwBmfbS949cSW\n\nFiling gate: ② a finding with a named location, measured · Source: fleet (contract review 7942264020 of PR #42911, note N5)\nIf-never-done: customer-visible — on a deployment with thousands of organizations, an administrator who switches a position waits: 138 s at 10,000 organizations, measured below.\nTriage: lands in `packages/plugins/plugin-sharing`; rationale: a slow permission change, so `area:data`; p3, because it needs thousands of organizations under one declared rule · size M\n\n\nWhen a position is switched off or on, the sharing rules that name it are re-evaluated inside the request that switches it. A rule a package declares is served once per organization, and each one is evaluated on its own.\n\nMeasured on SQLite, one run each: one declared rule naming the position, two holders in every organization.\n\n| Organizations | Switch with every grant to withdraw | Switch with nothing left to withdraw |\n|---|---|---|\n| 1,000 | 4.1 s, 3,003 reads | 0.6 s, 1,003 reads |\n| 10,000 | 138 s, 30,003 reads | 4.2 s, 10,003 reads |\n\nPostgreSQL and MySQL were not measured.\n\nWanted: the switch judges a declared rule's holders across organizations, a page of holders at a time, as the boot check in `declared-rule-recipient-check.ts` does, so its reads do not grow with organizations. A rule naming a queue may keep one evaluation per organization. What the switch withdraws, and when it is refused, stays as it is.\n\nAcceptance: the reads of a switch are the same for 4 and 40 organizations; the grants left are those the evaluation per organization leaves, for each recipient kind; the two timings above are measured again.\n\nSerial: another change in the same module is under way. Claim this after the seat says here that it has merged."
+}

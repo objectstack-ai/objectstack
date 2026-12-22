@@ -1,0 +1,37 @@
+{
+  "number": 43109,
+  "kind": "pull_request",
+  "title": "docs(adr): a package shipped as code adds fields to Users and Organizations, and standard permissions decide who writes them",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "pm:awaiting-merge",
+    "size/m",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-wangyibo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T10:24:42Z",
+  "updated_at": "2026-12-22T11:35:21Z",
+  "closed_at": "2026-12-22T11:35:18Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-22T11:35:18Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43109",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-support-ai\"} -->\n_Requested by **Yibo Wang** · [project thread](https://claude.ai/code/project/chan_01BVUyyPie8gHwoPM18iABwB?thread=cmsg_01BVUyyPie8gHwoPM18iABwB8zRZ2AxzunaKuG8E65BpCE)_\n\nFixes #42786\nClause-②: no\nMetadata-protocol: none\nRuling-ref: 7942120532\n\n## 维护者速读\n\n- **用户能看到什么变化**：现在还看不到，这次只改设计文档。功能做完后，开发人员在软件包里给「用户」「组织」加的字段可以正常填写，谁能填由标准权限决定；不设权限时，员工可以改自己账号上的这个字段，例如工号。\n- **为什么做**：属于平台定制专题的开发人员阶段。原来的设计文档禁止填写这类字段，不先改文档，后面的开发不能开始。\n- **出错会怎样**：开发人员以为字段已经锁住，其实装进正在运行的系统后，要等管理员接受软件包自带的权限集才生效，在那之前员工仍可以改自己的值。文档可以直接撤回。\n- **要你做什么**：确认「按标准权限控制，不单独限制」就是你的意思，并批准这个改动。\n\n## What changes\n\nThree decision records, text only. The write guard opens with #42790 and the refusals are built in #42788.\n\n1. **ADR-0092, a D2 Amendment.** On `sys_user` and `sys_organization`, a field that a package shipped as code adds, and that the owner does not declare, is a second opening of the identity write guard. Any such package may add one. Object permission, row scope and field permission decide who writes it.\n   - The default: a person can change such a field on their own user row. With today's shipped sets, only a platform administrator writes one on an organization.\n   - The locks: `readonly: true` leaves the field to system-context code. Field permissions need two halves, one set that withholds the field and one the administrators hold that keeps it.\n   - When a lock holds: a set that an installed package ships is a suggestion until an administrator accepts it, so a field-permission lock is not in force on the day of installation. External members hold no set bound to everyone.\n   - What is refused, whoever ships it: a setting that would stop people from being created.\n2. **ADR-0105, a D7 Amendment.** A developer's field is not an entry of the fixed whitelist module, and the collision lint does not read it.\n3. **ADR-0146, an add-only note under D3.** The bullet on kernel objects speaks of the customer's layer, not of the code door. 19.0.0 shipped without the kernel whitelist, which follows the developer stage. It also records the `isSystem` key, PR #41132 and the production census, and takes over #42760.\n\nEach older sentence the ruling overtakes keeps its words and carries a dated mark that points to the new text.\n\n## Why\n\nADR-0092 D2 and ADR-0105 D7 forbid what #42790 builds. Ruling record [7942120532](https://github.com/objectstack-ai/objectstack/issues/42783#issuecomment-7942120532) opens it. The maintainer's answer on who writes the field was worded as a question, 「为什么不按照标准的权限控制？这个是需要单独限制吗」. The text says it is read as \"standard permissions decide\", and that approving this pull request confirms the reading.\n\n## Tests\n\nNo code changes. The code facts in the text were read at `7f47c106`; none was run.\n\n<details><summary>Gates at the head commit</summary>\n\n`dispatch-gates.mjs --commands` derived 21 commands; `--ran` reconciled 21 run, 0 not measured, 0 not run. All exit 0, `check:adr-anchors`, `check:adr-index` and `check:adr-symbol-anchors` among them, plus `check:adr-links`. `check:doc-formula-expressions` first answered \"prerequisite not met\" and passed once `@objectstack/formula` and `@objectstack/lint` were built.\n\n</details>\n\n## Acceptance notes\n\n- **Seat readings, marked as such in the text.** The ruling's question spoke of people signing up. That a setting which stops an organization from being created is refused too, and that a redeclared owner field is refused beyond its display properties, are card #42788's readings.\n- **Open, and said to be open.** What boot does for an app already running with a refused field is not decided here.\n- **Not ruled.** How a form draws such a field; #42792 carries the pages.\n- **For #42790 and #42796.** `admin_full_access` names none of a developer's fields, so a lock without the keeping half locks administrators out as well. `external_default` lets an external member edit their own row, and an everyone-bound set does not reach them.\n\n## Verification\n\n- Read first: the D2 Amendment in ADR-0092, points 2 to 5. It is the part that decides who can change what.\n- Two-minute check: `git diff --numstat origin/main...HEAD` shows one deleted line in ADR-0092 (its Date line), one in ADR-0105 (its Status line) and none in ADR-0146. Both lines are kept, with a clause added at the end. No other sentence was removed.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic. (No code.)\n- [x] 2. Every name I added uses the casing for its kind. (None added.)\n- [x] 3. No formatter ran. (`pnpm lint` is left to CI.)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. Nothing publishes, so there is no changeset; both declaration lines are filled in.\n- [x] 6. `packages/spec` is not touched.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English. (The maintainer summary is in Chinese, as the fleet's rule asks.)\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01WGufziXr9bwdZWp39oZR6s\n\n<!-- signed: repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufziXr9bwdZWp39oZR6s -->\n"
+}

@@ -13,18 +13,20 @@
   "labels": [
     "area:build",
     "domain:spec",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-jerry-ai"
+  ],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-18T08:45:55Z",
-  "updated_at": "2026-12-18T09:20:37Z",
+  "updated_at": "2026-12-22T13:16:47Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41977",
   "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CYqk19xApH2Mp8SSzu\n\nFiling gate: ① (out-of-scope finding from a card build) · Source: fleet\nType: Task · area:build · Grade: p3 — found by the #41856 build (dev report 7834632289), noted in L1 7835314543 on PR #41969. Same build-vs-door family as #41856.\nIf-never-done: customer-visible — a record-triggered flow condition such as `updated_at - created_at` passes `os build` and is refused at publish; the author learns only at deploy.\nDedupe: `repo:objectstack-ai/objectstack is:issue is:open build field type index injected columns created_at date arithmetic` — none.\n\n## Business reason\n`os build` should refuse what the publish door refuses. The build's field-type index is built from authored fields only, so the injected audit columns (`created_at`, `updated_at`, and the other injected ones) have no type there. The door's date-arithmetic type finding on those columns therefore has no build twin.\n\n## Work\n- `packages/lint/src/validate-expressions.ts`: make the build's field-type index carry the injected columns, as the door's served objects do, or reuse the door's typed view.\n- A build == door pin: the flow spelling `updated_at - created_at`, plus a hook condition, refused at both with the same finding; a control that stays accepted at both.\n\n## Acceptance\nBuild and door give the same date-arithmetic finding on injected columns. A declared narrowing lands Tier H."

@@ -1,0 +1,33 @@
+{
+  "number": 43237,
+  "kind": "pull_request",
+  "title": "fix(cli): os migrate meta --write names the spread that keeps a key, and writes into literals with no trailing comma",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-wangyibo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T13:49:56Z",
+  "updated_at": "2026-12-22T13:53:12Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43237",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-support-ai\"} -->\n_Requested by **Yibo Wang** · [project thread](https://claude.ai/code/project/chan_01BVUyyPie8gHwoPM18iABwB?thread=cmsg_01BVUyyPie8gHwoPM18iABwB1iGZL42559FWomXrK65dPo)_\n\nFixes #43052\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:从 19.0 升级的开发者让升级命令自动改写源码时,字段设置里展开了一份共享配置、改了也白改的那一处,会直接留给他并说明是哪份共享配置;以前是改完又悄悄退回。结尾没写逗号的配置文件现在也能自动改,以前大多被拒。\n- 为什么做:属于升级命令自动改写这项工作,让客户少动手,剩下的每一处都知道原因。\n- 出错会怎样:改的是客户自己的源码,命令写完会自己复查,不符的会还原,也能用版本管理撤回;本改动可直接撤回。\n- 要你做什么:无。\n\n## What changes\n\nThis PR also carries rows 2 and 3 of the list in #42852. That card stays open.\n\n**1. A key that a spread would bring back is refused at planning.** In `{ ...base, relatedList: true }`, where `base` carries `relatedList` too, taking the key out uncovers the value of `base`. The planner now asks each spread of the literal about the key before it removes it, on its own or as the old key of a rename. A spread that carries the key, or whose keys cannot be read, refuses that one site as `[spread]`, with the spread and its line in the reason. The conversion's other sites are written.\n\n- The keys are read through the planner's own walk (bindings, imports, `Field.*`), in a new small module, `authored-source-spread-keys.ts`. It also reads both arms of `cond ? a : b` and the right side of `cond && a`, so those common forms are not refused for nothing.\n- An object that went through `define*` or `.create` counts as unread when it does not write the key, because the parse may add defaults.\n\n**2. Row 2: keys are added to a literal with no trailing comma.** When the last member's line ends right after it, the planner put the missing comma and the new lines in as two edits at one offset, and its own overlap check refused them. This refused a single insertion too, not only two. It is now one edit.\n\n**3. Row 3: `write.written` lists nothing when nothing was written.** With `status` `restored` or `unwritten`, `written` and `files` are now empty. Each planned site is on `manual` as `unverified` with the reason, and so is the declared range on `range`. No doc and no other code in this repository reads `written` when `status` is `restored`.\n\nThe second half of row 3, why that source made the re-run disagree, is already repaired on `main`. The source is the conversion's own fixture written as JSON. At `ed469819` it ends `restored` with 5 sites listed: the title's move to the parent was refused by the comma defect, and its removal was tied to no entry. PR #42878 tied the two ends together. On `main` before this PR it wrote 5 of 6; with the comma fixed it writes 6 of 6.\n\n**4. `content/docs/upgrading.mdx`** now says the command traces into the config of a `Field.*` helper, names the three helpers it does not follow, and lists the new refusal.\n\n## Tests\n\n- `authored-source-codemod-42736.test.ts`: the spread that repeats the key (6 spellings), the one that cannot be read (3) and the one that does not carry it (2), each on a plain literal and on a `Field.*` config. In every refused case the conversion's second site is written. Also two conversions that each add a key to one literal, with no comma, with a comment after it, and with a comma.\n- `meta.write-partial.test.ts`: the real command over a scaffolded app with a spread, the JSON-style source of row 3, and the `--json` answer for `restored` and `unwritten`. `migrate-meta-write.test.ts`: the `unwritten` run lists nothing as written.\n- With the spread check disabled, 19 of 60 tests of the planner file fail. With the one-edit comma disabled, 1 fails. Restored: 60 pass.\n- `packages/cli`, files matching `authored-source`, `migrate/meta` and `migrate-meta`: 31 files, 309 passed, 1 skipped. Typecheck and eslint on the touched files pass. The rest of the package is left to CI.\n\n<details><summary>Real command, each conversion's own fixture written as JSON, sites written before and after</summary>\n\n| Fixture | Before | After |\n|---|---|---|\n| `field-inline-grid-keys-to-placing-group` | 3 of 6 | 6 of 6 |\n| `field-related-list-columns-to-parent` | 4 of 6 | 6 of 6 |\n| `field-related-list-placement-removed` | 5 of 6 | 6 of 6 |\n| `field-title-keys-to-parent` | 5 of 7 | 7 of 7 |\n| `master-detail-amount-field-defaulted` | 0 of 5 | 5 of 5 |\n\n</details>\n\n## Acceptance notes\n\n- A spread written after the key was already refused, whether or not it carries the key. That is unchanged.\n- Found, not changed: when the command exits 1 and its output goes to a pipe, the end of the report is sometimes lost. In 8 piped runs, 3 printed 54 to 75 KB of 104 KB, without the `Wrote …` group. 8 dry runs (exit 0) were whole. Reported to the seat.\n\n## Verification\n\nRead first: `refuseReturningSpread` in `authored-source-codemod.ts`, then `authored-source-spread-keys.ts`, then `standingPlan` in `commands/migrate/meta.ts`. The riskiest part is what counts as a spread without the key: a wrong \"absent\" writes an edit that only the re-run would catch.\n\nTwo-minute check: `pnpm --filter @objectstack/cli exec vitest run --maxWorkers=2 src/utils/authored-source-codemod-42736.test.ts`, and expect 60 tests to pass.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01WGufzf4RJNY3FszGBKdJSZ\n"
+}

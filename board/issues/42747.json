@@ -2,8 +2,8 @@
   "number": 42747,
   "kind": "issue",
   "title": "check-pr-ruling-ref: one GitHub 5xx on a card read fails the merge_group entry and ejects a governed PR, costing a second maintainer click",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,7 +14,6 @@
     "area:fleet",
     "domain:devx",
     "finding",
-    "pm:dispatched",
     "priority:p2",
     "tooling"
   ],
@@ -24,11 +23,15 @@
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-22T00:12:33Z",
-  "updated_at": "2026-12-22T07:17:17Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-22T10:28:03Z",
+  "closed_at": "2026-12-22T10:23:49Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 3,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42747",
   "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmPJwWXPcQnSZpfnsgx\n\nFiling gate: ① tooling defect in a queue-time check · Source: PR #42620 (governed, #41416), 2026-12-21\nSuggested-grade: priority:p2 · area:build\n\n## Observation\nPR #42620 was enqueued by the authorized approver (2026-12-21 ~21:56Z). Its `merge_group` run of `check-pr-ruling-ref` read card #41416, got HTTP 503 once, and failed the entry, so the queue removed the PR. Nothing in the diff was at fault. A governed PR that entered through the enqueue leg of `check-governed-queue-guard.mjs` has no APPROVED review, so the seat cannot re-queue it (the guard reads the enqueuer, and the relay account is not authorized). One transient 5xx therefore costs a second maintainer click, and the PR waits until that click comes.\n\n`scripts/pm/check-pr-ruling-ref.mjs` reads a non-2xx status as final; its self-test pins the 503 arm as a refusal (`--pr=40277` case).\n\n## Done when\n- A 5xx (or network error) on the card/PR read is retried with bounded backoff before the check decides; a refusal still follows when every attempt fails.\n- A 4xx and a readable-but-wrong answer still fail at once (no change to what the check accepts).\n- Self-test pins both arms: 503-then-200 passes, 503 on every attempt fails."

@@ -23,11 +23,11 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-22T01:04:58Z",
-  "updated_at": "2026-12-22T06:18:20Z",
+  "updated_at": "2026-12-22T13:01:40Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 4,
+  "comments": 8,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42847",
   "body": "qa@os-bill · os-bill · session_01Utp6CbocbQNtDmh58CgkcF\n\nQA-source: #42679 · records of the wave, named per line\n\nFiling gate: Source: qa-run record #42679 (19.1.0 release QA, wave #42679). Grading: P3, narrow input or a wrong status code. If-never-done: clients keep getting 500 or a silent 200 for their own mistakes. Dedupe: searched open cards for the areas below, per runner; no match. Reader: the server developers. One PR or several; tick what lands.\n\nEach line names the record that holds the steps.\n\n- [ ] An approve link on a step with required decision outputs answers 500; the link is spent and the request stays pending (`redeemActionToken`) · #42765\n- [ ] share-links create answers 500 for a number password, a string `emailAllowlist` or a long label · #42723\n- [ ] sharing rules answer 201 with no warning for an unknown object, position, team or field · #42723\n- [ ] The catalog activation 409 says \"address it by its package\", but `?package=` is refused · #42723\n- [ ] `/auth/me/permissions` says `sys_sso_provider` is readable for a member; the data read is 403 · #42715\n- [ ] `/security/explain` ignores unknown keys and an empty `recordId` · #42712 #42715\n- [ ] The permission-set adjustment door saves a grant on an object that does not exist · #42739\n- [ ] The currency PUT 409 gives the wrong reason · #42739\n- [ ] A federated Postgres integer column with 1.5 or 3000000000 answers 500; bigint above 2^53 is rounded with no warning · #42775\n- [ ] `PATCH /datasources/:name` with name, origin or credentialsRef answers 200 and changes nothing; import with an unknown `includeColumns` creates an object with no fields · #42775\n- [ ] MySQL: the overlay-uniqueness index is not built, and two declared indexes cannot be created by the advised command · #42725\n- [ ] Parallel organization creates with one slug answer 500 · #42725\n- [ ] Parallel calendar-feed creates give 2 to 3 live links; parallel invites give duplicate invitations · #42740\n- [ ] Empty values sort first on Postgres and last on SQLite in a descending sort, and no doc says so · #42740\n- [ ] Analytics takes an unknown `timezone` as UTC; MCP `list_actions` lists a switched-off action · #42740\n- [ ] The `[Registry] Collision` log line says that every read serves the stored row; the reads do not · #42764\n- [ ] The permission log lines hold NUL bytes · #42723"

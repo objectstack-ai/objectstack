@@ -1,0 +1,37 @@
+{
+  "number": 43174,
+  "kind": "pull_request",
+  "title": "fix(metadata-protocol): bare per-item draft publish counts only enabled packages as draft holders",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "zhuangjianguo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T12:05:05Z",
+  "updated_at": "2026-12-22T13:12:10Z",
+  "closed_at": "2026-12-22T13:12:08Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T13:12:08Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43174",
+  "body": "Fixes #42707\n\n## What changes\n\nThe per-item publish naming no package (`publishMetaItem` with no `packageId`, REST `POST /api/v1/meta/:type/:name/publish` with no `?package=`) now judges the name's draft holders as the bare draft save and the bare draft discard already do: a disabled package holds no name (ruling 6893582352 on #33264).\n\n`packages/metadata-protocol/src/protocol-history-and-publish.ts`, `promoteDraftForPublish`. The change runs after #42855's `besideOwnItemHoldersRefusal`, which still answers first, and after the row-held base. On an **ambiguous draft address**, the publish asks `soleEnabledRowHolder` over the draft candidates first. With one enabled holder beside disabled ones (or beside a disabled holder's customization pair), that holder's draft is promoted at its address. Otherwise it refuses with `disabledRowHoldersRefusal(…, 'publish', …)`, which names only the enabled holders, and falls back to `packagelessAddressAmbiguityRefusal`. This is the same sequence the bare draft save (`protocol-save.ts`) and the bare discard (`protocol-diff-delete-load.ts`, #38753) already run.\n\nD is a disabled package, E an enabled one.\n\n| Cell (no package named, no active row) | Before | After |\n|---|---|---|\n| Drafts in E and D | 409 naming E and D | E's draft promoted into E's active row; D's draft stays |\n| Drafts in E and pair(D), the customization pair of disabled registry holder D | 409 naming both | E's draft promoted; the pair's draft stays |\n| Drafts in E1, E2 and D | 409 naming E1, E2, D | 409 naming E1, E2 |\n| Drafts in E1, E2 and pair(D) | 409 naming all three | unchanged |\n| Drafts in E and D, registry counting a second enabled holder P | 409 naming E and D | unchanged |\n| Another package's own item of a name an enabled package ships (#42531) | 409 (`besideOwnItemHoldersRefusal`) | unchanged, still first |\n| A type the registry does not read by package | 409 raw | unchanged |\n\nEvery changed cell was a 409 before, so nothing that published is now refused.\n\nThe bare save and discard already answered every row this way, and are unchanged. No spec, no `protocol.ts`.\n\n## Why\n\n#42707, filed from contract review 7930218626 on #42672: a draft that the bare read served and the bare save edited could not be published without `?package=`, because the publish named the disabled package as a holder.\n\n## Verification\n\n- `protocol.packageless-save-address.test.ts`: three `[#42707]` cases, each pinning publish beside the bare save and discard: drafts in E and D; drafts in E and pair(D); drafts in E1, E2 and D. All three fail with the publish file reverted to main.\n- After rebasing onto main 67a1beb8 (which includes #42855), with workspace dependencies rebuilt: that file passes 125/125, #42531's `packages/runtime/src/meta-publish-packageless-own-item-42531.integration.test.ts` passes 63/63, and the full `@objectstack/metadata-protocol` suite has 24,887 passed and none failed. `tsc --noEmit`, eslint and `check:facade-delegation-only` are clean.\n\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## Acceptance notes\n\n- Parallel with os-bill's #43080 (PR #43145) on the same file, by consent 7949778070. Their hunk is about line 1553; this one is at the imports and about 923-960.\n- Contract review 7950310863 (FAIL at 1c6f3478) addressed at 22056d21. The `enabledBesideDisabled` arm (active rows bound to a disabled package beside one enabled holder) is removed. It narrowed a cell where the disabled package held a draft, and it set publish apart from the bare save there; the seat files it as its own card. The changeset now names the pair cell and the cells whose refusal still names the disabled holder. The `protocol-draft-holders.ts` docblock sentence about the publish is rewritten by #43157 (#42922), which lands after this PR; the removed arm is filed as #43184.\n- Not covered by a test: a member-scoped name; the raw-count arm for a type the registry does not read by package. There `soleEnabledRowHolder` and `disabledRowHoldersRefusal` both answer `undefined`, so the publish refuses as before.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `pnpm lint` passes.\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (Not touched.)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done.\n\nhttps://claude.ai/code/session_01Lft5DmFChV9Jq2kznQ3uVf\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_\n\n<!-- signed: repo:objectstack@zhuangjianguo · zhuangjianguo · session_01Lft5DmyD4KpaTzSTGLtK5U -->\n"
+}

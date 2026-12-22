@@ -1,0 +1,32 @@
+{
+  "number": 43198,
+  "kind": "issue",
+  "title": "drivers.mdx still says MySQL cannot build the sys_setting key, and three small gaps in the index probe",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "documentation",
+    "domain:server",
+    "pm:blocked",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T12:52:20Z",
+  "updated_at": "2026-12-22T13:20:25Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43198",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CbZW2anvQhc5Unw2en\n\nFiling gate: ① documentation that contradicts the product, read on `main`, with three small gaps in the same probe · Source: fleet\nreach: every reader of the drivers page who runs MySQL 8; the other rows reach operators on TiDB, MySQL before 8.0.13 and MariaDB before 10.3\nGrade: area:data · Task · p3 · size S · no data is touched\nIf-never-done: customer-visible — the drivers page tells an operator on MySQL 8 that duplicate settings are not prevented, while the database prevents them since #41873\nBusiness reason: an operator chooses a database, and plans clean-up queries, by this page.\nReader: the data zone.\nDedupe: compared on 2026-12-22 with #43181 (duplicate settings on MariaDB: builds the missing keys, does not correct the page) and #43078 (reports the keys as not buildable). Neither covers these rows.\n\n## Rows\n\n1. `content/docs/data-modeling/drivers.mdx`, \"Uniqueness indexes MySQL cannot build\", says that the `sys_setting` key is not built on MySQL. MySQL 8.0.13 and later build it since #41873, and `cli.mdx` says so in PR #43146. Correct the section for `sys_setting` and check its line on `sys_metadata` the same way. (Note N3 of contract review 7951417103.)\n2. `partial-index-probe.ts`: the comparison of two index definitions drops spaces inside string literals, so two different literals can read as equal. (Note N1 of L1 record 7950664043.)\n3. `partial-index-probe.ts`: TiDB reports its version as `8.0.11-TiDB-…` and is read as an old MySQL, so the build is no longer tried there. By reading, not run. (Note N2 of 7951417103.)\n4. The index on `sys_metadata_activation` cannot be built on MySQL before 8.0.13 or MariaDB before 10.3, and the plan lists it as work on every run instead of `unsupported`. By reading, not run. (Note N1 of 7951417103.)\n\n## Done when\n\n- The drivers page and `cli.mdx` say the same about each index and each server version.\n- Rows 2 to 4 each have a test, or a sentence here that says why the row is dropped.\n\nBlocked-by: #43078"
+}

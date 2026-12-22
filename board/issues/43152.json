@@ -1,0 +1,33 @@
+{
+  "number": 43152,
+  "kind": "pull_request",
+  "title": "perf(objectql): $expand reads each target once, and every target concurrently",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T11:38:51Z",
+  "updated_at": "2026-12-22T13:36:40Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43152",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9T5KV3WkYgf4ZFUsV1iXsiB)_\n\nPart of #42686\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n记录页的第二次读取会把每个相关列表的每个引用字段各自串行地查一次。现在同一目标对象的字段合并成一次查询，不同目标并发查询；权限和字段级安全照旧逐行判断，返回内容不变。要你做什么：无。\n\n## What changed\n- `packages/objectql/src/engine-summaries-and-expansion.ts#expandRelatedRecords`:\n  - A first pass checks every requested field in the caller's order before any read: the wire-spelling refusal, the reference gate, the target and the ids.\n  - Fields that ask the same target the same sub-read are merged into one `id $in` read over the union of their ids. \"Same sub-read\" means the same where, fields, orderBy and nested expand, keyed by the new `expansionReadKey`.\n  - Reads of different targets run concurrently (`Promise.all`).\n  - Each read still goes through `this.find` with `__expandRead` and the caller's context, with the same projection and #7537 join-key handling, so CRUD, RLS and FLS judge every row as before.\n  - A failed read keeps bare ids for every field in its group and logs one warning per field, as before.\n- New `engine-summaries-and-expansion.test.ts` (6 cases) and a patch changeset for `@objectstack/objectql`.\n- Split out: the column-scoped `relatedExpand` on the record page is #43151. It needs `recordPagePayload.ts`, and HotCRM authors no related-list columns, so that half would not change HotCRM's request. The card stays open for it.\n\n## Evidence\n- Pins that fail on main (the engine file swapped for main's blob): 3 failed, 3 passed.\n  - Three `sys_user` fields: 3 reads become 1.\n  - Reads of different targets: at most 1 in flight becomes 2.\n  - Sub-reads through the middleware: 3 become 1.\n- Equivalence: rows refused by RLS stay bare ids and an FLS-masked field stays masked. The answer is identical to expanding each field alone, on main and on this head.\n- Ablation, merging off (key = field name): 2 failed. Restored: blob equals HEAD.\n- objectql: the 55 test files that touch expand pass (1838 tests). The full suite is NOT MEASURED locally (it timed out on the shared box); CI runs it.\n- dispatch-gates --commands: 71 derived, 71 run. All exit 0 on the final head, except `check:dual-build-cjs-loads` (it needs a full build; CI runs it) and two checker self-tests that timed out (they cannot judge this diff).\n- Measurement: NOT MEASURED. Server-Timing `page-related` before and after needs a deployed or booted HotCRM. The card's re-check (a HotCRM opportunity, second `/page`) is the reading after deploy.\n\n## Read first\n- The group / `Promise.all` hunk. Aliasing risk: fields in one group share related-record objects, as parents of one field already do.\n- `expansionReadKey`. Risk: a sub-read that differs in a way the key does not include.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmRs1djSg59eH4MHV8Z\n"
+}

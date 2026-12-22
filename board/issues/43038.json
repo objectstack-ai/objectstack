@@ -12,18 +12,20 @@
   },
   "labels": [
     "area:ai",
+    "domain:devx",
     "finding",
+    "pm:queue",
     "priority:p3"
   ],
   "assignees": [],
   "milestone": null,
-  "type": null,
+  "type": "Task",
   "created_at": "2026-12-22T06:19:54Z",
-  "updated_at": "2026-12-22T06:19:54Z",
+  "updated_at": "2026-12-22T10:57:00Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 0,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/43038",
   "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmQSwkFdygdELMzKMdd\n\nFiling gate: ② a check that passes a wrong answer, named location · Source: fleet (L1 7937016750 and L2 7937108849 on PR #42967, card #41966; related: #41778)\nSuggested-grade: priority:p3 · Area: area:ai · Type: Task\nreach: named producer, the skill-evals grader; the wrong answer was run through the grader in PR #42967\n\n## Problem\nA skill eval case can only accept or refuse words anywhere in the answer. It cannot say \"this word, inside the query\" or \"not in this code block\". So `skills/objectstack-query/evals/filters-pagination-search.json` case 14 still passes one wrong answer after PR #42967, and a ban wide enough to catch it could refuse correct prose such as \"client-side\".\n\nIf-never-done: eval — a wrong answer keeps counting as a pass in the skill eval reading, so the pass rate reads higher than the skills deserve.\n\n## Change\nGive the grader one scoped matcher (for example: a word required, or refused, inside fenced code only) and use it in query case 14. Measure first how many of the current cases would use it; if it is only this one, close the card instead.\n\n## Done when\nThe wrong answer named in PR #42967 fails case 14, two different right answers pass, and no other case changes its result on recorded answers.\n\nReader: the eval seat, or zone ost-AI2.\nDedupe: `skill evals grader scoped matcher code block` (is:issue): nearest #42890, which is about cases that refuse a right answer.\nBlocked-by: #41966"

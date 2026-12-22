@@ -1,0 +1,33 @@
+{
+  "number": 43126,
+  "kind": "issue",
+  "title": "Approvals inbox: the send-back check reads the flow run once per actionable row, and warns once per row when the store is unread",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "bug",
+    "domain:server",
+    "finding",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T11:09:59Z",
+  "updated_at": "2026-12-22T11:24:19Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43126",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CZsnpGrjkKQKqEjTXt\n\nFiling gate: ① product defect with a named location and a reading. Source: fleet\nGrade: p3. The page still loads quickly at the usual size.\nIf-never-done: customer-visible\n\n## 维护者速读\n- 是什么：审批收件箱要为每一条可处理的单据单独读一次流程运行，用来判断能不能退回；应改成一次批量读。\n- 为什么：条数越多读得越多；存储读不到时，每一行还各记一条相同的警告。\n- 影响谁：待审批很多的审批人，和看日志的运维。\n- 要你做什么：无。\n\n## Defect\nWhether a waiting request can be sent back is judged on the flow its own run goes on in (PR #42957). The list asks that per row:\n\n- 50 decidable rows on local SQLite: 50 `sys_automation_run` finds, median 5.2 to 25.3 ms for the page (reading of PR #42957).\n- A run on an earlier version of its flow adds one flow history read per row; that is not in the reading.\n- When the run store cannot be read, each row writes its own `warn`.\n\nLocation: `packages/plugins/plugin-approvals/src/approval-service/send-back-offer.ts` (`attachCanSendBack`) and `approval-runs.ts` beside it; the engine's read is `suspendedRunFlow` in `packages/services/service-automation/src/engine-suspension.ts`, one run per call.\n\n## Done when\n- A list page reads the runs of its rows in one query, and each distinct flow version once.\n- `can_send_back` gives the same answer as before on every row, the unread case included.\n- An unread store writes one line per page.\n- The single-request read and the doors do not change.\n\nA new engine read on the published contract is a contract change: say so in the claim.\n\nDedupe: searched open and closed issues for \"inbox can_send_back run read per row\"; #42344 (closed) removed another read of the same page, the one that names the flow.\nReader: the area:workflow seat's next batch."
+}

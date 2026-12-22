@@ -2,8 +2,8 @@
   "number": 42786,
   "kind": "issue",
   "title": "docs(adr): a package shipped as code adds fields to Users and Organizations — standard permissions decide who writes them, and a field that stops sign-up is refused (ADR-0092 D2, ADR-0105 D7, note on ADR-0146 D3)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,18 +13,21 @@
   "labels": [
     "area:package",
     "domain:docs",
-    "pm:queue",
     "priority:p3"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-22T00:32:04Z",
-  "updated_at": "2026-12-22T07:52:30Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-22T11:36:52Z",
+  "closed_at": "2026-12-22T11:35:20Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42786",
   "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzgYToFfWhJko5d9J8R\n\nFiling gate: ③ a direct order · Source: topic #38172 — first filed on zhuangjianguo's (Jerry's) order of 2026-12-22T00:04Z, 「只处理 阶段一到三，用 fable立卡」, by `repo:objectstack@os-jerry-ai · session_01TsNV8EWcSTv4vDVCQuBnhx`. Rewritten on Yibo Wang's (os-wangyibo) direction of 2026-12-22T03:52Z, 「首先要解决开发人员定制，下一步再考虑界面定制，用fable重新评估。」 and 「开发人员定制就不应该限制软件包」. ⛔ Not a claim.\nParent: #38172 · developer stage · card D1. Rulings: #42783. Evaluation and measurements: 7936694060 on #38172.\nDedupe: the searches of 2026-12-22 in the first version of this card stand; no other card carries this work.\nGrade: area:package · Task · p3 (the topic's grade) · an ADR must change before the write guard opens · evidence: read from the code at `origin/main` `a8aaf76d`\nIf-never-done: blocks #42790 — ADR-0092 D2 forbids what that card builds\n\n## Why\n\nADR-0029 D3 and D4 already let a package shipped as code extend a kernel object, and ruling 7652307414 (Q2, on #40894) left that door as it is. Two sentences forbid making the added field usable:\n\n- ADR-0092 D2: \"Per-object update whitelist is the only opening\", and a new column is closed by construction.\n- ADR-0105 D7: extension fields on the identity tables are entries of one fixed whitelist module.\n\nReader: the seat writes one ADR PR; the maintainer approves it (Tier H).\n\n## Scope\n\n- **ADR-0092 D2.** A second opening on `sys_user` and `sys_organization`: a field an installed code package adds through `objectExtensions`, that the object's owner does not declare. The guard passes such a field; the permission layer decides who writes it: object permission, row scope, and field permission, as on any object. Every field the owner declares stays exactly as today.\n- State the default this gives, in plain words: a field no permission set names is editable by whoever may edit the row, so a person can edit it on their own user row. A developer locks it with field permissions, the pattern the platform uses for its own `Admin` field group (`identityAdminFieldSecurity` in `packages/plugins/plugin-security/src/objects/default-permission-sets.ts`): one set withholds it, the administrators' set keeps it. `readonly: true` leaves it to system-context code.\n- State that a person has one `sys_user` row in every organization, so a value on it is shared by all of them; ADR-0105 D7 already names `sys_member` as the home of a per-organization fact.\n- **ADR-0105 D7.** A developer's fields are not entries of the fixed module. Their guard against a name the auth library or the platform owns is the refusal in #42788.\n- **What is refused**, whoever ships it: a setting on an extension of an identity table that stops a person or an organization from being created, and a redeclared owner field beyond its display properties (#42788).\n- **ADR-0146 D3, dated note.** D3 speaks of the customer's layer, `.custom` packages and `__c` fields; the code door is ADR-0029 D3 and D4. 19.0.0 shipped without the whitelist, which now follows the developer stage. This takes over #42760: also record that an object-level `isSystem` key exists (`packages/spec/src/data/object.zod.ts`), that since PR #41132 no App's pair extends a kernel object, and the cloud census on #42338 (comment 7882491322).\n\nNot in scope: any code; the package that holds interface customizations (#42761); a third object.\n\n## Acceptance\n\n- Every changed sentence carries a dated mark and its ruling record on #42783.\n- `pnpm check:adr-anchors` and `pnpm check:adr-index` pass.\n- Negative: the text sets no list of packages that may extend, and no rule that only platform administrators write these fields.\n- Negative: no field the owner declares on the two objects becomes writable.\n\n## Tier, review, changeset\n\n- Build tier: MANDATORY for `docs/adr/**`; effort `xhigh`. Landing: Tier H, with a line-start `Ruling-ref:` in the PR body. No changeset.\n- Security review: required (the identity tables' write guard). Contract review at `CONTRACT_REVIEW_TIER`.\n\nSize: S, 1 PR over three ADR files.\n"

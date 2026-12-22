@@ -1,0 +1,28 @@
+{
+  "number": 43188,
+  "kind": "issue",
+  "title": "Sixteen more plugin-designer test files load the spec API graph inside their first 1 s wait and can fail on a slow runner",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "finding"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-22T12:34:17Z",
+  "updated_at": "2026-12-22T13:20:28Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43188",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmP1VHjxoRVrubqYvxQ\n\nFiling gate: ① measured by the dev on #43071 (PR #43110, report 7947689108); L1 ACCEPT 7950181928 asks for this card · Source: fleet\nType: Task · area:build · Suggested-grade: p2 · Parent: #43071\nDedupe: `repo:objectstack-ai/objectstack is:issue layered specApiSchemas waitFor plugin-designer` returned #43071 only.\nIf-never-done: queue-red — on a slow runner any of these files can fail its first case in the merge queue, as #43071's did, and eject pull requests that did not cause it.\n\n## What happens\nThe first `client.layered()` call in a test file loads the `@objectstack/spec/api` graph through `import()` (`ui/packages/data-objectstack/src/metadata-client.ts`, `specApiSchemas`). That took 590 ms alone, inside the first case's 1 s `waitFor`. With a 3 s delay put there, 16 more test files of `ui/packages/plugin-designer/src` go red:\n- `MetadataFieldsPage.` carriedThroughReference-8896, externalIdRoundTrip-26674, fieldHistory-36290, fieldsMapKeying, picklistServedOptions-11692, refusalIssues-11302, retiredFormula, retiredIndexed, saveEnvelope, specKeySystem, storedChoiceWithoutOptions-11253, storedTypePreserved\n- `MetadataObjectsPage.` lookupKeying, picklistServedOptions-11692, specKeyGroup\n- `MetadataPages.authoredBase-30786`\n\n## Recipe\nPR #43110 makes that read once at module scope, outside every test and hook timeout, in `MetadataFieldsPage.specKeyReference.test.tsx`. Do the same here, or once for the package in a shared setup. No longer timeouts, no skips.\n\n## Acceptance\nWith the 3 s delay in place, the whole package is green; without it, nothing changes.\n"
+}

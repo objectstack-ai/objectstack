@@ -1,0 +1,37 @@
+{
+  "number": 43077,
+  "kind": "pull_request",
+  "title": "fix(service-print): the print door judges the page of the app the request names",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-wangyibo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T09:09:12Z",
+  "updated_at": "2026-12-22T11:31:42Z",
+  "closed_at": "2026-12-22T11:31:40Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T11:31:40Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43077",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-support-ai\"} -->\n_Requested by **Yibo Wang** · [project thread](https://claude.ai/code/project/chan_01BVUyyPie8gHwoPM18iABwB?thread=cmsg_01BVUyyPie8gHwoPM18iABwB8Te2BFrbxHZh4aDdjQbXXs)_\n\nFixes #42947\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 装了两个应用、且两边的打印页重名时，用户从任一应用打印自己的单据，系统都会按这个应用自己的打印页来判断；以前只认先安装的那个应用，另一个会被拒绝打印。\n- 这是应用包并存时的一个缺陷，修的是装有两个以上应用的客户打不出报价单或发票的问题。\n- 出错时受影响的只是重名打印页的打印；本改动不动任何已存数据，可以直接撤回。\n- 无。\n\n## What changes\n\n`POST /api/v1/print/records` read the requested page by its bare name, so the registry answered the page of the app installed first. It now reads the page of the app the request names (`requestedPage` in `packages/services/service-print/src/print-service.ts`). That is the only source file changed.\n\n- **From app to package.** `app` may be a package id or an app name. The registry's own read of the app gives its package (`getItem('app', name)`, then `_packageId`); nothing on the server already wraps that step, and the console's `matchAppBySegment` applies the same rule on its side. A value that names no app is used as a package id. If that matches nothing either, the lookup ends at the bare-name read, as today.\n- **Which page.** The first of these that is a record page of the record's object: the app's page; the page of the package that ships the object; the page read by bare name. The console does the same thing in effect: it keeps the pages bound to the object, then takes the one of that name.\n- **A page without `print` is an answer, not a miss.** If the app's own page is for this object and declares no `print`, the print is refused. It does not go on to another app's page.\n- Refusal texts and codes are unchanged.\n\n| Case (two apps, both pages named `document`) | Before, sales installed first | Before, store installed first | Now, both orders |\n|---|---|---|---|\n| 1. Each page on its own object | store's print refused, 400 | sales's print refused, 400 | both print, on their own route |\n| 2. Both on one object, sales's is the default | store opens `.../record/r1` | sales opens `.../page/document` | store opens `.../page/document`, sales `.../record/r1` |\n| 3. Both on one object, store's has no `print` | store prints | sales refused, \"does not declare 'print'\" | store refused with that text, sales prints |\n\n## Why\n\nA page's name is unique within its package only, so two apps may both ship a page called `document`. The request already says which app it is for; the door ignored it.\n\n## Verification\n\nTwo-minute check: `pnpm --filter @objectstack/service-print exec vitest run --maxWorkers=2 src/print-page-of-app-42947.test.ts` after building the package's dependencies. Expect 17 passed.\n\n- **Without the fix:** 9 of the 17 fail. They are the three cases and the app-name case in both install orders, and one order of \"an app opens the other app's record\". The other 8 pass on `main` by design: one app alone (by package id, by name, by an unknown name), a page another package adds, an environment copy, an unknown page, and a page on neither object.\n- **Real registry:** the test file uses a small stand-in for the registry, because this package does not depend on `@objectstack/objectql`. I ran the same file against the real `SchemaRegistry` without committing it: 17 passed with the fix, and the same 9 failed without it. The order the stand-in follows is pinned in `packages/objectql/src/registry-get-item-own-first.test.ts`.\n- **Customized page and app:** on the real registry, a page and an app customized in store's `.custom` package are found for store, by package id and by name, in both install orders. Sales is not affected.\n- `@objectstack/service-print`: 174 tests passed, `typecheck` passed, ESLint passed on the changed files.\n\n<details><summary>Gates</summary>\n\n69 derived at 71d846753d: 63 run and passing, 6 NOT MEASURED here, left to CI.\n\n- `check-adr-0087-registration --self-test`, `check:changeset-gate-self-tests` and `check:type-check-debt`: ran past 200 s on this shared machine.\n- `check:query-options-erasure`: its self-test passed; the scan ran past 230 s, twice.\n- `check-plugin-teardown-shape --self-test`: needs a commit this shallow clone does not have.\n- `check:dual-build-cjs-loads`: needs packages that were not built here.\n\n</details>\n\n## Acceptance notes\n\n- **What the console draws is a second defect, not fixed here.** On the named page route the console takes the first page of that name for the object, whichever app shipped it. I mounted `RecordDetailView` at `/apps/com.acme.store/OBJECT/record/ID/page/document`. With the pages on different objects it draws store's page. With both on one object and sales installed first, it draws sales's page. So in case 2 the door opens the right address and the printed document is still the first app's. The changeset says so. The fix belongs in `ui/packages/app-shell/src/views/RecordDetailView.tsx` and `ui/packages/react/src/hooks/usePageAssignment.ts`.\n- **Still depends on install order, as before:** neither the app's package nor the object's holds a matching page, and two other packages ship that name on different objects. Settling that needs a list read the print engine's type does not have.\n- **One print that used to succeed is refused now:** case 3. The changeset tells the reader what to do.\n- #43044 edits the same file elsewhere. `overlap-check` reports a clean merge with it and with `main`.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [ ] 3. No formatter ran; `pnpm lint` passes. (No formatter ran; ESLint ran on the changed files only, the whole-repo run is CI's.)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (Not touched.)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English. (The maintainer summary at the top is in Chinese, as the fleet rules require.)\n- [ ] The *Before Submitting* list in CONTRIBUTING.md is done. (Whole-repo runs are left to CI.)\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01WGufziLYkVwCzpZRqea9LM\n"
+}

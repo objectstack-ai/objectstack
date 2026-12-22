@@ -1,0 +1,32 @@
+{
+  "number": 43221,
+  "kind": "pull_request",
+  "title": "docs(ui): say what a bare /docs/NAME link does when two packages hold the name",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-wangyibo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T13:20:30Z",
+  "updated_at": "2026-12-22T13:21:50Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43221",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-support-ai\"} -->\n_Requested by **Yibo Wang** · [project thread](https://claude.ai/code/project/chan_01BVUyyPie8gHwoPM18iABwB?thread=cmsg_01BVUyyPie8gHwoPM18iABwB1iGZL42559FWomXrK65dPo)_\n\nFixes #42943\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n用户能看到什么变化：读「文档页」这篇说明的人，会看到重名文档链接要读者自己选来源包，而不是默认打开第一个。\n为什么做：原句与现在的实际行为不符，照着写链接的人和 AI 会写错。\n出错会怎样：只改一段说明文字，写错只会误导读者，可直接撤回。\n要你做什么：无\n\n## What changes\n\nOne paragraph of `content/docs/ui/doc-pages.mdx` (the \"Resolution model\" note). It said a bare `/docs/NAME` link is \"best-effort (first match)\". It now says:\n\n- the environment's own doc of that name opens, where there is one;\n- otherwise the doc opens when one enabled package ships the name;\n- with two or more, the read answers `409 RESOURCE_CONFLICT` and the console asks the reader to choose a package;\n- `/apps/PACKAGE_ID/docs/NAME` links to one package's doc.\n\nSource: the 2026-11-15 amendment on the ADR-0048 status line (#34069, PR #34036): \"a by-name read of a `doc` that names no package [...], of a name two or more enabled packages hold, answers `409 RESOURCE_CONFLICT` naming every holder\". Unchanged by it: \"a name one package holds, a read that names its package [...] and the environment's own item, which still answers first where the registry holds it; a disabled package holds no name\".\n\nThe Console half is read from `ui/apps/console/src/pages/DocsSlug.tsx` and `DocPage.tsx`. The existing pin in `docs-portal.test.tsx` (`objectstack#34070`) shows `/docs/NAME` with two holders listing both under \"Choose a package\", each linking to its `/apps/PACKAGE_ID/docs/NAME` address. It mocks the server answer; no live boot.\n\n## Tests\n\nNo code changes. The 45 commands `scripts/pm/dispatch-gates.mjs --commands` derives for this diff all exit 0 at `3d38a3a7`; `--ran` reconciliation: 45 derived, 45 run, 0 NOT-MEASURED, 0 UNRUN. No changeset: `content/docs` publishes nothing from a released package (`skip-changeset`).\n\n## Acceptance notes\n\n- `skills/objectstack-ui/rules/pages.md`, \"Routing model\", still says one global `/docs/<name>` route resolves any doc, that a doc has exactly one URL, and not to design per-package doc URLs. That does not hold for a name two enabled packages ship. Outside this card's file surface; not edited, not filed.\n\n## Verification\n\nRead the \"Resolution model\" note on the page against the two ADR sentences quoted above.\n\n---\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01WGufzf4RJNY3FszGBKdJSZ\n"
+}

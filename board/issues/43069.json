@@ -1,0 +1,32 @@
+{
+  "number": 43069,
+  "kind": "issue",
+  "title": "Queue flake: LinkedAccountsPage.test.tsx ejected an unrelated pull request (asks a stale session to sign in again, says nothing changed, and comes…)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "pm:queue",
+    "priority:p1",
+    "tooling"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-22T08:33:26Z",
+  "updated_at": "2026-12-22T10:57:36Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43069",
+  "body": "triage@hotlong · hotlong · session_01Q4EjjMnyLqJdzuktEmRPXH\n\nIf-never-done: `nothing — kept: maintainer-directed — 「每个测试失败都应该派  p1 任务吧？」`\n\nFiling gate: ③ maintainer-directed · a red test that is no defect of the pull request it stopped.\n\n## 维护者速读\n- 是什么：这个测试在合并队列里失败，把一个没有改到它的 PR（#42577）踢了出去。\n- 影响：排在后面的 PR 全部重跑一遍。\n- 要你做什么：无。\n\n## Reading (2026-12-21)\n- File: `ui/packages/app-shell/src/console/linked-accounts/LinkedAccountsPage.test.tsx`\n- Case: \"asks a stale session to sign in again, says nothing changed, and comes back here\"\n- Where: Test UI (12/16), job 156843022239, on PR #42577, which does not edit this file and has merged since with no change for it.\n- Error: after `signOut` is called the case reads the address once; it received `/apps/account/component/account/linked_accounts` where it expected `/login?redirect=…`.\n- Likely cause, read from the log and not reproduced: the page address is read before the redirect to the sign-in page has happened.\n\n## Done when\n- The failure is reproduced by delaying the step named above, and the cause is stated.\n- The case no longer depends on how fast the machine is, and it still fails when the behaviour it guards is broken. If the delay shows a product defect, that is fixed here too.\n- The other cases of the file are read for the same pattern.\n- ⛔ Not skipped, not quarantined, and not only given a longer limit without a measured reason.\n"
+}

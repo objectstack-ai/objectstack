@@ -2,7 +2,7 @@
   "number": 42714,
   "kind": "pull_request",
   "title": "docs(skills): the platform skill names the Office file preview variables",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
   "draft": false,
   "author": {
@@ -12,7 +12,6 @@
   },
   "labels": [
     "documentation",
-    "pm:awaiting-merge",
     "size/s",
     "tooling"
   ],
@@ -22,11 +21,15 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-21T23:46:18Z",
-  "updated_at": "2026-12-22T06:42:27Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
-  "comments": 3,
+  "updated_at": "2026-12-22T10:14:08Z",
+  "closed_at": "2026-12-22T10:01:32Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-22T10:01:32Z",
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/42714",
   "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bob\"} -->\n_Requested by **bob** · [project thread](https://claude.ai/code/project/chan_013Ae3mTPsPLvKnjVpJF7Hgc?thread=cmsg_013Ae3mTPsPLvKnjVpJF7Hgc7oowr16786brL298fAEiTo)_\n\nFixes #42550\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户无感,改的是发给客户 AI 的平台技能说明:部署一节新增一段,说明 Office 文件预览要自己部署转换服务,不配置就只能下载,并列出六个环境变量和默认值,指向自建部署文档。\n- 属于文件预览专题,补上专题卡里最后一项(前三项文档已合入)。\n- 写错的后果是 AI 给出错的变量名或默认值;只改说明文字,平台行为不变,可直接撤回。\n- 要你做什么:审阅并批准合并(受管面,技能说明)。契约审核 PASS(7935611450),字数上限未调,靠删去同文件里的重复文字腾出空间。\n\n## What changes\n\n`skills/objectstack-platform/references/operations.md`, under `## Deployment targets`: one paragraph saying Office file preview needs a converter the host runs (Gotenberg 9.x), that an unconfigured deployment keeps Office files download only, and naming the six variables exactly as `packages/services/service-storage/src/preview-converter.ts` on main spells them, with the defaults its `DEFAULT_PREVIEW_*` constants carry: `OS_STORAGE_PREVIEW_CONVERTER_URL`, `OS_STORAGE_PREVIEW_CONVERTER_USERNAME`, `OS_STORAGE_PREVIEW_CONVERTER_PASSWORD` (all or none), `OS_STORAGE_PREVIEW_MAX_SOURCE_MB` (30), `OS_STORAGE_PREVIEW_MAX_PAGES` (50), `OS_STORAGE_PREVIEW_TIMEOUT_SECONDS` (25). It links to the self-hosting guide's `## File preview (Word, Excel, PowerPoint)` section (landed in PR #42556).\n\nPaid for inside the same file, under the skills token ratchet (ceiling 4125 unchanged; the file is now 16499 bytes = 4125 tokens). Eleven cuts, each restated in the same file or held by a linked reference:\n- C1 Testing pattern: the import parenthesis and the Using Plugins link become one link to `bootstrap.md#programmatic-bootstrap-without-cli`, which shows the imports.\n- C2 Deployment targets: the Browser / WebContainer row (the Driver Selection Guide's SQLite WASM row keeps driver, target and \"in-process\").\n- C3 the cloud-connection blockquote, shortened (package, plugin, endpoint and ADRs kept).\n- C4 the new preview paragraph's first sentence, tightened.\n- C5 Docker row: the Ports cross-reference, \"set at runtime\" and the SQLite clause shortened (the Ports section and the official-image pitfall row carry them).\n- C6 \"`@objectstack/runtime`;\" in Wiring a driver (the linked bootstrap section shows it).\n- C7 the `os package publish` row's handbook list, shortened.\n- C8 \"(e.g. 8080)\" (the pin bullet shows `PORT=8080`).\n- C9–C11 three connective words (\"see\", \"The logged-in\", \", see\").\n- Earlier: the Setup / Studio row's \"(`--seed-admin`/`--fresh` does this)\", which restates the `os dev` row.\n\nA patch changeset for `@objectstack/skills`.\n\n## Tests\n\nNo runtime behaviour changes. Final head `c2ee255b7e7`: `check-skills-token-ratchet` exit 0 (4125 / 4125); CI 28 success, 18 skipped, 0 failed. The readings below are from the first round on `d3daa3231dc`, when the ratchet was red; every other family is unchanged.\n\n<details><summary>Local gate readings</summary>\n\n`node scripts/pm/dispatch-gates.mjs --commands` derived 52 families for this diff; all 52 run, reconciled with `--ran`.\n\n- 43 exit 0, including `check:skill-links`, `check:skill-refs`, `check:skill-frame-sync`, `check:skill-identifier-liveness`, `check:skill-compatibility`, `check:pm-skill-id-lint`, `check:doc-authoring`, `check:nul-bytes`, `check:published-files`, `check-empty-changeset --base origin/main`, `check-changeset-no-major --base origin/main`, `check-adr-0087-registration --base origin/main`, `ui/scripts/check-skill-eval-tokens.mjs`.\n- 1 exit 1 at that head: `check-skills-token-ratchet` (over by 112), green after the cuts.\n- 5 exit 3, NOT MEASURED (no `dist/` in this worktree): `check:dts-closure`, `check:dual-build-cjs-loads`, `check:lean-entry-closure`, `check:sourcemap-no-sources-content`, `check:doc-formula-expressions`. CI measures them.\n- 3 timed out locally, NOT MEASURED: `check-comment-mask-corpus` (120 s), `check-adr-0087-registration --self-test` and `check:changeset-gate-self-tests` (150 s; checker self-tests).\n\n</details>\n\n## Acceptance notes\n\n- \"(all or none)\" for the three converter variables is stricter than the code (a URL with no credentials is accepted); it repeats the self-hosting guide's own sentence (contract review F2).\n- The Docker row now reads tersely after C5 (contract review F3), and the bootstrap link after the `SqlDriver` example does not import `SqlDriver` (F4; the driver table above names the package). Left as nits, not moved here.\n\n## Verification\n\nRead first: `skills/objectstack-platform/references/operations.md`, the new paragraph after the Deployment targets table (the six names and defaults are the risk).\n\nTwo minutes: `grep -n \"OS_STORAGE_PREVIEW_\" skills/objectstack-platform/references/operations.md packages/services/service-storage/src/preview-converter.ts` shows the same six names in both files, and the defaults 30, 50, 25 beside `DEFAULT_PREVIEW_*`.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_012dn2AdUkNYaBQYasLKz9sV\n\n<!-- signed: repo:objectstack@os-bob · os-bob · session_012dn2AfhmWQh8sumr4FEaNA -->\n"

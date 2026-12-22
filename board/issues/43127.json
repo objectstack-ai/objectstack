@@ -1,0 +1,33 @@
+{
+  "number": 43127,
+  "kind": "issue",
+  "title": "Approvals: four small gaps around two calls on one request (hint text, approver index, sweep count, a deleted request)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "bug",
+    "domain:server",
+    "finding",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T11:10:35Z",
+  "updated_at": "2026-12-22T11:25:02Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43127",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CZsnpGrjkKQKqEjTXt\n\nFiling gate: ① product defects with named locations. Source: fleet\nGrade: p3. Each needs a narrow timing or concerns one sentence.\nIf-never-done: customer-visible\n\n## 维护者速读\n- 是什么：#42744 之后剩下的四个小问题：一句提示写错了谁能撤回，一个很窄的时机里新审批人暂时找不到单据，一处清理计数多算一条，一种报错写着 undefined。\n- 为什么：审核时发现，不影响审批结果。\n- 影响谁：偶尔遇到的审批人和提交人，以及看日志的运维。\n- 要你做什么：无。\n\n## Defects\nFound by the reviews of PR #42978 (records 7939610435 and 7946963275), by reading:\n\n1. **Hint text.** The `409` for a request whose flow run does not wait on it says an administrator can recall the request. On a resubmit the request is `returned`, and only its submitter can recall it. `approval-service/approval-runs.ts`.\n2. **Approver index.** `syncMovedSlate` reads the slate and rewrites the index in separate steps. A hand-over that runs between the two leaves the index on the older slate, so the new approver is on the request and does not find it in the inbox until the next move or a restart. Reading the slate once more after the sync, and repeating when it moved, closes it.\n3. **Sweep count.** When `abandonForDeadRun` loses its claim it returns as if it had closed the request, so `released` and the `closed-now` line can be one too high.\n4. **Deleted request.** A request deleted between the claim and the re-read answers \"request is undefined\". It should answer `REQUEST_NOT_FOUND`.\n\n## Done when\n- Each of the four is fixed, 2 to 4 with a pin in `approval-transition-race-42744.integration.test.ts` or beside it.\n- No status, code or accepted call changes except the answer in 4.\n\nDedupe: searched open and closed issues for \"syncMovedSlate\", \"abandonForDeadRun\" and \"administrator can recall the request\"; none open.\nReader: the area:workflow seat's next batch."
+}

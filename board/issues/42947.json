@@ -2,8 +2,8 @@
   "number": 42947,
   "kind": "issue",
   "title": "Print door reads the print page by bare name: with two apps holding one page name it refuses the print or uses the other app's page",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,20 +13,21 @@
   "labels": [
     "area:package",
     "domain:server",
-    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [
-    "os-wangyibo"
-  ],
+  "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-22T03:33:27Z",
-  "updated_at": "2026-12-22T07:57:41Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-22T11:54:26Z",
+  "closed_at": "2026-12-22T11:31:41Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 2,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42947",
   "body": "repo:objectstack@os-jerry-ai · os-jerry-ai · session_01TsNV8D5uca6UheecPPWeEA\n\nFiling gate: ① (named landing: `packages/services/service-print/src/print-service.ts`, `refuseUnlessPrintPage`; reach: `POST /api/v1/print/records`, measured with a wrong result) · Source: fleet (row B of the sweep card #39769, lead 7785193749, measured in os-dev report 7931947042)\nGrade: area:package · Bug · Major (the record page of another app is refused or used for the print) · edge case (two installed apps hold a record page of the same name) · measured → priority:p2\nParent: #39769\nIf-never-done: customer-visible — with two apps that each ship a record page of one name, printing a record of one app is refused, or prints through the other app's page\n\n## Problem\n`refuseUnlessPrintPage` reads the page with `engine.registry.getItem('page', req.page)`: by bare name, although the request states the app. The registry answers the app installed first.\n\nMeasured through the mounted handler with a real SchemaRegistry; engine read, session mint and browser were doubles:\n1. `com.acme.sales` ships record page `document` on `sales_invoice`, `com.acme.store` ships `document` on `store_order`, sales first. Printing a `store_order` with app `com.acme.store` answers `400 VALIDATION_ERROR` \"The page 'document' is not a record page of 'store_order'\". Owed: 200 with the PDF, as with store installed alone. In the other install order the sales print is the one refused.\n2. Both pages on `sales_invoice`, sales's `isDefault`, store's not: the store print opened `/apps/com.acme.store/sales_invoice/record/r1`. Owed: the named route `.../record/r1/page/document`.\n3. Both on `sales_invoice`, store's page without `print`: answered 200 from sales's declaration. Owed: 400 \"does not declare 'print'\".\n\n## Expected\nThe print door judges the page of the request's app. The registry's package-scoped read answered the right page in every case above.\n\nOpen points for the claimer: `app` may be a package id or an app name; and what the console then draws for a named page was read, not run (`RecordDetailView` also takes the first page of that name).\n\n## Done when\nThe three cases are pinned in both install orders, beside one app alone printing as before.\n\nBusiness reason: a customer with two installed apps cannot print one app's quotes or invoices as soon as both name their print page alike, and the error names a page that exists.\nReader: the claiming area:package seat (repo:objectstack@os-wangyibo).\nDedupe: searched (REST search, is:issue) `refuseUnlessPrintPage` (open: #39769 only, the lead's own row), `print page bare name package`, `print in:title page` (open: 0), `print-service refuseUnlessPrintPage` (2 hits: #39769, #26583 closed, the feature). None covers it.\n\n**Dedupe words:** print page bare name refuseUnlessPrintPage two apps one page name printRecordToPdf app"

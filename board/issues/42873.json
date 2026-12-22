@@ -14,18 +14,20 @@
     "area:workflow",
     "bug",
     "domain:server",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-bill"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-22T01:41:17Z",
-  "updated_at": "2026-12-22T02:41:15Z",
+  "updated_at": "2026-12-22T11:33:56Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42873",
   "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CZsnpGrjkKQKqEjTXt\n\nFiling gate: ① product defect with a named location and a reproduction. Source: fleet\nGrade: p3. Approvals is a core surface, but the shape is narrow: a flow stored before the fan-out refusal whose two branches meet at one approval step.\nIf-never-done: customer-visible\n\n## 维护者速读\n- 是什么：两条并行分支都走到同一个审批步骤时，先到的审批被退回修改后，提交人既不能重新提交，也不能撤回，流程一直停着。\n- 为什么：后到的分支在同一步骤又开了一条审批，系统把它当成新一轮，于是认为先前那条已过时。\n- 影响谁：只涉及早先保存的这种流程，新流程保存时已被拒绝。\n- 要你做什么：无。\n\n## Defect\nMeasured by the #42184 dev (report 7931696110, case S6) with the real engine, before and after PR #42768:\n\n1. A stored flow fans out over two unconditional edges, and both branches reach the same approval step.\n2. The first branch's request is sent back. The run stands in its revise window.\n3. The slower branch then reaches the step. Its request opens on the same (run, node) and the engine closes it at once as `recalled`.\n4. That closed request is the newest on its (run, node). Resubmit and recall of the returned request both answer `INVALID_STATE`, \"a newer approval request supersedes this one\". The run stays paused with no door that moves it.\n\nThe refusal follows the letter of ADR-0044 D3 (\"the latest request for its (run, node)\"). The defect is that the request it defers to never carried a round: it was closed the moment it opened. The rule lives in `packages/plugins/plugin-approvals/src/approval-service/superseded.ts`.\n\nreach: named producer, a flow stored before `flow-concurrent-branch-durable-pause-refused`; it still arms, with a finding. New flows of this shape are refused when saved.\n\n## Done when\n- In the case above the submitter has a door that works on the returned request, resubmit or at least recall, and the run does not stay parked for good.\n- A returned request that a real later round superseded is still refused at both doors.\n- Both are pinned in `approval-revise.test.ts`.\n- If telling the two apart needs a change to ADR-0044 D3, stop and report it; that text is not this card's to change.\n\nDedupe: searched open and closed issues for \"returned request never closed run ends\", \"viewer.superseded\" and \"resubmit parallel branches same step\"; the nearest is #42184, which covers siblings on different steps.\nReader: the area:workflow seat's next batch.\nBlocked-by: #42768"

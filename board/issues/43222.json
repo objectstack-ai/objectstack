@@ -1,0 +1,32 @@
+{
+  "number": 43222,
+  "kind": "pull_request",
+  "title": "docs(skills): the skills name the start version that replays nothing already applied",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T13:20:32Z",
+  "updated_at": "2026-12-22T13:22:17Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43222",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjsEVmaEXd5gF765LBPDBnuxn)_\n\nAdvisory: GHSA-4jvv-47cr-3jj3\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:AI 按技能文档升级 19.0.0 的应用时,给出的升级命令从 19.0 开始,和平台报错里的提示一致。\n- 为什么做:平台提示已在 #42891 改对,对外发布的技能文档还写着旧命令;要赶在 19.1 发版前一起改。\n- 出错会怎样:只改了几处文字,不影响任何运行行为,可以直接撤回。\n- 要你做什么:批准并合并\n\n## What changes\n\nThe published skills name the same start version as the refusals do since #42891. For keys retired in 19.1.0 they now say `os migrate meta --from 19.0`; they said `--from 18`.\n\n- `skills/objectstack-ai/references/agents.md`: agent `access` and `permissions`.\n- `skills/objectstack-ai/evals/skills-tools-knowledge.json`: the expected answer of eval 19, on the same two keys.\n- `skills/objectstack-data/rules/relationships.md`: the six layout keys of a child's relationship field.\n- `skills/objectstack-i18n/SKILL.md`: the two title translation keys.\n\nThree nearby wordings are changed so that each file keeps its token count. An app still on 18.x starts from 18, which `objectstack-upgrade` already teaches.\n\n### DELIBERATE CORRECTION\n\nTwo pending release notes named the old start for these same keys. In each, only the start version changes:\n\n| Note | Old text | Corrected text |\n|:--|:--|:--|\n| `41205-ai-skill-agent-access-permissions.md` | \"that `os migrate meta --from 18 --write` deletes them\" | \"that `os migrate meta --from 19.0 --write` deletes them\" |\n| `42177-skills-parent-layout-keys.md` | \"`os migrate meta --from 18` for sources\" | \"`os migrate meta --from 19.0` for sources\" |\n\nNo release has consumed either.\n\nChangeset-correction: .changeset/41205-ai-skill-agent-access-permissions.md — the skill page it describes now names 19.0 as the start version\nChangeset-correction: .changeset/42177-skills-parent-layout-keys.md — the skill page it describes now names 19.0 as the start version\n\n## Tests\n\nText only. The skills token ratchet, the skill link, reference and identifier checks, the eval token check and `check:skill-examples` pass. The evals were not run against a model.\n\n## Acceptance notes\n\n- Deviation: this text was written below the model tier the dispatch rule names for `skills/**`. The dispatching seat accepted that, because the change is command spellings and shortened wordings. The contract review of this head runs at the mandatory tier before anyone is asked to approve.\n- Refusals for keys retired on the 18.x line are not part of this change. #42982 follows them up.\n\n## Verification\n\nTwo minutes: `git grep -n -e '--from 18' -- skills/objectstack-ai skills/objectstack-data skills/objectstack-i18n`. It prints nothing.\n\n<details><summary>Local gates</summary>\n\n57 commands ran locally: the 56 derived ones and `check:skill-examples`. `check:dual-build-cjs-loads` was NOT MEASURED, because it needs every package built; it is left to CI. The two `check-empty-changeset` commands need this body's correction lines, and pass with them. All others passed.\n\n</details>\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcUGyhzavWyrzRwbaEm\n\n<!-- signed: security@sunhaolin · sunhaolin · session_017xRBcUGyhzavWyrzRwbaEm -->\n"
+}

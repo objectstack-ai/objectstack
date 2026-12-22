@@ -1,0 +1,33 @@
+{
+  "number": 43125,
+  "kind": "issue",
+  "title": "Approvals guide: how an operator finds and frees a request that ended while its flow run stayed paused",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "bug",
+    "domain:docs",
+    "finding",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-22T11:08:56Z",
+  "updated_at": "2026-12-22T11:23:37Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43125",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CZsnpGrjkKQKqEjTXt\n\nFiling gate: ① product defect whose remedy has no published text. Source: fleet\nGrade: p3. #42744 stops new cases; this is for rows a deployment already holds.\nIf-never-done: customer-visible\n\n## 维护者速读\n- 是什么：升级前已经卡住的审批（单据已结束、流程还停着），升级后不会自动恢复，文档里要写清怎么找、怎么处理。\n- 为什么：#42744 只防止新的出现，已有的数据不动。\n- 影响谁：升级前遇到过两人同时处理同一张单据的客户。\n- 要你做什么：无。\n\n## What\n#42744 left requests that were already inconsistent as they are. An operator has a way out today, and no page says so.\n\nFind them, read-only, on SQLite and Postgres:\n\n```sql\nSELECT r.id AS request, r.status, r.object_name, r.record_id, a.id AS run, a.flow_name, a.node_id\nFROM sys_automation_run a\nJOIN sys_approval_request r ON r.flow_run_id = a.id\nWHERE a.status = 'paused'\n  AND r.status IN ('approved', 'rejected', 'recalled', 'cancelled')\n  AND ( a.correlation = r.id\n     OR ( a.node_type = 'approval_revise'\n          AND NOT EXISTS (SELECT 1 FROM sys_approval_request o\n                          WHERE o.flow_run_id = a.id AND o.status IN ('pending', 'returned')) ) );\n```\n\nFree one, measured through the HTTP dispatcher on SQLite:\n\n1. A platform operator cancels the run: `POST /api/v1/automation/{flow}/runs/{run}/cancel`, with an optional `reason`.\n2. The request keeps its outcome. The record's status field is not touched, so set it by hand.\n3. Where the approval is still wanted, start the flow again on the record.\n\nThe periodic reconciler does not honour the recorded decision of such a request: it leaves the row, or, on an object with `closedStates`, closes it as abandoned.\n\nLocation: `content/docs/automation/approvals.mdx`.\n\n## Done when\n- The approvals guide has a short section with the query and the three steps, re-measured on main.\n- No behaviour changes. Making the reconciler finish these by itself is a product question and not this card.\n\nDedupe: searched open and closed issues for \"approval paused run stuck\" and \"reconciler parked run request ended\"; the nearest is #42744, closed.\nReader: the area:workflow seat's next batch."
+}

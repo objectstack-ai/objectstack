@@ -1,0 +1,33 @@
+{
+  "number": 43241,
+  "kind": "pull_request",
+  "title": "fix(metadata-protocol): judge a field by its served definition while a package that redeclares it is disabled",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-wangyibo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T13:50:47Z",
+  "updated_at": "2026-12-22T13:54:39Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43241",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-support-ai\"} -->\n_Requested by **Yibo Wang** · [project thread](https://claude.ai/code/project/chan_01BVUyyPie8gHwoPM18iABwB?thread=cmsg_01BVUyyPie8gHwoPM18iABwBFfkK6RocCg6Lo3nMdHaG4f)_\n\nFixes #42179\nFixes #42514\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n用户能看到什么变化:某个扩展包停用期间,修改并保存用到同一张表的数据集、报表、仪表盘、视图或表单时,系统按表里现在的字段定义来检查,不再误用已停用扩展包里的定义。\n为什么做:之前扩展包如果把表里原有的字段改成了别的类型,包停用后保存「对金额求和」这类内容会被无故拒绝;属于停用扩展包后仍能正常编辑这项工作的收尾,另外改正了几处过时的代码说明。\n出错会怎样:停用扩展包期间,这几类内容的保存可能被误拒或漏拒;不改动已存数据,可以直接撤回。\n要你做什么:无\n\n## What changes\n\n**A field a disabled package redeclares is judged as the object serves it (#42179, scope note N5).** Reproduced at the real save door before the fix: package P adds `crm_project` to `crm_expense` and also redeclares the owner's `amount` (a number) as text. With P disabled the served object says `amount` is a number, yet saving a dataset with `sum(amount)` was refused `422 INVALID_METADATA`, rule `measure-aggregate-field-type-refused`. `withDisabledExtensionsFolded` returned the whole storage fold. It now keeps the served definition of every field the object serves, so of the fields only the withheld names come from the fold.\n\nWhat changes for each caller:\n\n| Caller | Change |\n|:---|:---|\n| The save and publish gate (`judgeRuntimeAuthoringRules`), for `view`, `form`, `dataset`, `report`, `dashboard` | Rules that read a field's definition use the served one. Rules that only ask whether a field exists answer as before. |\n| `viewLintObjectLookup` (the served read and the layered read) | None. The passes it feeds (`form-field-unknown` and its siblings, `list-view-field-unknown`) ask only for field and group names, and the set of names is unchanged. |\n\nOne direction gets stricter: while P is disabled, a `sum` over an owner's text field that P redeclares as a number is now refused. It was accepted on P's definition although the served field is text. It is pinned.\n\nThe rest of the fold (a `.custom` pair's field groups, for example) is kept on purpose: rebuilding from the served object alone would add a new `section.group` advisory to forms that have none today.\n\n**Docblocks (#42179).** `withDisabledExtensionsFolded` and `ObjectExtensionFoldOptions.includeDisabledExtensions` name the five types, point at `JUDGED_AGAINST_STORAGE_FOLD` as the authority, and keep the reason flows, formulas and validation rules stay out.\n\n**#42514, item by item:**\n\n- `organizationCustomizationTypeRefusal` docblock: it named the local install as a caller, which it is not (that door says the sentence itself), and left out the move-in door, item rollback, commit revert and the writable-package list. It now lists the real callers, and says how a permission-set copy reaches the gate under ADR-0146 D4.\n- `permission-set-clone.ts`: the comment on the closure-question exemption cites ADR-0146 D4, where the note of 2026-12-21 sits.\n- `admittedTypes` describe in `packages/spec/src/api/package-api-assembled.zod.ts`: read against the ruling. Nothing in it is false, so it is unchanged.\n- Studio Edit and Duplicate: already on `main`. `StudioPackageMenu.tsx` asks `isPlatformFixedPackage`.\n- The two refusal phrasings: already settled on `main`. Setup and Studio share one string, `engine.packages.platformFixedHint`. The server's sentences (`organizationCustomizationRefusalMessage`) answer one refused act each and list the same acts, so the two do not contradict each other and are left alone.\n\n## Tests\n\n`packages/objectql/src/protocol-withheld-extension-fields.test.ts`, over the real engine and the real protocol:\n\n- dataset, report, dashboard: with P off a rename saves, and a typo is refused with `code`, `status` and its own rule (`dataset-field-unknown`, `report-filter-field-unknown`, `widget-filter-field-unknown`); with P on both answers are the same;\n- the redeclared field: P off in both directions, and P on.\n\n<details><summary>Runs</summary>\n\n- Before the fix: 1 failed, 14 passed. The failing case was the `sum(amount)` save, `422 measure-aggregate-field-type-refused`.\n- After the fix, `@objectstack/objectql` (this file and `registry-disabled-package-extensions.test.ts`): 2 files, 46 tests passed.\n- After the fix, `@objectstack/metadata-protocol` (`protocol-authoring-gate.withheld-field-readers` and `metadata-diagnostics*`): 8 files, 57 tests passed.\n- `typecheck` on both packages: exit 0. All at `e85b8584b`.\n- The full package suites were not run here; CI owns them.\n\n</details>\n\n## Acceptance notes\n\n- `protocol-authoring-gate.ts` (held by other claims, not touched) says at its call site \"(The helper's own docblock predates these three types.)\". That stops being true with this PR; the next change to that file can drop the sentence.\n\n## Verification\n\nRead first: `withServedFieldDefinitions` in `packages/metadata-protocol/src/metadata-diagnostics.ts` (the one behaviour change), then the last `describe` of the test file.\n\nTwo minutes: `pnpm --filter @objectstack/metadata-protocol build && pnpm --filter @objectstack/objectql exec vitest run src/protocol-withheld-extension-fields.test.ts`. Expect every case to pass.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01WGufzhuNRZRpXzNdc87inw\n"
+}

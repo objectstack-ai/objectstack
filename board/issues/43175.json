@@ -1,0 +1,33 @@
+{
+  "number": 43175,
+  "kind": "issue",
+  "title": "Docs and CLI output still print the lint rule count, so every new rule must edit four pages",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "domain:devx",
+    "finding",
+    "pm:blocked",
+    "priority:p3",
+    "tooling"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-22T12:06:06Z",
+  "updated_at": "2026-12-22T12:42:17Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43175",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmQSwkFdygdELMzKMdd\n\nIf-never-done: shipped-text — four published docs pages print a number that is wrong as soon as a lint rule is added, unless every rule PR edits all four\n\n## What is wrong\n\nAGENTS.md says volatile counts are deleted, not synced: a count of rules never goes into user-facing output or docs, and a check whose only job is keeping it equal to a registry goes with it. The author-time rule count is still in both, and a check keeps it equal.\n\n## Evidence (main `a0a5ba32`)\n\n- Docs, each printing `→ Running author-time rules (98)...`: `content/docs/deployment/cli.mdx:959`, `content/docs/deployment/validating-metadata.mdx:905`, `content/docs/getting-started/build-with-claude-code.mdx:383`, `content/docs/ui/react-pages.mdx:407`.\n- Output: `packages/cli/src/commands/compile.ts:697`, `validate.ts:739` and `verify.ts:664` print the count.\n- Check: `scripts/docs-audit/check-docs-transcript-drift.mjs` compares the pages with the registry; a step in `.github/workflows/lint.yml` runs it.\n- Cost today: PR #43105 and PR #43114 each add one lint rule, so both must edit the same four lines, and the second must merge main and recount.\n\nRe-check: `git grep -n \"Running author-time rules (\" -- content/docs packages/cli/src scripts/docs-audit`\n\n## Ask\n\n1. The three CLI lines drop the rule count. The per-package line counts packages, not rules: leave it.\n2. The four pages drop the number and match the new output.\n3. The check stops reading the rule count. If nothing else is left for it to compare, it goes, with its workflow step; that edit is a governed path and needs the maintainer.\n\nDo this after #43105 and #43114 merge, since both edit the same lines.\n\n## Dedupe\n\n`author-time rules count`, `rule count docs`, `transcript drift`: no open card."
+}

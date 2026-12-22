@@ -1,0 +1,37 @@
+{
+  "number": 43156,
+  "kind": "pull_request",
+  "title": "feat(client): environments.packages.upgrade can confirm a schema-changing upgrade",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-wangyibo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T11:48:20Z",
+  "updated_at": "2026-12-22T12:51:32Z",
+  "closed_at": "2026-12-22T12:51:29Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T12:51:29Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43156",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-support-ai\"} -->\n_Requested by **Yibo Wang** · [project thread](https://claude.ai/code/project/chan_01BVUyyPie8gHwoPM18iABwB?thread=cmsg_01BVUyyPie8gHwoPM18iABwB8Te2BFrbxHZh4aDdjQbXXs)_\n\nFixes #42496\n\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用 SDK 升级应用时，遇到会改动已存数据字段的版本，以前只能停在拒绝，现在看过变更后可以带着确认继续升级。\n- 控制台和命令行早就能确认，只有 SDK 没有这个入口，调用方走不下去。\n- 不带确认的调用和以前完全一样；出问题只影响用 SDK 升级的人，可以直接撤回。\n- 要你做什么：无。\n\n## What changes\n\n`client.environments.packages.upgrade` takes an optional fourth argument, `{ confirmSchemaUpgrade?: string }`, and sends it as `confirm_schema_upgrade`, the key the control plane's upgrade door reads.\n\n| Call | Body before | Body now |\n|---|---|---|\n| `upgrade(env, pkg)` | `{}` | `{}` |\n| `upgrade(env, pkg, '2.0.0')` | `{\"targetVersion\":\"2.0.0\"}` | the same bytes |\n| `upgrade(env, pkg, '2.0.0', { confirmSchemaUpgrade: token })` | not possible | `{\"targetVersion\":\"2.0.0\",\"confirm_schema_upgrade\":token}` |\n\nThe caller gets the token from the refusal itself. The unconfirmed call rejects with `err.code` `SCHEMA_UPGRADE_CONFIRMATION_REQUIRED` and `err.httpStatus` `409`; `err.details.findings` says what has to be confirmed and `err.details.findingSet` is the token. The SDK's error object already exposed all of that, so no method that reads the upgrade plan is added. The TSDoc tells the caller to show the findings to a person first, and its example is type-checked by `check:skill-examples`.\n\n## Why\n\nAn SDK caller got the refusal and had no way to answer it, so an upgrade that renames or retypes stored fields could not be completed through the SDK. The Console sends the same key from its upgrade dialog, and the CLI from `--confirm-upgrade`.\n\n`confirm_access_upgrade` is left out on purpose. The control plane's upgrade door does not read it (read at cloud `c8d13147`), so an option for it would do nothing.\n\n## Verification\n\nFirst file to read: `packages/client/src/index.ts`, the `upgrade` method. One command shows the behaviour, 15 tests passing:\n\n`pnpm --filter @objectstack/client exec vitest run src/client.environments-namespace.test.ts`\n\nNew tests, in one `describe` of that file:\n\n- without a confirmation, the call rejects with the code, the status, the findings and the token;\n- called again with the token read off that refusal, the upgrade completes, and both request bodies are pinned;\n- a token for other findings is refused again, with the current token;\n- calls that give no confirmation send the exact bytes they sent before.\n\n<details>\n<summary>Results at 09aa7f5eb (main 9e234826c merged in)</summary>\n\n- `pnpm --filter @objectstack/client test`: 63 files, 866 tests passed. `typecheck`: exit 0, test layer included.\n- Ablation: with the new key taken out of the request body, the \"completes the upgrade\" test fails (1 failed, 14 passed); restored to the committed blob, 15 passed.\n- The gates derived for this diff: 69 of 74 ran and exit 0. Re-run on this head: `check:skill-examples`, `check:test-source-alias`, `check:exported-any-returns`, `check:doc-authoring`, `check:nul-bytes`, `check:issue-citations`, `check:engine-double-contract`, the changeset and ADR-0087 checks, and eslint on the two source files. The others ran before `main` was merged in.\n- NOT MEASURED locally, left to CI: `check:dual-build-cjs-loads` (reads the built output of the whole workspace), `check-plugin-teardown-shape --self-test` (its fixture commit is not in a shallow clone), and the two wrappers `check:changeset-gate-self-tests` and `check:query-options-erasure` (cut at 200 s; their parts exit 0 when run by themselves). `check-empty-changeset --correction-only` does not apply: no existing changeset is edited.\n- Not run against a live control plane. The door was read in its source, and the test's fake server answers in that shape.\n\n</details>\n\n## Acceptance notes\n\n- `client.environments.packages.install` has the same gap: its door reads `confirm_schema_upgrade`, and the method's body type does not declare it. Not changed here.\n- Both doors also refuse a version that asks for more permissions than were granted, until the request carries `reconsent: true`. Neither SDK method can send that. Not changed here.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; eslint passes on the changed files, and CI runs the full `pnpm lint`.\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (Not touched.)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English, apart from the maintainer summary the fleet's rules ask for in Chinese.\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01WGufziLYkVwCzpZRqea9LM\n"
+}

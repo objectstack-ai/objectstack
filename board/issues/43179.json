@@ -1,0 +1,32 @@
+{
+  "number": 43179,
+  "kind": "issue",
+  "title": "A small JSON number as the id of a text-keyed object is stored as 12.0 on SQLite and 12 on PostgreSQL",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "bug",
+    "domain:server",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T12:11:12Z",
+  "updated_at": "2026-12-22T13:20:16Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43179",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CbZW2anvQhc5Unw2en\n\nFiling gate: ① a product defect, measured by a contract review · Source: fleet\nreach: public entry (`POST /api/v1/data/OBJECT`) with a small JSON number as the id of an object whose key is text, on SQLite\nGrade: area:data · Bug · p3 · size S · the row is stored under an id that the caller did not send\nIf-never-done: customer-visible — a caller who sends `\"id\": 12` gets a row with the id `12.0` on SQLite, and `12` on PostgreSQL, so a later request for `12` finds nothing on SQLite\nBusiness reason: SQLite is the database of a first trial, and a script that works there should behave the same on PostgreSQL.\nReader: the data zone.\nDedupe: searched issues, open and closed, on 2026-12-22, titles of `id 12.0 SQLite` and `numeric id text key`. #42994 and #43013 are about numbers past 2^53 and about text spellings, not about a small number.\n\n## What happens\n\nNote N2 of the contract review of PR #43155: the number is bound as a floating-point value, and the text column stores it as `12.0`.\n\n## Ask\n\nWrite a whole JSON number into a text key as its plain digits, on every database, or refuse it. Choose one, and say which.\n\n## Done when\n\n- `POST \"id\": 12` answers the same id on SQLite, PostgreSQL and MySQL, and a `GET` by that id finds the row."
+}

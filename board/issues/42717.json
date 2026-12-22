@@ -13,18 +13,20 @@
   "labels": [
     "area:ux",
     "domain:ui",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-steve"
+  ],
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-21T23:50:15Z",
-  "updated_at": "2026-12-22T02:31:40Z",
+  "updated_at": "2026-12-22T12:43:30Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 3,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42717",
   "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n## Ruling\nThe maintainer picked options 1 + 2 in the seat's direct chat on 2026-12-22: 「采用 1+2」. They approved the mockup described below: 「可以，立卡」. This changes one rule from #39928, that nothing is written under the mark: after 5 s with no progress, one status line is drawn under it.\n\n## Observed\n- **What happened (2026-12-22):** a staging tab (`*.objectos.app`) had been open for hours and was then reloaded. Its first-screen reads (`/api/v1/discovery`, translations, `organization/list`) hung for 10–20 s, and the console drew at about 41 s.\n- **What the user saw:** only the mark and a progress bar stuck at its start. When the discovery read timed out at 10 s, they got \"connection failed\" and a Retry button while the environment was still waking.\n- **Who hits this:** staging has no keep-warm and sleeps after 15 minutes idle. Production keeps warm, but still cold-starts after a deploy or when a shard is replaced.\n- **Why the frame still draws:** the console's static shell comes from the edge asset cache (cloud `console-asset-cache`), so it appears even while the container is cold. The wait happens inside the boot frame.\n\n## Cause\n- `ui/packages/app-shell/src/chrome/ConditionalAuthWrapper.tsx` aborts discovery after `DISCOVERY_TIMEOUT_MS = 10_000` and goes straight to the error state. There is no automatic retry.\n- `ui/packages/app-shell/src/chrome/LoadingScreen.tsx` and the pre-React frame in `ui/apps/console/index.html` draw no text in the loading state, by #39928. The bar only moves on real `BOOT_STEP`s, so a cold wake looks the same as a hung page.\n\n## Expected (the approved mockup)\n1. **0–5 s:** no change. The mark and the bar only; a fast boot never shows text.\n2. **5 s or more at step 0:** one muted line fades in under the bar, 16 px below it, `text-sm text-muted-foreground`:\n   - zh: 「环境正在唤醒，首次打开可能需要半分钟…」\n   - en: \"Waking up your environment — the first open can take about half a minute…\"\n\n   The 5 s clock is the progress slot's `shownAt`, which both frames share, so the line neither jumps nor restarts when React takes over. Once shown, it stays until the destination draws.\n3. **Discovery timeout or failure:** each try keeps the 10 s timeout. On a timeout, a network error, 502 or 503, retry quietly with backoff of 1 → 2 → 4 → 8 s, capped, while the frame stays exactly as in step 2. A 4xx answer is not retried; it shows the error at once.\n4. **About 60 s in total without success:** show the existing error block and Retry button. The copy states the real wait (\"waited 60 s, the environment is still not answering\") instead of \"Connection timed out after 10 seconds\".\n\n**Language.** The existing rule holds: no English before the locale catalogue is in. The React frame reads the line from the resident catalogue, as `getStartupStrings` does. The static frame picks an inline zh/en string by the last boot language (`os:boot:lang`); with no stored language it draws no line. True first visits are therefore silent by design.\n\n**Theme.** The same rule applies in dark mode; the muted colour follows the theme.\n\n## Re-check\n- Throttle the discovery request to 40 s (a DevTools request block, then unblock).\n- At 5 s the line appears; at 10 s no error shows.\n- After unblocking, the console draws without a click.\n- Keep it blocked for 60 s: the error block appears and reports the real wait.\n- Return a 403: the error shows at once."

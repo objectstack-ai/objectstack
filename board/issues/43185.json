@@ -1,0 +1,30 @@
+{
+  "number": 43185,
+  "kind": "issue",
+  "title": "Screen-resume door: read the record ids a resumed screen submits as the caller",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "pm:blocked",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-22T12:19:51Z",
+  "updated_at": "2026-12-22T13:20:34Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43185",
+  "body": "repo:objectstack@sunhaolin · sunhaolin · session_017xRBcSbMSsSgez81xNoqM3\n\nSource: fleet\nFound-in: PR #42756 (card #40212), contract review S2\nBlocked-by: #42756\n\n## What\n#40212's ruling (decision 2, https://github.com/objectstack-ai/objectstack/issues/40212#issuecomment-7879706667) names three doors where an action's record ids are read as the caller: REST `/actions`, MCP `run_action` and the screen-resume door. PR #42756 covers every door that STARTS an action (REST, MCP, the host's `dispatchAction`, the tool-record door) through `admitResolvedAction`. On 2026-12-22 the maintainer split the resume door out to this card (ruling recorded on #40212).\n\n`resumeActionRun` (`packages/runtime/src/domains/mcp.ts`) continues a suspended screen flow. It re-reads the run's subject record as the caller, but it does not read the record ids a screen submits, and those values reach the flow, which may run as the system.\n\n## The design question\nA run records its flow and its object, not the action that started it, so the starting action's declared params are not available at resume. Options to decide in this card:\n1. Read the ids that the flow's own screen fields declare as reference fields (lookup / master_detail / user), as the caller, before the run continues.\n2. Record the starting action's reference-param declaration on the run at start, and read against it at resume.\n3. Read nothing beyond the subject re-read, and record why.\nAlso decide whether a flow that runs as the caller (`runAs: 'user'`) is outside the read.\n\n## Acceptance\n- A screen submission that names a record its caller cannot read is refused the way the start doors refuse it (404 RECORD_NOT_FOUND, the same answer for a hidden row and a missing one), or the card records the ruled reason it is not.\n- Pinned on the MCP resume path.\n\nIf-never-done: security — a person resuming a screen flow can hand a system-run flow a record they cannot see, which the start doors now refuse."
+}

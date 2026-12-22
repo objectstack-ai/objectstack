@@ -2,9 +2,9 @@
   "number": 42957,
   "kind": "pull_request",
   "title": "fix(approvals)!: send-back is judged on the flow body the waiting run goes on in",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
-  "draft": true,
+  "draft": false,
   "author": {
     "login": "objectstack-fleet[bot]",
     "id": 332303061,
@@ -14,6 +14,7 @@
     "documentation",
     "needs:contract-review",
     "needs:dogfood-battery",
+    "pm:awaiting-merge",
     "size/m",
     "tests",
     "tooling"
@@ -24,11 +25,15 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-22T03:52:45Z",
-  "updated_at": "2026-12-22T08:03:23Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
-  "comments": 9,
+  "updated_at": "2026-12-22T11:00:12Z",
+  "closed_at": "2026-12-22T11:00:08Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-22T11:00:08Z",
+  "comments": 12,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/42957",
   "body": "GHSA-m6wh-7v59-57m7\n\n<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wgJqeQxjvVdWvoj7xYhj9CbX)_\n\nClause-②: yes (narrowing)\nMetadata-protocol: none\nSkills-docs: none — the skills teach how to author a `revise` branch, and that does not change; which version a waiting request reads is a runtime rule, stated in `content/docs/automation/approvals.mdx`\n\n## 维护者速读\n\n- 用户能看到什么变化：审批能不能「退回修改」，按这条审批自己正在走的那一版流程判断，按钮和接口给出同一个答案。\n- 为什么做：等待中的审批按自己那一版流程继续走，退回也要按同一版判断。\n- 出错会怎样：最坏是该能退回时被拒绝；被拒绝时不记录任何内容，审批仍在等待，可以重试，也可以直接撤回本次改动。\n- 要你做什么：合并前确认破坏性声明：等待中的审批，能不能退回以它自己那一版流程为准，流程改版只对之后发起的审批生效；只有那一版没有记录或已经找不到时，才按当前登记的流程判断。\n\n## What changes\n\n- **Send-back is judged on the flow the waiting run goes on in.** `ApprovalRuns.assertReviseEdge` and `expectedPauseNode` read the run's own body through `suspendedRunFlow`. The door, the served `viewer.can_send_back` and the continuation of a restored resubmit therefore share one answer. The refusals of a withdrawn or twice-held flow name come first, unchanged.\n- **Fail-closed.** A run whose body cannot be read is refused `409 INVALID_STATE` before anything is recorded; `can_send_back` then reads `false`.\n- **The refusals and the docs say so.** The two flow refusals and `approvals.mdx` state that a waiting request keeps the flow its run started on, and that a changed flow decides for requests opened afterwards. `approvals.mdx` also names the bound: a run whose version was not recorded, or can no longer be found, goes on in the registered flow, and its request is judged on that one.\n\n**BREAKING**: the three answers move FROM the registered flow TO the run's own body. A caller offers Send back on `viewer.can_send_back`; where send-back is refused, it approves or rejects. The changeset carries the paragraph and the ADR-0087 marker.\n\n**DELIBERATE CORRECTION** of two pending release notes, each sentence false once this lands:\n\n- `.changeset/42344-approval-inbox-reads-no-run-per-row.md`: the title now reads \"an approver's inbox no longer reads one flow run per row to learn which flow a request belongs to\", and the note ends \"Which version of that flow a waiting request is judged on is a separate read of the run, and the inbox makes it for every request the caller can decide.\"\n- `.changeset/40337-waiting-run-steps-from-own-body.md`: \"For the steps and the route, only the single-request read asks it; lists do not.\"\n\n## Tests\n\n- `approval-revise.test.ts`: the run's body with and without a revise branch, a step that leads to a second approval, one-version controls, a body that cannot be read, and the restored resubmit. Red 8 of 11 new cases, then green.\n\n<details><summary>Local readings</summary>\n\n- After merging `main`, `@objectstack/plugin-approvals`: 179 files, 3284 tests passed; typecheck exit 0.\n- Derived gates: `check-empty-changeset` is red by design for the DELIBERATE CORRECTION above and waits for the seat's record; every other gate run exits 0. Left to CI on this head: `check-plugin-teardown-shape --self-test`, `check:query-options-erasure`, `check:type-check-debt`, `check:registry-log-declared`, `check:slot-lookup`, `check-comment-mask-corpus`.\n\n</details>\n\n## Acceptance notes\n\n- The list judges `can_send_back` on the flow of each waiting run, so it makes one more run read per decidable row: 50 rows on local SQLite, 0 to 50 `sys_automation_run` finds, median 5.2 to 25.3 ms. A run on an earlier version of its flow adds one flow history read per row, which that reading does not include.\n\n## Verification\n\n- Read first: `packages/plugins/plugin-approvals/src/approval-service/approval-runs.ts`, `resumedFlow` and its two callers.\n- Two-minute check: `pnpm --filter @objectstack/plugin-approvals exec vitest run --maxWorkers=2 src/approval-revise.test.ts`. Expected: 56 passed.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6Cb59x7Ei8uHcz8poAv\n\n<!-- signed: repo:objectstack@os-bill · os-bill · session_01Utp6Cb59x7Ei8uHcz8poAv -->\n"

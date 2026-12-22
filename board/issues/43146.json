@@ -1,0 +1,37 @@
+{
+  "number": 43146,
+  "kind": "pull_request",
+  "title": "fix(metadata-protocol,cli): an index this server can never build is no work, and one in place needs no DDL to confirm",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T11:32:36Z",
+  "updated_at": "2026-12-22T13:54:57Z",
+  "closed_at": "2026-12-22T13:54:54Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T13:54:54Z",
+  "comments": 8,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43146",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wgYYCRGbhzRB4zJ3xGpk9Lj9)_\n\nFixes #43078\n\nClause-②: yes (widening)\nMetadata-protocol: none\nChangeset-correction: .changeset/42938-migrate-apply-runtime-indexes.md — it says MariaDB and MySQL before 8.0.13 list two indexes on every run as work; with this PR they do not. The sentence now names only the third index, on `sys_metadata_activation`, and the servers that cannot build it.\n\n## 维护者速读\n\n- 用户能看到什么变化：用 MariaDB 的运维人员，以前每次 `os migrate plan` 都看到两个永远建不成的索引，`apply` 每次都要求确认；现在这两行写明「这台服务器建不了」和原因，不再算待办。用 MySQL 8、服务账号没有建表权限的客户，每次启动不再看到两条「索引重建失败」的误报。\n- 为什么做：误报和永远清不掉的待办会让人忽略真正的错误，部署脚本也会每次失败。\n- 出错会怎样：最坏是 MySQL 上把一个不对的索引当成对的，组织级设置可能写进重复行；所以比较的是索引的完整定义，不只看名字。可以直接撤回，不动数据。\n- 要你做什么：无\n\n## What changes\n\n- Before it builds the unique indexes on `sys_setting` and `sys_notification_preference` on a MySQL-family server, the build reads the server version. MariaDB, and MySQL before 8.0.13, have no functional key parts, so the build stops there and names that. Before, the log blamed `Unknown column 'expression'`.\n- `os migrate plan` and `os migrate apply` list such an index with the new status `unsupported` and the reason. It is no work: alone, it asks for no confirmation, and `--json` answers `in_sync_partial`. The same holds for tables that the same `apply` creates.\n- On MySQL 8.0.13 and later the build first compares the definition in the catalog with the one it wants. If they are the same key, it sends no DDL. Otherwise it goes on to the probe, as before.\n- A version that cannot be read is no obstacle: the build is tried, and the refusal of the server answers.\n- `content/docs/deployment/cli.mdx`: the section on runtime-owned indexes under `os migrate`.\n\n## Why\n\nThe build proved each index by creating a probe index first. A user without DDL rights is refused that on every start, although the right index is in place. And nothing told \"missing\" from \"can never be built\", so the plan asked for the same two indexes forever.\n\n## Tests\n\nMeasured on MariaDB 10.11.14 and MySQL 8.0.46:\n\n| Case | Before | After |\n|---|---|---|\n| MariaDB, `plan` on a migrated database | the two listed as to be built, every run | the two listed as `unsupported`, with the version |\n| MariaDB, `apply --yes` on an empty database | the two in the plan, then \"NOT built\"; the log blames a missing column | the two `unsupported`; the log names MariaDB |\n| MySQL, start as a user with only SELECT, INSERT, UPDATE and DELETE | 2 \"could not rebuild\" lines for keys that are in place | 0 such lines |\n\n- The live suite passes on MySQL 8.0.46 (11). It now asserts that a second run of either index sends no DDL at all.\n- `src/migrations` of metadata-protocol (405) and the CLI's schema-index, `plan` and `apply` files (119) pass.\n- Each part taken out turns a test red: the version check (1), the catalog comparison (1), a comparison that always says equal (6), the CLI asking for the obstacle (1). Restored, all pass.\n\n## Verification\n\n- Read first: `comparableMysqlIndexKey` in `packages/metadata-protocol/src/migrations/partial-index-probe.ts`. It is the risky part: a wrong \"equal\" would leave a weaker key in place.\n- Run `pnpm --filter @objectstack/metadata-protocol exec vitest run src/migrations/partial-index-probe.test.ts`.\n- `dispatch-gates`: every listed command passes locally, except `check-empty-changeset`, which reads the `Changeset-correction` line above and so needs this body.\n\n## Acceptance notes\n\n- A restricted user on MySQL still sees `Schema sync FAILED` lines for other objects, and `plan` on MariaDB still lists other drift. Both have older causes (two platform indexes that MySQL refuses, and `json` stored as `longtext` on MariaDB) and get cards of their own. \"Done when\" on #43078 was narrowed to the two indexes for that reason.\n- MySQL before 8.0.13 was not measured on a real server. The unit test covers 8.0.12 and 5.7.44.\n- Left for the next edit of `partial-index-probe.ts`, from the reviews: the comparison also drops spaces inside a string literal (no released version built such an index), and TiDB, which reports itself as 8.0.11, is taken for an old MySQL.\n- On MySQL before 8.0.13 and MariaDB before 10.3 the index on `sys_metadata_activation` cannot be built either, and it stays listed as work. This PR does not change that.\n- On those servers the declared index stays, so rows with an empty `user_id` can still repeat. `os migrate duplicates` lists them.\n\n## Human Minimum\n\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic. (not touched)\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `pnpm lint` passes. (eslint run on the touched files; CI runs the whole tree)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (not touched)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CbVMzqiSkXTHkrJ1Rd\n\n<!-- signed: repo:objectstack@os-bill · os-bill · session_01Utp6CbVMzqiSkXTHkrJ1Rd -->\n"
+}

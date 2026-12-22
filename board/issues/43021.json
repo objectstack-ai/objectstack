@@ -2,8 +2,8 @@
   "number": 43021,
   "kind": "issue",
   "title": "fix(driver-sql): on an external SQL Server table, a legacy datetime column does not match its own value, and cursor paging never ends",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,18 +14,23 @@
     "area:data",
     "bug",
     "domain:server",
-    "pm:blocked",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-bill"
+  ],
   "milestone": null,
-  "type": null,
+  "type": "Bug",
   "created_at": "2026-12-22T05:34:27Z",
-  "updated_at": "2026-12-22T07:11:51Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-22T13:49:48Z",
+  "closed_at": "2026-12-22T13:23:28Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/43021",
   "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CZQ1xyJzZf4uJEjuaj\n\nFiling gate: ① product defect with a measurement · Source: fleet (out-of-scope finding of the card thread of #42900, claim 7937371172)\nType: Bug · area:data · Suggested-grade: p2\nIf-never-done: wrong-data. An integration that pages an external SQL Server table by such a column never gets past the first row.\nreach: driver-sql filters on an external SQL Server table with a `datetime` column. That is the old default type, so existing customer databases use it widely.\nDedupe: `SQL Server datetime filter equal millisecond`, `sql-driver-instant-grain`: no card names this. Nearest: #42900, which fixes the order of the same reads and cannot fix this.\n\n## 维护者速读\n- 是什么：外部 SQL Server 表用老的 datetime 列时，拿读出来的时间去查，查不到自己那行；按这列逐页翻，会一直停在第一行。\n- 为什么：这种列每 3.33 毫秒一档，过滤条件的上下两端被舍入到了同一档。\n- 影响谁：对接老 SQL Server 库、按时间增量拉取的集成。\n- 要你做什么：无。\n\n## What happens\nMeasured on SQL Server 2022 through the driver. `datetime` steps by about 3.33 ms.\n- A row stored at `10:00:00.003`: equality with the value just read finds nothing.\n- `$gt` with that value returns the same row again.\n- A cursor loop with page size 1 over 60 rows read 61 times and saw 1 row.\n- `datetime2(3)` is correct.\n\n## Cause\n`packages/drivers/driver-sql/src/sql-driver-instant-grain.ts` writes the filter as the range [ms, next ms) with string bounds. SQL Server converts both bounds to `datetime` before comparing, and both round to the same step.\n\n## Acceptance\n- On a `datetime` column, `$eq` with a read-back value finds its row, `$gt` excludes it, and the cursor loop returns each row once in both directions. Pinned on a real SQL Server.\n- `smalldatetime` is measured and stated.\n- The cost on an indexed column is measured: the column itself must stay usable by its index.\n- `datetime2` and `datetimeoffset` keep today's statements.\n\nOrder: after #42900.\nBlocked-by: #42900"

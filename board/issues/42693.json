@@ -13,18 +13,20 @@
   "labels": [
     "area:ux",
     "domain:ui",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-steve"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-21T23:21:25Z",
-  "updated_at": "2026-12-22T00:34:07Z",
+  "updated_at": "2026-12-22T13:44:13Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 2,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42693",
   "body": "Filing gate: ① · Source: fleet (new-user browser walkthrough, 2026-12-21)\nType: Bug · area:ux · Grade: p2: UX rule, administrators in ordinary use.\nIf-never-done: the page an admin uses to connect Claude/Cursor is unreadable whenever the AI panel is open: assistant tabs render one character per line and the URL wraps.\nreach: measured once in the browser UI on a local hosted stack (cloud 6493634652, framework pin 90ab22c114), zh-Hans, as a new owner and an invited member.\nReader: ui seat owning the Setup shell layout.\nDedupe: `connect agent page narrow AI panel`, `connect_agent layout`: 0 hits.\n\n## Repro\n1. Setup → 连接 AI 助手.\n2. Open the AI side panel at a normal laptop width.\n\n## Expected\nThe main column keeps a minimum width or the content reflows; tabs stay on one line.\n\n## Where\nSetup connect-agent page in `ui/packages/app-shell`; layout with the AI side panel docked.\n"

@@ -14,18 +14,20 @@
     "area:build",
     "documentation",
     "domain:skills",
-    "pm:queue",
-    "priority:p3"
+    "pm:dispatched",
+    "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-jerry-ai"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-19T07:37:04Z",
-  "updated_at": "2026-12-19T09:56:44Z",
+  "updated_at": "2026-12-22T13:49:13Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 4,
+  "comments": 7,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42113",
   "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cz6y2As8Gc2AXsL921\n\nGate ① shipped-text gap (the `Skills-docs: follow-up owed` line of PR #42106) · Source: fleet — zone em-build.\nGrade: priority:p3 — follows a narrowing that is still in review; the skill page is shipped text an AI author reads before writing a validation rule.\nIf-never-done: shipped-text — `skills/objectstack-data/rules/validation.md` teaches `previous.FIELD` as \"the prior row on update\" and never says that on an insert rule `previous` is null, so an AI writes `previous.n > 5` on a rule that runs on insert and only learns at publish (after PR #42106) that it is refused.\n\n## Work\n\n- `skills/objectstack-data/rules/validation.md`: say that `previous` is null when the rule runs on insert, that an unguarded `previous.X` read in a rule whose events include insert is refused at build and publish (after PR #42106 lands), and show the guarded form and the update-only form.\n- `skills/objectstack-data/references/data-hooks.md` already says build and publish refuse the read on an insert hook; add one line that this now covers an ordering or arithmetic operand too.\n- Evals: the skill's eval that writes a validation rule over `previous` exercises the insert case.\n\nBlocked-by: #41996\nReader: a `domain:skills` lane after PR #42106 merges (governed text: human approval).\nDedupe: `validation previous insert skill` — no open card."

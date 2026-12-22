@@ -2,8 +2,8 @@
   "number": 42944,
   "kind": "issue",
   "title": "Record page edit state is hard to read on a header with many fields: touching rows, cut-off lookup values, fields that move",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "os-bob",
@@ -14,20 +14,21 @@
     "area:ux",
     "bug",
     "domain:ui",
-    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [
-    "os-steve"
-  ],
+  "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-22T03:30:35Z",
-  "updated_at": "2026-12-22T08:00:53Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-22T11:56:01Z",
+  "closed_at": "2026-12-22T10:39:46Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 3,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42944",
   "body": "**Edition**: ObjectOS Community, self-hosted. **Version**: `@objectstack/console` 19.0.0, seen in the browser. The code named below is unchanged on `main` at c3fb44590a (read, not run).\n\n## What happens\n\nWhen an object's record page has a line table among its fields (`fieldGroups[].relatedList`, child FK `relatedList: 'primary'`), Edit turns the page itself into the form (#35599). With about 25 header fields, that state is hard to read. A customer's first reaction was \"why is this such a mess when I edit\":\n\n1. **Rows of inputs touch each other.** The field grid is `grid gap-x-6 gap-y-0` in both states (`DetailSection.tsx`). That suits text rows. Bordered inputs one under another, beside read-only text rows of another height, look packed.\n2. **A lookup's value is cut off.** The label stays on the left at `w-28`, and the lookup input shares what is left with a clear button and a browse button. In three columns, a 1280 px window with the app sidebar open, a four-character value shows its first character and an ellipsis.\n3. **Fields move when Edit is pressed.** Empty fields are hidden in view and drawn in edit, so everything after them shifts to another row or column.\n4. **An empty file field takes a full-width dropzone** in the middle of the header fields and pushes the rest of the page down.\n\nThe record form dialog draws the same fields well: label on top, spaced rows, lookups at full width.\n\n## What I expected\n\nThe edit state is as easy to read as the record form: label above the input, spacing between rows, a lookup value that can be read, a compact control for an empty file field.\n\n## Steps\n\n1. An object with 20 or more header fields: several lookups, some empty fields, one `file` field with `multiple: true`, and a `fieldGroups` entry with `relatedList` naming a master-detail child whose FK says `relatedList: 'primary'`.\n2. Open a record in a 1280 px wide window with the sidebar open.\n3. Press Edit, and compare with the New form of the same object.\n\nRelated: #35599 (the edit state).\n"

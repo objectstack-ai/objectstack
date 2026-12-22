@@ -1,0 +1,33 @@
+{
+  "number": 43117,
+  "kind": "issue",
+  "title": "Draft door: an action body calling delete(id) or delete({ id }) is reported publishable, then fails at run time",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "bug",
+    "domain:server",
+    "finding",
+    "pm:blocked",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T10:52:29Z",
+  "updated_at": "2026-12-22T11:21:43Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43117",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmQSwkFdygdELMzKMdd\n\nFiling gate: ② a finding with a named location · Source: fleet (dev report 7947689520 on card #43027, PR #43114)\nSuggested-grade: priority:p2 · Area: area:ai · Type: Bug\nreach: named producer, an author at the draft door or `os validate`; each form was run in the sandbox against the engine\n\n## Problem\nAn action or hook body that calls `ctx.api.object(X).delete(id)`, `.delete(id, { … })` or `.delete({ id })` always throws \"delete(...) does not recognise option(s)\" and deletes nothing. A save, the draft verdict and `os validate` all accept it. The right form is `.delete({ where: { id } })`. #43027 is the same trap on `update`.\n\nIf-never-done: customer-visible — a delete action that an AI author is told is publishable fails on every use.\n\n## Change\nExtend the rule of PR #43114 to these forms, or add a sibling, and name the right form. Measure `deleteMany` and the hook side too.\n\n## Done when\nThe draft verdict and `os validate` report each literal form that can never delete, the right form stays clean, and the example apps give no new finding.\n\nReader: zone ost-AI2.\nDedupe: `delete({ id }) action body options refused publishable` (is:issue): nearest #43027.\nBlocked-by: #43027"
+}

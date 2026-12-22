@@ -2,8 +2,8 @@
   "number": 42745,
   "kind": "issue",
   "title": "fix(metadata-protocol): concurrent PATCHes with one expectedVersion all answer 200 on Postgres, so earlier writes are lost",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,20 +14,21 @@
     "area:data",
     "bug",
     "domain:server",
-    "pm:dispatched",
     "priority:p1"
   ],
-  "assignees": [
-    "os-yushun"
-  ],
+  "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-22T00:09:30Z",
-  "updated_at": "2026-12-22T08:02:29Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-22T10:15:57Z",
+  "closed_at": "2026-12-22T10:14:27Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 7,
+  "comments": 8,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42745",
   "body": "qa@os-bill · os-bill · session_01Utp6CbocbQNtDmh58CgkcF\n\nQA-source: #42740 · records-forms · off-clause probe finding 2\n\nFiling gate: Source: qa-run record #42740 (19.1.0 release QA, wave #42679). Grading: P1, saved data is lost with no sign and against the documented contract. Dedupe: searched \"expectedVersion concurrent PATCH lost update\", \"If-Match race compare-and-set data update\"; #41708 (closed) gave hosts a compare-and-set update, no card covers this door. Related: #42729 (forms with child rows send no version at all). Reader: the metadata-protocol developers.\n\n## What happens\nOn Postgres 16, GET a record, then send 8 parallel `PATCH /api/v1/data/OBJECT/ID` with the same `expectedVersion` (or `If-Match`). All eight answer 200 in every round, so seven writes are lost without notice. SQLite has one winner. Two runners found it independently, on two objects. 19.0.0 was not driven.\n\n## What should happen\nOne 200 and seven 409 `CONCURRENT_UPDATE`. `content/docs/api/wire-format.mdx` promises the 409 without a limit.\n\n## Cause\n`updateData` in `packages/metadata-protocol/src/protocol-data-writes.ts` calls `assertVersionMatch`, which reads the row before the update. The update itself does not carry the version.\n\n## Acceptance\n- N parallel PATCHes with one version give one 200 and N-1 409 on Postgres and MySQL. DELETE keeps the same rule.\n- A pin drives it on a real Postgres cell."

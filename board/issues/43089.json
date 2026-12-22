@@ -1,0 +1,35 @@
+{
+  "number": 43089,
+  "kind": "pull_request",
+  "title": "feat(plugin-security)!: deleting a position or permission set that is still assigned is refused",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "sunhaolin",
+    "id": 6194896,
+    "type": "User"
+  },
+  "labels": [
+    "documentation",
+    "needs:dogfood-battery",
+    "pm:awaiting-merge",
+    "size/xl",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T09:23:58Z",
+  "updated_at": "2026-12-22T13:12:05Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 8,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43089",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjs5YJXjtUHmcabXMcEf75hn2)_\n\n## 维护者速读\n\n- 岗位或权限集还有人（或待接受的邀请）时，不能直接删除，提示先移除分配，或者改为停用。权限集还被岗位使用时，也要先从岗位移出。\n- Setup 的删除框会多一步「移除这 N 条并删除」：先试着直接删，被拒后才移除您能看到的分配，再删一次。其他组织里还有分配时，定义保留并说明原因。\n- 给有人的岗位改名：先发布新岗位并在 `renamedFrom` 写上旧名，再删旧岗位，人员立即跟到新名下。有人会被落下时仍然拒绝。\n- 卸载和升级应用、恢复为应用默认、移入软件包都不受影响。\n- 请您审阅后批准合并。\n\n## What changes\n\n- **The metadata door** refuses to remove the last definition of a position or permission set while its name is in use: `409 RESOURCE_CONFLICT`, nothing deleted. A commit revert lists such an item in `failed` and reverts the others.\n- **What counts**: for a position, its assignments in every organization and pending, unexpired invitations; for a permission set, its direct grants and every position that hands it out.\n- **What the refusal says**: remove the assignments, or deactivate. The number is told only when the caller's own read reaches every row, and only holders the caller may read are named.\n- **Setup** (positions and permission sets): the first confirm sends the plain delete. Only when it is refused as in use, and the assignments are what holds it, does the dialog offer \"Remove N and delete\". It is not offered while a position hands the set out (switched off or not), while the administrator can see a pending invitation to the position, or to someone whose grant admits no delete of assignments. Each removal is the administrator's own data write. If any is refused, or assignments remain that the administrator cannot see, the definition is kept and the dialog says so.\n- **Renaming a held position**: publish the new position with the old name in `renamedFrom`, then delete the old one. The delete door asks the holder carry, without a write, whether it would take every holder; if so the delete is accepted and announces the new position, so the holders have moved when it answers. A person who holds both, a pending invitation, or a new position in another package keeps the refusal, and a commit revert does not complete a rename. The old order, delete first, no longer works while people hold the position.\n- **Not judged**: an overlay reset or pair-row removal that leaves a shipped definition served, a draft discard, uninstalling or upgrading an app, and a package move-in. The last two are stated by server code only; a test shows that no HTTP body reaches that field.\n\n## Why\n\nA position or permission set is removed once nothing assigns it, which is the other half of the rule that a new one starts with no holders (#42828). The rule is the maintainer's of 2026-12-21. There is no card for it.\n\nClause-②: yes (narrowing)\nMetadata-protocol: narrowed\nSkills-docs: none — `skills/objectstack-data/rules/security.md` already says never to delete and re-add a position, and no skill teaches the refused delete\n\n## Tests\n\nUnit tests over a real SQLite store cover each counted kind, the exemptions, the number, the names and the rename with each way somebody would be left behind; a runtime test over a real kernel covers the rename end to end; dogfood tests cover the HTTP doors, including the smuggled field; UI tests cover each outcome of the dialog.\n\n## Acceptance notes\n\n- Two review notes of #42828 are closed here: comments that state the count more exactly, and a test that the metadata door still shows the engine the boot check compares.\n- Setup can hold the offer back only for invitations the administrator can read. One in another organization still refuses the second delete, after the removal; the dialog then says how many went and why the position stays.\n- If a holder's row cannot be written after a rename's delete, it is logged and the next boot tries again, as for any rename.\n- Two suites (`meta-active-save-position-carry`, `security-catalog-echo-env-kernel`) deleted a held item first. They keep what they check and reach it through an uninstall, or a row put back in the store after the delete.\n- Removing assignments and deleting are separate writes, not one transaction: when an assignment cannot be removed, those already removed stay removed, and the dialog gives the count.\n\n## Verification\n\nOn main `acf6297f` plus the three commits:\n\n- Type checks of core, metadata-protocol, plugin-security, runtime, cli and app-shell: clean.\n- Every test file that deletes a position or permission set through the metadata door, in cli, rest, spec, objectql, metadata-protocol, plugin-security, runtime and dogfood: 54 files pass.\n- app-shell Setup positions and permission sets with the console write census: 579 pass.\n- 136 of 136 derived gate commands exit 0 (`check:changeset-gate-self-tests` run as its three parts).\n- Live, before the move to this main: the showcase server with the console, as the seeded administrator. For one position and one permission set the first delete answered 409, the second step removed the assignment and the delete then answered 200. A position with a pending invitation, tried again after the dialog change, offered no removal. The case where another organization's assignments remain is covered by automated tests only.\n- Not run locally: the full package suites and the dogfood battery, left to CI.\n\nhttps://claude.ai/code/session_017xRBcUySXdh7aRfmp5aMxp\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_"
+}

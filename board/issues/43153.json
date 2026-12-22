@@ -1,0 +1,33 @@
+{
+  "number": 43153,
+  "kind": "pull_request",
+  "title": "fix(plugin-approvals): an approval link is spent only by a decision",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T11:40:22Z",
+  "updated_at": "2026-12-22T13:19:01Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 6,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43153",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wg8rbJb2BX7VUcfvPiucAvYr)_\n\nRefs #42847\n\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:点审批链接时,如果这一步要求先填信息,页面会直接说明,并请审批人到审批中心填写;以前是报「服务器错误」,链接作废,申请却还在等。\n- 为什么做:这是 19.1.0 发版测试收集的小缺陷之一,替用链接审批的人解决。目前产品里还没有哪个入口会发出这种链接。\n- 出错会怎样:最多是链接在没审成时仍然作废,回到现在的样子;同一个链接不会审批两次。没有数据改动,可以直接撤回。\n- 要你做什么:无。\n\n## What changes\n\nOne line of the card: an approval link answers 500, the link is spent, and the request stays pending. The organization-switch line was #43035.\n\nA link is now spent by a decision and by nothing else.\n\n- **Required outputs are told first.** An approve link on a step with a `required` decision output answers a \"More information needed\" page, on GET and on POST. Nothing is recorded or consumed.\n- **A failed decision gives the link back.** The token is still consumed before deciding (ADR-0043). If `decide` fails and the request still waits on the link's slot, the token is restored. A refusal is answered as a \"Not recorded\" page; a fault is still thrown.\n- **A recorded decision keeps the link spent**, also when its run did not resume.\n- **Two clicks at once record one decision.** The consuming write is conditional on the token being unspent; the loser is told \"Already used\".\n\n## Measured on main 087da53e\n\nThrough the mounted route, on a step with a required output:\n\n| Request | main | this PR |\n|:---|:---|:---|\n| first POST approve | 500, request pending, link spent | 200 \"More information needed\", request pending, link live |\n| second POST approve | 200 \"Already used\", request still pending | the same page as the first |\n\n## Tests\n\n- `action-page-member.integration.test.ts`: seven new cases, through the page member and the mount. Five fail against main's sources; all 23 in the file pass here.\n- The whole `plugin-approvals` suite on main f6e2b2fc with this change: 3,335 passed in 180 files.\n- Typecheck and eslint on the touched files: exit 0.\n\n| Ablation (restored) | Red |\n|:---|:---|\n| the consuming write unconditional | the concurrent click |\n| the token always given back | the recorded-but-not-resumed case |\n| every failure answered as a page | the 2 fault cases |\n\n<details><summary>Local gates</summary>\n\n`dispatch-gates --commands` derives 86 rows on this head; 63 were run and 62 exit 0. The other is `check-empty-changeset --correction-only`, which judges pull requests that only correct a changeset; the plain row passes. NOT MEASURED locally, left to CI: `check:i18n` and `check:dual-build-cjs-loads` (their build prerequisite), `check:query-options-erasure`, `check:type-check-debt`, `check-comment-mask-corpus`, `check:changeset-gate-self-tests` and the self-test rows.\n\nThe tenant write census is regenerated: one more elevated write, the one that gives the link back.\n\n</details>\n\n## Acceptance notes\n\n- **This reverses one sentence of ADR-0019** (`docs/adr/0019-approval-as-flow-node.md`, the 2026-12-20 addendum, \"What the routes leave behind\"): \"The action link spends its single-use token before it asks the door, so a refused link is used up.\" With this PR the token is still consumed before the door is asked, and is given back when the decision is refused and the request still waits on the slot. The sentence is corrected in #43195, which edits the same addendum, not here.\n- **Landing order: #43195 first, then this PR**, so that no published text says the opposite of the code.\n- This reverses a sentence of the old code comment and of the QA checklist (\"a failed decide still burns the link\"). The checklist item is at revision 12 with the reason.\n- The refusals #42978 added (`INVALID_STATE`) come out as the \"Not recorded\" or \"Already decided\" page, with the link given back while the request still waits.\n- The widening: `ActionTokenOutcome`, which `peekActionToken` and `redeemActionToken` return, gains the reasons `outputs_required` and `refused`. A caller that switches over `reason` meets two new values.\n- No shipped path mints action links today, so the reach is code that calls `issueActionTokens`.\n- If giving the token back fails too, the original error is thrown and the link stays spent.\n\n## Verification\n\nRead first: `settleFailedRedemption` in `approval-service.ts`, the one place that decides whether a link is given back.\n\nTwo-minute check: `pnpm --filter @objectstack/plugin-approvals exec vitest run --maxWorkers=2 src/action-page-member.integration.test.ts` prints 23 passed.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CZjH6j2yuPU8YbZNpG\n\n<!-- signed: repo:objectstack@os-bill · os-bill · session_01Utp6CZjH6j2yuPU8YbZNpG -->"
+}

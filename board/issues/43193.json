@@ -1,0 +1,34 @@
+{
+  "number": 43193,
+  "kind": "issue",
+  "title": "fix(plugin-approvals): two co-signers who approve at the same moment can leave the flow waiting for ever while the request reads approved",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "bug",
+    "domain:server",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T12:41:04Z",
+  "updated_at": "2026-12-22T13:16:45Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43193",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CZQ1xyJzZf4uJEjuaj\n\nFiling gate: ① product defect with a measurement and a named location · Source: fleet (N1 of the L1 on PR #43153, record 7951163285)\nType: Bug · area:workflow · Suggested-grade: p1, as #42744, which had the same outcome through another pair of actions\nIf-never-done: customer-visible. The request reads approved, the flow behind it never continues, and nobody is told.\nDedupe: `syncApproverIndex`: no open card names this. Nearest: #42744 (closed), approve and recall at the same moment.\n\n## 维护者速读\n- 是什么：会签步骤里两个人同时点同意，申请显示「已通过」，但后面的流程可能永远停住。\n- 为什么：清理待办时，其中一方要删的那行已被另一方删掉，系统把这当成错误，恰好断在「通过」和「继续流程」之间。\n- 影响谁：使用会签（全体同意）审批、两人几乎同时处理的客户。\n- 要你做什么：无。\n\n## What happens\nTwo approval links of a `unanimous` step redeemed together, each round with another offset:\n- SQLite: 10 of 50 rounds left the request `approved` and the run paused.\n- PostgreSQL: 8 of 50.\n- Through `decide` itself: 0 of 300 rounds, but it runs the same code.\n\n## Cause\n`syncApproverIndex` in `packages/plugins/plugin-approvals/src/approval-service.ts` deletes with `{ where: { id: row.id }, multi: true }`. Its comment says a row already gone is no rows and never a 404. The engine reads a plain `where.id` as a delete by id, also with `multi`, and answers `RECORD_NOT_FOUND`. The call stops between its claim and its resume.\n\n`where: { id: { $in: [row.id] } }` answers no error for an absent row (measured by the review).\n\n## Acceptance\n- Two co-signers who decide together, through links and through `decide`, always end with the run resumed once. Pinned on SQLite and a real PostgreSQL with the two calls interleaved, not left to timing.\n- The other deletes and updates in the plugin that rely on `multi: true` with a plain `where.id` are listed, and those that may meet an absent row are changed too.\n- Stated: whether a request already stranded this way can be continued, and how.\n\nOrder: PR #43153 and PR #43138 edit the same file in other lines."
+}

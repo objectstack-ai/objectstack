@@ -1,0 +1,39 @@
+{
+  "number": 43138,
+  "kind": "pull_request",
+  "title": "fix(approvals)!: a decision is taken only when the approval step has a branch for it",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "needs:dogfood-battery",
+    "pm:awaiting-merge",
+    "size/xl",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T11:21:15Z",
+  "updated_at": "2026-12-22T13:08:37Z",
+  "closed_at": "2026-12-22T13:08:35Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-22T13:08:35Z",
+  "comments": 7,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43138",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wgA86ZrbFt6jtvPvLVuQDAa6)_\n\nPart of GHSA-m6wh-7v59-57m7.\n\nClause-②: yes (narrowing) — an approve, reject, send-back past the revision limit or resubmit is accepted only when the step has a branch for it, and is refused `400 VALIDATION_FAILED` otherwise; a recall of a pending request is refused `409 INVALID_STATE` while the flow of its waiting run cannot be read, and goes on only down an out-edge labelled `reject`: a step that has out-edges and none with that label has its run cancelled. Nothing widens on the wire: no wire key, error code or stored shape is added. The package's TypeScript surface gains two members: the exported type `ApprovalResumeSurface` an optional `listFlows`, and the exported class `ApprovalService` the method `noticeRegisteredFlows()`.\nMetadata-protocol: none\nSkills-docs: follow-up #43054\n\n## 维护者速读\n\n- 用户能看到什么变化:审批步骤没有为某个操作设置后续步骤时,点这个操作会马上看到提示,单据保持原样,可以改选别的操作。提交人撤回时,步骤没有「驳回」连线的,流程直接结束。\n- 为什么做:审批步骤有对应分支,决定才会被接受;否则在记录之前拒绝。重新提交同理。\n- 出错会怎样:最坏是某个审批操作或撤回被误拒,单据仍在待审批,可以再试;撤回本次改动即可,不涉及数据迁移。\n- 要你做什么:复核都通过后,需要一位维护者批准合并;现在不用操作。\n\n## What changes\n\nA decision is taken only when the approval step has a branch for it. Otherwise it is refused before anything is recorded. A resubmit is judged the same way.\n\n| Action | Branch it needs | With none |\n|---|---|---|\n| approve | `approve` | `400 VALIDATION_FAILED`, nothing recorded |\n| reject | `reject` | the same |\n| send back past `maxRevisions` (it rejects) | `reject` | the same |\n| resubmit | `resubmit`, on the revise window | the same |\n| SLA `auto_approve` / `auto_reject` | `approve` / `reject` | not applied: the request stays pending, its approvers are kept and notified, the timeline says so, one `error` line |\n| recall | none; it goes on down an out-edge labelled `reject` | recorded, the record unlocks, and the waiting run is cancelled with the runs that wait on it; a batch goes on to its next item |\n\n- **The rule** is one pure function, `branchesNotNaming` in the new `approval-service/decision-branch.ts`. A step whose out-edges carry no label, or that has none, has no branches to choose from and takes every decision. `fault` edges are not counted.\n- **A recall** goes on only down an out-edge labelled `reject`. An out-edge with no label is no branch for it: a recall is the submitter's withdrawal, not a verdict a later node routes on. A step with no out-edge ends there. Steps that should run after a recall belong behind an out-edge labelled `reject`.\n- **Two `warn` lines** (`approval-service/reject-path-notice.ts`), neither changes what a decision does. An approval step needs an out-edge labelled `reject` for a rejection to take its own path. Each registered flow and step without one is named once, when the server has started (`kernel:bootstrapped`), or when its step first opens for a flow registered later. A rejection that went on along an out-edge with no label is named with its request, the SLA sweep's too. Both give the remedy: label the out-edges `approve` and `reject`, and publish.\n- **The flow it is judged on** is the one the request's own run goes on in (`suspendedRunFlow`): the version the run started on while that version can still be found, the registered flow otherwise. When the flow cannot be read, a decision or a resubmit goes on and one `warn` line says so; the resume step judges the branch, which #43002 provides. A recall is refused `409 INVALID_STATE` instead, nothing recorded, and can be sent again, as send-back is. Where no run is waiting that could go on, a recall is recorded and the record unlocks.\n- **A recall's cancelled run** follows no other branch. The run log of each cancelled run, an outer `subflow` run included, gives the missing branch as the reason.\n- **The refusal** carries a `userMessage` in the reader's language: one new sentence, in all 11 packs. The `message` ends with which version of the flow a waiting request is judged on, one sentence that send-back's two refusals now share.\n\nFirst read: `approval-service/decision-branch.ts`, then `missingBranch` in `approval-runs.ts`. The hunk to read closely is `recall` in `approval-service.ts` with `cancelRunsOfVoidedRequest`, which now serves a recall as well as a record delete.\n\n## Tests\n\n`approval-step-has-a-branch.test.ts`, 76 cases on the real automation engine: eight shapes of step by approve and reject, a vote that does not finish the step, a flow published after the request opened, an unreadable flow, send-back past the limit, resubmit, recall (the record unlocked, no other branch followed, the reason in the run log; alone, in a subflow, as a batch item; an unreadable flow refused and then taken; no run left to go on), the SLA sweep run twice, both log lines with their counter-cases, six flows with unlabelled out-edges whose approve and reject keep going where they go, and the rule on its own. Every refusal compares the requests, the timeline, the approver slots, the record and the waiting runs before and after.\n\n- Whole package `@objectstack/plugin-approvals`: 181 files, 3404 tests, green. `typecheck`: green.\n- Repository checks: these have no local result and are left to CI. `check:skill-examples`, `check:dual-build-cjs-loads` and `check:i18n` need other packages built; the self-test of `check-plugin-teardown-shape` needs the full git history; `check:changeset-gate-self-tests` and the self-test of `check-adr-0087-registration` had not finished after 540 s.\n- Reverse check, how many of the 76 go red: the check always answering \"go on\", 20; `fault` edges counted, 5; steps with no label judged for every action, 23; judged for a reject too, 8; an edge with no label taken by a recall, 2; a recall resumed instead of cancelled, 7; only the innermost run cancelled, 1; a recall not refused on an unreadable flow, 1; no SLA `error` line, 2; no look at the registered flows, 2; none when a step opens, 1; no line for a rejection, 7.\n\n## Acceptance notes\n\n- When the flow cannot be read, the resume step judges the branch. The SLA sweep is the same; a recall is refused `409` instead. #43002 provides that step: this PR lands first, and the two ship in the same release, neither without the other.\n- The lists do not yet say which actions a step takes; the door answers. That is a later card.\n\n## Verification\n\nOne minute: `pnpm --filter @objectstack/plugin-approvals exec vitest run src/approval-step-has-a-branch.test.ts`, expect 76 passed.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CZc8V2aeTpNqEX5yji\n\n<!-- signed: repo:objectstack@os-bill · os-bill · session_01Utp6CZc8V2aeTpNqEX5yji -->\n"
+}

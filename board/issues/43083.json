@@ -1,0 +1,35 @@
+{
+  "number": 43083,
+  "kind": "pull_request",
+  "title": "test(app-shell): Studio header tests wait for the label before they compare it",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/s",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T09:13:08Z",
+  "updated_at": "2026-12-22T10:44:57Z",
+  "closed_at": "2026-12-22T10:44:55Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T10:44:55Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43083",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wg5n1FgGYr8kXFGgLW2NtEtW)_\n\nFixes #43055\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户无感:只改三个 Studio 界面测试,不动产品代码。\n- 替所有排在合并队列里的改动解决误伤:机器慢时,这个测试没等标题里的名称读出来就比对,会把无关的改动踢出队列。\n- 出错只会让这三个测试误报或漏报,不影响任何应用,可直接撤回。\n- 无\n\n## What changes\n\nThe Studio header draws an item's name first and its label once the object load is installed. Three test files read the header before that and compared at once.\n\n| File | Was | Now |\n|:--|:--|:--|\n| `DataPillar.draftOnlyNoLayers-12508.test.tsx` (the card) | compared the title after 40 zero-delay timers | waits for `Ticket`; the unlabelled control first waits for a field of the draft, which is installed together with the title; the other controls wait for the reads they count |\n| `DataPillar.translatedLabel-39472.test.tsx` | read the `h1` text at once | waits for the source label |\n| `StudioPermissionSetPage.fullScreen-36905.test.tsx` | compared the title as soon as the header existed | waits for `Sales rep`, as `StudioPermissionSetPage.reader-41230.test.tsx` does |\n\nThe two `DataPillar` files also import, at module top, the modules the source loads with `import()`, so that load is paid at collection. `check:test-source-alias` asks this of any test file a change edits.\n\nNo product change, no skip, no global timeout changed.\n\n## Why\n\nThe object load awaits `loadDraftPinSchemas()`, a dynamic `import()` of the spec's API schemas, beside its two reads. Its first load is not bound to the 40 timers the test drained. With that load 300 ms late, the original test fails with the text the queue build printed: expected `Ticket`, received `st_ticket`.\n\n## Verification\n\nTwo-minute check, from `ui/`: `pnpm exec vitest run packages/app-shell/src/views/studio-design/DataPillar.draftOnlyNoLayers-12508.test.tsx` gives 6 passed.\n\nMeasured at `173c20ec` (each mutation restored, tree clean after):\n\n| Run | Result |\n|:--|:--|\n| the three files | 45 passed |\n| the card's file, draft and layers answers 300 ms late | 6 passed |\n| the card's file, `setServed` call removed from `DataPillar.tsx` | 1 failed (the label case), 5 passed |\n\n<details><summary>Sweep of the folder, and gates</summary>\n\nSweep, before the fix, on `59e9e4dc`: all 248 `*.test.tsx` files of `studio-design`, with `loadDraftPinSchemas()` 300 ms late.\n\n- Late on every call: 13 files had a failing case.\n- Late on the first call only, which is what a cold runner does: 3 of those 13 fail. They are the three files changed here.\n- `StudioPermissionSetPage.fullScreen-36905` already pays that import at collection, so it was the least exposed of the three.\n\nLocal: `tsc -p tsconfig.test.json` of `@object-ui/app-shell` exit 0; eslint on the three files exit 0; `check:test-source-alias` exit 0; the other derived `check:*` families exit 0. Left to CI: `check:type-check-coverage`, `check:type-check-debt`, `ui/scripts` tests.\n\n</details>\n\n## Acceptance notes\n\n- The card's cause holds, with one addition: the late part is the lazy schema import, not only the draft read.\n- Ten more files fail only when every call of that import is 300 ms late, which a cached module does not do. Not changed here: `AutomationsPillar.problemsAgree-27799`, `DataPillar.baseObjectExtension-28575`, `DataPillar.pairActions-30088`, `PackageOwdOverviewPanel.aiDraftNotice-36660`, `PackageOwdOverviewPanel.draftPinned-37515`, `PackageOwdOverviewPanel.layersUnsaved-11799`, `PackageOwdOverviewPanel.publishPinned-36962`, `StudioDesignSurface.accessNewSimilar-28573`, `StudioDesignSurface.draftVersionConflict-11773`, `StudioDesignSurface.oneSurface-28572`.\n- The second acceptance line of the card (the shard passes for #42951 in the queue) can only be read after this lands.\n- No changeset: test files are not in the package's published `files`.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CbpThc1cvZJaC642dp\n"
+}

@@ -1,0 +1,37 @@
+{
+  "number": 43112,
+  "kind": "pull_request",
+  "title": "fix(plugin-auth): answer 503 when a sign-in's reads fail, not a wrong password",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T10:33:36Z",
+  "updated_at": "2026-12-22T11:41:55Z",
+  "closed_at": "2026-12-22T11:41:53Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T11:41:53Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43112",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wg5HVchirsZ8o4dbmkn3GRpu)_\n\nFixes #42806\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：登录时如果数据库没有响应，会看到「账号读取失败，请重试」的提示（目前是英文），不再被告知密码错误；真的输错密码时，提示和以前一样。\n- 为什么做：数据库繁忙或超时的时候，密码正确的用户被告知密码错误，会去白白重置密码，还可能因为多次「失败」被锁定账号。\n- 出错会怎样：只影响数据库读取失败时的应答，这类登录改前改后都不会成功；可以直接撤回。\n- 要你做什么：无。\n\n## What changes\n\nA password sign-in makes several database reads around the password check. When one of three of them failed or timed out, the answer was `401 INVALID_EMAIL_OR_PASSWORD`. Each now answers `503 SERVICE_UNAVAILABLE` and asks to try again.\n\n- **The development seed mark** (`dev-seed-credential.ts`): the check that a password is not one the development seed set. When the mark cannot be read, the verifier throws the 503 instead of answering \"no match\". Every door that checks a password goes through this verifier, so a password change whose current password is being checked answers the same.\n- **The two credential readings** (`credential-change-ends-prior-access.ts`): the account's credential is read before and after the vendor's check, so that a password changed in between ends the sign-in. When either reading cannot be taken, the session is still ended and the response still carries none; the answer is now the 503. A password that did change keeps the wrong-password answer.\n- **The sign-in lock** (`auth-manager-after-hook.ts`): a sign-in that ends in a 503 is neither counted as a failure nor taken as a success.\n\nNothing is accepted unchecked that was refused before, and a wrong password still answers `401` and still counts. The other database operations of a sign-in already answered 500 or 503, or do not affect its result.\n\nOne comment in `dev-seed-credential.ts` is reworded, as the review of #42939 asked (N2 there).\n\n## Tests\n\n- `sign-in-store-fault.test.ts` (new): on a real server outside development mode, each database operation of a sign-in fails in turn, with the sign-in lock on and off. With the right password no answer is a 401, a refusal is 5xx and opens no session, and a 503 is not counted. A wrong password still answers 401 and counts.\n- `credential-change-ends-prior-access.test.ts`: the first and the second reading each fail; both answer 503 and leave no session.\n- `dev-seed-credential.test.ts`: the verifier throws the 503, with its cause, when the mark cannot be read.\n\n<details><summary>Local runs</summary>\n\n- At bb44c926 (head, on main a439a58f): the affected suites, 5 files, 78 passed; `typecheck` clean, `check:test-typecheck` included; all 75 gate commands derived for this change exit 0.\n- The same change on the head of #42939, before that merged: the full `@objectstack/plugin-auth` suite in three shards, 346 files, 7262 passed, 10 skipped.\n- Reverse check there: with the three source files put back to their old content, exactly the 5 new or changed cases fail, each on the old 401 or \"no match\", and 37 pass. The files were restored and match the commit.\n\n</details>\n\n## Acceptance notes\n\n- With the sign-in lock on, a failure that already answered a bare 500 (the vendor's own read of the account, for example) still leaves its attempt counted, as before this change. It is noted here and not changed.\n- The Console's sign-in form has no localized text for `SERVICE_UNAVAILABLE`, so it shows the server's English sentence.\n\n## Verification\n\nRead first: `withDevSeedPasswordRefusal` in `dev-seed-credential.ts`; `refuseSignInAcrossCredentialChange` in `credential-change-ends-prior-access.ts`; `refusedAfterTheCredential` in `auth-manager-after-hook.ts`.\n\nTwo-minute check: `pnpm --filter @objectstack/plugin-auth exec vitest run src/sign-in-store-fault.test.ts` shows 2 passed.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CYkUFuw4xuSmeyQWw8\n<!-- signed: repo:objectstack@os-bill · os-bill · session_01Utp6CYkUFuw4xuSmeyQWw8 -->\n"
+}

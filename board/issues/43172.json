@@ -1,0 +1,36 @@
+{
+  "number": 43172,
+  "kind": "pull_request",
+  "title": "test(knowledge-pgvector): builder-lock cases move the idle clock themselves, no 200 ms race",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/s",
+    "skip-changeset",
+    "tests"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T12:04:32Z",
+  "updated_at": "2026-12-22T13:00:21Z",
+  "closed_at": "2026-12-22T13:00:19Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T13:00:19Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43172",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wgK3oBqArLTR49UCChzQUAVh)_\n\nFixes #43073\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：用户无感，只改测试。\n- 为什么做：这个测试时好时坏，已两次把不相干的改动踢出合并队列，后面的全部重跑。\n- 出错会怎样：最坏是测试继续偶尔误报，不影响产品，可直接撤回。\n- 要你做什么：无。\n\n## Cause\n\nThe case gives the first builder's lock an idle time of 200 ms on the real clock. It then calls `beginBuild` and writes a page, and only after that wants the lock to lapse. When more than 200 ms pass between the two calls, the lock has already lapsed and the write is refused, which is what the queue saw at line 215.\n\nThis is not a product defect: the adapter does what it documents, with an idle time (default 15 minutes) that the test had made shorter than a slow machine's step.\n\n## What changes\n\nTest files only.\n\n- `holdIdleClock()` in the folder's test kit holds `setTimeout`, so the adapter's idle timer fires only when the test moves the clock. Database connections and `Date` run as always.\n- `lapseBuilderLock()` moves that clock by the rest of the idle time, checks that the adapter let go, and waits until PostgreSQL shows the lock gone.\n- Three cases use them. Two are in `build-fence`: the named one, and \"a builder whose lock lapsed with no write since\". The third is the idle case in `generations`, which expected a second builder to be refused within 300 ms of the first one's start.\n\nThe refusal and generation assertions in `build-fence` are unchanged. The `generations` case no longer polls: at 299 of 300 ms, after two event-sync writes, a second builder is still refused, and at 300 ms it takes the source. That is stricter than \"at least 300 ms, within 60 tries\".\n\n## Tests\n\nLive PostgreSQL 16 with pgvector 0.6.0 (CI uses 0.8.7).\n\n| check | before | after |\n|:--|:--|:--|\n| both files, 50 runs in a row | not run | 50 of 50, 17 passed each |\n| a wait between `beginBuild` and the write | 250 ms: the named case fails with the queue's error at that line | 1,000 ms: passes |\n| every server answer 30 ms late (TCP proxy) | the named case fails at line 215, and the `generations` case at line 259 | all three pass |\n| every server answer 60 ms late | the same two fail | all three pass, 3.7 to 4.9 s each |\n\nThe cases still fail when the behaviour breaks. Each change below was made to the adapter and taken back:\n\n| broken behaviour | cases that fail |\n|:--|:--|\n| a build's write does not check the lock | the named case |\n| completion does not check the lock | both `build-fence` cases |\n| an idle lock is never let go | all three |\n| event-sync writes count as progress | the `generations` case |\n| the lock lapses at half its idle time | the `generations` case |\n\nLocal gates: the package's whole suite (196 passed), `typecheck`, eslint on the three files, `check:test-source-alias`, `check:cross-package-test-inputs` and `check-nul-bytes` pass. The rest is left to CI.\n\n## Acceptance notes\n\n- The other cases of both files were read for the same pattern: none of them sets a short idle time. With every answer 30 ms late, the two walk cases in `build-fence` run into their 5 s limit, before and after this change alike. They write 100 rows one statement at a time and took 135 to 469 ms undelayed. No CI failure of theirs is on the card, so they are not changed.\n- The live PostgreSQL job runs only in the merge queue.\n- No changeset: test files only, nothing published.\n\n## Verification\n\nRead first: `holdIdleClock` and `lapseBuilderLock` in `live-pg.testkit.ts`, then the named case.\n\nWith `OS_TEST_POSTGRES_URL` set to a PostgreSQL that has pgvector: `pnpm --filter @objectstack/knowledge-pgvector exec vitest run src/__tests__/build-fence.live-postgres.test.ts src/__tests__/generations.live-postgres.test.ts` gives 17 passed.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CZGeDWuLuRPvZ7sp6f"
+}

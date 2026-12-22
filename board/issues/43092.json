@@ -1,0 +1,36 @@
+{
+  "number": 43092,
+  "kind": "pull_request",
+  "title": "test(driver-sql, plugin-audit): two queue flakes - cleanup on a killed connection, source maps loaded inside a 5 s case",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/s",
+    "skip-changeset",
+    "tests"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T09:53:03Z",
+  "updated_at": "2026-12-22T11:54:55Z",
+  "closed_at": "2026-12-22T11:54:53Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T11:54:53Z",
+  "comments": 6,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43092",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wgK3oBqArLTR49UCChzQUAVh)_\n\nFixes #43079\nFixes #43074\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：用户无感，只改两个测试。\n- 为什么做：这两个测试时好时坏，会把不相干的改动踢出合并队列，后面的全部重跑。\n- 出错会怎样：最坏是测试继续偶尔误报，不影响产品，可直接撤回。\n- 要你做什么：无。\n\n## What changes\n\nTwo test files, no product code. One pull request for both cards at the zone's request: both tests keep ejecting other pull requests, and the queue takes hours.\n\n### Commit-outcome case, live PostgreSQL (#43079)\n\nThe case kills the server session of its own transaction. The `afterEach` cleanup then dropped the table on the same driver, whose pool could still hold the dead connection. The transaction now runs on a pool of its own (`victim`), which is thrown away. `driver` kills the session, reads the outcome and drops the table, so it never holds the dead connection. The assertions are unchanged.\n\n### Uniqueness case of the comment reactions (#43074)\n\nThe engine reads a driver error's `stack` to cut the caller's values out of it. The first such read in a vitest worker makes vitest decode, synchronously, the source map of every module on that stack. This case was the first in the file to cause a driver refusal, so it paid for all of it inside its 5 s. The first `beforeAll` now causes one harmless refusal (a second board row with the board's own id) and asserts that it was refused.\n\n**Why this is not just a longer limit.** The case keeps its default 5 s, and the work leaves it: 154 ms before, 8 ms after, on an idle machine. What moved is loading done by the test tool, once per worker, and none of it is behaviour the case guards. AGENTS.md asks for this: clocked windows measure behaviour, never loading. The case still fails when the behaviour breaks (below).\n\n## Tests\n\n**Which of the card's two readings (#43079) was measured:** the moment before the socket closes, so no product card. After `commit()` failed on a killed connection, the next statement on the same driver (`SqlDriver`, 150 runs per row):\n\n| wait before the next statement | PostgreSQL 16: failed on the dead connection | MySQL 8.0 |\n|:--|:--|:--|\n| none | 150 of 150 | 0 of 150 |\n| one `setImmediate` | 149 of 150 | 0 of 150 |\n| 5 ms | 0 of 150 | 0 of 150 |\n| 50 ms | 0 of 150 | 0 of 150 |\n\nThe statement fails with an error; it is not answered wrongly.\n\n| check | before | after |\n|:--|:--|:--|\n| #43079: the whole file, 50 runs in a row on live PostgreSQL 16 and MySQL 8.0, with CI's process and server time zones | not run | 50 of 50 pass |\n| #43079: a TCP proxy holds back the server's own close by 1.5 s | fails with CI's message, `drop table if exists \"commit_outcome\" - Connection terminated unexpectedly` | 5 of 5 pass |\n| #43074: the first formatting of the refusal's stack takes 5.2 s longer | only this case fails, `Test timed out in 5000ms` | 32 of 32 pass |\n| #43074: the unique index on (comment, emoji, user) is removed | not run | only this case fails, on `ok: true` |\n\n<details><summary>Reading behind the #43074 cause</summary>\n\nA CPU profile of the refused insert (207 ms under the profiler) puts about 175 ms in vite's `prepareStackTrace`, source-map decoding, called from `redactBoundStatement` and `redactPropagatedDriverFault`. A second refusal in the same worker took 9 to 17 ms.\n\nIn the two CI failures the case took 5,180 ms and 7,802 ms. That this same step grew to those times on the runner is inferred, not measured there: with 12 busy processes on 4 cores I got 900 ms.\n\nThe other cases of the file were read for the same pattern: none of them is the first to cause a driver refusal, and the slowest took 791 ms in the failed runs.\n\n</details>\n\nLocal gates: `typecheck` of both packages, `check:test-source-alias`, `check:cross-package-test-inputs`, `check-nul-bytes` and eslint on both files pass. The rest is left to CI.\n\n## Acceptance notes\n\n- Any vitest file whose first driver refusal happens inside a 5 s case pays the same loading there. Only the named file is changed here; no other failure of this kind was looked for.\n- No changeset: test files only, nothing published.\n\n## Verification\n\nRead first: the `the connection died before COMMIT` case, then the end of the first `beforeAll` in the reactions file.\n\n`pnpm --filter @objectstack/plugin-audit exec vitest run --reporter=verbose src/comment-reaction-access.integration.test.ts`: 32 pass, and the `409 UNIQUE_VIOLATION` case takes a few milliseconds.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CZGeDWuLuRPvZ7sp6f\n\n\n<!-- signed: repo:objectstack@os-bill · os-bill · session_01Utp6CZGeDWuLuRPvZ7sp6f -->\n"
+}

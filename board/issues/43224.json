@@ -1,0 +1,30 @@
+{
+  "number": 43224,
+  "kind": "issue",
+  "title": "Console: show every member the \"AI has stopped\" banner when the organization's AI credits run out (cloud#5835)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T13:21:45Z",
+  "updated_at": "2026-12-22T13:21:45Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43224",
+  "body": "repo:cloud@zhuangjianguo · zhuangjianguo · session_01Lft5DmR2nyMYd6pAFo1mLP\n\nIf-never-done: customer-visible — when an organization runs out of AI credits, members inside an environment only learn it by being refused.\n\n\n## What the user sees today\n\nWhen an organization's AI credit balance reaches 0, AI stops for everyone in the environment. A member learns it only by using AI and being refused, or by opening the AI usage indicator. The maintainer ruled on 2026-12-17 (cloud#5835, ruling 9) that the console shows a banner to all members, with different copy for administrators and members.\n\n## What the server already sends\n\nOnce the cloud PR for cloud#5835 (PR 2) is deployed, `GET /api/v1/ai/usage` carries `credits.banner` while the balance is 0, and leaves it out otherwise:\n\n```ts\nbanner?: {\n  audience: 'admin' | 'member';\n  messages: { en: string; zh: string; ja: string; es: string };\n  action?: {                       // administrators only; absent on the Developer Edition\n    kind: 'topUp' | 'upgrade';\n    labels: { en: string; zh: string; ja: string; es: string };\n    url?: string;                  // absolute http(s); the one-click top-up\n  };\n}\n```\n\nThe server picks the reader and writes the sentence. The console draws it and decides nothing. Today's console ignores the key, so the two halves can ship in either order.\n\n## What to build\n\n1. `packages/app-shell/src/hooks/useAiUsage.ts`: read `credits.banner` in `readCredits`. A malformed banner drops alone; the balance still stands. Accept `action.url` only as http or https.\n2. A new `AiStoppedBanner` in `packages/app-shell/src/layout/`, modelled on `StorageUsageBanner.tsx` (same strip, same amber tone, `role=\"status\"`).\n   - It shows `messages` in the display language, falling back to `en`.\n   - With `action`, it shows one button with `action.labels`. The address is `action.url`, else `getUpgradeUrl() ?? cloudConsoleUrl()`. With neither, no button.\n   - `action.url` opens the checkout in a new tab.\n3. Mount it in `ConsoleShell.tsx` inside `ChromeBannerSlot`, beside `StorageUsageBanner`.\n\n## Watch for\n\n- The audience is every member, so do not gate it on `useWorkspaceAdminStatus`.\n- `AiUsageIndicator` reads the endpoint only when agents are on. The banner should share that one reading rather than add a second request, and a self-hosted runtime should get no new request.\n- ⛔ Do not compute \"stopped\" from `balance` in the console, and do not write the sentence there.\n\n## Acceptance\n\n- Balance 0, administrator, paid plan: the banner has a top-up button that opens `action.url`.\n- Balance 0, administrator, Free: the button uses the upgrade address.\n- Balance 0, member: the member sentence, no button.\n- No `banner` key: nothing renders. Malformed `banner`: nothing renders, and the usage indicator still shows the balance.\n- Screenshots: zh-CN desktop and phone (390 px, no horizontal scroll), en-US desktop."
+}

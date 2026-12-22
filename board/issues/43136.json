@@ -1,0 +1,33 @@
+{
+  "number": 43136,
+  "kind": "pull_request",
+  "title": "fix(studio): a flow step's key/value row that cannot be saved says so instead of disappearing",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T11:20:26Z",
+  "updated_at": "2026-12-22T12:36:39Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43136",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9QEpNg4MyQR42a8prhjBzBi)_\n\nFixes #42689\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n用户能看到什么变化：在应用搭建里编辑流程步骤，字段值没填键、或键和上面重复时，这一行会标红并写明「不会保存」和怎么改；以前保存提示成功，这一行却悄悄消失。\n为什么做：让自己动手搭流程的人不再误以为字段已经存下，流程也不会在没人知道的情况下少写字段。\n出错会怎样：最多是多看到一句提示；存下来的内容和以前完全一样，可以直接撤回。\n要你做什么：无\n\n## What changes\n\n- A key/value row in the flow designer is left out of the stored map when its key is empty, or when a row above it already has the same key. That was silent. The row now keeps its text and carries a sentence under its key: what is wrong, that it is not saved, and what to do. Its key box is outlined in red and marked `aria-invalid`.\n- One pass (`splitRows`) decides both what is stored and which rows are flagged, so the two cannot disagree. A row with neither key nor value is a row just added and says nothing.\n- It covers every map this editor draws: Create Record and Update Records values and filters, assignments, HTTP headers, connector inputs. What is stored is unchanged.\n- Two new sentences, English and Chinese.\n\n**Save is not held.** The Save hold (`flowHeldEdit`) and the Problems list are computed from the flow draft, and a row with no storable key exists only inside this field. Reaching them needs a new channel through the node inspector and the designer, so this PR takes the card's second option: the row is flagged. The flag stays after Save, while the step is open. Closing the step still discards the row.\n\nRead first: `splitRows` in `FlowKeyValueField.tsx`, then the row's key cell in the same file. Risk: the flag must follow the same trimming and first-wins rule as the stored value.\n\n## Tests\n\nAt `b510a64f`:\n\n- `inspectors/Flow*` (every flow inspector test) and `packages/i18n/`: 204 files, 3329 passed, 14 skipped.\n- `@object-ui/app-shell` and `@object-ui/i18n` `type-check`: exit 0.\n- New cases: `splitRows` reports a value with no key and a repeated key, and says nothing about an empty row; through `FlowNodeConfigField`, the flagged row keeps its text after the stored value comes back, and the flag goes once a key is given or the row is removed.\n- With the flag switched off in the component, the two new UI cases fail (2 failed, 5 passed); restored to the same blob.\n- In a real browser on the showcase app, English and Chinese at 1280: add a row, no flag; type a value with no key and a row repeating `status`, two flags; Save answers 200 and the flags stay; give the first row a key, its flag goes.\n\n<details><summary>Not measured locally, left to CI</summary>\n\nNOT MEASURED: `check:query-options-erasure`, `check:changeset-gate-self-tests`, `check-comment-mask-corpus`, `check-adr-0087-registration --self-test`, reason: stopped by a 560 s limit on a loaded shared machine. NOT MEASURED: `check:type-check-debt` and `ui` `scripts/` tests, reason: heavy whole-repo runs, and no script is in this diff.\n\n</details>\n\n## Screenshots\n\nShowcase app on this branch, seeded administrator, light theme. Files are in `/mnt/project-files/objectstack-seat-os-steve/card-42689/`.\n\n| State | Width, language | File |\n|---|---|---|\n| No key and repeated key, right after Save answered \"Saved, live now\" | 1280, en | `en-1280-saved.png` |\n| The same | 1280, zh-CN | `zh-1280-saved.png` |\n| Both rows, before Save | 1280, en | `en-1280-both.png` |\n| Both rows | 390, en | `en-390-both.png` |\n| Update Records, where the key is a picker | 1280, en | `en-1280-picker.png` |\n\nQuality lines: ① pass, the sentence sits in the step's own panel. ② pass, it is under the key it is about, beside that row's remove button. ③ not applicable, no list is drawn. ④ pass, no inline punctuation used as status. ⑤ pass, the layout is unchanged. ⑥ pass for what this diff draws: `text-2xs` (11px) in the `danger` tone. The neighbouring hints in this panel still use `text-[11px]` and are not touched.\n\n## Acceptance notes\n\n- On Update Records the key is a picker (`InspectorComboField`), which takes no `aria-invalid`. The red outline and the `role=\"alert\"` sentence are there; the attribute is not. That file is outside the claimed surface.\n- `PackageDependenciesEditor.tsx` and `FlowStringListField.tsx` do not import this field or its helpers; the first only names it in a comment. `FlowStringListField` drops blank list rows, which hold no text to lose.\n- A list stored with a repeated or missing variable name (the older assignment form) is now flagged when it is opened. It was dropped at the next edit before.\n- `ui/packages/app-shell/README.md` describes this editor and is not changed: nothing in it became false, and it is outside the claimed surface.\n\n## Verification\n\n`pnpm --dir ui exec vitest run packages/app-shell/src/views/metadata-admin/inspectors/FlowKeyValueField` runs the three test files of this field; expect all to pass.\n\nBy hand: Studio, open a flow, select a Create Record step, press \"Add entry\", type a value and leave the key empty. Expect the red sentence under the key, and expect it to still be there after Save.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmP1VHjxoRVrubqYvxQ\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmP1VHjxoRVrubqYvxQ -->\n"
+}

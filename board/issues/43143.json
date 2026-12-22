@@ -1,0 +1,33 @@
+{
+  "number": 43143,
+  "kind": "issue",
+  "title": "Related list order: the spec says registration order, the record page draws a field group's placed lists first",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:spec",
+    "finding",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T11:26:49Z",
+  "updated_at": "2026-12-22T12:33:44Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43143",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmPJwWXPcQnSZpfnsgx\n\n## What disagrees\n\n- `ObjectSchema.relatedLists` (spec): \"Absent: every related list shows in registration order\", and `'*'` expands \"in registration order\".\n- The `deriveRelatedLists` header: \"the primary flag places a list and no longer orders it\".\n- The record page (`RecordDetailView.tsx`, `orderedRelations`) draws first the lists that a field group places, then the rest.\n\nPR #43140 (#43059, p1) restores the page's order for converted apps, because #43059 asked for the order customers saw before PR #42445. So the code now follows the page, and the spec text and the header stay wrong.\n\n## Fork (needs a maintainer ruling)\n\n- A: the spec text and the header state the placed-first rule (the page is the contract).\n- B: the page stops splitting and draws registration order (the text is the contract). That would move tabs again on upgraded apps.\n\nFiled by zone ost-L (topic #41407) from the #43059 work; seat analysis to follow once graded."
+}

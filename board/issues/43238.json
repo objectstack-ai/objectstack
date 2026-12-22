@@ -1,0 +1,33 @@
+{
+  "number": 43238,
+  "kind": "pull_request",
+  "title": "fix(driver-sql)!: a key text the database would round no longer reaches the neighbouring external row",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T13:50:03Z",
+  "updated_at": "2026-12-22T13:54:17Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43238",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\n\nPart of #43013\n\nClause-②: yes (narrowing)\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户会看到什么变化：接入的外部表，编号列在数据库里是整数、在对象上声明成文本时，编号写成带小数或指数（`9007199254740993.0`、`1.0`、`1e3`）或超出 64 位，现在返回 400，不读也不写任何行。\n- 为什么改：数据库会把这种写法四舍五入成相邻的编号，读取、修改、删除都可能落到隔壁那一行，还显示成功；PostgreSQL 上则是 500。\n- 出问题会怎样：原来用 `1.0` 能找到第 1 行的调用方会收到 400，改发 `1` 即可。编号真是文本的表、平台自己的表都不变。撤回这个 PR 就恢复原样，没有数据或表结构改动。\n- 需要你做什么：这是收紧行为，合并前需要批准。\n\n## What changes\n\nOn an external object, a key text with a fraction, an exponent or more than 64 bits is checked against the key column's real type, read from the database's catalog. If the column would round it, the request is refused before any statement.\n\n| The key's column | Refused |\n|---|---|\n| an integer, or a decimal with no fraction digits | a fraction, an exponent, an integer outside 64 bits |\n| another number type the database compares as a double | a fraction or an exponent no JavaScript number holds |\n| anything else (text, a uuid, PostgreSQL's exact `numeric`) | nothing |\n\n- `sql-driver-federated-key-text.ts` (new): the rule, the catalog readers for SQLite, MySQL and PostgreSQL, and a cache per table and knex client.\n- Filters are judged where they compile (`sql-driver-filter-helpers.ts`), through the withheld-refusal seam, so a sharing rule's field name does not leak into the answer. The error is `INVALID_FILTER`, 400. It covers `id` and fields that hold a related record's id.\n- The doors that take or store an id (`create`, `bulkCreate`, `update`, `upsert`, `delete`, `bulkDelete`) answer `VALIDATION_FAILED`, 400, naming `id`.\n- Each door that compiles a filter first reads the types, on the caller's connection. `sql-driver.ts` is not touched.\n- `external-datasources.mdx` said such a spelling goes to the database as it is. It now states the rule.\n- `scripts/check-tenant-chokepoint.mjs`: one line that puts the new module on the watch list.\n\nThe pending changeset `42913-external-bigint-key-exact.md` says a text-declared `id` is not covered. This pull request's changeset supersedes that sentence; the older file is not edited.\n\n## Why\n\nSQLite and MySQL compare text with a number column by turning the text into a double. Measured with raw SQL over a `bigint` key holding ...992 and ...994:\n\n| Id sent | SQLite | MySQL 8.0 | PostgreSQL 16 |\n|---|---|---|---|\n| `9007199254740993.0` | row ...992 | no neighbour | error `22P02`, a 500 |\n| `9007199254740993.5` | row ...994 | row ...994 | error `22P02`, a 500 |\n| `-9223372036854775809` | row -9223372036854775808 | no neighbour | error `22003` |\n\nThe engine refuses such texts where `id` is declared a number. It takes a text-declared `id` at its word, because `\"7e22\"` may be a whole text key. Only the column's own type tells the two tables apart.\n\n## Verification\n\n- `sql-driver-43013-key-text.test.ts`: every door and operator on SQLite, live MySQL 8.0 and live PostgreSQL 16. Neighbouring rows are unchanged, plain digits reach their row, `\"7e22\"` and `\"1.0\"` stay whole keys in a table keyed by text, and a refusal inside a caller's transaction leaves it usable.\n- **Ablation:** with the rule switched off, 11 of those 20 tests fail, and 4 of the withheld-refusal seam test. Restored.\n- The whole `driver-sql` suite on the merged head, with live MySQL and PostgreSQL at +08:00 and the process at America/New_York: 7734 passed, 27 skipped, 0 failed.\n- Before `main` was merged in: `driver-sqlite-wasm` 774 passed; `packages/rest/src/data-bigint-key.test.ts` 11 passed, 22 skipped.\n- A temporary REST probe (not committed) on the three databases: GET, PATCH, DELETE, query and a relation filter answered 400, the bulk doors 207 with the record refused, and the stored rows did not change.\n- `tsc --noEmit` in `driver-sql` and `eslint` on the changed files: clean.\n\nThe locally run gates are listed in the `os-dev-report` comment on #43013.\n\n## Acceptance notes\n\n- **Part 2 of #43013** is not here: the engine's own message in `exact-key-comparand.ts` and the REST pin in `data-bigint-key.test.ts`. Both files are held by #43155.\n- A GET by id answers the withheld message, which does not name the field, because the engine's by-id filter carries no author mark. The write doors do name it.\n- A related id written in a payload is not judged. Only filters on it are.\n- SQL Server and Oracle are not read. Neither was measured, and nothing changes there.\n- A key column changed to another type on the remote system is noticed after a restart, as with this driver's other catalog readings.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic. (No schema touched.)\n- [x] 2. Every name I added uses the casing for its kind.\n- [ ] 3. No formatter ran; `pnpm lint` passes. (No formatter ran; `eslint` is clean on the changed files, the full lint is CI's.)\n- [ ] 4. One issue, one branch off an up-to-date `main`, one pull request. (Part 1 of 2, see above.)\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (Not touched.)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [ ] 8. Title, body and comments are in English. (English, except the four-line maintainer summary the fleet asks for.)\n- [ ] The *Before Submitting* list in CONTRIBUTING.md is done. (The full build and lint are left to CI.)\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01MonzH8ehkAW11YNPFLxfo2\n"
+}

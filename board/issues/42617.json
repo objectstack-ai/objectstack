@@ -2,8 +2,8 @@
   "number": 42617,
   "kind": "issue",
   "title": "Access upgrade notice: one shared access vocabulary and typed label params for the cell and value wording",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -22,11 +22,15 @@
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-21T15:40:49Z",
-  "updated_at": "2026-12-22T04:17:58Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-22T11:56:42Z",
+  "closed_at": "2026-12-22T11:56:42Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 5,
+  "comments": 7,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42617",
   "body": "repo:objectstack@os-yushun · os-yushun · session_01MonzH8druXM2TZkJYm3GzN\n\nFiling gate: ③ — maintainer 「先换显示名,其余另开卡」 (Yunshun, decision card on #42587 fork 2, 2026-12-21 15:39 UTC; ruling record 7917581296) · Source: seat (split from #42587)\nType: Task · area:ux · Grade: p2 — Impeded × administrators reading the access-adjustment notice after a restart: the cell and the values are still in internal words (`objects.showcase_inquiry.allowCreate`, `true`/`false`, `public_read_write`).\nreach: measured by the #42587 dev on examples/app-showcase (report 7915460666). After #42587 the set, position and object are named by label, but the cell and values are not.\nDedupe: `access vocabulary shared`, `typed label params messaging` — none found.\n\n## What is owed\n#42587's acceptance line 2, second half: the cell in Setup's wording (object label × operation, or field label) and the values in Setup's words, in every locale, in the boot notice.\n\n## Why it is its own card\nSetup's cell and value words live only in `ui/app-shell` (en and zh), which the server cannot import, and messaging list params are scalar, so a sentence like 「Inquiry × 新建」 cannot be composed. The route the analysis recommends (7915684949, option B) is one shared access vocabulary that the UI and the server both read, plus typed `{permissionSet}` / `{position}` / `{field}` label params in messaging. That widens the messaging contract (`Clause-②: yes`) and touches ui, service-messaging and spec. It needs its own review, and the ruling on #42587 does not pre-approve it.\n\n## Notes carried from the #42587 dev\n- The set and position labels shipped on #42587 resolve through a `{ key }` param, which falls back to the default locale's row rather than the authored label (the #35384 class). Typed label params fix that too.\n- After a real upgrade whose findings are only adjustments in force (wider or narrower), the kept upgrade opening (\"renamed, removed or collided with …\") still does not describe those classes.\n- The notification topic's label and description (\"Access choices an upgrade affected\", \"At startup after an upgrade …\") keep the upgrade framing on the topic page."

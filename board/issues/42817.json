@@ -2,8 +2,8 @@
   "number": 42817,
   "kind": "issue",
   "title": "fix(plugin-detail, fields): on a phone the record stage control and several form inputs are smaller than 44 px",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,18 +14,19 @@
     "area:ux",
     "bug",
     "domain:ui",
-    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [
-    "os-steve"
-  ],
+  "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-22T00:44:56Z",
-  "updated_at": "2026-12-22T04:54:01Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-22T11:56:18Z",
+  "closed_at": "2026-12-22T10:07:45Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
   "comments": 4,
   "locked": false,

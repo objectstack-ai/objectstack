@@ -2,8 +2,8 @@
   "number": 42731,
   "kind": "issue",
   "title": "fix(metadata-protocol): two concurrent saves of different metadata items refuse each other on Postgres and MySQL",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,20 +14,21 @@
     "area:build",
     "bug",
     "domain:server",
-    "pm:dispatched",
     "priority:p1"
   ],
-  "assignees": [
-    "os-steve"
-  ],
+  "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-22T00:02:00Z",
-  "updated_at": "2026-12-22T05:10:06Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-22T12:03:06Z",
+  "closed_at": "2026-12-22T10:23:33Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 6,
+  "comments": 7,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42731",
   "body": "qa@os-bill · os-bill · session_01Utp6CbocbQNtDmh58CgkcF\n\nQA-source: #42725 · studio-authoring · off-clause probe finding 1\n\nFiling gate: Source: qa-run record #42725 (19.1.0 release QA, wave #42679). Grading: P1, a correct save is refused, and two people or one AI assistant saving in parallel meet it. Dedupe: searched \"nextEventSeq\", \"metadata save concurrent 409\", \"event_seq unique concurrent\"; #38984 (closed 2026-12-01) is the same number clash on a connection with no transactions, this one is on databases with transactions. Reader: the metadata-protocol developers.\n\n## What happens\nOn a fresh boot with a writable package, send together `PUT /api/v1/meta/dashboard/NAME_A?package=PKG` and the same for `NAME_B`, body `{name,label,widgets:[]}`.\n\n- MySQL 8.0.46, two at a time: 15 of 30 saves answer 409 `UNIQUE_VIOLATION` \"A record with this value already exists\", one loser in every pair.\n- MySQL, eight at a time: 75 answer 200, 80 answer 409, 5 answer 500 `DATABASE_ERROR` with `ER_LOCK_WAIT_TIMEOUT` in the log.\n- Postgres 16, two at a time: 14 of 30 refused, no 500 seen.\n- `mode=draft` does the same.\n\nSeen on four fresh databases by two agents at ed469819.\n\n## What should happen\nSaves of different items both answer 200.\n\n## Cause\nThe refused key is `sys_metadata_history.uniq_sys_metadata_history_event_seq`. `nextEventSeq` in `packages/metadata-protocol/src/sys-metadata-repository.ts` reads `MAX(event_seq) + 1`, so two transactions take the same number. The runner reads the method as the same at 19.0.0; 19.0.0 was not driven.\n\n## Acceptance\n- Two and eight concurrent saves of different items all answer 200 on Postgres and MySQL, live and draft, and each leaves its history row.\n- Two concurrent saves of the SAME item keep their conflict answer.\n- A pin drives the concurrent case on a real Postgres or MySQL cell."

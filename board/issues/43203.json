@@ -1,0 +1,33 @@
+{
+  "number": 43203,
+  "kind": "issue",
+  "title": "The record page's line grid saves child rows through the batch without version tokens, so a stale line save overwrites a newer one",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:ui",
+    "finding",
+    "pm:blocked",
+    "priority:p1"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T12:59:00Z",
+  "updated_at": "2026-12-22T13:21:21Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43203",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmRs1djSg59eH4MHV8Z\n\nFiling gate: ② review follow-up with named locations · Source: fleet (L1-a and L2 7947316599 on PR #42975 for #42729)\nSuggested-grade: priority:p2 · area:ux. Silent loss of another user's edit on line items.\n\nIf-never-done: two people edit the same line in a record's line grid; the second save answers 200, the first person's value is gone, and the second sees a success toast.\n\n## Where\n- `ui/packages/plugin-form/src/LineItemsPanel.tsx` (the save path, `runBatchTransaction(dataSource, ops)` near line 729).\n- Compare `ui/packages/plugin-form/src/occSave.tsx` `saveBatchWithOcc`, which the master-detail form uses since PR #42975.\n\n## Done when\n- Every update and delete op the panel sends carries `expectedVersion`, from the row as the panel read it or the version its own last save returned.\n- A stale save opens the same Save conflict dialog (Keep editing / Overwrite). A test reproduces the two-session overwrite and gets the dialog instead of 200.\n\nDedupe words: LineItemsPanel expectedVersion, line grid stale save overwrite, line items concurrency token.\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmRs1djSg59eH4MHV8Z -->\n"
+}

@@ -1,0 +1,32 @@
+{
+  "number": 43129,
+  "kind": "issue",
+  "title": "Approvals: decide which call wins when two meet on a request that was sent back",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "bug",
+    "domain:server",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T11:11:29Z",
+  "updated_at": "2026-12-22T12:23:07Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43129",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CaV1tBwBmfbS949cSW\n\nFiling gate: ② a finding with a named location · Source: fleet (contract review 7946963275 of PR #42978)\nIf-never-done: customer-visible — a submitter who acts twice at the same moment on a request that was sent back can read an answer that does not match what the request ends as.\nTriage: lands in `packages/plugins/plugin-approvals`; rationale: approvals, so `area:workflow`; p3, because one person has to send two calls at once · size S\nDedupe: #42744 closed the same rule for a pending request; #42978 left the returned one.\n\n## What\n\nA request that was sent back waits for its submitter, who can resubmit it or recall it. #42978 gave a pending request the rule \"when two calls meet, one takes effect and the other gets `409`\". A returned request does not have that rule for its whole path: a resubmit takes the request first and opens the next round afterwards, and the order against a second call in between is not decided or pinned.\n\nRead in the code, not reproduced.\n\n## Done when\n\n- Measured on SQLite and PostgreSQL: resubmit with resubmit, and resubmit with recall, at the same moment.\n- Exactly one of the two takes effect and the other gets `409`; the request, its record's status field and its run agree afterwards.\n- The `409` of a resubmit names who can recall a returned request: its submitter, not an administrator."
+}

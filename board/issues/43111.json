@@ -1,0 +1,37 @@
+{
+  "number": 43111,
+  "kind": "pull_request",
+  "title": "fix(runtime): refuse a sandboxed ctx.api.transaction({ require: true }) when there is no transaction",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T10:29:35Z",
+  "updated_at": "2026-12-22T11:49:00Z",
+  "closed_at": "2026-12-22T11:48:58Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T11:48:58Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43111",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wgVqLLPkndhqwRUz2P7kA87Z)_\n\nFixes #42989\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：在触发器或动作里声明「必须有事务」时，如果数据库不支持事务，会在写入之前就被拒绝，并说明原因。\n- 为什么做：以前这个声明在触发器和动作里被悄悄忽略，代码照常执行，中途出错时已写入的数据不会撤回。\n- 出错会怎样：只影响写了这个声明、又连着不支持事务的数据库的应用；没写声明的代码不变，可直接撤回。\n- 要你做什么：无\n\n## What changes\n\n`ctx.api.transaction(fn, { require: true })` asks to be refused rather than run without a transaction. In process that worked. In a hook or action body the sandbox dropped the second argument.\n\n- `quickjs-runner.ts`: the option now reaches the step that opens the transaction. When nothing was opened or joined, it throws the in-process `TransactionUnsupportedError` (`ERR_TRANSACTION_UNSUPPORTED`) before the callback runs.\n- Joining a transaction the host already has open satisfies the option. A call without the option is unchanged.\n- `hook-bodies.mdx` and `hooks.mdx` say so, in the transaction row and in the \"No transactions, no unit\" bullet.\n- `packages/lint/src/validate-action-body-capabilities.hook-and-tokens-37815.test.ts`: its census compares the source text of this wrapper, so two assertions follow the new signature. The capability check is still the leaf's first statement.\n\nRead first: the `__txBegin` leaf in `packages/runtime/src/sandbox/quickjs-runner.ts`.\n\n## Why\n\nAn author who asks for all-or-nothing on a database without transactions got neither: the callback ran, and a throw left the earlier writes in place.\n\nTurso's remote transport is the shipped case. Measured with the real driver as the engine's default, with no account and no network:\n\n| Transport | Opens a transaction | In-process `{ require: true }` |\n|---|---|---|\n| remote | no, `begin` returns `null` | refused, callback did not run |\n| local | yes | runs |\n\n## Tests\n\n- `quickjs-runner.test.ts`: with the option, refused on a `null` begin and on a `ctx.api` with no begin at all; unchanged when a transaction opens; satisfied when one is joined; and a body can catch the refusal by code and carry on. Without it (`transaction(fn)`, `undefined`, `{}`, `{ require: false }`) the callback still runs.\n- `action-body-transaction-rollup-child.integration.test.ts`: a real engine on SQLite, declared to have no transactions, through the real actions door. With the option it answers the code and writes 0 rows. Without it, the write made before the throw stays.\n\n<details><summary>Local readings</summary>\n\n- At f912a5b2, before merging main: the three runtime transaction files, 91 passed, 2 skipped (live Postgres cells).\n- Ablation, with `quickjs-runner.ts` put back to its previous version: 4 failed, all new cases. The new cases for an opened, a joined and an option-free call pass either way, as they should.\n- At 547bb0c7: the lint census file, 38 passed; `quickjs-runner.test.ts` and the actions-door file, 83 passed, 2 skipped.\n- `tsc --noEmit` and `check:test-typecheck` for `@objectstack/runtime`: exit 0 at f912a5b2. CI covers the current head.\n- The door's answer to the refused call: `400`, `ERR_TRANSACTION_UNSUPPORTED`, with the full sentence.\n- NOT MEASURED: a body running on Turso itself, reason: no account. The refusal in a body was measured on SQLite carrying the same declaration.\n- NOT MEASURED locally: the whole `@objectstack/runtime` suite, reason: too slow for the shared box. CI runs it.\n\n</details>\n\n## Acceptance notes\n\n- A body that already passes `{ require: true }` on a database without transactions used to run and is now refused. The published `HookApi.transaction` type already promised the refusal, so this is declared as a fix. The changeset says it.\n- The message names `<default datasource>` where the in-process one names the driver, because `begin` answers `null` without saying which driver it asked.\n\n## Verification\n\n`pnpm --filter @objectstack/runtime exec vitest run src/sandbox/quickjs-runner.test.ts src/sandbox/action-body-transaction-rollup-child.integration.test.ts`\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CaaV3bFQ3uorXZGbqK\n\n<!-- signed: repo:objectstack@os-bill · os-bill · session_01Utp6CaaV3bFQ3uorXZGbqK -->\n"
+}

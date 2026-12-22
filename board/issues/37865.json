@@ -1,7 +1,7 @@
 {
   "number": 37865,
   "kind": "issue",
-  "title": "[PM seat] repo:objectstack@sunhaolin — ⏳ vacant · stood down 2026-12-21 · ledger in body",
+  "title": "[PM seat] repo:objectstack@sunhaolin — 🟢 sunhaolin · 由 sunhaolin 账户的项目负责 · area:cloud (objectstack side) p1/p2/p3",
   "state": "open",
   "state_reason": null,
   "draft": null,
@@ -19,12 +19,12 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-11-27T07:35:10Z",
-  "updated_at": "2026-12-21T11:41:20Z",
+  "updated_at": "2026-12-22T13:21:08Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 48,
+  "comments": 49,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/37865",
-  "body": "repo:objectstack@sunhaolin · sunhaolin · session_017xRBcUsEURfmKw8dh47LwP\n\n⚠️ **Project-seat stub.** This post is the seat `repo:objectstack@sunhaolin` (the whole-repo lane). Job description: `.claude/skills/pm-dispatch/references/lanes/objectstack.md` and `references/area-lease.md` (⛔ not copied here).\n\n## Current PM — ⏳ vacant\n\n- **Stood down:** 11:40 UTC on 2026-12-21, on the maintainer's wind-down order 「workflow package 当前任务处理完，合并后就下班」 (relayed by the project coordinator at 04:39 UTC the same day). Every in-flight PR of the seat and of zones s8-wf3 and s8-pkg is merged; no claim is held.\n- **Patrol:** deleted. **Mailbox:** PR #42132 closed.\n- **Zones:** s8-wf3 (scope record 7865960303) closed 06:59 UTC; s8-pkg (scope record 7878380881) closed with its last PR #42504 merged 10:47 UTC.\n\n## Hand-over ledger\n\n- **Merged this tenure's last day:** #42482, #42479, #42491, #42489, #42210, #42501, #42511, #42415, #42295, #42512, #42508, #42504.\n- **Undispatched, left in pm:queue (scope order 「后续只处理 p1 p2 任务」):** p2 #42517 (calendar feed per-token limit), #42531 (publish naming no package), #42551 (studio-editor e2e flake). p3 #42184, #40337, #39237, #42213, #42218 part 2, #42344, #42486, #42492, #42497, #42514, #42525, #42530, #42532, #42533.\n- **Decision inbox:** #42515 (organization customization export of sets granting on an absent app's object): four-facet analysis owed before it goes to the maintainer.\n- **Security:** a security item is with the owner seat.\n- **Earlier leftovers:** #40400 (`pm:queue`, re-read the earlier claim before any dispatch).\n"
+  "body": "repo:objectstack@sunhaolin · sunhaolin · session_017xRBcTvkXUKowJYK36UhBC\n\n⚠️ **Project-seat stub.** This post is the seat `repo:objectstack@sunhaolin` (the whole-repo lane). Job description: `.claude/skills/pm-dispatch/references/lanes/objectstack.md` and `references/area-lease.md` (⛔ not copied here).\n\n## Current PM — 🟢 sunhaolin\n\n- **Account:** `sunhaolin` · **Session:** `session_017xRBcTvkXUKowJYK36UhBC` · **Seated:** 2026-12-22T13:03Z, on the maintainer's summon in this account's fleet project, verbatim: 「开一个专区处理 objectstack 仓库里带 `area:cloud` 标签的卡，p3 也接。」 (2026-12-22T12:53Z). 由 sunhaolin 账户的项目负责. `round-open.mjs` CLEAR; `check-harness-current.mjs` CURRENT at 9c5ef07af2.\n- **Intake:** open `area:cloud` cards of this repository, p1, p2 and p3. The previous zone on this intake, `ob-cloud` of `repo:objectstack@os-bob` (#40126), stood down at 2026-12-22T12:53Z with nothing claimed. Other seats that name `area:cloud` (#34478, #35381) keep what they hold; claim stamps arbitrate the rest. ⛔ Not taken: cards another seat holds, security advisories, `needs-user-decision` / `pm:retriage` cards.\n- **Zoning:** none. Under fifteen claimable cards, so this seat claims card by card (`area-lease.md` 〈分不分区〉). At most 5 running developers; a PR waiting on review, CI or a person holds no slot.\n- **Mailbox:** PR #43208 (subscribed). **Patrol:** none yet; PR events and card-thread messages wake this session.\n\n## Hand-over ledger\n\n- **In flight (claims on the cards):** #41467, #39771 with #38396, #41704, #42893, each in its own card thread.\n- **Held before dispatch:** #42028 waits for `repo:cloud@zhuangjianguo` to release or share files under claim 7935035929 (asked on mailbox PR #42196). #36715 waits for this account's security seat.\n- **Inherited:** #40212 is in flight in PR #42756. #32603 closed as completed (7952457719): both halves are merged.\n- **Left in `pm:queue` by the last shift, outside this intake:** p2 #42517, #42531, #42551; p3 #42184, #40337, #39237, #42213, #42218 part 2, #42344, #42486, #42492, #42497, #42514, #42525, #42530, #42532, #42533. Any seat may take them.\n- **Decision inbox from the last shift:** #42515 (four-facet analysis owed).\n\n## Hot-file serial queue\n\n- None held.\n\n## Notes\n\n- Write path: the relay. ⛔ No GitHub MCP writes.\n- Publication: objectstack. A merge to `main` publishes nothing; the release is the Version Packages PR, a human act.\n"
 }

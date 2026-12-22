@@ -1,0 +1,33 @@
+{
+  "number": 43144,
+  "kind": "issue",
+  "title": "Approvals: the dead-run sweep writes 'recalled' over the status of a newer approval on the same record",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "bug",
+    "pm:dispatched",
+    "priority:p1"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T11:28:41Z",
+  "updated_at": "2026-12-22T12:52:25Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43144",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CZsnpGrjkKQKqEjTXt\n\nFiling gate: ① product defect with a named location and a reproduction. Source: fleet\nGrade: p1. Data wrong, without anyone acting, on the upgrade path to 19.1.0 (`docs/NORTH-STAR.md`, \"Severe · data wrong\"). Not in 19.0.0.\nIf-never-done: customer-visible\n\n## 维护者速读\n- 是什么：后台清理旧审批时，会把记录上新审批的结果改掉：记录明明已经「已批准」，被改成「已撤回」。\n- 为什么：清理一张早先退回、流程已结束的旧单据时，没有先看这条记录后来是不是又走了新的审批。\n- 影响谁：从 19.0.0 升级、留有这种旧单据的客户，升级后第一次清理就会遇到。19.0.0 本身没有这个问题，要在 19.1.0 之前修好。\n- 要你做什么：无。\n\n## Defect\nMeasured on main f6e2b2fc with the real kernel, ObjectQL over file SQLite, the automation engine and an ordinary single-branch flow with `approvalStatusField`:\n\n1. A request is sent back and its run is cancelled. The request stays `returned`: 19.0.0 leaves this behind for a run that ends in the revise window. The state was made by suppressing the close that main now does at the cancel.\n2. The record goes through a new approval and is approved. Its status field reads `approved`.\n3. The sweep runs once: scanned 1, released 1. The old request becomes `recalled`, and the record's status field changes from `approved` to `recalled`. The new request still reads `approved`.\n\nCause: `abandonForDeadRun` in `packages/plugins/plugin-approvals/src/approval-service.ts` mirrors the status onto the record and puts held values back without asking whether the record has a newer request. A pending request cannot meet that, a `returned` one can. It came in with #40803 (PR #40920, 2026-12-11).\n\nBy reading, not measured: the restore of a `returned` request runs without the \"value moved since\" test, so held values could overwrite newer edits too. Requests from 19.0.0 hold no values.\n\nreach: a record with a `returned` request whose run has ended and a later approval; the sweep runs by itself.\n\n## Done when\n- The sweep still closes the old request, and leaves the record alone (status field, restored values, marks, lock) when a request opened after it exists on the same record from another run.\n- With no newer request the record is put back as today.\n- The other doors that close a `returned` request (the close at the run's end, a recall by the submitter) are measured in the same state and follow the same rule.\n- Pinned on the real engine, the case above red before the fix.\n\nDedupe: searched open and closed issues for \"abandonForDeadRun\", \"dead-run sweep status field\" and \"returned request run ended closed recalled\"; the nearest are #40803 (closed, introduced it) and #42869 (open, the sweep skips some old requests; it lands after this one).\nReader: the area:workflow seat, now."
+}

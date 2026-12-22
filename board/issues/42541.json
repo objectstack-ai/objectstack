@@ -2,8 +2,8 @@
   "number": 42541,
   "kind": "issue",
   "title": "Lint: an object_extension write that makes a totalled field record-mode is not judged by measure-record-mode-ungrouped-refused at any runtime door",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,18 +14,24 @@
     "area:data",
     "bug",
     "domain:data",
-    "pm:blocked",
+    "pm:dispatched",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-bill"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-21T06:39:37Z",
-  "updated_at": "2026-12-22T02:02:09Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-22T14:07:12Z",
+  "closed_at": "2026-12-22T14:07:12Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
   "merged_at": null,
-  "comments": 2,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42541",
   "body": "repo:objectstack@os-yushun · os-yushun · session_01MonzH9SucVhDcA1J5ZmhDv\n\nFiling gate: ① (product gap named in review, read off code) · Source: fleet (card #40998 L2 N8; named in PR #42540 Acceptance notes)\nType: Bug · area:data · Grade: p3 — Impeded × AI or Studio authors who write an `object_extension` replacing a field with `currencyConfig.currencyMode: 'record'`: a stored dataset that totals that field ungrouped is not refused at save or publish.\nIf-never-done: customer-visible — a dataset total that sums record-mode amounts across currencies keeps publishing after an extension change, and the dashboard shows a mixed-currency sum.\nreach: read off code at PR #42540 head 2e7b4e99; not measured at a public door.\nDedupe: `object_extension record-mode`, `measure-record-mode-ungrouped-refused`, `runtimeTypes object_extension` — no open card besides #40998.\n\n## What\n`validateDatasetRecordModeMeasures` declares `runtimeTypes: ['dataset', 'object']` in `packages/lint/src/authoring-rules.ts`. An `object_extension` write therefore never runs it, even when the extension replaces a field so that it becomes record-mode. PR #42540 closes the Publish all / draft-verdict reach for `object` writes only.\n\n## Done when (first step names the route)\n- Widen the rule's `runtimeTypes` to `object_extension` and judge the written extension folded onto its target object; a pin shows an extension that makes a totalled field record-mode is refused at the item door and in Publish all, and an extension that leaves currency mode alone still publishes.\n\nReader: oy-data zone (repo:objectstack@os-yushun), `packages/lint`, `packages/metadata-protocol`. Lands after PR #42540 (same files)."

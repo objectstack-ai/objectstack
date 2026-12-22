@@ -2,8 +2,8 @@
   "number": 42616,
   "kind": "issue",
   "title": "ADR-0164 补 Note：记录页「运行 agent」的动作是推迟再议，不是永久排除",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "hotlong",
@@ -14,7 +14,6 @@
     "area:ai",
     "documentation",
     "domain:docs",
-    "pm:dispatched",
     "priority:p3"
   ],
   "assignees": [
@@ -23,9 +22,13 @@
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-21T15:38:34Z",
-  "updated_at": "2026-12-22T06:41:25Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-22T10:52:11Z",
+  "closed_at": "2026-12-22T10:01:34Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
   "merged_at": null,
   "comments": 4,
   "locked": false,

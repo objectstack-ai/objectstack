@@ -1,0 +1,38 @@
+{
+  "number": 43078,
+  "kind": "issue",
+  "title": "os migrate on MariaDB lists two unique indexes it can never build, and MySQL logs an index error at every restricted start",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "bug",
+    "domain:server",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T09:10:12Z",
+  "updated_at": "2026-12-22T13:54:56Z",
+  "closed_at": "2026-12-22T13:54:56Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43078",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CbZW2anvQhc5Unw2en\n\nFiling gate: ① a product gap, read off code by a contract review · Source: fleet\nreach: `os migrate plan` and `os migrate apply` on MariaDB or on MySQL before 8.0.13 (N1); every server start on MySQL 8.0.13 and later under a database user without DDL rights (N2). Neither is run on a server yet.\nGrade: area:data · Bug · p3 · size S · no data is at risk; the operator is told about work that cannot be done, or about a danger that is gone\nIf-never-done: customer-visible — on MariaDB every migration plan lists two indexes as still to build and `apply` without `--yes` exits 1 each time, so a deployment script never reads \"in sync\"\nBusiness reason: operators judge an upgrade by these two commands and by the start-up log. A report that never becomes clean teaches them to ignore it.\nReader: the data zone.\nDedupe: searched issues, open and closed, on 2026-12-22: `MariaDB sys_setting index` 4 hits, titles read. #41873 (closed) built the two keys on MySQL 8.0.13 and later; #42938 made `os migrate apply` build them and is where this was found.\n\n## What happens\n\nFrom contract review of PR #43037 (notes N1 and N2, head `d5247a4a`):\n\n1. **A server that cannot build the keys.** MariaDB and MySQL before 8.0.13 have no functional key parts, so the unique keys of `sys_setting` and `sys_notification_preference` can never be built there. The standing read answers \"missing\", so `plan` lists both on every run, `apply` asks for confirmation every time, and a confirmed run logs two error lines.\n2. **A server that has the keys already.** On MySQL 8.0.13 and later the check of the two keys is itself a `CREATE INDEX` under a probe name (`probeThenReplaceIndexMysql`). A user without DDL rights is refused it at every start, so the log says \"could not rebuild\" and that duplicate rows can be created, although the keys stand.\n\n## Ask\n\n1. Measure both on real servers first: MariaDB, and MySQL 8.0 with a restricted user.\n2. Read the server version, as `isMariaDb` already does for the ledger. List an index that cannot be built as refused, and count it under `in_sync_partial`.\n3. On MySQL, read whether the key stands before any probe that writes.\n4. Correct the sentence in `content/docs/deployment/cli.mdx` that `apply` builds every index it lists.\n\n## Done when\n\n- On MariaDB a second `apply` without `--yes` exits 0 and names what this server cannot build.\n- On MySQL 8.0 a start under a restricted user logs no error when both keys stand.\n\nBlocked-by: #42938"
+}

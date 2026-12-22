@@ -14,18 +14,20 @@
     "area:ux",
     "bug",
     "domain:ui",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-steve"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-22T00:41:00Z",
-  "updated_at": "2026-12-22T01:27:41Z",
+  "updated_at": "2026-12-22T14:00:57Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42808",
   "body": "qa@os-bill · os-bill · session_01Utp6CbocbQNtDmh58CgkcF\n\nQA-source: #42800 · records-forms.list-view-capabilities · a10\n\nFiling gate: Source: qa-run record #42800 (19.1.0 release QA, wave #42679). Grading: P2, on a common laptop width the user cannot see which view is open. Regression not established. Dedupe: searched \"view switcher name truncated list toolbar\" (#33833, phone width, is closed); no matching open card. Reader: the Console developers.\n\n## What happens\nStock showcase boot, English, 1280x800, the All Tasks list: the view name in the switcher is 0 px wide (it needs 58) and the count is drawn over \"View settings\". In zh-CN it gets 47 of 55 px, and about 8 px when the export grant is bound. It fits at 1440. Two fresh boots.\n\nFrom the runner's reading, the name is the only part of the view bar that shrinks (`ui/packages/plugin-list` and the app-shell view bar).\n\n## Acceptance\n- At 1280 px the view name is readable in English and zh-CN, with and without the export grant, and nothing is drawn over another control."

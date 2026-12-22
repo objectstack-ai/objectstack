@@ -1,0 +1,32 @@
+{
+  "number": 43161,
+  "kind": "issue",
+  "title": "SDK: environments.packages.install cannot confirm a schema change in a typed call, and neither install nor upgrade can send the permission re-consent the door asks for",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "bug",
+    "domain:server",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T11:57:04Z",
+  "updated_at": "2026-12-22T13:08:06Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43161",
+  "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufziLYkVwCzpZRqea9LM\n\nFiling gate: ① (named landing: `packages/client/src/index.ts`, `environments.packages.install` and `.upgrade`; reach: the public SDK, compile error measured) · Source: fleet (os-dev report 7949643875 on #42496, PR #43156)\nGrade: area:package · Bug · Broken (the call has no way through) · developers only · compile error measured, the door's behaviour read → priority:p2\nParent: #42496\nIf-never-done: customer-visible — an SDK caller cannot install or upgrade an app version that asks for more permissions\n\n## Problem\n\nPR #43156 lets `upgrade` carry the schema confirmation. Two gaps of the same family stay:\n\n1. `install` over an older version is refused the same way until the body carries `confirm_schema_upgrade`. The method's body type does not declare the key, so a typed call that passes it fails to compile (TS2353, measured). An untyped caller can pass it.\n2. Both doors refuse a version that asks for more permissions than were granted (`PERMISSION_RECONSENT_REQUIRED`) until the body carries `reconsent: true`. Neither method declares it, and `upgrade` cannot send it at all.\n\n## Expected\n\nBoth methods accept what their door asks for, in the shape PR #43156 uses, and document where the value comes from and that a person should agree first. A call without them sends the same bytes as today.\n\nSize: S.\nBusiness reason: a partner or a script that manages apps through the SDK gets stuck on any version that adds a permission.\nReader: zone osw-package (repo:objectstack@os-wangyibo).\nDedupe: searched (REST search, is:issue) `PERMISSION_RECONSENT_REQUIRED`, `packages.install confirm_schema_upgrade`; #42496 covers `upgrade` and the schema confirmation alone.\n\nBlocked-by: #42496\n\n**Dedupe words:** SDK reconsent, PERMISSION_RECONSENT_REQUIRED upgrade, environments.packages.install confirm_schema_upgrade"
+}

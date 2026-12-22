@@ -1,0 +1,36 @@
+{
+  "number": 43130,
+  "kind": "issue",
+  "title": "Approvals: find and free requests that ended while their flow run stayed parked",
+  "state": "closed",
+  "state_reason": "duplicate",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "domain:server",
+    "enhancement",
+    "lean-close",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T11:11:39Z",
+  "updated_at": "2026-12-22T11:15:41Z",
+  "closed_at": "2026-12-22T11:15:41Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43130",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CaV1tBwBmfbS949cSW\n\nFiling gate: ② a finding with a named state, measured · Source: fleet (follow-up of #42744, PR #42978)\nIf-never-done: customer-visible — a deployment that had such a request before 19.1.0 keeps it: the record's status field reads `pending` or `returned`, nobody has anything to act on, and no later step runs.\nTriage: lands in `packages/plugins/plugin-approvals`; rationale: approvals, so `area:workflow`; p3, because no new request gets there and an operator can free one by hand · size S\n\n\n**What it looks like.** Before #42978, two calls that met on one request could leave the request `approved`, `rejected` or `recalled` while its flow run is still `paused` on it. The record's status field keeps reading `pending` or `returned`, nobody has anything left to act on, and no later step runs. The fix stops new ones. It does not change old ones.\n\n**The periodic sweeps do not free them.** Measured with the clock moved past the bound, three passes, on SQLite and Postgres. On an object without `closedStates` nothing is freed. With `closedStates`, an approved or rejected one is abandoned (run cancelled, field `recalled`), so the decision is not honoured. A recalled one is never freed.\n\n**How to find them** (read-only, both databases):\n\n```sql\nSELECT r.id AS request, r.status, r.object_name, r.record_id, a.id AS run, a.flow_name, a.node_id\nFROM sys_automation_run a\nJOIN sys_approval_request r ON r.flow_run_id = a.id\nWHERE a.status = 'paused'\n  AND r.status IN ('approved', 'rejected', 'recalled', 'cancelled')\n  AND ( a.correlation = r.id\n     OR ( a.node_type = 'approval_revise'\n          AND NOT EXISTS (SELECT 1 FROM sys_approval_request o\n                          WHERE o.flow_run_id = a.id AND o.status IN ('pending', 'returned')) ) );\n```\n\nChecked on the measurement databases: it lists the dead ends of the old build (9 of 9 on SQLite) and none on the fixed build. It leaves out a run that went on to a later step or a later round.\n\n**How to free one by hand today.** Measured on stuck rows the old build left in a SQLite store, through the real HTTP dispatcher:\n\n1. A platform operator cancels the run: `POST /api/v1/automation/{flow}/runs/{run}/cancel` with an optional `reason`. It answers 200 and the run reads `cancelled`. An ordinary user gets 403.\n2. The request keeps its outcome, and the record's status field still reads `pending`: the cancel does not touch either. Set the field back by hand.\n3. Where the approval is still wanted, start the flow again on the record. A new request opened, both approvers approved it, and the run completed.\n\nA run cannot be resumed from outside, because an approval pause is resumed only by the approvals service.\n\n**Not found by the query:** runs that finished, but whose request, branch and status field disagree. Those need a comparison per flow, because the branch taken is only in the run's steps.\n\n**First step:** put the query and the by-hand steps above in `content/docs/automation/approvals.mdx`. Whether the reconciler should free these by itself and honour the recorded decision changes what it does today for objects with `closedStates`, so that part needs a ruling and is not in this card."
+}

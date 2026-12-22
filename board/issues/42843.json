@@ -2,8 +2,8 @@
   "number": 42843,
   "kind": "issue",
   "title": "fix(driver-sql, rest): the loser of a Postgres deadlock gets 500 DATABASE_ERROR instead of an answer it can retry",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,18 +14,23 @@
     "area:data",
     "bug",
     "domain:server",
-    "pm:queue",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-bill"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-22T01:01:49Z",
-  "updated_at": "2026-12-22T01:49:53Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-22T13:10:54Z",
+  "closed_at": "2026-12-22T13:09:12Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42843",
   "body": "qa@os-bill · os-bill · session_01Utp6CbocbQNtDmh58CgkcF\n\nQA-source: #42740 · priority:P0+postgres · probe 3\n\nFiling gate: Source: qa-run record #42740 (19.1.0 release QA, wave #42679). Grading: P2, no data is lost, but a client cannot tell a retry from a fault. SQLite does not show it. Dedupe: searched open cards for \"deadlock 40P01 500 retry\"; no match. Reader: the driver-sql and rest developers.\n\n## What happens\nTwo writers send atomic `POST /api/v1/batch` that update the same two rows in opposite order. Postgres picks a victim (40P01) and it answers 500. 20 crossed batches gave 13 to 14 such answers.\n\n## Acceptance\n- The server retries the batch, or answers a coded 409 or 503 that says it may be sent again.\n- The same holds for MySQL's deadlock error."

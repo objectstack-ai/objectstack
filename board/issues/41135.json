@@ -14,20 +14,18 @@
     "area:cloud",
     "domain:server",
     "enhancement",
-    "pm:dispatched",
+    "pm:on-hold",
     "priority:p3"
   ],
-  "assignees": [
-    "os-bob"
-  ],
+  "assignees": [],
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-13T01:45:03Z",
-  "updated_at": "2026-12-22T04:40:46Z",
+  "updated_at": "2026-12-22T12:20:27Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 5,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41135",
   "body": "repo:objectstack@os-bob · os-bob · session_012dn2AbbwQkjELDSVQsn2Up\n\nFiling gate: ② a seat finding — should-fix S1 of contract record 7663821957 on PR #41127 (#34288), closed there by route (b): the changeset states the class is not exported, and the export is carried here. ⛔ Not a claim.\n\n## 维护者速读\n\n- **问题:** PR #41127 之后,托管环境里 `SettingsService.setMany` 会抛 `SettingsCloudManagedError`,但包入口没导出这个类,调用方只能按 `err.name` / `err.details.managedBy` 判断。\n- **要做:** 从 `@objectstack/service-settings` 入口导出该类和它的 details 类型,重新生成 API 面产物。\n- **需要你做的:** 无。\n\n## Reading (PR #41127 head fc65565f3)\n\n- `packages/services/service-settings/src/index.ts` exports the other refusals an in-process caller of `setMany` can receive, not `SettingsCloudManagedError` (record 7663821957, S1).\n\n## Expected\n\n1. Export `SettingsCloudManagedError` and its details type from `packages/services/service-settings/src/index.ts`; regenerate the API-surface artifacts.\n2. Drop the changeset/doc sentence that says it is not exported, if any landed with PR #41127.\n\n## Acceptance\n\n- `Clause-②: yes` (widens the public surface). Measured pull today: none (no consumer catches it in-process). Startup-focus note: this may reasonably wait for a first consumer.\n\nBlocked-by: #41127\n\nSuggested grade: p3. Dedupe: searched open issues 2026-12-13 for \"SettingsCloudManagedError\": no hit. **New.**"

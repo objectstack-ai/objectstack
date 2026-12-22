@@ -1,0 +1,35 @@
+{
+  "number": 43066,
+  "kind": "pull_request",
+  "title": "fix(pm): check-pr-ruling-ref retries a 5xx or dropped live read before it decides",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/s",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-jerry-ai"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T08:32:07Z",
+  "updated_at": "2026-12-22T10:23:50Z",
+  "closed_at": "2026-12-22T10:23:48Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T10:23:48Z",
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43066",
+  "body": "Fixes #42747\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化:用户无感;合并队列里的一项检查遇到 GitHub 偶发 5xx 或断连时会稍等重试,不再一次失败就把 PR 踢出队列。\n- 为什么做:车队工具链;上次一个受管 PR 因一次 503 被踢出合并队列,只能再等维护者点一次入队。\n- 出错会怎样:最坏是这项检查多等约 17 秒;它放行什么、拦什么完全不变,可直接撤回。\n- 要你做什么:无\n\n## What changes\n\n`scripts/pm/check-pr-ruling-ref.mjs`'s live reader (`liveGet`) now retries a 5xx answer or a dropped connection (status 0) after `RETRY_WAITS_MS` = 2 s, 5 s, 10 s: at most four attempts and about 17 s of waiting, well inside the 25-minute job. The last answer is the one judged, so a read that never answers is still exit 3 (PREREQUISITE NOT MET). A 4xx and any readable answer return on the first attempt, so what the check accepts or holds does not change. Each retry is said on stderr with the status it saw. `fetch`, `sleep` and the wait list are injectable through `main`'s deps, so the self-test drives the real reader with no network and no clock. The fix stays inside the existing function. The file is over 1,000 lines, and this is a fix to existing code, not a new concern, so it was not moved to a new module.\n\nThe reader is private to this file. `first-touch-sweep.mjs` and `label-write.mjs` import other exports from it and bring their own `get`, so nothing else changes.\n\n## Tests\n\nNew self-test battery `the live reader: a 5xx or a dropped connection is retried on a bounded schedule, a 4xx is final` (10 cases, floor pinned at 10). It drives `main` with a fake `fetch`:\n- 503 then 200 on the pull request read: exit 0, 2 attempts, one 2 s wait.\n- 502, 500 then 200 on a card read: judged on the 200 (exit 1, held as expected).\n- 503 on every attempt, on the pull request or on a card: exit 3, 4 attempts, waits 2/5/10 s.\n- 404 on a card: one attempt, no wait, read as not on this board, as before.\n- 403 on the pull request: exit 3, one attempt, no wait.\n- Dropped connection then 200: exit 0.\n- A readable answer that holds: one read, no retry.\n\n<details><summary>Self-test and ablation readings (HEAD 4e96d948)</summary>\n\n```\nnode scripts/pm/check-pr-ruling-ref.mjs --self-test   -> EXIT=0\n✓ check-pr-ruling-ref self-test: 123 cases pass across 11 batteries — offline, no network.\n```\n\nAblation: the retry loop's schedule was replaced on disk with an empty list (`for (const [i, ms] of [].entries())`), and the self-test turned red with 6 of 123 failing:\n```\n✗ ⭐ a pull request read that answers 503 then 200 is judged on the 200 and passes, after one wait — got [3,1,[]], want [0,2,[2000]]\n✗ …and the retry is said on stderr, with the status it answered — got false, want true\n✗ ⭐ a card read that answers 502, 500 then 200 … — got [3,1,[]], want [1,4,[2000,5000]]\n✗ ⛔ 503 on every attempt is still exit 3 — four attempts … — got [3,1,[]], want [3,4,[2000,5000,10000]]\n✗ ⛔ …and so is a linked card that answers 503 on every attempt — got [3,1], want [3,4]\n✗ ⭐ a dropped connection then a 200 is judged on the 200 and passes — got [3,1,[],false], want [0,2,[2000],true]\n```\nAfter restoring with `git checkout`, the self-test is green again (123 cases, EXIT=0).\n</details>\n\n<details><summary>Local gates (derived by dispatch-gates --commands, HEAD 4e96d948)</summary>\n\n`dispatch-gates --ran`: 64 derived, 61 run with exit 0, 3 NOT MEASURED, 0 unrun.\n- NOT MEASURED `node scripts/check-self-test-workflow-commands.mjs`: its child `check-adr-0087-registration.mjs --self-test` needs 7m40s on this shared box and hits the gate's spawn timeout (ETIMEDOUT). Run alone, that child exits 0.\n- NOT MEASURED `pnpm check:i18n-coverage`: exit 3, PREREQUISITE NOT MET. The workspace CLI and its 15-config build closure are not built, and this diff touches no package.\n- NOT MEASURED `pnpm check:pm-dispatch-gates`: its self-test went past the 560 s foreground timeout on the shared box.\n- `node scripts/check-nul-bytes.mjs`: OK.\n\nCI runs all three of these in full.\n</details>\n\n## Acceptance notes\n\n- Read the diff first: `liveGet` and its retry loop (around line 796), then the new battery just before `the dispatch hold` battery.\n- Changeset: `skip-changeset`, because root `scripts/pm` is not published.\n- Other live GitHub readers with a single-shot read and no 5xx retry were found while checking whether this reader is shared. They are noted here and not changed (outside this card's file surface): `scripts/check-closing-target-claim.mjs` (`githubApi`), `scripts/check-single-claim-paths.mjs` (`githubApi`), and the seat tool `scripts/pm/first-touch-sweep.mjs` (`liveGet`). `scripts/check-issue-citations.mjs` already retries. No transient-5xx failure was observed on any of them, so this is a reading, not a reproduction.\n\n## Verification\n\nTwo-minute check: `node scripts/pm/check-pr-ruling-ref.mjs --self-test`. Expect `✓ check-pr-ruling-ref self-test: 123 cases pass across 11 batteries`.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01TsNV8CK47GXvD6SMGzNoyw\n"
+}

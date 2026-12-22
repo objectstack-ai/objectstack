@@ -1,0 +1,33 @@
+{
+  "number": 43209,
+  "kind": "pull_request",
+  "title": "fix(plugin-approvals): two co-signers who approve at the same moment no longer leave the flow waiting",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T13:08:20Z",
+  "updated_at": "2026-12-22T13:10:33Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43209",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wg9igRwiNX8BbTsbT1hBchHU)_\n\nFixes #43193\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:会签步骤里两个人同时点同意,以前申请显示「已通过」但后面的流程可能一直停住,其中一人还会看到报错;现在两个人都正常收到结果,流程接着走,而且只走一次。\n- 为什么做:这是会签审批的可靠性问题,流程停住后没有任何提示,客户只能自己发现。19.0.0 也有,赶得上就进 19.1.0。\n- 出错会怎样:最坏是待办名单里多留一行,申请本身不受影响,下次启动自动清掉;撤回本次改动即恢复原样,不涉及数据迁移。\n- 要你做什么:无\n\n## What changes\n\nA request's pending approvers are mirrored into an index, one row each. The last two co-signers both read those rows and then both take the earlier voter's row out. `syncApproverIndex` deleted with `{ where: { id }, multi: true }`. The engine reads a plain `where.id` as a delete by id, `multi` or not, so the second call got `RECORD_NOT_FOUND`. When that was the call that completed the step, it stopped after its decision was recorded and before the status field was written and the run resumed.\n\nNow the delete names the row as `{ id: { $in: [row.id] } }`, which is a predicate: a row that is gone is no rows. Any other error still comes through. The engine is unchanged.\n\n**The same delete at start.** `rebuildApproverIndex` deletes by a plain id too, without `multi`. When another process took a row out first, the rebuild stopped half-way with one `warn`, and the rows after it were not repaired until the next start. It has the same one-line fix.\n\n**A test double.** The hand-written engine in `approval-service.test.ts` matched only a plain id, so it answered \"nothing deleted\" for the new form. Its delete now goes through the engine's own `assertEngineDeleteDispatch`, which takes its row off the debt list of `check:engine-double-contract` and onto the pinned one.\n\nFirst read: `syncApproverIndex` in `approval-service.ts`.\n\n## Tests\n\nIn `approval-transition-race-42744.integration.test.ts`, on the real kernel, engine, automation service and approval node. The order is fixed, not timed: each call is held at its first delete on the index, so both have read the rows before either takes one out.\n\n| Case | Before | After |\n|---|---|---|\n| both of two, and the last two of three; through `decide`, and through approval links; the earlier voter clears first | the last voter gets an error, the request is `approved`, the run stays paused | both answered, the run goes on once |\n| the same four, the last voter clears first | the run goes on, the earlier voter gets an error for a vote that counted | both answered, the run goes on once |\n| an index rebuild that meets a row already gone | stops with an error | finishes, and drops the rest |\n\nNine cases on SQLite and the same nine on PostgreSQL 16: 18 red before, 18 green after. The PostgreSQL half runs where `OS_TEST_POSTGRES_URL` is set. No CI job sets it for this package, so CI skips it and says so; the run here is the evidence.\n\n## Acceptance notes\n\n**The other writes with `multi: true` and `where.id`** (all of the plugin outside tests). Measured on both databases:\n\n| Write | Its `where` | Row gone | Guard missed |\n|---|---|---|---|\n| `keepRunsRead`, `approval-service.ts` | id and the snapshot as read | `0`, no error | `0`, no error; it reads again and retries |\n| the restore, `prior-values-restore.ts` | id and a guard | `0`, no error | `0`, no error; it reads again, and a missing record is told as unreadable |\n\nA second key in `where` makes these predicate writes, so neither can meet this error. Both are left as they are.\n\n**A request already stranded this way can be continued.** Its run was never resumed, so it still waits at the step. `ApprovalService.continueRestoredRun(requestId)`, called in the server process, resumed it down the approve branch to its end on both databases; a second call is refused. Three limits, measured:\n\n- It has no REST route and no command, by an earlier ruling, so it takes a script on the server.\n- It does not write the record's status field, which stays `pending` and has to be set by hand.\n- Nothing reports the request: `inspectStrandedRequests` skips a run that is still paused, and the dead-run sweep reads pending requests. To find them, look for requests that are `approved` or `rejected` whose own run is `paused` at the request's step.\n\n## Verification\n\n- Whole package `@objectstack/plugin-approvals`, with PostgreSQL: 3346 tests. The first run had 12 failures, all in `approval-service.test.ts` from the double above; after its fix that file passes, 574 of 574. No product code changed after the whole run.\n- `typecheck` of the package and `eslint` on the changed files: green.\n- 18 repository gates that read the changed files: green. The rest of the derived list is left to CI.\n- `git merge-tree` against #43138, #43183 and #43153, which edit the same file elsewhere: no conflict.\n- Two-minute check: `pnpm --filter @objectstack/plugin-approvals exec vitest run src/approval-transition-race-42744.integration.test.ts`. Expect every case green, and the PostgreSQL block skipped without the variable.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CbTbaphHwTR1saqnme\n\n<!-- signed: repo:objectstack@os-bill · os-bill · session_01Utp6CbTbaphHwTR1saqnme -->\n"
+}

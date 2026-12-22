@@ -2,8 +2,8 @@
   "number": 42867,
   "kind": "issue",
   "title": "Redis cluster lock: a holder can get a lower fencing token than the holder before it",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -23,11 +23,15 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-22T01:35:26Z",
-  "updated_at": "2026-12-22T06:34:40Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-22T10:32:31Z",
+  "closed_at": "2026-12-22T10:32:31Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 4,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42867",
   "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CbZW2anvQhc5Unw2en\n\nFiling gate: ① a product defect, reproduced · Source: fleet\nreach: public entry `ILock.acquire` on the Redis cluster driver, for a caller that hands `fencingToken` to a resource. Measured on redis-server 7.0.15 before and after PR #42754: a waiter took token 2, a later caller took 3, got the lock and released it, and the waiter then held the lock with 2.\nGrade: area:data · Bug · p3 · size S · no caller in this repository compares tokens, so nothing answers wrongly today; the shipped contract text is untrue on this driver\nIf-never-done: shipped-text — `packages/spec/src/contracts/cluster-service.ts` says the token is monotonically increasing and tells the reader to let a resource reject lower tokens; on this driver that can refuse the holder and accept the expired one\nBusiness reason: a plugin author on a multi-replica deployment who follows that text to protect an outside resource gets the opposite of the protection it promises.\nReader: the data zone, one small PR after #42754 merges.\nDedupe: searched issues, open and closed, on 2026-12-22: `RedisLock waitMs` 2 hits, `fencing token` 5 or more hits (first 6 read). #41718 is the counter's expiry, not the order of tokens. No card carries this.\n\n## What happens\n\n`RedisLock.acquire` (`packages/services/service-cluster-redis/src/lock.ts`) takes the token in one round trip and the lock in a later one. Between the two, another caller can take a higher token and hold the key first.\n\n- The holder is refused: A waits with token 5, B takes 6, holds and releases, A then holds with 5. A resource that remembers 6 refuses A.\n- The expired holder is accepted: as above, but B stalls past its TTL. B's late write carries 6 and passes, and A is refused after it.\n- `waitMs` is not needed: the first caller's `SET` only has to arrive after the second caller took and released the key, for example queued across a reconnect.\n\nThe memory driver takes the token when it grants the lock and is not affected. Found by the developer of #41718 and widened by the contract review of PR #42754 (record 7933148663).\n\n## Ask\n\nTake the token in the step that takes the lock, so that a later holder always has a higher token. If the lock and the counter cannot share one step (a separate `counterClient`, or keys in different cluster slots), say in the contract text and in `content/docs/kernel/cluster.mdx` what order the driver does give.\n\n## Done when\n\n- A real-redis test pins both orders above, or the text states the limit.\n- The expiry of the counter and the restart above every issued token (PR #42754) still hold.\n\nBlocked-by: #42754"

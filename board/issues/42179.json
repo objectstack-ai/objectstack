@@ -13,18 +13,20 @@
   "labels": [
     "area:package",
     "domain:server",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-wangyibo"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-19T13:19:16Z",
-  "updated_at": "2026-12-20T07:25:01Z",
+  "updated_at": "2026-12-22T14:00:47Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 3,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42179",
   "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qibvdvatdXFXe1sSbmiv\n\nFiling gate: ① (named landing: `packages/metadata-protocol/src/metadata-diagnostics.ts` `withDisabledExtensionsFolded` docblock; `packages/objectql/src/registry-top-level.ts` `ObjectExtensionFoldOptions.includeDisabledExtensions` docblock; `packages/objectql/src/protocol-withheld-extension-fields.test.ts`; read at PR #42126 head 3611a65a) · Source: fleet (contract review N2 and N7 in 7866683765 on PR #42126; os-dev report r2 7867714093 on #40959)\nGrade: area:package · Docs/tests · Minor (two comments state the opposite of the gate; one door has no real-engine pin) · read, not run → priority:p3\nParent: #40959\nBlocked-by: #42126\nBlocked-by: #41890\nIf-never-done: shipped-text — a developer reading `withDisabledExtensionsFolded` or `includeDisabledExtensions` is told only view (and form) writes are judged against the storage fold, while PR #42126 makes it five types (`JUDGED_AGAINST_STORAGE_FOLD` in `protocol-authoring-gate.ts`). A change made on that word can drop the fold for dataset, report or dashboard with no real-engine pin to catch it.\n\n## Finding\n- `metadata-diagnostics.ts`: the docblock says \"⛔ View and form writes ONLY\". It is held by #41890's claim, so PR #42126 left it.\n- `registry-top-level.ts`: the docblock says the gate \"reads it on a `view` write ONLY\".\n- `protocol-withheld-extension-fields.test.ts` pins this door for view and form over a real engine. Dataset, report and dashboard are pinned only over a registry double in `protocol-authoring-gate.withheld-field-readers.test.ts`.\n\n## Expected\n- Both docblocks name the five types and point at `JUDGED_AGAINST_STORAGE_FOLD`, keeping the reason flows, formulas and validation rules stay out. The exact replacement lines are in the os-dev report r2 (`n2_docblock_lines`, /mnt/project-files/card-40959/os-dev-report-r2.json).\n- The real-engine file gains three cases for each of the three types: with P off a rename saves, a typo is refused by its own rule, and with P on nothing changes.\n\nDedupe: searched (REST search, is:issue is:open) `withDisabledExtensionsFolded docblock` and `protocol-withheld-extension-fields dataset` — none.\n\n**Dedupe words:** withDisabledExtensionsFolded docblock includeDisabledExtensions view ONLY storage fold five types real engine save door withheld dataset report dashboard"

@@ -1,0 +1,35 @@
+{
+  "number": 43191,
+  "kind": "pull_request",
+  "title": "fix(service-automation,trigger-record-change)!: at the record-change chain limit, the write is refused, not only the run",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "needs:dogfood-battery",
+    "security",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T12:36:39Z",
+  "updated_at": "2026-12-22T14:04:03Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43191",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjsVcfWRG8QZp6D5B6rQXnxhE)_\n\nGHSA-j3rc-vjgv-rcv8\n\nClause-②: no (narrowing)\nMetadata-protocol: semantic\n\n**BREAKING**: inside a chain of record-change runs that is at its limit, a write that would start one more run is refused before anything is stored. No authorable key, error code or status is added. The exported `FlowTriggerBinding` type gains one optional member, `refuseWrite`, which a trigger may ask ahead of a write.\n\n## 维护者速读\n\n- 流程连环触发到第 16 次时，如果再写一条会触发下一个流程的记录，这次写入会在保存前被拒绝。\n- 为了守住一条规则：一条记录保存了，该为它跑的流程就一定跑过。\n- 流程作者会在写入方流程的运行历史里看到一条失败记录，写明哪个流程没有启动、在哪个对象上，以及怎么改。\n- 平台自己写的行（运行历史、审计、投递状态）照常保存。只影响一小时内连环触发满 16 次的流程，改动可直接撤回。\n- 要你做的事：无。\n\n## What changes\n\n- **The refusal.** The record-change trigger asks the engine ahead of a write that would start a flow (`FlowTriggerBinding.refuseWrite`), in a before hook that runs ahead of every other. At the limit the write is refused: create, update and delete, for a before-save and an after-save flow alike, and for a write a script or an app hook makes inside the run.\n- **Roll-ups.** A write whose roll-up updates a parent that a flow starts on is refused too, before the child is stored, also through an object between them. This is one middleware and not a hook on each child object, because a hook would turn a bulk write of children into a per-row dispatch with that dispatch's ceiling.\n- **What stands.** A row on an `engine-owned` or `append-only` table, and the roll-up it causes. Only the run is refused, and recorded as before.\n- **The start condition is not evaluated.** The record can still change before it is stored.\n- **What the author sees.** The step that wrote fails with the limit's text, which names the flow that did not start, its object and the newest flows of the chain. That failed run is the one record of the refusal.\n- The flows docs page states the rule.\n\nRead first: `start()` and `guardRollUp` in `record-change-trigger.ts`, then `recordChangeWriteRefusal` in `record-change-chain.ts`. The risk is a write refused whose flow would have been skipped by its start condition.\n\n## DELIBERATE CORRECTION\n\n`.changeset/record-change-chain-limit.md` ships in the same release and described the earlier behaviour. Two sentences are corrected, nothing else:\n\n1. Old: \"The records already written stay, and the write that would have started it succeeds.\"\n   New: \"The records already written stay, and the write that would start it is refused before anything is stored.\"\n2. Old: \"A `failed` run without steps in the refused flow's run history, whose error names the newest flows of the chain, and an `error` line in the server log.\"\n   New: \"A `failed` run in the history of the flow that made the write, whose error names the newest flows of the chain. The server log has a `warn` line for the refused write and an `error` line for the failed run.\"\n\nChangeset-correction: .changeset/record-change-chain-limit.md — this PR refuses the write itself, so the note's sentences that the write succeeds and that the failed run is in the refused flow's history are no longer true\n\n## Tests\n\n- `record-change-chain-limit.test.ts` (trigger package), 18 cases over the real engine and driver: the rule for a create, an update and a delete, single and multi-row, for before-save and after-save flows, for a script and a hook as the writer, and for roll-ups; the writes that go through; and that a bulk update and a bulk delete outside a chain meet the engine's per-row ceiling (10,000 rows) where they met it before. That last case also passes with the trigger of `main`.\n- `record-change-chain.test.ts` gains two cases on what a trigger is given to ask.\n- `record-change-chain-limit.dogfood.test.ts`: the rule in the assembled product, over REST.\n- One expectation in `array-form-refusal-end-to-end.test.ts` changed: an armed flow now registers its before hook too.\n- Full suites on the previous base, with the same diff: trigger package 212, service-automation 4,925, plugin-approvals 3,273, all passed. On this base: the trigger package (212) and the related service-automation files (253). The full service-automation suite did not finish within my time limit on this base and is left to CI.\n\n## Acceptance notes\n\n- The failed run is in the history of the flow that wrote; the server log has a `warn` line for the refused write and an `error` line for the failed run.\n- An armed after-save flow now has a before hook on the same object. The per-row dispatch and its ceiling were already there for the after hook, so no bulk write newly meets them; above the ceiling, the refusal now names the before event instead of the after event.\n- This narrows what a run may write, so the dogfood battery is worth running on the landing head.\n\n## Verification\n\n`pnpm --filter @objectstack/trigger-record-change exec vitest run src/record-change-chain-limit.test.ts` should print 18 cases passed.\n\nDerived gates ran locally in two parts, 56 of them on this base. The two `check-empty-changeset --base` runs are red locally, because they read no PR body; the `Changeset-correction:` line above settles the note. Not measured locally, left to CI: `check:dts-closure` (packages not built here), `check-plugin-teardown-shape --self-test` (needs a commit the shallow clone lacks), and `check:changeset-gate-self-tests`, `check:query-options-erasure` and the ADR-0087 self-test (over my 280 s limit).\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcU1gheustbNUPiL4LJ\n\n<!-- signed: security@sunhaolin · sunhaolin · session_017xRBcU1gheustbNUPiL4LJ -->\n"
+}

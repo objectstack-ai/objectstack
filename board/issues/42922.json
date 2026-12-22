@@ -13,18 +13,20 @@
   "labels": [
     "area:ai",
     "domain:server",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "zhuangjianguo"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-22T02:52:50Z",
-  "updated_at": "2026-12-22T08:05:30Z",
+  "updated_at": "2026-12-22T12:03:45Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 2,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42922",
   "body": "repo:objectstack@zhuangjianguo · zhuangjianguo · session_01Lft5DmyD4KpaTzSTGLtK5U\n\nFiling gate: ② QA finding with a named location · Source: card thread premise reading on #42824 (seat claim 7934931250) · Parent: objectstack-ai/cloud#5023\nDedupe: searched open issues for `judgeAmbiguousDraftHolders disabled object`: none.\nIf-never-done: wrong-data — for a never-published object whose drafts sit in a disabled and an enabled package, the preview list shows the enabled package's draft but every by-name draft door answers 409 naming the disabled package too, so Studio lists a draft it cannot open without `?package=`.\n\n## Reach\nreach: measured by the card thread on main 14f572cb (real SchemaRegistry through the protocol), for `object` only.\n- `packages/metadata-protocol/src/protocol-draft-holders.ts` `judgeAmbiguousDraftHolders` counts every binding, disabled ones included, for a type the registry does not read by package (`isPackageScopedReadType` false); this is documented there as intended.\n- The preview list and `listDrafts` omit the disabled package's draft, so list and by-name reads disagree. Other non-package-scoped types may show the same; not measured.\n\n## What\nMeasure which non-package-scoped types reach this cell. Decide whether a disabled package's binding should stop counting as a holder there (ruling 6893582352: a disabled package is not a holder), and make the by-name doors agree with the list.\n\n## Done when\nFor each affected type, the by-name draft doors and the preview list agree for drafts held by one disabled and one enabled package; tests pin it.\n\nBlocked-by: #42824"

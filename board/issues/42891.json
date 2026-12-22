@@ -2,9 +2,9 @@
   "number": 42891,
   "kind": "pull_request",
   "title": "fix(spec): a retirement hint names a start version that replays nothing already applied",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
-  "draft": true,
+  "draft": false,
   "author": {
     "login": "objectstack-fleet[bot]",
     "id": 332303061,
@@ -13,6 +13,7 @@
   "labels": [
     "documentation",
     "needs:contract-review",
+    "pm:awaiting-merge",
     "protocol:ai",
     "protocol:data",
     "protocol:system",
@@ -28,11 +29,15 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-22T02:11:51Z",
-  "updated_at": "2026-12-22T08:01:07Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
-  "comments": 16,
+  "updated_at": "2026-12-22T13:00:22Z",
+  "closed_at": "2026-12-22T13:00:19Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-22T13:00:19Z",
+  "comments": 19,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/42891",
   "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjsEVmaEXd5gF765LBPDBnuxn)_\n\nAdvisory: GHSA-4jvv-47cr-3jj3\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:已在 19.0.0 的应用升级到 19.1 时,被拒的旧写法给出的升级命令从自己所在的版本开始,只列出新增的改动。\n- 为什么做:提示应当只让人重做还没做过的步骤;这是 19.1 发版前要修的一项。\n- 出错会怎样:只有提示文字变了,接受和拒绝的写法都没变,可以直接撤回。\n- 要你做什么:批准(其中两条待发布说明本身记录了写法收紧,合并队列因此要你点头)\n\n## What changes\n\n**The rule: a retirement hint names a start version that replays nothing the app has already applied.** A key retired after 19.0.0 now prints `os migrate meta --from 19.0`; it printed `--from 18`.\n\n- **Texts.** In `packages/spec` each prescription is its own string. The ones corrected are `agent.access`, `agent.permissions`, `sharing.password`, `sharing.allowedDomains`, the relationship field's `relatedList` layout values, `relatedListTitle`, `relatedListColumns`, `inlineTitle`, `inlineEdit`, `inlineColumns` and `inlineAmountField`, the two translation keys, and `totalField` without `amountField`. Each also says that an app coming from 18.x starts from 18.\n- **A value 19.0.0 already refused keeps its own start.** Only an 18.x source can hold a boolean `field.inlineEdit`, so that value still names `--from 18`, which replays the conversion that deletes it. `retiredKey()` takes an optional second argument for this.\n- **The one composed hint.** The boot warning for a stored translation (`packages/core/src/fallbacks/authored-translation-sync.ts`) computed the start as one below `toMajor`. It now reads the conversion's `retiredAfter`, by the same rule. For a translation conversion retired on the 18.x line it therefore names that release too (`18.1`, `18.2`).\n- **Pin.** `retired-key-removal-version.pin.test.ts` derives the start from each conversion's `retiredAfter`, for every retirement after 19.0.0. It also composes the chain from the start each text names, and asserts that the chain holds the entry and nothing retired before it. A later retirement that names the wrong start fails here. The core warning has its own case. The sentence pin accepts `N.m` and `N.m.p` beside a bare major. That made it read one semantic ledger entry from `main` (`inline-grid-total-only-where-declared`), whose true sentence lists sites and has no edit to `--write`. The pin now takes that shape, in semantic entries only.\n- **Docs.** `fields.mdx` and `field-types.mdx` name the same start. The generated references are regenerated.\n\nNo schema, conversion or command behaviour changes.\n\nThe published skills name the old start for the same keys. Their correction is a separate, governed pull request. It is not open yet: it opens right after this one merges, and it lands before 19.1.0.\n\n### DELIBERATE CORRECTION\n\nTen pending release notes named the old start for these same keys. In each, only the start version changes, from `--from 18` to `--from 19.0`:\n\n| Note | Corrected text |\n|:--|:--|\n| `41413-field-related-list-placement-retired.md` | \"(protocol 19, `field-related-list-placement-removed`, `os migrate meta --from 19.0`)\" |\n| `41414-fk-form-grid-keys-retired.md` | \"`os migrate meta --from 19.0`, stored rows and built artifacts\" and \"`os migrate meta --from 19.0` lists the entry `field-inline-grid-keys-to-placing-group`\" |\n| `41414-fk-title-keys-retired.md` | \"(protocol 19, `field-title-keys-to-parent`; `os migrate meta --from 19.0`, stored rows and built artifacts)\" |\n| `41415-related-list-columns-retired.md` | \"(protocol 19, `field-related-list-columns-to-parent`; `os migrate meta --from 19.0` and built artifacts)\" |\n| `41466-total-field-requires-amount-field.md` | \"`os migrate meta --from 19.0` lists the entry `master-detail-amount-field-defaulted`\" |\n| `41948-master-detail-total-edges.md` | \"`os migrate meta --from 19.0` lists the entry `master-detail-amount-field-defaulted`\" |\n| `42314-placing-group-served-pair.md` | \"A project upgraded with `os migrate meta --from 19.0` may see a value land on a different group\" |\n| `42373-title-keys-split-and-first-tab.md` | \"(`os migrate meta --from 19.0`, stored rows and built artifacts)\" |\n| `agent-access-permissions-retired.md` | \"`os migrate meta --from 19.0` lists the edits for existing sources\" |\n| `form-sharing-password-domains-retired.md` | \"`os migrate meta --from 19.0` lists the edits for existing sources\" |\n\nNone has been consumed by a release: `@objectstack/spec` on `main` is 19.0.0, and all seven conversions carry `retiredAfter: '19.0.0'`. `Check Changeset` is red for this reason.\n\n## Tests\n\n- The extended pin failed on all seven conversions before the texts changed, and passes after.\n- Full `@objectstack/spec` suite: 32,653 tests passed in 1,078 files (one file skipped), after merging `main`. Full `@objectstack/core` suite passed. `typecheck` passed in both.\n\n## Acceptance notes\n\n- Refusals for keys retired on the 17.x and 18.x lines keep naming the major. This PR does not change them.\n\n## Verification\n\nRead first: `packages/spec/src/shared/retired-key-removal-version.pin.test.ts` (`migrateStart` and the chain case), then `packages/spec/src/data/field.zod.ts`.\n\nTwo minutes: `pnpm --filter @objectstack/spec exec vitest run src/shared/retired-key-removal-version.pin.test.ts`. Every case passes. Change one `--from 19.0` back to `--from 18` and its conversion's case fails.\n\n<details><summary>Local gates</summary>\n\nThe derived gate list (129 commands) ran locally on the merged tree. `check-empty-changeset` is red by design (above). `check:dts-closure` was red on declaration files missing from the local `dist` of `plugin-pinyin-search`, which this diff does not touch; CI builds it fresh. NOT MEASURED locally, left to CI, because they need wider builds: `check:dual-build-cjs-loads`, `check:i18n`, `check:i18n-coverage` and `check:i18n-walk-parity`. Every other command passed.\n\n</details>\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcUGyhzavWyrzRwbaEm\n\n<!-- signed: security@sunhaolin · sunhaolin · session_017xRBcUGyhzavWyrzRwbaEm -->\n"

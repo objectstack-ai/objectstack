@@ -1,0 +1,36 @@
+{
+  "number": 43120,
+  "kind": "pull_request",
+  "title": "fix(studio): the Pending tab no longer says your own saves go live at once",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T10:52:51Z",
+  "updated_at": "2026-12-22T13:54:56Z",
+  "closed_at": "2026-12-22T13:54:54Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T13:54:54Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43120",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9QEpNg4MyQR42a8prhjBzBi)_\nFixes #42696\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n用户能看到什么变化：在 Studio 打开软件包的「待发布」页，说明从「你自己保存的修改会立即生效」改成「这里的修改发布后才生效，包括你自己保存的部分修改，例如权限集」；「无代码搭建」帮助页的对应说明一并改正。\n为什么做：替搭建应用的人解决误导；照旧说明，他保存权限集后不会去发布，权限一直不生效。\n出错会怎样：只有这句中英文说明和帮助页的一条说明变了，哪些保存要等发布没有变；可以直接撤回。\n要你做什么：无\n\n## What changes\n\nOne message, `engine.studio.overview.pendingNote`, in English and Chinese. It said a person's own saves go live at once, above a list that can hold that person's own permission set.\n\n- en: \"Changes here take effect only when you publish them: what the AI assistant drafted, and some of your own saves, such as permission sets.\"\n- zh: 「这里的修改发布后才生效：包括 AI 助手做的修改，以及你自己保存的部分修改，例如权限集。」\n\nNo component change. The sentence does not depend on what is listed, and it gives one example instead of a list that would go stale. Which saves are drafts is unchanged.\n\nThe help page `content/docs/build-without-code.mdx` said the same wrong thing. Its bullet \"Your saves go live; the AI assistant's drafts wait\" now says most saves go live at once, and names the ones that wait on the Pending tab until someone publishes them. The sentence about a Save that removes a published field is kept. No other sentence on that page was wrong this way.\n\nFiles:\n\n- `ui/packages/i18n/src/namespaces/studio/en.ts`\n- `ui/packages/i18n/src/namespaces/studio/zh.ts`\n- `content/docs/build-without-code.mdx`\n- `.changeset/studio-pending-tab-copy.md`\n\n**What each save does, read from the code** (paths under `ui/packages/app-shell/src/views/`):\n\n| A person's save in Studio | Result | File that decides |\n|---|---|---|\n| Permission set, Access group | draft, waits for the package's publish | `studio-design/access/studioAccessWrites.ts` (`saveSetDraft`) |\n| Position, Access group | draft | the same `saveSetDraft`, called by `studio-design/access/StudioAccessPositionPage.tsx` |\n| Email template or translation; on an installed package also a customized dataset, view, dashboard, report or page | draft, autosaved | `studio-design/StudioBundleItemEditor.tsx` |\n| New dataset made from a widget's dataset picker | draft | `studio-design/datasetCreate.tsx` (`saveDatasetCreate`, Studio path) |\n| Public form | draft, with a Publish button of its own | `studio-design/publicForm/PublicFormsDesigner.tsx` |\n| Object | live at once | `studio-design/DataPillar.tsx` (`publishSavedItem`) |\n| Record hook | live at once | `studio-design/objectHooksBuffer.ts` |\n| Flow | live at once | `studio-design/AutomationsPillar.tsx` |\n| Default sharing | live at once | `studio-design/PackageOwdOverviewPanel.tsx` |\n| View, dashboard, report, page and other types on the item page | live at once | `metadata-admin/ResourceEditPage.tsx` (`publishDetailSave`) |\n\nThe AI assistant's drafts are the case the old sentence already described.\n\n## Tests\n\nThe test results below were read at `2058895e`, before the docs bullet and a merge of `main`; the docs commit changes no code. At `109ed88c`, the docs gates derived for the page ran and passed (`check:docs`, `check:doc-authoring`, `check:doc-anchors`, `check:doc-frontmatter` and the rest).\n\n- `StudioPackageOverview-37454.test.tsx`: 60 passed.\n- `packages/i18n/`: 116 files, 2024 passed, 13 skipped (key parity and wording suites included).\n- `ui/scripts/`: 175 files, 5258 passed, 2 skipped.\n- `@object-ui/i18n` type-check: passed (`tsc --noEmit` and the test config).\n\nNo new test: a copy change, and the repository does not pin wording. No ablation for the same reason.\n\n## Screenshots\n\nThe real page and the real pending list on a temporary page with stubbed answers (one permission set and one object pending), light theme, zh and en. Files are in the seat's project folder `objectstack-seat-os-steve/card-42696/`:\n\n- `pending-tab-zh-1280.png`, `pending-tab-en-1280.png`: the note is one line in Chinese and two in English.\n- `pending-tab-zh-390.png`, `pending-tab-en-390.png`: it wraps to two and three lines.\n\nNothing is cut off and the page does not scroll sideways.\n\n## Acceptance notes\n\nNone.\n\n## Verification\n\nRead first: the one-line hunks in `ui/packages/i18n/src/namespaces/studio/en.ts` and `zh.ts`. Then the one bullet in `content/docs/build-without-code.mdx`. The risk is wording only.\n\nTwo-minute check: in Studio, open a package, Access, Permission sets, change a set and save it, then open Overview, Pending. The set is listed, and the note above it says such saves wait for a publish.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmP1VHjxoRVrubqYvxQ\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmP1VHjxoRVrubqYvxQ -->\n"
+}

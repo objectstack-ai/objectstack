@@ -1,0 +1,30 @@
+{
+  "number": 43217,
+  "kind": "issue",
+  "title": "The console waits through a starting environment on a page that is already open",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "pm:blocked",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T13:18:51Z",
+  "updated_at": "2026-12-22T13:18:51Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43217",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nBlocked-by: #43216, objectstack-ai/cloud#6114, #42717\n\n## Ruling\nThe maintainer ruled in the seat's direct chat on 2026-12-22, accepting all six recommended points: 「都按推荐」. The six points:\n1. The signal is the existing `ApiErrorSchema` fields `retryable: true` + `retryAfterSeconds`, plus the standard `Retry-After` header. No new error code is registered.\n2. The console's waiting text is drawn by the existing `ConnectionBanner` with waking copy, once for every view. It is not drawn per view under each skeleton.\n3. The threshold stays at today's `ROUTE_SLOW_LOAD_MS` (10 s); there is no separate 5 s threshold.\n4. The save notice is shown only on the declared \"not executed\" answer. The \"request never reached the server\" clause is dropped.\n5. There is no pre-wake request on tab focus (the shared feeds already refetch on `visibilitychange`), and no client-side 401 handling; the server fixes the 401.\n6. `/data` may show the \"starting up\" sentence as a declared refusal instead of \"Internal server error\".\n\nThe meta-401 card is the first in the delivery order the maintainer accepted. It implements only the narrow re-raise (a declared 5xx). The general \"un-swallowing\" that #12537 left open stays unruled.\n\n## Observed\nStaging, 2026-12-22: a console tab idle about 85 minutes, then a click on 商机. The route's reads answered 503 after about 21 s and the list drew 「无法加载记录 / Internal server error / SERVICE_UNAVAILABLE」 with 重试. One click on 重试 loaded it in 0.7 s. No 「正在重新连接…」 banner appeared.\n\n## Cause\n- Nothing resends a read. `ObjectStackAdapter` (`ui/packages/data-objectstack/src/index.ts`) retries only its first discovery read; after that `noteServerUnanswered` only counts rejected fetches, and a 503 is an answer.\n- `RouteSlowLoad` wraps the boot shell only (`ConsoleBootShell.tsx`). A list that is already mounted draws `ListLoadingState` in `plugin-list`, which has no slow line.\n- `classifyLoadError` puts an answered 503 in kind `network`, and `ListView` then quotes the server's message and code.\n\n## Expected\n1. A read (GET/HEAD) answered with the declared \"starting, not executed\" shape (framework card (#43216)) is resent by the adapter, after `Retry-After`, until about 60 s have passed since the first attempt. Writes are never resent.\n2. While it waits, the adapter's connection state says so, and the existing `ConnectionBanner` shows 「环境正在唤醒，可能需要半分钟…」, the same key as #42717's boot line. It is one place for every view, and it appears once the wait passes `ROUTE_SLOW_LOAD_MS` (10 s).\n3. Past the budget: 「暂时无法连接到环境」 with 重试, and the code behind a details control.\n4. Any other answer (401, 403, 404, 400, a 503 without the declared fields) is shown at once, as today.\n\n## Fix direction\n- One retry policy in the adapter's `fetchImpl` seam (`observeServerAnswer`), so every read of every view inherits it. One budget and one state with #42717's discovery retry: the same constants, the same `ConnectionState`.\n- The line is drawn by `ConnectionBanner` (`ConsoleLayout.tsx`), which already reads the adapter's state. No per-renderer slow line is added. Ruling points 2 and 3.\n\nBlocked by the framework card (#43216) for the signal. Not in scope: a pre-wake request on tab focus (the shared feeds already refetch once on `visibilitychange`, objectui#12439) and any client-side handling of 401.\n\n## Re-check\n- Adapter test: a fake fetch answering 503 with the declared fields twice, then 200 → the caller gets the 200, state goes waiting → connected, one caller-visible request. A 503 without the fields is returned at once. A POST is never resent.\n- Budget test with fake timers: the error surfaces at about 60 s.\n- Staging: idle-tab click draws the line, then the list, with no click."
+}

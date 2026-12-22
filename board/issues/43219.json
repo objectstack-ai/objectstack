@@ -1,0 +1,33 @@
+{
+  "number": 43219,
+  "kind": "pull_request",
+  "title": "fix(driver-sql,plugin-audit,service-storage): MySQL and MariaDB build every index the platform's tables declare",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T13:19:10Z",
+  "updated_at": "2026-12-22T13:21:11Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43219",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wgCD8bYeKMF8a2d31EEKM9RM)_\n\nFixes #43132\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 改了什么：MySQL 和 MariaDB 上一直建不出来的两个平台索引，现在能建了；另外修了 MariaDB 上 `os migrate apply` 转换文本列时写错默认值的问题。\n- 为什么要改：以前每次启动都报\"建不了索引\"，迁移计划永远显示有活没干完，容易让人忽略真正的报错。\n- 风险：低。两个都不是唯一索引，没有少过防重保护；老库里的值不会被截断，超长的会被拒绝并指出是哪一行。\n- 要你做什么：无\n\n## What changes\n\n- **`sys_audit_amendment`**: the key `(sealed_object, chain_key, kind)` is 255 + 259 + 255 characters, 3,076 bytes of utf8mb4, and MySQL and MariaDB take 3,072. It is `(sealed_object, chain_key)` now. The old index joins the list of retired generated indexes, so the databases that have it (PostgreSQL, SQLite) see a safe drop, not a destructive one.\n- **`sys_file.owner_id`**: it declares `maxLength: 255`, the width of the user id it holds. Schema sync indexes every `owner_id` without a declaration, and with no length the column was `TEXT`, which MySQL cannot key.\n- **`os migrate apply` on MariaDB** (`mysql-text-to-varchar.ts`): MariaDB reports a column with no default as the text `NULL`, and the conversion from `TEXT` to `varchar` wrote that back as the string `'NULL'`. A file uploaded without an owner was then stored with the owner \"NULL\". The length on `owner_id` leads every existing MariaDB database through this step, so it is fixed here. A default is restated as MariaDB reports it.\n\nNeither index is UNIQUE, so no constraint was missing.\n\n## Measured\n\nAll 118 platform objects in the repository, registered and built by the real SQL driver on an empty database, on MySQL 8.0.46 and MariaDB 10.11.14, with and without organization walls:\n\n| | Before | After |\n|---|---|---|\n| MySQL: refused indexes / drift entries | 2 / 2 | 0 / 0 |\n| MariaDB: refused indexes / drift entries | 1 / 21 | 0 / 20, all of them the `json` columns of #43128 |\n\nMariaDB does build an index on the `TEXT` column, so only MySQL refused the one on `sys_file`. The two were the only ones; no other platform table has the fault. The \"after\" row was run without walls.\n\nA database built with the old definitions, then started and migrated with the new ones:\n\n| | MySQL | MariaDB | PostgreSQL 16 |\n|---|---|---|---|\n| first start | builds the amendment index | builds the amendment index | builds the new index; the old one is a safe drop |\n| `apply` | converts `owner_id`, builds its index | converts `owner_id`, no default | drops the old index |\n| next start | no line, no drift | no line, no drift | no line, no drift |\n| an `owner_id` of 300 characters | conversion refused, row named, value kept | the same | column stays `TEXT`, value kept |\n\n## Acceptance notes\n\n- **The cost of the shorter key.** The one read that also filters on `kind` looks for a chain's newest expiry, once per chain and retention run. On PostgreSQL 16 with 200,000 redactions in one chain it takes 25 ms, and 1 ms with the three-column key.\n- On MySQL the first start after the upgrade still logs the `sys_file` refusal, now with the remedy: run `os migrate apply`.\n- A MariaDB database that made such a conversion before keeps its `'NULL'` default until it is dropped; the plan lists it, and the changeset says to look for the text.\n\n## Tests\n\n- `plugin-keyed-text-bounds.test.ts`: no plain index of the audit plugin is wider than a MySQL key.\n- `keyed-text-bounds.test.ts` (new, service-storage): asks the driver which text columns it indexes on its own, and holds their length.\n- `sql-driver-index-drift.test.ts`: a 19.0 database gets the new index at start and loses the old one by a plain `apply`.\n- `sql-driver-35862-text-to-varchar.test.ts`: the default that is restated, per server, from the catalog answers read on both. CI has no MariaDB, so this is on a stand-in.\n\n## Verification\n\n- Whole suites: `driver-sql` 4893 passed (SQLite; the live cells run in CI), `plugin-audit` 2165 passed, `service-storage` 1909 passed. The conversion suite also on live MySQL 8.0.46: 16 passed.\n- Ablation: with the four source files put back, 5 tests fail, at least one in each of the four test files.\n- The local gate list is in the report on the card.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CY1BFf9wJSjmKwYopM\n<!-- signed: repo:objectstack@os-bill · os-bill · session_01Utp6CY1BFf9wJSjmKwYopM -->\n"
+}

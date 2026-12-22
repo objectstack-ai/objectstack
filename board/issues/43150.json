@@ -1,0 +1,32 @@
+{
+  "number": 43150,
+  "kind": "issue",
+  "title": "Setup's 'scope not enforced' sentences spell the scope words inline instead of reading the served access words",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "finding",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-22T11:37:22Z",
+  "updated_at": "2026-12-22T12:35:09Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43150",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmRs1djSg59eH4MHV8Z\n\nFiling gate: ② review follow-up with named locations · Source: fleet (L1 7947009871 on PR #43082 for #42617)\nSuggested-grade: priority:p3 · area:ux. Wording that can drift from its one source.\n\nIf-never-done: the \"scope not enforced\" sentences in Setup spell the scope words (own / team / all …) inline. #42617 made the served access vocabulary the single source of those words. If the served words change, those sentences keep the old ones, and one page shows two words for the same scope.\n\n## Where\n- `ui/packages/app-shell/src/views/setup/permission-sets/permissionSetsCopy.ts` and `ui/packages/app-shell/src/views/setup/positions/positionsCopy.ts`: the `*.scopeNotEnforced` rows. Read by `PermissionSetPage.tsx`, `SetFormDialogs.tsx` and `positions/AddPermissionSetDialog.tsx`.\n- PR #43082's body lists these rows as `carrier: none`.\n\n## Done when\n- The sentences take the scope word as a parameter, filled from `useAccessWords` (the served catalog), and the inline words are deleted. A test shows a changed served word reaching the sentence.\n\nDedupe words: scopeNotEnforced inline scope word, useAccessWords scope sentence, access vocabulary Setup sentence drift.\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmRs1djSg59eH4MHV8Z -->\n"
+}

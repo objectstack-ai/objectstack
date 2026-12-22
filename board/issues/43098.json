@@ -1,0 +1,33 @@
+{
+  "number": 43098,
+  "kind": "issue",
+  "title": "Studio: the History tab prints the browser's time zone beside the Audit log in the workspace's",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:ui",
+    "finding",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T09:56:23Z",
+  "updated_at": "2026-12-22T12:03:01Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43098",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmP1osixURZLyoyKFfT\n\nFiling gate: ① product defect (one moment reads as two times) · Source: fleet · dev report on card #42972\nSuggested-grade: priority:p2 · Area: area:ux · Domain: domain:ui\nIf-never-done: customer-visible — the History tab of an item in Studio prints the reader's browser zone while the Audit log tab beside it prints the workspace's, so one change shows two times.\nWho benefits: administrators whose browser zone is not the workspace's.\nReader: the seat that takes `area:ux`; first step: `formatWhen` in `ui/packages/app-shell/src/views/item-tools/ResourceHistoryPage.tsx`, after the PR of #42972 has merged.\nDedupe: searched `HistoryPanel zone`, `ResourceHistoryPage formatWhen`, `browser zone Studio history` (is:issue, open and closed). #42972 moves four other places.\n\n## What happens\n`reach:` open the History tab of a metadata item in Studio. Reproduced in a component test, workspace Asia/Shanghai and browser UTC: 2026-12-21T21:04:05Z shows as `12/21/2026, 9:04:05 PM`, and the Audit log tab says `12/22/2026, 5:04:05 AM`.\n\nRead in the code only, not reproduced: ConnectorConnectionsPage, ConnectorCredentialsPage, RecycleBinPage and SlackSetupPage under `views/setup/` also format times with `toLocaleString` and no zone.\n\n## Done when\n- The History tab prints the workspace's zone through the shared formatter.\n- The four Setup pages are measured and follow it too, or the reason they do not is written here.\n- One test per place under a browser zone that differs."
+}

@@ -1,0 +1,34 @@
+{
+  "number": 43081,
+  "kind": "issue",
+  "title": "runtime: cloning a flow by its namespaced address answers 409 when two packages hold the name",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "bug",
+    "domain:server",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T09:11:43Z",
+  "updated_at": "2026-12-22T11:32:29Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43081",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CZHwM8nDNuBQVgsF1B\n\nFiling gate: ① product defect with a named location and a reproduction. Source: fleet\nGrade: p3. The action is refused, nothing is damaged, and it needs two packages that hold one flow name. There is no other way to clone such a flow.\nIf-never-done: customer-visible\nreach: an environment where a writable package saves a flow with the name of an installed package's flow, run over public HTTP 2026-12-22 (builds named below)\nDedupe: searched `automation flow clone 409 package`, open and closed. Nearest: #34394 (closed, the taken-name answer for the clone's target) and #31792 (closed, the landing package). Neither covers the source's address.\nReader: zone `ob-workflow-2`\n\n## 维护者速读\n- 是什么：两个包各有一个同名流程时，按「命名空间/流程名」复制其中一个会被拒绝（409），提示却让人「按包指明地址」，而调用方已经指明了。同一地址触发流程是正常的。\n- 后果：这种同名流程没有办法复制。\n- 影响谁：自己的包里有流程与已安装应用的流程同名的人。\n- 要你做什么：无。\n\n## What happens\n\n`com.example.showcase` (installed) ships the flow `showcase_task_completed`. The writable package `com.qa.free` (namespace `qafree`) saves its own flow of that name. Then, over public HTTP, with the body `{\"name\":\"…\",\"label\":\"Copy\",\"package\":\"com.qa.free\"}`:\n\n| Call | Answer |\n|:--|:--|\n| `POST /api/v1/automation/showcase/showcase_task_completed/clone` | `409 RESOURCE_CONFLICT`: \"held by 2 packages in this environment and the caller names no package … address it by its package\" |\n| `POST /api/v1/automation/qafree/showcase_task_completed/clone` | `409`, the same text |\n| `POST /api/v1/automation/qafree/showcase_task_completed/trigger` (control) | `200`, runs the package's own flow |\n\nThe message tells the caller to do what the caller just did.\n\nMeasured on a local app with `metadata-protocol` and `service-automation` built from `main` before #42974, and with a `runtime` whose clone code is the same as on `main` 7206756a.\n\n## Expected\n\nClone copies the flow that the address names. ADR-0150 D5: the address of a name that two packages hold reaches the intended holder. The bare name (`POST /automation/:name/clone`) keeps its `409`.\n\n## Where\n\n`packages/runtime/src/domains/automation.ts`: `bareByNameItem` lists the by-name runs and reads and leaves the definition writes out, clone with them (\"The definition writes keep the `409`\"). So the clone door reads the source by its bare name.\n\nClone only reads the addressed flow and writes under a new name, so it can be served from the addressed holder's slot as the reads are. `PUT` and `DELETE` write to the addressed name itself and are not part of this card.\n\n## Acceptance\n\n- With two holders, clone at each namespace copies that namespace's own flow, and the test tells the two copies apart by their content.\n- The bare clone still answers `409`, and so do `PUT` and `DELETE`.\n- The existing refusals still apply after the address is resolved: a target package that does not depend on the source's package is refused as today (`new_similar_target_outside_closure`), and a taken new name is still taken.\n- Check which address Studio sends when it copies a flow. If it sends the bare name, say so in the PR and correct it, or file it."
+}

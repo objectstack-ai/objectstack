@@ -1,0 +1,31 @@
+{
+  "number": 43216,
+  "kind": "issue",
+  "title": "One declared answer for \"the environment is starting, nothing was executed, ask again\"",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "needs:contract-review",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T13:18:30Z",
+  "updated_at": "2026-12-22T13:18:30Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43216",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n## Ruling\nThe maintainer ruled in the seat's direct chat on 2026-12-22, accepting all six recommended points: 「都按推荐」. The six points:\n1. The signal is the existing `ApiErrorSchema` fields `retryable: true` + `retryAfterSeconds`, plus the standard `Retry-After` header. No new error code is registered.\n2. The console's waiting text is drawn by the existing `ConnectionBanner` with waking copy, once for every view. It is not drawn per view under each skeleton.\n3. The threshold stays at today's `ROUTE_SLOW_LOAD_MS` (10 s); there is no separate 5 s threshold.\n4. The save notice is shown only on the declared \"not executed\" answer. The \"request never reached the server\" clause is dropped.\n5. There is no pre-wake request on tab focus (the shared feeds already refetch on `visibilitychange`), and no client-side 401 handling; the server fixes the 401.\n6. `/data` may show the \"starting up\" sentence as a declared refusal instead of \"Internal server error\".\n\nThe meta-401 card is the first in the delivery order the maintainer accepted. It implements only the narrow re-raise (a declared 5xx). The general \"un-swallowing\" that #12537 left open stays unruled.\n\n## Observed\nA request that arrives while an environment's kernel is building is answered in at least four shapes today, depending on the door:\n- `/api/v1/auth/*` (cloud `auth-proxy-plugin.ts`): 503, `{ error: 'kernel_warming', message }`, with `Retry-After`.\n- Cloud gates and the host route door (`cookie-write-origin-gate-plugin.ts`, `env-caller-gate-plugin.ts`, `host-env-route-door.ts`): 503, `error.code: 'SERVICE_UNAVAILABLE'`, the public \"starting up\" message, with `Retry-After`.\n- Framework `/data`: 503 `SERVICE_UNAVAILABLE`, message withheld as \"Internal server error\", and no `Retry-After` found in `packages/rest` or the dispatcher's thrown exit (the staging headers were not captured, so this is from source).\n- Framework `/meta`: 401 (separate card).\n\n`SERVICE_UNAVAILABLE` is also what the framework answers for a service that is not wired, a store fault and a federation outage, so a client cannot tell \"starting\" from \"broken\" by status or code.\n\n## Cause\n`ApiErrorSchema` (`packages/spec/src/api/errors.zod.ts`) already declares `retryable`, `retryStrategy` and `retryAfterSeconds`, and `@objectstack/client` copies `error.retryable` onto the thrown error. No producer in `packages/rest`, `packages/runtime` or `packages/types` emits them, and no console code reads them: declared, not enforced.\n\n## Expected\nOne wire shape, the same at every door, for \"not ready yet, the request was not dispatched\":\n- 503, `error.retryable: true`, `error.retryStrategy: 'retry_after'`, `error.retryAfterSeconds`, and the `Retry-After` header.\n- The meaning includes **not executed**: it is only answered before the request reaches a handler. That is what lets a client resend a read by itself and tell a user their save was not submitted.\n\n## Fix direction\nAt the shared thrown-error exits (`resolveThrownHttpError` / `errorResponseBase`, the `/data` `mapDataError` arm), carry a thrown error's `retryAfterSeconds` to the three body fields and the header. Cloud doors then answer the same shape (cloud card). `@objectstack/client` exposes `retryAfterSeconds` beside `retryable`.\n\nRuled (see Ruling, points 1 and 6): the signal is `retryable: true` + `retryAfterSeconds` + `Retry-After`, with no new registered code; `/data` answers the \"starting up\" sentence as a declared refusal.\n\n## Re-check\n- Contract test: a resolver throwing `{ statusCode: 503, retryAfterSeconds: 15 }` → `/data`, `/meta` and a dispatcher route answer the same body fields and `Retry-After: 15`.\n- A store-fault 503 still carries no `retryable`.\n- Staging: capture response headers and bodies on an idle-tab click."
+}

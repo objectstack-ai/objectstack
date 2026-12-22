@@ -1,0 +1,36 @@
+{
+  "number": 43094,
+  "kind": "pull_request",
+  "title": "fix(fields): a value typed in the lookup picker's filter panel narrows the author's limit",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T09:54:15Z",
+  "updated_at": "2026-12-22T12:51:32Z",
+  "closed_at": "2026-12-22T12:51:29Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T12:51:29Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43094",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9AucMBM8P7yYwMWh4pmrymP)_\n\nFixes #42998\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：在关联字段的选择表格里用「筛选」输入一个值，现在只会在应用作者限定的范围内继续缩小；之前一输入就把限定冲掉，会列出范围外的记录。限定了起止范围的字段，筛选框也从重复的两个变成一个。\n- 为什么做：给关联字段设了限定的应用作者，和从中选记录的人；限定不该被一次筛选绕开。\n- 出错会怎样：选记录的列表可能多筛或少筛，不影响已保存的数据，可以直接撤回。\n- 要你做什么：无\n\n## What changes\n\nAll in `ui/packages/fields/src/widgets/RecordPickerDialog.tsx`:\n\n- **The merge (`mergedFilter`)**: a typed value on a column that `lookupFilters` already keys is one more member of the `$and` list, the shape PR 42997 settled for entries one key cannot hold: `{ amount: { $gte: 10, $lte: 20 }, $and: [{ amount: 50 }] }`. Before, it overwrote the key. On a column without a limit it stays under its own key, as before.\n- **`dependsOn`**: a cascaded value still replaces both the limit and the typed value on its column.\n- **The panel (`baseFilterColumns`)**: one control per column, however many entries name it. An `in` list decides the control when there is one, because its members are the only values that can match; otherwise the first entry does.\n- **A `notIn` limit's dropdown** no longer lists the excluded values. With the typed value narrowing, every one of them would find nothing. It now shows the field's own options.\n\nThe list, its paging, its search and its count come from one request that takes this one filter (`useRecordQuery`), so all of them carry it.\n\nRead first: `mergedFilter`. The hunk with the most risk is its loop over `userFilter`.\n\n## Why\n\nThe panel's condition was spread over the author's by column, so typing a value dropped the limit on that column and the picker offered records outside it.\n\n## Tests\n\nNew file `RecordPickerDialog.filterNarrows-42998.test.tsx`, 11 tests, run on a data source that evaluates the filter: one entry and a range, each with a value inside, a value outside and the value cleared; `$and` members already in the limit; a rule-array `baseFilter`; a column without a limit; a cascaded value; search, second page and count; one input for a range with no duplicate-key warning; the `in` and `notIn` controls. One test lowers the combined filter and reads it back through the server's own `isFilterAST` / `parseFilterAST`: all three conditions are in it.\n\n- With the source file put back to `main`: 9 of the 11 fail; the 2 that pin unchanged behaviour pass.\n- `RecordPickerDialog*`, `LookupField*`, `PeoplePicker*`, `picker*` and `useRecordQuery*` in fields, and the related-list picker suite: 52 files, 375 tests, all passed.\n- Two assertions in `RecordPickerDialog.filterOptions.test.tsx` read the picked option from `$and` now. They pin that its type is kept, and still do.\n- `pnpm --filter @object-ui/fields type-check`: exit 0. `eslint` on the changed files: exit 0.\n\n## Screenshots\n\nThe real dialog from this branch on a temporary page with in-memory records, 1280 px, light theme, limit 10000 to 20000. Files are in the seat's project files, folder `objectstack-seat-os-steve/card-42998/`:\n\n- `filter-panel-range-after.png`: one Amount input, the three records inside the limit\n- `filter-panel-range-typed-outside.png`: 50000 typed, no records found\n- `filter-panel-range-before.png`: `main`, two Amount inputs\n\nNo phone set: the only thing that changes in the layout is one duplicate input going away.\n\n## Acceptance notes\n\n- **`Clause-②: no`, measured**: the emitted declarations of `@object-ui/fields` before and after differ only in the `lookupFilters` prop's comment.\n- **Checked against the server's parser, not a running server**: the combined filter was lowered and parsed; no live backend was started.\n- **An older defect, not changed here**: a limit on a date column written with `gte` or `lte` draws a number input, so a person cannot type a date in it (measured: typing 2026 sends `close_date: 2026`). It is in the report.\n- **The dropdown for a `notIn` limit can still offer an excluded option**, because it lists the field's own options; picking one finds nothing.\n- The people picker has no filter panel, so it is not affected.\n\n## Verification\n\nTwo-minute check: `cd ui && pnpm exec vitest run packages/fields/src/widgets/RecordPickerDialog.filterNarrows` prints `Tests 11 passed (11)`.\n\n<details><summary>Gates on 6c483b4b61</summary>\n\n`dispatch-gates --ran`: 39 derived, 34 run (all exit 0), 5 not measured, 0 unrun.\n\n- `pnpm --dir ui exec vitest run scripts/`: 175 files passed, 2 skipped; 5258 tests passed, 2 skipped.\n- `check-platform-checklist --changed-from origin/main`: exit 0, 0 anchored files in the change set.\n- NOT MEASURED, left to CI because they do not finish in this container: `check-adr-0087-registration --self-test`, `check-comment-mask-corpus`, `check:changeset-gate-self-tests`, `check:query-options-erasure`, `check:type-check-debt`.\n\n</details>\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [ ] 3. No formatter ran; `pnpm lint` passes. (No formatter ran; eslint passed on the changed files, the full run is left to CI.)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (Not touched.)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [ ] The *Before Submitting* list in CONTRIBUTING.md is done. (Targeted tests and gates only; the full suites are left to CI.)\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmP1osixURZLyoyKFfT\n"
+}

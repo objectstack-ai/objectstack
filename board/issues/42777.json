@@ -2,7 +2,7 @@
   "number": 42777,
   "kind": "pull_request",
   "title": "ci(changeset): settle a declared Changeset-correction line in Check Changeset",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
   "draft": false,
   "author": {
@@ -13,7 +13,6 @@
   "labels": [
     "ci/cd",
     "documentation",
-    "pm:awaiting-merge",
     "size/l",
     "skip-changeset"
   ],
@@ -23,10 +22,14 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-22T00:29:23Z",
-  "updated_at": "2026-12-22T06:40:22Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
+  "updated_at": "2026-12-22T09:55:41Z",
+  "closed_at": "2026-12-22T09:53:19Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-22T09:53:18Z",
   "comments": 7,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/42777",

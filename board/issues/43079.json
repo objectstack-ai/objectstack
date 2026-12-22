@@ -1,0 +1,37 @@
+{
+  "number": 43079,
+  "kind": "issue",
+  "title": "Queue flake: the commit-outcome test cleans up on the connection it killed (live PostgreSQL)",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "domain:server",
+    "pm:dispatched",
+    "priority:p1"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-22T09:10:46Z",
+  "updated_at": "2026-12-22T11:54:54Z",
+  "closed_at": "2026-12-22T11:54:54Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43079",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CaV1tBwBmfbS949cSW\n\nSource: fleet. Reader: whoever has a pull request in the merge queue. If-never-done: the queue keeps ejecting unrelated pull requests, and each ejection rebuilds the ones behind it.\nDedupe: searched `42940-commit-outcome` over issues, open and closed: only #42940 itself, whose fix #42986 brought the test.\n\n## What happens\n\n`packages/drivers/driver-sql/src/sql-driver-42940-commit-outcome.test.ts`, live PostgreSQL cell, \"the connection died before COMMIT\", failed in merge-queue run [51006832549](https://github.com/objectstack-ai/objectstack/actions/runs/51006832549), job Temporal Conformance (live PG + MySQL):\n\n```\nError: drop table if exists \"commit_outcome\" - Connection terminated unexpectedly\n```\n\nIt ejected #42823, whose diff holds no file of `driver-sql`. 7,483 other tests of that run passed.\n\n## Cause, read from the message and the test, not reproduced\n\nThe case kills the transaction's own server connection on purpose. The assertions passed; what failed is the cleanup statement that drops the table. It ran on the same driver, whose pool had not yet noticed the dead connection, so it could draw it. The test itself says it uses a second pool \"so no later statement here can draw the dead connection\", but the cleanup does not.\n\n## Fix\n\nClean up through a connection that was not killed, on PostgreSQL and on MySQL. First check whether `SqlDriver` hands a killed connection to the next statement after a failed `commit()`: if it does so reliably, and not only in the moment before the socket closes, that is a product defect and goes on its own card. No skip, no retry around the assertions.\n\n## Acceptance\n\n- The file passes 50 times in a row on live PostgreSQL and on MySQL.\n- The card says which of the two readings above was measured."
+}

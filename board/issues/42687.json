@@ -13,18 +13,20 @@
   "labels": [
     "area:ux",
     "domain:ui",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-steve"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-21T23:19:35Z",
-  "updated_at": "2026-12-22T00:27:54Z",
+  "updated_at": "2026-12-22T12:42:49Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42687",
   "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n_Measured in the browser on 2026-12-22 (network level: Resource Timing and Server-Timing); cause read against `origin/main` d6f762b1e2._\n\n## Observed\nHosted environment (staging runtime, build reporting 19.0.0), 2026-12-22, HotCRM Contacts (default view grouped by account, 9 groups), in-app navigation:\n- 22 API requests, 5 serial rounds, 3.26 s to the last answer; the slowest list page of 22 measured (others 1.3-1.8 s).\n- Sequence: one ungrouped list query whose rows are never drawn; the group header query (`POST /data/crm_contact/query`); a read of account names; 9 row queries, one per group; 6 `POST /data/sys_comment/query`.\n- Products list: 12 requests, the same list query sent more than once.\n\n## Cause\n- Per-group row reads are the design (objectui#7189): `ui/packages/plugin-grid/src/useServerGrouping.ts#useServerGroupRows` sends one row page per open leaf group on the current page of groups. The count is bounded by the group page size, not by the number of accounts.\n- The comment counts are not: `ui/packages/app-shell/src/views/objectViewRowCommentDot.tsx#RowCommentDots` keys `useRecordCounts` on the ids of every shown row. In a grouped grid the shown rows grow as each group answers, so the whole id set is asked again per answer (`ui/packages/plugin-detail/src/comments/recordCounts.ts#useCountRead`); the header says \"a page of rows costs ONE grouped read\".\n- The discarded flat query is not explained by source: `ui/packages/plugin-grid/src/objectGridRowLoad.ts` withholds the flat fetch under `serverGroupedFetch`. It likely leaves before the grouping is known on the first render; it needs a trace.\n\n## Expected\nA grouped list sends no flat row query, and one comment-count read per page of groups.\n\n## Fix direction\n- Recommended (no contract change): `RowCommentDots` asks once the group pages in flight have settled, or asks only for ids it holds no count for; trace and remove the flat query and the Products repeat.\n- Alternative (needs a maintainer decision: a new read in `packages/spec` / REST): one door answering \"each group's first N rows\" so a page of groups is one request instead of N.\n- Expected: Contacts from 22 requests to about 13 and one round fewer; with the alternative, about 5 requests.\n\n## Re-check\nOn main, open HotCRM Contacts in-app with DevTools Network filtered to `/data/`: count `sys_comment/query` requests (expect 1) and look for a `crm_contact` read without a group filter (expect none). Repeat on Products."

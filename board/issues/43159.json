@@ -1,0 +1,37 @@
+{
+  "number": 43159,
+  "kind": "pull_request",
+  "title": "fix(driver-sql): the loser of a deadlock answers a retryable 409, not a 500",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T11:52:50Z",
+  "updated_at": "2026-12-22T13:09:13Z",
+  "closed_at": "2026-12-22T13:09:11Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T13:09:11Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43159",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wgUYu39g5Do7QEmZecJg2M7Z)_\n\nFixes #42843\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- **用户能看到什么变化**：两个人或两个系统同时改同一批记录、互相卡住时，被数据库停掉的那一方会收到\"这次没有执行，可以重发\"，不再是\"内部错误\"。\n- **为什么做**：这种情况重发一次通常就成功，但原来的回答和系统故障一样，对接的系统分不清该重试还是该报警。\n- **出错会怎样**：数据库停掉哪一方、存了什么都没有变，只改了回答。最坏的情况是某个错误被误说成\"可以重发\"，调用方多试一次。\n- **要你做什么**：不用做什么，走正常审核。\n\n## What changes\n\nA statement that PostgreSQL or MySQL gives up because of another transaction now answers `409 LOCK_CONFLICT`. It answered `500 DATABASE_ERROR`. `LOCK_CONFLICT` is an existing catalog code with the retry strategy `retry_backoff`.\n\n| What happened | PostgreSQL | MySQL |\n|---|---|---|\n| Deadlock | `40P01` | `1213` |\n| Waited too long for a lock | `55P03` | `1205` |\n| Another transaction changed the row first | `40001`, at a statement or at COMMIT | does not raise it |\n\n- New `sql-driver-lock-conflict.ts` reads the dialect's code, never its words. The write exits, the read exits, `commit` and the issue of an autonumber ask it.\n- The text says that the operation was not carried out and can be sent again. It does not say that nothing of the request was stored: a lock wait timeout on MySQL ends its statement only, and on MySQL a caller that catches a deadlock can write on (#42988).\n- No server-side retry. Only the caller holds the whole unit of work, and a hook that already ran may have acted outside the database. The driver still repeats the one transaction it owns whole, an autonumber issue.\n- The dialect's error is the non-enumerable `cause`. No text carries its words or a value.\n- `content/docs/api/error-catalog.mdx`: when the code appears on a data write, and what to send again.\n\n## Tests\n\n- `sql-driver-42843-lock-conflict.test.ts`, 25 cases on live PostgreSQL 16 and MySQL 8.0.46: the loser of a deadlock through update, update many, bulk update, upsert, delete, delete many, bulk delete and a locking read; an autonumber counter; a lock wait timeout; `REPEATABLE READ`; `SERIALIZABLE` losing at its COMMIT. One case sends the lost work again and it lands.\n- `sql-driver-autonumber-cold-race-mysql.test.ts`: four cases that matched MySQL's raw code now read `LOCK_CONFLICT` and the server's code on its `cause`.\n\n## Acceptance notes\n\n- 20 crossed pairs of atomic `POST /api/v1/batch` over HTTP on the showcase app: on PostgreSQL 20 answered 200 and 20 answered 409 `LOCK_CONFLICT`; on MySQL the same. No 500. The body also names the failed operation (`failedOperation`).\n- With the commit answer of #42940 in place, the loser sees the 409: its error ends the transaction, so no COMMIT is sent. If a hook catches the error on PostgreSQL and goes on, the COMMIT still answers 500 \"nothing was stored\"; #42988 takes that unit up.\n- An import retried a batch that waited too long for a lock, because it reads \"timed out\" in the text. The new text keeps those words and a test pins it.\n- Not changed: raw SQL through `driver.execute` still answers `DATABASE_ERROR`, since migration records read that sentence. The re-read after a write is not covered either; it takes no lock. SQL Server and Oracle deadlocks stay faults: there is no server here to measure them on.\n\n## Verification\n\n- `@objectstack/driver-sql` full suite on both live servers, set up as the live-database job in CI does: 7,660 passed, 5 tests and 1 suite failed. Four of the five are the autonumber cases listed under Tests, green since they were updated. The other test and the suite come from this machine: `sql-driver-11565-row-byte-budget` expects MySQL to refuse a table that this MySQL creates, and the `pgvector` suite needs an extension that is not installed here.\n- Typecheck of `driver-sql`: clean.\n- Of the path-derived gates one had a finding, `check:tenant-chokepoint` (the new module was not on its list), fixed and green. No verdict here, CI runs them: `check:dts-closure` (needs the console build), and `check:query-options-erasure`, `check:type-check-debt`, `check:changeset-gate-self-tests`, `check:pm-dispatch-gates`, `check-self-test-workflow-commands` and `check-adr-0087-registration --self-test`, which ran out of time.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CbezSMSSFHU719d6Tf\n\n<!-- signed: repo:objectstack@os-bill · os-bill · session_01Utp6CbezSMSSFHU719d6Tf -->\n"
+}

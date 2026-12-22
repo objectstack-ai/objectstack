@@ -2,9 +2,9 @@
   "number": 43043,
   "kind": "pull_request",
   "title": "fix(console): the first-run checklist asks for invitations only when the viewer's role may list them",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
-  "draft": true,
+  "draft": false,
   "author": {
     "login": "objectstack-fleet[bot]",
     "id": 332303061,
@@ -21,11 +21,15 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-22T06:32:59Z",
-  "updated_at": "2026-12-22T07:59:46Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
-  "comments": 4,
+  "updated_at": "2026-12-22T10:18:05Z",
+  "closed_at": "2026-12-22T10:18:03Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T10:18:03Z",
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/43043",
   "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9AucMBM8P7yYwMWh4pmrymP)_\n\nFixes #41600\n\n## 维护者速读\n\n- 用户能看到什么变化：用户无感。平台管理员以普通成员身份进入某个组织时，控制台每个页面不再发出一次必被拒绝的「邀请列表」请求。\n- 为什么做：替排查问题的人去掉每页一条的 403 噪音，它看着像故障，其实不是。\n- 出错会怎样：最坏是「开始使用」清单少一行「邀请同事」；不涉及数据，可直接撤回。\n- 要你做什么：无\n\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## What changes\n\n- `firstRunChecklistState.tsx`: the invite row's two questions (members, invitations) go out only when the active member's role may list invitations: owner, admin, delegated admin.\n- Role still being read (no member row yet, or the row of the organization a switch is leaving): nothing is sent and the checklist waits.\n- Role that may not list, or no member row once membership has resolved: nothing is sent, the checklist settles, and the \"Invite colleagues\" row is left out, as it was after the 403. The members list is not asked for either, since its answer alone never drew the row.\n- `@object-ui/app-shell` exports `canListInvitations`, the predicate its own Invitations page already uses. The claim said `Clause-②: no`; this root export is why the line above says `yes (widening)`. The package had no public route to the predicate, and `@object-ui/auth` exports only the ingredients, so the alternative was a second copy of the rule in the console.\n\n## Why\n\nThe checklist is shown on a platform capability, which a platform administrator holds in every organization. The server judges `organization/list-invitations` on the membership role in the active one, so a platform administrator who is a plain member got a 403 on every console page.\n\n## Tests\n\nNew file `firstRunChecklistInvitationsRole-41600.test.tsx`, 12 tests: member and external send no request and the checklist settles; owner, admin and delegated admin are asked exactly once; a role that arrives late, as owner or as member; a role that could not be read; an answer already drawn that survives a later failed role read.\n\n- Checklist suites (5 files): 163 passed.\n- Ablation: with the role condition removed, 8 of the 12 new tests fail; restored afterwards.\n- `packages/app-shell/src/__tests__/`: 27 files, 509 passed.\n- `pnpm --filter @object-ui/console type-check`: exit 0, and its program includes the new test file.\n- ESLint on the changed source: 0 errors (3 fast-refresh warnings on hooks this diff does not touch).\n\nThe two existing suites that mount the provider now name an owner as the active member. Their mock had no member row, which now means \"may not list\".\n\n## Acceptance notes\n\n- Proved at the `useAuth` boundary. No live server run was made, so the 403's absence was not re-measured in a browser.\n- `InvitationsPage` still asks when no member row could be read; that is its own documented choice and is not changed here.\n- Nothing visible changes, so there are no screenshots.\n\n## Verification\n\nTwo-minute check: sign in as a platform administrator who is a plain member of the active organization, open any console page, and filter the network panel by `list-invitations`. Expect no request. As an owner with the checklist showing, expect one, answered 200.\n\n<details><summary>Gates, on commit 554a8c97d3</summary>\n\n`dispatch-gates --commands` derived 38 commands: 33 run, all exit 0 (including `pnpm --dir ui exec vitest run scripts/`: 5256 passed, 2 skipped).\n\nNOT MEASURED, left to CI because they do not finish in this container: `check-adr-0087-registration --self-test`, `check-comment-mask-corpus`, `check:changeset-gate-self-tests`, `check:query-options-erasure`, `check:type-check-debt`.\n\n</details>\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmP1osixURZLyoyKFfT\n"

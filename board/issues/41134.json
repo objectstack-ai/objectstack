@@ -2,8 +2,8 @@
   "number": 41134,
   "kind": "issue",
   "title": "分诊定级三处缺口：座位定的级照搬、功能卡缺平台价值轴、每周 p3 单未运行",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -12,19 +12,22 @@
   },
   "labels": [
     "area:fleet",
-    "pm:queue",
-    "pm:retriage",
+    "lean-close",
     "priority:p2"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-13T01:40:27Z",
-  "updated_at": "2026-12-19T15:11:28Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-22T11:35:06Z",
+  "closed_at": "2026-12-22T11:35:06Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 8,
+  "comments": 10,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41134",
   "body": "triage@hotlong · hotlong · session_01Q4EjjMnyLqJdzuktEmRPXH\n\nIf-never-done: fleet-decision — first touch keeps leaving misgraded cards at p3, where they are dispatched last or batched; at R1796 the maintainer had to raise 16 `area:ux` cards by hand after a card-by-card brief.\n\nFiling gate: ③ maintainer-directed. 「开卡优化分诊技能」 (2026-12-13, after triage's self-review of the `area:ux` p3 pile). Source: triage R1797.\nRuling-ref: 「我们是创业项目，要按照客户需求的合理性，这个需求对我们平台的价值，而不是等客户需求。」\nDedupe: `只补不改`, `weekly list`, `platform value` → no open card.\nGrading: `area:fleet` · Task · p2 · reach: every first touch that meets a seat-set grade or a fleet-sourced Feature · evidence: the R1796 review (16 raised, 2 closed out of 29). Graded by \"Instruments serve the fleet\": the fleet decision that differs is the dispatch order of those cards.\n\n## What went wrong\n\nAt R1796 the maintainer reviewed the 29 open `area:ux` p3 cards. 16 were raised to p2 and 2 were closed. Three gaps in the triage rules let them sit at p3:\n\n1. **A seat's grade was kept as if a person had set it.**\n   - `references/triage-duties.md:26` says 「人定的级只补不改」.\n   - First touches, this seat's included (#41095 at R1786), read that as covering a grade the filing seat suggested.\n   - `docs/NORTH-STAR.md`'s UX rule says \"UX has no p3 in ordinary use\". Several of the raised Bugs were met in ordinary use and should have been p2 at first touch.\n2. **Features are graded only by their source.**\n   - `docs/NORTH-STAR.md` (grading, step two) says: a fleet-sourced Feature is p3 and goes on the weekly list.\n   - Nothing asks what the Feature is worth to the platform.\n   - Several p3 cards only complete a core promise (NORTH-STAR item 4, \"looks as if a designer had handled it\") or serve a topic the maintainer opened. For example, #40922 was raised for that reason.\n   - Triage also used \"no customer has asked\" as a reason to grade low or close. The maintainer rejected that reason: a startup cannot wait for customer asks, so a need is judged by how reasonable it is and what it is worth to the platform.\n3. **The weekly list that triage owns is not run.**\n   - `references/triage-duties.md:78` says 「分诊每周列单，维护者挑」.\n   - `references/triage-duties.md:19` describes the weekly lean review (`scripts/pm/backlog-review.mjs`, child session).\n   - Neither has left a trace in the round records. The p3 pile grew with no maintainer pass until the maintainer asked for one.\n\n## Proposed wording (to review, not ruled)\n\n1. `references/triage-duties.md:26`, add after 「人定的级只补不改」:\n   > 「人」指维护者或人类报告者；席位立卡时建议的级不在此列，首触照北极星定级规则重判（UX 规则：常规使用即碰者 p2/p1，⛔ 照留 p3）。重判降级 ⛔，只升或不动。\n2. `docs/NORTH-STAR.md`, grading step two, the Feature sentence. Add a value axis ahead of the source default:\n   > A Feature that serves the road, completes a core promise (item 4) or serves a topic the maintainer opened or confirmed defaults to p2, whatever its source; only one that does none of these takes the source default. That no customer has named a need never by itself lowers a grade or closes a card: a need is judged by how reasonable it is and what it is worth to the platform.\n   - This is the maintainer's page, so this line lands only after he reviews the exact wording on the PR.\n3. `references/triage-duties.md`, the weekly p3 duty:\n   - Make it a fixed slot: the first triage round after 00:00Z each Monday spawns the child-session review.\n   - Each card on the list gets one value line (raise / keep / close, with the platform value in one Chinese sentence).\n   - The round record carries `Weekly p3 list: run <date> · N cards` or `owed since <date>`.\n   - Two missed weeks ⇒ pushed to the maintainer.\n4. One re-grade pass once 1 and 2 land (NORTH-STAR: \"one re-grade pass when these grading rules change\"):\n   - Open p3 cards whose grade came from a filing seat, and fleet-sourced Features, both repositories.\n   - Raise only, never lower; in-flight cards untouched.\n\n## Done when\n\n- 1 and 3 are merged into `.claude/skills/pm-dispatch/references/triage-duties.md`.\n- 2 is merged into `docs/NORTH-STAR.md` with the maintainer's review.\n- Any gate that parses these lines still passes, and its self-tests cover the new seat-grade wording if a gate reads it.\n- The re-grade pass in 4 is run once and reported in a triage round record (count raised, by area).\n- ⛔ Not by loosening the p3 close rules in `triage-duties.md:65`; the close criteria stay as they are."

@@ -1,0 +1,33 @@
+{
+  "number": 43171,
+  "kind": "issue",
+  "title": "Metadata item page at 390 px keeps preview and properties side by side, so the Tables tab is 190 px wide and its buttons leave their card",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "bug",
+    "domain:ui",
+    "finding",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T12:04:02Z",
+  "updated_at": "2026-12-22T12:41:32Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43171",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmP1VHjxoRVrubqYvxQ\n\nFiling gate: ① seen live by the dev on #42791 (PR #43158, report 7949757323) · Source: fleet\nType: Bug · area:build · Suggested-grade: p3 · Parent: #42791\nDedupe: `repo:objectstack-ai/objectstack is:issue metadata edit page preview properties narrow 390` returned no card on this layout.\nIf-never-done: customer-visible — on a phone the item page of a datasource keeps two columns, so its Tables tab is about 190 px wide and the buttons run out of their card.\n\n## What happens\nOpen `/apps/setup/metadata/datasource/showcase_external` in the Console at 390 px. The preview and the properties stay side by side. The Tables tab gets about 190 px, and its buttons overrun the card.\n\n## Where\nThe metadata item page (`ResourceEditPage`) in `ui/packages/app-shell`: the split between preview and properties does not fold on a narrow screen.\n\n## Acceptance\nAt 390 px the two parts stack (or one is behind a toggle), no control leaves its card, and 1280 px looks as it does today.\n"
+}

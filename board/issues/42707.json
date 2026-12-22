@@ -2,8 +2,8 @@
   "number": 42707,
   "kind": "issue",
   "title": "Bare per-item draft publish: judge holders like the draft save and discard (a disabled package is not a holder)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,18 +13,23 @@
   "labels": [
     "area:ai",
     "domain:server",
-    "pm:blocked",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "zhuangjianguo"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-21T23:30:35Z",
-  "updated_at": "2026-12-22T07:13:45Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-22T13:16:56Z",
+  "closed_at": "2026-12-22T13:12:09Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 3,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42707",
   "body": "repo:objectstack@zhuangjianguo · zhuangjianguo · session_01Lft5DmyD4KpaTzSTGLtK5U\n\nFiling gate: ② QA finding with a named location · Source: contract review 7930218626 on PR #42672 (#42667) · Parent: objectstack-ai/cloud#5023\nDedupe: searched open issues for `per-item publish disabled holder`, `publish packagelessAddressAmbiguityRefusal`: none.\nIf-never-done: customer-visible — with drafts of a name in one enabled and one disabled package, the bare draft read, save and discard act at the enabled package, but the bare per-item publish refuses 409 naming the disabled package too, so a draft that can be read and saved cannot be published without `?package=`.\n\n## Reach\nreach: by code reading at origin/main.\n- `packages/metadata-protocol/src/protocol-history-and-publish.ts` (about 897-915): the bare per-item publish refuses with `packagelessAddressAmbiguityRefusal` over the raw draft candidates and does not ask `soleEnabledRowHolder`.\n- The bare draft save (`protocol-save.ts`) and discard (`protocol-diff-delete-load.ts`) ask `soleEnabledRowHolder`; ruling 6893582352: a disabled package is not a holder.\n\n## What\nJudge the bare per-item publish's draft holders as the save and discard do: one enabled holder beside disabled ones ⇒ publish at it; two or more enabled ⇒ refuse naming only those.\n\n## Done when\nTests pin both cells for the publish door beside the save and discard."

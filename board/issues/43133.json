@@ -1,0 +1,36 @@
+{
+  "number": 43133,
+  "kind": "pull_request",
+  "title": "test(ui): drive the vi-mock census case over a fixture tree, not a second whole-tree scan",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/s",
+    "skip-changeset",
+    "tests"
+  ],
+  "assignees": [
+    "os-jerry-ai"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T11:12:14Z",
+  "updated_at": "2026-12-22T13:00:21Z",
+  "closed_at": "2026-12-22T13:00:19Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T13:00:18Z",
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43133",
+  "body": "Fixes #43072\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：用户无感；只改了界面仓库里一个检查脚本自己的测试。\n- 为什么做：合并队列里这个测试在慢机器上超时，把一个不相关的 PR 踢出了队列，这次让它不再受机器快慢影响。\n- 出错会怎样：最坏是这个测试漏掉检查结果里少了统计数字的情况，只影响开发者，随时可直接撤回。\n- 要你做什么：无。\n\n## What changes\n\nThe case \"puts the census in the verdict, so a reader sees the population\" in `ui/scripts/__tests__/check-vi-mock-specifiers.test.ts` ran the gate as a child process over the whole `ui/` tree inside the 15 s test timeout. That is a second full scan: the describe already computes `scan(repoRoot)` once at collection time, outside any timeout.\n\n**Cause (reproduced, see Tests):** the child's whole-tree scan costs about 6.3 s on a quiet box (the case itself measured 6552 ms), so a runner roughly 2.3x slower than this container crosses 15 s. That matches the Test UI 3/16 timeout. The delay shows no product defect: the gate's output and scan are correct, only the test's placement of the scan is wrong.\n\n**Fix:** the real-tree `summarise(result)` assertions stay as they are, on the shared collection-time scan. The end-to-end `main()` leg now runs over a fixture tree inside a throwaway git repo: 1008 sources, 1007 test files and 103 relative mocks, with every counter set apart from the others and clearing every floor. A new `probeRepo()` / `runGateIn()` pair does this, and the existing collapsed-population case now uses it too, in place of its own copy of the same setup. The cost of a child run now grows with the fixture, not with the repository.\n\n**Other cases read for the same pattern:** no other case scans the real tree inside a test body. \"exits non-zero on a collapsed population\" runs a child over an empty probe (62 ms). \"breaches the test-file floor\" walks 2000 file names that do not exist (11 ms). The real-tree scan for \"repo state\" is the shared one at collection time.\n\nNo timeout was raised, and nothing was skipped or quarantined.\n\n## Tests\n\n<details><summary>Reproduction: each file read in the gate's process delayed by 3 ms (a slower machine whose cost scales with the tree)</summary>\n\nA preload added to `NODE_OPTIONS` (scratch only, not committed) busy-waits 3 ms before each `fs.readFileSync`. It does this only in a process whose entry point is `check-vi-mock-specifiers.mjs`.\n\n- origin/main version of the test: `× puts the census in the verdict ... 35936ms` / `Error: Test timed out in 15000ms.` / `Tests 1 failed | 34 passed (35)`\n- this branch, same delay: `✓ puts the census in the verdict ... 3226ms` / `Tests 35 passed (35)`\n- A fixed 10 s delay before the gate's `main()` also reproduces it on origin/main: `× ... 16883ms`, `Test timed out in 15000ms`.\n</details>\n\n<details><summary>Undelayed run on this branch (head f954421d)</summary>\n\n`pnpm --dir ui exec vitest run --maxWorkers=2 scripts/__tests__/check-vi-mock-specifiers.test.ts`: `Tests 35 passed (35)`, census case 199 ms (6552 ms on origin/main), collapsed-population case 62 ms. File duration 6.91 s, down from 13.85 s.\n`pnpm run type-check:scripts` (in `ui/`, after building `@objectstack/spec`): exit 0.\n</details>\n\n<details><summary>Ablation: two on-disk mutations of the gate, each through scripts/ablation-replace.mjs, restored and verified against HEAD</summary>\n\n- The OK line printed without the census (`OK (summarise(result)).` replaced by `OK.`): the census case went red with `expected '✅  check-vi-mock-specifiers: OK.\\n' to contain '103 relative specifier(s) resolved'`, exit 1.\n- The relative counter deleted from `summarise()`: the census case went red with `expected '10983 tracked source file(s), 7904 te…' to match /\\d+ relative specifier\\(s\\) resolved/`, exit 1.\n- After each restore: `blob == HEAD (300449e6a588) and git diff HEAD is empty`.\n</details>\n\n## Acceptance notes\n\n- `pnpm --dir ui exec vitest run scripts/` (derived family): 173 files passed, 2 failed. Neither failure involves this diff. `date-only-zone-pins-10183.test.ts` and `unit-registry-absence-collision.test.ts` failed locally with `Failed to resolve entry for package \"@objectstack/formula\"`, a workspace package not built in this container. CI builds it; read their verdict from Test UI.\n\n## Verification\n\nRead first: `ui/scripts/__tests__/check-vi-mock-specifiers.test.ts`, the census case body (fixture size against `FLOORS`) and `probeRepo()` (only the fixture is `git add`ed).\n\nTwo-minute check: `pnpm --dir ui exec vitest run scripts/__tests__/check-vi-mock-specifiers.test.ts`. You should see 35 passed, with the census case in a few hundred milliseconds.\n\n<details><summary>Local gates at f954421d</summary>\n\nAll 21 families from `dispatch-gates.mjs --commands` were run. 20 exited 0. `vitest run scripts/` exited 1 for the environmental reason above. The `--ran` reconciliation reports: `21 derived famil(ies) accounted for — 21 run, 0 NOT-MEASURED (a DERIVED zero — all 21 recorded an exit code and none of them is 3 or 99)`.\n</details>\n\n`skip-changeset`: only a test under the private `ui/` workspace root (`object-ui-monorepo`, `private: true`) changed, so nothing publishes.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01TsNV8CK47GXvD6SMGzNoyw\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01TsNV8CK47GXvD6SMGzNoyw)_\n"
+}

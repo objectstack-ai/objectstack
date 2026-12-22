@@ -2,8 +2,8 @@
   "number": 34034,
   "kind": "issue",
   "title": "fix(client)!: the spec contract and the SDK direct-grant options state only what the door accepts",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,7 +13,6 @@
   "labels": [
     "area:data",
     "domain:spec",
-    "pm:dispatched",
     "priority:p3"
   ],
   "assignees": [
@@ -22,9 +21,13 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-11-15T16:53:10Z",
-  "updated_at": "2026-12-22T06:39:17Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-22T09:54:14Z",
+  "closed_at": "2026-12-22T09:23:47Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
   "merged_at": null,
   "comments": 4,
   "locked": false,

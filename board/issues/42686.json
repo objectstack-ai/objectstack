@@ -13,18 +13,20 @@
   "labels": [
     "area:ux",
     "domain:ui",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-steve"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-21T23:19:05Z",
-  "updated_at": "2026-12-22T00:27:13Z",
+  "updated_at": "2026-12-22T11:56:06Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42686",
   "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n_Measured in the browser on 2026-12-22 (network level: Resource Timing and Server-Timing); cause read against `origin/main` d6f762b1e2._\n\n## Observed\nHosted environment (staging runtime, build reporting 19.0.0), 2026-12-22, HotCRM, in-app list -> record, Resource Timing + `Server-Timing`:\n- All six record pages send `POST /data/<object>/<id>/page` twice in series. The first (`related: []`) costs ~0.2 s of server time; the second, carrying 8 related lists, costs 0.6-1.8 s (`crm_opportunity` 1.6-1.8 s, account 1.0 s / 53 KB, contact 0.9 s / 57 KB).\n- The open's last request ends at 2.2-3.2 s; opportunity ends at 3.24 s, past the 3 s target of #41789 / #42434.\n- Data volume is tiny (9 accounts, 23 opportunities), so these are lower bounds.\n\nThe two requests are by design (#41788: first paint waits on the first only). This card is about the cost of the second.\n\n## Cause\n- `ui/packages/app-shell/src/views/RecordDetailView.tsx#recordPagePlan` builds `relatedExpand` from `buildExpandFields(childDef.fields)` with no column list, so each related list asks `$expand` for every reference field the child declares except the parent's, whether or not the list draws it. `ui/packages/plugin-detail/src/RelatedList.tsx#expandFields` narrows the same call to the authored columns.\n- `packages/objectql/src/engine-summaries-and-expansion.ts#expandRelatedRecords` resolves the fields in a `for` loop, awaiting one full `find` (whole rows, the engine's full read path) per field. With 8 lists and several reference fields each, the `page-related` part is dozens of store rounds, and fields sharing a target object read that object once each.\n- Scales with reference fields per child object and with related-list count; payload scales with rows x references.\n\n## Expected\nThe follow-up asks only the references its lists draw, and its `page-related` time stays within the 3 s open target on every HotCRM object.\n\n## Fix direction\n- Recommended (no contract change): hand `relatedExpand` the columns each list draws, as `RelatedList` does; and run the per-field sub-reads of `expandRelatedRecords` concurrently, merging fields that share a target into one `id $in` read.\n- Alternative (needs a maintainer decision: changes the `/page` answer's shape in `packages/spec/src/api/record-page.zod.ts`): the route asks each expansion with a projection of `id` + the target's name field.\n- Expected: opportunity follow-up from 1.6-1.8 s to well under 1 s.\n\n## Re-check\nOpen a HotCRM opportunity from its list with DevTools open; on the second `/page` response read `Server-Timing` `page-related` (added for #42434) and count the expanded keys per related row. Nearest cards: #42434 (closed, reopen-when is a >3 s reading), #42273 (re-measure)."

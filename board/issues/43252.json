@@ -1,0 +1,28 @@
+{
+  "number": 43252,
+  "kind": "issue",
+  "title": "Line grid: picking a record replaces text the user already typed in a same-named cell",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "finding"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T14:01:04Z",
+  "updated_at": "2026-12-22T14:01:04Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43252",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmP1osixURZLyoyKFfT\n\nFiling gate: ② usability of a shipped surface (typed text is lost) · Source: fleet · dev report on card #42897\nSuggested-grade: priority:p2 · Area: area:ux · Domain: domain:ui\nIf-never-done: customer-visible — a person types a text in a line, then picks a product, and the product's text replaces what they typed, without a notice; the replaced text is what is saved.\nWho benefits: people who fill in order, quote and budget lines.\nReader: the seat that takes `area:ux`; first step: `planLookupAutofill` in `ui/packages/fields/src/widgets/GridField.ts`.\nDedupe: searched `line grid autofill overwrites typed`, `planLookupAutofill` (is:issue, open and closed). #42897 fixes a text the record does not even have.\n\n## What happens\nMeasured: with a real field of the same name on the picked record, the typed text became the record's text in the cell and in the saved batch. This is what the docs of the column key `autofill` say, with no exception. The other rule of the same grid, `lookupAutofill`, keeps typed text.\n\n## Options\n- A: keep it. A pick always replaces same-named cells. No work.\n- B: use the rule of `lookupAutofill`: fill only an empty cell, or one an earlier pick filled. One rule for the grid instead of two, and no typed text is lost. It changes documented behaviour, so the docs and the changeset must say it.\n\nSuggested: B.\n\n## Done when\n- The chosen rule is in the docs, and a test holds \"type, then pick\" and \"pick, then pick another\"."
+}

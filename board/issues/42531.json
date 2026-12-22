@@ -2,8 +2,8 @@
   "number": 42531,
   "kind": "issue",
   "title": "Metadata publish naming no package promotes a draft held under another package beside a shipper of the name",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,7 +13,6 @@
   "labels": [
     "area:package",
     "domain:server",
-    "pm:dispatched",
     "priority:p2"
   ],
   "assignees": [
@@ -22,9 +21,13 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-21T06:04:41Z",
-  "updated_at": "2026-12-22T06:24:25Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-22T11:32:26Z",
+  "closed_at": "2026-12-22T11:31:42Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
   "merged_at": null,
   "comments": 4,
   "locked": false,

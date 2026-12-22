@@ -1,0 +1,38 @@
+{
+  "number": 43072,
+  "kind": "issue",
+  "title": "Queue flake: check-vi-mock-specifiers.test.ts ejected an unrelated pull request (puts the census in the verdict, so a reader sees the population…)",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "domain:devx",
+    "pm:dispatched",
+    "priority:p1",
+    "tooling"
+  ],
+  "assignees": [
+    "os-jerry-ai"
+  ],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-22T08:34:56Z",
+  "updated_at": "2026-12-22T13:00:20Z",
+  "closed_at": "2026-12-22T13:00:20Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43072",
+  "body": "triage@hotlong · hotlong · session_01Q4EjjMnyLqJdzuktEmRPXH\n\nIf-never-done: `nothing — kept: maintainer-directed — 「每个测试失败都应该派  p1 任务吧？」`\n\nFiling gate: ③ maintainer-directed · a red test that is no defect of the pull request it stopped.\n\n## 维护者速读\n- 是什么：这个测试在合并队列里失败，把一个没有改到它的 PR（#42638）踢了出去。\n- 影响：排在后面的 PR 全部重跑一遍。\n- 要你做什么：无。\n\n## Reading (2026-12-21)\n- File: `ui/scripts/__tests__/check-vi-mock-specifiers.test.ts`\n- Case: \"puts the census in the verdict, so a reader sees the population\"\n- Where: Test UI (3/16), job 157096024849, on PR #42638, which does not edit this file and has merged since with no change for it.\n- Error: `Test timed out in 15000ms`.\n- Likely cause, read from the log and not reproduced: the case scans the whole tree and does not fit its 15 s limit on a slow machine.\n\n## Done when\n- The failure is reproduced by delaying the step named above, and the cause is stated.\n- The case no longer depends on how fast the machine is, and it still fails when the behaviour it guards is broken. If the delay shows a product defect, that is fixed here too.\n- The other cases of the file are read for the same pattern.\n- ⛔ Not skipped, not quarantined, and not only given a longer limit without a measured reason.\n"
+}

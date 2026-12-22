@@ -1,0 +1,34 @@
+{
+  "number": 43119,
+  "kind": "issue",
+  "title": "Skill objectstack-i18n: the flow line of the key map omits label, result messages and screen texts",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "domain:skills",
+    "finding",
+    "pm:dispatched",
+    "priority:p3"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-22T10:52:32Z",
+  "updated_at": "2026-12-22T13:07:18Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43119",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmQSwkFdygdELMzKMdd\n\nFiling gate: ① published text that leaves keys out · Source: fleet (L2 7946093624 on PR #43046, cards #38593 and #38986)\nSuggested-grade: priority:p3 · Area: area:ai · Type: Bug · Governed: `skills/**` (Tier H)\nreach: an author who translates a flow from the key map in `skills/objectstack-i18n/SKILL.md`; read, not run\n\n## Problem\nThe `flows.{flow}` line of that key map omits `label`, `successMessage`, `errorMessage`, and the `description` and `fields` keys under `screens.{node_id}`. The translation schema (`packages/spec/src/system/translation.zod.ts`) takes them.\n\nIf-never-done: shipped-text — an AI author who fills a flow from the map leaves the flow's name, its result messages and its screen text in the source language.\n\n## Change\nList the keys on that line, true to the schema, and pay for the tokens in the same file: it is at its ceiling (2251).\n\n## Done when\nEvery flow key of the schema is on the line or on the page it points to, with no ceiling raised.\n\nReader: zone ost-AI2.\nDedupe: `i18n skill flow key map successMessage screens description` (is:issue): nearest #38986, which PR #43046 closes.\nBlocked-by: #38986"
+}

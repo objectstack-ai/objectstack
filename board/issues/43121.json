@@ -1,0 +1,35 @@
+{
+  "number": 43121,
+  "kind": "pull_request",
+  "title": "ci(test-core): the shard planner keeps the suites that meet on one runner within its memory",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/m",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T10:52:59Z",
+  "updated_at": "2026-12-22T12:08:50Z",
+  "closed_at": "2026-12-22T12:08:48Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T12:08:48Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43121",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wgQRCMTN6wEQQ7t7Bh1NohTG)_\n\nPart of #39940\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:用户无感;只改了测试怎么分到各台测试机器,测试一条没动。\n- 为什么做:以前分配只看耗时、不看内存,几个最占内存的测试包会被排到同一台机器,内存撑满后机器被关,已经审好的改动合不进去。\n- 出错会怎样:最坏是某台机器的测试分得不均匀,多等几分钟;可以直接撤回。\n- 要你做什么:无。\n\n## What changes\n\nPR #43068 cut what the heaviest suites hold. This keeps the rest from adding up again (step 3 of the direction on the card).\n\nThe Test Core planner weighed seconds only. On today's full list it puts four suites whose peaks add up to 17.5 GB on one 16 GB runner.\n\n- **`scripts/partition-test-shards-memory.mjs` (new).** A measured peak per suite, a 15 GB cap on the four largest peaks of one shard, and `refineToMemory()`, which swaps whole packages between shards until every shard is within the cap.\n- **`scripts/partition-test-shards.mjs`.** `placeItems()` runs that repair after placement by seconds. A split already within the cap comes back unchanged. The repair may not pass the slowest shard's modelled time, the density cap, 95% of the whole-leg cap (where the self-test already calls a leg too long), or put `objectql` and `plugin-security` together, and it never puts a whole package beside a slice. Each shard's log line now names its memory figure.\n- **`turbo.json`.** `scripts/vitest-workspace-dist-maps.mjs`, the hook ten suites share, joins the `test` inputs. A change to it alone reran none of them from cache.\n\nNo test is skipped, narrowed or quarantined, and nothing re-runs a killed job. `.github/workflows/**` is untouched.\n\n## Tests\n\n**The planner, before and after**, 14 shards, `dogfood` excluded as in CI:\n\n| Package lists | Splits with a shard past 15 GB, before | After | Highest shard, before | After | Slowest shard modelled slower |\n|:--|--:|--:|--:|--:|--:|\n| the full list | 1 of 1 | 0 | 17.5 GB | 15.0 GB | 0 |\n| each package changed alone, with its dependents | 17 of 138 | 0 | 17.5 GB | 15.0 GB | 0 |\n| random subsets | 126 of 400 | 0 | 17.5 GB | 15.0 GB | 0 |\n\nSlowest shard of the full list, modelled: 1149 s before, 1149 s after.\n\n**The sum overstates the runner, on purpose.** The four peaks do not fall in the same second. I ran the full list's shard 14 as this PR plans it (12 packages with `verify`, 15.0 GB by the sum) with `turbo run test --concurrency=4` on 4 cores / 15 GB: the box peaked at 11.9 GB at 53 s. The run was cut at 540 s, with `verify` and `plugin-audit` still going, and the other ten packages had passed.\n\n**A timings refresh does not trip on it.** With every duration in the dataset moved by up to 5%, 210 times, the repair took a whole leg past the self-test's 95% line on 107 copies while it was held to the cap alone, and on none now. Every copy ends within 15 GB either way.\n\n**The peaks.** RSS over each suite's process tree, `VITEST_MAX_WORKERS=3`, one run each. Suites still running at 75 s were stopped there, so those rows are lower bounds.\n\n`node scripts/partition-test-shards.mjs --self-test` passes with a new battery of 10 cases: 3 read the committed dataset, the peak table and `ci.yml`'s concurrency, and 7 are fixtures, each bound of the repair included. `node scripts/ci/plan-test-core-shards.mjs --self-test` passes.\n\n<details><summary>Local gates</summary>\n\n`node scripts/pm/dispatch-gates.mjs --commands` on the three files derived 44 commands: 40 exit 0. On head `3ff5096a` I ran 38 of them again, all exit 0. The other two, `check-comment-mask-corpus.mjs` and the self-test of `check-self-test-workflow-commands.mjs`, passed before the rebase onto main and were not run again.\n\nNOT MEASURED locally, left to CI: `pnpm check:dts-closure` and `pnpm check:dual-build-cjs-loads` need every package's built `dist/` with declarations; `node scripts/check-self-test-workflow-commands.mjs` and `pnpm check:pm-dispatch-gates` ran past their time limit in this container.\n\n</details>\n\n## Acceptance notes\n\n- **Why `Part of`.** The card asks for 20 consecutive runs with `verify` and no exit 143, merge-queue runs among them. That is read after this lands.\n- **A suite with no row counts as 1.5 GB.** A new suite that boots the whole platform needs a row. Nothing finds that on its own.\n- **`ci.yml` needs no row for the shared hook.** Its `crosspkg` filter already covers `scripts/**` and starts Test Core; `check:ci-filter-parity` passes with the new input. Only the cache key was missing.\n- **Not published.** Nothing under `scripts/` ships, so `skip-changeset`.\n\n## Verification\n\nRead first:\n1. `scripts/partition-test-shards-memory.mjs`, `refineToMemory()`: the `allowed` bounds are the risk, they keep a memory swap from making a run slower.\n2. `scripts/partition-test-shards.mjs`, `placeItems()`: every split goes through it, the nightly's too.\n\nTwo-minute check: `node scripts/partition-test-shards.mjs --self-test`. Expect `self-test OK`.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01Utp6CYwBBaDczqcTTJjBYX)_\n\n<!-- signed: repo:objectstack@os-bill · os-bill · session_01Utp6CYwBBaDczqcTTJjBYX -->\n"
+}

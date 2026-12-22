@@ -1,0 +1,32 @@
+{
+  "number": 43139,
+  "kind": "issue",
+  "title": "External MySQL table with a BINARY(16) uuid key: rows are listed but cannot be opened, changed or deleted",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "bug",
+    "domain:server",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T11:22:17Z",
+  "updated_at": "2026-12-22T13:17:54Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43139",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CbZW2anvQhc5Unw2en\n\nFiling gate: ① a product defect, item 1 reproduced, item 2 read off code · Source: fleet\nreach: external tables (`POST`, `GET`, `PATCH`, `DELETE` by id). Item 1: MySQL with a `BINARY(16)` key, measured on 8.0. Item 2: SQL Server and Oracle, a numeric key column that allows null and has no default.\nGrade: area:data · Bug · p3 · size M · rows cannot be opened (1), or a row is written without a key (2)\nIf-never-done: customer-visible — in an external MySQL table with a binary uuid key the list shows rows that no one can open, change or delete\nBusiness reason: `BINARY(16)` is the usual way to store a uuid on MySQL, so existing systems have such tables.\nReader: the data zone.\nDedupe: searched issues, open and closed, on 2026-12-22, by title: `RAW(16)` (#43022, the same form of key on Oracle, another cause), `external table uuid identity key`. #43023 (PR #43113) fixes generated keys and leaves both of these out.\n\n## What happens\n\n1. **MySQL `BINARY(16)`.** The key comes back as a binary object, not as text, and a request by id finds no record. Creating a row works.\n2. **A key column that may be empty.** On SQL Server and Oracle the driver leaves the id out for a numeric key and hands back what the database generated. If the column has neither a default nor an identity and allows null, the row would be stored with an empty key. Not run yet.\n\n## Ask\n\n1. Read and compare such a key as uuid text, as the Oracle `RAW(16)` path does.\n2. Measure item 2 on a real SQL Server. If it holds, refuse the create and name the column.\n\n## Done when\n\n- A row of an external MySQL table with a `BINARY(16)` key can be listed, opened, changed and deleted by its uuid.\n- No create stores a row with an empty key.\n\nBlocked-by: #43023"
+}

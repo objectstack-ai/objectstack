@@ -2,8 +2,8 @@
   "number": 42083,
   "kind": "issue",
   "title": "Approvals: the reassign picker still offers a person who is already a pending approver, whom the door refuses",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,18 +13,19 @@
   "labels": [
     "area:ux",
     "domain:server",
-    "pm:dispatched",
     "priority:p3"
   ],
-  "assignees": [
-    "os-steve"
-  ],
+  "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-19T01:19:54Z",
-  "updated_at": "2026-12-22T05:31:45Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-22T11:56:01Z",
+  "closed_at": "2026-12-22T10:01:33Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
   "merged_at": null,
   "comments": 6,
   "locked": false,

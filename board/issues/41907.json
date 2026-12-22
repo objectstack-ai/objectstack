@@ -2,8 +2,8 @@
   "number": 41907,
   "kind": "issue",
   "title": "os dev: a config-declared default mysql datasource with a credential-free URL gets no password, and boot fails Access denied (using password: NO)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,7 +14,6 @@
     "area:data",
     "bug",
     "domain:data",
-    "pm:dispatched",
     "priority:p3"
   ],
   "assignees": [
@@ -23,9 +22,13 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-18T06:10:07Z",
-  "updated_at": "2026-12-22T02:32:33Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-22T10:52:47Z",
+  "closed_at": "2026-12-22T10:34:45Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
   "comments": 8,
   "locked": false,

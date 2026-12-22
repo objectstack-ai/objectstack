@@ -1,0 +1,37 @@
+{
+  "number": 43095,
+  "kind": "pull_request",
+  "title": "fix(ui): four more Studio times follow the workspace's time zone",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T09:54:15Z",
+  "updated_at": "2026-12-22T12:45:22Z",
+  "closed_at": "2026-12-22T12:45:19Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T12:45:19Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43095",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9AucMBM8P7yYwMWh4pmrymP)_\nFixes #42972\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：应用搭建里，元数据的审计记录、外部数据源的快照时间、元数据列表的「修改时间」（以及软件包发布历史的时间）、权限集的「已保存」时间，都改为按工作区时区显示；以前跟着每个人的浏览器走。\n- 为什么做：上一次已把运行记录改为工作区时区，这四处还没改，同一时刻会显示成两个钟点。\n- 出错会怎样：只影响显示，不改任何数据；能直接撤回。\n- 要你做什么：无\n\n## What changes\n\nEach of the four reads the display zone that PR #42961 already brings into Studio. No caller changed.\n\n- **Audit log entry** (`AuditPanel`) and **catalog snapshot** (`ExternalDatasourcePanel`): the shared `formatDateTimeStamp`, as the run panels. A value that is not a time is still shown as it came.\n- **Modified, in a metadata list** (`listChangedAt.ts`): the shared `datetime` cell face, to the minute. `formatDateTimeStamp` was not used here on purpose. Studio hides this column when every row says the same thing, and seconds would bring it back for items saved in the same minute. A publish's time in a package's History uses the same function, so it moves too.\n- **Saved at** (`PermissionMatrixEditor`): only the zone changes. It still shows hours and minutes, which no shared date-and-time face does alone.\n- `useListChangedAt` now also draws its page again when the zone changes, so a list already on screen does not keep the browser's clock.\n- The list's texts are kept per locale and zone. The page asks for every row's text on every render, and the shared face takes about 0.14 ms each (1,000 took 142 ms in Node here).\n\n### Displays that change besides the zone\n\n- In locales written on a 24-hour clock, the audit, snapshot, Modified and History times now use the 12-hour clock of the `datetime` column: `上午5:04`. The \"Saved\" line keeps its locale's clock.\n- In English, Modified reads `Dec 22, 2026 5:04 am`; it was `Dec 21, 2026, 9:04 PM` in a UTC browser.\n\nRead first: `listChangedAt.ts`.\n\n## Tests\n\nOn `c15255bfc9`:\n\n- New `studioTimes.displayZone-42972.test.tsx` and the list page's column file: 2 files, 13 passed. Each place is read with the browser in UTC and the workspace in Shanghai, with a missing time and one that does not parse. The \"Saved\" line has no such value: it is the moment of the save, so its case checks that nothing shows before one.\n- `ui/scripts`: 175 files, 5258 passed, 2 skipped.\n- `type-check` of `@object-ui/app-shell`: exit 0. eslint on the changed files: 0 errors.\n\nOn an earlier commit of this branch, with the same product code: the metadata list, permission matrix, package overview, display-locale and item-tools suites, 86 files, 682 passed and 4 failed. All 4 were in the new test file, whose set-up was wrong; it passes above.\n\nPutting `main`'s four files back turned 6 cases red, at least one for each place.\n\nFour older test files changed: three spelled the old faces, and the display-locale file pinned a 24-hour German clock for the audit and snapshot times.\n\n<details><summary>Gates</summary>\n\n39 derived commands: 34 ran locally with exit 0. `check:test-source-alias` was red once and passes since the test files load their dynamic imports at the top. Not measured locally, left to CI because they do not finish in this container: `check-adr-0087-registration --self-test`, `check-comment-mask-corpus`, `check:changeset-gate-self-tests`, `check:query-options-erasure`, `check:type-check-debt`.\n\n`Clause-②: no`: no new export, i18n key or changed signature.\n\n</details>\n\n## Screenshots\n\nThe real components on one test page with stubbed answers, workspace zone Asia/Shanghai, browser zone America/Los_Angeles, light theme, 1280×900. Files are in the project folder `objectstack-seat-os-steve/card-42972/`.\n\n- `studio-times-after-desktop-en.png`: the audit entry, the snapshot and a flow run all say `12/22/2026, 5:04:05 AM`; Modified says `Dec 22, 2026 5:04 am`.\n- `studio-times-after-desktop-zh.png`: the same in Chinese.\n\nEvery text fits on its line. The permission matrix's \"Saved\" line is not in the picture; a test covers it.\n\n## Acceptance notes\n\n- The **History** tab beside the Audit log (`HistoryPanel` in `ResourceHistoryPage.tsx`) still prints the browser's zone, so the two tabs can disagree. The card does not name it and the claim does not hold the file.\n- In a package's History, a publish drawn before the workspace's zone arrives keeps the browser's clock until the page draws again. `StudioPackageOverviewPage.tsx` would need one subscription; it is outside the claim. Read in the code, not reproduced; the zone request starts with the page's HTML, before the list is read.\n\n## Verification\n\n`pnpm --dir ui exec vitest run packages/app-shell/src/views/metadata-admin/studioTimes.displayZone-42972.test.tsx` passes, 7 of 7.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; eslint on the changed files reports 0 errors, the full `pnpm lint` is CI's.\n- [x] 4. One issue, one branch, one pull request.\n- [x] 5. A changeset is included, and both declaration lines are filled in here and in it.\n- [x] 6. `packages/spec` is not touched.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English, except the maintainer summary.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmP1osixURZLyoyKFfT\n"
+}

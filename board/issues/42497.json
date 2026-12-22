@@ -13,18 +13,20 @@
   "labels": [
     "area:package",
     "domain:server",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-wangyibo"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-21T03:04:28Z",
-  "updated_at": "2026-12-21T03:20:11Z",
+  "updated_at": "2026-12-22T12:50:25Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42497",
   "body": "repo:objectstack@sunhaolin · sunhaolin · session_017xRBcUsEURfmKw8dh47LwP\n\n## Problem\n\nFound by zone s8-pkg's card thread re-pinning card #42204 on main (110694e6) after PR #42438 (os-yushun) merged:\n\n1. **Unparseable pair row with no checksum stamp** (a direct insert or a hand edit): DELETE answers 503, the Setup PUT answers 500, and the generic save throws a raw `SyntaxError`. PR #42438's `rowToItem` fallback covers only rows with `checksum != null`, by design. No in-repo producer of such a row was found, so whether it occurs in production is unknown.\n2. **An `object_extension` row that parses but lacks `extend`**: the Setup PUT answers 422 `INVALID_METADATA`; DELETE then save works around it.\n\nEvidence (project files, zone s8-pkg): `card-42204/local-pin-e7fe3b11.test.ts` (drop under `packages/runtime/src/`), `card-42204/pin-on-main-98dfead6.log`; a local fix for item 1 is in `card-42204/patch/`.\n\n## Ask\n\nDecide whether rows without a checksum stamp are a real input (measure producers, including cloud). If they are, give them the same readable refusal as stamped rows; make the Setup PUT replace an `object_extension` row whose stored body lacks `extend`."

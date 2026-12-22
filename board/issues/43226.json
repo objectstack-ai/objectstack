@@ -1,0 +1,32 @@
+{
+  "number": 43226,
+  "kind": "pull_request",
+  "title": "docs(ai): connect-mcp says confirmText alone does not make an assistant ask first",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/xs",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T13:23:05Z",
+  "updated_at": "2026-12-22T13:27:10Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43226",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9DCbCYxpR8jaeJASQjDQW5vL)_\n\nFixes #43118\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 开发者读「连接 MCP」文档页时，会看到正确的说法：只写确认弹窗文案，不会让 AI 助手先问人；以前写的是会。\n- 替照着文档写业务动作的开发者解决：照旧说法写，助手会不问就执行。\n- 只改一段文档文字，不影响运行；说法有误可直接撤回。\n- 无\n\n## What changes\n\nOne bullet in `content/docs/ai/connect-mcp.mdx` (+5 / -3). It now says:\n\n- an action with `mode: 'delete'` or `variant: 'danger'` is listed with `requiresConfirmation: true` when the author declared nothing;\n- that listing is a hint for the client, not a refusal by the server;\n- `confirmText` alone does not count, so an action that must not run unasked declares `ai.requiresConfirmation: true`.\n\n## Why\n\nThe bullet named `confirmText` as a signal. `actionLooksDestructive` in `packages/runtime/src/action-execution.ts` does not read it: a declared `ai.requiresConfirmation` decides either way, otherwise `mode: 'delete'` or `variant: 'danger'`. That is the ruling on #7828 (comment 5265943521, Option A). `content/docs/ai/actions-as-tools.mdx` already says the same.\n\n## Verification\n\nRead the bullet that starts \"An action can also declare `ai.requiresConfirmation`\" next to `actionLooksDestructive`; the two should name the same signals.\n\nCard's \"Done when\" check: `git grep -n confirmText -- content/docs skills packages/mcp/src`. Hits that tie `confirmText` to AI confirmation, all of which say it does not count:\n\n- `content/docs/ai/actions-as-tools.mdx:144`\n- `content/docs/ai/connect-mcp.mdx:830` (this change)\n- `packages/mcp/src/mcp-server-runtime.ts:442`\n- `skills/objectstack-ui/rules/actions.md:52`\n- `skills/objectstack-ui/evals/README.md:38`\n\nThe other hits describe the button's own dialog, its translations or release notes.\n\nGates at `deba34f4e7`: all 45 commands that `node scripts/pm/dispatch-gates.mjs --commands` derives exit 0, and `--ran` reports 45 run, 0 NOT-MEASURED, 0 UNRUN.\n\nNo changeset: the diff is one page under `content/docs/`, which no released package ships (`apps/docs` is private), so the pull request carries `skip-changeset`.\n\n## Acceptance notes\n\nNone.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic. (not touched)\n- [x] 2. Every name I added uses the casing for its kind. (none added)\n- [ ] 3. No formatter ran; `pnpm lint` passes. (no formatter ran; `pnpm lint` is left to CI)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset. (nothing publishes)\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (not touched)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English. (except the maintainer summary)\n- [ ] The *Before Submitting* list in CONTRIBUTING.md is done. (the full suite is left to CI)\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4cxBkCoaTRthzDr8jzs\n"
+}

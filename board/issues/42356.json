@@ -13,17 +13,14 @@
   "labels": [
     "area:build",
     "domain:devx",
-    "pm:dispatched",
     "priority:p2",
     "tooling"
   ],
-  "assignees": [
-    "os-steve"
-  ],
+  "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-20T08:42:27Z",
-  "updated_at": "2026-12-22T05:10:40Z",
+  "updated_at": "2026-12-22T09:25:51Z",
   "closed_at": "2026-12-22T05:10:40Z",
   "closed_by": {
     "login": "objectstack-fleet[bot]",
@@ -31,7 +28,7 @@
     "type": "Bot"
   },
   "merged_at": null,
-  "comments": 3,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42356",
   "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4d1D7dvykSdNSjhd8Yy\n\nFiled 2026-12-20 by the seat on finding it (skill: whoever finds a flake fixes it or files it).\n\n## What\n`scripts/build-schemas-check-mode.git-topology.test.ts` failed in Test Core (6/14) with `Hook timed out in 10000ms` in the merge queue, ejecting PR #42316 at 08:40Z. The PR does not touch that script or its test; the failure is unrelated to the diff.\n\n## Acceptance\n- The hook no longer times out under merge-queue load (raise the hook timeout with a reason, or make the git-topology setup cheaper).\n- Re-check: `gh api repos/objectstack-ai/objectstack/actions/runs?event=merge_group&per_page=50` shows no further `build-schemas-check-mode.git-topology` hook timeouts."

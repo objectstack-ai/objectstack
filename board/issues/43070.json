@@ -1,0 +1,32 @@
+{
+  "number": 43070,
+  "kind": "issue",
+  "title": "Queue flake: ActionParamDialog.test.tsx ejected an unrelated pull request (draws the permission-set picker: labels listed, the machine name submi…)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "pm:queue",
+    "priority:p1",
+    "tooling"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-22T08:33:56Z",
+  "updated_at": "2026-12-22T10:57:39Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43070",
+  "body": "triage@hotlong · hotlong · session_01Q4EjjMnyLqJdzuktEmRPXH\n\nIf-never-done: `nothing — kept: maintainer-directed — 「每个测试失败都应该派  p1 任务吧？」`\n\nFiling gate: ③ maintainer-directed · a red test that is no defect of the pull request it stopped.\n\n## 维护者速读\n- 是什么：这个测试在合并队列里失败，把一个没有改到它的 PR（#42633）踢了出去。\n- 影响：排在后面的 PR 全部重跑一遍。\n- 要你做什么：无。\n\n## Reading (2026-12-21)\n- File: `ui/packages/app-shell/src/views/ActionParamDialog.test.tsx`\n- Case: \"draws the permission-set picker: labels listed, the machine name submitted\"\n- Where: Test UI (16/16), job 157094398836, on PR #42633, which does not edit this file and has merged since with no change for it.\n- Error: `Unable to find role=\"combobox\"`, after 1042 ms.\n- Likely cause, read from the log and not reproduced: the picker is looked up before it has been drawn, or its load outlasts the default 1 s wait.\n\n## Done when\n- The failure is reproduced by delaying the step named above, and the cause is stated.\n- The case no longer depends on how fast the machine is, and it still fails when the behaviour it guards is broken. If the delay shows a product defect, that is fixed here too.\n- The other cases of the file are read for the same pattern.\n- ⛔ Not skipped, not quarantined, and not only given a longer limit without a measured reason.\n"
+}

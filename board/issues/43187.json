@@ -1,0 +1,37 @@
+{
+  "number": 43187,
+  "kind": "pull_request",
+  "title": "fix(console): a disabled account's social sign-in reads that it is disabled",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T12:23:58Z",
+  "updated_at": "2026-12-22T13:54:56Z",
+  "closed_at": "2026-12-22T13:54:54Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T13:54:54Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43187",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wg5HVchirsZ8o4dbmkn3GRpu)_\n\nFixes #42879\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：账号被停用的人用企业微信等第三方登录时，会看到「你的账号已被停用，无法登录。请联系管理员重新启用。」，不再是「登录链接已过期，请重新发起登录」。\n- 为什么做：原来的提示让人反复重试，但账号停用后重试多少次都不会成功，他也不知道该找管理员。\n- 出错会怎样：只改登录页上的一句提示，谁能登录、谁不能登录没有变化；可以直接撤回。\n- 要你做什么：无。\n\n## What changes\n\nThe callback of a disabled account lands on the login page with `error=BANNED_USER`. The page had no sentence for that code and showed the generic one, which says the link expired. `ssoCallbackRefusal.ts` now maps it to `auth.login.errors.accountDisabled`, the sentence the password sign-in already shows, present in all 11 languages. The technical details under the banner are unchanged.\n\nThe points the issue asked to confirm:\n\n- **The code** is `BANNED_USER`, not `state_mismatch` and not `banned`. It is read off the redirect of a full sign-in round trip against a test identity provider, not off the WeCom deployment.\n- **Linked before the ban**: yes in that round trip. The account signs in with the provider once, is banned, and tries again.\n- **An account deactivated through SCIM** arrives with the same code, and the redirect carries no cause. It reads the account-disabled sentence, which is true of it as well. Showing \"deactivated by your organization\" here would need the server to send the cause.\n\n## Tests\n\n- `LoginPage.error-banner.test.tsx`: `BANNED_USER` reads its own sentence, with the technical cause only in the toggle.\n- `implicit-account-linking.test.ts`: a linked account, banned by an administrator or deactivated through SCIM, is sent to the login page with `BANNED_USER` and gets no session.\n\n<details><summary>Local runs</summary>\n\n- At 5c5b8bab (head, on main 06151b15): `implicit-account-linking.test.ts` 54 passed; the two login page suites 23 passed; plugin-auth `tsc` clean. Of the 77 gate commands derived for this change, 76 exit 0. The other, `check-empty-changeset --correction-only`, exits 1 to say this is not a correction-only change, which is the expected answer. Two of the 76 first ran out of time and two failed on stale local builds and memory; each passed when run again.\n- Reverse check: with the new mapping line removed, exactly the new login page case fails, on the generic sentence, and 14 pass. The file was restored and matches the commit.\n- The login page was opened in Chromium with this error on the address, before and after: the banner changes from the expired-link sentence to the account-disabled one.\n- Not run locally: the console `type-check`, which needs the UI packages built. CI runs it.\n\n</details>\n\n## Acceptance notes\n\n- An account locked after too many wrong passwords that then signs in through a provider still reads the generic sentence. Not changed here.\n\n## Verification\n\nRead first: `SSO_CALLBACK_REFUSALS` in `ssoCallbackRefusal.ts`; the last `describe` in `implicit-account-linking.test.ts`.\n\nTwo-minute check: open `/_console/login?error=BANNED_USER` signed out and read the banner.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CYkUFuw4xuSmeyQWw8\n<!-- signed: repo:objectstack@os-bill · os-bill · session_01Utp6CYkUFuw4xuSmeyQWw8 -->\n"
+}

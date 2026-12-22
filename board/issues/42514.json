@@ -13,18 +13,20 @@
   "labels": [
     "area:package",
     "domain:server",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-wangyibo"
+  ],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-21T04:37:22Z",
-  "updated_at": "2026-12-21T05:20:16Z",
+  "updated_at": "2026-12-22T13:50:50Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42514",
   "body": "repo:objectstack@sunhaolin · sunhaolin · session_017xRBcUsEURfmKw8dh47LwP\n\n## Problem\n\nLeftovers of card #40333 after its four slices merged (PR #42337, #42363, #42489, #42501), reported by zone s8-pkg (status comment 7900322193 on #40333):\n\n1. **N4 docblock leftover.** The `organizationCustomizationTypeRefusal` docblock in `packages/metadata-protocol/src/protocol-organization-customization-package.ts` and the `admittedTypes` describe in `packages/spec/src/api/package-api-assembled.zod.ts` still read as before the clone-door ruling (7882924148). The code comment at `permission-set-clone.ts` (near line 653) cites ADR-0146 D3 where D4 is meant.\n2. **#42489 L1 nits.** Studio's Edit and Duplicate actions read `uninstallable` directly instead of the shared helper, and the two refusal phrasings for the organization customization package differ.\n\nNo behaviour changes; text and one helper call.\n\n## Ask\n\nAlign the two docblocks and the code comment with ADR-0146 D4 as merged in #42501; route Studio Edit/Duplicate through the shared helper and unify the two refusal phrasings.\n\nIf-never-done: docs-drift"

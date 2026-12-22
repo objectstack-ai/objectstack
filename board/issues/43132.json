@@ -1,0 +1,34 @@
+{
+  "number": 43132,
+  "kind": "issue",
+  "title": "MySQL and MariaDB refuse two platform indexes: sys_audit_amendment (key too long) and sys_file.owner_id (TEXT)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "bug",
+    "domain:server",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T11:12:12Z",
+  "updated_at": "2026-12-22T13:20:06Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43132",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CbZW2anvQhc5Unw2en\n\nFiling gate: ① a product defect, reproduced · Source: fleet\nreach: every start and every `os migrate plan` on MySQL and MariaDB (measured on MySQL 8.0.46 and MariaDB 10.11.14 at `main` bb2acd28)\nGrade: area:data · Bug · p2 · size S · two declared indexes are missing; lookups are slower, and whether one of them guards uniqueness is to be read first\nIf-never-done: customer-visible — on MySQL a plan never reads \"in sync\", and a server under a restricted user logs \"Schema sync FAILED\" at every start\nBusiness reason: MySQL is a supported platform database. A failure line at every start teaches operators to ignore the line that matters.\nReader: the data zone.\nDedupe: searched issues, open and closed, on 2026-12-22: `sys_audit_amendment index key too long` 1 hit (#31908, the design of the table), `sys_file owner_id index MySQL TEXT` 11 hits, first 4 titles read, none about the index.\n\n## What happens\n\n1. `sys_audit_amendment (sealed_object, chain_key, kind)`: MySQL and MariaDB refuse the index because the key is too long.\n2. `sys_file (owner_id)`: the field declares no `maxLength`, so MySQL stores it as `TEXT`, which cannot be indexed without a length.\n\n## Ask\n\n- Read first whether the index of `sys_audit_amendment` is unique. If it is, a missing one is a missing guard, and this card is about more than speed.\n- Give the fields a length that the index can carry on MySQL, and say what happens to a database that already exists. No column is made narrower than a value it may hold.\n- Look for other platform tables with an indexed text field that has no `maxLength`, and list them here.\n\n## Done when\n\n- On a fresh MySQL 8.0 and MariaDB database the platform's tables are created with every declared index, and a second plan reads \"in sync\" apart from what #43078 names.\n- A start under a restricted user logs no \"Schema sync FAILED\"."
+}

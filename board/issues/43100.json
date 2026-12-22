@@ -1,0 +1,39 @@
+{
+  "number": 43100,
+  "kind": "pull_request",
+  "title": "fix(core)!: a followed redirect to another origin is sent only the headers that describe the request",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "needs:dogfood-battery",
+    "pm:awaiting-merge",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T10:00:08Z",
+  "updated_at": "2026-12-22T11:41:55Z",
+  "closed_at": "2026-12-22T11:41:53Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-22T11:41:53Z",
+  "comments": 6,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43100",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjs2bG6L5VPUvVWDLdkEbxz5E)_\n\nGHSA-84p4-836j-8pfq\n\nClause-②: no (narrowing)\nMetadata-protocol: none\nSkills-docs: none — no skill says what a redirect is sent; `webhooks.mdx` and `flows.mdx` do, and both are updated here\n\n## 维护者速读\n\n- webhook 和流程 HTTP 节点配置的请求头和签名,只发给网址里写的那个地址;对方跳转到别的地址时,请求和内容照样跟过去,但不再带这些请求头和签名。\n- 为了让 webhook 和流程 HTTP 节点与内置连接器遵守同一条规则。\n- 接收方如果从 http 跳到 https,或跳到带 www 的域名,现在能用的可能会拒收,而且不会重试;把网址改成最终地址即可,但只对新的发送有效,旧记录重发仍走原地址。改动可直接撤回。\n- 要你做的事:请确认是否合并。\n\n## What changes\n\n- **The outbound-request guard** (`packages/core/src/egress/guarded-fetch.ts`) follows redirects one hop at a time through `fetchWithinCredentialOrigin`, the rule the HTTP connectors already use, so there is one origin rule. Within the origin the url names (scheme, host and port) every header is kept. From the first redirect to another origin on, only the headers that describe the request are sent: `Accept`, `Accept-Language`, `Content-Language`, `Content-Type`, `User-Agent`. Each hop is its own connection, judged by the egress policy as before. The `manual` and `error` redirect modes are unchanged.\n- **Everything that sends through the guard gets the rule**: webhook deliveries, and durable and inline flow `http` requests. The reads SSO discovery makes of an identity provider go through the same guard, so a redirect of one to another origin is now sent only those describing headers too.\n- **A failure status answered after such a redirect says so.** The delivery's error (`http-sender.ts`) and the node's error (`http-nodes.ts`) name both origins and the remedy, for example `HTTP 401 from https://www.example.com, reached by a redirect from http://example.com. …`. They name origins only, no path or query. Without such a redirect the text stays `HTTP 401`.\n- **The guard logs one warning per request that left headers behind**, naming the two origins only, whatever the answer. That is the only sign when the receiver answers `2xx` without checking the signature.\n- `webhooks.mdx` and `flows.mdx` state the rule and the remedy.\n\nNo export and no type changes.\n\nRead first: `sendHop` and `fetch` in `guarded-fetch.ts`. The risk is a receiver that relies on a redirect to another origin and on the signature arriving there.\n\n## Tests\n\nAll over a real local HTTP server that records what arrived:\n\n- `guarded-fetch.test.ts`: both spellings of the follow mode, a redirect back to the first origin, a redirect within the origin (control), the `error` mode, the one warning and the cases without it.\n- `http-egress-guard.test.ts`: a webhook delivery through the outbox and dispatcher.\n- `http-node-egress-guard.test.ts`: the flow `http` node, inline and `durable: true`.\n- With the guard put back to `main`, 9 of the new cases are red (4 in core, 2 in messaging, 3 in automation). With the change all pass.\n\n## What a customer can notice\n\n**BREAKING** for a webhook or a flow `http` node whose receiver redirects to another origin, shipped as `patch` (no metadata key changes):\n\n- The body still follows a `307` or `308` to the other origin. Only the headers stay behind.\n- A `401` or `403` after such a redirect is not retried: the delivery is `dead` at once.\n- Redelivering a row sends it to the url stored on the row, so correcting the webhook's url helps new deliveries only.\n- A receiver that answers `2xx` without checking the signature shows no error, only the warning in the server log.\n\n## Acceptance notes\n\n- `http` to `https`, and `example.com` to `www.example.com`, count as another origin. The remedy is to set the url to the final address; the changeset and the docs say so.\n- The `X-Objectstack-*` delivery headers are not sent to another origin either, since the rule lists what is sent, not what is withheld.\n- A request that goes to another origin and is redirected back to the first stays without those headers, and its error reads as the status alone.\n- Gates not measured locally, left to CI: `check:query-options-erasure`, `check:changeset-gate-self-tests` and the ADR-0087 self-test (over 300 s here), the teardown-shape self-test (shallow clone), `check:i18n`, `check:dual-build-cjs-loads` and `check:lean-entry-closure` (need a wider build).\n\n## Verification\n\n`pnpm --filter @objectstack/core exec vitest run src/egress/guarded-fetch.test.ts` should print 34 passed.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcWAW5QbhnA7i7FZP2D\n\n<!-- signed: security@sunhaolin · sunhaolin · session_017xRBcWAW5QbhnA7i7FZP2D -->"
+}

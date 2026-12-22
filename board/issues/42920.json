@@ -13,18 +13,18 @@
   "labels": [
     "area:data",
     "domain:skills",
-    "pm:blocked",
+    "pm:queue",
     "priority:p3"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-22T02:50:49Z",
-  "updated_at": "2026-12-22T03:40:55Z",
+  "updated_at": "2026-12-22T10:31:54Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42920",
   "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CZQ1xyJzZf4uJEjuaj\n\nFiling gate: ① (published guidance that falls behind the runtime) · Source: fleet (Skills-docs follow-up of PR #42895 for #37397, asked for by its L1 review 7934881971)\nType: Task · area:data · Suggested-grade: p3\nIf-never-done: developer-visible — an agent that follows the skill meets a refused save the skill does not mention.\nDedupe: `skills transferBehavior relationships.md` — only #37397, the code card.\n\n## What\nPR #42895 makes a save at the object and extension doors refuse a `transferBehavior: 'cascade'` that can never run, with the rule ids `os validate` already uses. `skills/objectstack-data/rules/relationships.md` is where an author learns the cascade.\n\n## Done when\n- The rule file says when such a cascade is refused: at `os validate`, `os build` and `os lint`, and at a Studio or MCP save, within the saved package and the packages it depends on.\n- It points at `os explain` for the rule ids instead of repeating them.\n- The skills token ratchet stays green.\n\nGoverned surface (`skills/**`): Tier H.\nBlocked-by: #37397"

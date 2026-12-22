@@ -1,0 +1,29 @@
+{
+  "number": 43253,
+  "kind": "issue",
+  "title": "Lint and the publish gate do not judge confirmText and successMessage templates in a row-table's rowActions",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "finding"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T14:01:15Z",
+  "updated_at": "2026-12-22T14:01:15Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43253",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmPJwWXPcQnSZpfnsgx\n\nFound by L1-c reading PR #43223 (#41403).\n\n**What happens.** `objectstack validate` and the publish gate check the message templates of declared actions, but not `confirmText` and `successMessage` in a row-table block's `rowActions`. A wrong hole such as `{{ user.name }}` passes both and shows up only in the toast the end user sees.\n\n**Where.** `packages/lint/src/validate-action-copy-templates.ts` walks object actions only; it should also walk row-table `rowActions` in page blocks.\n\nSuggested: p3, area:ux."
+}
