@@ -110,6 +110,7 @@ import { validateObjectFieldRefs } from './validate-object-field-refs.js';
 import { validateRelatedListRefs } from './validate-related-list-refs.js';
 import { validateExtensionPlacement } from './validate-extension-placement.js';
 import { validateActionNameRefs } from './validate-action-name-refs.js';
+import { validateRowTableActionRefs } from './validate-row-table-action-refs.js';
 import { validateActionDispatchContract } from './validate-action-dispatch-contract.js';
 import { validatePageFieldBindings } from './validate-page-field-bindings.js';
 import { validatePageVisualizationBindings } from './validate-page-visualization-bindings.js';
@@ -552,6 +553,23 @@ export const REFERENCE_INTEGRITY_RULES: readonly ReferenceIntegrityRule[] = [
   // object snapshot does not carry.
   { name: 'validateExtensionPlacement', run: validateExtensionPlacement },
   { name: 'validateActionNameRefs', run: validateActionNameRefs },
+  // [#41401] One name-bound surface the member above does not walk: the object
+  // action a `row-table` row action runs (`rowActions[].action`), resolved
+  // against the object the entry names. Same rule id, own member, because it
+  // reads `stack.objects` ALONE: that is the collection every per-write snapshot
+  // carries, so `page` can join the `flow` floor without the missing-collection
+  // channel that keeps `validateActionNameRefs` off the door.
+  //
+  // The door reading is a `warning` (`ctx.runtimeWriteType`, as
+  // `validateTranslationReferences` reads it below), never a 422: a batch
+  // publish, a package copy or an import writes a page while the standalone
+  // action it names can still be waiting in the same batch, on no served object.
+  {
+    name: 'validateRowTableActionRefs',
+    runtimeTypes: ['flow', 'page'],
+    run: (stack, ctx) =>
+      validateRowTableActionRefs(stack, ctx?.runtimeWriteType !== undefined ? { runtimeWriteType: ctx.runtimeWriteType } : undefined),
+  },
   // [#17319] The same action name, one question on: `validateActionNameRefs`
   // asks whether the name a list view's selection bar writes resolves to an
   // action at all; this member asks whether the WIRING it resolves through
