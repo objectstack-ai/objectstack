@@ -565,7 +565,6 @@
     "WidgetColorVariant (type)",
     "WidgetColorVariantSchema (const)",
     "actionConfirmTemplateRoots (function)",
-    "actionDisabledReason (const)",
     "actionForm (const)",
     "anonymousFormIntakeCandidates (function)",
     "anonymousFormIntakeSlug (function)",

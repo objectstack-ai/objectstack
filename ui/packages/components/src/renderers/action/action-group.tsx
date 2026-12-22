@@ -579,7 +579,7 @@ ComponentRegistry.register('group', ActionGroupRenderer, {
   //   accepts. `md` is not one of them; the renderer still maps a stored `md`
   //   to `default` in dropdown mode, as a back-compat read.
   inputs: [
-    { name: 'label', type: 'string' },
+    { name: 'label', type: ['string', 'object'], description: 'Dropdown trigger text. Accepts an inline translation map ({ en, "zh-CN", … }). Inline mode draws no group label' },
     { name: 'icon', type: 'string' },
     {
       name: 'actions',

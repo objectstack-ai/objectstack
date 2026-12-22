@@ -21,9 +21,9 @@ function issuesAt(result: { success: boolean; error?: { issues: Array<{ path: Pr
   return result.error!.issues.filter((i) => JSON.stringify(i.path) === JSON.stringify(path));
 }
 
-
 /** One row's parse — the four rows' results differ in type (a container member's `label` is an `I18nLabel`). */
 type RowParse = ReturnType<typeof ActionButtonPropsSchema.safeParse> | ReturnType<typeof ActionGroupPropsSchema.safeParse>;
+
 describe('page-component action locations — every action location but `selection` (#36496)', () => {
   // POSITIVE half: without it the refusal below passes on a schema that
   // refuses every location.

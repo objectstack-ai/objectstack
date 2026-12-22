@@ -1407,16 +1407,6 @@ describe('validateComponentProps — mcp:connect-agent is dispatched (#12344)', 
   });
 });
 
-/**
- * #21142 — `record:line_items` gets its row, so the gate's dispatch reaches it.
- *
- * The pre-fix state this pins against: the type had no `ComponentPropsMap`
- * row (it was the string-arm registration ledger's one entry), so the
- * walker's unregistered-type skip swallowed the whole props bag — the
- * showcase project page's five `field`-keyed columns produced ZERO findings
- * while the grid drew every cell empty. Remove the map row and the first test
- * here goes back to that silence.
- */
 describe('validateComponentProps — action:menu / action:group take an inline locale map for their texts (#41390)', () => {
   const LEAVE = { en: 'Leave organization', zh: '离开此组织' };
   const member = {
@@ -1451,6 +1441,16 @@ describe('validateComponentProps — action:menu / action:group take an inline l
   });
 });
 
+/**
+ * #21142 — `record:line_items` gets its row, so the gate's dispatch reaches it.
+ *
+ * The pre-fix state this pins against: the type had no `ComponentPropsMap`
+ * row (it was the string-arm registration ledger's one entry), so the
+ * walker's unregistered-type skip swallowed the whole props bag — the
+ * showcase project page's five `field`-keyed columns produced ZERO findings
+ * while the grid drew every cell empty. Remove the map row and the first test
+ * here goes back to that silence.
+ */
 describe('validateComponentProps — record:line_items is dispatched (#21142)', () => {
   /** The showcase project page's block as it was authored before the fix (copied, not imported). */
   const fieldKeyed = {

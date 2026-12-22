@@ -49,7 +49,7 @@ import type { DataSource } from '@object-ui/types';
 // typing the fixtures as `DeclaredNode` refuses them line by line. So each
 // crosses through the one test helper for undeclared input.
 import { undeclaredNode } from '@object-ui/test-support';
-import { I18nProvider } from '@object-ui/i18n';
+import { I18nProvider, useObjectTranslation } from '@object-ui/i18n';
 import {
   ActionProvider,
   PredicateScopeProvider,
@@ -62,6 +62,8 @@ import { ComponentPropsMap } from '@objectstack/spec/ui';
 // the components graph. Module scope, not a `beforeAll`, per AGENTS.md 测试纪律.
 import '../action-group';
 import '../action-menu';
+// Mounts an `action:menu` of its own, as its overflow.
+import '../action-bar';
 // The leaf the size row below compares a group member with.
 import '../action-button';
 
@@ -552,5 +554,57 @@ describe('action:group — a member and the trigger take an inline locale map (o
     expect(trigger).toHaveTextContent('Row');
     await openMenu(trigger);
     expect(screen.getByRole('menuitem')).toHaveTextContent('Approve');
+  });
+});
+
+// ── the bundle: an authored member reads it, a bar's overflow member does not ──
+//
+// A bar's host resolves its actions against the object it draws them on, before
+// it hands them over. The overflow menu knows no host object, so a lookup of
+// its own would read `globalActions.NAME`: another action's words.
+
+/** Loads a bundle whose app-wide `approve` action reads "Approve everything". */
+function WithGlobalApprove({ children }: { children: React.ReactNode }) {
+  const { i18n } = useObjectTranslation();
+  const [ready, setReady] = React.useState(false);
+  React.useEffect(() => {
+    i18n.addResourceBundle('en', 'translation', {
+      app: { objects: {}, globalActions: { approve: { label: 'Approve everything' } } },
+    }, true, true);
+    setReady(true);
+  }, [i18n]);
+  return ready ? <>{children}</> : null;
+}
+
+function mountWithBundle(schema: Record<string, unknown>) {
+  return render(
+    <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }} persistLanguage={false}>
+      <WithGlobalApprove>
+        <ActionProvider handlers={{ run }} onToast={vi.fn()}>
+          <SchemaRendererProvider dataSource={DATA as unknown as DataSource}>
+            <SchemaRenderer schema={undeclaredNode(schema)} />
+          </SchemaRendererProvider>
+        </ActionProvider>
+      </WithGlobalApprove>
+    </I18nProvider>,
+  );
+}
+
+describe('the translation bundle over a menu member (objectstack#41390)', () => {
+  const APPROVE = { name: 'approve', label: 'Approve this order', type: 'run', locations: ['list'] };
+
+  it('an authored `action:menu` member is looked up by its name, as an `element:button` action is', async () => {
+    mountWithBundle({ type: 'action:menu', id: 'authored', label: 'Row', actions: [APPROVE] });
+    await openMenu(await screen.findByRole('button', { name: 'Row' }));
+    expect(screen.getByRole('menuitem')).toHaveTextContent('Approve everything');
+  });
+
+  it("an `action:bar`'s overflow member keeps the text its host resolved", async () => {
+    mountWithBundle({
+      type: 'action:bar', id: 'bar', location: 'list', maxVisible: 1, mobileMaxVisible: 1,
+      actions: [{ ...APPROVE, name: 'first', label: 'First' }, APPROVE],
+    });
+    await openMenu(await screen.findByRole('button', { name: MORE }));
+    expect(screen.getByRole('menuitem')).toHaveTextContent('Approve this order');
   });
 });

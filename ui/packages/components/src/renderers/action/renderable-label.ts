@@ -45,8 +45,8 @@ export function renderableLabel(
     warnedNonStringLabel.add(memo);
     console.warn(
       `[object-ui] ${componentType} "${componentKey}" has a non-string label (${Array.isArray(label) ? 'array' : typeof label}); ` +
-        'the label was not rendered. The label must be a string: localize it through the translation bundle entry ' +
-        'pages.PAGE.components.COMPONENT_ID.label, not an inline locale map.',
+        'the label was not rendered. The label must be a string, localized through the translation bundle entry ' +
+        'pages.PAGE.components.COMPONENT_ID.label; an action:menu or action:group on a page also takes an inline locale map.',
     );
   }
   return undefined;

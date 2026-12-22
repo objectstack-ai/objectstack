@@ -252,6 +252,12 @@ const ActionMenuRenderer = forwardRef<HTMLButtonElement, { schema: ActionMenuSch
       // `action:bar` this menu is the overflow of (`ActionBarHostMenuContext`).
       // Taken by name so they are never spread onto the trigger.
       hostMenuItems,
+      // Set by `action:bar` on the overflow menu it mounts: its members were
+      // resolved by the bar's host, against the object that host draws. This
+      // menu knows no host object, so a second lookup here would read
+      // `globalActions.NAME` and could replace that text. Taken by name so it
+      // is never spread onto the trigger.
+      membersLocalized,
       ...rest
     } = props;
     const hostEntries = hostMenuItems as React.ReactNode;
@@ -442,7 +448,11 @@ const ActionMenuRenderer = forwardRef<HTMLButtonElement, { schema: ActionMenuSch
     // A page carries no host object, so only a member's own `name` (and its
     // declared `objectName`) keys the bundle, as on `element:button`.
     const actions: UIActionSchema[] = (schema.actions || []).map((action, index) =>
-      withRenderableLabel(localizeActionTexts(undefined, action), action.name ?? `${menuKey}#${index}`, 'action:menu'),
+      withRenderableLabel(
+        membersLocalized ? action : localizeActionTexts(undefined, action),
+        action.name ?? `${menuKey}#${index}`,
+        'action:menu',
+      ),
     );
     if (actions.length === 0 && !hasHostEntries) return null;
 
@@ -548,7 +558,7 @@ ComponentRegistry.register('menu', ActionMenuRenderer, {
   // action objects (the renderer reads `schema.actions || []`, then `.map`),
   // and the spec refuses the `object` kind this entry used to declare.
   inputs: [
-    { name: 'label', type: 'string' },
+    { name: 'label', type: ['string', 'object'], description: 'Trigger text and accessible label. Accepts an inline translation map ({ en, "zh-CN", … }). Omit for an icon-only trigger' },
     { name: 'icon', type: 'string' },
     {
       name: 'actions',
