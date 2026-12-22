@@ -28,9 +28,9 @@ a row or a number here — fix the code, or the census, and regenerate.
 | …and decidably tenancy-enabled | 3 |
 | Options argument unreadable | 29 |
 | …and decidably tenancy-enabled | 16 |
-| Threading a decidably elevated (`isSystem`) context | 55 |
+| Threading a decidably elevated (`isSystem`) context | 54 |
 | Threading a decidably non-elevated context | 0 |
-| Threading a context of undecidable elevation | 52 |
+| Threading a context of undecidable elevation | 53 |
 | Receiver carried a readable engine type | 92 |
 | Receiver erased, placed by the object NAME | 29 |
 | Receiver erased, placed by an `object: string` PARAMETER | 2 |
@@ -70,7 +70,7 @@ a row or a number here — fix the code, or the census, and regenerate.
 | `packages/plugins/plugin-auth/src/auth-plugin.ts` | `update` | `sys_oauth_application` | enabled | PROVABLY NONE | 1 |
 | `packages/plugins/plugin-auth/src/auth-plugin.ts` | `update` | `sys_user` | enabled | elevated | 1 |
 | `packages/plugins/plugin-auth/src/auth-plugin.ts` | `update` | `SystemObjectName.USER` | undecidable | elevated | 1 |
-| `packages/plugins/plugin-auth/src/calendar-feed-revocation.ts` | `delete` | `sys_calendar_feed` | enabled | elevated | 1 |
+| `packages/plugins/plugin-auth/src/calendar-feed-revocation.ts` | `delete` | `sys_calendar_feed` | enabled | context, elevation undecidable | 1 |
 | `packages/plugins/plugin-auth/src/calendar-feed-routes.ts` | `insert` | `sys_calendar_feed` | enabled | elevated | 1 |
 | `packages/plugins/plugin-auth/src/calendar-feed-routes.ts` | `update` | `sys_calendar_feed` | enabled | elevated | 2 |
 | `packages/plugins/plugin-auth/src/credential-change-ends-reset-tokens.ts` | `delete` | `VERIFICATION` | undecidable | PROVABLY NONE | 3 |
