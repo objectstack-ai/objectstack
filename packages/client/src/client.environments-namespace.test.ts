@@ -37,6 +37,8 @@
  */
 
 import { describe, it, expect, vi } from 'vitest';
+// Pays the client's lazy load of this module during collection, not inside a test's timeout.
+import '@objectstack/spec/api';
 import { ObjectStackClient } from './index';
 
 type EnvironmentsNamespace = ObjectStackClient['environments'];
