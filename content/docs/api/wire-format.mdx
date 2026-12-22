@@ -199,7 +199,7 @@ Updates specific fields on an existing record. Only include fields you want to c
 ```
 
 <Callout type="info">
-**Optimistic concurrency:** Pass the `updated_at` value you last read as an `If-Match` request header (or an `expectedVersion` field in the body) and the server returns `409 CONCURRENT_UPDATE` if the record changed in the meantime. Omitting `If-Match`/`expectedVersion` entirely performs an unguarded write. Sending the empty entity-tag `If-Match: ""` (or `expectedVersion: '""'`) is refused `400 VALIDATION_FAILED` — an empty token can never match any stored version, so it is treated as a client defect rather than either "no guard requested" or a real conflict.
+**Optimistic concurrency:** Pass the `updated_at` value you last read as an `If-Match` request header (or an `expectedVersion` field in the body) and the server returns `409 CONCURRENT_UPDATE` if the record changed in the meantime. The version is compared in the write itself, so when several requests carry the same version, one succeeds and the others get the `409`. Omitting `If-Match`/`expectedVersion` entirely performs an unguarded write. Sending the empty entity-tag `If-Match: ""` (or `expectedVersion: '""'`) is refused `400 VALIDATION_FAILED` — an empty token can never match any stored version, so it is treated as a client defect rather than either "no guard requested" or a real conflict.
 </Callout>
 
 ### Response — `200 OK`
@@ -369,7 +369,7 @@ Field-level failures carry a `fields` array.
 
 ### Concurrent Update — `409 Conflict`
 
-Returned when an `If-Match` / `expectedVersion` token no longer matches the stored record.
+Returned when an `If-Match` / `expectedVersion` token no longer matches the stored record. `PATCH` and `DELETE` of one record answer it alike.
 
 ```json
 {

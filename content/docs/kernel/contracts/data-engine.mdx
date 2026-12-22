@@ -662,6 +662,31 @@ interface EngineDeleteOptions {
 }
 ```
 
+### DeletePreconditionOptions — compare-and-set on a by-id delete
+
+A by-id `delete` takes the same `expect` as a by-id `update`, so an edit made
+since the caller read the record is not deleted with it:
+
+```typescript
+await engine.delete('account', {
+  where: { id },
+  context,
+  expect: { updated_at: row.updated_at },   // the value as read
+});
+```
+
+What `expect` may name, how a value compares and what is refused before anything
+runs are [the update's](#updatepreconditionoptions--compare-and-set-on-a-by-id-update).
+When the row no longer matches, nothing is deleted, cascaded records included,
+and the call throws `409 CONCURRENT_UPDATE`. An id that names no record is
+`404 RECORD_NOT_FOUND`, as on any by-id delete.
+
+The comparison is in the DELETE statement itself. When deleting the record
+cascades to others, it is made just before the cascade instead, and the row is
+locked from there until the delete commits; a driver without transactions or row
+locks leaves it unlocked for that time. A driver with no `deleteMany` deletes
+unconditionally and logs a warning once.
+
 ---
 
 ## Aggregation

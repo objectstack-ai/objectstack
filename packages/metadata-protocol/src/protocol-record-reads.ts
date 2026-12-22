@@ -25,6 +25,7 @@
  * since: `assertVersionOf`'s mismatch branch now hands a row the caller's own
  * read returns no row for to the write door instead of answering it (its
  * docblock in `protocol.ts` says why); a read that throws still propagates.
+ * `versionPrecondition` and `writeAtVersion` (#42745) are new here, not moved.
  *
  * ## How the moved bodies reach the class
  *
@@ -51,6 +52,7 @@
  */
 
 import type { ObjectStackProtocolImplementation } from './protocol.js';
+import type { ProtocolHost } from './protocol-host.js';
 import { ConcurrentUpdateError, MalformedVersionTokenError, canonicalVersionInstant } from './protocol.js';
 import { recordNotFoundError, type UserMessageCaller } from '@objectstack/core';
 import { collectInternalWriteResponseFields, omitInternalFieldsFromWriteResponse } from './write-response-internal-fields.js';
@@ -261,6 +263,110 @@ export async function assertVersionMatch(
     if (!normaliseVersionToken(expectedVersion)) return;
     const current = await this.probeRecord(object, id);
     await this.assertVersionOf(object, id, current, expectedVersion, context);
+}
+
+/** The engine's by-id precondition as the data door sends it (`UpdatePreconditionOptions.expect`). */
+type VersionPrecondition = { readonly updated_at: string | number };
+
+/** The {@link ProtocolHost} members `versionPrecondition` and `writeAtVersion` read. */
+type VersionPreconditionHost = Pick<ProtocolHost, 'assertVersionMatch' | 'engine' | 'getServicesRegistry' | 'probeRecord'>;
+
+/**
+ * [#42745] The data door's version check, and the condition the write itself
+ * then carries.
+ *
+ * The check ({@link assertVersionOf}) answers the conflict the caller can be
+ * told about before anything runs, and it stays the owner of every refusal it
+ * makes. On its own it does not decide a race: it is a read, and N requests
+ * holding one token all pass it before the first of them writes. So once the
+ * stored row agrees with the token, the version just compared goes to the
+ * engine as `expect`, which puts it in the statement's own WHERE, where the
+ * database admits one writer.
+ *
+ * The STORED row's version is sent, not the caller's token: the token has just
+ * been judged to name it, and the row's own spelling is the one the column can
+ * be compared with.
+ *
+ * `undefined` leaves the write unconditional, exactly as it was, wherever the
+ * check itself compares nothing (no token, no row, no `updated_at`), and in two
+ * cases where the engine would refuse the comparison instead of making it:
+ *
+ *  - a stored version that names no instant on an instant column (an opaque
+ *    host-stamped token);
+ *  - a caller who may not query `updated_at` (hidden or masked for them). The
+ *    security layer refuses `expect` on it `403`, and this door has never
+ *    refused such a caller's guarded write.
+ */
+async function versionPrecondition(
+    host: VersionPreconditionHost,
+    object: string,
+    id: string,
+    expectedVersion: string | undefined,
+    context: EngineQueryOptionsParsed['context'],
+): Promise<VersionPrecondition | undefined> {
+    assertVersionTokenNotMalformed(expectedVersion);
+    const expected = normaliseVersionToken(expectedVersion);
+    if (!expected) return undefined;
+    const current = await host.probeRecord(object, id);
+    await assertVersionOf.call(
+        { readAsCaller: (...a) => readAsCaller.call({ engine: host.engine }, ...a) },
+        object, id, current, expectedVersion, context,
+    );
+    const stored = current?.updated_at;
+    const currentToken = normaliseVersionToken(stored);
+    // A mismatch still here is a row the caller cannot read, handed to the write door.
+    if (!currentToken || !versionTokensAgree(currentToken, expected)) return undefined;
+
+    const declared = host.engine.registry?.getObject(object)?.fields?.updated_at;
+    if (declared && context !== undefined) {
+        const security = host.getServicesRegistry?.().get('security') as Partial<ISecurityService> | undefined;
+        const queryable = await security?.getQueryableFields?.(object, context);
+        if (queryable && !queryable.includes('updated_at')) return undefined;
+    }
+    if (declared && declared.type !== 'datetime') {
+        return typeof stored === 'string' || typeof stored === 'number' ? { updated_at: stored } : undefined;
+    }
+    return currentToken.instant !== null ? { updated_at: currentToken.instant } : undefined;
+}
+
+/**
+ * [#42745] One by-id write under the caller's version token: `write` runs with
+ * the {@link versionPrecondition}, or with none where there is nothing to
+ * compare.
+ *
+ * When the statement matched no row, the check is asked again, over the row as
+ * it is now. The engine's refusal says only that the compare was lost; this
+ * door's `409` also carries `currentVersion` and `currentRecord`, and the check
+ * owns both. Where the check finds no conflict the request goes to the write
+ * without the condition, which answers as it always has:
+ *
+ *  - the row is gone, or out of the caller's sight: the write door's not-found;
+ *  - the row still reads as the caller's version. Then nobody moved it, and its
+ *    stored spelling is one the column cannot be compared in: a SQLite row last
+ *    stamped by an old release (`YYYY-MM-DD HH:MM:SS`, epoch milliseconds) is
+ *    read as the ISO instant and stored as neither. A refusal here would never
+ *    clear, since every reload reads that version again. The write stamps the
+ *    canonical form, so it happens once per such row.
+ *
+ * `write` may therefore run twice, and the `before*` hooks with it.
+ */
+export async function writeAtVersion<T>(
+    host: VersionPreconditionHost,
+    request: { object: string; id: string; expectedVersion?: string; context?: EngineQueryOptionsParsed['context'] },
+    write: (expect: VersionPrecondition | undefined) => Promise<T>,
+): Promise<T> {
+    const { object, id, expectedVersion, context } = request;
+    const expect = await versionPrecondition(host, object, id, expectedVersion, context);
+    try {
+        return await write(expect);
+    } catch (e) {
+        // `precondition` tells the caller's compare from the engine's own claims,
+        // which share the code (objectql's `ConcurrentUpdateError`).
+        const lost = e as { code?: unknown; precondition?: unknown; recordId?: unknown } | null | undefined;
+        if (!expect || lost?.code !== 'CONCURRENT_UPDATE' || lost.precondition !== 'changed' || lost.recordId !== String(id)) throw e;
+        await host.assertVersionMatch(object, id, expectedVersion, context);
+        return write(undefined);
+    }
 }
 
 /** The body of `ObjectStackProtocolImplementation#readAsCaller`; the method's docblock there is its contract. */
