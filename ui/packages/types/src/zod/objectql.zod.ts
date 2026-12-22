@@ -3483,9 +3483,9 @@ export const ObjectKanbanSchema = BaseSchema.extend({
   // unjudged — including the padded field name, bare string, empty `fields`
   // list and undeclared inner key the spec row refuses. The import-boundary
   // strip keeps the spec's `order` / `collapsed` defaults out of a parsed
-  // document. `ObjectKanban` reads `fields[0].field` and nothing else, which the
-  // registration's input description states.
-  grouping: stripImportedDefaults(SpecGroupingConfigSchema).optional().describe('Swimlane fallback: the spec GroupingConfig, by reference. The board reads grouping.fields[0].field as the swimlane field when swimlaneField is absent; every other position is inert on this board'),
+  // document. What `ObjectKanban` reads of it, the registration's input
+  // description states.
+  grouping: stripImportedDefaults(SpecGroupingConfigSchema).optional().describe('Swimlane fallback: the spec GroupingConfig, by reference. The board reads grouping.fields[0].field as the swimlane field when swimlaneField is absent; the entry that names the swimlane field also gives the swimlanes their label and nullLabel; everything else is inert on this board'),
   // objectui#8285 — RETIRED on this arm (ruling B, director seat decision batch
   // #91, 2026-09-08), aligned with `@objectstack/spec` 17.5.0, whose
   // `ComponentPropsMap['object-kanban']` tombstones the same key. A tombstone

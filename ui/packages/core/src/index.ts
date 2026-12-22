@@ -401,6 +401,7 @@ export * from './utils/withheld-fields.js';
 // spec's `grouping` block is a sibling of `columns`, not a subset, so a grid
 // may group by a field it never shows (objectui#7179).
 export * from './utils/grouping-fields.js';
+export * from './utils/grouping-level-text.js';
 export * from './utils/normalize-list-view.js';
 // The ONE record-source ladder, both halves. `resolveRecordSourceConfig`
 // (`ce2aaefe1`) is the PRODUCER — the ruled `data` / `staticData` /

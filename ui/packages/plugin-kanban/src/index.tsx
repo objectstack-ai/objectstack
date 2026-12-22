@@ -618,10 +618,10 @@ export const ObjectKanbanRenderer: React.FC<{ schema: any; [key: string]: any }>
  *     is a different question from which cells a card ends up carrying: the
  *     card loop further drops a name that duplicates the title and one whose
  *     value is empty. Both are measured; the pin says which row is which.
- *   - `grouping` — one nested position and no more:
- *     `schema.grouping?.fields?.[0]?.field` is the FALLBACK for
- *     `swimlaneField`. Everything else inside `grouping`, later `fields`
- *     entries included, is inert on this board — which is why the declared
+ *   - `grouping` — `schema.grouping?.fields?.[0]?.field` is the FALLBACK for
+ *     `swimlaneField`, and the entry that names the swimlane field gives the
+ *     swimlanes their `label` and `nullLabel` (`groupingLevelOf`). Everything
+ *     else inside `grouping` is inert on this board — which is why the declared
  *     description says so rather than implying a shape the board does not read.
  *   - `conditionalFormatting` — the only one this file reads NOWHERE.
  *     `ObjectKanban.tsx` never names it (measured: zero occurrences, against
@@ -719,7 +719,7 @@ const OBJECT_KANBAN_INPUTS: ComponentInput[] = [
   { name: 'coverImageField', type: 'string', description: 'Record field holding a card cover image — a URL string, or a file object carrying a `url`. Any other value leaves the card without a cover.' },
   { name: 'data', type: 'array', description: 'Inline records to render instead of fetching. Authoring it SUPPRESSES the board’s own query entirely. Members are records: the board reads `id` (or `_id`) as the card identity, the `groupBy` field’s value as the lane, the card-title field, `coverImageField`, and every `cardFields` entry. Records handed down by a parent view and a `bind` expression both take priority over it.' },
   { name: 'cardFields', type: 'array', description: 'Record field NAMES rendered as cells on each card, in the order written. Members are bare names, not entry objects. An explicit list wins over the object’s `highlightFields` role; unlike that fallback it is NOT filtered against the object definition, so a name the object no longer declares simply renders no cell. An empty array reads as omitted.' },
-  { name: 'grouping', type: 'object', description: 'Only `grouping.fields[0].field` is read, and only as the FALLBACK for `swimlaneField`: it names the record field that splits the board into horizontal swimlanes when no `swimlaneField` is authored. An explicit `swimlaneField` wins. Every other position inside `grouping`, later `fields` entries included, is inert on this board.' },
+  { name: 'grouping', type: 'object', description: '`grouping.fields[0].field` is the FALLBACK for `swimlaneField`: it names the record field that splits the board into horizontal swimlanes when no `swimlaneField` is authored. An explicit `swimlaneField` wins. The `fields` entry that names the swimlane field also gives the swimlanes their text: its `label` is drawn beside each swimlane title, and its `nullLabel` titles the swimlane of cards with no value (default “Uncategorized”). Everything else inside `grouping` is inert on this board.' },
   { name: 'conditionalFormatting', type: 'array', description: 'Per-card style rules, each `{ condition, style }` — a CEL `condition` over the card’s own `record.*` and a CSS `style` map, the rule a list view declares. The first matching rule styles that card alone. A rule comparing a relation field sees the stored foreign key rather than the expanded record. The native `{ field, operator, value }` rule and a colour written beside `condition` instead of inside `style` are retired and refused by name (objectui#11522).' },  { name: 'navigation', type: 'object', description: 'What a card click opens — the `{ mode, size, openNewTab, preventNavigation }` block a list view declares. With the key ABSENT a click opens the record in a drawer. `mode` is `drawer` (the overlay), `new_window`, `page` or `none`, and a block written without `mode` takes the spec’s `drawer` default. `page` opens the record page through the record navigator the host publishes (the console publishes one on its custom pages, record pages and list views); under a host that publishes none, such as an embedded renderer, there is no record page to open and the click opens nothing. `openNewTab: true` opens the record page in a new tab and outranks every mode except `none`, `preventNavigation: true` opens nothing, and `size` sets the overlay width. A click handler from a parent view outranks the whole key.' },
 ];
 

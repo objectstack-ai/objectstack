@@ -47,6 +47,7 @@ import {
   buildExpandFields,
   convertSortToQueryParams,
   getRecordDisplayName,
+  groupingLevelOf,
   isEmptyValue,
   resolveNameField,
   resolveAffordance,
@@ -1276,6 +1277,12 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
   // Use grouping.fields[0].field as swimlaneField fallback when no explicit swimlaneField
   const effectiveSwimlaneField = schema.swimlaneField
     || (schema.grouping?.fields?.[0]?.field);
+  // The level that groups by the swimlane field, for its own `label` and
+  // `nullLabel` — by field, so an explicit `swimlaneField` that a later level
+  // groups by reads that level's text.
+  const swimlaneLevel = effectiveSwimlaneField
+    ? groupingLevelOf(schema.grouping?.fields, effectiveSwimlaneField)
+    : undefined;
 
   /**
    * objectstack#36930 — the swimlane field's referenced object, read once per
@@ -2898,6 +2905,9 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
         // reference swimlane is titled by its `nameField` (see
         // `swimlaneTargetDef` above). A PROP for the reason `objectFields` is.
         swimlaneTargetDef={swimlaneTargetDef ?? undefined}
+        // The swimlane level's own heading and empty-group word. A PROP for the
+        // reason `objectFields` is.
+        swimlaneLevelText={swimlaneLevel}
         // A PROP, not a schema key (objectui#9342, executing the ruling on PR
         // objectui#9338) — the same remedy `objectFields` above took one card
         // earlier. `handleCardMove` owns the optimistic write, the
