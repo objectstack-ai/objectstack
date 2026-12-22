@@ -29,7 +29,10 @@ import type { AuthContextValue } from '../AuthContext';
 import {
   SIGN_OUT_ROUND_TRIP_KEY,
   SIGN_OUT_ROUND_TRIP_MAX_AGE_MS,
+  inAppPath,
+  markSignOutReturnTo,
   markSignOutRoundTrip,
+  readSignOutReturnTo,
   readSignOutRoundTrip,
 } from '../signOutRoundTrip';
 
@@ -269,5 +272,109 @@ describe('AuthProvider reads the note once, on the mount after the round trip', 
       </AuthProvider>,
     );
     await waitFor(() => expect(view.getByTestId('ended').textContent).toBe('false'));
+  });
+});
+
+/**
+ * `signOut({ returnTo })` (objectstack#42893): the note carries the page the
+ * person who signs in next goes on to, because the provider redirects only to
+ * a registered address.
+ */
+describe('the note carries a return path (#42893)', () => {
+  const INVITATION = '/accept-invitation/inv-1';
+  const stored = () => JSON.parse(sessionStorage.getItem(SIGN_OUT_ROUND_TRIP_KEY)!) as Record<string, unknown>;
+
+  it.each([
+    '/accept-invitation/inv-1',
+    '/apps/crm?tab=a%2Fb#top',
+    '/',
+  ])('inAppPath keeps %s', (path) => {
+    expect(inAppPath(path)).toBe(path);
+  });
+
+  it.each([
+    ['an absolute URL', 'https://elsewhere.example/x'],
+    ['a protocol-relative URL', '//elsewhere.example/x'],
+    ['another scheme', 'javascript:alert(1)'],
+    ['a backslash', '/\\elsewhere.example/x'],
+    ['a tab a browser drops', '/\t/elsewhere.example/x'],
+    ['a newline a browser drops', '/\n/elsewhere.example/x'],
+    ['dot segments that resolve to //', '/..//elsewhere.example/x'],
+    ['a relative path', 'accept-invitation/inv-1'],
+    ['an empty string', ''],
+    ['too long a path', `/${'a'.repeat(2048)}`],
+    ['no string', { toString: () => '/x' }],
+    ['nothing', undefined],
+  ])('inAppPath drops %s', (_label, value) => {
+    expect(inAppPath(value)).toBeUndefined();
+    // Neither note keeps it: the hold is noted without it, the door's is not written.
+    markSignOutRoundTrip(SIGN_IN_PAGE, Date.now(), value as string);
+    expect(Object.keys(stored()).sort()).toEqual(['at', 'path']);
+    sessionStorage.clear();
+    markSignOutReturnTo(value as string, ['/', SIGN_IN_PAGE]);
+    expect(sessionStorage.getItem(SIGN_OUT_ROUND_TRIP_KEY)).toBeNull();
+  });
+
+  it('is judged again when it is read: a stored value that is no in-app path is no return path', () => {
+    markSignOutRoundTrip(SIGN_IN_PAGE, Date.now(), INVITATION);
+    expect(readSignOutReturnTo(Date.now(), SIGN_IN_PAGE)).toBe(INVITATION);
+    sessionStorage.setItem(SIGN_OUT_ROUND_TRIP_KEY, JSON.stringify({ ...stored(), returnTo: '//elsewhere.example' }));
+    expect(readSignOutReturnTo(Date.now(), SIGN_IN_PAGE)).toBeNull();
+    // The hold does not depend on it.
+    expect(readSignOutRoundTrip(Date.now(), SIGN_IN_PAGE)).toBe(true);
+  });
+
+  it('returning to the sign-in page: read there only, within the window, and the hold is as before', () => {
+    const now = Date.now();
+    markSignOutRoundTrip('/_console/login', now, INVITATION);
+    expect(readSignOutRoundTrip(now, '/_console/login')).toBe(true);
+    expect(readSignOutReturnTo(now, '/_console/login/')).toBe(INVITATION);
+    expect(readSignOutReturnTo(now, '/_console/apps/crm')).toBeNull();
+    expect(readSignOutReturnTo(now, '/_console/')).toBeNull();
+    expect(readSignOutReturnTo(now + SIGN_OUT_ROUND_TRIP_MAX_AGE_MS + 1, '/_console/login')).toBeNull();
+  });
+
+  it('returning through the door: read on the root or the sign-in page, and holds nothing', () => {
+    const now = Date.now();
+    markSignOutReturnTo(INVITATION, ['/_console/', '/_console/login'], now);
+    expect(readSignOutReturnTo(now, '/_console/')).toBe(INVITATION);
+    expect(readSignOutReturnTo(now, '/_console')).toBe(INVITATION);
+    expect(readSignOutReturnTo(now, '/_console/login')).toBe(INVITATION);
+    expect(readSignOutReturnTo(now, '/_console/apps/crm')).toBeNull();
+    expect(readSignOutReturnTo(now + SIGN_OUT_ROUND_TRIP_MAX_AGE_MS + 1, '/_console/')).toBeNull();
+    expect(readSignOutRoundTrip(now, '/_console/')).toBe(false);
+    expect(readSignOutRoundTrip(now, '/_console/login')).toBe(false);
+  });
+
+  function mount() {
+    return render(
+      <AuthProvider authUrl="/api/v1/auth" client={signedOutClient()}>
+        <Probe />
+      </AuthProvider>,
+    );
+  }
+
+  it('AuthProvider serves it on the return, drops the note, and a reload has none', async () => {
+    markSignOutRoundTrip(SIGN_IN_PAGE, Date.now(), INVITATION);
+    const back = mount();
+    await waitFor(() => expect(sessionStorage.getItem(SIGN_OUT_ROUND_TRIP_KEY)).toBeNull());
+    expect(authRef.current!.signOutReturnTo).toBe(INVITATION);
+    act(() => authRef.current!.clearSignOutReturnTo());
+    expect(authRef.current!.signOutReturnTo).toBeNull();
+    back.unmount();
+    mount();
+    expect(authRef.current!.signOutReturnTo).toBeNull();
+  });
+
+  it('a load of another page drops it: a later sign-in does not find it', async () => {
+    markSignOutReturnTo(INVITATION, ['/', SIGN_IN_PAGE]);
+    loadAt('/apps/crm');
+    const deepLink = mount();
+    expect(authRef.current!.signOutReturnTo).toBeNull();
+    await waitFor(() => expect(sessionStorage.getItem(SIGN_OUT_ROUND_TRIP_KEY)).toBeNull());
+    deepLink.unmount();
+    loadAt('/');
+    mount();
+    expect(authRef.current!.signOutReturnTo).toBeNull();
   });
 });

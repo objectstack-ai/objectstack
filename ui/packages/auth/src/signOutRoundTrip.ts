@@ -74,7 +74,7 @@ const CONTROL_CHARACTER = /[\u0000-\u001f\u007f]/;
  * however a URL parser reads it. `undefined` for anything else: an absolute or
  * protocol-relative URL, another scheme, a backslash (a browser reads it as
  * `/`), a control character (a browser drops a tab or a newline). The path is
- * the router's, without the SPA basename, as `?redirect=` is.
+ * the router's, without the SPA basename.
  */
 export function inAppPath(value: unknown): string | undefined {
   if (typeof value !== 'string' || value.length > RETURN_TO_MAX) return undefined;

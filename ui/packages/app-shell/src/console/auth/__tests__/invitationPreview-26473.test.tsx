@@ -206,3 +206,30 @@ describe('DefaultRegisterPage — the sign-up step reads the same preview (#2647
     expect(screen.getByLabelText(en.register.emailLabel)).toBeInTheDocument();
   });
 });
+
+/** The tab's sign-out note, as `signOut({ returnTo })` leaves it for the return to `/login`. */
+describe('DefaultLoginPage — back from a sign-out that asked for the invitation (objectstack#42893)', () => {
+  const NOTE = 'objectui:auth:signed-out-via-provider';
+  const noteFor = (returnTo: string) =>
+    sessionStorage.setItem(NOTE, JSON.stringify({ at: Date.now(), path: '/login', returnTo, returnAt: ['/login'] }));
+
+  beforeEach(() => window.history.replaceState({}, '', '/login'));
+  afterEach(() => {
+    sessionStorage.clear();
+    window.history.replaceState({}, '', '/');
+  });
+
+  it('opens for that invitation, without a `?redirect=` on the address', async () => {
+    noteFor(`/accept-invitation/${INVITATION_ID}`);
+    renderAt('/login', 'found');
+    expect(await screen.findByRole('heading', { name: new RegExp(ORG) })).toHaveTextContent(INVITER);
+    expect(previewRequests).toHaveLength(1);
+  });
+
+  it('CONTROL: an address with its own `?redirect=` keeps it', async () => {
+    noteFor('/accept-invitation/another');
+    renderAt(`/login${INVITE_QUERY}`, 'found');
+    await screen.findByRole('heading', { name: new RegExp(ORG) });
+    expect(previewRequests).toEqual([`GET ${AUTH_URL}/organization/invitation-preview?id=${INVITATION_ID}`]);
+  });
+});

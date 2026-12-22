@@ -63,10 +63,11 @@
  * they remain independent evidence that door 1 is still shut.
  */
 
-import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { afterEach, describe, expect, it, vi, beforeEach } from 'vitest';
 import { act, render, screen } from '@testing-library/react';
 import { MemoryRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import type { ReactNode } from 'react';
+import { AuthProvider, type AuthClient } from '@object-ui/auth';
 
 const { passthrough } = vi.hoisted(() => ({
   passthrough: ({ children }: { children?: ReactNode }) => <>{children}</>,
@@ -691,5 +692,73 @@ describe('the retired /home address redirects into an app (objectstack#36732)', 
     expect(location()).toBe('/home');
     expect(screen.queryByTestId('home-no-apps-page')).toBeNull();
     expect(screen.getByTestId('loading-fallback')).toBeInTheDocument();
+  });
+});
+
+/**
+ * objectstack#42893 — the tab signed out through the identity provider with a
+ * page to come back to (`signOut({ returnTo })`), and the sign-in that followed
+ * landed on `/`. The real `AuthProvider` reads the tab's note; the note is what
+ * `createAuthClient.signOut` writes (pinned beside it).
+ */
+describe('back at `/` from a sign-out that asked for a page', () => {
+  const NOTE = 'objectui:auth:signed-out-via-provider';
+  const INVITATION = '/accept-invitation/inv-1';
+  const client = {
+    getSession: async () => ({ user: { id: 'u', name: 'Ada', email: 'ada@example.com' }, session: { token: 't' } }),
+    listOrganizations: async () => [],
+    getActiveOrganization: async () => null,
+  } as unknown as AuthClient;
+
+  function land() {
+    return render(
+      <AuthProvider authUrl="/api/v1/auth" client={client}>
+        <MemoryRouter initialEntries={['/']}>
+          <LocationProbe />
+          <Routes>
+            <Route path="/" element={<ProtectedRoute requireOrganization={false}><RootLandingRedirect /></ProtectedRoute>} />
+            <Route path="/home" element={<RootLandingRedirect home={<div data-testid="home-launcher" />} />} />
+            <Route path="/apps/*" element={<div data-testid="app-surface" />} />
+            <Route path="/accept-invitation/:id" element={<div data-testid="invitation-page" />} />
+          </Routes>
+        </MemoryRouter>
+      </AuthProvider>,
+    );
+  }
+
+  beforeEach(() => {
+    window.history.replaceState({}, '', '/');
+    auth.value.isAuthenticated = true;
+    metadata.value.apps = [DEFAULT_APP];
+  });
+  afterEach(() => sessionStorage.clear());
+
+  it('opens that page instead of the landing, once', async () => {
+    sessionStorage.setItem(NOTE, JSON.stringify({ at: Date.now(), returnTo: INVITATION, returnAt: ['/', '/login'] }));
+    const first = land();
+    // Settled: the provider has dropped the path, and the page is still open.
+    await act(async () => {});
+    expect(location()).toBe(INVITATION);
+    expect(screen.getByTestId('invitation-page')).toBeInTheDocument();
+    expect(sessionStorage.getItem(NOTE)).toBeNull();
+    first.unmount();
+
+    land();
+    await act(async () => {});
+    expect(location()).toBe('/apps/crm_app');
+  });
+
+  it.each([
+    ['no note', null],
+    ['a note without a return path', { at: Date.now(), path: '/login' }],
+    ['an absolute URL in the note', { at: Date.now(), returnTo: 'https://elsewhere.example', returnAt: ['/'] }],
+    ['a return path that is no string', { at: Date.now(), returnTo: { path: INVITATION }, returnAt: ['/'] }],
+    ['landing pages that are no list', { at: Date.now(), returnTo: INVITATION, returnAt: '/' }],
+    ['a note cut short', '{"at":1,"returnTo":"/accept-inv'],
+  ])('CONTROL: %s keeps the landing order', async (_label, note) => {
+    if (note) sessionStorage.setItem(NOTE, typeof note === 'string' ? note : JSON.stringify(note));
+    land();
+    await act(async () => {});
+    expect(location()).toBe('/apps/crm_app');
   });
 });
