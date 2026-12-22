@@ -93,6 +93,21 @@ export const Customer = ObjectSchema.create({
 That's it. `GET /api/v1/data/ext_customer` now returns live rows from the remote
 `customers` table; filters (`?region=EU`) push down to the remote query.
 
+**Declare `id` by the type of the remote key.** For an integer key, declare it with
+`type: 'number'` or leave it out; for a text key, declare `type: 'text'`. An external
+object that declares no `id` is judged as keyed by a number, so a text key such as `7e22`
+is refused there.
+
+**A numeric key past 2^53 is text.** When `id` is declared a number over a 64-bit integer key,
+an `id` a JavaScript number holds exactly is answered as a number, and a larger one as a
+string of its digits (`"9007199254740993"`), because a number would name a neighbouring
+row. Send it back the way it was answered, in the URL, a filter, a bulk write or a lookup
+value. A filter that compares `id` or a lookup with a JSON number past 2^53 is refused
+with `400 INVALID_FILTER`: its last digits were lost before it arrived. So is a key written
+with a fraction or an exponent that no JavaScript number holds (`"9007199254740993.0"`),
+unless `id` is declared as text. Declared as text over an integer key, such a spelling goes
+to the database as it is, and SQLite and MySQL can round it to a neighbouring row.
+
 `private` keys reads to the row's owner, and only an `owner_id` declared in `fields`,
 or named by an `external.columnMap` entry, counts as one. Without it a member reads
 no row, while a holder of View All (`viewAllRecords`) still reads them all. For a
@@ -460,6 +475,12 @@ The `/* ... */` above still has to carry a `sharingModel` — a custom (non-`sys
 that declares no OWD is an **`os validate` error** (`security-owd-unset`), federated or
 not. See the full object above.
 
+A write sends only columns the remote has. The platform's own `created_at`, `updated_at`,
+`created_by`, `updated_by` and `owner_id` are stamped on a federated object only where
+`fields` declares them or an `external.columnMap` entry names them. On SQL Server and
+Oracle a row created without an `id` gets one its key column holds: a uuid for a
+`uniqueidentifier` or `RAW(16)` key, and the database's own number for a numeric one.
+
 <Callout type="warn">
 **This gate is federation-only — it does nothing on a managed datasource.**
 `allowWrites` answers *who owns this external database*, not *is this connection
@@ -589,7 +610,8 @@ the process's own time zone. Run the server with `TZ=UTC` and there is no such h
   and the rest) are sent as text patterns. Oracle compares them with the column's
   hex text: 32 upper-case digits, no hyphens. A fragment of the UUID as it reads
   back matches only when it has no hyphen and the operator ignores case.
-- A `NUMBER` beyond 2^53 is read as a JavaScript number and loses precision.
+- A `NUMBER` beyond 2^53 in a declared number field is read as a JavaScript number and
+  loses precision. The object's `id` does not: it is answered as text (see section 2).
 - **Paged reads are stable when the object's `columnMap` maps a column to `id`.**
   That column breaks ties after the caller's own sort. Without a mapped key, a paged
   read has no unique order, and the server logs a warning once per object.

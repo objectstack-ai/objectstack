@@ -38,8 +38,10 @@
  * A value with a time part is NOT changed: it is still moved and read with
  * local setters and getters, in the zone the formula runs in, and handed back
  * as an instant. The per-zone instant controls pin that half on purpose, with
- * a different expected clock in each zone: an instant formats in the viewer's
- * zone, and its months are the viewer's months. They are green on the base,
+ * a different expected clock in each zone: an instant's months are the
+ * viewer's months, and with no display zone declared, as here, it formats in
+ * the viewer's zone (`FormulaFunctions.displayZone-42609.test.ts` pins the
+ * declared zone). They are green on the base,
  * and a change that moved instants onto the UTC calendar would redden them
  * west and east of UTC. `TODAY()` is NOT changed either (objectui#10903,
  * ruling A): one case pins that it still names the UTC day.
@@ -162,12 +164,12 @@ function everyZoneCases(zone?: string): void {
 }
 
 /**
- * The instant controls: an instant is NOT on the UTC calendar. It formats in
- * the zone the formula runs in, and its months are that zone's months, so the
+ * The instant controls: an instant is NOT on the UTC calendar. With no display
+ * zone declared it formats in the zone the formula runs in, and its months are that zone's months, so the
  * expected values differ by zone. Green on the base, by construction.
  */
 function instantControls(zone: string | undefined, expected: { formatted: string; months: number }): void {
-  it(`control: an instant formats in the viewer's zone, ${expected.formatted} here`, () => {
+  it(`control: with no display zone declared, an instant formats in the viewer's zone, ${expected.formatted} here`, () => {
     if (zone) enter(zone);
     expect(DATEFORMAT(INSTANT, 'YYYY-MM-DD HH:mm')).toBe(expected.formatted);
   });
@@ -180,7 +182,8 @@ function instantControls(zone: string | undefined, expected: { formatted: string
 
 describe('formula date functions, in the suite zone (objectui#10866)', () => {
   everyZoneCases();
-  instantControls(undefined, { formatted: '2026-09-01 03:00', months: 1 });
+  // Driven, the fork may still hold the zone an earlier pin file entered.
+  instantControls(DRIVEN ? 'UTC' : undefined, { formatted: '2026-09-01 03:00', months: 1 });
 });
 
 describe.runIf(DRIVEN)('formula date functions west of UTC (objectui#10866)', () => {

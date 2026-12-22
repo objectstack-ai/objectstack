@@ -7,15 +7,20 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
     buildMysqlDigestUniqueIndexSql,
     classifyIndexFailure,
+    comparablePostgresIndexKey,
     countDuplicateKeys,
     describeDuplicateKeys,
     dropIndexQuietly,
     logProblem,
     probeThenReplaceIndex,
+    readIndexStanding,
     reportRetiredShadowColumn,
     type IndexExec,
 } from './partial-index-probe.js';
 import type { IndexMigrationLogger } from './partial-index-probe.js';
+import { buildNotificationPreferenceIdentityIndexSql } from './notification-preference-identity-index.js';
+import { buildOverlayIndexSql } from './overlay-index.js';
+import { buildSysSettingIdentityIndexSql } from './sys-setting-identity-index.js';
 
 /**
  * The probe-first order, tested where it lives (#6418).
@@ -422,12 +427,16 @@ describe('probe-first replacement, PostgreSQL arm (#26630)', () => {
      * A catalog double: `pg_get_indexdef` answers from `defs`, and any statement
      * matching `refuse` throws. Every statement is recorded.
      */
-    const pgDouble = (opts: { defs: Record<string, string | null>; refuse?: RegExp }) => {
+    const pgDouble = (opts: { defs: Record<string, string | null>; refuse?: RegExp; standing?: string }) => {
         const seen: string[] = [];
         const exec: IndexExec = async (sql: string) => {
             seen.push(sql);
             if (opts.refuse?.test(sql)) {
                 throw new Error(`cannot drop index ${REAL} because constraint ${REAL} on table t requires it`);
+            }
+            // [#42845] "Does the wanted index already stand?", asked by table.
+            if (sql.includes('standing_indexdef')) {
+                return { rows: opts.standing === undefined ? [] : [{ standing_indexdef: opts.standing }] };
             }
             const read = /to_regclass\('"(\w+)"'\)/.exec(sql);
             if (read) return { rows: [{ indexdef: opts.defs[read[1]!] ?? null }] };
@@ -453,7 +462,8 @@ describe('probe-first replacement, PostgreSQL arm (#26630)', () => {
         });
 
         expect(outcome).toEqual({ status: 'created' });
-        expect(seen).toEqual([
+        expect(seen[0]).toContain('standing_indexdef');
+        expect(seen.slice(1)).toEqual([
             `DROP INDEX IF EXISTS ${PROBE}`,
             buildSql(PROBE),
             `SELECT pg_get_indexdef(to_regclass('"${PROBE}"')) AS indexdef`,
@@ -503,7 +513,61 @@ describe('probe-first replacement, PostgreSQL arm (#26630)', () => {
 
         expect(outcome.status).toBe('failed');
         expect(outcome.failedAt).toBe('probe');
-        expect(seen.some((sql) => sql.includes(REAL))).toBe(false);
+        // The one statement that names the real index is the read before it all.
+        expect(seen[0]).toMatch(/^SELECT /);
+        expect(seen.slice(1).some((sql) => sql.includes(REAL))).toBe(false);
+    });
+
+    // ── [#42845] an index that already stands ───────────────────────────────
+
+    it('an index that already holds the wanted definition is left alone: one read, no DDL', async () => {
+        const { exec, seen } = pgDouble({ defs: {}, standing: `CREATE UNIQUE INDEX ${REAL}${TARGET}`, refuse: /^(CREATE|DROP|ALTER)/ });
+        const outcome = await probeThenReplaceIndex(exec, { indexName: REAL, probeIndexName: PROBE, buildSql, table: 't', client: 'pg' });
+        expect(outcome).toEqual({ status: 'created' });
+        expect(seen).toHaveLength(1);
+        expect(seen[0]).toMatch(/^SELECT .*to_regclass\('"t"'\).*relname = 'uniq_t_k' AND i\.indisvalid$/);
+    });
+
+    it.each([
+        ['the plain, NULL-distinct key', `CREATE UNIQUE INDEX ${REAL} ON public.t USING btree (k)`],
+        ['the same key, not unique', `CREATE INDEX ${REAL}${TARGET}`],
+        ['another sentinel', `CREATE UNIQUE INDEX ${REAL} ON public.t USING btree (COALESCE(k, '__global__'::text))`],
+        ['the same key over some rows only', `CREATE UNIQUE INDEX ${REAL}${TARGET} WHERE (k IS NOT NULL)`],
+        ['NULLS NOT DISTINCT', `CREATE UNIQUE INDEX ${REAL}${TARGET} NULLS NOT DISTINCT`],
+        ['another access method', `CREATE INDEX ${REAL} ON public.t USING hash (COALESCE(k, ''::text))`],
+    ])('%s under the real name is not taken for it: the replacement runs', async (_label, standing) => {
+        const { exec, seen } = pgDouble({
+            defs: { [PROBE]: `CREATE UNIQUE INDEX ${PROBE}${TARGET}`, [REAL]: `CREATE UNIQUE INDEX ${REAL}${TARGET}` },
+            standing,
+        });
+        const outcome = await probeThenReplaceIndex(exec, { indexName: REAL, probeIndexName: PROBE, buildSql, table: 't', client: 'pg' });
+        expect(outcome).toEqual({ status: 'created' });
+        expect(seen).toContain(buildSql(REAL));
+    });
+
+    it('the statement a caller builds and what PostgreSQL 16 prints for it compare equal', () => {
+        for (const [built, printed] of [
+            [
+                buildSysSettingIdentityIndexSql('x', 'pg'),
+                "CREATE UNIQUE INDEX x ON public.sys_setting USING btree (organization_id, namespace, key, scope, COALESCE(user_id, ''::character varying))",
+            ],
+            [
+                buildNotificationPreferenceIdentityIndexSql('x', 'pg'),
+                "CREATE UNIQUE INDEX x ON \"my-schema\".sys_notification_preference USING btree (organization_id, COALESCE(user_id, ''::character varying), topic, channel)",
+            ],
+            [
+                buildOverlayIndexSql('x', 'active'),
+                "CREATE UNIQUE INDEX x ON public.sys_metadata USING btree (type, name, COALESCE(package_id, ''::character varying), COALESCE(bundle_member, ''::character varying)) WHERE ((state)::text = 'active'::text)",
+            ],
+            [
+                buildOverlayIndexSql('x', 'draft'),
+                "CREATE UNIQUE INDEX x ON public.sys_metadata USING btree (type, name, COALESCE(package_id, ''::text), COALESCE(bundle_member, ''::text)) WHERE (state = 'draft'::text)",
+            ],
+        ] as const) {
+            expect(comparablePostgresIndexKey(built)).toBeDefined();
+            expect(comparablePostgresIndexKey(printed)).toBe(comparablePostgresIndexKey(built));
+        }
+        expect(comparablePostgresIndexKey('DROP INDEX x')).toBeUndefined();
     });
 
     it('every other client — and a pg caller that names no table — keeps the dialect-blind order, statement for statement', async () => {
@@ -514,9 +578,16 @@ describe('probe-first replacement, PostgreSQL arm (#26630)', () => {
             `DROP INDEX IF EXISTS ${REAL}`,
             buildSql(REAL),
         ];
+        // [#42938] A SQLite caller that names its table reads the catalog first,
+        // and with nothing standing there the order after it is the same.
+        for (const client of ['sqlite3', 'better-sqlite3']) {
+            const { exec, seen } = pgDouble({ defs: {} });
+            const outcome = await probeThenReplaceIndex(exec, { indexName: REAL, probeIndexName: PROBE, buildSql, table: 't', client });
+            expect(outcome, client).toEqual({ status: 'created' });
+            expect(seen[0], client).toContain('sqlite_master');
+            expect(seen.slice(1), client).toEqual(legacy);
+        }
         for (const opts of [
-            { table: 't', client: 'sqlite3' },
-            { table: 't', client: 'better-sqlite3' },
             { table: 't', client: undefined },
             { table: undefined, client: 'pg' },
             // [#41873] A MySQL caller that names no table cannot take the
@@ -528,6 +599,31 @@ describe('probe-first replacement, PostgreSQL arm (#26630)', () => {
             expect(outcome, JSON.stringify(opts)).toEqual({ status: 'created' });
             expect(seen, JSON.stringify(opts)).toEqual(legacy);
         }
+    });
+
+    it('[#42938] readIndexStanding: the NAME alone never answers, on any dialect', async () => {
+        const ask = (client: string | undefined, rows: unknown) =>
+            readIndexStanding(async () => rows, { table: 't', indexName: REAL, wantedSql: buildSql(REAL), client });
+        const pgDef = (key: string) => [{ standing_indexdef: `CREATE UNIQUE INDEX ${REAL} ON public.t USING btree (${key})` }];
+
+        expect(await ask('pg', pgDef("COALESCE(k, ''::text)"))).toEqual({ verdict: 'stands' });
+        expect(await ask('pg', pgDef('k'))).toEqual({ verdict: 'missing' });
+        // `sqlite_master` keeps the statement verbatim, without IF NOT EXISTS.
+        expect(await ask('sqlite3', [{ standing_indexdef: `CREATE UNIQUE INDEX ${REAL} ON t (COALESCE(k, ''))` }])).toEqual({ verdict: 'stands' });
+        expect(await ask('sqlite3', [{ standing_indexdef: `CREATE UNIQUE INDEX \`${REAL}\` on \`t\` (\`k\`)` }])).toEqual({ verdict: 'missing' });
+        // MySQL names no column for a functional key part; a plain or shadow column has one.
+        expect(await ask('mysql2', [{ column_name: null, non_unique: 0 }])).toEqual({ verdict: 'stands' });
+        expect(await ask('mysql2', [{ column_name: `${REAL}__hash`, non_unique: 0 }])).toEqual({ verdict: 'missing' });
+        expect(await ask('mysql2', [{ column_name: null, non_unique: 1 }])).toEqual({ verdict: 'missing' });
+        for (const client of ['pg', 'sqlite3', 'mysql2']) expect(await ask(client, []), client).toEqual({ verdict: 'missing' });
+
+        // Not looking is neither answer.
+        expect((await ask('sqlite3', null)).verdict).toBe('unreadable');
+        expect((await ask(undefined, [])).verdict).toBe('unreadable');
+        const refused = await readIndexStanding(async () => { throw new Error('connection reset'); }, {
+            table: 't', indexName: REAL, wantedSql: buildSql(REAL), client: 'pg',
+        });
+        expect(refused).toEqual({ verdict: 'unreadable', detail: 'connection reset' });
     });
 
     it('countDuplicateKeys counts through the caller\'s probe and never hands back a value', async () => {

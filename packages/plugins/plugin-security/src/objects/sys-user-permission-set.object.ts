@@ -164,13 +164,14 @@ export const SysUserPermissionSet = ObjectSchema.create({
         'It starts on time, with no scheduled job to wait for.',
     }),
 
-    // [ADR-0091 D1; mandatory on D4 break-glass and D6 agent grants; enforced by the D2 predicate]
+    // [ADR-0091 D1; enforced by the D2 predicate] `required: false` is the column's:
+    // a grant given to a person directly must state it (`grant-exception-terms.ts`,
+    // which says who need not), and so must `reason` below.
     valid_until: Field.datetime({
       label: 'Valid Until',
       required: false,
       description:
-        'The assignment ends at this time (UTC). Leave empty for no end date. ' +
-        'Required on emergency access and on an assignment to an AI agent. ' +
+        'The assignment ends at this time (UTC). Required when you give a person a permission set directly. ' +
         'It ends on time, with no scheduled job to wait for.',
     }),
 
@@ -178,9 +179,9 @@ export const SysUserPermissionSet = ObjectSchema.create({
       label: 'Reason',
       required: false,
       maxLength: 500,
-      // [ADR-0091 D1; required on D3 delegation and D4 break-glass rows; D6 agent grants]
+      // [ADR-0091 D1; required beside `valid_until`]
       description:
-        'Why this assignment exists. Required on delegated and emergency-access assignments. ' +
+        'Why this person needs this permission set. Required when you give a person a permission set directly. ' +
         'For an AI agent, name the task it was given access for.',
     }),
 
@@ -298,7 +299,7 @@ export const SysUserPermissionSet = ObjectSchema.create({
       severity: 'error',
       message:
         'Valid Until must be later than Valid From. The grant is active from Valid From up to, but not including, '
-        + 'Valid Until, so a window that ends at or before it starts grants nothing. Leave either one empty for an open-ended window.',
+        + 'Valid Until, so a window that ends at or before it starts grants nothing. Leave Valid From empty for a grant that starts at once.',
     },
   ],
 

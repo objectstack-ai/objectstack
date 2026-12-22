@@ -75,6 +75,7 @@ import { UPGRADE_REPORT_NOTIFICATION_TOPICS } from './upgrade-report-notificatio
 import { applyManagedWriteDenies } from './managed-object-write-denies.js';
 import { reportPackagedPermissionSetOverlays } from './packaged-permission-set-overlay-detection.js';
 import { registerObjectPostureGate } from './object-posture-gate.js';
+import { bindHeldCatalogNameReaders } from './held-catalog-name.js';
 import { registerPermissionSetSaveGates } from './agent-held-permission-set-edit-gate.js';
 import { registerPermissionExtensionAgentCeilingGate } from './permission-extension-agent-ceiling-gate.js';
 import { registerSecurityCatalogEcho, echoStoredSecurityCatalogOverlays } from './security-catalog-echo.js';
@@ -141,14 +142,15 @@ export function registerStartHooks(
         'permission set the security catalog does not hold is NOT refused',
     );
   }
-  // [ADR-0091 D1/D2] A new grant whose `valid_until` has already passed confers
-  // nothing: a non-system insert carrying one is refused (`400
-  // VALIDATION_FAILED`, `invalid_value` at `valid_until`). Engine hook; see
+  // [ADR-0091 D1/D2] A permission set granted to a person directly states its
+  // end date and its reason, and has not ended already: a non-system write that
+  // leaves one out, clears one or carries a passed end is refused (`400
+  // VALIDATION_FAILED`, `required` or `invalid_value`). Engine hooks; see
   // `grant-exception-terms.ts`.
   if (!registerGrantExceptionTermsHook(ql)) {
     ctx.logger.warn(
-      '[security] the ObjectQL engine exposes no hook registry — a new sys_user_permission_set grant whose end ' +
-        'date has already passed is NOT refused',
+      '[security] the ObjectQL engine exposes no hook registry — a sys_user_permission_set grant with no end ' +
+        'date, no reason or an end date that has already passed is NOT refused',
     );
   }
   // [ADR-0150 D3, ruling 2026-12-11] The grants naming a set with no package
@@ -346,6 +348,9 @@ export function registerStartHooks(
         // names, so a position naming an agent ceiling set is refused at the
         // metadata door before it is stored (`agent-ceiling-grant-refusal.ts`).
         registerPositionAgentCeilingGate(protocol);
+        // A new position or permission set starts with no holders: the count
+        // the metadata door refuses such a create by (`held-catalog-name.ts`).
+        bindHeldCatalogNameReaders(ql, protocol, ctx.logger);
         // [commit 5619aace3 — maintainer ruling 2026-08-25, option B] The packaged-
         // permission-set lock's METADATA-door registration: the same
         // classifier and error classes the data door runs

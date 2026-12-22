@@ -78,6 +78,7 @@ import {
   type PreviewFetch,
   type ResolvedPreviewConverter,
 } from './preview-converter.js';
+import { cutXlsxForPreview } from './preview-xlsx-cut.js';
 import type { PreviewRefusalCode } from './preview-copy.js';
 
 /** The sub-prefix every derived preview PDF is stored under. */
@@ -100,6 +101,18 @@ export interface PreviewState {
   converterVersion: string;
   /** When the outcome was recorded (ISO 8601). */
   at: string;
+  /** objectstack#42573 — on a `ready` record of an `.xlsx`: the copy converted held only these rows. */
+  truncation?: PreviewTruncation;
+}
+
+/**
+ * objectstack#42573 — what the derived PDF of an `.xlsx` leaves out: it was
+ * converted from a copy holding at most `maxSheetRows` rows of each sheet and
+ * `maxWorkbookRows` in all. Present only when some sheet lost rows.
+ */
+export interface PreviewTruncation {
+  maxSheetRows: number;
+  maxWorkbookRows: number;
 }
 
 /** Conversions allowed in flight at once in one process. */
@@ -117,7 +130,7 @@ export interface PreviewRefusal {
 }
 
 /** The door's answer: the derived PDF's key, or why there is none. */
-export type PreviewAnswer = { ok: true; key: string } | PreviewRefusal;
+export type PreviewAnswer = { ok: true; key: string; truncation?: PreviewTruncation } | PreviewRefusal;
 
 const REFUSALS: Record<PreviewRefusalCode, { status: number; message: string }> = {
   // 404, not 501: a deployment with no converter is working as configured,
@@ -207,7 +220,16 @@ export function readPreviewState(raw: unknown): PreviewState | null {
     ...(v.status === 'failed' ? { reason: v.reason as PreviewRefusalCode } : {}),
     converterVersion: v.converterVersion,
     at: typeof v.at === 'string' ? v.at : '',
+    ...(v.status === 'ready' && truncationOf(v.truncation) ? { truncation: truncationOf(v.truncation)! } : {}),
   };
+}
+
+/** A recorded truncation: both limits whole positive numbers, else none. */
+function truncationOf(raw: unknown): PreviewTruncation | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const t = raw as Record<string, unknown>;
+  const ok = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n > 0;
+  return ok(t.maxSheetRows) && ok(t.maxWorkbookRows) ? { maxSheetRows: t.maxSheetRows, maxWorkbookRows: t.maxWorkbookRows } : undefined;
 }
 
 // ── Process-wide bounds ──────────────────────────────────────────────────────
@@ -331,13 +353,14 @@ export function createPreviewDoor(deps: PreviewDoorDeps): PreviewDoor {
     const state = readPreviewState(file.preview_state);
     if (state && state.converterVersion === converterVersion) {
       if (state.status === 'failed') return previewRefusal(state.reason!);
-      if (await storage.exists(key)) return { ok: true, key };
+      if (await storage.exists(key)) return { ok: true, key, ...(state.truncation ? { truncation: state.truncation } : {}) };
     }
 
     await acquireSlot();
     const started = Date.now();
     let sourceSize = Number(file.size);
     let outcome = 'unknown';
+    let cutNote = '';
     try {
       const source = await storage.download(file.key);
       sourceSize = source.length;
@@ -345,7 +368,18 @@ export function createPreviewDoor(deps: PreviewDoorDeps): PreviewDoor {
         outcome = 'refused: source too large';
         return previewRefusal('PREVIEW_SOURCE_TOO_LARGE');
       }
-      const { converted, alone } = await convertAlone(c, source, type, fetchImpl);
+      // objectstack#42573 — an .xlsx goes to the converter cut to its first rows;
+      // the original is sent whenever the cut does not apply or does not understand it.
+      let toConvert = source;
+      let truncation: PreviewTruncation | undefined;
+      if (type.ext === 'xlsx') {
+        const cut = await cutXlsxForPreview(source, { maxSheetRows: c.maxSheetRows, maxWorkbookRows: c.maxWorkbookRows });
+        toConvert = cut.bytes;
+        if (cut.cut) truncation = { maxSheetRows: c.maxSheetRows, maxWorkbookRows: c.maxWorkbookRows };
+        if (cut.fallback) cutNote = `, sheets not cut (${cut.fallback})`;
+        else if (cut.cut) cutNote = `, ${cut.sheetsCut} sheet(s) cut to ${cut.bytes.length} bytes`;
+      }
+      const { converted, alone } = await convertAlone(c, toConvert, type, fetchImpl);
       if (!converted.ok && converted.failure === 'timeout') {
         const code = FAILURE_CODES.timeout;
         if (!alone) {
@@ -378,8 +412,8 @@ export function createPreviewDoor(deps: PreviewDoorDeps): PreviewDoor {
       }
       await storage.upload(key, converted.pdf, { contentType: 'application/pdf' });
       outcome = `ready (${converted.pdf.length} bytes)`;
-      await record(file, { status: 'ready', converterVersion, at: new Date().toISOString() });
-      return { ok: true, key };
+      await record(file, { status: 'ready', converterVersion, at: new Date().toISOString(), ...(truncation ? { truncation } : {}) });
+      return { ok: true, key, ...(truncation ? { truncation } : {}) };
     } catch (err) {
       outcome = 'error';
       throw err;
@@ -387,7 +421,7 @@ export function createPreviewDoor(deps: PreviewDoorDeps): PreviewDoor {
       releaseSlot();
       logger?.info(
         `[storage] preview conversion: file ${file.id}, source ${Number.isFinite(sourceSize) ? sourceSize : '?'} bytes, ` +
-          `${Date.now() - started} ms, ${outcome}`,
+          `${Date.now() - started} ms, ${outcome}${cutNote}`,
       );
     }
   };

@@ -52,6 +52,7 @@ A link stops serving (the calendar app reports it can't be reached, or keeps the
 - its owner's password was reset (by the owner through a reset email or text, or by an administrator), which deletes every link the owner made; a password change keeps them;
 - its owner was banned, or left the organization;
 - the organization's identity provider deactivated or deleted its owner (SCIM), which deletes every link the owner made; re-activating the person brings none of them back;
+- an administrator deleted the [single sign-on provider](/docs/permissions/sso) its owner signed in through, and the owner has no way left to sign in (no password, no other linked provider, and no sign-in by a texted code or an emailed link), which deletes every link the owner made; signing in again brings none of them back;
 - its owner must set up multi-factor authentication and has not; the link serves again once they have;
 - the view was deleted or is no longer a calendar view;
 - an administrator switched calendar subscriptions off for the organization.

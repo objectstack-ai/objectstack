@@ -38,6 +38,11 @@
  *   The scope is read by `externalOrganizationScopeOf` in `@objectstack/core`'s
  *   security module, the one reading the wall and the boot refusal use.
  *
+ * One rule waits for the rows: a source key past 2^53 that the mapping writes
+ * into a number field is refused before its batch is written
+ * (`source_key_not_exact`), because the import would round it onto the
+ * neighbouring key's copy.
+ *
  * ## Where a run starts, and what it commits (ADR-0153 D2, D7)
  *
  * The read position is kept on `sys_sync_run` (`./sync-run-ledger.ts`), per
@@ -88,6 +93,8 @@
 import {
     applyMappingToRows,
     buildFieldMetaMap,
+    isInexactInteger,
+    parseNumberCell,
     refuseUnknownMappingTargets,
     runImport,
     type ImportRowResult,
@@ -97,7 +104,7 @@ import {
 import { markSyncPullWrite, needsExternalDriverFloor, resolveExternalRowCap } from '@objectstack/objectql';
 import { EXTERNAL_SCOPE_REMEDY, externalOrganizationScopeOf } from '@objectstack/core';
 import { postureEnforcesWall } from '@objectstack/spec/security';
-import { incrementalSourceDeleteRefusal } from '@objectstack/spec/data';
+import { incrementalSourceDeleteRefusal, NUMERIC_VALUE_TYPES } from '@objectstack/spec/data';
 import { resolveQueryReadLimits, resolveTenancyPosture } from '@objectstack/types';
 import type { ConnectorPullDeps, ConnectorPullOptions, SyncRunHandle } from './connector-pull.js';
 import {
@@ -415,10 +422,24 @@ export async function pullDatasourceSource(
         protocol, ...(environmentId ? { environmentId } : {}), mapping, targetObject, policy: deletePolicy,
         readContext, writeContext, runStartedAt,
     });
+    // Invariant 7 at the write: the number fields that hold the source's key, or that a copy is matched by.
+    const keyCopies = artifact.fieldMapping
+        .filter((entry) => single(entry?.source) === 'id')
+        .map((entry) => single(entry.target));
+    const numberKeyFields = [...new Set([...matchFields, ...keyCopies])].filter((name): name is string =>
+        name !== undefined && NUMERIC_VALUE_TYPES.has(String(fieldOf(target, name)?.type)));
     const write = async (rows: Rec[]): Promise<boolean[]> => {
         const applied = applyMappingToRows(rows, artifact, { objectSchema: target, trimWhitespace });
         if (!applied.ok) {
             return refuse(applied.code, applied.status, 'mapping_apply_refused', `Mapping "${mapping}": ${applied.error}`);
+        }
+        for (const row of applied.rows) {
+            const rounded = numberKeyFields.find((name) => isInexactInteger(parseNumberCell(row[name])));
+            if (rounded === undefined) continue;
+            return invalid('source_key_not_exact',
+                `the key ${String(row[rounded])} is copied onto '${rounded}', a number field of '${targetObject}', and a `
+                + 'number holds an integer exactly only inside ±2^53, so two source rows could land on one copy. '
+                + `Its batch was not written. Make '${rounded}' a text field.`);
         }
         const stamped = stampsProvenance
             ? stampSyncProvenance(applied.rows, matchFields, { mapping, runId: run.id, pulledAt: new Date().toISOString() })

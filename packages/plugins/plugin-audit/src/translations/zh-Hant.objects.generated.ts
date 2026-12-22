@@ -49,7 +49,8 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
           scim_manager_unresolved: "SCIM 上級無法解析",
           restore: "還原",
           identity_linked: "身分已綁定",
-          identity_unlinked: "身分已解除綁定"
+          identity_unlinked: "身分已解除綁定",
+          purge: "從回收站永久刪除"
         }
       },
       user_id: {

@@ -49,7 +49,8 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
           scim_manager_unresolved: "SCIM-Vorgesetzter nicht auflösbar",
           restore: "Wiederherstellen",
           identity_linked: "Identität verknüpft",
-          identity_unlinked: "Identität getrennt"
+          identity_unlinked: "Identität getrennt",
+          purge: "Endgültige Löschung aus dem Papierkorb"
         }
       },
       user_id: {

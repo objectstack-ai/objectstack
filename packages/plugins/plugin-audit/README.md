@@ -109,6 +109,8 @@ these are the only values that are ever written:
 | `read` | `installReadAuditWriter` (this package) | `afterFind`, on opted-in objects only, and only for record-detail views |
 | `update` | `installAuditWriters` (this package) | `afterUpdate`, only when the diff is non-empty |
 | `delete` | `installAuditWriters` (this package) | `afterDelete` |
+| `restore` | `installRestoreAudit` (this package) | a recycle-bin restore, one row per record brought back |
+| `purge` | `installRecycleBinRemovalAudit` (this package) | a recycle-bin entry purged, or an object's bin emptied (one row per organization whose entries went, each with its own count): who removed it for good, never what it held |
 | `login` | `createAuthEventAuditSink` (this package), called by `@objectstack/plugin-auth` | session start |
 | `logout` | `createAuthEventAuditSink` (this package), called by `@objectstack/plugin-auth` | session end |
 | `login_failed` | `createAuthEventAuditSink` (this package), called by `@objectstack/plugin-auth` | a refused password sign-in (`/sign-in/email`) that names an existing account |
@@ -361,7 +363,7 @@ the standard object API or `services.data`, and through the shipped list views:
 | View | Shows |
 |---|---|
 | `recent` | Everything, newest first |
-| `writes_only` | `create` / `update` / `delete` |
+| `writes_only` | `create` / `update` / `delete` / `restore` / `purge` |
 | `auth_events` | `login` / `logout` / `login_failed` / `account_locked` / `identity_linked` / `identity_unlinked` |
 | `record_views` | `read` — who opened which record |
 | `config_changes` | `config_change` / `import` |

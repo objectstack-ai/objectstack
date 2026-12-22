@@ -21,7 +21,7 @@ function makeEngine(
             (f.organization_id === undefined || a.organization_id === f.organization_id),
         );
       }
-      if (object === 'sys_member') return members.filter((m) => f.role === undefined || m.role === f.role);
+      if (object === 'sys_member') return members.filter((m) => f.role === undefined || m.role.includes(f.role.$contains));
       return [];
     },
   } as any;

@@ -20,6 +20,7 @@
 
 import * as React from 'react';
 import { useDisplayLocale } from '@object-ui/i18n';
+import { formatDateTimeStamp } from '@object-ui/core';
 import { AlertCircle, AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Clock, Loader2, PauseCircle, RefreshCw, SkipForward } from 'lucide-react';
 import { EmptyDescription, cn } from '@object-ui/components';
 import { collectFlowGraphs } from '@objectstack/spec/automation';
@@ -295,13 +296,14 @@ function statusMeta(status: string, locale?: string) {
 
 /**
  * `displayLocale` is the session's DISPLAY locale (`useDisplayLocale()`), not
- * the `locale` the rows thread for their UI strings. The bare
- * `toLocaleString()` this replaced used the MACHINE's locale (objectui#9909).
+ * the `locale` the rows thread for their UI strings (objectui#9909). The zone
+ * and the clock are the shared timestamp face's: the display zone, as a
+ * `datetime` cell, so a run and its record name one moment alike. A value that
+ * is not a time is shown as it came.
  */
 function fmtTime(iso: string | undefined, displayLocale: string): string {
   if (!iso) return '—';
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? iso : d.toLocaleString(displayLocale);
+  return Number.isNaN(Date.parse(iso)) ? iso : formatDateTimeStamp(iso, { locale: displayLocale });
 }
 
 function fmtDuration(ms?: number): string | null {

@@ -134,7 +134,7 @@ export function useServerOrganizationAdoption(options: ServerOrganizationAdoptio
           // whose loading flag blanks the console's organization gate and
           // remounts the page. A different person, or a changed field, is set.
           const nextUser = reading.user;
-          o.setUser((held) => (held && sameValue(held, nextUser) ? held : nextUser));
+          o.setUser((held) => keepSameUser(held, nextUser));
           o.setSession(reading.session);
           o.setOrganizations(reading.organizations);
           const next = reading.active;
@@ -173,6 +173,16 @@ export function useServerOrganizationAdoption(options: ServerOrganizationAdoptio
       unsubscribe();
     };
   }, [active, client, latest]);
+}
+
+/**
+ * The `user` to hold after a session read: the held object when the read names
+ * the same person with the same fields, else the read's own. The provider's
+ * effects key on this object, the organization-list load among them, and that
+ * load's flag makes the console's organization gate replace the whole page.
+ */
+export function keepSameUser(held: AuthUser | null, read: AuthUser): AuthUser {
+  return held && sameValue(held, read) ? held : read;
 }
 
 /**

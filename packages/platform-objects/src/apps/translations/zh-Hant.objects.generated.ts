@@ -2388,7 +2388,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       expires_at: {
         label: "到期時間",
-        help: "該金鑰不再用於驗證權杖的時間"
+        help: "該金鑰停止簽發新權杖的時間。它已簽發的權杖在此後 30 天內仍可通過驗證。"
       }
     }
   },
@@ -2617,7 +2617,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       delete_sso_provider: {
         label: "刪除 SSO 提供方",
-        description: "刪除此 SSO 提供方嗎？關聯到它的每個使用者都會被解除關聯，包括沒有關聯其他登入方式（沒有密碼，也沒有其他提供方）的使用者。透過它登入的每個工作階段都會結束，如果你是透過它登入的，你自己的工作階段也包括在內。因此再無其他登入方式的使用者會在所有地方被登出，他們的 API 金鑰會被暫停（擁有者重新登入後可恢復，平台管理員也可恢復），他們授權的應用程式會失去存取權限；他們的 SCIM 憑證和註冊的 OAuth 應用程式保持不變。它的 IdP 群組對應以及由這些對應授予的權限集也會一併移除。此操作無法復原。",
+        description: "刪除此 SSO 提供方嗎？關聯到它的每個使用者都會被解除關聯，包括沒有關聯其他登入方式（沒有密碼，也沒有其他提供方）的使用者。透過它登入的每個工作階段都會結束，如果你是透過它登入的，你自己的工作階段也包括在內。因此再無其他登入方式的使用者會在所有地方被登出，他們的 API 金鑰會被暫停（擁有者重新登入後可恢復，平台管理員也可恢復），他們的行事曆連結會被刪除且無法恢復（仍可透過簡訊驗證碼或電子郵件連結登入的使用者會保留），他們授權的應用程式會失去存取權限；他們的 SCIM 憑證和註冊的 OAuth 應用程式保持不變。它的 IdP 群組對應以及由這些對應授予的權限集也會一併移除。此操作無法復原。",
         resultDialog: {
           title: "SSO 提供方已刪除",
           acknowledge: "完成",
@@ -2631,6 +2631,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
             linkedUsers: "被解除關聯的使用者",
             usersWithoutOtherSignIn: "沒有關聯其他登入方式的使用者",
             apiKeysSuspended: "已暫停的 API 金鑰",
+            calendarLinksDeleted: "將刪除的行事曆連結（無法恢復）",
             authorizedAppsSuspended: "存取將終止的已授權應用程式"
           }
         }

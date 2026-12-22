@@ -58,12 +58,30 @@
  *     scoped by the engine's own verdict, which grants no exemption.
  *
  * The system is exempt from both, as from every wall.
+ *
+ * ## What the dispatch says about the act
+ *
+ * The rows a `purge` removes are gone when it answers, and its answer is a
+ * boolean or a count, so a middleware that records the act (plugin-audit's
+ * ledger row, `recycle-bin-removal-audit.ts`) could not name what went. Each
+ * entry dispatch therefore carries {@link RecycleBinRemovalAct} as
+ * `options.recycleBin`: which verb it is, for one entry the record it held,
+ * and for an empty how many entries went from each organization. Never the
+ * snapshot. The permanent delete carries none: it runs the delete hooks, which
+ * name its record.
+ *
+ * An empty reaches every organization its caller's scope reaches: under the
+ * `group` posture each one the caller is a member of, and for the system all of
+ * them. So it removes one organization's entries at a time, and lists each on
+ * the act as soon as its removal has landed. An empty that fails part way has
+ * therefore said what is already gone, although it answers no count.
  */
 
 import { RECYCLE_BIN_OBJECT } from '@objectstack/spec/data';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { TenantLayer0VerdictSchema, type TenantLayer0Verdict } from '@objectstack/spec/security';
 import type { OperationContext } from '../engine-top-level.js';
+import { resolveTenantFieldName } from '../tenancy/system-write-organization.js';
 import { recycleBinTakesObject } from './capture.js';
 
 /** What {@link purgeRecycleBinEntry} and {@link emptyRecycleBin} read off the engine. */
@@ -120,6 +138,41 @@ export interface RecycleBinRemovalOptions {
    */
   object?: string;
 }
+
+/** What an empty removed from one organization, in {@link RecycleBinRemovalAct}. */
+export interface RecycleBinOrganizationRemoval {
+  /** The organization the entries belonged to; absent for entries that belong to none. */
+  organizationId?: string;
+  /** How many of its entries were removed; never `0`. */
+  removed: number;
+}
+
+/**
+ * What a `purge` dispatch of the bin's own doors is about, carried as
+ * `opCtx.options.recycleBin` (module header, "What the dispatch says about the
+ * act"). Read by a middleware, never by the engine; it holds no value of a
+ * deleted row.
+ */
+export type RecycleBinRemovalAct =
+  | {
+      kind: 'purge';
+      entryId: string;
+      /** The id of the record the entry held: the master row of its cascade set. */
+      recordId?: string;
+      /** How many rows the entry held, the master included. */
+      recordCount?: number;
+      /** The organization the entry belongs to. */
+      organizationId?: string;
+    }
+  | {
+      kind: 'empty';
+      /**
+       * What has been removed so far, one element per organization. Empty when
+       * the dispatch starts and filled as the removals land, so it is read
+       * after `next()`, also when `next()` threw.
+       */
+      removals: RecycleBinOrganizationRemoval[];
+    };
 
 /** How many entry ids one page of {@link emptyRecycleBin}'s fallback reads. */
 const EMPTY_PAGE_SIZE = 500;
@@ -189,6 +242,19 @@ export function readPermanentDelete(
   return true;
 }
 
+/** The act a purge of `entry` is, off the columns its read projected. */
+function purgeActOf(entry: Record<string, unknown>, organizationField: string | null | undefined): RecycleBinRemovalAct {
+  const recordCount = Number(entry.record_count);
+  const organizationId = organizationField ? entry[organizationField] : undefined;
+  return {
+    kind: 'purge',
+    entryId: String(entry.id),
+    ...(entry.record_id != null && entry.record_id !== '' ? { recordId: String(entry.record_id) } : {}),
+    ...(entry.record_count != null && Number.isFinite(recordCount) ? { recordCount } : {}),
+    ...(organizationId != null && organizationId !== '' ? { organizationId: String(organizationId) } : {}),
+  };
+}
+
 /**
  * The body of `ObjectQL.purge`: remove one recycle-bin entry, so its rows can
  * no longer be restored. `true` when the entry was removed; `false` when no
@@ -216,15 +282,18 @@ export async function purgeRecycleBinEntry(
   const context = options?.context;
   if (recycleBinWallDenies.call(this, context)) return false;
   const driver = this.getDriver(RECYCLE_BIN_OBJECT);
+  const organizationField = resolveTenantFieldName(this._registry.getObject(RECYCLE_BIN_OBJECT));
+  const fields = ['id', 'object_name', 'record_id', 'record_count', ...(organizationField ? [organizationField] : [])];
   const rows = ((await driver.find(
     RECYCLE_BIN_OBJECT,
-    { object: RECYCLE_BIN_OBJECT, where: { id: entryId }, fields: ['id', 'object_name'], limit: 1 },
+    { object: RECYCLE_BIN_OBJECT, where: { id: entryId }, fields, limit: 1 },
     this.buildDriverOptions(RECYCLE_BIN_OBJECT, context),
   )) ?? []) as Array<Record<string, unknown>>;
   const entry = rows[0];
   if (entry?.id == null || typeof entry.object_name !== 'string' || entry.object_name === '') return false;
   if (options?.object !== undefined && entry.object_name !== options.object) return false;
-  const opCtx: OperationContext = { object: entry.object_name, operation: 'purge', options: { context }, context };
+  const act = purgeActOf(entry, organizationField);
+  const opCtx: OperationContext = { object: entry.object_name, operation: 'purge', options: { context, recycleBin: act }, context };
   return (await this.executeWithMiddleware(opCtx, async () => {
     const recordedVerdict = opCtx.tenantLayer0Verdict;
     if (recycleBinWallDenies.call(this, opCtx.context, recordedVerdict)) return false;
@@ -237,6 +306,15 @@ export async function purgeRecycleBinEntry(
   })) === true;
 }
 
+/** Add `removed` entries of the organization `value` names to an empty's act. Zero adds nothing. */
+function noteRemoved(removals: RecycleBinOrganizationRemoval[], value: unknown, removed: number): void {
+  if (!(removed > 0)) return;
+  const organizationId = value != null && value !== '' ? String(value) : undefined;
+  const known = removals.find((r) => r.organizationId === organizationId);
+  if (known) known.removed += removed;
+  else removals.push({ ...(organizationId !== undefined ? { organizationId } : {}), removed });
+}
+
 /**
  * The body of `ObjectQL.empty`: remove every recycle-bin entry of one object
  * that the caller's organization holds. Answers how many were removed; `0`
@@ -246,6 +324,10 @@ export async function purgeRecycleBinEntry(
  * act. `object` may name an object that is no longer registered (its package
  * was uninstalled): its entries can still be emptied. A platform object is
  * refused, since the bin never takes one.
+ *
+ * The entries go one organization at a time, and the act the dispatch carries
+ * lists what went from each (module header, "What the dispatch says about the
+ * act").
  */
 export async function emptyRecycleBin(
   this: RecycleBinRemovalHost,
@@ -264,34 +346,62 @@ export async function emptyRecycleBin(
   if (!this._registry.getObject(RECYCLE_BIN_OBJECT)) return 0;
   const context = options?.context;
   if (recycleBinWallDenies.call(this, context)) return 0;
-  const opCtx: OperationContext = { object, operation: 'purge', options: { context }, context };
+  const removals: RecycleBinOrganizationRemoval[] = [];
+  const act: RecycleBinRemovalAct = { kind: 'empty', removals };
+  const opCtx: OperationContext = { object, operation: 'purge', options: { context, recycleBin: act }, context };
   return await this.executeWithMiddleware(opCtx, async () => {
     const recordedVerdict = opCtx.tenantLayer0Verdict;
     if (recycleBinWallDenies.call(this, opCtx.context, recordedVerdict)) return 0;
     const driver = this.getDriver(RECYCLE_BIN_OBJECT);
     const driverOptions = this.buildDriverOptions(RECYCLE_BIN_OBJECT, opCtx.context, undefined, { recordedVerdict });
     const where = { object_name: object };
-    if (typeof driver.deleteMany === 'function') {
-      return (await driver.deleteMany(RECYCLE_BIN_OBJECT, { object: RECYCLE_BIN_OBJECT, where }, driverOptions)) as number;
+    const organizationField = resolveTenantFieldName(this._registry.getObject(RECYCLE_BIN_OBJECT));
+    const total = () => removals.reduce((sum, r) => sum + r.removed, 0);
+    if (typeof driver.deleteMany === 'function' && !organizationField) {
+      noteRemoved(removals, undefined, Number(await driver.deleteMany(RECYCLE_BIN_OBJECT, { object: RECYCLE_BIN_OBJECT, where }, driverOptions)));
+      return total();
     }
-    // A driver with no `deleteMany`: remove the entries one by one, a page of
-    // ids at a time. A page that removes nothing ends the loop, so an entry the
-    // driver will not remove cannot hold it forever.
-    let removed = 0;
+    if (typeof driver.deleteMany === 'function' && organizationField && typeof driver.aggregate === 'function') {
+      const holders = ((await driver.aggregate(
+        RECYCLE_BIN_OBJECT,
+        {
+          object: RECYCLE_BIN_OBJECT,
+          where,
+          groupBy: [organizationField],
+          aggregations: [{ function: 'count', alias: 'entry_count' }],
+        },
+        driverOptions,
+      )) ?? []) as Array<Record<string, unknown>>;
+      for (const holder of holders) {
+        const organization = holder?.[organizationField] ?? null;
+        const removed = await driver.deleteMany(
+          RECYCLE_BIN_OBJECT,
+          { object: RECYCLE_BIN_OBJECT, where: { ...where, [organizationField]: organization } },
+          driverOptions,
+        );
+        noteRemoved(removals, organization, Number(removed));
+      }
+      return total();
+    }
+    // A driver that cannot remove or group in bulk: remove the entries one by
+    // one, a page at a time. A page that removes nothing ends the loop, so an
+    // entry the driver will not remove cannot hold it forever.
+    const fields = ['id', ...(organizationField ? [organizationField] : [])];
     for (;;) {
       const page = ((await driver.find(
         RECYCLE_BIN_OBJECT,
-        { object: RECYCLE_BIN_OBJECT, where, fields: ['id'], limit: EMPTY_PAGE_SIZE },
+        { object: RECYCLE_BIN_OBJECT, where, fields, limit: EMPTY_PAGE_SIZE },
         driverOptions,
       )) ?? []) as Array<Record<string, unknown>>;
-      let removedHere = 0;
+      const before = total();
       for (const row of page) {
         if (row?.id == null) continue;
         const answer = await driver.delete(RECYCLE_BIN_OBJECT, row.id as string | number, driverOptions);
-        if (answer === true || (typeof answer === 'number' && answer > 0)) removedHere += 1;
+        if (answer === true || (typeof answer === 'number' && answer > 0)) {
+          noteRemoved(removals, organizationField ? row[organizationField] : undefined, 1);
+        }
       }
-      removed += removedHere;
-      if (page.length < EMPTY_PAGE_SIZE || removedHere === 0) return removed;
+      if (page.length < EMPTY_PAGE_SIZE || total() === before) return total();
     }
   });
 }
