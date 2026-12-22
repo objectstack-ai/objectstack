@@ -118,6 +118,12 @@ const mockClient = {
   references: vi.fn(async () => []),
 };
 
+// The read-only notice of a packaged item asks the package list (objectstack#42831): none listed here.
+vi.mock('../studio-design/packages-io', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  fetchListedPackageManifests: async () => new Map(),
+}));
+
 vi.mock('./useMetadata', async (importOriginal) => {
   const mod = await importOriginal<typeof import('./useMetadata')>();
   return {

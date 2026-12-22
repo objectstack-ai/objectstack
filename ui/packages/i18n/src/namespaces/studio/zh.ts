@@ -1217,7 +1217,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.edit.appDesignModeOpen': '在设计模式中打开',
   'engine.edit.packagedReadOnlyHint': '此项由 {package} 提供，在这里只读。',
   'engine.edit.packagedReadOnlyCustomize': '要在本部署中定制它，请在所属软件包中打开。',
-  'engine.edit.packagedReadOnlyMigrate': '本部署对它的改动是在定制归入专门的软件包之前保存的。运行 `{command}` 把改动移过去，再在所属软件包中打开它进行编辑。',
+  'engine.edit.packagedReadOnlyMigrate': '本部署对它的改动是在定制归入专门的软件包之前保存的。运行 {command} 把改动移过去，再在所属软件包中打开它进行编辑。',
   'engine.edit.packagedReadOnlyOpen': '在所属软件包中打开',
   'engine.edit.lockUnknown':
     '该元数据已锁定，但当前控制台无法识别锁状态“{state}”——它可能来自更新版本的服务端。部分操作将被阻止。',

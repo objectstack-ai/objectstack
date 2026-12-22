@@ -1380,7 +1380,7 @@ const STUDIO_EN: Record<string, string> = {
   // instead of it where this deployment's change is a row stored before customizations had a package.
   'engine.edit.packagedReadOnlyHint': '{package} ships this item, so it is read-only here.',
   'engine.edit.packagedReadOnlyCustomize': 'Open it in its package to customize it for this deployment.',
-  'engine.edit.packagedReadOnlyMigrate': 'This deployment’s change to it was saved before customizations had a package of their own. Run `{command}` to move it there, then open the item in its package to edit it.',
+  'engine.edit.packagedReadOnlyMigrate': 'This deployment’s change to it was saved before customizations had a package of their own. Run {command} to move it there, then open the item in its package to edit it.',
   'engine.edit.packagedReadOnlyOpen': 'Open in its package',
   // objectui#5024 — the headline for a lock state this console has no
   // sentence for. Reachable without any change here: `layered()` casts the
