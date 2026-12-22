@@ -1030,6 +1030,13 @@ export default defineConfig({
         find: /^@objectstack\/service-messaging$/,
         replacement: path.resolve(__dirname, '../services/service-messaging/src/index.ts'),
       },
+      // `generate-form.test.ts` boots the `--notify` flow, whose record-change
+      // start node is fired by this plugin. Resolved to source for the reason
+      // its neighbours give; `check:test-source-alias` names it.
+      {
+        find: /^@objectstack\/trigger-record-change$/,
+        replacement: path.resolve(__dirname, '../triggers/trigger-record-change/src/index.ts'),
+      },
     ],
   },
   test: {

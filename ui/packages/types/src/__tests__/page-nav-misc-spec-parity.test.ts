@@ -480,7 +480,7 @@ describe('ActionParam declares ONLY authorable keys (objectui#3174)', () => {
     // the dialog was opened on. Inherited by reference, so no local key.
     const authored: ActionParam = {
       field: 'submitter_id',
-      lookupFilters: [{ field: 'id', operator: 'ne', value: { $record: 'viewer.reassign_refused_user_id' } }],
+      lookupFilters: [{ field: 'id', operator: 'notIn', value: { $record: 'viewer.reassign_refused_user_ids' } }],
     };
     expect(authored.lookupFilters).toHaveLength(1);
   });
