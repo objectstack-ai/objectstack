@@ -1677,16 +1677,16 @@ export const GlobalFilterSchema = lazySchema(() => strictObject({
    * spellings by {@link checkGlobalFilterDateDefaultValue}: a preset name, an
    * ISO date, or a date-macro token.
    *
-   * On any other filter, a string default is judged at publish exactly as a
-   * value inside a filter is (`FILTER_TOKEN_UNKNOWN`): a literal, or the
+   * On any other filter, a string default is judged exactly as a value
+   * inside a filter is (`FILTER_TOKEN_UNKNOWN`): a literal, or the
    * whole string one placeholder from three vocabularies, each resolved each
    * time the dashboard opens and shown resolved in the filter bar, editable:
    *
    * - a context token (`CONTEXT_TOKENS` in `@objectstack/spec/data`):
    *   `{current_user_id}` or `{current_org_id}` becomes the signed-in user's
    *   or the active organization's id, so an owner filter can default to
-   *   "my records". `{record_id}` is refused, because a dashboard has no
-   *   record in context;
+   *   "my records". `{record_id}` is not accepted, because a dashboard has
+   *   no record in context;
    * - a date macro (`{today}`, `{30_days_ago}`), which becomes that ISO date;
    * - the period-key placeholder `{current_iso_week}` (`PERIOD_KEY_TOKENS`),
    *   which becomes the current ISO week's key (`2026-W47`, in the workspace
@@ -1694,9 +1694,13 @@ export const GlobalFilterSchema = lazySchema(() => strictObject({
    *   (`'2026-W47'`) stays a fixed default. A date filter refuses this
    *   placeholder, because a week key is not a date.
    *
-   * An unknown or misspelt placeholder is refused at publish.
+   * `{record_id}` and an unknown or misspelt placeholder are refused by the
+   * lint rule `filter-token-unknown` (severity error) at `os validate` /
+   * `os build`; through the Studio, REST or MCP publish door the rule does
+   * not run, and the widgets' query refuses the value instead
+   * (`FILTER_TOKEN_UNKNOWN`, 400).
    */
-  defaultValue: z.union([z.string(), z.number(), z.boolean()]).optional().describe('Default filter value. On a date filter: a preset name, an ISO date or a date-macro token. On any other filter: a literal, or one placeholder resolved each time the dashboard opens and shown resolved, editable: a context token (`{current_user_id}`, `{current_org_id}`), a date macro (e.g. `{today}`), or `{current_iso_week}` (the current week key, e.g. `2026-W47`). `{record_id}` and unknown placeholders are refused at publish').meta({ title: 'Default Value' }),
+  defaultValue: z.union([z.string(), z.number(), z.boolean()]).optional().describe('Default filter value. On a date filter: a preset name, an ISO date or a date-macro token. On any other filter: a literal, or one placeholder resolved each time the dashboard opens and shown resolved, editable: a context token (`{current_user_id}`, `{current_org_id}`), a date macro (e.g. `{today}`), or `{current_iso_week}` (the current week key, e.g. `2026-W47`). `{record_id}` and unknown placeholders are refused by the lint rule `filter-token-unknown` at `os validate` / `os build`; through the Studio or MCP publish door the widgets\' query refuses them (`FILTER_TOKEN_UNKNOWN`, 400)').meta({ title: 'Default Value' }),
 
   /** Filter application scope */
   scope: z.enum(['dashboard', 'widget']).default('dashboard').describe('Filter application scope').meta({ title: 'Scope' }),

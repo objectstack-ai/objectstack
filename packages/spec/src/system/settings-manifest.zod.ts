@@ -920,8 +920,9 @@ export const ResolvedSettingValueSchema = lazySchema(() => z.object({
 
   /**
    * True when the value cannot be overridden from the UI. `source` alone
-   * does not decide it: the settings service sets it in three cases today,
-   * each with a `lockedReason`.
+   * does not decide it: the settings service sets it in three cases today.
+   * The environment and recorded cases always carry a `lockedReason`; a row
+   * lock carries the row's own reason when one was stored.
    *
    * - An `OS_*` environment override in force: `source` is `'env'`.
    * - A stored `global` or `tenant` row whose own lock flag is set: the
