@@ -13,6 +13,8 @@
 import { describe, it, expect } from 'vitest';
 
 import { summarizeActionParams } from './action-execution.js';
+// Paid at collection, not inside a clocked case (check:test-source-alias).
+import '@objectstack/metadata';
 
 const SOURCE = 'Why pause {{ record.name }}?';
 
