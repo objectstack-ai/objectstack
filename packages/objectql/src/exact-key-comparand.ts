@@ -26,6 +26,7 @@
  */
 
 import { exactNumberOf, isInexactInteger } from '@objectstack/core';
+import { ValidationError } from './validation/record-validator.js';
 
 /** A key comparand the door refuses, and what its refusal is written from. */
 export interface InexactKeyComparand {
@@ -59,4 +60,23 @@ export function inexactKeyComparandMessage(site: InexactKeyComparand, context: s
     'JavaScript number holds exactly (2^53). More than one key reads as it, so it could reach another record. ' +
     'Send the key as a string of its digits, the way the record answers it. The filter was NOT applied.'
   );
+}
+
+/**
+ * Refuse an update whose payload names its row by a JavaScript number past
+ * 2^53. With no `where`, that `id` is the only address, and the row it rounds
+ * to is the one the statement would write. The data API refuses a numeric id in
+ * its request schema, so only an in-process caller reaches this.
+ */
+export function assertExactPayloadId(object: string, data: unknown): void {
+  const id = (data as { id?: unknown } | null | undefined)?.id;
+  if (!isInexactInteger(id)) return;
+  throw new ValidationError([{
+    field: 'id',
+    code: 'invalid_type',
+    message:
+      `update('${object}'): "id" is the number ${id}, which is past the integers a JavaScript number holds ` +
+      'exactly (2^53). More than one key reads as it, so it could reach another record. ' +
+      'Send the key as a string of its digits, the way the record answers it. Nothing was written.',
+  }]);
 }
