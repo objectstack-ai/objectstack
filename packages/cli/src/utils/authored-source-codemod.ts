@@ -218,6 +218,12 @@ export interface ManualSite {
    * never a site written. Human output only.
    */
   found?: FoundSite;
+  /**
+   * On a site a write did not keep (the write was undone or refused, or the
+   * re-run did not agree with the site): where the plan wrote it, as
+   * {@link WrittenSite} `file` and `line` say it. Absent when no plan placed it.
+   */
+  at?: { file: string; line: number };
 }
 
 /** An indexed element on a site's path, and the name it goes by. */
@@ -256,7 +262,7 @@ export interface RangeRewrite {
 /** What became of a {@link RangeRewrite}: written at a site, or left for the author with the reason. */
 export type RangeOutcome =
   | { rewrite: RangeRewrite; status: 'written'; file: string; line: number }
-  | { rewrite: RangeRewrite; status: 'manual'; refusal: CodemodRefusal };
+  | { rewrite: RangeRewrite; status: 'manual'; refusal: CodemodRefusal; /** As on a {@link ManualSite}. */ at?: { file: string; line: number } };
 
 /** One site of a {@link WritePair}. */
 export interface PairSite {
