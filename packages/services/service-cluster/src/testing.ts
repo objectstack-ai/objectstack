@@ -38,8 +38,9 @@ export interface ContractFactories {
  */
 
 /**
- * The stall the timed cases sit out, in ms. In two CI runs that a stall turned
- * red, the slowest lock or lease case without a timed wait took 111 ms.
+ * The stall the timed cases sit out, in ms. In the two CI runs of December 2026
+ * that went red on these cases, the slowest lock or lease case without a timed
+ * wait took 111 ms.
  */
 const STALL_MS = 400;
 
