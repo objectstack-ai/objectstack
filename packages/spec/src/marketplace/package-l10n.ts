@@ -10,10 +10,20 @@
  * UI) so all surfaces resolve locales identically.
  *
  * Resolution order — first hit wins:
- *   1. `translations[<exact requested locale>][<field>]`     e.g. `zh-CN`
- *   2. `translations[<language-only locale>][<field>]`       e.g. `zh`
- *   3. `translations[<fallbackLocale>][<field>]`             default `en`
- *   4. base column (`pkg[<field>]`)
+ *   1. `translations[<exact requested locale>][<field>]`     e.g. `zh-TW`
+ *   2. the entries that mean the same platform table language, the bare
+ *      language first (`zh-TW` reaches `zh-Hant` or `zh-HK`, `zh-CN` reaches
+ *      `zh` or `zh-Hans`), in key order
+ *   3. `translations[<language-only locale>][<field>]`       e.g. `zh`
+ *   4. any other entry of the language, in key order (a `zh-TW` reader of a
+ *      listing with only `zh-Hans` still reads that one)
+ *   5. `translations[<fallbackLocale>][<field>]`             default `en`
+ *   6. base column (`pkg[<field>]`)
+ *
+ * Only Chinese is written in two scripts on the platform locale table, so
+ * step 2 reorders entries for Chinese alone; for every other language the
+ * order is exact, bare language, key order. Screenshot captions are merged
+ * over the same chain.
  *
  * The function is intentionally untyped at the parent level: it accepts
  * any shape that has a `translations?: PackageTranslations` plus a base
@@ -24,6 +34,7 @@
  * @see PackageTranslationSchema in ./package.zod.ts
  */
 
+import { platformLocaleTagOf } from '../system/platform-locales';
 import type { PackageTranslation, PackageTranslations } from './package.zod';
 
 /** Fields that can be localized via `PackageTranslation`. */
@@ -64,15 +75,7 @@ export function resolvePackageL10nField(
   const translations = row.translations ?? undefined;
 
   if (translations) {
-    const lang = languageOf(opts.locale);
-    // Regional expansion: if the requested locale is bare ('zh'),
-    // also accept any region-tagged variant present in translations
-    // ('zh-CN', 'zh-Hans', …). Keeps server + client resolvers aligned
-    // with the @object-ui/app-shell client resolver.
-    const variants = Object.keys(translations).filter(
-      (code) => code === lang || code.startsWith(`${lang}-`),
-    );
-    const candidates = uniqueLocales([opts.locale, lang, ...variants, fallback]);
+    const candidates = localeChain(Object.keys(translations), opts.locale, fallback);
     for (const code of candidates) {
       const entry = translations[code];
       if (!entry) continue;
@@ -116,9 +119,9 @@ export function resolvePackageL10n(
 
 /**
  * Resolve the screenshot caption map for the requested locale. Unlike
- * the scalar fields, captions are merged across the fallback chain so
- * partially-translated maps (e.g. only the first 2 captions in `zh`)
- * still show English text for the remaining indices.
+ * the scalar fields, captions are merged across the fallback chain (the
+ * chain the scalar fields walk) so partially-translated maps (e.g. only the
+ * first 2 captions in `zh`) still show English text for the remaining indices.
  */
 export function resolveScreenshotCaptions(
   row: { translations?: PackageTranslations | null } & Record<string, unknown>,
@@ -128,10 +131,10 @@ export function resolveScreenshotCaptions(
   if (!translations) return undefined;
   const fallback = opts.fallbackLocale ?? 'en';
   // Walk from least-specific → most-specific so later writes override.
-  const order = [fallback, languageOf(opts.locale), opts.locale];
+  const order = localeChain(Object.keys(translations), opts.locale, fallback).reverse();
   const merged: Record<string, string> = {};
   let touched = false;
-  for (const code of uniqueLocales(order)) {
+  for (const code of order) {
     const entry = translations[code];
     if (!entry?.screenshotCaptions) continue;
     touched = true;
@@ -145,6 +148,38 @@ export function resolveScreenshotCaptions(
 // ──────────────────────────────────────────────────────────────────────
 // internals
 // ──────────────────────────────────────────────────────────────────────
+
+/**
+ * The locales a row's text is looked up in, best first: the requested locale,
+ * the row's `keys` that mean the same platform table language (the bare
+ * language ahead of its variants), the bare language, the language's other
+ * keys, then `fallback`.
+ *
+ * The console's twin is `matchingLocales` in `@object-ui/app-shell`
+ * `usePackageL10n.ts`; the test beside it holds the two to one answer.
+ */
+function localeChain(keys: string[], locale: string, fallback: string): string[] {
+  const lang = languageOf(locale);
+  const variants = keys.filter((code) => code === lang || code.startsWith(`${lang}-`));
+  const tag = tableLanguageOf(locale);
+  const sameLanguage = tag === undefined
+    ? []
+    : [lang, ...variants].filter((code) => tableLanguageOf(code) === tag);
+  return uniqueLocales([locale, ...sameLanguage, lang, ...variants, fallback]);
+}
+
+/**
+ * The platform locale table's tag for `code`, dropping trailing subtags the
+ * table does not name (`zh-Hant-US` → `zh-Hant`, `pt-PT` → `pt` → `pt-BR`).
+ */
+function tableLanguageOf(code: string): string | undefined {
+  const parts = code.split('-');
+  for (let n = parts.length; n > 0; n--) {
+    const tag = platformLocaleTagOf(parts.slice(0, n).join('-'));
+    if (tag !== undefined) return tag;
+  }
+  return undefined;
+}
 
 /** Strip the region subtag: `zh-CN` → `zh`. Returns the input if no `-`. */
 function languageOf(locale: string): string {
