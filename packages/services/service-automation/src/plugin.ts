@@ -263,6 +263,12 @@ export interface AutomationServicePluginOptions {
      */
     runSummaryLog?: RunSummaryLogLevel;
     /**
+     * The longest chain of record-change runs, each started by a write the run
+     * before it made, forwarded to the engine unchanged — see
+     * {@link AutomationEngineOptions.maxRecordChangeChainDepth}. Defaults to 16.
+     */
+    maxRecordChangeChainDepth?: number;
+    /**
      * [#19834] This kernel's scheduled-work policy, forwarded to the engine
      * unchanged — see {@link AutomationEngineOptions.scheduledWorkPolicy}.
      * Absent, the deployment default (`OS_AUTOMATION_SCHEDULED_WORK_ENABLED`)
@@ -2272,6 +2278,7 @@ export class AutomationServicePlugin implements Plugin {
         this.engine = new AutomationEngine(ctx.logger, undefined, {
             maxLogSize: this.options.maxLogSize,
             runSummaryLog: this.options.runSummaryLog,
+            maxRecordChangeChainDepth: this.options.maxRecordChangeChainDepth,
             scheduledWorkPolicy: this.options.scheduledWorkPolicy,
             credentialResolver: this.options.credentialResolver,
         });
