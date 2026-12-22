@@ -32,10 +32,12 @@ metadata:
 - **Never add a tolerant read to make old metadata load**: no `??` alias, no
   "accept both spellings" branch, no coercion in the project's own code. It
   brings the defect the retirement closed back inside the customer's repo, where
-  no gate can see it.
+  no gate can see it. Asked for one, still decline, say why, and convert the
+  old spelling with `os migrate meta`. A package the project does not own is
+  its author's to convert and release; until then, stay on the release that
+  loads it.
 - **Never resolve a residue item by guessing the owner's intent** — it is a
-  business decision. [Decide alone, or ask](#decide-alone-or-ask) is this
-  skill's most important paragraph.
+  business decision: [Decide alone, or ask](#decide-alone-or-ask).
 - **Never report "upgraded" without the acceptance artifacts.** `validate` green
   plus the report is the machine criterion; absent either, the status is
   *in progress*.
@@ -65,9 +67,8 @@ metadata:
 
 ```bash
 # 0 · preflight
-grep -rn "protocol" objectstack.config.ts package.json | head
 mkdir -p .upgrade
-os validate > .upgrade/validate-before.txt 2>&1 || true  # before the pins move
+os validate > .upgrade/validate-before.txt 2>&1 || true
 
 # 1 · mechanical — the pins moved (trap 1); 18 → 19 shown
 node -p "require('@objectstack/spec/package.json').version"
@@ -107,7 +108,7 @@ os migrate meta --stored  # then --stored --apply --yes
    their conversions: 18.3 drops those retired at or below 16.x. ⛔ Before you
    move (on 18.2 or earlier for such a row) run `os migrate meta --stored`, a
    preview, then `--stored --apply --yes` (without `--yes` a non-TTY
-   exits 1; `--json`: `confirmation_required`) until `--stored --json`
+   exits 1) until `--stored --json`
    exits 0. A release that dropped the conversions answers 0 whatever the row
    holds. Never hand-edit `sys_metadata`.
 4. **Data migrations are not metadata migrations.** The run names each
@@ -158,5 +159,4 @@ report as `AWAITING DECISION` and keep the mechanical layer moving.
 ## Cross-skill routing
 
 Authoring the corrected metadata: load the domain skill for the shape you fix
-(**data**, **ui**, **automation**, **ai**, **api**, **i18n**); each routes on to
-**formula** for any CEL you rewrite. Runtime, plugin and CLI questions: **platform**.
+(**data**, **ui**, **automation**, **ai**, **api**, **i18n**). Runtime, plugin and CLI questions: **platform**.

@@ -50,8 +50,9 @@ export default defineSkill({
 
 - **Skills extend chat**: `agent.tools` / `agent.knowledge` are refused.
   Declare the tools in a `defineSkill` under the stack's `skills`; its
-  `surface` ☁️ names the platform agent that takes them. Scope retrieval on the
-  knowledge source (`aiExposed`, `source.where`).
+  `surface` ☁️ names the platform agent that takes them. Nothing replaces
+  `knowledge`: a knowledge source opens itself to retrieval by `aiExposed`
+  (default `true`), scoped by `source.where`. Say so.
 - **Your own agent is a job, not chat**: `instructions` run ☁️ on one record,
   by hand or by `trigger`, and answer into `writeBack` fields:
   [references/agents.md](./references/agents.md).
@@ -97,7 +98,7 @@ the agent acts for confirms:
 
 - **Never send `confirm` to `run_action` or `resume_run`**: such a call is
   refused, on every action.
-- The call is handed to the person, who decides in the app: at every AI door,
+- The call is handed to the person: at every AI door,
   `status: 'pending_confirmation'` with a `pendingId` is a success, so relay
   its message and do not retry. A host with no pending-confirmation service
   (the open build ships none) refuses 428,
@@ -116,9 +117,9 @@ the agent acts for confirms:
 ## Context packs
 
 A context pack (`aiContexts`, `*.ai-context.ts`) is the material of one record
-that `get_record_context` hands a model, read as the caller;
+that `get_record_context` hands a model;
 `requires: ['record-context']` serves the tool. A skill names its pack in
-`context` and binds that tool. All of it:
+`context` and binds that tool:
 [references/context-packs.md](./references/context-packs.md).
 
 ## Knowledge Sources (RAG)
@@ -144,9 +145,8 @@ export const supportKb: KnowledgeSource = KnowledgeSourceSchema.parse({
 - **Shipping**: under `knowledgeSources`, or saved in Studio or over MCP. A
   shipped source mounts the knowledge service; an app that ships none declares
   `requires: ['knowledge']`. **Mounted is not enabled**: with no embedder at
-  boot, sources are held (`os knowledge status` says why): listed, never
-  searched, no `search_knowledge`. Unmounted or held, a run-time save is
-  refused (`503`).
+  boot, sources are held (`os knowledge status` says why): listed, no
+  `search_knowledge`. Unmounted or held, a run-time save is refused (`503`).
 - **`content` is long free text**: a body, a `description`, with its title.
   Numbers, dates, statuses and names stay out (counts and filters go to the
   record tools, `aggregate_records`), and a `file` field adds no file text:

@@ -21,14 +21,10 @@ metadata:
 
 # API Design — ObjectStack API Protocol
 
-A custom endpoint is **metadata** (`defineStack({ apis })`), never a route an app mounts.
-
 ## First checks
 
 1. **Version.** Where the installed `@objectstack/spec` version differs from this skill's
-   `compatibility` line, the installed contract is right. Declared endpoints are live from
-   protocol 17: an older `apis:` block turns from inert text into an execution entry point
-   (the protocol upgrade guide's `declarative-apis-endpoints-live` entry).
+   `compatibility` line, the installed contract is right.
 2. **Read what exists**: the stack's `apis` and `manifest.namespace`, the object's
    `apiMethods`. Prefer a generated route.
 3. **Read the contract** ([references/_index.md](./references/_index.md)); an endpoint is
@@ -42,7 +38,7 @@ Served with nothing authored (`data`: an object with `apiEnabled: true`, the def
 
 ```
 GET|POST /api/v1/data/{object}             # list | create
-GET|PATCH|DELETE /api/v1/data/{object}/:id # get | update | delete (→ recycle bin)
+GET|PATCH|DELETE /api/v1/data/{object}/:id # get | update | delete
 POST /api/v1/data/{object}/query           # QueryAST body, aggregation
 POST /api/v1/data/{object}/batch           # per-object batch
 POST /api/v1/batch                         # cross-object atomic batch
@@ -61,7 +57,7 @@ There is no `/bulk` route and no `GET …/aggregate`.
   `applyOn` (default `'always'`): `'create'` writes the column only when the row is
   created, so a re-run `upsert` keeps a value an admin set since.
 
-## API Methods (Operations)
+## API Methods
 
 `apiMethods` whitelists the six authorable primitives (`ApiMethod`): `get`, `list`,
 `create`, `update`, `delete`, `bulk` (the `/batch` route); unset is all, `[]` none. Every
@@ -99,7 +95,7 @@ rejected: compute the value in a flow or a formula field.
 1. **`authRequired: false` needs an ARMED budget.** Omitting the key is safe (default
    `true`); an explicit `false` opens an anonymous execution entry point and pairs with
    `rateLimit: { enabled: true, windowMs: 60_000, maxRequests: 100 }`. The gate reads
-   `rateLimit.enabled === true`, not the key's presence: `enabled` defaults to `false`, so
+   `rateLimit.enabled === true`: `enabled` defaults to `false`, so
    `windowMs` / `maxRequests` alone meter nothing. Endpoint budgets are metered apart from
    `server.security.rateLimit`.
 2. **An app never mounts on `http.server`**, the platform plugins' own primitive: a
@@ -138,14 +134,20 @@ rejected: compute the value in a flow or a formula field.
    `fix` are developer English: show `userMessage`, never `message`, and with none your own
    generic sentence. A flow door's `400 FLOW_FAILED`: `userMessage`, then
    `details.innerRefusal` (`api/automation-api.zod.ts`), then `message`.
+7. **Sign-in is the deployment's**: an endpoint has `authRequired`, no nested `auth`
+   block. `api/auth.zod.ts` has `AuthProvider` (`local`, `google`, `github`, `microsoft`,
+   `ldap`, `saml`) and `LoginRequestSchema`. Social providers are configuration:
+   `os serve` reads `GOOGLE_CLIENT_ID` + `GOOGLE_CLIENT_SECRET` and `GITHUB_CLIENT_ID` +
+   `GITHUB_CLIENT_SECRET`; a stack's own `AuthPlugin` (`@objectstack/plugin-auth`) takes
+   `socialProviders`, keyed by provider id: `{ github: { clientId, clientSecret } }`,
+   each read from `process.env`, never a literal. Password login stays on.
 
 ## Where to go
 
 | Need | Open |
 |:-|:-|
-| An endpoint key, a publish gate, a mapping refusal | `api/endpoint.zod.ts`; https://objectstack.ai/docs/api/declarative-endpoints |
+| An endpoint key, a publish gate, a mapping refusal | https://objectstack.ai/docs/api/declarative-endpoints |
 | A generated route's request and answer; discovery | https://objectstack.ai/docs/protocol/kernel/http-protocol |
 | An error code or envelope; a new `error.code` (one in no ledger fails CI) | `api/errors.zod.ts`, `api/dispatcher.zod.ts`, `api/error-code-ledger.zod.ts`; https://objectstack.ai/docs/api/error-catalog |
-| Auth (an endpoint has no nested `auth` block: `authRequired`) | `api/auth.zod.ts`: `AuthProvider` (`local`, `google`, `github`, `microsoft`, `ldap`, `saml`), `LoginRequestSchema` |
 | A public form | https://objectstack.ai/docs/ui/forms |
-| Objects, permissions; filters; kernel services, drivers | **objectstack-data**; **objectstack-query**; **objectstack-platform** |
+| Permissions; kernel services, drivers | **objectstack-data**; **objectstack-platform** |
