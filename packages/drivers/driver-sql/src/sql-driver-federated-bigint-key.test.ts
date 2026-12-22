@@ -105,8 +105,10 @@ function declareKeySuite(label: string, oracle: boolean, config: () => SqlDriver
     });
 
     it('a list that mixes a safe number and a key past 2^53 matches the named rows only', async () => {
-      expect(await titles({ id: { $in: [1, ODD] } })).toEqual(['one', 'odd']);
-      await driver.deleteMany(T, { where: { id: { $in: [1, ODD] } } } as never, BYPASS as never);
+      // 2 names no row. MySQL compares three members of mixed type as doubles
+      // whatever plan it picks; two it may look up one by one, and exactly.
+      expect(await titles({ id: { $in: [1, 2, ODD] } })).toEqual(['one', 'odd']);
+      await driver.deleteMany(T, { where: { id: { $in: [1, 2, ODD] } } } as never, BYPASS as never);
       expect(await titles()).toEqual(ROWS.map((row) => row[1]).filter((t) => t !== 'one' && t !== 'odd'));
     });
 
