@@ -3400,13 +3400,16 @@ jobs:
           # Not a moved body: the weekly queue-duration reading and its card
           # writer, whose write fires only on an OVER week on main (#35322).
           run_self_test node scripts/ci/queue-duration.mjs --self-test
+          # Not a moved body either: it cancels the runs of dead merge groups, and
+          # runs only when a new merge group starts (#43279).
+          run_self_test node scripts/ci/cancel-stale-queue-runs.mjs --self-test
           if [ -n "$failed" ]; then
             echo ""
             echo "Moved workflow step bodies self-tests — the following FAILED:"
             printf "%s" "$failed"
             exit 1
           fi
-          echo "Moved workflow step bodies self-tests — all five ran and passed"
+          echo "Moved workflow step bodies self-tests — all ran and passed"
 
       # Gate-family selection self-test (#16496). The "Select the gate families
       # this run pays for" step at the top of this job is a thin call into

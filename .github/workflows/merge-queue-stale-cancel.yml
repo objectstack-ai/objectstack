@@ -1,0 +1,90 @@
+name: Merge Queue Stale Cancel
+
+# Cancels the unfinished `CI` and `Lint & Type Check` runs of merge groups that
+# no longer exist (#43279).
+#
+# When a group fails, GitHub deletes its branch and every branch built on it and
+# starts new groups, but it does not stop the old groups' runs. The concurrency
+# keys in ci.yml and lint.yml cannot stop them either: for a merge group the key
+# falls through to `github.ref`, which is different for every group.
+#
+# Measured over 24 h to 2026-12-22 15:47Z (974 CI and Lint merge-group runs, 484
+# deleted queue branches): 208 CI runs went on after their branch was deleted
+# (median 16.6 min, longest 46.5) and 128 Lint runs (median 11.1, longest 25.6).
+# Landing deletes a group's branch too, but none of the 478 runs of the day's 239
+# landed groups was still going when that happened.
+#
+# ## When it looks
+#
+# When a new merge group's CI run is created. GitHub deletes the dead branches
+# of a rebuild in one batch and then starts the new groups: for 207 of the 208
+# groups above a new group's run started within 2 minutes of the deletion,
+# median 6 seconds. So one look per rebuild is enough, with no schedule and no
+# polling. A red run is not the moment: the queue removes the failed entry only
+# once the entries ahead of it have merged.
+#
+# ## What it cancels
+#
+# `scripts/ci/cancel-stale-queue-runs.mjs` decides; its header is the authority.
+# In short: only a run whose own `gh-readonly-queue/…` branch is gone, only on a
+# definite 404 for that branch read right before the cancel, and never a run
+# that already holds a red job, because `merge-queue-triage.yml` comments only
+# on a run that concludes `failure`. That workflow reads a cancelled run as "no
+# comment", which stays right here: the group no longer exists.
+#
+# ## Trust
+#
+# `workflow_run` runs this file from the default branch, never a queued pull
+# request's version. The job checks out the default branch only. ⛔ It never
+# checks out, fetches or runs the triggering run's head or any queue branch, and
+# no event text reaches a shell line: the script lists the runs and branches
+# itself and reads nothing from the event.
+#
+# A red run here means the script could not take its reading (exit 2), and it
+# gates nothing. A refused cancel is a warning in the log.
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [requested]
+    # Matched against the branch the triggering run ran on: merge groups only.
+    # The job `if:` below stays the authority on the event.
+    branches: ['gh-readonly-queue/**']
+
+permissions: {}
+
+concurrency:
+  # One group for the whole repository. A rebuild starts about ten groups at
+  # once; one look runs, one waits, and a newer one replaces the one waiting, so
+  # the last group of the burst always gets a look. ⛔ Never cancel-in-progress:
+  # a look stopped half way leaves its remaining runs to the next rebuild.
+  group: merge-queue-stale-cancel
+  cancel-in-progress: false
+
+jobs:
+  cancel:
+    name: Cancel the runs of merge groups that no longer exist
+    if: github.event.workflow_run.event == 'merge_group'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write # list the runs and their jobs, and cancel a run
+      contents: read # the checkout, and the queue branches
+    steps:
+      # No `ref:`: on `workflow_run` the default is the default branch.
+      - name: Checkout the scripts
+        uses: actions/checkout@v7
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+
+      # Node builtins and one repo-local helper only, so no install.
+      - name: Cancel stale queue runs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/ci/cancel-stale-queue-runs.mjs
