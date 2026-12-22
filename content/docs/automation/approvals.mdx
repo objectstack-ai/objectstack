@@ -1510,7 +1510,7 @@ user directly.
 | `FORBIDDEN` | 403 | Actor can read the request but may not take this action (not a pending approver, or not the submitter for a submitter-only verb) |
 | `REQUEST_NOT_FOUND` | 404 | No such request — or one the caller may not read: every door that reads or acts on a request gives both the same answer |
 | `DUPLICATE_REQUEST` | 409 | A pending request already exists for this record |
-| `INVALID_STATE` | 409 | The request is no longer pending |
+| `INVALID_STATE` | 409 | The request is no longer pending, or its flow run does not wait on it. In the second case nothing is recorded and reloading does not help: recall the request to release the record |
 | `THROTTLED` | 429 | Rate limited |
 
 ### Best practices
