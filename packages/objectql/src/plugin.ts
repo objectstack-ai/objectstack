@@ -2769,7 +2769,7 @@ export class ObjectQLPlugin implements Plugin {
    * without a statement. Taken even when nothing turns out to be pending: the
    * sync reads what is missing and then creates it, and only a read made under
    * the lock is still true when the write lands. Uncontended it is one
-   * statement and prints nothing.
+   * statement (two on MySQL) and prints nothing.
    *
    * `null`, no statement, for a boot that performs no DDL here:
    *  - `skipSchemaSync` — the DDL is managed out of band;
