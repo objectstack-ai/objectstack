@@ -178,8 +178,8 @@ export class CrudFacet {
     // whether the statement HAS a sort to drop, instead of asking whether the
     // caller supplied one — since #4363 those are different questions.
     const orderKeys = this.orderKeysFor(object, query, { singleRowLookup });
-    // [#42844] PostgreSQL: the instant keys to order at the millisecond a read
-    // presents, the grain a cursor's filter compares at. Empty elsewhere.
+    // [#42844, #42900] The instant keys to order at the millisecond a read
+    // presents, the grain a cursor's filter compares at.
     const orderColumns = orderKeys.map((key) => ({
       field: key.field, column: this.remoteColumn(object, key.field, this.mapSortField(key.field)), direction: key.direction,
     }));
