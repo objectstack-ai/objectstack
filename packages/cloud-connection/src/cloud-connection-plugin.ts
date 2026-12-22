@@ -466,28 +466,44 @@ function targetNamespaceOf(body: any):
 }
 
 /**
- * [#39149] The schema upgrade confirmation a `POST /install` body carries:
- * `confirm_schema_upgrade`, the control plane's own param name, the one its
- * `409 SCHEMA_UPGRADE_CONFIRMATION_REQUIRED` refusal asks for. One spelling
- * only, as `version`. It is the finding set's token from that refusal (or
- * from the upgrade plan), a non-empty string; `token` is `undefined` when the
- * body names none (absent or `null`), and the control plane is then sent no
- * `confirm_schema_upgrade`, so the request is the one it always was. Anything
- * else (a bare `true`, an empty string, a number) is a 400 here, never
- * forwarded: it confirms nothing. Whether the token matches the findings is
- * the control plane's to answer.
+ * [#39149, #42663] The upgrade confirmations a `POST /install` body can carry,
+ * by the control plane's own param names, each with the refusal that asks for
+ * it: `confirm_schema_upgrade` (stored fields renamed or retyped) and
+ * `confirm_access_upgrade` (access choices made in the environment that the
+ * new version changes).
  */
-function schemaUpgradeConfirmationOf(body: any): { ok: true; token: string | undefined } | { ok: false; message: string } {
-    const raw = body?.confirm_schema_upgrade;
-    if (raw === undefined || raw === null) return { ok: true, token: undefined };
-    if (typeof raw !== 'string' || raw.trim() === '') {
-        return {
-            ok: false,
-            message: `\`confirm_schema_upgrade\` must be the finding set's token from a \`SCHEMA_UPGRADE_CONFIRMATION_REQUIRED\` `
-                + `refusal, received ${JSON.stringify(raw)}. Omit it unless an upgrade was refused for want of it. Nothing was installed.`,
-        };
+const UPGRADE_CONFIRMATIONS = {
+    confirm_schema_upgrade: 'SCHEMA_UPGRADE_CONFIRMATION_REQUIRED',
+    confirm_access_upgrade: 'ACCESS_UPGRADE_CONFIRMATION_REQUIRED',
+} as const;
+
+type UpgradeConfirmations = Partial<Record<keyof typeof UPGRADE_CONFIRMATIONS, string>>;
+
+/**
+ * [#39149, #42663] The confirmations the body names, checked for shape only.
+ * One spelling each, as `version`. Each is the finding set's token from its
+ * refusal (or from the upgrade plan), a non-empty string; one the body names
+ * none of (absent or `null`) has no key here, and the control plane is then
+ * sent none, so the request is the one it always was. Anything else (a bare
+ * `true`, an empty string, a number) is a 400 here, never forwarded: it
+ * confirms nothing. Whether a token matches the findings is the control
+ * plane's to answer.
+ */
+function upgradeConfirmationsOf(body: any): { ok: true; tokens: UpgradeConfirmations } | { ok: false; message: string } {
+    const tokens: UpgradeConfirmations = {};
+    for (const key of Object.keys(UPGRADE_CONFIRMATIONS) as Array<keyof typeof UPGRADE_CONFIRMATIONS>) {
+        const raw = body?.[key];
+        if (raw === undefined || raw === null) continue;
+        if (typeof raw !== 'string' || raw.trim() === '') {
+            return {
+                ok: false,
+                message: `\`${key}\` must be the finding set's token from a \`${UPGRADE_CONFIRMATIONS[key]}\` `
+                    + `refusal, received ${JSON.stringify(raw)}. Omit it unless an upgrade was refused for want of it. Nothing was installed.`,
+            };
+        }
+        tokens[key] = raw;
     }
-    return { ok: true, token: raw };
+    return { ok: true, tokens };
 }
 
 export interface CloudConnectionPluginConfig {
@@ -1480,7 +1496,7 @@ export class CloudConnectionPlugin implements Plugin {
                 return c.json({ success: true, data: { environmentId: environmentId ?? null, revoked, cleared } });
             }));
 
-            // POST /install { package_id, version?, seed_sample_data?, install_mode?, target_namespace?, confirm_schema_upgrade? } — in-environment
+            // POST /install { package_id, version?, seed_sample_data?, install_mode?, target_namespace?, confirm_schema_upgrade?, confirm_access_upgrade? } — in-environment
             // marketplace install. Authorizes the caller against the
             // environment's own session and what that session holds
             // (`refuseMarketplaceInstall`: `manage_metadata`, and the platform
@@ -1547,11 +1563,10 @@ export class CloudConnectionPlugin implements Plugin {
                     return c.json({ success: false, error: { code: 'INVALID_REQUEST', message: asked.error.message, details: { targetNamespace: asked.error.raw } } }, 400);
                 }
                 const targetNamespace = asked.present ? asked.namespace : undefined;
-                // [#39149] The schema upgrade confirmation, checked for shape only;
-                // absent, the control plane is sent no `confirm_schema_upgrade`.
-                const confirmation = schemaUpgradeConfirmationOf(body);
+                // [#39149, #42663] The upgrade confirmations, checked for shape
+                // only; one that is absent is not sent to the control plane.
+                const confirmation = upgradeConfirmationsOf(body);
                 if (!confirmation.ok) return c.json({ success: false, error: { code: 'INVALID_REQUEST', message: confirmation.message } }, 400);
-                const confirmSchemaUpgrade = confirmation.token;
 
                 // Call the cloud install endpoint in service mode. We do NOT send
                 // an active org → package-install treats this as platform/CI and
@@ -1577,8 +1592,8 @@ export class CloudConnectionPlugin implements Plugin {
                                 ...(version !== undefined ? { version } : {}),
                                 // [#31482] The copy's namespace (cloud#3648); absent = the grant's, else the source's.
                                 ...(targetNamespace !== undefined ? { target_namespace: targetNamespace } : {}),
-                                // [#39149] The finding set's token a schema upgrade refusal asked for; absent = none.
-                                ...(confirmSchemaUpgrade !== undefined ? { confirm_schema_upgrade: confirmSchemaUpgrade } : {}),
+                                // [#39149, #42663] The finding sets' tokens the upgrade refusals asked for; absent = none.
+                                ...confirmation.tokens,
                                 // [#30964] The person installing, so the control
                                 // plane's audit row can name a person rather than
                                 // this environment's service principal. A body

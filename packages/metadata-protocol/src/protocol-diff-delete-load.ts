@@ -24,6 +24,7 @@
  */
 
 import { servedFromStoredBatch, storedObjectRowsBatch } from './stored-object-rows-batch.js';
+import { serveStoredItemConversion } from './protocol-stored-item-conversion.js';
 import { applyOldShapeFormRowRemovals, healOldShapeFormRowRemovals, type OldShapeFormRowRemoval } from './protocol-form-writes.js';
 import { overlayMemberWhere } from './migrations/overlay-index.js';
 import {
@@ -55,8 +56,9 @@ import { isPairRowRemoval } from './protocol-packaged-base-refusal.js';
 import { canonicalMetaType, canonicalizeMetaRequestType } from './protocol-meta-type-schema.js';
 import { boundPackageOf, servesSealedOverrideRow } from './protocol-package-bindings.js';
 import { OBJECT_EXTENSION_TYPE, serveUnreadableStoredObjectExtension, storedKernelObjectExtensionLine, storedObjectExtensionInvalidLine, storedObjectExtensionNotRegisteredLine, storedObjectExtensionRefusals, unreadableStoredObjectExtensionReason, type ObjectExtensionRegistry, type StoredObjectExtensionRefusal } from './protocol-object-extension-item.js';
+import { accessKeyServingPhrase } from './protocol-stored-access-key.js';
 import { POSITION_EXTENSION_TYPE, serveUnreadableStoredPositionExtension, unreadableStoredPositionExtensionReason, type PositionExtensionRegistry } from './protocol-position-extension-item.js';
-import { PERMISSION_EXTENSION_TYPE, serveUnreadableStoredPermissionExtension, unreadableStoredPermissionExtensionReason, type PermissionExtensionRegistry } from './protocol-permission-extension-item.js';
+import { PERMISSION_EXTENSION_TYPE, serveUnreadableStoredPermissionExtension, unreadablePermissionExtensionNames, unreadableStoredPermissionExtensionReason, type PermissionExtensionRegistry } from './protocol-permission-extension-item.js';
 import { isPairAdjustmentType } from './unreadable-pair-row-body.js';
 import { remainingRowsPhrase } from './protocol-authoring-refusals.js';
 import { memberOption, mutationEventMember, resolveBundleMemberSelector } from './protocol-bundle-members.js';
@@ -1503,8 +1505,10 @@ export class ProtocolDiffDeleteLoadFacet {
             const records = await host.findEnvironmentRows('sys_metadata', { where });
             // [#41414] child FK grid keys land on the parent row's group; [#41948]
             // a page reads no object row this loop skips (`isUnservedSealedOverlay`).
+            // [#42314 item 2] Every object row is answered, so none converts twice.
             const objectBatch = storedObjectRowsBatch(records, undefined, {
                 declinesObjectRow: (name) => host.isUnservedSealedOverlay('object', name),
+                answerEveryObjectRow: true,
             });
             // Asked even when no row came back: the verdict on a migrated or
             // fresh store ("no column") is remembered for the process, so the
@@ -1605,12 +1609,15 @@ export class ProtocolDiffDeleteLoadFacet {
                     let parseError: unknown;
                     let data: ReturnType<typeof host.convertStoredItem> | undefined;
                     try {
-                        data = servedFromStoredBatch(objectBatch, record) ?? host.convertStoredItem(
-                            String(record.type),
-                            typeof record.metadata === 'string'
-                                ? JSON.parse(record.metadata)
-                                : record.metadata,
-                        );
+                        const body = typeof record.metadata === 'string'
+                            ? JSON.parse(record.metadata)
+                            : record.metadata;
+                        // [#42314 item 2] A row no move touches: the batch's
+                        // one-row result, served as the protocol's one-row read.
+                        const alone = objectBatch.get(record);
+                        data = alone?.alone
+                            ? serveStoredItemConversion(host, String(record.type), body, alone)
+                            : servedFromStoredBatch(objectBatch, record) ?? host.convertStoredItem(String(record.type), body);
                     } catch (e) {
                         if (!pairAdjustment) throw e;
                         parseError = e;
@@ -1627,7 +1634,7 @@ export class ProtocolDiffDeleteLoadFacet {
                             ? serveUnreadableStoredObjectExtension(registry, record.name, boundPackageOf(record.package_id), unreadable)
                             : normalizedType === POSITION_EXTENSION_TYPE
                                 ? serveUnreadableStoredPositionExtension(registry, data, record.name, boundPackageOf(record.package_id), unreadable)
-                                : serveUnreadableStoredPermissionExtension(registry, record.name, boundPackageOf(record.package_id), unreadable);
+                                : serveUnreadableStoredPermissionExtension(registry, record.name, boundPackageOf(record.package_id), unreadable, unreadablePermissionExtensionNames(data));
                     if (servedClosed !== undefined) {
                         console.error(servedClosed.line);
                         if (servedClosed.closed) {
@@ -1819,7 +1826,7 @@ export class ProtocolDiffDeleteLoadFacet {
                         // not take, whichever door refused it: the object-shaped
                         // lines below would name the wrong consequence and route.
                         console.error(storedObjectExtensionNotRegisteredLine(
-                            String(record.name), boundPackageOf(record.package_id), e, extensionRefusals,
+                            String(record.name), boundPackageOf(record.package_id), e, extensionRefusals, accessKeyServingPhrase(e),
                         ));
                     } else if (isObjectFieldTypeRefused(e)) {
                         // [#16319] `error`, not `warn` — the AGENTS.md
