@@ -13,7 +13,9 @@
  * Tax / Total block, while `os validate` and `os build` stay green. No
  * conversion writes the column back, because the guess was wrong as often as
  * right (it could sum quantities), so the author has to choose. This list
- * names each grid that choice is owed on, and the column 19.0 summed there.
+ * names each grid that choice is owed on, and the column 19.0 summed there: the
+ * forms and the record page's edit state each made their own guess, so a grid
+ * with authored columns can have lost a total on one and not the other.
  *
  * It reads the MIGRATED stack: by then the chain has moved every declared
  * total onto the parent's field group, and what is left without one is what
@@ -47,9 +49,11 @@ export interface LostGridTotalSite {
   child: string;
   /** The child's field that points at the parent. */
   relationship: string;
-  /** The child column 19.0 summed. */
-  column: string;
-  /** The parent has a `tax_rate` field, so the Subtotal / Tax / Total block goes with the total. */
+  /** The child column 19.0 summed on the parent's create and edit forms; absent where they drew no total. */
+  formColumn?: string;
+  /** The child column 19.0 summed on the record page's edit state; absent where it drew no total, and on a page entry. */
+  recordPageColumn?: string;
+  /** The form drew the Subtotal / Tax / Total block (the parent has a `tax_rate` field), which goes with its total. */
   taxBlock: boolean;
 }
 
@@ -120,12 +124,12 @@ function isComputedField(field: AnyRec | undefined): boolean {
   return strName(isRec(expression) ? expression.source : expression) !== undefined;
 }
 
-function columnSummedBy190(
+/** The guess over the authored columns, or over the derived ones where none is authored. */
+function guessedColumn(
   fields: Record<string, AnyRec>,
   relationship: string,
-  authoredColumns: unknown,
+  authored: readonly AnyRec[],
 ): string | undefined {
-  const authored = recordsOf(authoredColumns).map(({ entry }) => entry);
   const columns: readonly AnyRec[] = authored.length > 0
     ? authored
     : deriveInlineGridColumns({ fields }, { relationshipField: relationship }).map(({ name }) => ({ name }));
@@ -144,6 +148,26 @@ function columnSummedBy190(
     ?? numeric.at(-1);
   return picked?.name;
 }
+
+/**
+ * The column a form's grid summed. A grid that named its relationship and typed
+ * every authored column was drawn as written: no guess, so no total. A field
+ * group's grid always named its relationship.
+ */
+function formColumnOf(
+  fields: Record<string, AnyRec>,
+  relationship: string,
+  authoredColumns: unknown,
+  relationshipNamed: boolean,
+): string | undefined {
+  const authored = recordsOf(authoredColumns).map(({ entry }) => entry);
+  if (relationshipNamed && authored.length > 0 && authored.every((column) => !!column.type)) return undefined;
+  return guessedColumn(fields, relationship, authored);
+}
+
+/** The column the record page's edit state summed: it read no authored column, so always one of the derived set. */
+const recordPageColumnOf = (fields: Record<string, AnyRec>, relationship: string): string | undefined =>
+  guessedColumn(fields, relationship, []);
 
 /** The child's field back to the parent, where the metadata names none: `master_detail` first, else `lookup`. */
 function relationshipTo(fields: Record<string, AnyRec>, parent: string): string | undefined {
@@ -214,10 +238,20 @@ export function lostGridTotalSites(migrated: AnyRec): LostGridTotalSite[] {
           declared.add(`${child}.${relationship}`);
           continue;
         }
-        const column = columnSummedBy190(fields.get(child)!, relationship, group.formColumns);
-        if (column === undefined) continue;
+        const childFields = fields.get(child)!;
+        const formColumn = formColumnOf(childFields, relationship, group.formColumns, true);
+        const recordPageColumn = recordPageColumnOf(childFields, relationship);
+        if (formColumn === undefined && recordPageColumn === undefined) continue;
         sites.push({
-          at, carrier: 'field-group', parent, group: strName(group.key), child, relationship, column, taxBlock: taxBlock(parent),
+          at,
+          carrier: 'field-group',
+          parent,
+          group: strName(group.key),
+          child,
+          relationship,
+          ...(formColumn === undefined ? {} : { formColumn }),
+          ...(recordPageColumn === undefined ? {} : { recordPageColumn }),
+          taxBlock: formColumn !== undefined && taxBlock(parent),
         });
       }
     }
@@ -234,16 +268,13 @@ export function lostGridTotalSites(migrated: AnyRec): LostGridTotalSite[] {
           const childFields = child === undefined ? undefined : fields.get(child);
           if (child === undefined || childFields === undefined || detail.amountField !== undefined) continue;
           const authored = strName(detail.relationshipField);
-          // Fully authored (relationship named, every column typed): 19.0 guessed nothing here.
-          const columns = recordsOf(detail.columns).map(({ entry }) => entry);
-          if (authored !== undefined && columns.length > 0 && columns.every((column) => !!column.type)) continue;
           const relationship = authored ?? relationshipTo(childFields, parent);
           // An entry that names no column takes the one on the parent's placing group.
           if (relationship === undefined || declared.has(`${child}.${relationship}`)) continue;
-          const column = columnSummedBy190(childFields, relationship, columns);
-          if (column === undefined) continue;
+          const formColumn = formColumnOf(childFields, relationship, detail.columns, authored !== undefined);
+          if (formColumn === undefined) continue;
           sites.push({
-            at: `${path}.properties.details[${d}]`, carrier: 'page-detail', parent, child, relationship, column, taxBlock: taxBlock(parent),
+            at: `${path}.properties.details[${d}]`, carrier: 'page-detail', parent, child, relationship, formColumn, taxBlock: taxBlock(parent),
           });
         }
       }
@@ -273,11 +304,16 @@ export function printLostGridTotals(sites: readonly LostGridTotalSite[]): void {
     console.log(
       `    ${chalk.yellow('⚠')} '${site.parent}' form${grid}: lines of '${site.child}' (${site.at})`,
     );
+    const { formColumn, recordPageColumn, taxBlock } = site;
+    const block = taxBlock ? ', and drew Subtotal / Tax / Total under the form' : '';
+    if (site.carrier === 'page-detail' || formColumn === recordPageColumn) {
+      console.log(chalk.dim(`        19.0 summed '${formColumn}'${block}`));
+    } else {
+      if (formColumn !== undefined) console.log(chalk.dim(`        19.0 summed '${formColumn}' on the create and edit forms${block}`));
+      if (recordPageColumn !== undefined) console.log(chalk.dim(`        19.0 summed '${recordPageColumn}' on the record page's edit state`));
+    }
     console.log(chalk.dim(
-      `        19.0 summed '${site.column}'${site.taxBlock ? ', and drew Subtotal / Tax / Total under the form' : ''}`,
-    ));
-    console.log(chalk.dim(
-      `        choice: add \`amountField: '${site.column}'\` there to keep the total, name another numeric column, `
+      `        choice: add \`amountField: '${formColumn ?? recordPageColumn}'\` there to keep the total, name another numeric column, `
       + 'or leave it out for no total',
     ));
   }

@@ -63,8 +63,8 @@ describe('the grids a run lists', () => {
     for (const from of [FROM_19_0, 18] as const) {
       const result = applyMetaMigrationsToPackages(invoiceApp(), from, 19);
       expect(result.todos.map((todo) => todo.id)).toContain(ENTRY);
-      expect(lostGridTotals(result).map(({ at, column, taxBlock }) => [at, column, taxBlock])).toEqual([
-        ['objects[0].fieldGroups[0]', 'amount', true],
+      expect(lostGridTotals(result).map(({ at, formColumn, recordPageColumn, taxBlock }) => [at, formColumn, recordPageColumn, taxBlock])).toEqual([
+        ['objects[0].fieldGroups[0]', 'amount', 'amount', true],
       ]);
     }
   });

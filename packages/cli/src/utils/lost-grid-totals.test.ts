@@ -16,7 +16,12 @@ const invoice = (group: Rec = {}, fields: Rec = {}): Rec => ({
 });
 
 const summed = (fields: Rec, group: Rec = {}) =>
-  lostGridTotalSites({ objects: [invoice(group), line(fields)] }).map((site) => site.column);
+  lostGridTotalSites({ objects: [invoice(group), line(fields)] }).flatMap((site) => site.formColumn ?? []);
+
+/** What each surface summed: `[the forms, the record page's edit state]`. */
+const surfaces = (fields: Rec, group: Rec = {}, parentFields: Rec = {}) =>
+  lostGridTotalSites({ objects: [invoice(group, parentFields), line(fields)] })
+    .map(({ formColumn, recordPageColumn, taxBlock }) => [formColumn, recordPageColumn, taxBlock]);
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -33,7 +38,8 @@ describe('lostGridTotalSites — field groups', () => {
       group: 'lines',
       child: 'invoice_line',
       relationship: 'invoice',
-      column: 'amount',
+      formColumn: 'amount',
+      recordPageColumn: 'amount',
       taxBlock: true,
     }]);
   });
@@ -67,7 +73,7 @@ describe('lostGridTotalSites — field groups', () => {
         { extend: 'invoice', fieldGroups: [{ key: 'a', relatedList: 'invoice_line' }], place: [{ group: { key: 'b', relatedList: 'invoice_line' } }] },
         { extend: 'invoice_line', fields: { fee: { type: 'currency' } } },
       ],
-    }).map(({ at, column }) => [at, column])).toEqual([
+    }).map(({ at, formColumn }) => [at, formColumn])).toEqual([
       ['objectExtensions[0].fieldGroups[0]', 'fee'],
       ['objectExtensions[0].place[0].group', 'fee'],
     ]);
@@ -87,7 +93,7 @@ describe('lostGridTotalSites — field groups', () => {
   it('reads fields written as a list', () => {
     expect(lostGridTotalSites({
       objects: [invoice(), { name: 'invoice_line', fields: [{ name: 'invoice', ...toInvoice }, { name: 'amount', type: 'currency' }] }],
-    }).map((site) => site.column)).toEqual(['amount']);
+    }).map((site) => site.formColumn)).toEqual(['amount']);
   });
 });
 
@@ -110,7 +116,7 @@ describe('the column 19.0 summed', () => {
     const fields = { quantity: { type: 'number' }, amount: { type: 'currency' }, tax: { type: 'formula', returnType: 'currency' } };
     expect(summed(fields, { formColumns: [{ name: 'quantity' }] })).toEqual(['quantity']);
     expect(summed(fields, { formColumns: [{ name: 'quantity' }, { name: 'tax' }] })).toEqual(['tax']);
-    expect(summed(fields, { formColumns: [{ name: 'amount', type: 'text' }] })).toEqual([]);
+    expect(summed(fields, { formColumns: [{ name: 'amount', type: 'text' }, { name: 'quantity' }] })).toEqual(['quantity']);
     expect(summed(fields, { formColumns: [{ name: 'amount' }, { name: 'quantity', type: 'number', computed: true }] })).toEqual(['quantity']);
   });
 
@@ -118,6 +124,22 @@ describe('the column 19.0 summed', () => {
     const columns = { formColumns: [{ name: 'a' }, { name: 'b' }] };
     expect(summed({ a: { type: 'summary', currencyConfig: {} }, b: { type: 'summary', returnType: 'number' } }, columns)).toEqual(['a']);
     expect(summed({ a: { type: 'summary' }, b: { type: 'formula', returnType: 'text' } }, columns)).toEqual([]);
+  });
+
+  it('a group whose columns are all typed drew no total on the forms, and one on the record page\'s edit state', () => {
+    const fields = { quantity: { type: 'number' }, amount: { type: 'currency' } };
+    const taxed = { tax_rate: { type: 'percent' } };
+    const typed = { formColumns: [{ name: 'quantity', type: 'number' }, { name: 'amount', type: 'currency' }] };
+    expect(surfaces(fields, typed, taxed)).toEqual([[undefined, 'amount', false]]);
+    expect(surfaces(fields, { formColumns: [{ name: 'quantity', type: 'number' }, { name: 'amount' }] }, taxed)).toEqual([['amount', 'amount', true]]);
+  });
+
+  it('the record page\'s edit state guessed over the derived columns, whatever the group authored', () => {
+    const fields = { note: { type: 'text' }, quantity: { type: 'number' }, amount: { type: 'currency' } };
+    expect(surfaces(fields, { formColumns: [{ name: 'note' }] })).toEqual([[undefined, 'amount', false]]);
+    expect(surfaces(fields, { formColumns: [{ name: 'quantity' }] })).toEqual([['quantity', 'amount', false]]);
+    // A read-only column is entered nowhere, so only the authored list can hold it.
+    expect(surfaces({ fee: { type: 'currency', readonly: true } }, { formColumns: [{ name: 'fee' }] })).toEqual([['fee', undefined, false]]);
   });
 });
 
@@ -139,7 +161,7 @@ describe('lostGridTotalSites — a page\'s master-detail entries', () => {
       parent: 'invoice',
       child: 'invoice_line',
       relationship: 'invoice',
-      column: 'amount',
+      formColumn: 'amount',
       taxBlock: false,
     }]);
   });
@@ -176,5 +198,18 @@ describe('printLostGridTotals', () => {
     expect(out).toContain("'invoice' form, field group 'lines': lines of 'invoice_line' (objects[0].fieldGroups[1])");
     expect(out).toContain("19.0 summed 'amount', and drew Subtotal / Tax / Total under the form");
     expect(out).toContain("add `amountField: 'amount'` there to keep the total");
+  });
+
+  it('prints each surface on its own line where they summed different columns', () => {
+    const fields = { quantity: { type: 'number' }, amount: { type: 'currency' } };
+    const of = (formColumns: Rec[]) => printed(lostGridTotalSites({ objects: [invoice({ formColumns }, { tax_rate: { type: 'percent' } }), line(fields)] }));
+    const both = of([{ name: 'quantity' }]);
+    expect(both).toContain("19.0 summed 'quantity' on the create and edit forms, and drew Subtotal / Tax / Total under the form");
+    expect(both).toContain("19.0 summed 'amount' on the record page's edit state");
+    vi.restoreAllMocks();
+    const pageOnly = of([{ name: 'amount', type: 'currency' }]);
+    expect(pageOnly).toContain("19.0 summed 'amount' on the record page's edit state");
+    expect(pageOnly).not.toContain('Subtotal');
+    expect(pageOnly).toContain("add `amountField: 'amount'`");
   });
 });

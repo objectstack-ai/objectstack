@@ -19,7 +19,7 @@ export const entry: SemanticMigration = {
     + 'that names no `amountField`, where the child\'s line grid has a number or currency column',
   replacement:
     'To keep the total, write `amountField` on that field group or detail entry, naming the child column to '
-    + 'sum: `{ key: \'lines\', relatedList: \'invoice_line\', amountField: \'amount\' }`. To accept the change, '
+    + 'sum: `{ key: \'lines\', label: \'Lines\', relatedList: \'invoice_line\', amountField: \'amount\' }`. To accept the change, '
     + 'write nothing: the grid then shows no total. `os migrate meta --from 19.0` lists each such grid in the '
     + 'stack with the path to edit and the column 19.0 summed there; check that the column is one worth adding '
     + 'up before keeping it. A JSX page\'s `subforms` entry is not in that list and takes the same '
@@ -27,7 +27,9 @@ export const entry: SemanticMigration = {
   reason:
     'Up to 19.0.0 a line grid summed a column the metadata never named: a computed number or currency column, '
     + 'else one named amount, total, subtotal, line_total, line_amount or net_amount, else the last currency '
-    + 'column, else the last number column. A grid of quantities or unit prices could show their sum as if it '
+    + 'column, else the last number column. The forms guessed over the grid\'s own columns, and drew no total '
+    + 'where every one of them stated a `type`; the record page\'s edit state guessed over the columns derived '
+    + 'from the child, so the two could sum different columns. A grid of quantities or unit prices could show their sum as if it '
     + 'were the amount owed. A total is now drawn only where it is declared. That covers the running total under '
     + 'the grid on the parent\'s create and edit forms and in the record page\'s edit state, and the Subtotal, '
     + 'Tax and Total block those forms draw for a parent with a `tax_rate` field. The metadata is unchanged and '
