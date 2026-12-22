@@ -324,6 +324,9 @@ const ActionBarRenderer = forwardRef<HTMLDivElement, { schema: ActionBarSchema; 
           size: schema.size || 'sm',
         }}
         hostMenuItems={hasHostMenu ? hostMenuItems : undefined}
+        // The host resolved these texts before it handed them to the bar, as it
+        // did for the inline members, which read no bundle either.
+        membersLocalized
         // The row, same as the inline members below. Without it an action's
         // `visible` / `disabled` predicate answered a different question purely
         // because the action had spilled past `maxVisible` — and on mobile

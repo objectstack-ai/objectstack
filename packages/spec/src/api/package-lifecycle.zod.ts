@@ -397,8 +397,9 @@ export const MoveIntoPackageItemSchema = lazySchema(() => z.object({
  * call answers a fault naming the items that did not go back, never
  * `refused`.
  * `dryRun: true` answers the judgement made before any door runs (loose,
- * target, the object judges, the set) and calls no door, so a save-door judge
- * that runs only on the real move can still refuse it.
+ * target, the object judges, the permission-set owner, the set) and calls no
+ * door, so a save-door judge that runs only on the real move can still refuse
+ * it.
  */
 export const MoveIntoPackageRequestSchema = lazySchema(() => z.object({
   items: z.array(MoveIntoPackageItemSchema).min(1).describe(
@@ -408,8 +409,8 @@ export const MoveIntoPackageRequestSchema = lazySchema(() => z.object({
   ),
   dryRun: z.boolean().optional().describe(
     'Answer what the move would do from the judgement made before any door runs (loose, target, the object '
-    + 'judges, the set), calling no door and writing nothing. A save-door judge runs only on the real move, so '
-    + 'it can still refuse an item a dry run passed. Omitted or false, the move is made.',
+    + 'judges, the permission-set owner, the set), calling no door and writing nothing. A save-door judge runs '
+    + 'only on the real move, so it can still refuse an item a dry run passed. Omitted or false, the move is made.',
   ),
 }).strict().describe(
   'Body of `POST /packages/:id/move-in`: the selection of loose items to move into the package the path names.',

@@ -18,6 +18,8 @@ import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
 
 import { joinSentences, restoreConfirmBody } from './PositionPage.js';
+import { accessOverviewCopy } from '../accessOverview/accessOverviewCopy.js';
+import { membersCopy } from './members/membersCopy.js';
 import { fill, positionsCopy } from './positionsCopy.js';
 
 describe('restore-to-app-default confirm body (#42353)', () => {
@@ -85,8 +87,25 @@ describe('a count of 1 in the English copy (#42386)', () => {
   });
 
   it('no English text puts a plural noun straight after a count, and no Chinese text has a singular form', () => {
-    const ones = Object.entries(positionsCopy('en')).map(([key, text]) => [key, fill(text, { n: 1 })]);
-    expect(ones.filter(([, text]) => /\b1 (\w+ )?(people|sets|suggestions)\b/.test(text))).toEqual([]);
-    expect(Object.values(positionsCopy('zh-CN')).filter((text) => text.includes('|'))).toEqual([]);
+    const ONE = { n: 1, people: 1, holders: 1, total: 1, unchanged: 1, shown: 1 };
+    for (const copy of [positionsCopy, membersCopy, accessOverviewCopy] as Array<(locale: string) => Record<string, string>>) {
+      const ones = Object.entries(copy('en')).map(([key, text]) => [key, fill(text, ONE)]);
+      expect(ones.filter(([, text]) => /\b1 (\w+ )?(people|members|sets|suggestions|days)\b/.test(text))).toEqual([]);
+      expect(Object.values(copy('zh-CN')).filter((text) => text.includes('|'))).toEqual([]);
+    }
+  });
+
+  it('the access impact list agrees with a count of 1, and with a larger one (#42386)', () => {
+    const t = accessOverviewCopy('en');
+    const say = (key: keyof typeof t, one: Record<string, number>, two: Record<string, number>) => [fill(t[key], one), fill(t[key], two)];
+    expect(say('impact.total', { total: 1, holders: 1 }, { total: 1, holders: 3 })).toEqual([
+      'It reaches 1 person and affects 1:',
+      'It reaches 3 people and affects 1:',
+    ]);
+    expect(say('impact.unchanged', { n: 1 }, { n: 2 })).toEqual(['1 person has no change.', '2 people have no change.']);
+    expect(say('impact.changedStillAllowed', { n: 1, total: 1 }, { n: 2, total: 3 })).toEqual([
+      'Of the 1 person who changes, 1 keeps some or all of what this takes away through another source.',
+      'Of the 3 people who change, 2 keep some or all of what this takes away through another source.',
+    ]);
   });
 });

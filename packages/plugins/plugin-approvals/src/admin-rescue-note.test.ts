@@ -30,7 +30,7 @@ describe('[#25576] the admin_rescue note', () => {
       + "position 'sales_manager' has no holder; team 'ops' resolved to no one.",
     );
     expect(adminRescueReason([], 'not_declared')).toBe(
-      "no approver on the node resolved to a person; onEmptyApprovers is 'fallback' but no fallbackApprovers are declared",
+      "no approver on the node resolved to a person; the step hands such a request to its fallback approvers, but none are set",
     );
   });
 
@@ -38,7 +38,7 @@ describe('[#25576] the admin_rescue note', () => {
     const note = { abandoned: ['position:sales_manager', 'team:ops'], fallback: 'resolved_to_no_one' as const };
     expect(adminRescueNoteText(note, renderIn('zh-CN'))).toBe(
       '审批人名单未指向任何人，因此已转交本组织管理员处理：岗位「sales_manager」无人任职；'
-      + 'team「ops」未解析到任何人；声明的 fallbackApprovers 也未解析到任何人。',
+      + 'team「ops」未解析到任何人；本步骤的备用审批人也未解析到任何人。',
     );
     expect(adminRescueNoteText(note, renderIn('ja-JP'))).toContain('役職「sales_manager」に就いている人がいません');
   });

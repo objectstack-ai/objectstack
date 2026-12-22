@@ -41,7 +41,7 @@ import {
 } from './service-account-lifecycle.js';
 import {
   directoryDeactivatedOwnerSuspensionIncompleteMessage, isOwnedAccountSuspensionComplete,
-  registerServiceAccountOwnerLeavesTrigger, SERVICE_ACCOUNT_OWNER_DEACTIVATED_REASON, SERVICE_ACCOUNT_OWNER_LEFT_REASON,
+  registerServiceAccountOwnerLeavesTrigger, SERVICE_ACCOUNT_OWNER_LEFT_REASON,
   suspendAccountsOfDirectoryDeactivatedOwner, type ServiceAccountOwnerLeavesEngine,
 } from './service-account-owner-leaves.js';
 import { SCIM_DEACTIVATION_BAN_REASON } from './user-ban-write.js';
@@ -69,6 +69,7 @@ const OBJECTS = [
       source: text('source'),
       banned: bool('banned'),
       ban_reason: text('ban_reason'),
+      ban_cause: text('ban_cause'),
       ban_expires: text('ban_expires'),
     },
   },
@@ -204,11 +205,17 @@ const revokeKey = (by: ServiceAccountCaller, keyId: string) => runRevokeServiceA
 const restoreKey = (by: ServiceAccountCaller, keyId: string) => runRestoreServiceAccountKey(deps(), by, post({ keyId }));
 
 describe('[ADR-0151 D6] suspend: the ban state, written by the owner or an administrator', () => {
-  it('the owner suspends the account: banned, with the default reason and no expiry', async () => {
+  it('the owner suspends the account: banned, with the suspension\'s cause, no reason and no expiry', async () => {
     const id = await account();
     const r = await suspend(OWNER, { userId: id });
-    expect(r).toMatchObject({ status: 200, body: { data: { userId: id, suspended: true } } });
-    expect(await userRow(id)).toMatchObject({ banned: true, ban_reason: SERVICE_ACCOUNT_SUSPENDED_REASON, ban_expires: null });
+    expect(r).toMatchObject({
+      status: 200,
+      body: { data: { userId: id, suspended: true, reason: null, cause: 'service_account_suspended' } },
+    });
+    // #42235: the closed code, never the English phrase.
+    expect(await userRow(id)).toMatchObject({
+      banned: true, ban_reason: null, ban_cause: 'service_account_suspended', ban_expires: null,
+    });
   });
 
   it('an organization administrator and a platform administrator suspend it, with a reason of their own', async () => {
@@ -216,7 +223,8 @@ describe('[ADR-0151 D6] suspend: the ban state, written by the owner or an admin
     const b = await account('B');
     expect((await suspend(ADMIN, { userId: a, reason: 'Runaway loop' })).status).toBe(200);
     expect((await suspend(PLATFORM, { userId: b })).status).toBe(200);
-    expect((await userRow(a)).ban_reason).toBe(`${SERVICE_ACCOUNT_SUSPENDED_REASON}: Runaway loop`);
+    // #42235: the caller's own words are the reason, beside the cause.
+    expect(await userRow(a)).toMatchObject({ ban_reason: 'Runaway loop', ban_cause: 'service_account_suspended' });
     expect((await userRow(b)).banned).toBe(true);
   });
 
@@ -260,7 +268,22 @@ describe('[ADR-0151 D6] resume: an administrator only, and never with nobody acc
     const id = await account();
     await suspend(OWNER, { userId: id, reason: 'Paused' });
     expect(await resume(ADMIN, id)).toMatchObject({ status: 200, body: { data: { suspended: false } } });
-    expect(await userRow(id)).toMatchObject({ banned: false, ban_reason: null, ban_expires: null });
+    expect(await userRow(id)).toMatchObject({ banned: false, ban_reason: null, ban_cause: null, ban_expires: null });
+  });
+
+  it('#42235 a stop written before the cause existed is read by its English reason: an organization administrator lifts it', async () => {
+    for (const legacy of [`${SERVICE_ACCOUNT_SUSPENDED_REASON}: Paused`, SERVICE_ACCOUNT_OWNER_LEFT_REASON]) {
+      const id = await account(legacy.slice(0, 4));
+      await engine.update('sys_user', { id, banned: true, ban_reason: legacy, ban_cause: null, ban_expires: null }, SYSTEM);
+      expect(await resume(ADMIN, id), legacy).toMatchObject({ status: 200, body: { data: { suspended: false } } });
+      expect(await userRow(id)).toMatchObject({ banned: false, ban_reason: null, ban_cause: null });
+    }
+  });
+
+  it('#42235 the cause decides, not the words: a stop whose reason is the administrator\'s own words but whose cause is the family\'s is lifted by an organization administrator', async () => {
+    const id = await account();
+    await suspend(OWNER, { userId: id, reason: 'Abuse report' });
+    expect(await resume(ADMIN, id)).toMatchObject({ status: 200, body: { data: { suspended: false } } });
   });
 
   it('an account whose owner left is not resumed until a new owner is named; then it is', async () => {
@@ -459,7 +482,7 @@ describe('[ADR-0151 D6] the owner leaves: the account is suspended', () => {
   it('the owner\'s membership of the account\'s organization ends: the account is suspended for that reason', async () => {
     const id = await account();
     await engine.delete('sys_member', { where: { user_id: 'usr_owner', organization_id: ORG }, multi: true, ...SYSTEM });
-    expect(await userRow(id)).toMatchObject({ banned: true, ban_reason: SERVICE_ACCOUNT_OWNER_LEFT_REASON });
+    expect(await userRow(id)).toMatchObject({ banned: true, ban_reason: null, ban_cause: 'owner_left' });
   });
 
   it('CONTROL: the owner leaving ANOTHER organization suspends nothing here', async () => {
@@ -485,7 +508,7 @@ describe('[ADR-0151 D6] the owner leaves: the account is suspended', () => {
     const id = await account();
     await suspend(ADMIN, { userId: id, reason: 'Runaway loop' });
     await engine.delete('sys_member', { where: { user_id: 'usr_owner', organization_id: ORG }, multi: true, ...SYSTEM });
-    expect((await userRow(id)).ban_reason).toBe(`${SERVICE_ACCOUNT_SUSPENDED_REASON}: Runaway loop`);
+    expect(await userRow(id)).toMatchObject({ ban_reason: 'Runaway loop', ban_cause: 'service_account_suspended' });
   });
 });
 
@@ -494,7 +517,7 @@ describe('a directory deactivation of the owner suspends the accounts, and resum
     engine.update('sys_user', { id: userId, banned: true, ban_reason: SCIM_DEACTIVATION_BAN_REASON, ban_expires: null }, SYSTEM);
   const directoryReactivate = (userId: string) =>
     engine.update('sys_user', { id: userId, banned: false, ban_reason: null, ban_expires: null }, SYSTEM);
-  const SUSPENDED_BY_DIRECTORY = { banned: true, ban_reason: SERVICE_ACCOUNT_OWNER_DEACTIVATED_REASON };
+  const SUSPENDED_BY_DIRECTORY = { banned: true, ban_reason: null, ban_cause: 'owner_deactivated' };
 
   it('every account the owner is accountable for is suspended with its own reason, in every organization; another owner\'s is not', async () => {
     const here = await account();
@@ -517,7 +540,7 @@ describe('a directory deactivation of the owner suspends the accounts, and resum
     await suspend(ADMIN, { userId: id, reason: 'Runaway loop' });
     const outcome = await suspendAccountsOfDirectoryDeactivatedOwner(dataEngine() as unknown as ServiceAccountOwnerLeavesEngine, 'usr_owner');
     expect(outcome.suspended).toEqual([]);
-    expect((await userRow(id)).ban_reason).toBe(`${SERVICE_ACCOUNT_SUSPENDED_REASON}: Runaway loop`);
+    expect(await userRow(id)).toMatchObject({ ban_reason: 'Runaway loop', ban_cause: 'service_account_suspended' });
   });
 
   it('resume is refused while the owner is deactivated, by an organization administrator and a platform administrator alike', async () => {

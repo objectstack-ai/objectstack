@@ -8,13 +8,13 @@
  *    package holders, or a package that holds no set of the name) grants
  *    nothing; it is shown apart as unresolved, removable, ⛔ never listed or
  *    counted as either holder's;
- *  - item 6: a refused Add whose refusal names the holders (the client's error
- *    for either body shape) opens the same holder pick the other doors open;
- *    the pick sends the grant again with the chosen holder's package;
  *  - item 8: where a listed position may be another holder's on the server,
  *    the section says that it may count more people, never fewer.
  *
  * CONTROL each time: with no holding, every request and screen is as before.
+ *
+ * Item 6 pinned the holder pick of a refused Add; the section has had no Add
+ * since objectstack#43085, so it went with it.
  */
 
 import * as React from 'react';
@@ -27,17 +27,6 @@ vi.mock('@object-ui/react', async (importOriginal) => ({
   useAdapter: () => mockAdapter,
   useMetadata: () => mockMetadataStore,
 }));
-vi.mock('@object-ui/fields', async (importOriginal) => {
-  const { createElement } = await import('react');
-  return {
-    ...(await importOriginal<typeof import('@object-ui/fields')>()),
-    RecordPickerDialog: (props: { open: boolean; onSelectRecords?: (records: unknown[]) => void }) =>
-      props.open
-        ? createElement('button', { type: 'button', onClick: () => props.onSelectRecords?.(pickedUsers) }, 'pick')
-        : null,
-  };
-});
-const pickedUsers = [{ id: 'u_new', name: 'New Nora' }];
 vi.mock('./i18n', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   useMetadataLocale: () => 'en-US',
@@ -63,7 +52,6 @@ function seed() {
   positions = [];
 }
 
-let createImpl: (object: string, body: Record<string, unknown>) => Promise<unknown> = async (_o, body) => body;
 const mockAdapter = {
   find: vi.fn(async (object: string, query: any) => {
     const rows = data[object] ?? [];
@@ -75,23 +63,14 @@ const mockAdapter = {
       }),
     );
   }),
-  create: vi.fn((object: string, body: Record<string, unknown>) => createImpl(object, body)),
+  create: vi.fn(async () => ({})),
   delete: vi.fn(async () => ({})),
 };
 
 const TWO = ['com.acme.crm', 'com.acme.sales'];
-const SENTENCE = 'Permission set "sales_rep" is held by more than one package; name one.';
-/** The client's error for the `/data` door's 409 (flat body, objectstack#32740): `code`, `details`. */
-const conflictError = () =>
-  Object.assign(new Error(SENTENCE), {
-    code: 'RESOURCE_CONFLICT',
-    httpStatus: 409,
-    details: { candidates: [{ kind: 'package', packageId: 'com.acme.crm' }, { kind: 'package', packageId: 'com.acme.sales' }] },
-  });
 
 afterEach(() => {
   cleanup();
-  createImpl = async (_o, body) => body;
   mockAdapter.find.mockClear();
   mockAdapter.create.mockClear();
   mockAdapter.delete.mockClear();
@@ -131,47 +110,6 @@ describe('a grant no holder reaches is shown apart (objectstack#32774 item 3)', 
     expect(screen.queryByTestId('assigned-users-unresolved')).toBeNull();
     const userRead = mockAdapter.find.mock.calls.filter(([o]) => o === 'sys_user').at(-1)?.[1];
     expect(userRead?.$filter).toEqual({ id: { $in: ['u_sales', 'u_crm', 'u_bare'] } });
-  });
-});
-
-describe('a refused Add opens the holder pick (objectstack#32774 item 6)', () => {
-  it("shows the server's sentence and one button per holder; the pick grants with that holder's package", async () => {
-    seed();
-    createImpl = async (_o, body) => {
-      if (!body.permission_set_package) throw conflictError();
-      return body;
-    };
-    render(<AssignedUsersSection permissionSetName="sales_rep" />);
-    await waitFor(() => expect(screen.getByText('Sales Sam')).toBeTruthy());
-    fireEvent.click(screen.getByText('Add user'));
-    fireEvent.click(await screen.findByText('pick'));
-
-    const pick = await screen.findByTestId('perm-holder-pick');
-    expect(within(pick).getByText(SENTENCE)).toBeTruthy();
-    expect(screen.queryByRole('alert', { name: /Failed to assign/ })).toBeNull();
-    fireEvent.click(within(pick).getByTestId('perm-holder-pick-com.acme.sales'));
-    await waitFor(() => expect(mockAdapter.create).toHaveBeenCalledTimes(2));
-    expect(mockAdapter.create).toHaveBeenNthCalledWith(1, 'sys_user_permission_set', { user_id: 'u_new', permission_set: 'sales_rep' });
-    expect(mockAdapter.create).toHaveBeenNthCalledWith(2, 'sys_user_permission_set', {
-      user_id: 'u_new',
-      permission_set: 'sales_rep',
-      permission_set_package: 'com.acme.sales',
-    });
-    await waitFor(() => expect(screen.queryByTestId('perm-holder-pick')).toBeNull());
-  });
-
-  it('CONTROL: a refusal that names no holder is said in its words, with no pick', async () => {
-    seed();
-    createImpl = async () => {
-      throw Object.assign(new Error('Grant refused: not a member of this organization'), { code: 'PERMISSION_DENIED' });
-    };
-    render(<AssignedUsersSection permissionSetName="sales_rep" />);
-    await waitFor(() => expect(screen.getByText('Sales Sam')).toBeTruthy());
-    fireEvent.click(screen.getByText('Add user'));
-    fireEvent.click(await screen.findByText('pick'));
-    expect(await screen.findByText('Grant refused: not a member of this organization')).toBeTruthy();
-    expect(screen.queryByTestId('perm-holder-pick')).toBeNull();
-    expect(mockAdapter.create).toHaveBeenCalledTimes(1);
   });
 });
 
