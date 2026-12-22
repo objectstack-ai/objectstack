@@ -16428,6 +16428,13 @@ export function selfTest({ tier = 'full' } = {}) {
       const missing = runCli([RAN_FLAG, nodePath.join(ranTmp, 'no-such-record.list'), ranCard]);
       t('an unreadable record REFUSES rather than reconciling against nothing (#4690)', missing.status === 2 && (missing.stdout ?? '').trim() === '');
       t('and the refusal names the file it could not read', (missing.stderr ?? '').includes('no-such-record.list'));
+      const baseMissing = runCli([RAN_FLAG, completePath, BASE_FLAG, 'refs/remotes/origin/no-such-base-ref']);
+      t(
+        `⭐ ${RAN_FLAG} derives against ${BASE_FLAG}: an unresolvable ref exits 2 naming the ref passed, with no verdict on stdout`,
+        baseMissing.status === 2 && (baseMissing.stdout ?? '').trim() === ''
+          && (baseMissing.stderr ?? '').includes("base ref 'refs/remotes/origin/no-such-base-ref' does not resolve"),
+        { status: baseMissing.status, out: (baseMissing.stdout ?? '').slice(0, 200), err: (baseMissing.stderr ?? '').slice(0, 300) },
+      );
       const valueless = runCli([RAN_FLAG]);
       t('a valueless run record refuses, and its message does not name the OTHER flag', valueless.status === 2 && !(valueless.stderr ?? '').includes('as an owner and a name'));
     } finally {
