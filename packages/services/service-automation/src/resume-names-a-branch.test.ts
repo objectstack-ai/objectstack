@@ -11,6 +11,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { defineActionDescriptor } from '@objectstack/spec/automation';
 import { AutomationEngine } from './engine.js';
+import { registerMapNode } from './builtin/map-node.js';
 import { registerSubflowNode } from './builtin/subflow-node.js';
 
 const silent = { info() {}, warn() {}, error() {}, debug() {}, child() { return silent; } } as any;
@@ -37,7 +38,7 @@ describe('a resume names a branch the parked node has', () => {
   });
 
   /** A flow parked at `hold`, with `out` as the hold's out-edges. */
-  const park = async (out: ReadonlyArray<{ target: string; label?: string; isDefault?: boolean }>, name = 'held'): Promise<string> => {
+  const park = async (out: ReadonlyArray<{ target: string; label?: string; isDefault?: boolean; type?: 'fault' }>, name = 'held'): Promise<string> => {
     engine.registerFlow(name, {
       name, label: name, type: 'autolaunched',
       nodes: [
@@ -95,6 +96,44 @@ describe('a resume names a branch the parked node has', () => {
     const runId = await park([]);
     expect((await engine.resume(runId, { branchLabel: 'approve' })).success).toBe(true);
     expect(await engine.hasSuspendedRun(runId)).toBe(false);
+  });
+
+  it('CONTROL: the label of a `fault` edge is not a branch', async () => {
+    const beside = await park([{ target: 'yes', label: 'approve' }, { target: 'broken', label: 'failed', type: 'fault' }]);
+    const refused = await engine.resume(beside, { branchLabel: 'failed' });
+    expect(refused).toMatchObject({ success: false, code: 'INVALID_SIGNAL' });
+    expect(refused.error).toContain("(its branches: 'approve')");
+    expect(ran).toEqual([]);
+
+    const alone = await park([{ target: 'next' }, { target: 'broken', label: 'failed', type: 'fault' }], 'alone');
+    expect((await engine.resume(alone, { branchLabel: 'approve' })).success).toBe(true);
+    expect(ran).toEqual(['next']);
+  });
+
+  it('CONTROL: a resume that re-enters a `map` follows no branch, so none is asked of it', async () => {
+    registerMapNode(engine, { logger: silent } as never);
+    engine.registerFlow('item', {
+      name: 'item', label: 'Item', type: 'autolaunched',
+      nodes: [{ id: 'start', type: 'start', label: 'Start' }, { id: 'hold', type: 'hold', label: 'Hold' }],
+      edges: [{ id: 'i1', source: 'start', target: 'hold' }],
+    } as never);
+    engine.registerFlow('batch', {
+      name: 'batch', label: 'Batch', type: 'autolaunched',
+      nodes: [
+        { id: 'start', type: 'start', label: 'Start' },
+        { id: 'each', type: 'map', label: 'Each', config: { flowName: 'item', collection: [1] } },
+        { id: 'after', type: 'mark', label: 'After' },
+      ],
+      edges: [{ id: 'b1', source: 'start', target: 'each' }, { id: 'b2', source: 'each', target: 'after', label: 'done' }],
+    } as never);
+    const paused = await engine.execute('batch');
+    expect(paused.status).toBe('paused');
+    const item = engine.listSuspendedRuns().find((r) => r.flowName === 'item')!;
+    // The map goes on past an item whose run was cancelled, on a caller's resume.
+    expect(await engine.cancelRun(item.runId)).toBe(true);
+
+    expect((await engine.resume(paused.runId!, { branchLabel: 'approve' })).success).toBe(true);
+    expect(ran).toEqual(['after']);
   });
 
   it('a resume of a parent is judged at the child it lands on: refused there, both stay parked', async () => {
