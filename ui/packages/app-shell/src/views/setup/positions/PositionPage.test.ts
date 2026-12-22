@@ -19,6 +19,8 @@ import '@objectstack/lint';
 
 import { joinSentences, restoreConfirmBody } from './PositionPage.js';
 import { accessOverviewCopy } from '../accessOverview/accessOverviewCopy.js';
+import { permissionSetsCopy } from '../permission-sets/permissionSetsCopy.js';
+import { upgradeNoticesCopy } from '../upgradeNotices/upgradeNoticesCopy.js';
 import { membersCopy } from './members/membersCopy.js';
 import { fill, positionsCopy } from './positionsCopy.js';
 
@@ -87,10 +89,10 @@ describe('a count of 1 in the English copy (#42386)', () => {
   });
 
   it('no English text puts a plural noun straight after a count, and no Chinese text has a singular form', () => {
-    const ONE = { n: 1, people: 1, holders: 1, total: 1, unchanged: 1, shown: 1 };
-    for (const copy of [positionsCopy, membersCopy, accessOverviewCopy] as Array<(locale: string) => Record<string, string>>) {
+    const ONE = { n: 1, people: 1, positions: 1, holders: 1, total: 1, unchanged: 1, shown: 1 };
+    for (const copy of [positionsCopy, permissionSetsCopy, membersCopy, accessOverviewCopy, upgradeNoticesCopy] as Array<(locale: string) => Record<string, string>>) {
       const ones = Object.entries(copy('en')).map(([key, text]) => [key, fill(text, ONE)]);
-      expect(ones.filter(([, text]) => /\b1 (\w+ )?(people|members|sets|suggestions|days)\b/.test(text))).toEqual([]);
+      expect(ones.filter(([, text]) => /\b1 (\w+ )?(people|members|positions|sets|suggestions|cells|fields|days|objects|notices|adjustments)\b|\(s\)/.test(text))).toEqual([]);
       expect(Object.values(copy('zh-CN')).filter((text) => text.includes('|'))).toEqual([]);
     }
   });
