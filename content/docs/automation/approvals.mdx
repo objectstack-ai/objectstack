@@ -464,7 +464,27 @@ its lines, and cancels its request.
 
 **Reading the lock.** Anyone who can read the record can ask whether it is
 locked, including a member who is not on the approval and so is served no
-request row:
+request row. Ask the data layer's read, `client.data.getRecordLock(object, id)`
+or `GET /api/v1/data/:object/:id/lock`, and for a page of records
+`client.data.getRecordLocks` or `POST /api/v1/data/:object/locks`
+([Record locks](/docs/api/data-api#record-locks)). It answers for approvals and
+for closed states (`closedStates`) alike, and says which lock holds the record.
+
+<Callout type="warn">
+**Deprecated: the approvals-family lock read** described in the rest of this
+section: `GET /api/v1/approvals/records/:object/:recordId/lock`,
+`POST /api/v1/approvals/records/:object/locks`,
+`client.approvals.getRecordLock`, `client.approvals.getRecordLocks`, and the
+service members `IApprovalService.getRecordLock` and `getRecordLocks`. It
+answers as before, with a `Deprecation` header and a `Link` header that names
+the data layer's read, and is removed at the next protocol major (20).
+When you move, read `lockReason`: `"approval"` is the lock this read answers
+for, plus the hold between two steps of an approval; `"closed_state"` is a lock
+it never reported, under which a record with `lockSource: "record"` may not be
+deleted either.
+</Callout>
+
+The deprecated read, for one record:
 
 ```bash
 curl -b cookies.txt \
@@ -524,11 +544,8 @@ member `IApprovalService.getRecordLocks`, and an approvals service without it
 answers `501`. A list that edits in place reads it when a cell is first
 selected, and holds an edit asked before the answer arrives until it does.
 
-These two reads answer for approvals alone. Whether a record is locked by
-either lock, its closed state (`closedStates`) or an approval, is the data
-layer's read, `GET /api/v1/data/:object/:id/lock` and
-`POST /api/v1/data/:object/locks` ([Record locks](/docs/api/data-api#record-locks)),
-which also says which lock holds it.
+These two deprecated reads answer for approvals alone, so a page that asks only
+them offers edits on a closed record and the server refuses the save.
 
 Only `approvers` is required on the node; everything else has a default
 (`behavior: 'first_response'`, `lockRecord: true`, `maxRevisions: 3`).
@@ -1924,8 +1941,8 @@ business, the flow should not pause between two steps on such an object.
 An approval that was in flight when its object first declared `closedStates`
 left no marks, and is not held between its steps.
 
-The approvals-family lock read (`getRecordLock`, above) answers for a pending
-request only: in a passage it answers `{ "locked": false }` while an edit is
+The deprecated approvals-family lock read (`client.approvals.getRecordLock`,
+above) answers for a pending request only: in a passage it answers `{ "locked": false }` while an edit is
 refused `409 RECORD_LOCKED`. The data layer's lock read
 (`GET /api/v1/data/:object/:id/lock`, [Record locks](/docs/api/data-api#record-locks))
 answers the hold in a passage too, as `lockReason: "approval"`, beside the
