@@ -1390,7 +1390,7 @@ export class UpdateFacet {
                //    than damaging, and long-standing behaviour. Widening the
                //    strip to cover it is a separate decision, not a rider
                //    here.
-               //    The one exception is the statement of a federated object,
+               //    The one exception is the statement of a federated object keyed by a number,
                //    whose remote key may be an identity column no `SET` may
                //    name (`withoutAddressOnFederatedWrite`, at the driver call).
                //  - Rejecting the call instead (#6435's route B) would reverse

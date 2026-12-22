@@ -18,6 +18,7 @@
  * change to the other. A caller who wrote two different ids is not reached.
  */
 
+import { NUMERIC_VALUE_TYPES } from '@objectstack/spec/data';
 import { isFederatedObject } from './federated-object.js';
 
 type ScalarId = string | number | bigint | undefined;
@@ -46,24 +47,27 @@ export function withPayloadIdAsWhereReadsIt<T>(data: T, declared: ScalarId, read
 }
 
 /**
- * The by-id payload as an external table receives it: without the key column
- * when that key is only the row's address, spelled again.
+ * The by-id payload as an external table keyed by a number receives it: without
+ * the key column when that key is only the row's address, spelled again.
  *
  * `SET id = 1 … WHERE id = 1` changes nothing where the platform made the
- * table, but a remote key may be an identity column, and PostgreSQL refuses any
- * value assigned to a `GENERATED ALWAYS` one (`428C9`), the same value included.
- * So on a federated object the address stays in the `WHERE` alone.
+ * table, but a remote number key may be an identity column, and PostgreSQL
+ * refuses any value assigned to a `GENERATED ALWAYS` one (`428C9`), the same
+ * value included. So on such an object the address stays in the `WHERE` alone.
  *
  * Returns `data` itself for every other object, for an `id` that is not the
  * bound one, and for a payload with nothing else in it (an empty `SET` is no
- * statement). The caller's payload is never edited.
+ * statement). An external object keyed by text is one of the others: no
+ * identity column holds text, and a plugin driver is handed the `id` there. The
+ * caller's payload is never edited.
  */
 export function withoutAddressOnFederatedWrite(
-  schema: Parameters<typeof isFederatedObject>[0],
+  schema: { fields?: Record<string, { type?: string } | undefined> } | undefined,
   data: Record<string, unknown>,
   boundId: unknown,
 ): Record<string, unknown> {
-  if (!isFederatedObject(schema) || !data || typeof data !== 'object' || !Object.is(data.id, boundId)) return data;
+  if (!isFederatedObject(schema) || !NUMERIC_VALUE_TYPES.has(schema?.fields?.id?.type ?? '')) return data;
+  if (!data || typeof data !== 'object' || !Object.is(data.id, boundId)) return data;
   const { id: _address, ...columns } = data;
   return Object.keys(columns).length > 0 ? columns : data;
 }

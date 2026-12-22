@@ -345,6 +345,7 @@ describe('#42789 — a payload id written identically to where.id takes the form
     const { engine, calls } = await makeEngine();
     const fields = { id: { type: 'number' }, title: { type: 'text' } };
     engine.registry.registerObject({ name: 'local_ticket', fields } as any);
+    engine.registry.registerObject({ name: 'remote_text_keyed', external: { remoteName: 'text_keyed', writable: true }, tenancy: { enabled: false }, fields: { ...fields, id: { type: 'text' } } } as any);
     engine.registry.registerObject({ name: 'remote_ticket', external: { remoteName: 'tickets', writable: true }, tenancy: { enabled: false }, fields } as any);
     const sent = { ...data };
     const error: any = await engine.update(object, data, options).then(() => null, (e) => e);
@@ -358,6 +359,12 @@ describe('#42789 — a payload id written identically to where.id takes the form
     expect(refusal).toBeNull();
     // A remote key may be an identity column, so the statement does not assign it.
     expect(calls).toEqual([{ fn: 'update', id: bound, data: { title: 'x' } }]);
+  });
+
+  it('an external object keyed by text hands its driver the id, as a plugin driver may read it', async () => {
+    const { calls, refusal } = await write({ id: 'n_cut', title: 'x' }, { where: { id: 'n_cut' } }, 'remote_text_keyed');
+    expect(refusal).toBeNull();
+    expect(calls).toMatchObject([{ fn: 'update', id: 'n_cut', data: { id: 'n_cut', title: 'x' } }]);
   });
 
   it('a table the platform made keeps the address in its SET payload', async () => {
@@ -380,6 +387,6 @@ describe('#42789 — a payload id written identically to where.id takes the form
   it("the row keyed 0 is still addressed by its text, since a falsy id names no row", async () => {
     const { calls, refusal } = await write({ id: '0', title: 'x' }, { where: { id: '0' } });
     expect(refusal).toBeNull();
-    expect(calls).toMatchObject([{ fn: 'update', id: '0' }]);
+    expect(calls).toEqual([{ fn: 'update', id: '0', data: { title: 'x' } }]);
   });
 });
