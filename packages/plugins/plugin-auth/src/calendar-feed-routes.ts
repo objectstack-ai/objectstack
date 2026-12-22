@@ -46,9 +46,11 @@
  *     the read of its records is refused.
  * Each is judged on every read, so no removal path needs a hook to revoke a
  * link. A read that fails is a fault, never an empty or a reduced calendar:
- * `503` when the authorization store or the authentication policy cannot be
- * read, `500` when the link, the organization's setting, the owner's row, a
- * personal view, the object's metadata or the records cannot.
+ * `503` when the authorization store cannot be read or the authentication
+ * policy's computation rejects, `500` when the link, the organization's
+ * setting, the owner's row, a personal view, the object's metadata or the
+ * records cannot be read. The auth service's own computation answers a lookup
+ * that failed with no hold, so step 5 then holds no one.
  *
  * Each token has a budget of its own (`calendar-feed-rate-limit.ts`): past it
  * the door answers `429 RATE_LIMIT_EXCEEDED` with `Retry-After`. It is spent
@@ -479,7 +481,8 @@ async function ownerHeld(deps: CalendarFeedRoutesDeps, userId: string, organizat
 /**
  * What the feed door reads for one token: the feed, `retryAfterSeconds` when
  * the token is over its budget, or `undefined` when the link does not serve.
- * Throws only on a store or a policy that cannot be read.
+ * Throws only on a store that cannot be read or a policy computation that
+ * rejects.
  */
 export async function readCalendarFeed(
   deps: CalendarFeedRoutesDeps,
