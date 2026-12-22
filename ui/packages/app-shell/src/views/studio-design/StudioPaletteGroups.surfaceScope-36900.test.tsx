@@ -161,7 +161,7 @@ beforeEach(() => {
   reads.state.options = {};
   reads.state.hold = null;
   fetchMock = vi.fn(async (url: string) => {
-    if (String(url).endsWith('/api/v1/packages')) {
+    if (String(url).endsWith('/api/v1/packages/summary')) {
       return {
         headers: new Headers(),
         ok: true,

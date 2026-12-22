@@ -141,9 +141,8 @@ vi.mock('../../../preview/usePublishAllDrafts', () => ({
 }));
 // The package list the row names a shared package from (objectui#13136); that
 // it is read over the wire is `HomePage.pendingDraftsPackageName-13136`'s.
-vi.mock('../../../views/studio-design/packages-io', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../../views/studio-design/packages-io')>()),
-  fetchPackages: () => (state.packages ? Promise.resolve(state.packages) : new Promise<never>(() => {})),
+vi.mock('../../../views/studio-design/packageSummaryRead', () => ({
+  fetchPackageSummaries: () => (state.packages ? Promise.resolve(state.packages) : new Promise<never>(() => {})),
 }));
 
 // Home marks an opened notification read through the bell's own write

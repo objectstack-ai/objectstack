@@ -96,6 +96,7 @@ vi.mock('../metadata-admin/useMetadata', async (importOriginal) => {
   return { ...mod, useMetadataClient: () => client, useMetadataTypes: () => ({ entries: [] }) };
 });
 
+vi.mock('./packageSummaryRead', () => ({ fetchPackageSummaries: vi.fn(async () => []) }));
 vi.mock('./packages-io', async (importOriginal) => {
   const mod = await importOriginal<typeof import('./packages-io')>();
   return { ...mod, fetchPackages: vi.fn(async () => []) };

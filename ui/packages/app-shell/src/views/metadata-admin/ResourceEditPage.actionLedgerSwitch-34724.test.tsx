@@ -61,9 +61,8 @@ vi.mock('../../hooks/useTenancyPosture', async (importOriginal) => ({
 const packageEntries = vi.hoisted(() => ({
   current: [] as Array<{ id: string; name: string; writable: boolean; namespace: string; kernel?: true }>,
 }));
-vi.mock('../studio-design/packages-io', async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  fetchPackages: vi.fn(async () => packageEntries.current),
+vi.mock('../studio-design/packageSummaryRead', () => ({
+  fetchPackageSummaries: vi.fn(async () => packageEntries.current),
 }));
 
 const toasts = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() }));
@@ -72,7 +71,7 @@ vi.mock('sonner', () => ({ toast: toasts }));
 const posts: Array<{ url: string; body?: string }> = [];
 
 import { MetadataResourceEditPage } from './ResourceEditPage';
-import { fetchPackages } from '../studio-design/packages-io';
+import { fetchPackageSummaries } from '../studio-design/packageSummaryRead';
 
 const APP = 'com.example.showcase';
 const KERNEL = 'com.objectstack.platform-objects';
@@ -118,7 +117,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
-  vi.mocked(fetchPackages).mockClear();
+  vi.mocked(fetchPackageSummaries).mockClear();
 });
 
 function openItem(host: MetadataAreaHost, name = 'send_reminder') {
@@ -153,7 +152,7 @@ describe("a standalone action's item page carries the ledger switch (objectstack
   it('a platform (kernel) package\'s action carries no switch', async () => {
     openItem(hostOf(KERNEL));
     await screen.findByTestId('package-readonly-banner');
-    await waitFor(() => expect(vi.mocked(fetchPackages)).toHaveBeenCalled());
+    await waitFor(() => expect(vi.mocked(fetchPackageSummaries)).toHaveBeenCalled());
     for (let i = 0; i < 5; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
     expect(vi.mocked(fetch).mock.calls.filter(([url]) => String(url).includes('sys_metadata_activation'))).toHaveLength(0);
     expect(screen.queryByTestId('action-ledger-switch')).toBeNull();
@@ -163,7 +162,7 @@ describe("a standalone action's item page carries the ledger switch (objectstack
     layered = { ...layered, packageId: KERNEL };
     openItem(hostOf(APP));
     await screen.findByTestId('package-readonly-banner');
-    await waitFor(() => expect(vi.mocked(fetchPackages)).toHaveBeenCalled());
+    await waitFor(() => expect(vi.mocked(fetchPackageSummaries)).toHaveBeenCalled());
     // Let the package verdict and any ledger read settle before reading absence.
     for (let i = 0; i < 5; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
     const ledgerReads = vi.mocked(fetch).mock.calls.filter(([url]) => String(url).includes('sys_metadata_activation'));
@@ -177,6 +176,6 @@ describe("a standalone action's item page carries the ledger switch (objectstack
     // Control: the page rendered the item.
     expect(await screen.findAllByText('send_reminder')).not.toHaveLength(0);
     expect(screen.queryByTestId('action-ledger-switch')).toBeNull();
-    expect(vi.mocked(fetchPackages)).not.toHaveBeenCalled();
+    expect(vi.mocked(fetchPackageSummaries)).not.toHaveBeenCalled();
   });
 });
