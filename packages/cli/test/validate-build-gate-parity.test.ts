@@ -240,6 +240,13 @@ const SHARED_NON_REGISTRY_GATES: readonly string[] = [
   // `judgePairValidationRuleNames`. Not a registry rule, for the reason the
   // two rows above give: the verdict turns on the declaring package's id.
   'findPairValidationRuleNameRefusals',
+  // [#42788] An object extension that would stop people from signing up, judged
+  // by the install door's own `judgeExtensionSignUp`. Not a registry rule: the
+  // extended objects are the platform's identity objects, which no stack
+  // carries, and a default is judged by the insert path's value rules
+  // (`@objectstack/objectql`), which `@objectstack/lint` cannot import. Both
+  // doors make the call, beside the other extension gates.
+  'findExtensionSignUpRefusals',
   // [#29051] An undeclared cycle in a flow's top-level graph (ADR-0044),
   // judged by the automation engine's own registration judge
   // (`findUndeclaredFlowCycle`, `@objectstack/metadata-core`), which the

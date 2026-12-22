@@ -103,6 +103,9 @@ import { findFieldPatchTargetRefusals } from '../utils/field-patch-targets.js';
 // [ADR-0146 D10, second rule] An extension re-declaring an owner's field beyond
 // the display-property whitelist; the verdict is the save and install doors' own.
 import { findRedeclaredOwnerFieldRefusals } from '../utils/extension-redeclared-owner-fields.js';
+// [#42788] An object extension that would stop people from signing up — the walk;
+// the judge is the install door's own (`judgeExtensionSignUp`).
+import { findExtensionSignUpRefusals, type ExtensionSignUpRow } from '../utils/extension-sign-up-refusals.js';
 // [#29051] An undeclared top-level flow cycle (ADR-0044): the automation
 // engine's own judge (`findUndeclaredFlowCycle`, `@objectstack/metadata-core`).
 import { findFlowCycleRefusals } from '../utils/flow-undeclared-cycle.js';
@@ -249,6 +252,11 @@ export default class Validate extends Command {
     // environment's, not something this stack can fix, the reason the protocol
     // drift advisory is never gated by `--strict` either. Empty without `--target`.
     let targetVersionWarnings: RestrictionVersionDrift[] = [];
+    // [#42788] The extension settings that MAY stop a sign-up and are not
+    // refused: a missing value the package's own hook may fill, and a condition
+    // only a running server can evaluate. A member of `warningsSoFar()`: it
+    // reports without refusing. Appended LAST.
+    let extensionSignUpWarnings: ExtensionSignUpRow[] = [];
     const warningsSoFar = () => [
       ...ruleAdvisories,
       ...docWarnings,
@@ -273,6 +281,8 @@ export default class Validate extends Command {
       ...dependencyRangeWarnings,
       // APPENDED for the same reason, one member later again.
       ...targetVersionWarnings,
+      // APPENDED for the same reason, one member later again.
+      ...extensionSignUpWarnings,
     ];
     // [commit 79cf692b0] The ADR-0087 D2 conversion notices, hoisted for the SAME reason
     // and under the SAME ruling as the five lists above — one field over. The
@@ -1070,6 +1080,39 @@ export default class Validate extends Command {
           { noun: 'extension-field refusal(s)', remedy: JSON_FULL_LIST_REMEDY },
         );
         this.exit(1);
+      }
+
+      // 3a-v-ter. [#42788] An object extension that would stop people from
+      //     signing up: a setting on a table the sign-in library writes that
+      //     refuses the library's own row, or makes every new row collide.
+      //     The verdict is the install door's own (`judgeExtensionSignUp`);
+      //     see `utils/extension-sign-up-refusals.ts` for the walk.
+      const signUp = await findExtensionSignUpRefusals(result.data as Record<string, unknown>);
+      extensionSignUpWarnings = signUp.warnings;
+      if (signUp.refusals.length > 0) {
+        if (flags.json) {
+          await emitJson({
+            valid: false,
+            errors: signUp.refusals,
+            warnings: warningsSoFar(),
+            conversions: conversionNotices,
+            duration: timer.elapsed(),
+          });
+          this.exit(1);
+        }
+        const n = signUp.refusals.length;
+        console.log('');
+        printError(`${n} object extension setting${n > 1 ? 's' : ''} would stop people from signing in or being created`);
+        printBulletList(
+          signUp.refusals.map((r) => `${r.path} [${r.code}] ${r.message}`),
+          { noun: 'extension refusal(s)', remedy: JSON_FULL_LIST_REMEDY },
+        );
+        this.exit(1);
+      }
+      if (extensionSignUpWarnings.length > 0 && !flags.json) {
+        console.log('');
+        printWarning(`Object extension settings that may stop people from signing in or being created (${extensionSignUpWarnings.length})`);
+        printBulletList(extensionSignUpWarnings.map((w) => `${w.path} ${w.message}`), { noun: 'extension warning(s)' });
       }
 
       // 3a-vi. [#28893] Flow region shape (ADR-0031) is judged by the rule

@@ -105,6 +105,9 @@ import { findExtensionFieldSuffixRefusals } from '../utils/extension-field-suffi
 // `.custom` package's alone: the same walk and the same doors' judge
 // (`judgeExtensionArrangement`).
 import { findExtensionArrangementRefusals, findPairValidationRuleNameRefusals } from '../utils/extension-arrangement.js';
+// [#42788] An object extension that would stop people from signing up — the walk;
+// the judge is the install door's own (`judgeExtensionSignUp`).
+import { findExtensionSignUpRefusals, type ExtensionSignUpRow } from '../utils/extension-sign-up-refusals.js';
 
 // [#29051] An undeclared top-level flow cycle — the walk `os validate` step
 // 3a-vii runs, over the automation engine's own judge.
@@ -251,6 +254,12 @@ export default class Compile extends Command {
     // for the reasons the lists above record: it reports without refusing, and
     // `os validate` computes the identical records. Appended LAST.
     let dependencyRangeWarnings: DependencyRangeDiagnostic[] = [];
+    // [#42788] The extension settings that MAY stop a sign-up and are not
+    // refused: a missing value the package's own hook may fill, and a condition
+    // only a running server can evaluate. A member of `warningsSoFar()`: it
+    // reports without refusing, and `os validate` computes the identical
+    // records. Appended LAST.
+    let extensionSignUpWarnings: ExtensionSignUpRow[] = [];
     const warningsSoFar = () => [
       ...ruleAdvisories,
       ...docWarnings,
@@ -261,6 +270,7 @@ export default class Compile extends Command {
       ...jsxGateNotices,
       ...picklistReferenceNotices,
       ...dependencyRangeWarnings,
+      ...extensionSignUpWarnings,
     ];
     // [#18780] ONE rendering of the author-time advisory block, from the
     // COMPLETE list — hoisted here for the same reason the lists above are.
@@ -1058,6 +1068,33 @@ export default class Compile extends Command {
           { noun: 'validation-rule name refusal(s)', remedy: JSON_FULL_LIST_REMEDY },
         );
         this.exit(1);
+      }
+
+      // 3b-iii-bis-4. [#42788] An object extension that would stop people from
+      //     signing up: a setting on a table the sign-in library writes that
+      //     refuses the library's own row, or makes every new row collide.
+      //     The SAME call `os validate` makes at its step 3a-v-ter; no artifact
+      //     is written.
+      const signUp = await findExtensionSignUpRefusals(result.data as Record<string, unknown>);
+      extensionSignUpWarnings = signUp.warnings;
+      if (signUp.refusals.length > 0) {
+        if (flags.json) {
+          await emitJson({ success: false, errors: signUp.refusals, warnings: warningsSoFar(), conversions: conversionNotices }, 0, { compact: true });
+          this.exit(1);
+        }
+        const n = signUp.refusals.length;
+        console.log('');
+        printError(`${n} object extension setting${n > 1 ? 's' : ''} would stop people from signing in or being created`);
+        printBulletList(
+          signUp.refusals.map((r) => `${r.path} [${r.code}] ${r.message}`),
+          { noun: 'extension refusal(s)', remedy: JSON_FULL_LIST_REMEDY },
+        );
+        this.exit(1);
+      }
+      if (extensionSignUpWarnings.length > 0 && !flags.json) {
+        console.log('');
+        printWarning(`Object extension settings that may stop people from signing in or being created (${extensionSignUpWarnings.length})`);
+        printBulletList(extensionSignUpWarnings.map((w) => `${w.path} ${w.message}`), { noun: 'extension warning(s)' });
       }
 
       // 3b-iii-ter. [#28893] Flow region shape (ADR-0031) is judged by the
