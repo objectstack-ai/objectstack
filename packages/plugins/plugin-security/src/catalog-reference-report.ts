@@ -745,7 +745,8 @@ function logReport(report: CatalogReferenceReport, logger?: CatalogReferenceRepo
       `[security] ${assignments.count} ${POSITION_ASSIGNMENT_OBJECT} assignment(s) name a position the security ` +
         'catalog does not resolve at this boot (ADR-0131 D4: a reference is a name the catalog resolves), so no ' +
         'permission set reaches a user through them, while Setup still lists each one. Nothing was changed. Fix: ' +
-        'declare the position again (its package, or its environment definition), or remove the assignments.',
+        'remove the assignments, or install again the package that declared the position. A new environment ' +
+        'definition of the name is refused while they stand.',
       { count: assignments.count, organizations: assignments.organizations },
     );
   }
@@ -764,11 +765,11 @@ function logReport(report: CatalogReferenceReport, logger?: CatalogReferenceRepo
       logger,
       `[security] ${grants.count} ${GRANT_OBJECT} grant(s) name a permission set the security catalog does not ` +
         'resolve at this boot (ADR-0131 D4), so each confers nothing, while Setup still lists it. Nothing was ' +
-        'changed. Fix: declare the permission set again (its package, or its environment definition), or remove ' +
-        'the grants.' +
+        'changed. Fix: remove the grants, or install again the package that declared the permission set. A new ' +
+        'environment definition of the name is refused while they stand.' +
         (refused.length > 0
           ? ' A grant listed under refusals names a set that is held, but the catalog refuses the reading the grant ' +
-            'asks for — more than one holder, and none named (ADR-0150 D3) — so declaring it again changes nothing: ' +
+            'asks for — more than one holder, and none named (ADR-0150 D3) — so installing it again changes nothing: ' +
             'each refusal names every candidate, and nothing picks one.'
           : '') +
         (refused.some((r) => r.packageId === null)

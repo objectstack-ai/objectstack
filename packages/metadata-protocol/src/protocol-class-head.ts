@@ -73,6 +73,7 @@ import type {
 import type { MetadataAuthoringGate, MetadataCredentialChannel } from './protocol-authoring-channel.js';
 import { objectExtensionItemRefusal } from './protocol-object-extension-item.js';
 import type { ProtocolHost } from './protocol-host.js';
+import { heldNameCreateRefusal, type HeldNameHost } from './protocol-held-name.js';
 
 export class ProtocolClassHeadFacet {
     /**
@@ -212,11 +213,11 @@ export class ProtocolClassHeadFacet {
      * as that package's save is. Every restore that does override a shipped
      * item keeps the intent it had.
      */
-    static restoreWriteFor(host: Pick<ProtocolHost, 'engine' | 'overrideWriteVerdict' | 'packagedArtifactOwner' | 'restoredBodyWriter' | 'shippedArtifactsOf'>, singularType: string,
+    static restoreWriteFor(host: HeldNameHost & Pick<ProtocolHost, 'overrideWriteVerdict' | 'packagedArtifactOwner' | 'restoredBodyWriter' | 'shippedArtifactsOf'>, singularType: string,
             name: string,
             binding: string | null,
             artifactBacked: boolean,
-            source: string,): { intent: 'override-artifact' | 'runtime-only'; deriveRestoredBody: (historyBody: unknown) => Promise<unknown> } {
+            source: string, actor?: string,): { intent: 'override-artifact' | 'runtime-only'; deriveRestoredBody: (historyBody: unknown) => Promise<unknown> } {
         const overridesShipped = artifactBacked && !isOwnPackageItem(host.engine, singularType, name, binding);
         // [ADR-0150 D4, #32552] The binding is judged against every package
         // that ships the name ({@link someShipperOf}): each namespace's holder
@@ -226,14 +227,23 @@ export class ProtocolClassHeadFacet {
             (owner) => owner !== undefined && isPairOf(binding, owner, installed));
         const intent: 'override-artifact' | 'runtime-only' = overridesShipped && !pairRow ? 'override-artifact' : 'runtime-only';
         const writeRestored = host.restoredBodyWriter(singularType, name, binding, source);
+        // A version that brings back an item no longer published is a create
+        // of its name, and is refused while stored assignments still carry it,
+        // with the save door's judge (`protocol-held-name.ts`).
+        const deriveUnheld = async (historyBody: unknown): Promise<unknown> => {
+            const body = await writeRestored(historyBody);
+            const heldName = await heldNameCreateRefusal(host, singularType, name, binding, actor);
+            if (heldName) throw heldName;
+            return body;
+        };
         const deriveRestoredBody = pairRow
             ? async (historyBody: unknown): Promise<unknown> => {
-                const body = await writeRestored(historyBody);
+                const body = await deriveUnheld(historyBody);
                 const verdict = host.overrideWriteVerdict({ type: singularType, name, packageId: binding, item: body });
                 if (verdict.verdict === 'refuse') throw overrideWriteRefusalError(verdict);
                 return body;
             }
-            : writeRestored;
+            : deriveUnheld;
         return { intent, deriveRestoredBody };
     }
 
