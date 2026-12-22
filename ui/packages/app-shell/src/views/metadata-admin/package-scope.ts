@@ -1,12 +1,20 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
-const SYSTEM_SCOPES = new Set(['system', 'cloud']);
+import * as React from 'react';
+import { fetchPackageSummaries } from '../studio-design/packageSummaryRead.js';
+import type { PkgEntry } from '../studio-design/packages-io.js';
+
+/** One package a Setup metadata list can be scoped to. */
+export interface PackageScopeOption {
+  id: string;
+  name: string;
+}
 
 /**
- * Build the Studio package-scope options from the raw `package` metadata list:
- * the **writable bases** (project-scoped, DB-backed packages) only — the sole
- * valid authoring destinations (ADR-0070 D2). Code/installed (system|cloud)
- * packages are filtered out.
+ * Build the package-scope options from the package summary's rows: the
+ * project-scoped packages only, by name. The kernel packages (scope `system` /
+ * `cloud`) are left out: `parsePackages`, which reads the rows, drops them or
+ * tags them `kernel`.
  *
  * There is no package-less "Local / Custom" scope, so the selector never
  * offers an orphan bucket. A create in the console names its package: where
@@ -21,24 +29,41 @@ const SYSTEM_SCOPES = new Set(['system', 'cloud']);
  * These options carry no writability: the server's `writable` verdict is read
  * where a create's package is chosen (the ask), not here.
  */
-export function buildPackageScopeOptions(
-  rawList: unknown[] | null | undefined,
-): { id: string; name: string }[] {
-  const rows = (rawList ?? [])
-    .map((raw) => {
-      const item =
-        raw && typeof raw === 'object' && 'item' in raw ? (raw as { item: unknown }).item : raw;
-      const m = ((item as { manifest?: unknown } | null)?.manifest ?? item ?? {}) as Record<
-        string,
-        unknown
-      >;
-      return {
-        id: m.id as string,
-        scope: m.scope as string,
-        name: (m.name as string) || (m.id as string),
-      };
-    })
-    .filter((p) => p.id && !SYSTEM_SCOPES.has(p.scope));
-  rows.sort((a, b) => a.name.localeCompare(b.name));
-  return rows.map((p) => ({ id: p.id, name: p.name }));
+export function buildPackageScopeOptions(entries: readonly PkgEntry[]): PackageScopeOption[] {
+  return entries
+    .filter((p) => !p.kernel)
+    .map(({ id, name }) => ({ id, name }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/**
+ * The packages Setup's metadata pages (the directory and a type's list) can be
+ * scoped to: `null` until they are read, `[]` when the read failed or lists
+ * none.
+ *
+ * objectstack#43259 — read only while `needed`, and from the package summary.
+ * Under Studio's area the package is the route's, and the environment scope
+ * lists every package's items: neither picks a package, so neither sends a
+ * read, and the answer stays `null`. The pages used to ask for the whole
+ * `package` collection on every mount, every manifest included, to keep an id
+ * and a name per row.
+ */
+export function useProjectPackages(needed: boolean): PackageScopeOption[] | null {
+  const [options, setOptions] = React.useState<PackageScopeOption[] | null>(null);
+  React.useEffect(() => {
+    if (!needed) return;
+    let cancelled = false;
+    fetchPackageSummaries().then(
+      (entries) => {
+        if (!cancelled) setOptions(buildPackageScopeOptions(entries));
+      },
+      () => {
+        if (!cancelled) setOptions([]);
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [needed]);
+  return options;
 }

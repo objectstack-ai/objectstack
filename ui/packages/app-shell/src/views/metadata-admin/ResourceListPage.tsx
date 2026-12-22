@@ -62,7 +62,7 @@ import {
 } from './registry.js';
 import { t, tFormat, translateMetadataType, useMetadataLocale } from './i18n.js';
 import { servedListColumns, valueAtPath, withExtraColumns, type ListColumns } from './servedListColumns.js';
-import { buildPackageScopeOptions } from './package-scope.js';
+import { useProjectPackages } from './package-scope.js';
 import { ENVIRONMENT_SCOPE_QUERY, isEnvironmentScope, useWalledCatalogReadOnly } from './catalog-scope.js';
 import { useMetadataAreaHost } from './metadataAreaHost.js';
 import { customizationPackageId, isCustomizationPackage } from '@objectstack/spec/browser-safe';
@@ -408,29 +408,13 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
   // door picks the package, and the copy opens at its own address.
   const [newSimilarFrom, setNewSimilarFrom] = React.useState<{ name: string; sourcePackage?: string } | null>(null);
 
-  // Studio is scoped to a single *project* package at a time. Load the
-  // installed packages and keep only project-scoped ones — anything not
-  // tagged `system`/`cloud` (a missing scope counts as project). System
+  // Setup's list is scoped to a single *project* package at a time: anything
+  // not tagged `system`/`cloud` (a missing scope counts as project). System
   // metadata therefore never leaks: the scope selector never offers a
   // system package and an unscoped view is not allowed.
-  const [projectPackages, setProjectPackages] = React.useState<
-    { id: string; name: string }[] | null
-  >(null);
-  React.useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const list = await client.list<any>('package');
-        if (cancelled) return;
-        setProjectPackages(buildPackageScopeOptions(list));
-      } catch {
-        if (!cancelled) setProjectPackages([]);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [client]);
+  // objectstack#43259 — Studio's area supplies the package and the environment
+  // scope needs none, so neither reads the packages: `null` for good there.
+  const projectPackages = useProjectPackages(!host && !envScope);
 
   // Resolve the CURRENT APP's package so the list defaults to the scope the
   // admin is actually working in (e.g. opening Pages from the Showcase app
@@ -527,7 +511,8 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
   // address (a link that names it, or a choice in the scope selector). The
   // heuristic pick — the current app's package, the package owning the most
   // rows of the type, the first — and the address the repair above wrote from
-  // it are not named: the ask pre-selects that pick instead.
+  // it are not named: the ask pre-selects that pick instead. `false` under
+  // the area and in the environment scope, which read no packages.
   const { ask: askPackage, dialog: packageAskDialog } = usePackageCreateAsk();
   const pickedState = (routeLocation.state as Record<string, unknown> | null | undefined)?.[PACKAGE_PICKED_STATE];
   const packageNamed =

@@ -61,7 +61,7 @@ import {
   tFormat,
   useMetadataLocale,
 } from './i18n.js';
-import { buildPackageScopeOptions } from './package-scope.js';
+import { useProjectPackages } from './package-scope.js';
 import { diagnosticsHeaderTone, type DiagnosticsHeaderTone } from './diagnostics-tone.js';
 import { SETUP_DATASOURCES_PATH, useMetadataAreaHost } from './metadataAreaHost.js';
 import { HIDDEN_DIRECTORY_TYPES, scopeDirectoryEntries } from './directoryScope.js';
@@ -159,29 +159,13 @@ export function MetadataDirectoryPage({ title, setupFace = false }: MetadataDire
   // cross-package leg (`packageId: null`) lists the environment catalog.
   const host = useMetadataAreaHost();
 
-  // Studio is scoped to a single *project* package at a time (the sidebar
-  // `active_package` selector owns the scope via `?package=`). Load the
-  // installed packages and keep only project-scoped ones — anything not
-  // tagged `system`/`cloud` (a missing scope counts as project). System
-  // metadata therefore never appears on the directory landing.
-  const [projectPackages, setProjectPackages] = React.useState<
-    { id: string; name: string }[] | null
-  >(null);
-  React.useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const list = await client.list<any>('package');
-        if (cancelled) return;
-        setProjectPackages(buildPackageScopeOptions(list));
-      } catch {
-        if (!cancelled) setProjectPackages([]);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [client]);
+  // Outside the area this page is scoped to a single *project* package at a
+  // time (the sidebar `active_package` selector owns the scope via
+  // `?package=`): anything not tagged `system`/`cloud` (a missing scope counts
+  // as project). System metadata therefore never appears on the directory
+  // landing. objectstack#43259 — the area supplies the package, so nothing is
+  // read there and this stays `null`.
+  const projectPackages = useProjectPackages(!host);
 
   // Resolve the active package from the URL, validated against the project
   // package set. `null` while packages are still loading (fail closed).
