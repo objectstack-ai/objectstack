@@ -3001,7 +3001,8 @@ const WITHHELD_FIELDS_NOTE =
   + 'so they are left out of these records. Say they are not visible to you; never say they are empty or blank.';
 
 /**
- * [#35137] The one line `query_records` and `get_record` describe the member with.
+ * [#35137] The one line `query_records` and `get_record` describe the member
+ * with, and [#42284] `aggregate_records`, whose forbidden refusal carries it.
  */
 const WITHHELD_FIELDS_DESCRIPTION =
   'A field named in withheldFields is hidden from you, not empty.';
@@ -4766,12 +4767,17 @@ export function registerObjectTools(
         note('aggregate_records'),
         {
           description:
-            'Aggregate records with GROUP BY: count/sum/avg/min/max/count_distinct over an object, optionally grouped ' +
-            'by fields (dates bucketed by day/week/month/quarter/year). Use it instead of paging query_records for ' +
+            // [#42284] The date buckets are not listed here: the input schema
+            // serves them (groupBy's dateGranularity enum), and the bytes pay
+            // for the withheldFields sentence under the tools/list ceiling.
+            'Aggregate records with GROUP BY: count/sum/avg/min/max/count_distinct, optionally grouped ' +
+            'by fields. Use it instead of paging query_records for ' +
             'totals and breakdowns. An amount whose records each carry their own currency is answered only grouped by ' +
             'its currency code field. Name a lookup or option group by its <key>__label, never by the id or stored value. ' +
             OBJECT_QUERY_SOURCE_DESCRIPTION + ' ' +
             NOT_RECORDED_DESCRIPTION + ' ' +
+            // [#42284] A forbidden refusal may name withheldFields (#42105).
+            WITHHELD_FIELDS_DESCRIPTION + ' ' +
             // [aggregate order and cut] A ranking question ("the top five
             // customers by revenue") is answered by the database: ordered,
             // cut, and the number of groups before the cut stated.
