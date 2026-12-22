@@ -67,14 +67,28 @@ empty cell, or one naming the same record (by `value`, or by a text in
 the row, and is not sent.
 
 ```tsx
-<ImportWizard
-  objectName="contact"
-  fields={fields}
-  dataSource={dataSource}
-  open={open}
-  onOpenChange={setOpen}
-  fixedValues={[{ field: 'account', value: account.id, label: account.name, accepts: [account.name] }]}
-/>
+import { ImportWizard } from '@object-ui/plugin-grid';
+import type { DataSource } from '@object-ui/types';
+
+export function ImportContacts({ account, dataSource, onClose }: {
+  account: { id: string; name: string };
+  dataSource: DataSource;
+  onClose: () => void;
+}) {
+  return (
+    <ImportWizard
+      open
+      onOpenChange={(open) => { if (!open) onClose(); }}
+      objectName="contact"
+      fields={[
+        { name: 'name', label: 'Name', type: 'text', required: true },
+        { name: 'account', label: 'Account', type: 'lookup', required: true },
+      ]}
+      dataSource={dataSource}
+      fixedValues={[{ field: 'account', value: account.id, label: account.name, accepts: [account.name] }]}
+    />
+  );
+}
 ```
 
 **Bare `grid` is deliberately not this plugin's.** `skipFallback: true` on the
