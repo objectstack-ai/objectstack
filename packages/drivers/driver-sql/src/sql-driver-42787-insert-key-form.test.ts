@@ -34,10 +34,9 @@ describe('[#42787] the catalog type of the key column decides who makes the key'
   type Read = { sql: string; bindings: unknown[] };
   function host(dialect: 'mssql' | 'oracle' | 'other', answer: () => unknown[], table = 'accounts', schema?: string) {
     const reads: Read[] = [];
-    const client = { raw: async (sql: string, bindings: unknown[]) => { reads.push({ sql, bindings }); return answer(); } };
+    const client = { dialect, raw: async (sql: string, bindings: unknown[]) => { reads.push({ sql, bindings }); return answer(); } };
     const it = {
-      isMssql: dialect === 'mssql',
-      isOracle: dialect === 'oracle',
+      physicalTableByObject: { acct: table },
       getBuilder: () => ({ client, _single: { table, schema } }),
       remoteColumn: () => 'ACCT_ID',
     } as unknown as InsertKeyHost;
@@ -93,10 +92,12 @@ describe('[#42787] the catalog type of the key column decides who makes the key'
     expect(reads).toHaveLength(3);
   });
 
-  it('every other dialect keeps the nanoid and reads nothing', async () => {
-    const { host: h, reads } = host('other', () => [{ type: 'uuid' }]);
-    expect(await insertKeySource(h, 'acct')).toBe('nanoid');
-    expect(reads).toEqual([]);
+  it('an unlisted dialect, and a table the platform made, keep the nanoid and read nothing', async () => {
+    const other = host('other', () => [{ type: 'uuid' }]);
+    expect(await insertKeySource(other.host, 'acct')).toBe('nanoid');
+    const managed = host('mssql', () => [{ type: 'uniqueidentifier' }]);
+    expect(await insertKeySource(managed.host, 'not_external')).toBe('nanoid');
+    expect([...other.reads, ...managed.reads]).toEqual([]);
   });
 
   it('writes the form, and leaves no id key at all where the database makes it', () => {
@@ -214,6 +215,16 @@ function declareLiveKeys(cell: LiveCell): void {
     const id = '6f9619ff-8b86-4011-b42d-00c04fc964ff';
     const row = await driver.create(object('uuid'), { id, title: 'mine' }, BYPASS);
     expect(String(row.id).toLowerCase()).toBe(id);
+  });
+
+  it('[#43023] an upsert is refused and stores nothing, whether or not it has something to match on', async () => {
+    for (const shape of ['uuid', 'identity', 'text']) {
+      const before = await driver.count(object(shape), {} as never, BYPASS);
+      for (const keys of [undefined, ['title']]) {
+        await expect(driver.upsert(object(shape), keys ? {} : { title: 'x' }, keys, BYPASS)).rejects.toThrow(/onConflict|upsert/i);
+      }
+      expect(await driver.count(object(shape), {} as never, BYPASS)).toBe(before);
+    }
   });
 
   it('a numeric key nothing fills in is refused by the database as missing', async () => {
