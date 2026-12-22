@@ -196,6 +196,23 @@ exactly when it mounts the endpoint; every other runtime sends no key, which
 reads as off, so a self-hosted admin's page load issues no request and logs no
 404. Only the literal `true` turns it on.
 
+### AI has stopped (every member with AI)
+
+The third banner there, `<AiStoppedBanner />`, says that the organization's AI
+credits are used up. It draws `credits.banner` from `GET /api/v1/ai/usage`,
+which the server sends only while AI is stopped, already worded for the reader:
+
+| `credits.banner` | what renders |
+| --- | --- |
+| with an `action` | the sentence and one button: `action.url`, else the declared upgrade address, else the control plane's origin; no button when the runtime names none of them |
+| without an `action` | the sentence alone |
+| absent, or not the declared shape | nothing; the usage indicator still shows the balance |
+
+It is not gated on the admin role, and it never works out "stopped" from the
+balance. The banner and the chat header share one reading (`useAiUsage`), so
+they cost one request between them. It is asked for only after a surface on the
+page has found an agent in the catalog, so a runtime without AI gets no request.
+
 ## Default auth pages and the sign-up offer
 
 `DefaultLoginPage` and `DefaultRegisterPage` are the sign-in and sign-up pages
@@ -535,7 +552,7 @@ viewer's language.
 
 | `type` | Draws | Props |
 |---|---|---|
-| `hero` | the page-top card | `title`, `avatar?: { name, src? }` (the picture, else the name's first letter), `subtitle?`, `meta?` (drawn with a copy button), `status?`, `statusTone?` (`neutral` · `success` · `warning` · `danger`), `primary?` / `secondary?` (`element:button` or `action:button` nodes) |
+| `hero` | the page-top card | `title`, `avatar?: { name, src?, shape? }` (the picture, else the name's first letter; `shape` is `circle` · `square`), `subtitle?`, `meta?` (drawn with a copy button), `status?`, `statusTone?` (`neutral` · `success` · `warning` · `danger`), `primary?` / `secondary?` (`element:button` or `action:button` nodes) |
 | `stat` | one labelled figure | `label`, `value` (a number is formatted in the viewer's locale), `hint?` |
 | `usage-bar` | how much of a limit is used | `label`, `used`, `limit?` (absent or `0` = unlimited: no bar), `unit?` |
 | `checklist` | steps that tick as they are done | `items: [{ label, done, action? }]`, `collapsedWhenDone?` (draw nothing once every step is done) |
@@ -700,7 +717,9 @@ no `empty` it draws the add tile alone. `avatar-stack` draws the first
 `maxVisible` avatars, overlapping, then `+N`: `total` (the list's length when
 omitted) minus the avatars drawn. An avatar is its picture at `src`, else the
 person's initials; `hero`'s `avatar` draws the first letter of its `name`. Both
-colour the letters by the name, on the launcher tiles' palette. A `tile-grid` or
+colour the letters by the name, on the launcher tiles' palette. Avatars are
+round; `"shape": "square"` on `hero`'s `avatar` draws a square with rounded
+corners instead, for a logo whose corners a circle would cut. A `tile-grid` or
 `avatar-stack` whose `items` hole resolves to anything but a list draws the
 binding's error panel, never the empty state:
 

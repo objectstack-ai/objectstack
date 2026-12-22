@@ -36,6 +36,7 @@
 
 import { describe, it, expect, afterEach, afterAll } from 'vitest';
 import { SqlDriver } from '../src/index.js';
+import { convertMysqlTextColumnToVarchar } from './mysql-text-to-varchar.js';
 import { buildIndexName, diffManagedTable, indexedKeyColumns, type ManagedDriftEntry } from './schema-drift.js';
 import { DIALECT_CELLS, declareDialectCell, dialectCell, type DialectCell } from './live-dialect-matrix.testkit.js';
 
@@ -299,6 +300,48 @@ function declareConversionSuite(cell: DialectCell): void {
     }, 120_000);
   });
 }
+
+/**
+ * MariaDB reports a DEFAULT as the SQL that states it, MySQL as the value or
+ * the escaped expression. No CI job runs MariaDB, so the catalog rows here are
+ * the ones 10.11.14 and 8.0.46 answered, and the pin is the `MODIFY` sent.
+ */
+describe('the DEFAULT the conversion restates, per server', () => {
+  const modifySent = async (version: string, catalogDefault: string | null, extra = ''): Promise<string> => {
+    const sent: string[] = [];
+    const trx = {
+      raw: (sql: string, bindings: unknown[] = []) => {
+        sent.push(sql);
+        const answer = /COUNT\(\*\)/.test(sql)
+          ? [{ n: 0 }]
+          : /information_schema/.test(sql)
+            ? [{ nl: 'YES', dv: catalogDefault, ex: extra, cs: 'utf8mb4', co: null, cm: '', sv: version }]
+            : [{ lw: 50, sm: '' }];
+        return Object.assign(Promise.resolve([answer, []]), { toQuery: () => `'${String(bindings[0])}'` });
+      },
+    };
+    const knex = { transaction: (body: (t: unknown) => unknown) => body(trx) };
+    expect(await convertMysqlTextColumnToVarchar({ knex: knex as never, logger: { warn: () => {} } }, 't', 'c', 255, 5)).toBe(true);
+    return sent.find((sql) => sql.startsWith('ALTER TABLE'))!.replace('ALTER TABLE ?? MODIFY ?? varchar(255) CHARACTER SET utf8mb4 NULL', '').trim();
+  };
+  const MARIADB = '10.11.14-MariaDB-0ubuntu0.24.04.1';
+  const MYSQL = '8.0.46-0ubuntu0.24.04.6';
+
+  it("MariaDB: a column with no default gets none, never the text 'NULL'", async () => {
+    expect(await modifySent(MARIADB, 'NULL')).toBe('');
+  });
+
+  it('MariaDB: a string and an expression are restated as they are reported', async () => {
+    expect(await modifySent(MARIADB, "'anon'")).toBe("DEFAULT ('anon')");
+    expect(await modifySent(MARIADB, "'NULL'")).toBe("DEFAULT ('NULL')");
+    expect(await modifySent(MARIADB, "concat('a','b')")).toBe("DEFAULT (concat('a','b'))");
+  });
+
+  it('control: MySQL keeps its own two spellings', async () => {
+    expect(await modifySent(MYSQL, null)).toBe('');
+    expect(await modifySent(MYSQL, "_utf8mb4\\'anon\\'", 'DEFAULT_GENERATED')).toBe("DEFAULT (_utf8mb4'anon')");
+  });
+});
 
 for (const cell of DIALECT_CELLS) {
   declareDialectCell(cell, 'keyed TEXT to varchar convergence (#35862)', declareConversionSuite);
