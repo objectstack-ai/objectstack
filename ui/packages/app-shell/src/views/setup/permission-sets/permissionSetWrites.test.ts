@@ -112,6 +112,7 @@ describe('[#41280] deleteSet', () => {
 });
 
 describe('[objectstack#42683] writeSetLive holds the draft\'s advisory toast until the publish answers', () => {
+  const newSink = () => ({ warning: vi.fn<(title: string, options?: { description?: string; duration?: number }) => void>() });
   const FINDING = { severity: 'warning' as const, rule: 'hierarchy-scope-capability-required', path: 'objects.a.readScope', where: 'permission set "south"', message: 'no hierarchy resolver', hint: 'set readScope to own or org' };
   const t = ((key: string, options?: Record<string, unknown>) => {
     let out = String(options?.defaultValue ?? key);
@@ -119,7 +120,7 @@ describe('[objectstack#42683] writeSetLive holds the draft\'s advisory toast unt
     return out;
   }) as TranslateFn;
   // The adapter's listener: the draft save's 200 raises a save-door advisory event as it returns.
-  function advisingClient(sink: { warning: ReturnType<typeof vi.fn> }, over: Record<string, unknown> = {}) {
+  function advisingClient(sink: ReturnType<typeof newSink>, over: Record<string, unknown> = {}) {
     return writeClient({
       save: vi.fn(async (type: string, name: string) => {
         emitSaveAdvisories({ type, name, door: 'save', mode: 'draft', advisories: [FINDING] }, t, sink);
@@ -130,7 +131,7 @@ describe('[objectstack#42683] writeSetLive holds the draft\'s advisory toast unt
   }
 
   it('a refused publish raises no "Saved" toast over the dialog\'s refusal', async () => {
-    const sink = { warning: vi.fn() };
+    const sink = newSink();
     const refused = Object.assign(new Error('refused'), { status: 422, code: 'VALIDATION_FAILED' });
     const client = advisingClient(sink, { publish: vi.fn(async () => { throw refused; }) });
     const outcome = await writeSetLive(client as never, { name: 'south', packageId: PKG, body: {}, pin: { ifMatch: 'v-pub' } });
@@ -139,7 +140,7 @@ describe('[objectstack#42683] writeSetLive holds the draft\'s advisory toast unt
   });
 
   it('a publish that lands tells the findings once, as "Published"', async () => {
-    const sink = { warning: vi.fn() };
+    const sink = newSink();
     const outcome = await writeSetLive(advisingClient(sink) as never, { name: 'south', packageId: PKG, body: {}, pin: { ifMatch: 'v-pub' } });
     expect(outcome).toEqual({ kind: 'published' });
     expect(sink.warning).toHaveBeenCalledTimes(1);
