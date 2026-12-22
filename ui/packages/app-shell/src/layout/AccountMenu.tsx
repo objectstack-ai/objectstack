@@ -114,11 +114,14 @@ const ABSOLUTE_HREF = /^[a-z][a-z0-9+.-]*:/i;
 type ServedApp = Record<string, unknown> & { name: string; icon?: string; navigation?: unknown };
 
 export function AccountMenu({ trigger }: AccountMenuProps) {
-  const { user } = useAuth();
+  const { user, session } = useAuth();
   const { apps: metadataApps } = useMetadata();
   const features = useServedFeatures();
-  // The person, as every console scope binds them, keyed on the session user.
-  const expressionUser = useMemo(() => buildExpressionUser(user), [user]);
+  // The person, as every console scope binds them, keyed on the session user and its active organization.
+  const expressionUser = useMemo(
+    () => buildExpressionUser(user, session?.activeOrganizationId),
+    [user, session?.activeOrganizationId],
+  );
   const accountApp = useMemo(
     () => ((metadataApps ?? []) as ServedApp[]).find((a) => a?.name === 'account' && a.active !== false),
     [metadataApps],
