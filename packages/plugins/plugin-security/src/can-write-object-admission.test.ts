@@ -73,6 +73,7 @@ import type { PermissionSet } from '@objectstack/spec/security';
 import { ADMIN_FULL_ACCESS } from '@objectstack/spec/identity';
 import { SecurityPlugin } from './security-plugin.js';
 import { defaultPermissionSets } from './objects/default-permission-sets.js';
+import { bindTestSecurityCatalog, catalogFromTables } from './__tests__/security-catalog.testkit.js';
 
 const ADMIN_SET = defaultPermissionSets.find((s) => s.name === ADMIN_FULL_ACCESS);
 if (!ADMIN_SET) throw new Error(`fixture: '${ADMIN_FULL_ACCESS}' is not among the default permission sets`);
@@ -365,6 +366,16 @@ async function boot(
   );
   await plugin.init(ctx as any);
   await plugin.start(ctx as any);
+  // The D12 gate reads which sets a position distributes from the security
+  // catalog. This engine double has no registry for the plugin to bind one
+  // over, so a boot handed `tables` binds one: what those rows convert to, and `sets`.
+  if (tables) {
+    const { positions, permissions = [] } = catalogFromTables(tables);
+    bindTestSecurityCatalog(services.objectql as object, {
+      positions,
+      permissions: [...permissions, ...(sets as unknown as Array<Record<string, unknown>>)],
+    });
+  }
   if (middlewares.length === 0) throw new Error('SecurityPlugin registered no middleware');
   return { plugin, middleware: middlewares[0] };
 }
