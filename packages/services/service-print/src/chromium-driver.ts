@@ -42,6 +42,20 @@ import type { PrintSessionCookie } from './principal-session.js';
  * more. A browser that arrives after the deadline (an open that settled
  * late) is disposed by the abandoned render itself, never kept.
  *
+ * ## A browser that cannot be opened is an unavailable engine, not a failed print
+ *
+ * When the open itself fails during a render — the remote endpoint refuses or
+ * drops the connection, the local executable cannot be launched, or the open's
+ * own handshake runs out of time — the render answers
+ * {@link PrintEngineUnreachableError}: `SERVICE_UNAVAILABLE` / `503`, the
+ * same answer as an engine that never answered its probe. The print service
+ * reads that error by its type, never by its text, records the engine as
+ * unavailable, and its re-probe brings it back once the browser answers
+ * again. A failure after the browser is open (the page, the load, the PDF)
+ * stays `INTERNAL_ERROR` / `500`; the render deadline stays `TIMEOUT` / `504`,
+ * the open included: a deadline that passes while the open is still pending
+ * is a timeout.
+ *
  * Both placements run the SAME render code after the browser is open — the
  * remote placement is not a second driver, only a second way to reach the one
  * engine.
@@ -88,9 +102,13 @@ export interface ChromiumRenderInput extends PrintLocale {
 /** The engine, in one placement. */
 export interface ChromiumDriver {
   readonly placement: PrintPlacement;
-  /** Open the browser, read its version, close it. Throws when the engine cannot be reached. */
+  /** Open the browser, read its version, close it. Throws {@link PrintEngineUnreachableError} when the engine cannot be reached. */
   probe(timeoutMs: number): Promise<{ version: string }>;
-  /** Render one page to PDF bytes. Throws an ADR-0112-shaped refusal on a timeout or an engine failure. */
+  /**
+   * Render one page to PDF bytes. Throws an ADR-0112-shaped refusal: {@link PrintEngineUnreachableError}
+   * (`503`) when the browser cannot be opened, `TIMEOUT` (`504`) at the deadline, `INTERNAL_ERROR`
+   * (`500`) for a failure after the browser is open.
+   */
   renderPdf(input: ChromiumRenderInput): Promise<Buffer>;
 }
 
@@ -226,6 +244,29 @@ function cookieFor(url: string, cookie: PrintSessionCookie): Record<string, unkn
   };
 }
 
+/**
+ * The browser could not be opened: the remote endpoint could not be connected
+ * to, or the local executable could not be launched or connected to. An
+ * ADR-0112-shaped `SERVICE_UNAVAILABLE` / `503`, whose message is redacted of
+ * every secret the placement holds and names the engine only as
+ * {@link PlaywrightChromiumDriver.where} does. Thrown by the probe and by a
+ * render whose open fails; {@link isPrintEngineUnreachable} reads it.
+ */
+export class PrintEngineUnreachableError extends Error {
+  readonly code = 'SERVICE_UNAVAILABLE' satisfies StandardErrorCode;
+  readonly status = 503;
+
+  constructor(message: string) {
+    super(message);
+    this.name = 'PrintEngineUnreachableError';
+  }
+}
+
+/** Whether `err` is the driver's {@link PrintEngineUnreachableError}: the browser could not be opened. */
+export function isPrintEngineUnreachable(err: unknown): err is PrintEngineUnreachableError {
+  return err instanceof PrintEngineUnreachableError;
+}
+
 function isTimeout(err: unknown): boolean {
   return (err as { name?: unknown } | null)?.name === 'TimeoutError';
 }
@@ -307,14 +348,19 @@ class PlaywrightChromiumDriver implements ChromiumDriver {
     };
   }
 
+  /** The open's own failure, as the engine being unreachable, redacted of the placement's secrets. */
+  private unreachable(err: unknown): PrintEngineUnreachableError {
+    return new PrintEngineUnreachableError(
+      `Chromium could not be reached at ${this.where()}: ${redact(String((err as Error)?.message ?? err), this.placementSecrets())}`,
+    );
+  }
+
   async probe(timeoutMs: number): Promise<{ version: string }> {
     let opened: OpenBrowser;
     try {
       opened = await this.open(timeoutMs);
     } catch (err) {
-      throw new Error(
-        `Chromium could not be reached at ${this.where()}: ${redact(String((err as Error)?.message ?? err), this.placementSecrets())}`,
-      );
+      throw this.unreachable(err);
     }
     try {
       return { version: opened.browser.version() };
@@ -348,7 +394,14 @@ class PlaywrightChromiumDriver implements ChromiumDriver {
       }
     };
     const render = (async (): Promise<Buffer> => {
-      held.opened = await this.open(remaining());
+      try {
+        held.opened = await this.open(remaining());
+      } catch (err) {
+        // The open itself failed: the engine cannot be reached, whatever the
+        // render would have done next. Its own handshake timeout included —
+        // only the render deadline below answers TIMEOUT.
+        throw this.unreachable(err);
+      }
       await stillWanted();
       const { browser } = held.opened;
       /** One context, signed in, with its page open. The browser refuses a language or zone it does not know in here. */
@@ -403,6 +456,7 @@ class PlaywrightChromiumDriver implements ChromiumDriver {
     try {
       return await Promise.race([render, deadline]);
     } catch (err) {
+      if (isPrintEngineUnreachable(err)) throw err;
       if (isTimeout(err)) {
         throw refusalError(
           'TIMEOUT',

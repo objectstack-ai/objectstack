@@ -3,7 +3,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { PRINCIPAL_SESSION_MAX_TTL_SECONDS } from '@objectstack/spec/contracts';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
-import type { ChromiumDriver } from './chromium-driver.js';
+import { PrintEngineUnreachableError, type ChromiumDriver } from './chromium-driver.js';
 import type { PrintPlacementResolution } from './config.js';
 import type { PrincipalSessionMinter, PrintSession } from './principal-session.js';
 import { principalSessionMinterOf } from './principal-session.js';
@@ -16,7 +16,7 @@ import {
 } from './print-service.js';
 
 /** A refusal as a gate or a collaborator throws it: `code` and `status` on an `Error`. */
-function refusalError(code: string, status: number, message: string): Error {
+function refusalError(code: string, status: number, message: string): Error & { code: string; status: number } {
   return Object.assign(new Error(message), { code, status });
 }
 
@@ -293,6 +293,71 @@ describe('PrintService — the engine (step ②)', () => {
     const h = await harness();
     expect(h.service.status()).toEqual({ state: 'ready', placement: 'local', version: '141.0.7390.37' });
   });
+});
+
+describe('PrintService — an engine lost after it answered', () => {
+  const lost = (message = 'Chromium could not be reached at the local executable /usr/bin/chromium: spawn ENOENT') =>
+    new PrintEngineUnreachableError(message);
+
+  it('a render whose browser cannot be opened: SERVICE_UNAVAILABLE / 503, status unavailable, and the session still revoked', async () => {
+    const h = await harness();
+    expect(h.service.status().state).toBe('ready');
+    h.driver.renderPdf.mockRejectedValueOnce(lost());
+    const r = await refusalOf(h.service.printRecordToPdf(REQUEST, USER));
+    expect([r.code, r.status]).toEqual(['SERVICE_UNAVAILABLE', 503]);
+    expect(h.revoke).toHaveBeenCalledTimes(1);
+    expect(h.service.status()).toMatchObject({ state: 'unavailable', placement: 'local' });
+    expect(h.service.status().reason).toContain('spawn ENOENT');
+  });
+
+  it('the next print re-probes after step 4: still down answers 503 with nothing minted; back up prints and reads ready', async () => {
+    const h = await harness();
+    h.driver.renderPdf.mockRejectedValueOnce(lost());
+    await refusalOf(h.service.printRecordToPdf(REQUEST, USER));
+    expect(h.mint).toHaveBeenCalledTimes(1);
+
+    h.driver.probe.mockRejectedValueOnce(new Error('connect ECONNREFUSED'));
+    const still = await refusalOf(h.service.printRecordToPdf(REQUEST, USER));
+    expect([still.code, still.status]).toEqual(['SERVICE_UNAVAILABLE', 503]);
+    expect(h.mint).toHaveBeenCalledTimes(1);
+    expect(h.driver.probe).toHaveBeenCalledTimes(2);
+
+    const out = await h.service.printRecordToPdf(REQUEST, USER);
+    expect(out.pdf).toBe(PDF);
+    expect(h.driver.probe).toHaveBeenCalledTimes(3);
+    expect(h.service.status()).toEqual({ state: 'ready', placement: 'local', version: '141.0.7390.37' });
+  });
+
+  it('a lost remote engine whose error quotes the endpoint or token: neither reaches status() or the refusal', async () => {
+    const bearer = 'bearer-token-77aa-do-not-echo';
+    const endpoint = 'wss://api.example.com/devtools/browser?key=endpoint-secret-5d0';
+    const h = await harness({
+      placement: { state: 'configured', resolved: { placement: 'remote', target: endpoint, consoleUrl: CONSOLE, token: bearer } },
+    });
+    h.driver.renderPdf.mockRejectedValueOnce(lost(`401 Unauthorized: Bearer ${bearer} at ${endpoint}`));
+    const r = await refusalOf(h.service.printRecordToPdf(REQUEST, USER));
+    expect([r.code, r.status]).toEqual(['SERVICE_UNAVAILABLE', 503]);
+    const status = h.service.status();
+    expect(status.state).toBe('unavailable');
+    expect(status.reason).toContain('[redacted]');
+    for (const text of [status.reason, r.message]) {
+      expect(text).not.toContain(bearer);
+      expect(text).not.toContain('endpoint-secret-5d0');
+    }
+  });
+
+  for (const [label, error] of [
+    ['a failure after the browser opened', refusalError('INTERNAL_ERROR', 500, 'The print engine failed: net::ERR_ABORTED')],
+    ['the render deadline', refusalError('TIMEOUT', 504, 'the print page did not finish rendering')],
+  ] as const) {
+    it(`${label} is the print's own: passed on unchanged, and the engine stays ready`, async () => {
+      const h = await harness({ renderError: error });
+      const r = await refusalOf(h.service.printRecordToPdf(REQUEST, USER));
+      expect([r.code, r.status]).toEqual([error.code, error.status]);
+      expect(h.revoke).toHaveBeenCalledTimes(1);
+      expect(h.service.status().state).toBe('ready');
+    });
+  }
 });
 
 describe('PrintService — the page (step ③)', () => {
