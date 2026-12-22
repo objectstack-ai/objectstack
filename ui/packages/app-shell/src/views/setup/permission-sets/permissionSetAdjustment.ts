@@ -19,6 +19,7 @@ import {
   PERMISSION_EXTENSION_OBJECT_CELLS,
 } from '@objectstack/spec/security';
 import type { EffectiveObjectPermission } from '@objectstack/spec/security';
+import { carriesAdministratorCapability } from '@object-ui/fields';
 import { objectPermissionGrants } from '@objectstack/spec/browser-safe';
 import { definitionOf } from '../positions/positionsModel.js';
 import { RECORD_SCOPES } from './permissionSetsModel.js';
@@ -128,6 +129,15 @@ export function inForceDefinitionOf(set: ServedPermissionSetUsage, adjustment: S
     else (out as Record<string, unknown>)[key] = composed[key];
   }
   return out;
+}
+
+/**
+ * Whether the set, as it is in force, carries the capability whose holder
+ * counts as an administrator: giving it to a person or a position shows
+ * `AdministratorCapabilityNotice` before the save.
+ */
+export function setCarriesAdministratorCapability(set: ServedPermissionSetUsage): boolean {
+  return carriesAdministratorCapability(inForceDefinitionOf(set, adjustmentOf(set)).systemPermissions);
 }
 
 /**

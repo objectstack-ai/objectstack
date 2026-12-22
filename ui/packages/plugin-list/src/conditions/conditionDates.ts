@@ -28,14 +28,17 @@
  *   `YYYY-MM-DD` is what is shown: read as an instant it would name the
  *   previous day west of UTC.
  * - `datetime` is an instant: the date and the time in the display zone
- *   (`setDisplayTimeZone`, else the viewer's own).
+ *   (`setDisplayTimeZone`, else the viewer's own). A filter saved before
+ *   objectstack#43017 may hold a clock with no zone; the server compares it as
+ *   UTC, so it is shown as that moment (`zonelessDateTimeAsUtc`), which is the
+ *   bound the rows were picked by.
  * - `time` and anything else are shown as written.
  *
  * A value the display path cannot read (it answers `—`) is shown as written,
  * so a row never hides what it compares.
  */
 
-import { formatDate, formatDateTime } from '@object-ui/core';
+import { formatDate, formatDateTime, zonelessDateTimeAsUtc } from '@object-ui/core';
 
 /** An instant at UTC midnight, captured as its calendar day. */
 const UTC_MIDNIGHT = /^(\d{4}-\d{2}-\d{2})T00:00(?::00(?:\.0+)?)?(?:Z|[+-]00:?00)$/;
@@ -49,7 +52,7 @@ export function formatConditionDate(value: unknown, fieldType: string | undefine
     const day = typeof value === 'string' ? UTC_MIDNIGHT.exec(value)?.[1] ?? value : value;
     shown = formatDate(day, undefined, { locale, alwaysShowYear: true });
   } else if (fieldType === 'datetime') {
-    shown = formatDateTime(value, { locale });
+    shown = formatDateTime(zonelessDateTimeAsUtc(value), { locale });
   } else {
     return String(value);
   }
