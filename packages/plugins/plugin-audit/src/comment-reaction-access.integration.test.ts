@@ -179,6 +179,15 @@ describe('sys_comment_reaction — the plugin read and write paths', () => {
     await react(MEMBER, comments.onMine, '🎉');
     await react(OTHER, comments.onBoard, '👍');
     await react(OTHER, comments.onTheirs, '❤️');
+
+    // The first driver refusal in this worker, paid for here and not in the
+    // UNIQUENESS case. The engine reads a refusal's `stack` to cut the caller's
+    // values out of it, and the first read makes vitest decode the source map of
+    // every module on it: nearly all of that case's time, and on a loaded runner
+    // the case ran past its 5 s limit. A second row with the board's own id takes
+    // the same path without asking anything of the reaction's index.
+    expect(await attempt(() => engine.insert(OPEN, { id: ids.board, name: 'again' }, { context: SYS })))
+      .toMatchObject({ ok: false, code: 'DUPLICATE_RECORD' });
   }, 120_000);
 
   afterAll(async () => {

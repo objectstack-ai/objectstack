@@ -26,7 +26,7 @@ import '@objectstack/lint';
 import '@objectstack/metadata-core';
 import '@objectstack/formula/formula-return';
 import * as React from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { AdapterCtx } from '@object-ui/react';
@@ -34,6 +34,7 @@ import type { SetupPermissionSetsData } from './useSetupPermissionSets.js';
 import type { ServedPermissionSetUsage } from './permissionSetsModel.js';
 import type { PackageFacts, ServedPosition } from '../positions/positionsModel.js';
 import { permissionSetsCopy } from './permissionSetsCopy.js';
+import { installServedBundle, loadServedVocabulary, servedWords, type ServedVocabulary } from '../__tests__/accessVocabularyServed.js';
 import type { AccessImpactAnswer, AccessImpactPerson } from '@objectstack/spec/security';
 
 const held = vi.hoisted(() => ({ canWrite: true, locale: 'zh-CN', fetch: vi.fn() }));
@@ -179,9 +180,16 @@ const impactBodies = () =>
     .map(([, init]) => JSON.parse(String((init as RequestInit).body)));
 const lines = (dialog: HTMLElement) => within(dialog).getAllByTestId('access-impact-person').map((li) => li.textContent);
 
+// The operation, scope and app words are the served catalog's (objectstack#42617).
+let tables: ServedVocabulary;
+beforeAll(async () => {
+  tables = await loadServedVocabulary();
+});
+
 beforeEach(() => {
   held.canWrite = true;
   held.locale = 'zh-CN';
+  installServedBundle(tables, 'zh-CN');
   data = served();
   held.fetch.mockReset();
   doorDown();
@@ -307,20 +315,21 @@ describe('[#41801] each tab in 「调整」 mode', () => {
     fireEvent.click(screen.getByText(ZH['obj.restrictField']));
     fireEvent.change(screen.getByTestId('permission-set-field-pick'), { target: { value: 'region' } });
     const rows = screen.getByTestId('permission-set-field-rows');
-    fireEvent.click(within(rows).getByLabelText(`区域 ${ZH['obj.fieldReadable']}`));
+    fireEvent.click(within(rows).getByLabelText(`区域 ${servedWords(tables, 'zh-CN')['obj.fieldReadable']}`));
     expect(within(rows).getByTestId('permission-set-row-mark')).toHaveTextContent(ZH['adj.row.added']);
     expect(within(rows).getByText(ZH['obj.fieldRemove'])).toBeInTheDocument();
   });
 
   it.each([['zh-CN'], ['en']])('fields (%s): read-only on a field the app\'s set does not name, on an object it lets holders edit, is marked before save', (locale) => {
     held.locale = locale;
+    installServedBundle(tables, locale);
     const copy = permissionSetsCopy(locale);
     adjust('/crm_sales_user/objects');
     fireEvent.click(within(rowOf('crm_account')).getByTestId('permission-set-fields-toggle'));
     fireEvent.click(screen.getByText(copy['obj.restrictField']));
     fireEvent.change(screen.getByTestId('permission-set-field-pick'), { target: { value: 'region' } });
     const rows = screen.getByTestId('permission-set-field-rows');
-    expect(within(rows).getByLabelText(`区域 ${copy['obj.fieldEditable']}`)).not.toBeChecked();
+    expect(within(rows).getByLabelText(`区域 ${servedWords(tables, locale)['obj.fieldEditable']}`)).not.toBeChecked();
     const marked = rows.querySelector('[data-cell="field:crm_account.region:editable"]')!;
     expect(marked).toHaveAttribute('data-testid', 'permission-set-marked-cell');
     expect(marked).toHaveAttribute('data-adjusted', 'added');
@@ -341,7 +350,7 @@ describe('[#41801] each tab in 「调整」 mode', () => {
     fireEvent.click(screen.getByText(ZH['obj.restrictField']));
     fireEvent.change(screen.getByTestId('permission-set-field-pick'), { target: { value: 'source' } });
     const rows = screen.getByTestId('permission-set-field-rows');
-    expect(within(rows).getByLabelText(`来源 ${ZH['obj.fieldReadable']}`)).toBeChecked();
+    expect(within(rows).getByLabelText(`来源 ${servedWords(tables, 'zh-CN')['obj.fieldReadable']}`)).toBeChecked();
     expect(rows.querySelector('[data-testid="permission-set-marked-cell"]')).toBeNull();
     expect(within(rows).queryByTestId('permission-set-row-mark')).toBeNull();
   });

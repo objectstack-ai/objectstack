@@ -149,8 +149,13 @@ function useFileUploads(opts: {
  * FileField - File upload widget with drag-and-drop support
  * Supports single and multiple file uploads with configurable accepted file types.
  * L2: File size validation, per-file progress indicators, error messages.
+ *
+ * `compact` (the published slot) draws one small upload button in place of the
+ * full-size dropzone, for a host that gives the field one cell among others.
+ * The button and the file rows under it still take a dropped file, and
+ * everything else (camera, progress, errors, file rows) is the same.
  */
-export function FileField({ value, onChange, field, readonly, onUploadingChange, error, ...props }: FieldWidgetComponentProps<any>) {
+export function FileField({ value, onChange, field, readonly, onUploadingChange, error, compact, ...props }: FieldWidgetComponentProps<any>) {
   const { t } = useObjectTranslation();
   const inputRef = useRef<HTMLInputElement>(null);
   const cameraRef = useRef<HTMLInputElement>(null);
@@ -266,6 +271,54 @@ export function FileField({ value, onChange, field, readonly, onUploadingChange,
   };
 
   const { name: _domName, ...dropzoneDomProps } = toDomProps(props);
+  const dropHandlers = {
+    onDragOver: handleDragOver,
+    onDragLeave: handleDragLeave,
+    onDrop: handleDrop,
+  };
+
+  // The camera and library buttons: a full-width row each under the dropzone,
+  // beside the upload button when `compact`.
+  const photoButtons = (
+    <>
+      {cameraEnabled && (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className={cn(!compact && 'w-full', PHONE_TOUCH_HEIGHT)}
+          onClick={(e) => {
+            e.stopPropagation();
+            if (nativePickOffered) void pickNative(true);
+            else cameraRef.current?.click();
+          }}
+          data-testid="file-field-camera-button"
+        >
+          <Camera className="size-4 mr-2" />
+          {cameraEnabled === 'user'
+            ? t('fields.file.takeSelfie', { defaultValue: 'Take selfie' })
+            : t('fields.file.takePhoto', { defaultValue: 'Take photo' })}
+        </Button>
+      )}
+
+      {nativePickOffered && (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className={cn(!compact && 'w-full', PHONE_TOUCH_HEIGHT)}
+          onClick={(e) => {
+            e.stopPropagation();
+            void pickNative(false);
+          }}
+          data-testid="file-field-library-button"
+        >
+          <Images className="size-4 mr-2" />
+          {t('fields.file.choosePhoto', { defaultValue: 'Choose photo' })}
+        </Button>
+      )}
+    </>
+  );
 
   return (
     <div className={props.className}>
@@ -290,97 +343,85 @@ export function FileField({ value, onChange, field, readonly, onUploadingChange,
         />
       )}
       
-      <div className="space-y-2">
-        {/* Drag-and-drop zone — the widget's real focusable control (it is the
-            keyboard path to the hidden file input), so the DOM pass-through
-            and the validation state land here (objectui#3318). `name` is
-            withheld: only DOM-legal on form controls, and on this div it is
-            exactly the leak #3291 sweeps for.
-
-            It also carries the host's label. This widget is declared
-            `labelling: 'group'` (objectui#3961) NOT because it is composite — it
-            has exactly one control — but because that one control is a
-            `div[role="button"]`, which no `<label for>` can reach. So the form
-            renderer names it by IDREF instead, and `aria-labelledby` arrives in
-            the same whitelist spread (`toDomProps` forwards the whole `aria-`
-            family). Deliberately no extra `role="group"` wrapper: there is no
-            group here, and adding one would announce a container that holds a
-            single button. */}
-        <div
-          {...dropzoneDomProps}
-          onDragOver={handleDragOver}
-          onDragLeave={handleDragLeave}
-          onDrop={handleDrop}
-          onClick={() => inputRef.current?.click()}
-          className={`
-            flex flex-col items-center justify-center gap-2 p-6 
-            border-2 border-dashed rounded-lg cursor-pointer
-            transition-colors duration-200
-            ${isDragOver 
-              ? 'border-primary bg-primary/5 text-primary' 
-              : 'border-muted-foreground/25 hover:border-primary/50 text-muted-foreground hover:text-foreground'}
-          `}
-          role="button"
-          tabIndex={0}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault();
-              inputRef.current?.click();
-            }
-          }}
-          // AFTER the spread so this widget's own computation wins (#3222).
-          aria-invalid={!!error}
-        >
-          <Upload className={`size-8 ${isDragOver ? 'text-primary' : 'text-muted-foreground'}`} />
-          <div className="text-center">
-            <p className="text-sm font-medium">
+      <div className="space-y-2" {...(compact ? dropHandlers : undefined)}>
+        {compact ? (
+          <div className="flex flex-wrap items-center gap-2">
+            {/* The compact face's one focusable control, so the host's label
+                and the validation state land here, as on the dropzone. */}
+            <Button
+              {...dropzoneDomProps}
+              type="button"
+              variant="outline"
+              size="sm"
+              className={cn(PHONE_TOUCH_HEIGHT, isDragOver && 'border-primary bg-primary/5 text-primary')}
+              onClick={() => inputRef.current?.click()}
+              aria-invalid={!!error}
+              data-testid="file-field-compact-button"
+            >
+              <Upload aria-hidden="true" />
               {isDragOver
                 ? t('fields.file.dropFilesHere', { defaultValue: 'Drop files here' })
-                : t('fields.file.dragDropHere', { defaultValue: 'Drag & drop files here' })}
-            </p>
-            <p className="text-xs text-muted-foreground mt-1">
-              {cameraEnabled
-                ? t('fields.file.browseHintCamera', { defaultValue: 'or click to browse • use the camera button below' })
-                : t('fields.file.browseHint', { defaultValue: 'or click to browse' })}
-            </p>
+                : t('fields.file.upload', { defaultValue: 'Upload' })}
+            </Button>
+            {photoButtons}
           </div>
-        </div>
+        ) : (
+          <>
+            {/* Drag-and-drop zone — the widget's real focusable control (it is the
+                keyboard path to the hidden file input), so the DOM pass-through
+                and the validation state land here (objectui#3318). `name` is
+                withheld: only DOM-legal on form controls, and on this div it is
+                exactly the leak #3291 sweeps for.
 
-        {cameraEnabled && (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className={cn('w-full', PHONE_TOUCH_HEIGHT)}
-            onClick={(e) => {
-              e.stopPropagation();
-              if (nativePickOffered) void pickNative(true);
-              else cameraRef.current?.click();
-            }}
-            data-testid="file-field-camera-button"
-          >
-            <Camera className="size-4 mr-2" />
-            {cameraEnabled === 'user'
-              ? t('fields.file.takeSelfie', { defaultValue: 'Take selfie' })
-              : t('fields.file.takePhoto', { defaultValue: 'Take photo' })}
-          </Button>
-        )}
+                It also carries the host's label. This widget is declared
+                `labelling: 'group'` (objectui#3961) NOT because it is composite — it
+                has exactly one control — but because that one control is a
+                `div[role="button"]`, which no `<label for>` can reach. So the form
+                renderer names it by IDREF instead, and `aria-labelledby` arrives in
+                the same whitelist spread (`toDomProps` forwards the whole `aria-`
+                family). Deliberately no extra `role="group"` wrapper: there is no
+                group here, and adding one would announce a container that holds a
+                single button. */}
+            <div
+              {...dropzoneDomProps}
+              {...dropHandlers}
+              onClick={() => inputRef.current?.click()}
+              className={`
+                flex flex-col items-center justify-center gap-2 p-6 
+                border-2 border-dashed rounded-lg cursor-pointer
+                transition-colors duration-200
+                ${isDragOver 
+                  ? 'border-primary bg-primary/5 text-primary' 
+                  : 'border-muted-foreground/25 hover:border-primary/50 text-muted-foreground hover:text-foreground'}
+              `}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  inputRef.current?.click();
+                }
+              }}
+              // AFTER the spread so this widget's own computation wins (#3222).
+              aria-invalid={!!error}
+            >
+              <Upload className={`size-8 ${isDragOver ? 'text-primary' : 'text-muted-foreground'}`} />
+              <div className="text-center">
+                <p className="text-sm font-medium">
+                  {isDragOver
+                    ? t('fields.file.dropFilesHere', { defaultValue: 'Drop files here' })
+                    : t('fields.file.dragDropHere', { defaultValue: 'Drag & drop files here' })}
+                </p>
+                <p className="text-xs text-muted-foreground mt-1">
+                  {cameraEnabled
+                    ? t('fields.file.browseHintCamera', { defaultValue: 'or click to browse • use the camera button below' })
+                    : t('fields.file.browseHint', { defaultValue: 'or click to browse' })}
+                </p>
+              </div>
+            </div>
 
-        {nativePickOffered && (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className={cn('w-full', PHONE_TOUCH_HEIGHT)}
-            onClick={(e) => {
-              e.stopPropagation();
-              void pickNative(false);
-            }}
-            data-testid="file-field-library-button"
-          >
-            <Images className="size-4 mr-2" />
-            {t('fields.file.choosePhoto', { defaultValue: 'Choose photo' })}
-          </Button>
+            {photoButtons}
+          </>
         )}
 
         {/* Upload progress indicator */}

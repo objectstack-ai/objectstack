@@ -34,6 +34,7 @@ import {
   AUDIT_TIMESTAMP_COLUMNS, canonicalTimeOfDay, normalizeSqliteDatetimeOutput, presentAuditTimestampOutput,
 } from './sql-driver-top-level.js';
 import type { SqlDriver } from './sql-driver.js';
+import { presentRecordKey } from './exact-integer-read.js';
 import { isDateOnInstantColumn, utcMidnightOfDay } from './date-on-instant-column.js';
 
 /**
@@ -627,6 +628,12 @@ export class SqliteSerialisationFacet {
       for (const field of numericFields) {
         const v = data[field];
         if (typeof v === 'string' && v.trim() !== '') {
+          // The key is the row's address, not a quantity: read as the nearest
+          // double it would address another row (see `presentRecordKey`).
+          if (field === 'id') {
+            data[field] = presentRecordKey(v);
+            continue;
+          }
           const n = Number(v);
           if (!Number.isNaN(n)) data[field] = n;
         }

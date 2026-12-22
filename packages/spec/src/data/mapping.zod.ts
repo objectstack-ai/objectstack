@@ -484,9 +484,8 @@ export const MappingSchema = lazySchema(() => strictObject({
    *   mapping's `mode` / `upsertKey`, which must be `upsert` with a key (the
    *   mapping's refinement below, ADR-0153 D4). What a source DELETE does is
    *   `deletePolicy` / `deletedField` (ADR-0153 D3), read by the pull's
-   *   delete marking; how the read action pages is `paging` (D2), declared
-   *   spec-first and `planned` in the liveness ledger until the P2 engine
-   *   card's paging loop reads it.
+   *   delete marking; how the read action pages is `paging` (D2), read by the
+   *   pull's page reader.
    *
    * EXECUTED WHEN A JOB PULLS IT: `@objectstack/service-automation`'s
    * connector sync executor (`pullConnectorSource`, on the `automation`
@@ -495,7 +494,7 @@ export const MappingSchema = lazySchema(() => strictObject({
    * `pull` names this mapping (`JobSchema.pull`) drives it on the job's
    * schedule, as the organization the job declares; the binding alone moves
    * no rows, which the `.describe()` below says where an author reads it. A
-   * pull makes ONE action call and reads ONE response (see `watermark`).
+   * pull reads every page `paging` declares, and one response without it.
    * `sourceFormat` keeps governing the manual import door; a pulled row is
    * the connector's JSON record.
    */
@@ -544,22 +543,30 @@ export const MappingSchema = lazySchema(() => strictObject({
       },
     }, {
       field: z.string().min(1).describe(
-        'Field of the pulled record holding its last-modified timestamp. The next pull\'s starting '
-        + 'point is read from the TARGET: the highest value stored in the field a `fieldMapping` entry '
-        + 'copies this field onto (transform `none`); a field no entry maps that way is refused at pull time',
+        'Field of the pulled record holding its last-modified timestamp. A pull that reads to its end commits '
+        + 'a read position: the highest value it wrote to the target field a `fieldMapping` entry copies this '
+        + 'field onto (transform `none`), and the next pull starts there. On a `datetime` or `date` target it is '
+        + 'never past the moment the read began, so a record changed while the pages are read is read by the next '
+        + 'pull; a source whose clock runs behind the server\'s can still lose a change made inside that '
+        + 'difference. A number or text target has no clock to compare with: whatever the paging style, `cursor` '
+        + 'included, a record changed after its page was read is lost to every later incremental pull when the '
+        + 'run also read a higher value. Prefer a last-modified timestamp, or pull the full set. A field no entry '
+        + 'maps that way is refused at pull time, and so is a pulled record with no value in this field',
       ),
       param: z.string().min(1).describe(
-        'Query parameter of the read action that receives that starting point',
+        'Query parameter of the read action that receives that starting point; not sent while no position is '
+        + 'committed. A pull refuses one that `paging.param` names too',
       ),
     }).optional().describe(
-      'Timestamp-incremental pull; omitted ⇒ every pull reads the full set. Either way a pull makes ONE '
-      + 'action call and reads ONE response: the connector\'s paging is not followed, so a paged endpoint '
-      + 'yields its first page only — and an incremental pull over a newest-first paged endpoint moves its '
-      + 'starting point past the pages it never read',
+      'Timestamp-incremental pull; omitted ⇒ every pull reads the full set. The position is committed once, '
+      + 'after the last page: a pull that is refused or stops part-way commits nothing, and the next one reads '
+      + 'again from the last committed position (from the source\'s start when there is none). Declare `paging` '
+      + 'when the endpoint pages. Without it a pull makes ONE action call and reads ONE response, so a paged '
+      + 'endpoint yields its first page only — and an incremental pull over a newest-first paged endpoint '
+      + 'commits a position past the pages it never read',
     ),
-    // ADR-0153 D2 — the connector's declared paging convention. Declared
-    // spec-first: the pull's paging loop is the P2 engine card's, so the
-    // liveness row is `planned` and warns its author until that reader lands.
+    // ADR-0153 D2 — the connector's declared paging convention, read by the
+    // pull's page reader (`@objectstack/service-automation`).
     // `style`'s companions are judged by the block's own refinement below.
     paging: strictObject({
       surface: 'this connector source’s paging',
@@ -582,7 +589,8 @@ export const MappingSchema = lazySchema(() => strictObject({
       nextPath: z.string().min(1).optional().describe(
         'Dot path, within the action\'s result, to the next cursor (`cursor`, where it is required) or to '
         + 'the "more pages" marker (`page` / `offset`, optional: without it a pull stops at the first page '
-        + 'that carries no records); refused beside `none`',
+        + 'that carries no records). Absent, null, false or empty text there ends the read, so a misspelt path '
+        + 'reads as a source with one page. Refused beside `none`',
       ),
     }).superRefine((paging, ctx) => {
       if (paging.style === 'none') {
@@ -616,7 +624,14 @@ export const MappingSchema = lazySchema(() => strictObject({
       }
     }).optional().describe(
       'The connector\'s paging convention: page, cursor or offset, or `none` for a source whose one '
-      + 'response is the whole set. Omitted ⇒ a pull reads one response and does not treat it as complete',
+      + 'response is the whole set. A pull reads every page before it commits a read position, and a full pull '
+      + 'that read to its last page marks the rows the source no longer has. A source that answers a cursor or '
+      + 'a page again is refused, never read for ever. `cursor` is the safe style where the source has one: '
+      + 'the list of a `page` or `offset` source can shift while it is read, and a record that moves onto a page '
+      + 'already read is not read. The position is committed past it, so no later incremental pull asks for it, '
+      + 'and a full pull can mark it deleted, although it is live, until the next full pull reads it. Sorting '
+      + 'newest first by the watermark field avoids that for a record changed during the read, not for one '
+      + 'removed at the source: a removal shifts the later pages in any order. Omitted ⇒ a pull reads one response and does not treat it as complete',
     ),
     ...sourceDeleteFields(),
   }).optional().describe(

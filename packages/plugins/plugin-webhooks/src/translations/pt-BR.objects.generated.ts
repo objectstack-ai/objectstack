@@ -128,5 +128,13 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         label: "Entregas recentes"
       }
     }
+  },
+  sys_http_delivery: {
+    fields: {
+      webhook_id: {
+        label: "Webhook",
+        help: "O webhook que enviou esta entrega. Vazio para uma chamada de fluxo e para um webhook declarado no código, que não tem registro próprio."
+      }
+    }
   }
 };
