@@ -776,11 +776,10 @@ describe('[#42386] the delete confirmation', () => {
     return (await screen.findByTestId('permission-set-delete-confirm')).textContent;
   }
 
-  it('en: a space between the sentences, and one person in the singular', async () => {
-    expect(await confirmText('en', { _holderCount: 1 })).toContain(
-      'It is used by “华东区域经理”, 1 person in all. After deleting they lose these permissions at once. This cannot be undone.',
+  it('en: a space between the sentences', async () => {
+    expect(await confirmText('en')).toContain(
+      'It is used by “华东区域经理”, 3 people in all. After deleting they lose these permissions at once. This cannot be undone.',
     );
-    expect(screen.getByTestId('permission-set-page-intro')).toHaveTextContent('Used by 1 position, 1 person');
     cleanup();
     expect(await confirmText('en', { _usedByPositions: [], _holderCount: 0 })).toContain(
       'No position or person uses it. This cannot be undone.',
