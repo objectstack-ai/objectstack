@@ -24,11 +24,11 @@
 import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { AiAgentRun } from '@objectstack/spec/api';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { formatDateTimeCompactParts } from '@object-ui/core';
 import { I18nProvider, LocalizationProvider } from '@object-ui/i18n';
 import { t } from '../i18n';
-import type { AiAgentRun } from '@objectstack/spec/contracts';
 import { AgentRunsPanel } from './AgentRunsPanel';
 import { FlowRunsPanel } from './FlowRunsPanel';
 import { JobPreview } from './JobPreview';
@@ -88,18 +88,9 @@ const AGENT_RUN: AiAgentRun = {
   writeBack: 'written',
 };
 
-function agentRuns(startedAt = INSTANT): React.ReactNode {
-  return (
-    <AgentRunsPanel
-      state={{ status: 'ready', runs: [{ ...AGENT_RUN, startedAt }] }}
-      selection={{ statuses: [], trigger: 'all' }}
-      onSelectionChange={() => {}}
-      onLoadMore={() => {}}
-      onReload={() => {}}
-      locale="en-US"
-    />
-  );
-}
+const agentRuns = (startedAt = INSTANT) => (
+  <AgentRunsPanel variant="full" state={{ status: 'ready', runs: [{ ...AGENT_RUN, startedAt }], loadingMore: false }} />
+);
 
 /** The five fire times of `schedule` at {@link NOW}, as the list shows them. */
 const NOW = '2026-12-21T21:30:00.000Z';

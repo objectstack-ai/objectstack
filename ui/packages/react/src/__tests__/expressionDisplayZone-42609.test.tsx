@@ -61,7 +61,7 @@ describe('an expression on screen when the display zone arrives (objectstack#426
     expect(container.textContent).toBe('22 05:04');
   });
   it('a tree that names no DATEFORMAT is not rendered again', () => {
-    const plain = { type: 'probe-42609-box', children: [{ type: 'probe-42609-box', title: '${at}' }] } as never;
+    const plain = { type: 'probe-42609-box', children: [{ type: 'probe-42609-box', content: '${at}' }] } as never;
     render(<PredicateScopeProvider scope={SCOPE}><SchemaRenderer schema={plain} /></PredicateScopeProvider>);
     drawn.length = 0;
     act(() => setDisplayTimeZone('Asia/Shanghai'));
