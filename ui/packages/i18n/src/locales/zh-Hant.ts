@@ -5302,6 +5302,7 @@ const zhHant = {
       dataset: '資料集',
       metrics: '指標',
       noAddedFilter: '未在資料集定義之外新增篩選條件',
+      nonMetricReading: '非指標口徑',
     },
     recordCitations: {
       title: '引自記錄',

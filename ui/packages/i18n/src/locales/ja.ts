@@ -5039,6 +5039,7 @@ const ja = {
       dataset: 'データセット',
       metrics: '指標',
       noAddedFilter: 'データセットの定義に追加されたフィルターなし',
+      nonMetricReading: '指標定義外の集計',
     },
     recordCitations: {
       title: 'レコードからの引用',

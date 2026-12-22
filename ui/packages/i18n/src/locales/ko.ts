@@ -5036,6 +5036,7 @@ const ko = {
       dataset: '데이터셋',
       metrics: '지표',
       noAddedFilter: '데이터셋 정의에 추가된 필터 없음',
+      nonMetricReading: '지표 외 집계',
     },
     recordCitations: {
       title: '레코드에서 인용',

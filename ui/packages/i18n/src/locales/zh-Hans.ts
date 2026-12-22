@@ -5302,6 +5302,7 @@ const zh = {
       dataset: '数据集',
       metrics: '指标',
       noAddedFilter: '未在数据集定义之外添加筛选条件',
+      nonMetricReading: '非指标口径',
     },
     recordCitations: {
       title: '引自记录',

@@ -6,7 +6,7 @@
  * What is pinned: an aggregate block round-trips, and so does the
  * single-record block an older producer sent from `get_record`; an optional
  * key sent as `null` is refused; `scope` is required and closed to its two
- * values, `all_records` included; the aggregation function is closed; a key a
+ * values, `all_records` included; `nonMetricReading` is `true` or absent; the aggregation function is closed; a key a
  * newer producer adds is stripped, not refused; a `line` past the producer's
  * 280-character budget still parses; the tool roster is the four tools,
  * without `get_record`.
@@ -91,6 +91,20 @@ describe('ObjectQuerySourceSchema', () => {
     const r = ObjectQuerySourceSchema.safeParse(withoutScope);
     expect(r.success).toBe(false);
     expect(r.error?.issues.map((i) => [i.path.join('.'), i.code])).toEqual([['scope', 'invalid_value']]);
+  });
+
+  it('round-trips the non-metric marker, and a plain read carries none', () => {
+    const block: ObjectQuerySource = { ...aggregateBlock, nonMetricReading: true };
+    expect(ObjectQuerySourceSchema.parse(block)).toEqual(block);
+    expect(ObjectQuerySourceSchema.parse(aggregateBlock)).not.toHaveProperty('nonMetricReading');
+  });
+
+  it('refuses a non-metric marker other than `true`: absence is the only other state', () => {
+    for (const nonMetricReading of [false, null, 'true', 1]) {
+      const r = ObjectQuerySourceSchema.safeParse({ ...aggregateBlock, nonMetricReading });
+      expect(r.success, String(nonMetricReading)).toBe(false);
+      expect(paths(r), String(nonMetricReading)).toEqual(['nonMetricReading']);
+    }
   });
 
   it('refuses an unknown aggregation function', () => {
