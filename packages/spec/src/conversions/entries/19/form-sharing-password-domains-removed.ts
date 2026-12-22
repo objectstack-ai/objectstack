@@ -29,7 +29,7 @@ import { type Dict, isDict, stripKeys } from '../shared.js';
  * forms, so a stored row CAN carry them. **Retired from the load path from
  * day one**: a live author meets the parse's prescription, and this entry
  * serves stored-row rehydration, assembled artifacts and
- * `os migrate meta --from 18`. Idempotent by construction (`stripKeys`).
+ * `os migrate meta --from 19.0`. Idempotent by construction (`stripKeys`).
  *
  * Applies AFTER `view-forms-to-form-items` (ADR-0159 D7), as the form view's
  * other deletes do: the move hands each form a source authors in `views[]` to
