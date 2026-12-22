@@ -524,7 +524,7 @@ library's own writes cannot satisfy, whichever package carries it:
 | `required: true`, or `storage.notNull: true`, with no default, with an empty default or with `defaultValue: 'current_user'` (nobody is signed in when a person signs up) | A default that is not empty, or drop the setting and ask the person for the value later |
 | `requiredWhen` that is true for a new person, with no default | A condition that is false on a new row, or a default |
 | A default the field itself refuses, such as one below its `min` | A default inside the field's own bounds |
-| `unique: true` on a field with a fixed default, or a unique index whose fields all hold the same value for every new person (`role` on `sys_user`, for example) | Drop the default, or add a field that differs per person, such as `email`, to the index |
+| `unique: true` on a field with a fixed default, or a unique index whose fields all hold the same value for every new person (`email_verified` on `sys_user`, for example) | Drop the default, or add a field that differs per person, such as `email`, to the index |
 
 ```ts
 // Refused: every sign-up would fail.
