@@ -7,7 +7,7 @@
 feat(spec): an answer's `source` block can say its figures are a non-metric reading, and the chat labels it
 
 Clause-②: yes (widening)
-Metadata-protocol: none
+Metadata-protocol: added
 
 `ObjectQuerySourceSchema` gains the optional `nonMetricReading: true`. A producer sets it when a question about a business metric was answered from an object query instead of a governed dataset metric (ADR-0149 D3 rule 4). Until now only the text of `source.line` said so.
 
