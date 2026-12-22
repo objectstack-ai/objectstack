@@ -832,4 +832,29 @@ describe('[#42386] the delete confirmation', () => {
       '正在被「华东区域经理」使用，要先从这些岗位中移出，才能删除。删除后无法恢复。',
     );
   });
+
+  it.each([
+    ['en', 1, 'No position uses it. 1 person holds it directly. After deleting they lose these permissions at once. This cannot be undone.'],
+    ['en', 2, 'No position uses it. 2 people hold it directly. After deleting they lose these permissions at once. This cannot be undone.'],
+    ['zh-CN', 2, '没有岗位使用。有 2 人直接持有。删除后他们立即失去这些权限。删除后无法恢复。'],
+  ])('%s: a set %i hold directly and no position uses is never said to be unused', async (locale, n, sentence) => {
+    const text = await confirmText(locale, { _usedByPositions: [], _holderCount: n, _directHolderCount: n });
+    expect(text).toContain(sentence);
+    expect(text).not.toContain(permissionSetsCopy(locale)['delete.unused']);
+  });
+
+  it.each([
+    ['en', 'No position uses it. Whether anyone holds it could not be read. After deleting, anyone who does loses these permissions at once. This cannot be undone.'],
+    ['zh-CN', '没有岗位使用。没能读取是否有人持有它。如果有，删除后他们立即失去这些权限。删除后无法恢复。'],
+  ])('%s: holders the server did not count are said as unknown, not as nobody', async (locale, sentence) => {
+    const text = await confirmText(locale, { _usedByPositions: [], _holderCount: null, _directHolderCount: null });
+    expect(text).toContain(sentence);
+    expect(text).not.toContain(permissionSetsCopy(locale)['delete.unused']);
+  });
+
+  it('a set served with no usage at all claims nothing about positions or people', async () => {
+    const text = await confirmText('en', { _usedByPositions: undefined, _holderCount: undefined, _directHolderCount: undefined });
+    expect(text).toContain('Whether anyone holds it could not be read.');
+    expect(text).not.toContain('No position');
+  });
 });

@@ -65,6 +65,7 @@ import { GRANT_OBJECT, GRANT_SET_FIELD, exceptionRowsOf } from './exceptions/exc
 import { joinSentences } from '../positions/PositionPage.js';
 import { isWriteConflict, refusalSentence } from '../positions/positionWrites.js';
 import { refusedForHierarchyScope, usePermissionSetsCopy, type PermissionSetsC } from './permissionSetsCopy.js';
+import { holdersWithoutPosition } from './permissionSetDeleteCopy.js';
 import {
   anchorGuardOf,
   anchorsOf,
@@ -747,11 +748,9 @@ export function PermissionSetPage(): React.ReactElement {
           testId="permission-set-delete-confirm"
           title={c('delete.title', { label })}
           body={joinSentences(locale, [
-            used.length > 0
-              ? c('delete.used', { positions: used.map((p) => positionLabel(data.positionsByName, p)).join(c('delete.listSep')) })
-              : direct
-                ? c('delete.direct', { n: direct })
-                : c('delete.unused'),
+            ...(used.length > 0
+              ? [c('delete.used', { positions: used.map((p) => positionLabel(data.positionsByName, p)).join(c('delete.listSep')) })]
+              : (holdersWithoutPosition(locale, set) ?? [c('delete.unused')])),
             c('delete.final'),
           ])}
           confirm={c('delete.confirm')}
