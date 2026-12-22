@@ -38,7 +38,9 @@
  *    of its own, as the `create-objectstack` template's `exportsOf(…)` does
  *    (`authored-source-wrappers.ts` holds the exact shape) — and the
  *    `@objectstack/spec` `define*` helpers and `.create` factories, which the
- *    authored-source load hands their argument through;
+ *    authored-source load hands their argument through, and the `Field.*`
+ *    helpers that spread their config over what they add
+ *    ({@link FIELD_CONFIG_ARGUMENT});
  *  - through `composeStacks([…])`, only into an artifact package body:
  *    `packages[i].manifest.<key>` is read from input i the way composition
  *    assembles the body (see {@link packageBodyKeys}), and only when every
@@ -49,6 +51,10 @@
  *    that site (a helper that parsed, defaulted or rebuilt it fails the match);
  *  - every binding the walk crossed must have no reference other than the
  *    walk's own, so the edit cannot change a second use of the same literal.
+ *    One reference is not a second use: the object handed to `defineSeed` of
+ *    `@objectstack/spec`, which reads a known few of its keys and keeps none of
+ *    it. An edit at a key it does read ({@link SEED_HELPER_READS}) is still
+ *    refused.
  *
  * Anything else — a computed value, a spread, a call to any other helper, a
  * shared binding, a file under `node_modules` or outside the project, a key
@@ -171,10 +177,16 @@ export interface WrittenSite {
   line: number;
   /**
    * For an entry that moves content to another place of the stack
-   * ({@link moveDestination}): where the destination was written, as the file
-   * read before the write (the literal the new key went into).
+   * ({@link moveDestination}, {@link moveSource}): where the destination was
+   * written, as the file read before the write (the literal the new key went
+   * into).
    */
   movedTo?: { file: string; line: number };
+  /**
+   * For an entry reported at its destination ({@link moveSource}): the path the
+   * content was taken from, which is what `file` and `line` point at.
+   */
+  movedFrom?: string;
 }
 
 /** A mechanical change left for the author, with the reason it was not written. */
@@ -403,6 +415,11 @@ function isPrefix(prefix: readonly Segment[], path: readonly Segment[]): boolean
   return prefix.length <= path.length && prefix.every((s, i) => s === path[i]);
 }
 
+/** Whether one path is at, inside or around the other. */
+function overlaps(a: readonly Segment[], b: readonly Segment[]): boolean {
+  return isPrefix(a, b) || isPrefix(b, a);
+}
+
 function sameParent(a: readonly Segment[], b: readonly Segment[]): boolean {
   return a.length === b.length && a.length > 0 && isPrefix(a.slice(0, -1), b);
 }
@@ -494,7 +511,7 @@ export function diffStacks(before: unknown, after: unknown, path: Segment[] = []
  *     the source, and both sit under the subject two steps above the entry.
  */
 const ATTRIBUTION_RULES: ReadonlyArray<(applied: readonly Segment[], change: readonly Segment[]) => boolean> = [
-  (applied, change) => isPrefix(applied, change) || isPrefix(change, applied),
+  overlaps,
   (applied, change) => sameParent(applied, change),
   (applied, change) => applied.length >= 3 && isPrefix(applied.slice(0, -2), change),
 ];
@@ -514,7 +531,7 @@ function explainingEntries(
   change: readonly Segment[],
   moveEnds: readonly (readonly (readonly Segment[])[])[] = [],
 ): number[] {
-  const moved = moveEnds.flatMap((ends, i) => (ends.some((d) => isPrefix(d, change) || isPrefix(change, d)) ? [i] : []));
+  const moved = moveEnds.flatMap((ends, i) => (ends.some((end) => overlaps(end, change)) ? [i] : []));
   for (const [at, rule] of ATTRIBUTION_RULES.entries()) {
     const hits = appliedPaths.flatMap((p, i) => (rule(p, change) ? [i] : []));
     if (at === 0) hits.push(...moved);
@@ -2437,9 +2454,11 @@ export async function planAuthoredSourceWrite(input: AuthoredSourceWriteInput): 
       };
       return { refusal: own ?? entangled };
     }
-    // The line of a member that was there (a rename's old key, a removed or
-    // rewritten value) over the line of the literal a new key went into.
-    const at = mine.find((ci) => !isAddition(changes[ci]!)) ?? mine[0]!;
+    // The line of a member that was there (a move's source, a rename's old key,
+    // a removed or rewritten value) over the line of the literal a new key went
+    // into.
+    const at = (sources[i] ? mine.find((ci) => overlaps(sources[i]!, changes[ci]!.path)) : undefined)
+      ?? mine.find((ci) => !isAddition(changes[ci]!)) ?? mine[0]!;
     const r = resolved.get(at)!;
     return { file: graph.rel(r.container.node.file), line: r.line };
   };
@@ -2483,11 +2502,11 @@ export async function planAuthoredSourceWrite(input: AuthoredSourceWriteInput): 
       // An entry reported at its destination names its source in `from`.
       const dest = destinations[i] ?? (sources[i] ? appliedPaths[i]! : null);
       const at = dest
-        ? (changesOf.get(componentOf(i)) ?? []).find((ci) => isPrefix(dest, changes[ci]!.path) || isPrefix(changes[ci]!.path, dest))
+        ? (changesOf.get(componentOf(i)) ?? []).find((ci) => overlaps(dest, changes[ci]!.path))
         : undefined;
       const r = at === undefined ? undefined : resolved.get(at);
       const movedTo = r ? { file: graph.rel(r.container.node.file), line: r.line } : undefined;
-      written.push({ application, file: site.file, line: site.line, ...(movedTo ? { movedTo } : {}) });
+      written.push({ application, file: site.file, line: site.line, ...(movedTo ? { movedTo } : {}), ...(sources[i] ? { movedFrom: formatPath(sources[i]!) } : {}) });
     }
   }
 
