@@ -8,7 +8,7 @@
 
 feat(plugin-security)!: a permission set given to a person directly must state its end date and its reason
 
-Clause-②: no (narrowing)
+Clause-②: yes (narrowing) — widened: three new exports of `@objectstack/core` (`ACCOUNT_CREATION_GRANT`, `markAccountCreationGrant`, `isAccountCreationGrantFor`); narrowed: the `sys_user_permission_set` write doors
 Metadata-protocol: semantic
 Skills-docs: follow-up #42755
 
@@ -27,4 +27,4 @@ What to change: send `valid_until` and `reason` with every grant your scripts, f
 
 The last-administrator guard's refusal now says how to leave a platform administrator with no end date: create another user with the `admin_full_access` set, or declare a platform owner in `OS_PLATFORM_OWNER_EMAIL`.
 
-`@objectstack/core` exports `markAccountCreationGrant` and `isAccountCreationGrantFor`, the server-side mark the two account-creation routes set on their own write. A request cannot set it.
+`@objectstack/core` exports `ACCOUNT_CREATION_GRANT`, `markAccountCreationGrant` and `isAccountCreationGrantFor`, the server-side mark the two account-creation routes set on their own write. A request cannot set it.
