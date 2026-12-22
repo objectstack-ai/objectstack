@@ -42,6 +42,10 @@
  * on a record the agent can read answers the same code with the security
  * layer's own technical sentence; the mark keeps the user-facing one.
  *
+ * An update that also declares `ai.requiresConfirmation: true` is marked the
+ * same for a person or a delegated agent. Its run may ask for the confirmation
+ * first; confirming does not make the write allowed.
+ *
  * This is a mark and nothing else: nothing is hidden, and the run doors do not
  * read it.
  */
