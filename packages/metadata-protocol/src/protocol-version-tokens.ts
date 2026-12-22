@@ -5,8 +5,9 @@
 //
 // A MOVE, not a redesign: every declaration below is byte-identical to the text that stood
 // above `ObjectStackProtocolImplementation`; only the imports and the export list at the foot
-// are new. `protocol.ts` re-exports what it exported. One docblock has changed since the move:
-// `ConcurrentUpdateError`'s sentence on a row the caller does not read (see `assertVersionOf`).
+// are new. `protocol.ts` re-exports what it exported. One docblock has changed since the move,
+// `ConcurrentUpdateError`'s: on a row the caller does not read (see `assertVersionOf`), and on the
+// compare being atomic (#42745).
 
 /**
  * Simple hash function for ETag generation (browser-compatible)
@@ -35,13 +36,12 @@ function simpleHash(str: string): string {
  * a token; a caller read that is refused propagates as that refusal (#23586,
  * see `assertVersionOf`).
  *
- * NOTE: This is an *application-level* compare-and-set — not an atomic
- * storage-layer CAS. There is a small TOCTOU window between the version
- * check and the subsequent write. For the conflict frequency this targets
- * (different users seconds-to-minutes apart in B2B record editing) this
- * is more than adequate; a future revision can push the check into the
- * driver's UPDATE statement (`WHERE id=? AND updated_at=?`) for true
- * atomicity.
+ * The compare is atomic (#42745): the check the door makes first is a read, and
+ * the version it compared then rides the write as the engine's `expect`, in the
+ * UPDATE's or DELETE's own WHERE, so of several requests holding one token one
+ * lands and the rest get this error. `versionPrecondition` and
+ * `settleLostVersion` in `protocol-record-reads.ts` name the cases that still rest on the read alone.
+ * Versions compare at 1 ms, the grain a read of `updated_at` presents.
  */
 export class ConcurrentUpdateError extends Error {
     readonly code = 'CONCURRENT_UPDATE';

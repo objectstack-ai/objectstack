@@ -115,7 +115,7 @@ function protocolOver(ql: ObjectQL, meta: Harness['meta']): ConnectorPullProtoco
 /** A managed SQLite target and an external SQLite datasource `erp` holding `ERP_ORDERS`. */
 async function harness(
     rows: Array<{ no: string; at: string | null; amount?: number; org?: string }>,
-    over: { source?: Rec; target?: Rec; mapping?: Rec; runs?: boolean; logger?: Rec; objects?: Rec[] } = {},
+    over: { source?: Rec; target?: Rec; mapping?: Rec; runs?: boolean; logger?: Rec; objects?: Rec[]; keyColumn?: 'text' | 'integer' } = {},
     setup?: (ql: ObjectQL) => void,
 ): Promise<Harness> {
     const ql = new ObjectQL();
@@ -128,7 +128,7 @@ async function harness(
     ql.registerDriver(erp);
     ql.registerDatasourceDef(ERP_DEF as any);
     await ql.init();
-    await erp.knex.raw('create table ERP_ORDERS (ORDER_NO text primary key, UPDATED_AT text, AMOUNT integer, ORG text)');
+    await erp.knex.raw(`create table ERP_ORDERS (ORDER_NO ${over.keyColumn ?? 'text'} primary key, UPDATED_AT text, AMOUNT integer, ORG text)`);
     for (const r of rows) {
         await erp.knex.raw('insert into ERP_ORDERS values (?, ?, ?, ?)', [r.no, r.at, r.amount ?? 1, r.org ?? DEFAULT_ORGANIZATION_ID]);
     }
@@ -203,6 +203,51 @@ describe('[ADR-0153 D1] a datasourceSource pull, end to end (built-in read path)
         const second = await pullConnectorSource(h.deps, { mapping: MAPPING.name, context: SYSTEM });
         expect({ created: second.summary.created, updated: second.summary.updated }).toEqual({ created: 0, updated: 3 });
         expect((await copies(h.ql)).find((r) => r.external_no === 'A-2')).toEqual({ external_no: 'A-2', amount: 25, updated_at: at(4000) });
+    });
+
+    // The build refuses an integer key wider than 15 digits; this source holds wider values than it declares.
+    const WIDE_KEYED = { ...SOURCE, fields: { ...SOURCE.fields, id: { name: 'id', label: 'No', type: 'number', scale: 0, precision: 15 } } };
+    const NEIGHBOURS = [
+        { no: '9007199254740992', at: at(1000), amount: 10 },
+        { no: '9007199254740993', at: at(2000), amount: 20 },
+    ];
+
+    it('neighbouring 64-bit keys are copied to a text field one row each, digit for digit, on every run', async () => {
+        const h = await harness(NEIGHBOURS, { source: WIDE_KEYED, keyColumn: 'integer' });
+        for (const counts of [{ created: 2, updated: 0 }, { created: 0, updated: 2 }]) {
+            const ran = await pullConnectorSource(h.deps, { mapping: MAPPING.name, context: SYSTEM });
+            expect({ created: ran.summary.created, updated: ran.summary.updated }).toEqual(counts);
+            expect(await h.main.execute('select external_no, _sync_external_id, amount from order_copy order by amount')).toEqual([
+                { external_no: '9007199254740992', _sync_external_id: '9007199254740992', amount: 10 },
+                { external_no: '9007199254740993', _sync_external_id: '9007199254740993', amount: 20 },
+            ]);
+        }
+    });
+
+    it.each([
+        ['the upsertKey field', {}, { external_no: { name: 'external_no', label: 'External no', type: 'number' } }],
+        ['a field beside the upsertKey', {
+            fieldMapping: [...MAPPING.fieldMapping, { source: 'id', target: 'external_copy' }],
+        }, { external_copy: { name: 'external_copy', label: 'External copy', type: 'number' } }],
+    ])('a key past 2^53 copied onto a number field, %s, refuses the run and writes nothing (source_key_not_exact, 400)', async (_name, mapping, fields) => {
+        const h = await harness(NEIGHBOURS, {
+            source: WIDE_KEYED, keyColumn: 'integer',
+            mapping: { ...MAPPING, ...mapping }, target: { ...TARGET, fields: { ...TARGET.fields, ...fields } },
+        });
+        const err = await refusalOf(pullConnectorSource(h.deps, { mapping: MAPPING.name, context: SYSTEM }));
+        expect([err.code, err.status, err.reason]).toEqual(['VALIDATION_ERROR', 400, 'source_key_not_exact']);
+        expect(err.message).toContain(`'${Object.keys(fields)[0]}'`);
+        expect(err.message).toContain('9007199254740992');
+        expect(await copies(h.ql)).toEqual([]);
+    });
+
+    it('CONTROL: a key inside 2^53 is copied onto a number field', async () => {
+        const h = await harness([{ no: '9007199254740991', at: at(1000), amount: 10 }], {
+            source: WIDE_KEYED, keyColumn: 'integer',
+            target: { ...TARGET, fields: { ...TARGET.fields, external_no: { name: 'external_no', label: 'External no', type: 'number' } } },
+        });
+        await pullConnectorSource(h.deps, { mapping: MAPPING.name, context: SYSTEM });
+        expect((await copies(h.ql)).map((r) => r.external_no)).toEqual([9007199254740991]);
     });
 
     it('a mapping that names neither source is refused naming both keys (no_connector_source, 400)', async () => {

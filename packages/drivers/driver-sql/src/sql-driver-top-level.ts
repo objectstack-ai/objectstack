@@ -653,11 +653,12 @@ export const SQLITE_NON_TEMPORAL_TEXT_REFS = 4;
  * function directly instead discloses by omission. That is what
  * `sql-driver-compile-refusal-seam.test.ts` pins: it enumerates this file's
  * direct callers of this function and of {@link withheldFilterError} and holds
- * the first set to three named exceptions — the seam itself, the `'author'`
- * re-issue in {@link SqlDriver.resolveWithheldFilterRefusal}, and
- * {@link unresolvableFilterColumnError}, which is raised from a dialect error
- * AFTER the statement ran and resolves its own provenance by name
- * ({@link unresolvableColumnProvenance}) — and the second to the set its
+ * the first set to four named exceptions — the seam itself, the `'author'`
+ * re-issue in {@link SqlDriver.resolveWithheldFilterRefusal}, and two raised
+ * from a dialect error AFTER the statement ran:
+ * {@link unresolvableFilterColumnError}, which resolves its own provenance by
+ * name ({@link unresolvableColumnProvenance}), and `unreadableComparandError`
+ * (#42834), whose text names no field and no value — and the second to the set its
  * behavioural table drives under all three marks.
  */
 export function unsupportedFilterError(message: string): Error {
@@ -3886,8 +3887,11 @@ export type SqlWindowFunctionQuery = Omit<DriverQuery, 'windowFunctions'> & {
  * differ on a number: the datetime fold turns an epoch INTEGER into ISO text,
  * the audit presenter passes it through (ADR-0074 §3), and a `find()` row
  * takes the latter ([ADR-0053 D-F1], #13973).
+ *
+ * `record_key` is a numeric `id`: a number while one names it exactly, else its
+ * text (`presentRecordKey`).
  */
-export type ReadPresentationKind = 'datetime' | 'date' | 'time' | 'boolean' | 'number' | 'audit_timestamp';
+export type ReadPresentationKind = 'datetime' | 'date' | 'time' | 'boolean' | 'number' | 'record_key' | 'audit_timestamp';
 
 /**
  * Journal modes the driver knows how to ask a file-backed SQLite database for.

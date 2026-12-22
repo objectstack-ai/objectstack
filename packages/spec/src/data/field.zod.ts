@@ -1479,8 +1479,22 @@ const COLUMN_CONSTRAINT_FLAT_KEYS: KeySetGuidance = {
  * compares ONE candidate column with ONE value. `contains`, `in` and `notIn`
  * are left out: a list member or a substring has no single value for a
  * record reference to stand for, and "or empty" over a list has no one reading.
+ * A `{ $record }` naming a LIST has its own operator,
+ * {@link LOOKUP_FILTER_RECORD_LIST_OPERATOR}.
  */
 const LOOKUP_FILTER_SCALAR_COMPARISONS: ReadonlySet<string> = new Set(['eq', 'ne', 'gt', 'lt', 'gte', 'lte']);
+
+/**
+ * [#42083] The one operator that takes a `{ $record }` naming a LIST: the
+ * whole list stands in the reference's place, "none of these".
+ *
+ * `in` is left out on purpose. A reference whose value is empty leaves its
+ * entry out of the query, and only for `notIn` is that the list's own answer:
+ * an empty list excludes no one, so no entry and an empty list offer the same
+ * candidates. Under `in` an empty list admits no one, and leaving the entry
+ * out would offer everyone.
+ */
+const LOOKUP_FILTER_RECORD_LIST_OPERATOR = 'notIn';
 
 /**
  * [#34009] A `$record` path: a field of the record being edited, or one lookup
@@ -1520,12 +1534,18 @@ const LOOKUP_FILTER_RECORD_PATH_RE = /^[a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)?$/
  *   [#34378] A path through or to a MULTI-VALUED field (`isMultiValueField`:
  *   one flagged `multiple: true`, or a multiselect, checkboxes or tags field)
  *   has no single value — `accounts.cb_market` through a `multiple: true`
- *   lookup, `tags`, or `account.markets` ending at one — so it is not resolved,
- *   and `os lint` refuses it (`object-field-ref-unknown`). The picker's
- *   handling of such a path is #34389.
- * - **Operator.** Only the six scalar comparisons
- *   ({@link LOOKUP_FILTER_SCALAR_COMPARISONS}), and the reference is the whole
- *   value: never a member of an `in` / `notIn` list.
+ *   lookup, `tags`, or `account.markets` ending at one — so under a scalar
+ *   comparison it is not resolved, and `os lint` refuses it
+ *   (`object-field-ref-unknown`). The picker's handling of such a path is
+ *   #34389.
+ * - **Operator.** The six scalar comparisons
+ *   ({@link LOOKUP_FILTER_SCALAR_COMPARISONS}) take a path that names ONE
+ *   value; `notIn` ({@link LOOKUP_FILTER_RECORD_LIST_OPERATOR}) takes a path
+ *   that ENDS at a list and sends the whole list, "none of these" (#42083).
+ *   The two do not mix: a single value under `notIn` is refused by lint and
+ *   left out by the picker, as a list under a scalar comparison is, and a hop
+ *   THROUGH a multi-valued lookup reads no one row under either. The
+ *   reference is the whole value: never a member of an `in` / `notIn` list.
  * - **Where it resolves.** Two hosts, each holding ONE record:
  *   - a record form, whatever its layout (the auto layout, authored or
  *     field-group sections, a modal, drawer, tabbed or wizard form, a
@@ -1539,7 +1559,9 @@ const LOOKUP_FILTER_RECORD_PATH_RE = /^[a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)?$/
  *     names a field of the hop's row: `viewer.reassign_refused_user_id` on an
  *     approval request (maintainer ruling 7722908200 「D 服务端给出「不能转给谁」」:
  *     the server says who may not take the reassignment, and the dialog's
- *     picker filters on that served value).
+ *     picker filters on that served value). A leaf declared `tags` is a list,
+ *     so it pairs with `notIn`: `viewer.reassign_refused_user_ids`, which the
+ *     Reassign picker reads.
  *
  *   Every other picker host leaves every `{ $record }` entry out — inline
  *   edit on a record page, a record page's related list, and a picker with no
@@ -1549,7 +1571,7 @@ const LOOKUP_FILTER_RECORD_PATH_RE = /^[a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)?$/
  *   leaves their `{ $record }` entries out, since the row it holds is not a
  *   record being edited.
  * - **An empty value.** When the referenced value is empty (null, unset, an
- *   empty string, or a hop whose lookup is unset) or cannot be read (the
+ *   empty string, an empty list, or a hop whose lookup is unset) or cannot be read (the
  *   hop's row or field does not come back, no object is named for the hop,
  *   or the host has no single-row reader), the entry is left out of the
  *   candidate query, so a quote whose account has no market is offered
@@ -1587,8 +1609,10 @@ export const LookupFilterRecordReferenceSchema = lazySchema(() => strictObject({
   + 'The picker replaces it with that value before querying; unlike { $field }, which names a column of the candidate row. '
   + 'A path whose first field, or whose leaf behind the hop, holds a list or an object rather than one value has no '
   + 'single value: a multi-valued field (one flagged `multiple: true`, or a multiselect, checkboxes or tags field) '
-  + 'or a structured one (json, address, location, repeater and the like). It is not resolved; in a field\'s own '
-  + 'lookupFilters, and in an action param\'s, lint refuses it (`object-field-ref-unknown`).',
+  + 'or a structured one (json, address, location, repeater and the like). Under eq, ne, gt, lt, gte or lte it is '
+  + 'not resolved; in a field\'s own lookupFilters, and in an action param\'s, lint refuses it '
+  + '(`object-field-ref-unknown`). Under notIn the path is the other way round: it must end at a multi-valued field '
+  + '(or a `tags` leaf of an attachedOnRead block), and the whole list is sent; a single value there is refused by lint.',
 );
 
 export type LookupFilterRecordReference = z.input<typeof LookupFilterRecordReferenceSchema>;
@@ -1606,9 +1630,10 @@ function isLookupFilterRecordReferenceShape(value: unknown): value is Record<str
 
 /**
  * [#34009] The cross-key rules of one `lookupFilters` entry: a `{ $record }`
- * value is well formed, pairs with a scalar comparison and is never a list
- * member; `orEmpty` pairs with a scalar comparison. Issues sit at the
- * offending key.
+ * value is well formed, pairs with a scalar comparison or with `notIn`
+ * (#42083) and is never a list member; `orEmpty` pairs with a scalar
+ * comparison. Issues sit at the offending key. Whether the path names one
+ * value or a list is not visible here: lint judges that against the object.
  */
 function refuseMalformedLookupFilterEntry(
   entry: { operator: string; value?: unknown; orEmpty?: boolean },
@@ -1620,8 +1645,9 @@ function refuseMalformedLookupFilterEntry(
         ctx.addIssue({
           code: 'custom',
           path: ['value', index],
-          message: 'A { $record } reference is the whole value of an entry, never a member of a list: it stands for ONE value of the record being edited. '
-            + 'Write it as the value of its own entry with eq, ne, gt, lt, gte or lte; a list holds literal values only.',
+          message: 'A { $record } reference is the whole value of an entry, never a member of a list. '
+            + 'Write it as the value of its own entry: with eq, ne, gt, lt, gte or lte when it names one value, with notIn when it names a list; '
+            + 'a written list holds literal values only.',
         });
       }
     });
@@ -1633,11 +1659,11 @@ function refuseMalformedLookupFilterEntry(
         ctx.addIssue({ code: 'custom', path: ['value', ...issue.path], message: issue.message });
       }
     }
-    if (!LOOKUP_FILTER_SCALAR_COMPARISONS.has(entry.operator)) {
+    if (!LOOKUP_FILTER_SCALAR_COMPARISONS.has(entry.operator) && entry.operator !== LOOKUP_FILTER_RECORD_LIST_OPERATOR) {
       ctx.addIssue({
         code: 'custom',
         path: ['value'],
-        message: `A { $record } value pairs only with eq, ne, gt, lt, gte or lte, not with "${entry.operator}": it stands for ONE value of the record being edited. `
+        message: `A { $record } value pairs only with eq, ne, gt, lt, gte or lte (a path that names one value) or notIn (a path that names a list), not with "${entry.operator}". `
           + 'For a list of literal values write the array itself with operator "in" or "notIn".',
       });
     }
@@ -1678,14 +1704,17 @@ export const LookupFilterEntrySchema = lazySchema(() => strictObject({
     'The comparand: a literal (an array for `in` / `notIn`), a date placeholder such as `{today}` or a '
     + '{ $now: true, addDays } comparand for a date relative to today, or a { $record: "path" } reference to the '
     + 'host\'s one record — a field of it, or one lookup hop ("account.cb_market"); a { $record } value pairs '
-    + 'only with eq, ne, gt, lt, gte or lte. In a record form, whatever its layout, the picker sends the referenced '
+    + 'with eq, ne, gt, lt, gte or lte when the path names one value, or with notIn when it names a list (the whole '
+    + 'list is sent; an empty one leaves the entry out). In a record form, whatever its layout, the picker sends the referenced '
     + 'value of the record being edited in place of the reference; in an action\'s parameter dialog opened on one '
     + 'record, a param\'s own entries read the row the dialog was opened on, as served (a path may also name '
     + '`<block>.<leaf>` of the object\'s `attachedOnRead` block); every other picker host leaves the entry out. A '
     + '{ $record } path whose first field, or whose leaf behind the hop, holds a list or an object rather than one '
     + 'value has no single value: a multi-valued field (one flagged `multiple: true`, or a multiselect, checkboxes '
-    + 'or tags field) or a structured one (json, address, location, repeater and the like). It is not resolved; in a '
-    + 'field\'s own lookupFilters, and in an action param\'s, lint refuses it (`object-field-ref-unknown`). '
+    + 'or tags field) or a structured one (json, address, location, repeater and the like). Under those six it is not '
+    + 'resolved, and under notIn a path that ends at anything but a multi-valued field (or a `tags` leaf of an '
+    + 'attachedOnRead block) is not; in a field\'s own lookupFilters, and in an action param\'s, lint refuses both '
+    + '(`object-field-ref-unknown`). '
     + 'A { $record } that '
     + 'reaches a server unresolved is refused (INVALID_FILTER), never read as null.',
   ),
@@ -2697,7 +2726,7 @@ export const FieldSchema = lazySchema(() => {
     + 'are implied: do not list them in `dependsOn`, which also scopes the candidate query by equality '
     + '(`dependsOn: [\'quote_date\']` adds `quote_date = …` to the query over the referenced object). While the value is '
     + 'empty or cannot be read (the hop\'s row or field does not come back, no object is named for the hop, or the host '
-    + 'has no single-row reader), the entry is left out. A { $record } is the whole value, never a member of an `in` / `notIn` list. `orEmpty: true` also matches a candidate whose column is null. A { $record } that reaches a '
+    + 'has no single-row reader), the entry is left out. A { $record } is the whole value, never a member of an `in` / `notIn` list; one that names a list (a multi-valued field) pairs with `notIn` alone. `orEmpty: true` also matches a candidate whose column is null. A { $record } that reaches a '
     + 'server unresolved is refused (INVALID_FILTER), never read as null: by name, naming the field and the path, when '
     + 'it arrives as the eq shorthand on a column other than a date, datetime or time column; any other operator, and '
     + 'eq on a date, datetime or time column, is refused earlier, in generic words. The picker narrows the choice only: '

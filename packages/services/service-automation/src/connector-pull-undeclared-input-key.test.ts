@@ -25,6 +25,7 @@ import {
     ConnectorPullError,
     type ConnectorPullDeps,
 } from './connector-pull.js';
+import { ledgerCommittedAt } from './committed-position.testkit.js';
 
 const silent = { debug() {}, info() {}, warn() {}, error() {} } as unknown as ConnectorPullDeps['logger'];
 
@@ -89,13 +90,14 @@ const REST_REQUEST = {
     },
 };
 
-const STORED = [{ synced_at: '2026-01-02T00:00:00.000Z' }];
+/** The read position an earlier pull committed. */
+const COMMITTED = '2026-01-02T00:00:00.000Z';
 
 function harness(opts: {
     /** Absent ⇒ the action declares no `inputSchema`. */
     inputSchema: Record<string, unknown> | undefined;
     input: Record<string, unknown>;
-    stored?: Array<Record<string, unknown>>;
+    committed?: string;
 }) {
     const writes: unknown[] = [];
     const handler = vi.fn(async (_input: Record<string, unknown>) => ({ status: 200, ok: true, body: [] }) as Record<string, unknown>);
@@ -107,7 +109,7 @@ function harness(opts: {
                 if (type === 'object' && name === 'contact') return { type, name, item: contactObject };
                 return undefined;
             },
-            async findData() { return { records: opts.stored ?? [] }; },
+            async findData() { return { records: [] }; },
             async createData(args) { writes.push(args); return { id: 'new' }; },
             async updateData(args) { writes.push(args); return { id: 'upd' }; },
         },
@@ -123,6 +125,7 @@ function harness(opts: {
         },
         providerOf: (name) => (name === 'crm_api' ? 'openapi' : undefined),
         logger: silent,
+        runs: ledgerCommittedAt(opts.committed),
     };
     return { deps, handler, writes };
 }
@@ -144,7 +147,7 @@ async function refusal(h: ReturnType<typeof harness>): Promise<ConnectorPullErro
 
 describe('[#33894] connector pull — the watermark parameter the door adds is judged like any other input key', () => {
     it('a watermark parameter the operation does not declare is refused, naming it and the OpenAPI fix', async () => {
-        const h = harness({ inputSchema: OPENAPI_LIMIT_ONLY, input: { query: { limit: 50 } }, stored: STORED });
+        const h = harness({ inputSchema: OPENAPI_LIMIT_ONLY, input: { query: { limit: 50 } }, committed: COMMITTED });
         const err = await refusal(h);
         expect(err.message).toContain("'query.since' is not an input the action declares");
         expect(err.message).toContain("watermark parameter 'since'");
@@ -152,7 +155,7 @@ describe('[#33894] connector pull — the watermark parameter the door adds is j
     });
 
     it('an operation that declares no query parameter at all refuses the watermark the same way', async () => {
-        const h = harness({ inputSchema: OPENAPI_NO_QUERY, input: {}, stored: STORED });
+        const h = harness({ inputSchema: OPENAPI_NO_QUERY, input: {}, committed: COMMITTED });
         const err = await refusal(h);
         expect(err.message).toContain("'query' is not an input the action declares");
         expect(err.message).toContain("watermark parameter 'since'");
@@ -162,7 +165,7 @@ describe('[#33894] connector pull — the watermark parameter the door adds is j
         const h = harness({
             inputSchema: OPENAPI_SINCE_DECLARED,
             input: { query: { limit: 50, stale: 'x' } },
-            stored: STORED,
+            committed: COMMITTED,
         });
         const err = await refusal(h);
         expect(err.message).toContain("'query.stale' is not an input the action declares");
@@ -170,13 +173,13 @@ describe('[#33894] connector pull — the watermark parameter the door adds is j
     });
 
     it('CONTROL: once the document declares the watermark parameter, the pull sends it', async () => {
-        const h = harness({ inputSchema: OPENAPI_SINCE_DECLARED, input: { query: { limit: 50 } }, stored: STORED });
+        const h = harness({ inputSchema: OPENAPI_SINCE_DECLARED, input: { query: { limit: 50 } }, committed: COMMITTED });
         await pullConnectorSource(h.deps, { mapping: 'crm_contacts' });
         expect(h.handler).toHaveBeenCalledTimes(1);
         expect(h.handler.mock.calls[0][0]).toEqual({ query: { limit: 50, since: '2026-01-02T00:00:00.000Z' } });
     });
 
-    it('CONTROL: the first pull, with nothing stored yet, sends no watermark and so is not refused for it', async () => {
+    it('CONTROL: the first pull, with no position committed yet, sends no watermark and so is not refused for it', async () => {
         const h = harness({ inputSchema: OPENAPI_LIMIT_ONLY, input: { query: { limit: 50 } } });
         await pullConnectorSource(h.deps, { mapping: 'crm_contacts' });
         expect(h.handler).toHaveBeenCalledTimes(1);
@@ -184,14 +187,14 @@ describe('[#33894] connector pull — the watermark parameter the door adds is j
     });
 
     it('CONTROL: an openapi operation with no parameter and no body declares no inputSchema, so nothing is judged and the watermark is sent', async () => {
-        const h = harness({ inputSchema: undefined, input: {}, stored: STORED });
+        const h = harness({ inputSchema: undefined, input: {}, committed: COMMITTED });
         await pullConnectorSource(h.deps, { mapping: 'crm_contacts' });
         expect(h.handler).toHaveBeenCalledTimes(1);
         expect(h.handler.mock.calls[0][0]).toEqual({ query: { since: '2026-01-02T00:00:00.000Z' } });
     });
 
     it('CONTROL: a rest connector\'s open query section takes the watermark parameter as before', async () => {
-        const h = harness({ inputSchema: REST_REQUEST, input: { method: 'GET', path: '/contacts' }, stored: STORED });
+        const h = harness({ inputSchema: REST_REQUEST, input: { method: 'GET', path: '/contacts' }, committed: COMMITTED });
         await pullConnectorSource(h.deps, { mapping: 'crm_contacts' });
         expect(h.handler).toHaveBeenCalledTimes(1);
         expect(h.handler.mock.calls[0][0]).toEqual({

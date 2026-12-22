@@ -30,7 +30,8 @@ export type TrustedKeysRead =
 
 export async function readTrustedKeys(
   keyIds: readonly string[],
-  opts: { databaseUrl?: string; json: boolean },
+  /** `databaseUrlDatasource`: see {@link bootSchemaStack}'s option of that name. */
+  opts: { databaseUrl?: string; databaseUrlDatasource?: string; json: boolean },
 ): Promise<TrustedKeysRead> {
   const keys = new Map<string, TrustedKeyResolution>();
   if (keyIds.length === 0) return { ok: true, keys };
@@ -39,6 +40,7 @@ export async function readTrustedKeys(
     stack = await bootSchemaStack({
       jsonOutput: opts.json,
       databaseUrl: opts.databaseUrl,
+      databaseUrlDatasource: opts.databaseUrlDatasource,
       extraPlugins: await trustStorePlugins(false),
       deferSchemaDdl: true,
       readOnlyProbe: true,
