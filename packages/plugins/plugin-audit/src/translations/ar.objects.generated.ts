@@ -49,7 +49,8 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
           scim_manager_unresolved: "تعذّر تحديد مدير SCIM",
           restore: "استعادة",
           identity_linked: "ربط هوية",
-          identity_unlinked: "إلغاء ربط هوية"
+          identity_unlinked: "إلغاء ربط هوية",
+          purge: "حذف نهائي من سلة المحذوفات"
         }
       },
       user_id: {

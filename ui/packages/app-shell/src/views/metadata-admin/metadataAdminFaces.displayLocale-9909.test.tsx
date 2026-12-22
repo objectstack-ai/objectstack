@@ -26,6 +26,8 @@
  */
 
 import '@testing-library/jest-dom/vitest';
+// Loaded here so a case's clock does not pay for the source's dynamic import.
+import '@objectstack/spec/kernel';
 import * as React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, cleanup, screen, fireEvent } from '@testing-library/react';
@@ -104,6 +106,8 @@ async function settle(locale: string, node: React.ReactNode, ready: RegExp, act?
 }
 
 const DE_DATETIME = /4\.3\.2020, 15:30:00/;
+/** The shared timestamp face, on the 12-hour clock a `datetime` cell draws. */
+const DE_STAMP = /4\.3\.2020, 3:30:00\sPM/;
 const EN_DATETIME = /3\/4\/2020, 3:30:00\sPM/;
 
 const SURFACES: Surface[] = [
@@ -111,7 +115,7 @@ const SURFACES: Surface[] = [
     name: 'AuditPanel — event time',
     read: (locale) =>
       settle(locale, <AuditPanel type="object" name="a_account" client={auditClient} />, /admin@objectos\.ai/),
-    de: DE_DATETIME,
+    de: DE_STAMP,
     en: EN_DATETIME,
   },
   {
@@ -132,7 +136,7 @@ const SURFACES: Surface[] = [
       cleanup();
       return text;
     },
-    de: DE_DATETIME,
+    de: DE_STAMP,
     en: EN_DATETIME,
   },
   {
@@ -158,14 +162,14 @@ const SURFACES: Surface[] = [
       );
       return settle(locale, <FlowRunsPanel flowName="sync" />, /2020/);
     },
-    de: DE_DATETIME,
+    de: DE_STAMP,
     en: EN_DATETIME,
   },
   {
     name: 'JobPreview — next fire time',
     read: (locale) =>
       settle(locale, <JobPreview type="job" name="nightly" draft={{ name: 'nightly', at: '2030-03-06T15:30:00.000Z' }} />, /nightly/),
-    de: /06\. März, 15:30/,
+    de: /06\. März, 03:30\sPM/,
     en: /Mar 06, 03:30\sPM/,
   },
 ];

@@ -3582,6 +3582,7 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
                                 (result as any).seedApplied = await applyPublishedSeeds(deps, 
                                     seedNames,
                                     _context,
+                                    id,
                                 );
                             }
                         } catch (e: any) {
@@ -5688,6 +5689,10 @@ context: HttpProtocolContext,
  * dataset names the organization it populates (ADR-0131 D9, §12). Best-effort and
  * idempotent (upsert) — callers must never let this fail the publish.
  *
+ * [#42142] `packageId` is the published package: a record that clashes with a
+ * package the environment loads ahead of it is refused, naming both, and the
+ * earlier package's value stays (ruling 7865226946), as at every other door.
+ *
  * Lives at the runtime layer (not in the objectql publish primitive)
  * because the seed loader needs the data engine + metadata service, which
  * objectql cannot depend on without a layering cycle.
@@ -5696,6 +5701,7 @@ async function applyPublishedSeeds(
 deps: DomainHandlerDeps,
 names: string[],
 _context: HttpProtocolContext,
+packageId: string,
 ): Promise<{ success: boolean; inserted?: number; updated?: number; errors?: unknown[]; error?: string; landed?: SeedAppliedLandedParsed[] }> {
     // [#4127] `protocol` keeps its `any` — no written contract, so this is where
     // the ledger honestly ends. `metadata` and `ql` are both evidenced now,
@@ -5788,7 +5794,11 @@ _context: HttpProtocolContext,
             // ⛔ And NOT a widened schema: nothing about the request contract
             // changes. This removes an annotation the READ path added, which is
             // the only reason the round trip was not already closed.
-            datasets.push(stripReadDecorations(seed));
+            const body: any = stripReadDecorations(seed);
+            // [#42142] A body served without a stamp is the published
+            // package's: the refusal names it, and its own datasets on the
+            // shared list are not judged against it.
+            datasets.push(typeof body._packageId === 'string' ? body : { ...body, _packageId: packageId });
         } else {
             readErrors.push(`seed "${name}" body unreadable (keys: ${item ? Object.keys(item).join(',') : 'none'})`);
         }
@@ -5827,7 +5837,13 @@ _context: HttpProtocolContext,
         },
     });
     if (!parsedRequest.success) throw seedRequestValidationError(parsedRequest.error.issues);
-    const r = await loader.load(parsedRequest.data);
+    // [#42142] The packages this environment loads ahead of the published one,
+    // read off the shared list like every other seed door. The package id is
+    // handed too: its place on the list may be known only by the owner index
+    // its install filed unstamped entries under. No list: nothing is ahead.
+    const shared: unknown = await deps.resolveService(_context, 'seed-datasets');
+    const ahead = SeedLoaderService.datasetsAhead(Array.isArray(shared) ? shared : undefined, datasets, packageId);
+    const r = await loader.load(parsedRequest.data, { ahead });
     return {
         success: r.success,
         inserted: r.summary.totalInserted,

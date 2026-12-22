@@ -62,6 +62,7 @@ function matches(row: Row, f: any): boolean {
     if (v != null && typeof v === 'object' && !Array.isArray(v)) {
       const op: any = v;
       if ('$in' in op) { if (!op.$in.includes(rv)) return false; continue; }
+      if ('$contains' in op) { if (!String(rv ?? '').includes(op.$contains)) return false; continue; }
       // `descendants()` filters children with `active: { $ne: false }`, so an
       // undefined `active` must PASS — the graph treats absent as active.
       if ('$ne' in op) { if (rv === op.$ne) return false; continue; }

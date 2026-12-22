@@ -73,7 +73,6 @@ import {
     missingCredentialReason,
     probeConnectorCredential,
     resolveConnectorCredential,
-    rewrittenThrown,
     upstreamRefusalMessage,
     withoutCredentialThrown,
     type ClusterConnectorCredentialMutationPayload,
@@ -82,7 +81,7 @@ import {
     type ConnectorCredentialResolution,
 } from './connector-credentials.js';
 import { connectorReadWithheldText, type ConnectorFailureTextRewrite } from './connector-read-withheld-text.js';
-import { CONNECTOR_CREDENTIAL_SOURCE_SERVICE } from '@objectstack/types';
+import { CONNECTOR_CREDENTIAL_SOURCE_SERVICE, rewrittenThrown } from '@objectstack/types';
 import { createConnectorCredentialSource } from './connector-credential-source.js';
 import { connectorNameResolver, mappingNameResolver, packageScopedRegistryOf } from './connector-package-scope.js';
 import { functionResolverOf, packageScopedFunctionEngineOf } from './function-package-scope.js';
@@ -94,6 +93,7 @@ import {
     createAppCredentialHandle,
     createAuthorizationState,
     createOAuth2GrantHandle,
+    rememberingAnswered,
     createPkcePair,
     discoverMcpAuthorization,
     insecureOAuth2EndpointFields,
@@ -262,6 +262,12 @@ export interface AutomationServicePluginOptions {
      * — only its default-level narration is.
      */
     runSummaryLog?: RunSummaryLogLevel;
+    /**
+     * The longest chain of record-change runs, each started by a write the run
+     * before it made, forwarded to the engine unchanged — see
+     * {@link AutomationEngineOptions.maxRecordChangeChainDepth}. Defaults to 16.
+     */
+    maxRecordChangeChainDepth?: number;
     /**
      * [#19834] This kernel's scheduled-work policy, forwarded to the engine
      * unchanged — see {@link AutomationEngineOptions.scheduledWorkPolicy}.
@@ -1213,13 +1219,17 @@ function declaredInstanceFingerprint(declared: readonly unknown[]): string {
 
 /**
  * `handlers` with every failure a call throws passed through `rewrite` (the
- * instance's {@link connectorReadWithheldText}) before any caller reads it —
- * a run's step error, the pull door, a log record. A result is returned as the
+ * instance's {@link connectorReadWithheldText}) and then stripped of `secret`
+ * (every spelling of the instance's resolved credential, from whichever arm it
+ * came, and of the ones its credential handle answered; asked for when a call
+ * fails) before any caller reads it — a run's step error, the pull door, a log
+ * record. A result is returned as the
  * handler answered it; a failure keeps its `code`, `status` and `name`.
  */
 function withFailureTextRewritten(
     handlers: Record<string, ConnectorMaterializationHandler>,
     rewrite: ConnectorFailureTextRewrite,
+    secret: () => readonly string[],
 ): Record<string, ConnectorMaterializationHandler> {
     const rewritten: Record<string, ConnectorMaterializationHandler> = {};
     for (const [key, handler] of Object.entries(handlers)) {
@@ -1227,7 +1237,7 @@ function withFailureTextRewritten(
             try {
                 return await handler(input, callCtx);
             } catch (err) {
-                throw rewrittenThrown(err, rewrite);
+                throw withoutCredentialThrown(rewrittenThrown(err, rewrite), secret());
             }
         };
     }
@@ -1998,7 +2008,7 @@ export class AutomationServicePlugin implements Plugin {
             this.syncRunLedgerAbsenceSaid = true;
             ctx.logger.warn(
                 `[Automation] pulls run with no run record: ${SYNC_RUN_OBJECT} ${this.syncRunObjectRegistered ? 'is registered, but no data engine serves it' : 'was never registered (no manifest service)'}. `
-                + 'A datasource pull keeps no read position, so every run reads from watermark.start and rewrites every row it reads, '
+                + 'A pull keeps no read position, so every run reads from the start and rewrites every row it reads, '
                 + 'and no run history is kept. Compose ObjectQLPlugin before AutomationServicePlugin.',
             );
         }
@@ -2268,6 +2278,7 @@ export class AutomationServicePlugin implements Plugin {
         this.engine = new AutomationEngine(ctx.logger, undefined, {
             maxLogSize: this.options.maxLogSize,
             runSummaryLog: this.options.runSummaryLog,
+            maxRecordChangeChainDepth: this.options.maxRecordChangeChainDepth,
             scheduledWorkPolicy: this.options.scheduledWorkPolicy,
             credentialResolver: this.options.credentialResolver,
         });
@@ -3927,6 +3938,10 @@ export class AutomationServicePlugin implements Plugin {
             let auth: ResolvedConnectorAuth | undefined;
             let requestSigner: ConnectorRequestSigner | undefined;
             let credentialHandle: OAuth2GrantHandle | undefined;
+            // What no failure of this instance may carry: every spelling of its
+            // resolved credential, and of those its handle answers per dispatch.
+            const resolvedForms = credentialForms(credential?.value, basicUsernameOf(entry.auth));
+            let withheldFromFailures = (): readonly string[] => resolvedForms;
             // The handle the provider is given while it materializes an `mcp`
             // `authorization_code` instance: see `askingDuringMaterializationAs`.
             let materializingHandle: ReturnType<typeof askingDuringMaterializationAs> | undefined;
@@ -3980,7 +3995,10 @@ export class AutomationServicePlugin implements Plugin {
                         continue;
                     }
                 }
-                credentialHandle = this.createGrantHandle(ctx, name, packageId, entry, entry.auth, credential?.value);
+                ({ handle: credentialHandle, forms: withheldFromFailures } = rememberingAnswered(
+                    this.createGrantHandle(ctx, name, packageId, entry, entry.auth, credential?.value),
+                    resolvedForms,
+                ));
                 const state = entry.auth.grant === 'authorization_code' && provider === 'mcp' ? connectionStates.get(key) : undefined;
                 if (state?.kind === 'read' && state.discovery !== undefined) {
                     materializingHandle = askingDuringMaterializationAs(credentialHandle, state.discovery);
@@ -3993,13 +4011,13 @@ export class AutomationServicePlugin implements Plugin {
                 // ADR-0143 D2.2 — the vendor exchange the closed `vendor` names,
                 // run from the app secret its `credentialRef` resolved to; the
                 // token lives in the handle's memory only (D3).
-                credentialHandle = createAppCredentialHandle({
+                ({ handle: credentialHandle, forms: withheldFromFailures } = rememberingAnswered(createAppCredentialHandle({
                     connector: name,
                     vendor: entry.auth.vendor,
                     appId: entry.auth.appId,
                     appSecret: credential?.value ?? '',
                     ...(typeof entry.requestTimeoutMs === 'number' ? { timeoutMs: entry.requestTimeoutMs } : {}),
-                });
+                }), resolvedForms));
             } else {
                 auth = resolveInstanceAuth(entry.auth, credential?.value);
             }
@@ -4091,7 +4109,7 @@ export class AutomationServicePlugin implements Plugin {
                 // `thrown`, never `err`.
                 const thrown = withoutCredentialThrown(
                     rewrittenThrown(err, connectorReadWithheldText(entry)),
-                    credentialForms(credential?.value, basicUsernameOf(entry.auth)),
+                    withheldFromFailures(),
                 );
                 // ADR-0143 D4 — the upstream refused the token borrowed from the
                 // discovery organization's connection while the instance listed
@@ -4232,11 +4250,16 @@ export class AutomationServicePlugin implements Plugin {
                     ? retryOnVendorTokenRefusal(name, entry.auth.vendor, credentialHandle, materialization.handlers)
                     : materialization.handlers;
             // A call's failure text is the provider's too: what the connector
-            // metadata read withholds from the entry never reaches a run's
-            // step error or a log record through it.
+            // metadata read withholds from the entry, and the credential the
+            // instance was materialized with, never reach a run's step error
+            // or a log record through it.
             engine.registerConnector(
                 def,
-                withFailureTextRewritten(handlers, connectorReadWithheldText(entry)),
+                withFailureTextRewritten(
+                    handlers,
+                    connectorReadWithheldText(entry),
+                    withheldFromFailures,
+                ),
                 'declarative',
                 { packageId },
             );

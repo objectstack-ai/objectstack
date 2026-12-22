@@ -1,8 +1,13 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * A new `sys_user_permission_set` grant whose end date has already passed is
- * refused (`400 VALIDATION_FAILED`, `invalid_value` at `valid_until`).
+ * A permission set granted to a person directly must say when it ends and why
+ * (`400 VALIDATION_FAILED`: `required` at `valid_until` or `reason`), and must
+ * not have ended already (`invalid_value` at `valid_until`).
+ *
+ * A direct `sys_user_permission_set` row is an exception to what the person's
+ * positions give them. Setup's dialog has always asked for its end date and
+ * its reason; this holds every other door of the table to the same two.
  *
  * [ADR-0091 D1/D2] A grant is inactive at and after its `valid_until`, so one
  * written with a passed end date confers nothing, ever. Stored with a 201, it
@@ -10,44 +15,72 @@
  *
  * ## What is judged
  *
- * An INSERT by a non-system writer, every row of it, through every door that
- * reaches the engine (the data door, `POST /batch`, an MCP tool, a flow run as
- * its user). "Passed" is core's `isGrantExpired`, the predicate the resolver's
- * window is read by, asked of the instant the row will be stored with, so the
- * door and the resolver never disagree.
+ * Every write by a non-system writer, through every door that reaches the
+ * engine (the data door, `POST /batch`, an MCP tool, a flow run as its user):
+ *
+ * - an INSERT, every row of it: both terms stated, the end still ahead;
+ * - an UPDATE that points a stored grant at another user or another permission
+ *   set. That is a new grant in an old row, so the row it leaves is judged as
+ *   an insert;
+ * - an UPDATE that clears an end date or a reason the row has.
+ *
+ * "Passed" is core's `isGrantExpired`, the predicate the resolver's window is
+ * read by, asked of the instant the row will be stored with, so the door and
+ * the resolver never disagree.
  *
  * ## What is not
  *
- * - An UPDATE. Setting `valid_until` to now is how Setup ends a grant and keeps
- *   its row as history; that write stays accepted.
- * - A grant with no `valid_until`: ADR-0091 D1 gives it the meaning "never
- *   expires".
+ * - An UPDATE that sets `valid_until` to now or earlier. That is how Setup ends
+ *   a grant and keeps its row as history.
+ * - A stored row that has no end date or no reason. It keeps taking unrelated
+ *   edits, and the edit that fills one of them in need not fill the other.
  * - An `isSystem` write: seed replay and the platform's reconcilers store the
- *   window they were given.
+ *   window they were given, open-ended included (ADR-0091 D1).
+ * - The set a new account starts with. Create User and Add SSO users write it
+ *   under the administrator's own context, marked for that one user
+ *   (`isAccountCreationGrantFor`, `@objectstack/core`). The mark excuses the
+ *   missing terms only.
  * - A value the engine answers itself: one that is no datetime
  *   (`invalid_date`), and a window that ends at or before its own `valid_from`
  *   (the object's `validity_window_order` rule).
+ * - An INSERT that names no user or no permission set: the engine refuses it
+ *   for that (`required`).
  *
- * An engine hook, not a middleware, at the priority of the grant's other value
- * refusals (`grant-permission-set-name.ts`): after the guards that refuse on
- * authority.
+ * Engine hooks, not a middleware, so they run after the guards that refuse on
+ * authority. Their place among the grant's other value refusals is at
+ * `HOOK_PRIORITY`.
  */
 
-import { isGrantExpired, isUninterpretableTemporalComparand, resolveLocale, temporalStorageForm } from '@objectstack/core';
+import {
+  isAccountCreationGrantFor,
+  isGrantExpired,
+  isUninterpretableTemporalComparand,
+  resolveLocale,
+  temporalStorageForm,
+} from '@objectstack/core';
 import type { FieldErrorCode } from '@objectstack/spec/api';
 import { isPlainRecord } from '@objectstack/spec/data';
 import { validationFailure } from '@objectstack/types';
-import { GRANT_OBJECT } from './grant-permission-set-name.js';
+import { GRANT_OBJECT, GRANT_SET_NAME_FIELD } from './grant-permission-set-name.js';
 
 const END_FIELD = 'valid_until';
 const START_FIELD = 'valid_from';
+const REASON_FIELD = 'reason';
+const HOLDER_FIELD = 'user_id';
 
-/** The `packageId` the hook registers under, so a re-run of `start()` replaces it. */
+/** The `packageId` the hooks register under, so a re-run of `start()` replaces it. */
 export const GRANT_EXCEPTION_TERMS_HOOK_PACKAGE = 'plugin-security:grant-exception-terms';
 
-const HOOK_PRIORITY = 30;
+/**
+ * After the refusals about the SET the grant names (30, 35), and before the one
+ * that reads its HOLDER (`grant-holder-membership-refusal.ts`, 40). That order
+ * is load-bearing: a holder that does not exist is refused only after every
+ * hook, so a refusal here that ran after 40 would tell a caller whether a user
+ * it cannot read exists.
+ */
+const HOOK_PRIORITY = 38;
 
-/** The refusal, per platform locale; English is the fallback. It names the field as Setup labels it. */
+/** The passed-end refusal, per platform locale; English is the fallback. It names the field as Setup labels it. */
 export const GRANT_END_PASSED_COPY = {
   en: 'Valid Until has already passed, so this assignment would give no access. Choose a later date and time.',
   'zh-CN': '失效时间已过，此分配不会授予任何权限。请选择一个更晚的时间。',
@@ -62,13 +95,49 @@ export const GRANT_END_PASSED_COPY = {
   ar: 'لقد مضى تاريخ «صالح حتى» بالفعل، لذا لن يمنح هذا التعيين أي وصول. اختر تاريخًا ووقتًا لاحقين.',
 } as const;
 
-type CopyLocale = keyof typeof GRANT_END_PASSED_COPY;
+type GrantTermsCopy = Record<keyof typeof GRANT_END_PASSED_COPY, string>;
+
+/** The missing-end refusal, by the same rule. */
+export const GRANT_END_REQUIRED_COPY: GrantTermsCopy = {
+  en: 'Valid Until is required: a permission set given to a person directly must have an end date.',
+  'zh-CN': '请填写失效时间：直接授予个人的权限集必须有结束日期。',
+  'zh-Hant': '請填寫失效時間：直接授予個人的權限集必須有結束日期。',
+  'ja-JP': '有効終了を入力してください。ユーザーに直接割り当てる権限セットには終了日が必要です。',
+  'es-ES': 'Indica «Válido hasta»: un conjunto de permisos concedido directamente a una persona debe tener fecha de fin.',
+  fr: 'Renseignez « Valide jusqu’au » : un ensemble d’autorisations attribué directement à une personne doit avoir une date de fin.',
+  'pt-BR': 'Preencha “Válido até”: um conjunto de permissões concedido diretamente a uma pessoa precisa ter data de término.',
+  de: 'Geben Sie „Gültig bis“ an: Ein Berechtigungssatz, der einer Person direkt zugewiesen wird, braucht ein Enddatum.',
+  ru: 'Укажите «Действует до»: у набора разрешений, назначенного человеку напрямую, должна быть дата окончания.',
+  ko: '유효 종료를 입력하세요. 사용자에게 직접 부여하는 권한 세트에는 종료일이 있어야 합니다.',
+  ar: 'أدخل «صالح حتى»: يجب أن يكون لمجموعة الأذونات الممنوحة لشخص مباشرةً تاريخ انتهاء.',
+};
+
+/** The missing-reason refusal, by the same rule. */
+export const GRANT_REASON_REQUIRED_COPY: GrantTermsCopy = {
+  en: 'Reason is required: say why this person is given the permission set directly.',
+  'zh-CN': '请填写原因：说明为什么要把此权限集直接授予这个人。',
+  'zh-Hant': '請填寫原因：說明為什麼要把此權限集直接授予這個人。',
+  'ja-JP': '理由を入力してください。このユーザーに権限セットを直接割り当てる理由を記載します。',
+  'es-ES': 'Indica el «Motivo»: explica por qué se concede el conjunto de permisos directamente a esta persona.',
+  fr: 'Renseignez le « Motif » : indiquez pourquoi l’ensemble d’autorisations est attribué directement à cette personne.',
+  'pt-BR': 'Preencha o “Motivo”: explique por que o conjunto de permissões é concedido diretamente a esta pessoa.',
+  de: 'Geben Sie einen „Grund“ an: Warum wird der Berechtigungssatz dieser Person direkt zugewiesen?',
+  ru: 'Укажите «Причину»: объясните, почему набор разрешений назначается этому человеку напрямую.',
+  ko: '사유를 입력하세요. 이 사용자에게 권한 세트를 직접 부여하는 이유를 적으세요.',
+  ar: 'أدخل «السبب»: وضّح لماذا تُمنح مجموعة الأذونات لهذا الشخص مباشرةً.',
+};
+
 const COPY_LOCALES = Object.keys(GRANT_END_PASSED_COPY);
 
-/** The refusal's sentence in the writer's language, else English. */
-export function grantEndPassedMessage(locale?: unknown): string {
+/** One sentence in the writer's language, else English. */
+function sentence(copy: GrantTermsCopy, locale: unknown): string {
   const picked = typeof locale === 'string' && locale ? resolveLocale(locale, COPY_LOCALES) : undefined;
-  return GRANT_END_PASSED_COPY[(picked ?? 'en') as CopyLocale];
+  return copy[(picked ?? 'en') as keyof GrantTermsCopy];
+}
+
+/** The passed-end sentence in the writer's language, else English. */
+export function grantEndPassedMessage(locale?: unknown): string {
+  return sentence(GRANT_END_PASSED_COPY, locale);
 }
 
 /**
@@ -103,27 +172,78 @@ interface GrantTermsEngine {
   unregisterHooksByPackage?: (packageId: string) => number;
 }
 
+interface TermsFault {
+  field: string;
+  code: FieldErrorCode;
+  message: string;
+}
+
+const hasOwn = (o: object, k: string): boolean => Object.prototype.hasOwnProperty.call(o, k);
+
+/** Is this term left unsaid? Absent, `null`, or text with nothing but space in it. */
+const isBlank = (value: unknown): boolean =>
+  value === undefined || value === null || (typeof value === 'string' && value.trim() === '');
+
+const endMissing = (locale: unknown): TermsFault =>
+  ({ field: END_FIELD, code: 'required', message: sentence(GRANT_END_REQUIRED_COPY, locale) });
+const reasonMissing = (locale: unknown): TermsFault =>
+  ({ field: REASON_FIELD, code: 'required', message: sentence(GRANT_REASON_REQUIRED_COPY, locale) });
+
+/** What a new grant's row leaves unsaid, or says of a window already over. */
+function newGrantFaults(row: Record<string, unknown>, ctx: any): TermsFault[] {
+  if (isBlank(row[HOLDER_FIELD]) || isBlank(row[GRANT_SET_NAME_FIELD])) return [];
+  const locale = ctx.session?.locale;
+  const faults: TermsFault[] = [];
+  // The caller's own options bag: the engine copies no such mark onto the session.
+  if (!isAccountCreationGrantFor(ctx?.input?.options?.context, row[HOLDER_FIELD])) {
+    if (isBlank(row[END_FIELD])) faults.push(endMissing(locale));
+    if (isBlank(row[REASON_FIELD])) faults.push(reasonMissing(locale));
+  }
+  if (endHasPassed(row, Date.now())) {
+    faults.push({ field: END_FIELD, code: 'invalid_value', message: grantEndPassedMessage(locale) });
+  }
+  return faults;
+}
+
+function refuse(faults: TermsFault[]): void {
+  if (faults.length > 0) throw validationFailure(faults.map((f) => f.message).join(' '), faults);
+}
+
 /** `beforeInsert`: one dispatch per row, handed the caller's row as sent. */
 function onInsert(ctx: any): void {
   if (ctx?.object !== GRANT_OBJECT || ctx?.session?.isSystem === true) return;
   const data = ctx?.input?.data;
-  if (!isPlainRecord(data) || !endHasPassed(data, Date.now())) return;
-  const message = grantEndPassedMessage(ctx.session?.locale);
-  const code: FieldErrorCode = 'invalid_value';
-  throw validationFailure(message, [{ field: END_FIELD, code, message }]);
+  if (isPlainRecord(data)) refuse(newGrantFaults(data, ctx));
+}
+
+/** `beforeUpdate`: one dispatch per matched row, `previous` bound. */
+function onUpdate(ctx: any): void {
+  if (ctx?.object !== GRANT_OBJECT || ctx?.session?.isSystem === true) return;
+  const data = ctx?.input?.data;
+  if (!isPlainRecord(data)) return;
+  const previous = isPlainRecord(ctx?.previous) ? ctx.previous : {};
+  const repointed = [HOLDER_FIELD, GRANT_SET_NAME_FIELD]
+    .some((column) => hasOwn(data, column) && data[column] !== previous[column]);
+  if (repointed) {
+    refuse(newGrantFaults({ ...previous, ...data }, ctx));
+    return;
+  }
+  const clears = (column: string) => hasOwn(data, column) && isBlank(data[column]) && !isBlank(previous[column]);
+  const faults: TermsFault[] = [];
+  if (clears(END_FIELD)) faults.push(endMissing(ctx.session?.locale));
+  if (clears(REASON_FIELD)) faults.push(reasonMissing(ctx.session?.locale));
+  refuse(faults);
 }
 
 /**
- * Bind the hook, idempotently. Returns `false` when the engine exposes no hook
+ * Bind the hooks, idempotently. Returns `false` when the engine exposes no hook
  * registry (a test double), so the caller can say so.
  */
 export function registerGrantExceptionTermsHook(engine: GrantTermsEngine | null | undefined): boolean {
   if (!engine || typeof engine.registerHook !== 'function') return false;
   engine.unregisterHooksByPackage?.(GRANT_EXCEPTION_TERMS_HOOK_PACKAGE);
-  engine.registerHook('beforeInsert', onInsert, {
-    object: GRANT_OBJECT,
-    priority: HOOK_PRIORITY,
-    packageId: GRANT_EXCEPTION_TERMS_HOOK_PACKAGE,
-  });
+  const options = { object: GRANT_OBJECT, priority: HOOK_PRIORITY, packageId: GRANT_EXCEPTION_TERMS_HOOK_PACKAGE };
+  engine.registerHook('beforeInsert', onInsert, options);
+  engine.registerHook('beforeUpdate', onUpdate, options);
   return true;
 }

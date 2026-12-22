@@ -38,6 +38,7 @@ import { SysUserPermissionSet } from './objects/sys-user-permission-set.object.j
 import { namesWithoutCatalogRow, positionNotInCatalogMessage } from './position-catalog-refusal.js';
 import { relaxTenantColumns } from './pre-18-tenant-column.testkit.js';
 import { provisionRigUsers } from './__tests__/rig-users.testkit.js';
+import { GRANT_TERMS } from './__tests__/grant-terms.testkit.js';
 
 // ---------------------------------------------------------------------------
 // Fixture
@@ -295,7 +296,7 @@ describe('a position spelled as a record id is refused, and the account is prova
     // distributes reads rows at once, so the account, the set and the object
     // are fine — the refused edge was the whole difference.
     await h.engine.insert(
-      'sys_user_permission_set', { user_id: 'u_holder', permission_set: 'qa_auditor_set' }, { context: ADMIN_IN_GRANT_ORG } as any,
+      'sys_user_permission_set', { user_id: 'u_holder', permission_set: 'qa_auditor_set', ...GRANT_TERMS }, { context: ADMIN_IN_GRANT_ORG } as any,
     );
     expect(await rowsReadBy(h, 'u_holder')).toBe(3);
   });

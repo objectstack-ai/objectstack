@@ -1493,7 +1493,7 @@ function MetadataResourceEditPageImpl({
     React.useMemo(
       () =>
         declaresAgentSkills
-          ? () => loadAgentSkillCatalog(() => client.list('skill') as Promise<unknown[]>, agentSkillPackageId)
+          ? () => loadAgentSkillCatalog((packageId) => client.list('skill', packageId ? { packageId } : {}), agentSkillPackageId)
           : null,
       [client, declaresAgentSkills, agentSkillPackageId],
     ),

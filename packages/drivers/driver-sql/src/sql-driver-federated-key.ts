@@ -1,0 +1,255 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * [#42787] The key of a row whose caller supplied none, in a form the table's
+ * key column can hold.
+ *
+ * The driver mints a nanoid for such a row, which is the platform's own key: a
+ * table the platform makes keys on `varchar(255)`. An imported table
+ * (ADR-0015 `external`) keys as its own system decided, and two common shapes
+ * refuse a nanoid outright: a uuid column (`uuid`, `uniqueidentifier`,
+ * `RAW(16)`) and a number the database hands out (`IDENTITY`, `AUTO_INCREMENT`,
+ * SQLite's `INTEGER PRIMARY KEY`, a sequence default, a trigger).
+ *
+ * So the column's type is read from the database's catalog and decides
+ * ({@link InsertKeySource}). Read rather than declared, for the reason
+ * `oracleRawUuidColumns` gives: a `text` id field is the pairing for all of
+ * them, so nothing an author writes tells them apart.
+ *
+ * # Which objects ask
+ *
+ * The external ones, on every dialect (#43023; SQL Server and Oracle alone
+ * before). A table the platform made is answered `'nanoid'` with no read.
+ *
+ * # What a read costs, and when it fails
+ *
+ * One catalog query per table per connection pool, the first time a row
+ * arrives without a key. A read that fails, or finds no such column (a synonym,
+ * a table the login cannot see), answers `'nanoid'` and records nothing, so the
+ * next insert asks again.
+ *
+ * The module imports `sql-driver.ts` for types only, so the two modules form no
+ * evaluation cycle. `index.ts` re-exports nothing from this module.
+ */
+
+import { randomUUID } from 'node:crypto';
+import type { DriverOptions } from '@objectstack/spec/data';
+import type { Knex } from 'knex';
+import { nanoid } from 'nanoid';
+import { DEFAULT_ID_LENGTH } from './sql-driver-top-level.js';
+import type { SqlDriver } from './sql-driver.js';
+
+/**
+ * Who makes the key of a row that arrived without one.
+ *
+ * - `'nanoid'`: the driver, the platform's own form. A text key column.
+ * - `'uuid'`: the driver, a random uuid. A uuid key column, with or without a
+ *   default of its own: a uuid written is the one form it always accepts.
+ * - `'database'`: the database. A numeric key column can hold neither form, so
+ *   the INSERT names no key at all, and the identity, default or trigger that
+ *   fills it does. Where nothing fills it, the database's own refusal says the
+ *   key is missing.
+ */
+export type InsertKeySource = 'nanoid' | 'uuid' | 'database';
+
+/** The `SqlDriver` members this module reads; the hosts of `create`, `bulkCreate` and `upsert` carry them. */
+export interface InsertKeyHost {
+  getBuilder: SqlDriver['getBuilder'];
+  /** Filled by `registerExternalObject` alone, so a name in it is an external object. */
+  readonly physicalTableByObject: SqlDriver['physicalTableByObject'];
+  remoteColumn: SqlDriver['remoteColumn'];
+}
+
+type KeyReader = (runner: Pick<Knex, 'raw'>, path: string[], column: string) => Promise<InsertKeySource | undefined>;
+
+/** By the dialect knex compiles for; one that is not listed keeps the nanoid. */
+const KEY_READERS: Readonly<Record<string, KeyReader>> = {
+  postgresql: postgresKeySource,
+  cockroachdb: postgresKeySource,
+  mysql: mysqlKeySource,
+  sqlite3: sqliteKeySource,
+  mssql: mssqlKeySource,
+  oracle: oracleKeySource,
+};
+
+const POSTGRES_NUMERIC = new Set(['int2', 'int4', 'int8', 'numeric', 'float4', 'float8']);
+const MSSQL_NUMERIC = new Set(['tinyint', 'smallint', 'int', 'bigint', 'decimal', 'numeric', 'float', 'real', 'money', 'smallmoney']);
+const ORACLE_NUMERIC = new Set(['NUMBER', 'FLOAT', 'BINARY_FLOAT', 'BINARY_DOUBLE']);
+
+/** The readings, per root knex client: a reconnect starts with none. */
+const readings = new WeakMap<object, Map<string, InsertKeySource>>();
+
+/** What makes the key of a row `object` is given without one. See the module docblock. */
+export async function insertKeySource(host: InsertKeyHost, object: string, options?: DriverOptions): Promise<InsertKeySource> {
+  if (host.physicalTableByObject[object] === undefined) return 'nanoid';
+  // No options: the root client is the cache's key. The builder is where the
+  // object's physical table and schema are resolved, as its INSERT gets them.
+  const builder = host.getBuilder(object) as unknown as {
+    client: Knex.Client;
+    _single?: { table?: unknown; schema?: unknown };
+  };
+  const table = builder._single?.table;
+  const readKey = KEY_READERS[String((builder.client as { dialect?: unknown }).dialect)];
+  if (typeof table !== 'string' || readKey === undefined) return 'nanoid';
+  const schema = typeof builder._single?.schema === 'string' ? builder._single.schema : undefined;
+  const column = host.remoteColumn(object, 'id', 'id');
+
+  let known = readings.get(builder.client);
+  if (known === undefined) readings.set(builder.client, (known = new Map()));
+  const key = JSON.stringify([schema ?? null, table, column]);
+  const held = known.get(key);
+  if (held !== undefined) return held;
+
+  // `remoteName` may spell its schema (`dbo.customers`), which knex splits in
+  // the statement; the catalog is asked for the same relation.
+  const path = [...(schema === undefined ? [] : [schema]), ...table.split('.')];
+  // On the caller's own connection inside its transaction: a second one could
+  // wait on a pool the transaction holds.
+  const runner = (options?.transaction ?? builder.client) as Pick<Knex, 'raw'>;
+  let read: InsertKeySource | undefined;
+  try {
+    read = await readKey(runner, path, column);
+  } catch {
+    return 'nanoid';
+  }
+  if (read === undefined) return 'nanoid';
+  known.set(key, read);
+  return read;
+}
+
+/**
+ * `to_regclass` resolves the name as the INSERT does, `search_path` included,
+ * and a domain answers as the type it is made of.
+ *
+ * A numeric column that may be NULL and has no default is not left to the
+ * database: nothing would refuse the row, and it would be stored with no key.
+ */
+async function postgresKeySource(runner: Pick<Knex, 'raw'>, path: string[], column: string): Promise<InsertKeySource | undefined> {
+  const { rows } = (await runner.raw(
+    `SELECT COALESCE(b.typname, t.typname) AS type, (a.attnotnull OR a.atthasdef) AS filled
+       FROM pg_attribute a JOIN pg_type t ON t.oid = a.atttypid
+       LEFT JOIN pg_type b ON t.typtype = 'd' AND b.oid = t.typbasetype
+      WHERE a.attrelid = to_regclass(?) AND a.attname = ? AND NOT a.attisdropped`,
+    [path.map((part) => `"${part.replace(/"/g, '""')}"`).join('.'), column],
+  )) as unknown as { rows: Array<{ type: string; filled: boolean }> };
+  const found = rows[0];
+  if (found === undefined) return undefined;
+  if (found.type === 'uuid') return 'uuid';
+  return POSTGRES_NUMERIC.has(found.type) && found.filled ? 'database' : 'nanoid';
+}
+
+/**
+ * `AUTO_INCREMENT` alone is the database's: MySQL answers no other key it
+ * makes, so the row could not be read back. MySQL has no uuid type (a
+ * `char(36)` column holds a nanoid); MariaDB has one.
+ */
+async function mysqlKeySource(runner: Pick<Knex, 'raw'>, path: string[], column: string): Promise<InsertKeySource | undefined> {
+  const [rows] = (await runner.raw(
+    'SELECT DATA_TYPE AS type, EXTRA AS extra FROM information_schema.COLUMNS ' +
+      'WHERE TABLE_SCHEMA = COALESCE(?, DATABASE()) AND TABLE_NAME = ? AND COLUMN_NAME = ?',
+    [path.length > 1 ? path[path.length - 2]! : null, path[path.length - 1]!, column],
+  )) as unknown as [Array<{ type: string; extra: string }>];
+  const found = rows[0];
+  if (found === undefined) return undefined;
+  if (found.type === 'uuid') return 'uuid';
+  return found.extra.includes('auto_increment') ? 'database' : 'nanoid';
+}
+
+/**
+ * SQLite fills one kind of key, the rowid under another name: a table's only
+ * key column, declared exactly `INTEGER`, with no index behind the key (a
+ * `WITHOUT ROWID` table and `INTEGER PRIMARY KEY DESC` each have one). Any other
+ * column takes a text of any form, so a `uuid` column gets the form it names.
+ */
+async function sqliteKeySource(runner: Pick<Knex, 'raw'>, path: string[], column: string): Promise<InsertKeySource | undefined> {
+  const table = path[path.length - 1]!;
+  const schema = path.length > 1 ? path[path.length - 2]! : 'main';
+  const rows = (await runner.raw(
+    `SELECT upper(c.type) AS type, c.pk AS pk,
+            (SELECT count(*) FROM pragma_table_info(?, ?) WHERE pk > 0) AS keys,
+            (SELECT count(*) FROM pragma_index_list(?, ?) WHERE origin = 'pk') AS indexes
+       FROM pragma_table_info(?, ?) AS c WHERE lower(c.name) = lower(?)`,
+    [table, schema, table, schema, table, schema, column],
+  )) as unknown as Array<{ type: string; pk: number; keys: number; indexes: number }>;
+  const found = rows[0];
+  if (found === undefined) return undefined;
+  if (found.type === 'UUID') return 'uuid';
+  return found.type === 'INTEGER' && found.pk === 1 && found.keys === 1 && found.indexes === 0 ? 'database' : 'nanoid';
+}
+
+/** `OBJECT_ID` resolves the name as the INSERT does; an alias type answers as the type it is made of. */
+async function mssqlKeySource(runner: Pick<Knex, 'raw'>, path: string[], column: string): Promise<InsertKeySource | undefined> {
+  const relation = path.map((part) => `[${part.replace(/]/g, ']]')}]`).join('.');
+  const rows = (await runner.raw(
+    'SELECT TYPE_NAME(system_type_id) AS type FROM sys.columns WHERE object_id = OBJECT_ID(?) AND name = ?',
+    [relation, column],
+  )) as unknown as Array<{ type: string }>;
+  const type = rows[0]?.type;
+  if (type === undefined) return undefined;
+  if (type === 'uniqueidentifier') return 'uuid';
+  return MSSQL_NUMERIC.has(type) ? 'database' : 'nanoid';
+}
+
+/** The owner is resolved as `oracleRawUuidColumns` resolves it. */
+async function oracleKeySource(runner: Pick<Knex, 'raw'>, path: string[], column: string): Promise<InsertKeySource | undefined> {
+  const table = path[path.length - 1]!;
+  const owner = path.length > 1 ? path[path.length - 2]! : undefined;
+  const rows = (await runner.raw(
+    `SELECT DATA_TYPE, DATA_LENGTH FROM ALL_TAB_COLUMNS WHERE OWNER = ${owner === undefined ? `SYS_CONTEXT('USERENV', 'CURRENT_SCHEMA')` : '?'} ` +
+      'AND TABLE_NAME = ? AND COLUMN_NAME = ?',
+    [...(owner === undefined ? [] : [owner]), table, column],
+  )) as unknown as Array<{ DATA_TYPE: string; DATA_LENGTH: number }>;
+  const found = rows[0];
+  if (found === undefined) return undefined;
+  if (found.DATA_TYPE === 'RAW' && found.DATA_LENGTH === 16) return 'uuid';
+  return ORACLE_NUMERIC.has(found.DATA_TYPE) ? 'database' : 'nanoid';
+}
+
+/** Give `row` the key `source` makes, or none at all where the database makes it. */
+export function assignInsertKey(row: Record<string, any>, source: InsertKeySource): void {
+  // Not `id: undefined`: knex writes DEFAULT for that, which SQL Server refuses on an identity column.
+  if (source === 'database') delete row.id;
+  else row.id = source === 'uuid' ? randomUUID() : nanoid(DEFAULT_ID_LENGTH);
+}
+
+/**
+ * Run an INSERT that is not asked for its stored rows, and give each of
+ * `written` that carries no key the one the database made for it, so the row can
+ * be read back by it. `written` and `formatted` are the same rows in the same
+ * order, the second as the statement sends them.
+ *
+ * MySQL answers one key per statement, the first it made, so a keyless row goes
+ * in a statement of its own there: see {@link insertsRowByRow}.
+ */
+export async function insertLearningKeys(
+  builder: Knex.QueryBuilder,
+  idColumn: string,
+  written: Record<string, any>[],
+  formatted: Record<string, any>[],
+): Promise<void> {
+  if (written.every((row) => row.id !== undefined)) {
+    await builder.insert(formatted);
+    return;
+  }
+  if (isMysqlBuilder(builder)) {
+    // Past 2^53 mysql2 answers the insert id as its exact text, the form the
+    // driver reads the key column in too (`exact-integer-read.ts`).
+    const [insertId] = (await builder.insert(formatted)) as unknown as Array<number | string>;
+    written[0]!.id = insertId;
+    return;
+  }
+  const answered = (await builder.insert(formatted).returning(idColumn)) as Array<Record<string, any>>;
+  written.forEach((row, i) => {
+    if (row.id === undefined) row.id = answered[i]?.[idColumn];
+  });
+}
+
+/** Whether a batch must be sent one row per INSERT, for {@link insertLearningKeys} to learn every key. */
+export function insertsRowByRow(knex: Knex, rows: readonly any[]): boolean {
+  return (knex.client as { dialect?: unknown } | undefined)?.dialect === 'mysql'
+    && rows.some((row) => row && typeof row === 'object' && row.id === undefined);
+}
+
+function isMysqlBuilder(builder: Knex.QueryBuilder): boolean {
+  return (builder as unknown as { client?: { dialect?: unknown } }).client?.dialect === 'mysql';
+}

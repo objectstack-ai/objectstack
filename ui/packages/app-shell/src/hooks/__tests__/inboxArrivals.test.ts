@@ -229,11 +229,11 @@ describe('digestArrivals — one cycle says one thing, collapsed by the inbox\'s
     expect(digestArrivals([])).toBeNull();
   });
 
-  it('collapses repeats of one (topic, title) into ONE group', () => {
+  it('collapses repeats of one digest into ONE group', () => {
     const digest = digestArrivals([
-      row('m3', { type: 'project.digest', title: 'Scheduled project digest' }),
-      row('m2', { type: 'project.digest', title: 'Scheduled project digest' }),
-      row('m1', { type: 'project.digest', title: 'Scheduled project digest' }),
+      row('m3', { type: 'project.digest', title: 'Scheduled project digest', action_url: null }),
+      row('m2', { type: 'project.digest', title: 'Scheduled project digest', action_url: null }),
+      row('m1', { type: 'project.digest', title: 'Scheduled project digest', action_url: null }),
     ]);
 
     expect(digest).not.toBeNull();

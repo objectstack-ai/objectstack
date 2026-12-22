@@ -682,7 +682,13 @@ internal target lists it in `OS_EGRESS_ALLOWED_TARGETS`; a link-local or
 metadata address can never be listed. A refused inline call fails the node
 with an error starting `http: EGRESS_REFUSED` and sends nothing; a refused
 `durable` callout dead-letters in the outbox as `EGRESS_REFUSED`, as a webhook
-delivery does. See [Webhooks](/docs/automation/webhooks#7-egress-safety) and
+delivery does. From the first redirect to another origin on, for example from
+`http` to `https` or to a `www.` host, a request carries only the headers that
+describe it, not the node's own `headers` or its signature; a `307` or `308`
+still sends the body on. Set `url` to the service's final address: a service
+that does not check the signature shows no error, only a warning in the server
+log. See
+[Webhooks](/docs/automation/webhooks#7-egress-safety) and
 [Environment variables](/docs/deployment/environment-variables#outbound-requests).
 
 <Callout type="warn" title="Do not put a secret in an http node's url or headers">
@@ -3573,6 +3579,52 @@ To branch on **which** event fired, test `previous` — it is empty on create
 { id: 'e_created', source: 'start', target: 'on_create', condition: 'previous == null' },
 { id: 'e_updated', source: 'start', target: 'on_update', condition: 'previous != null' },
 ```
+
+### A chain of record-change flows has a limit [#record-change-chain-limit]
+
+When a record-change flow writes a record that starts another record-change
+flow, the two runs belong to one **chain**. A chain can hold 16 runs. The next
+one is refused before its start condition is evaluated and before any of its
+nodes run. The records already written stay, and the write that would have
+started it succeeds.
+
+**What you see.** The refused run is in the flow's run history with status
+`failed` and no steps. Its error names the newest flows of the chain:
+
+```text
+Record-change chain limit reached: this run would be number 17 in a chain of
+runs that each started because the run before it wrote a record, and the limit
+is 16. The newest flows of the chain are … → on_order → on_invoice → on_order →
+on_invoice → on_order. …
+```
+
+**How to fix it.** A name that repeats shows the loop. Give one of the repeated
+flows a start condition that is false once its work is done, so the chain ends
+by itself:
+
+```typescript
+config: {
+  objectName: 'crm_order',
+  triggerType: 'record-after-update',
+  condition: 'record.status == "paid" && previous.status != "paid"',
+}
+```
+
+**What counts.**
+
+- The limit is on the length of a chain, not on how many records a run writes:
+  one run may write 500 records that each start a flow, and the chain is two
+  runs long.
+- A write a person or an integration makes starts a new chain.
+- A `subflow` or `map` child adds nothing to the chain. Nesting has its own
+  limit.
+- A run counts only while it started less than an hour before the write that
+  starts the next one, so a flow that waits longer than that before it creates
+  the next record is not limited.
+
+A deployment sets another limit with `AutomationServicePlugin`'s
+`maxRecordChangeChainDepth`, a whole number of at least 1. Any other value,
+`0` included, stops the server from starting. No value turns the limit off.
 
 ### Best practices
 

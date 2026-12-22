@@ -121,6 +121,14 @@ export { judgeRedeclaredOwnerFields, redeclaredFieldChanges, redeclaredOwnerFiel
 export { classifyIndexFailure } from './migrations/partial-index-probe.js';
 export type { IndexExec } from './migrations/partial-index-probe.js';
 
+// [#42938] For `os migrate plan` and `os migrate apply`, which list the three
+// runtime-owned indexes `runtime-indexes-at-schema-sync.ts` builds after a
+// schema-sync pass, and nothing where one already stands: the seam behind an
+// index's table, resolved as the build resolves it, and the build's own read.
+export { resolveIndexSeamForTable } from './migrations/partial-index-probe.js';
+export { readRuntimeIndexStanding } from './migrations/runtime-indexes-at-schema-sync.js';
+export type { RuntimeIndexStanding } from './migrations/runtime-indexes-at-schema-sync.js';
+
 // [ADR-0150 D4] `sys_metadata_activation`'s one row per (metadata_type, name)
 // among the rows that name no package — a runtime index ADDED beside the
 // declared `(metadata_type, package_id, name)` key, which is NULL-distinct.

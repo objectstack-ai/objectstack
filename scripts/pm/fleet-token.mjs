@@ -65,9 +65,12 @@
  *
  * ## The JWT — node's `crypto`, no dependency
  *
- * RS256 over `base64url(header).base64url(payload)`; `iat = now − 60` (clock
- * drift), `exp = now + 600` (the platform's ceiling — a longer one is refused
- * by it, and by `buildAppJwt`), `iss = OS_FLEET_APP_ID`. `--self-test`
+ * RS256 over `base64url(header).base64url(payload)`; `iat = now − 60` (a seat
+ * clock behind the platform's), `exp = now + 540` — the platform's 600 s
+ * ceiling less the same 60 s, so a seat clock up to a minute AHEAD of the
+ * platform's still lands `exp` under the ceiling it measures on its own clock
+ * (a lifetime asked for over 600 s is refused by `buildAppJwt`, as the
+ * platform refuses it), `iss = OS_FLEET_APP_ID`. `--self-test`
  * generates a throwaway key pair and VERIFIES the signature with the public
  * half, so the encoding is proven rather than eyeballed.
  *
@@ -136,6 +139,8 @@ export const EXIT_PLATFORM_REFUSAL = 5;
 export const DEFAULT_API = 'https://api.github.com';
 export const JWT_TTL_S = 600;
 export const JWT_BACKDATE_S = 60;
+/** The lifetime actually signed: the ceiling less the drift margin, so a seat clock that LEADS the platform's by up to `JWT_BACKDATE_S` is not refused. */
+export const JWT_EFFECTIVE_TTL_S = JWT_TTL_S - JWT_BACKDATE_S;
 export const REFRESH_MARGIN_MS = 5 * 60 * 1000;
 export const REQUIRED_INPUTS = Object.freeze(['OS_FLEET_APP_ID', 'OS_FLEET_INSTALLATION_ID']);
 export const MINT_INPUT = 'OS_FLEET_PRIVATE_KEY';
@@ -232,13 +237,19 @@ export function readPrivateKey(raw) {
   return { key, form };
 }
 
-/** The App JWT: RS256, backdated `iat`, an `exp` at or under the platform's ceiling. */
+/**
+ * The App JWT: RS256, backdated `iat`, and an `exp` held `JWT_BACKDATE_S` under the
+ * platform's ceiling. The platform measures `exp − its own now` against 600 s, so
+ * signing the full ceiling refuses any seat whose clock runs ahead of it; the
+ * margin covers a lead as the backdate covers a lag. A requested lifetime over the
+ * ceiling is still refused; one within it is capped at `JWT_EFFECTIVE_TTL_S`.
+ */
 export function buildAppJwt({ appId, key, nowS = Math.floor(Date.now() / 1000), ttlS = JWT_TTL_S } = {}) {
   if (!Number.isInteger(ttlS) || ttlS <= 0 || ttlS > JWT_TTL_S) {
     throw new RangeError(`a JWT lifetime over ${JWT_TTL_S}s is refused by the platform; got ${JSON.stringify(ttlS)}`);
   }
   const header = { alg: 'RS256', typ: 'JWT' };
-  const payload = { iat: nowS - JWT_BACKDATE_S, exp: nowS + ttlS, iss: String(appId) };
+  const payload = { iat: nowS - JWT_BACKDATE_S, exp: nowS + Math.min(ttlS, JWT_EFFECTIVE_TTL_S), iss: String(appId) };
   const signingInput = `${base64url(JSON.stringify(header))}.${base64url(JSON.stringify(payload))}`;
   const signature = cryptoSign('RSA-SHA256', Buffer.from(signingInput), key);
   return { jwt: `${signingInput}.${base64url(signature)}`, header, payload };
@@ -635,7 +646,7 @@ export async function getFleetToken({ force = false } = {}, deps = {}) {
 // ---------------------------------------------------------------------------
 
 const SELF_TEST_BATTERIES = Object.freeze({
-  'the JWT: RS256 over node crypto, the claims the platform reads, no library': 9,
+  'the JWT: RS256 over node crypto, the claims the platform reads, no library': 12,
   'the key: PEM, PEM with literal \\n, base64 of the PEM — one key out of three spellings': 7,
   'the cache: 0600, refreshed five minutes early, keyed to the installation': 8,
   'the mint: what a fake platform answers, and what this tool does with it': 13,
@@ -682,7 +693,15 @@ export async function selfTest() {
     t('…with no padding, plus or slash anywhere', /[=+/]/.test(jwt), false);
     t('the header is RS256 / JWT', header, { alg: 'RS256', typ: 'JWT' });
     t('iat is backdated 60 s for clock drift', payload.iat, nowS - 60);
-    t('exp is 600 s ahead — the platform\'s ceiling, never over it', payload.exp, nowS + 600);
+    t('exp is 540 s ahead — the 600 s ceiling less the 60 s drift margin', payload.exp, nowS + 540);
+    {
+      // A seat clock 30 s AHEAD of the platform's: the platform reads both claims
+      // against its own now, which is the seat's now less 30 s.
+      const platformNowS = nowS - 30;
+      t('⛔ a seat clock 30 s ahead: exp is still within the ceiling on the platform\'s clock', payload.exp - platformNowS <= JWT_TTL_S, true, `exp − platform now = ${payload.exp - platformNowS}`);
+      t('…and iat is not in the platform\'s future', payload.iat <= platformNowS, true);
+    }
+    t('a shorter lifetime asked for is signed as asked', buildAppJwt({ appId: inputs.appId, key: privateKey, nowS, ttlS: 300 }).payload.exp, nowS + 300);
     t('iss is the App id', payload.iss, inputs.appId);
     t('⛔ a lifetime over the ceiling is refused here, before the platform refuses it', (() => {
       try {

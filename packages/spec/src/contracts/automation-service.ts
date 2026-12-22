@@ -1407,9 +1407,10 @@ export interface ConnectorSourcePullSummary {
 
 /**
  * What one {@link IAutomationService.pullConnectorSource} call did. A refused
- * pull never answers this: a connector pull rejects before anything is
- * written; a datasource pull refused part-way through its read rejects too,
- * keeping the windows it read to their end and the position it committed.
+ * pull never answers this: it rejects, before anything is written or part-way
+ * through its read. A datasource pull keeps the windows it read to their end and
+ * the position it committed; a connector pull keeps the rows of the pages it
+ * wrote and commits no position.
  *
  * [ADR-0153 D1] A mapping pulls from one of two sources, `connectorSource` or
  * `datasourceSource`, and the answer says which: `source` is the discriminator.
@@ -1424,7 +1425,7 @@ export type ConnectorSourcePullResult = ConnectorSourcePullConnectorResult | Con
 export interface ConnectorSourcePullResultBase {
     mapping: string;
     targetObject: string;
-    /** Records the source answered: the one action response's, or every window's. */
+    /** Records the source answered: every page's, or every window's. */
     pulled: number;
     summary: ConnectorSourcePullSummary;
 }
@@ -1438,7 +1439,8 @@ export interface ConnectorSourcePullConnectorResult extends ConnectorSourcePullR
     /**
      * The incremental half, when the mapping's `connectorSource.watermark` is
      * declared: `from` is the starting point sent as `query[param]` (the
-     * highest value already stored in `target`), `undefined` on a first pull.
+     * position the latest committed pull of the mapping stored: the highest
+     * value it wrote to `target`), `undefined` when none is stored.
      */
     watermark?: { field: string; target: string; param: string; from: unknown };
 }

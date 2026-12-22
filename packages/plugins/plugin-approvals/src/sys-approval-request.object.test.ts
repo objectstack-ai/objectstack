@@ -361,23 +361,23 @@ describe('approval_reject requires a reason', () => {
 });
 
 // [Maintainer ruling 7722908200, 「D 服务端给出「不能转给谁」」] The Reassign
-// picker filters on the served `viewer.reassign_refused_user_id`: the param
+// picker filters on the served `viewer.reassign_refused_user_ids`: the param
 // names it through `{ $record }`, the object declares the leaf it names, and
 // the param parses under the spec's own param schema.
 describe('approval_reassign — the picker leaves out whom the door refuses', () => {
   const reassign = () => (SysApprovalRequest.actions ?? []).find((a: any) => a.name === 'approval_reassign') as any;
   const toParam = () => (reassign()?.params ?? []).find((p: any) => p.name === 'to');
 
-  it('the `to` param filters `id ne` the served refused id', () => {
+  it('the `to` param filters `id notIn` the served list, in one entry on `id`', () => {
     expect(toParam()?.lookupFilters).toEqual([
-      { field: 'id', operator: 'ne', value: { $record: 'viewer.reassign_refused_user_id' } },
+      { field: 'id', operator: 'notIn', value: { $record: 'viewer.reassign_refused_user_ids' } },
     ]);
   });
 
-  it('the path names a leaf the object declares on its read attachment', () => {
+  it('the path names a leaf the object declares, as a list, on its read attachment', () => {
     const path = String(toParam()?.lookupFilters?.[0]?.value?.$record ?? '');
     const [block, leaf] = path.split('.');
-    expect((SysApprovalRequest.attachedOnRead as any)?.[block]?.[leaf]).toBe('text');
+    expect((SysApprovalRequest.attachedOnRead as any)?.[block]?.[leaf]).toBe('tags');
   });
 
   it('the param parses under ActionParamSchema, filters kept', () => {

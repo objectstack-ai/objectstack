@@ -77,6 +77,7 @@ import { drainLateBranches, isBranchSuspensionRefusal, runConcurrentBranches, ru
 import { cancelParkedChild, noteRaisedSuspension } from './parked-child-cancel.js';
 import { stampFlowRunSlot } from './flow-slots.js';
 import { stampRootRun } from './root-run.js';
+import { stampRecordChangeChain } from './record-change-chain.js';
 import { stampRunFlowChecksum } from './run-flow-checksum.js';
 import { copyForScopeDescent, copyHeldValue, isSkippedScopeKey, scopeContainer } from './scope-key-segments.js';
 import type { FlowSlotsModule } from './engine-flow-slots.js';
@@ -1505,6 +1506,7 @@ export async function executeWithoutRetry(
     // [ADR-0162 item 7] Each attempt is a run of its own, and its own root
     // when it has no parent, as `execute()` stamps it.
     stampRootRun(runContext, { runId, flowName, startedAt });
+    stampRecordChangeChain(runContext);
     // The body this attempt runs, by content, as `execute()` stamps it.
     const flowChecksum = this.flowChecksumOf(flow);
     stampRunFlowChecksum(runContext, runId, flowChecksum);

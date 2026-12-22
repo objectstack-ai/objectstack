@@ -335,6 +335,7 @@ const ja = {
       pdfOutside: "このデバイスでは、PDF は新しいタブまたは端末のビューアーで開きます。",
       truncatedRows: "最初の {{limit}} 行を表示しています。",
       truncatedLines: "最初の {{limit}} 行を表示しています。",
+      truncatedSheets: "各シートの最初の {{limit}} 行のみを表示しています。すべての内容を見るにはファイルをダウンロードしてください。",
       empty: "このファイルは空です。",
       generating: "プレビューを生成しています…",
       passwordProtected: "このファイルはパスワードで保護されているため、プレビューできません。ダウンロードしてください。",

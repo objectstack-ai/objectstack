@@ -107,8 +107,9 @@ function editAt(root: unknown, path: readonly Segment[], edit: (node: unknown) =
 
 /**
  * The stack the chain started from with `changes` applied. The diff that made
- * them never nests one change inside another, so each is applied at its own
- * path, in any order.
+ * them never nests one change inside another, save that an array's elements may
+ * change beside elements appended to it, and neither moves the other: each is
+ * applied at its own path, in any order.
  */
 function applyChanges(stack: Record<string, unknown>, changes: readonly StackChange[]): Record<string, unknown> {
   let out: unknown = stack;
@@ -128,6 +129,9 @@ function applyChanges(stack: Record<string, unknown>, changes: readonly StackCha
         });
         break;
       }
+      case 'append':
+        out = editAt(out, c.path, (node) => (Array.isArray(node) ? [...node, ...c.elements] : node));
+        break;
       case 'remove': {
         const dropped = new Set(c.indices);
         out = editAt(out, c.path, () => c.before.filter((_, i) => !dropped.has(i)));
