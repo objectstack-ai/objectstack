@@ -25,6 +25,8 @@ const T = 'rest_bigint_key';
 const C = 'rest_bigint_key_child';
 const EVEN = '9007199254740992';
 const ODD = '9007199254740993';
+/** What a JSON body holding the bare digits of 9007199254740997 parses to. */
+const INEXACT_ID = 9007199254740996;
 
 const { OS_TEST_POSTGRES_URL: PG, OS_TEST_MYSQL_URL: MYSQL } = process.env;
 const CELLS = [
@@ -128,6 +130,29 @@ for (const { label, config } of CELLS) {
         expect((await call('POST', path, { object: T }, body)).status, path).toBe(200);
         expect(await stored(), path).toEqual(left);
       }
+    });
+
+    it('[#42994] a create stores the digits it was sent, and refuses a JSON number', async () => {
+      const made = await call('POST', ':object', { object: T }, { id: '9007199254740995', title: 'made' });
+      expect([made.status, made.body.id]).toEqual([201, '9007199254740995']);
+      const before = await stored();
+      expect(before).toContain('9007199254740995=made');
+      for (const [path, body] of [
+        [':object', { id: INEXACT_ID, title: 'x' }],
+        [':object/createMany', [{ id: INEXACT_ID, title: 'x' }]],
+      ] as const) {
+        const answer = await call('POST', path, { object: T }, body);
+        expect([answer.status, answer.body.code], path).toEqual([400, 'VALIDATION_FAILED']);
+      }
+      expect(await stored()).toEqual(before);
+    });
+
+    it('[#42994] an import keeps the key its file states, on a create and on a match by id', async () => {
+      const run = (csv: string, extra: object) => call('POST', ':object/import', { object: T }, { format: 'csv', csv: `id,title\n${csv}`, ...extra });
+      const upsert = await run(`${ODD},renamed\n9007199254740995,made`, { writeMode: 'upsert', matchFields: ['id'] });
+      expect(upsert.body).toMatchObject({ updated: 1, created: 1, errors: 0 });
+      await run('9007199254740997,inserted', { writeMode: 'insert' });
+      expect(await stored()).toEqual(['1=one', `${EVEN}=even`, `${ODD}=renamed`, '9007199254740995=made', '9007199254740997=inserted']);
     });
 
     it('PATCH and the bulk writes change the named row only', async () => {
