@@ -43,6 +43,13 @@ describe('cutXlsxForPreview (objectstack#42573)', () => {
     expect(out).toMatchObject({ cut: true, sheetsCut: 1 });
   });
 
+  it('cuts a workbook whose formula saved the empty string (<v></v> on t="str", as Excel and LibreOffice write it)', async () => {
+    const [head, rest] = sheetXml(5000).toString('utf8').split('<row r="1">');
+    const blank = '<row r="1"><c r="B1" t="str"><f aca="false">IF(A2=&quot;&quot;,&quot;&quot;,A2)</f><v></v></c></row><row r="1">';
+    const out = await cutXlsxForPreview(workbook([Buffer.from(`${head}${blank}${rest}`, 'utf8')]), LIMITS);
+    expect(out).toMatchObject({ cut: true, sheetsCut: 1 });
+  });
+
   it('counts row elements, not their optional r attribute', async () => {
     const out = await cutXlsxForPreview(workbook([sheetXml(3000, { withR: false })]), LIMITS);
     expect(out.cut).toBe(true);
@@ -184,13 +191,11 @@ describe('cutXlsxForPreview (objectstack#42573)', () => {
       expect(out.bytes).toBe(source);
     });
 
-    it('a formula whose saved value is empty (<v></v> or <v/>) counts as no value', async () => {
-      for (const empty of ['<v></v>', '<v/>']) {
-        const [head, rest] = sheetXml(1100).toString('utf8').split('<row r="1">');
-        const total = `<row r="1"><c r="A1"><f>SUM(A2:A1100)</f>${empty}</c></row><row r="1">`;
-        const out = await cutXlsxForPreview(workbook([Buffer.from(`${head}${total}${rest}`, 'utf8')]), LIMITS);
-        expect(out).toMatchObject({ cut: false, fallback: 'formulas without saved values' });
-      }
+    it('a formula whose value is self-closed (<v/>) counts as no value', async () => {
+      const [head, rest] = sheetXml(1100).toString('utf8').split('<row r="1">');
+      const total = '<row r="1"><c r="A1"><f>SUM(A2:A1100)</f><v/></c></row><row r="1">';
+      const out = await cutXlsxForPreview(workbook([Buffer.from(`${head}${total}${rest}`, 'utf8')]), LIMITS);
+      expect(out).toMatchObject({ cut: false, fallback: 'formulas without saved values' });
     });
 
     it('answers in linear time on a near-cap run of unclosed <c start tags after a formula', async () => {

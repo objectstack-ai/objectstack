@@ -445,15 +445,15 @@ export function hasFormulaWithoutValue(kept: Buffer): boolean {
     }
     return -1;
   };
-  let value = -1;
   for (let f = next('<f', 0); f >= 0; ) {
     const cellEnd = text.indexOf('</c>', f);
     if (cellEnd < 0) return true; // the cell never closes: not judged, send the original
     // The schema writes v after f inside the cell.
-    if (value < f) value = next('<v', f);
+    const value = next('<v', f);
     if (value < 0 || value > cellEnd) return true;
-    // `<v/>` and `<v></v>` hold no value either.
-    if (text.startsWith('<v/>', value) || text.startsWith('<v></v>', value)) return true;
+    // A self-closed `<v/>` holds no value. `<v></v>` does: it is how Excel and
+    // LibreOffice save a formula whose result is the empty string (`t="str"`).
+    if (text.startsWith('<v/>', value)) return true;
     f = next('<f', cellEnd);
   }
   return false;
