@@ -13,6 +13,12 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, act } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { I18nProvider } from '@object-ui/i18n';
+// The shell reaches these through dynamic imports: loaded here, their first load
+// is paid at collection and never inside a case's own time limit.
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
 import { __resetAgentsCatalog } from '../../../../plugin-chatbot/src/useAgents';
 
 vi.mock('sonner', () => ({
