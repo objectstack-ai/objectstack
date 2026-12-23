@@ -28,7 +28,7 @@ In the mode `write` the queue also holds the payload of a stroke sent to it, unt
 
 ## Writing
 
-A seat's tools choose the route before they send: the service when its status check run is at most 5 minutes old and says `writing`, and the stroke holds only ops it takes. Everything else goes to the relay. The service says that it is not writing when no delivery arrived for 15 minutes, and while the App's comments for the hour are used up. The two routes have different event types, so no request can run on both.
+A seat's tools choose the route before they send: the service when its status check run is at most 5 minutes old and says `writing`, and the stroke holds only ops it takes. Everything else goes to the relay. The service says that it is not writing when no delivery arrived for 15 minutes, and while GitHub has asked for a back-off longer than a minute. The status names how many content-creating requests of the App it saw in the last hour. That number holds nothing back: the relay would write the same strokes with the same App. The two routes have different event types, so no request can run on both.
 
 The answer is a check run named `fleet-write <request id>` on the repository's first commit:
 

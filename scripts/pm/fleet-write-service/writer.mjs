@@ -52,8 +52,6 @@ export const START_BY_MS = SERVICE_LIMIT_MS - 20_000;
 /** A drain holds this long, and waits half of it for the stroke in hand: the rest is the deploy's upload. */
 export const DRAIN_MAX_MS = 2 * 60_000;
 const DRAIN_WAIT_MS = DRAIN_MAX_MS / 2;
-/** After the pace was full, the service says it writes again only with room for this many comments: the status does not flicker. */
-export const ROOM_AGAIN = 20;
 /** Under the runtime's 15 minutes for one alarm; the rest is taken up by the next one. */
 const WORK_MS = 10 * 60_000;
 const RETRY_MS = 5_000;
@@ -283,18 +281,18 @@ export class FleetWriter {
     }
   }
 
-  /** Whether a stroke sent now would be written: the mode, deliveries that arrive, and room in the pace within a minute. */
-  canWrite(said) {
+  /** Whether a stroke sent now would be written: the mode, deliveries that arrive, and no back-off longer than a minute. */
+  canWrite() {
     const at = this.now();
     if (!writes(this.env) || at - Number(this.meta.get('delivery_at') ?? 0) > DELIVERY_FRESH_MS) return false;
-    return Math.max(this.pace.contentAt(said ? 1 : ROOM_AGAIN), this.pace.stoppedUntil()) - at <= 60_000;
+    return this.pace.stoppedUntil() - at <= 60_000;
   }
 
   /** Refresh the status check run seats read, and say once that writing has ended. */
   async sayStatus() {
     const at = this.now();
     const said = this.meta.get('status') === MODE_WRITE;
-    const writing = this.canWrite(said);
+    const writing = this.canWrite();
     const waits = at < Number(this.meta.get('status_due'));
     if (waits && Number(this.meta.get('status_failed')) > 0) return;
     if (writing ? said && waits : !said) return;
@@ -305,7 +303,7 @@ export class FleetWriter {
       conclusion: 'neutral',
       external_id: statusId(writing, at),
       details_url: `${this.meta.get('origin')}/version`,
-      output: { title: writing ? 'writing' : 'not writing', summary: `Build ${STAMP.commit}. Refreshed every ${STATUS_EVERY_MS / 60_000} minutes while the service writes.` },
+      output: { title: writing ? 'writing' : 'not writing', summary: `Build ${STAMP.commit}. Refreshed every ${STATUS_EVERY_MS / 60_000} minutes while the service writes. The App's content-creating requests seen in the last hour: ${this.pace.contentInHour()}.` },
     };
     try {
       let id = Number(this.meta.get('status_check')) || null;
