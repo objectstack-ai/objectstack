@@ -99,6 +99,11 @@ function makeFakeEngine(schemas: Record<string, any>) {
       // note in sharing-rule.test.ts for what a looser fake cost (#4434).
       assertEngineDeleteDispatch(options);
       const table = ensure(object);
+      if (options?.multi) {
+        const gone = table.filter((r) => matches(r, options.where));
+        for (const row of gone) table.splice(table.indexOf(row), 1);
+        return gone.length;
+      }
       const id = options?.where?.id ?? options?.id;
       const i = table.findIndex(r => r.id === id);
       if (i >= 0) table.splice(i, 1);

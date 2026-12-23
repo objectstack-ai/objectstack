@@ -152,11 +152,11 @@ describe('[#39920] AuthPlugin serves the calendar subscription doors on its cale
     });
 
     it.each([
-      ['the name is ambiguous', { status: 409, code: 'RESOURCE_CONFLICT' }],
-      ['the store could not be read', { status: 503, code: 'SERVICE_UNAVAILABLE' }],
-    ])('its read rejects (%s): 404, never the metadata service\'s view', async (_name, error) => {
+      ['the name is ambiguous', { status: 409, code: 'RESOURCE_CONFLICT' }, 404],
+      ['the store could not be read', { status: 503, code: 'SERVICE_UNAVAILABLE' }, 500],
+    ])('its read rejects (%s): no calendar, never the metadata service\'s view', async (_name, error, status) => {
       const protocol = { getMetaItem: async () => { throw Object.assign(new Error('refused'), error); } };
-      expect((await read({ protocol, metadata: metadataHolding(view('Booted')) })).status).toBe(404);
+      expect(await read({ protocol, metadata: metadataHolding(view('Booted')) })).toEqual({ status, name: undefined });
     });
 
     it('the owner does not hold the audience it states: 404', async () => {
