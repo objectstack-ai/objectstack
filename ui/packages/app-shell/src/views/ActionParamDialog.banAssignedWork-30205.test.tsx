@@ -319,3 +319,140 @@ describe('the ban dialog offers one optional hand-over (objectstack#30205)', () 
     expect(count).not.toHaveBeenCalled();
   });
 });
+
+describe('the ban dialog names an AI service account as one, not as a person (objectstack#42367)', () => {
+  function mountAgent(agentRow: boolean) {
+    const adapter = { getClient: () => ({ security: { assignedWork: { count, transfer } } }) } as any;
+    render(
+      <AdapterCtx.Provider value={adapter}>
+        <MetadataCtx.Provider value={{ objects: OBJECTS } as any}>
+          <ActionParamDialog
+            state={{
+              open: true,
+              params: PARAMS,
+              title: 'Ban User',
+              description: 'Ban this user?',
+              resolve: vi.fn(),
+              companion: { kind: 'user-assigned-work', userId: USER_ID, ...(agentRow ? { agentRow: true as const } : {}) },
+            }}
+            onOpenChange={() => {}}
+          />
+        </MetadataCtx.Provider>
+      </AdapterCtx.Provider>,
+    );
+  }
+
+  it('an agent row draws the account\'s title, and its none and truncated sentences', async () => {
+    count = vi.fn(async () => ({ ...SUMMARY, objects: [], total: 0, truncated: true }));
+    mountAgent(true);
+    const summary = await screen.findByTestId('user-assigned-work-summary');
+    const panel = screen.getByTestId('user-assigned-work');
+    expect(within(panel).getByRole('heading').textContent).toBe('console.assignedWork.agent.title');
+    expect(within(summary).getByText('console.assignedWork.agent.none')).toBeTruthy();
+    expect(screen.getByTestId('user-assigned-work-truncated').textContent).toBe('console.assignedWork.agent.truncated');
+    expect(panel.textContent).not.toMatch(/console\.assignedWork\.(title|none|truncated)\b/);
+  });
+
+  it('an agent row words a failed count as the account\'s', async () => {
+    count = vi.fn(async () => { throw new Error('boom'); });
+    mountAgent(true);
+    await waitFor(() =>
+      expect(screen.getByTestId('user-assigned-work-count-failed').textContent)
+        .toBe('console.assignedWork.agent.countFailed {"message":"boom"}'),
+    );
+  });
+
+  it('an agent row that holds records words the count as the account\'s', async () => {
+    mountAgent(true);
+    await waitFor(() =>
+      expect(screen.getByTestId('user-assigned-work-summary').textContent)
+        .toContain('console.assignedWork.agent.summary {"total":7,"owned":3,"assigned":4}'),
+    );
+    expect(screen.getByTestId('user-assigned-work-summary').textContent).not.toMatch(/console\.assignedWork\.summary\b/);
+  });
+
+  it('an agent row words the hand-over report as the account\'s', async () => {
+    transfer = vi.fn(async () => ({
+      fromUserId: USER_ID, toUserId: 'u_kim', updated: 2, failed: 0, remaining: 5,
+      objects: [{ object: 'showcase_project', field: 'owner_id', updated: 2, failed: 0, failures: [] }],
+    }));
+    mountAgent(true);
+    await pickTarget('u_kim');
+    fireEvent.click(screen.getByTestId('user-assigned-work-transfer'));
+    await waitFor(() =>
+      expect(screen.getByTestId('user-assigned-work-report').textContent)
+        .toContain('console.assignedWork.agent.report {"updated":2,"failed":0,"remaining":5}'),
+    );
+    expect(screen.getByTestId('user-assigned-work-report').textContent).not.toMatch(/console\.assignedWork\.report\b/);
+  });
+
+  it('CONTROL: a person row that holds records, and its hand-over report, keep the person sentences', async () => {
+    transfer = vi.fn(async () => ({
+      fromUserId: USER_ID, toUserId: 'u_kim', updated: 2, failed: 0, remaining: 5,
+      objects: [{ object: 'showcase_project', field: 'owner_id', updated: 2, failed: 0, failures: [] }],
+    }));
+    mountAgent(false);
+    await waitFor(() =>
+      expect(screen.getByTestId('user-assigned-work-summary').textContent)
+        .toContain('console.assignedWork.summary {"total":7,"owned":3,"assigned":4}'),
+    );
+    await pickTarget('u_kim');
+    fireEvent.click(screen.getByTestId('user-assigned-work-transfer'));
+    await waitFor(() =>
+      expect(screen.getByTestId('user-assigned-work-report').textContent)
+        .toContain('console.assignedWork.report {"updated":2,"failed":0,"remaining":5}'),
+    );
+  });
+
+  it('CONTROL: a person row draws the person sentences, as before', async () => {
+    count = vi.fn(async () => ({ ...SUMMARY, objects: [], total: 0, truncated: true }));
+    mountAgent(false);
+    const summary = await screen.findByTestId('user-assigned-work-summary');
+    expect(within(screen.getByTestId('user-assigned-work')).getByRole('heading').textContent).toBe('console.assignedWork.title');
+    expect(within(summary).getByText('console.assignedWork.none')).toBeTruthy();
+    expect(screen.getByTestId('user-assigned-work-truncated').textContent).toBe('console.assignedWork.truncated');
+  });
+
+  it('every UI locale carries the account\'s sentences, each apart from the person one', () => {
+    const locales = Object.entries(builtInLocales as Record<string, any>);
+    expect(locales.length).toBeGreaterThan(0);
+    for (const [lang, catalog] of locales) {
+      const words = catalog?.console?.assignedWork;
+      for (const key of ['title', 'loading', 'countFailed', 'noClient', 'none', 'truncated']) {
+        expect(typeof words?.agent?.[key], `${lang}.${key}`).toBe('string');
+        expect(words.agent[key], `${lang}.${key}`).not.toBe(words[key]);
+      }
+      expect(words.agent.countFailed, lang).toContain('{{message}}');
+    }
+  });
+
+  it('every UI locale carries the account\'s count and report sentences, with the person one\'s numbers', () => {
+    const locales = Object.entries(builtInLocales as Record<string, any>);
+    for (const [lang, catalog] of locales) {
+      const words = catalog?.console?.assignedWork;
+      for (const [key, slots] of [
+        ['summary', ['{{total}}', '{{owned}}', '{{assigned}}']],
+        ['report', ['{{updated}}', '{{failed}}', '{{remaining}}']],
+      ] as const) {
+        expect(typeof words?.agent?.[key], `${lang}.${key}`).toBe('string');
+        for (const slot of slots) expect(words.agent[key], `${lang}.${key}`).toContain(slot);
+      }
+    }
+  });
+
+  it('no language names the account as a person in its count or report sentence', () => {
+    // The person sentences that name a person: zh-Hans / zh-Hant 此人, pt-BR "a pessoa".
+    const person: Record<string, RegExp> = { 'zh-Hans': /此人/, 'zh-Hant': /此人/, 'pt-BR': /pessoa/ };
+    const locales = builtInLocales as Record<string, any>;
+    for (const [lang, word] of Object.entries(person)) {
+      const words = locales[lang]?.console?.assignedWork;
+      expect(words, lang).toBeTruthy();
+      for (const key of ['summary', 'report']) {
+        expect(words.agent[key], `${lang}.${key}`).not.toMatch(word);
+      }
+    }
+    // CONTROL: the person sentences still name a person, so the probe can see one.
+    expect(locales['zh-Hans'].console.assignedWork.summary).toMatch(/此人/);
+    expect(locales['pt-BR'].console.assignedWork.report).toMatch(/pessoa/);
+  });
+});
