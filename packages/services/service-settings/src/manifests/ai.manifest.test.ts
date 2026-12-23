@@ -875,3 +875,56 @@ describe('the embedder section says what saving a provider sets off', () => {
     }
   });
 });
+
+/**
+ * The page prefills a model per provider and names others as examples; an
+ * administrator who keeps either must not be handed a model its provider has
+ * shut down. The list holds the names read as retired on the providers' own
+ * pages. It asks no provider, so it cannot say that a name is still served.
+ */
+describe('aiSettingsManifest — no prefill or help text names a retired model', () => {
+  const RETIRED = [
+    'deepseek-chat', 'deepseek-reasoner',
+    'claude-sonnet-4-20250514', 'claude-3-5-sonnet', 'claude-3.5-sonnet',
+    'gemini-2.0-flash',
+    'qwen-turbo', 'qwen3-max',
+    'Meta-Llama-3.1-8B-Instruct',
+  ];
+  type Copy = { title?: string; description?: string; label?: string; help?: string };
+  type AiBundle = { settings: { ai: { groups?: Record<string, Copy>; keys?: Record<string, Copy> } } };
+  type Specifier = { key?: string; id?: string; type: string; default?: unknown; description?: string };
+  const specifiers = aiSettingsManifest.specifiers as unknown as Specifier[];
+  const nameOf = (s: Specifier): string => (s.key ?? s.id)!;
+  const retiredIn = (text: unknown): string[] =>
+    typeof text === 'string' ? RETIRED.filter((name) => text.includes(name)) : [];
+  /** The model ids a text names: `vendor/model-x`, or a bare id of a family the page names. */
+  const modelsIn = (text = ''): string[] =>
+    (text.match(/[A-Za-z][\w-]*\/[\w.:]+-[\w.:-]+|\b(?:gpt|claude|gemini|deepseek|qwen[\d.]*)-[\w.-]+/g) ?? [])
+      .map((id) => id.replace(/\.$/, ''))
+      .sort();
+
+  it('the manifest names none, as a prefill or in a help text', () => {
+    const found = specifiers.flatMap((s) =>
+      [...retiredIn(s.default), ...retiredIn(s.description)].map((name) => `${nameOf(s)}: ${name}`));
+    expect(found).toEqual([]);
+  });
+
+  it('every locale names the models the manifest names, wherever its copy names any', () => {
+    const drift: string[] = [];
+    let compared = 0;
+    for (const [locale, bundle] of Object.entries(settingsBuiltinTranslations as Record<string, AiBundle>)) {
+      for (const s of specifiers) {
+        const { groups, keys } = bundle.settings.ai;
+        const text = s.type === 'group' ? groups?.[nameOf(s)]?.description : keys?.[nameOf(s)]?.help;
+        const named = modelsIn(text);
+        if (named.length === 0) continue;
+        compared += 1;
+        const expected = modelsIn(s.description);
+        if (named.join() !== expected.join()) drift.push(`${locale} ${nameOf(s)}: ${named.join(', ')} (manifest: ${expected.join(', ')})`);
+      }
+    }
+    expect(drift).toEqual([]);
+    // Two gateway texts in every locale, at the least: the comparison read something.
+    expect(compared).toBeGreaterThanOrEqual(2 * Object.keys(settingsBuiltinTranslations).length);
+  });
+});

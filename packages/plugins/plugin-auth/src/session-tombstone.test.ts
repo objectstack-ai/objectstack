@@ -19,6 +19,8 @@
 // own. A stub of our adapter would prove nothing — the whole question is what
 // the library does around our write.
 
+// Pays the first load of the egress module at collection, not inside a clocked test.
+import '@objectstack/core/egress';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { assertEngineDeleteDispatch, assertEngineUpdateDispatch, assertEngineFindOnePredicate } from '@objectstack/objectql';
 import { runWithEndpointContext } from '@better-auth/core/context';
@@ -79,6 +81,8 @@ const createMemoryEngine = () => {
         if ('$lte' in v) return actual <= v.$lte;
         if ('$regex' in v) return new RegExp(String(v.$regex)).test(String(actual ?? ''));
       }
+      // An absent column reads as NULL, as it does in SQL.
+      if (v === null) return actual === null || actual === undefined;
       return eq(actual, v);
     });
   /** `fields` projection — `id` always survives, as it does in ObjectQL. */

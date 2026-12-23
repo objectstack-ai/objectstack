@@ -162,7 +162,7 @@ beforeEach(() => {
         }
         return json({ success: true });
       }
-      if (path === '/api/v1/packages') return json({ success: true, data: srv.packages });
+      if (path === '/api/v1/packages/summary') return json({ success: true, data: srv.packages });
       if (path === '/api/v1/meta/_drafts') {
         return json({ drafts: url.searchParams.get('type') === 'app' ? srv.appDrafts : [] });
       }

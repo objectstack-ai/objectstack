@@ -169,10 +169,8 @@ import { resolveI18nLabel } from '@objectstack/spec/browser-safe';
 import { getIcon } from '../utils/getIcon.js';
 import { useMetadataClient } from '../views/metadata-admin/useMetadata.js';
 import { createTakenText } from '../views/runtimeCreateTaken.js';
-import {
-  fetchListedPackageManifests,
-  listedCustomizationPairOf,
-} from '../views/studio-design/packages-io.js';
+import { listedCustomizationPairOf } from '../views/studio-design/packages-io.js';
+import { fetchListedPackageSummaries } from '../views/studio-design/packageSummaryRead.js';
 import { isAddMenuItemOpening, useDesignModeChange, useDesignModeOpening } from './designMode.js';
 import {
   MENU_TARGET_KINDS,
@@ -1012,7 +1010,7 @@ function useTargetRows(packageId: string, language: string): { rows: TargetRow[]
     (async () => {
       let packages = packageId ? [packageId] : [];
       try {
-        const pair = packageId ? listedCustomizationPairOf(await fetchListedPackageManifests(), packageId) : null;
+        const pair = packageId ? listedCustomizationPairOf(await fetchListedPackageSummaries(), packageId) : null;
         if (pair) packages = [...packages, pair];
       } catch {
         /* the base's rows alone */

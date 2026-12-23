@@ -47,7 +47,7 @@ import { MetadataTypeActions } from './MetadataTypeActions.js';
 import { PACKAGE_PICKED_STATE, usePackageCreateAsk } from './PackageCreateAsk.js';
 import { LooseMoveDialog } from './LooseMoveDialog.js';
 import { isLooseRow, looseItemKey, type LooseItem } from './looseMove.js';
-import { fetchPackages } from '../studio-design/packages-io.js';
+import { fetchPackageSummaries } from '../studio-design/packageSummaryRead.js';
 import {
   useMetadataClient,
   useMetadataTypes,
@@ -992,7 +992,7 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
     if (!target) return;
     // The confirm names the package as the ask listed it (the list read is the
     // ask's own, already held); its id when the name cannot be read.
-    const label = await fetchPackages().then(
+    const label = await fetchPackageSummaries().then(
       (entries) => entries.find((p) => p.id === target)?.name ?? target,
       () => target,
     );
