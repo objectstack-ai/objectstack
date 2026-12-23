@@ -426,8 +426,10 @@ still refuses a `ctx.api.transaction` nested in the same body.
 A unit may hold the lock for 5 seconds. The clock starts when the unit's first
 statement returns, which is when it has the lock; waiting for the lock is not
 counted. Past 1 second the driver logs a warning. At 5 seconds the driver rolls
-the unit back and the caller is refused. A document too large for the cap is
-refused whole, and never saved row by row instead.
+the unit back and the caller is refused. If COMMIT was already sent by then,
+the outcome is unknown and the receipt settles it (D4-R6); it is never reported
+as refused. A document too large for the cap is refused whole, and never saved
+row by row instead.
 
 The driver keeps the clock because Turso Cloud does not: on 2026-11-17 it ended
 no transaction for its length, and expired one only after 7 to 9 seconds
@@ -443,10 +445,16 @@ libSQL server with 20 ms added per request and no audit plugin.
 
 ### D4-R4 — a unit that has ended is dead
 
-A unit ends after an error, at the cap, or when the server expires it. From
-then on the driver refuses every later statement on it, and its COMMIT. It
-never sends one on a plain connection. A body that catches the error and
-carries on gets the same refusal.
+A statement the database itself refuses while the unit is still open, such as
+a unique or other constraint violation, stores nothing and leaves the unit
+usable, as an SQLite-family transaction does. A unit ends on a transport
+failure, when the server ends it, at the cap, or on any other error the driver
+cannot positively recognise as such a refusal.
+
+From then on the driver refuses every later statement on it, and its COMMIT. It
+never sends one on a plain connection. A body that catches the error that ended
+it and carries on gets the same refusal. A ROLLBACK of a dead unit answers as
+done.
 
 The driver has to hold this itself. With `@libsql/client` 0.18 against a local
 libSQL server, a unit the server had ended failed on its next statement, and
@@ -464,13 +472,14 @@ the session. `501` keeps the meaning D4 gave it: this runtime cannot roll back.
 
 ### D4-R6 — an unknown commit is settled, not guessed
 
-When the reply to COMMIT is lost, the outcome is unknown. The driver reports it
-as unknown, never as rolled back. Today the engine reads any error from COMMIT
-as a rollback; for these units it must carry the unknown through.
+When the reply to COMMIT is lost, or has not come when the cap is reached
+(D4-R3), the outcome is unknown. The driver reports it as unknown, never as
+rolled back. Today the engine reads any error from COMMIT as a rollback; for
+these units it must carry the unknown through.
 
 Each unit holds one receipt row. The platform writes it inside the unit, for
 whichever of the three callers opened it; app code writes none, and a joined
-call adds none. After a lost reply the receipt is checked with a write to the
+call adds none. In either case the receipt is checked with a write to the
 same key. A write waits for the first transaction to end, so its answer is
 final. A read does not wait, and could answer "not there" while the commit is
 still under way. Measured on a local libSQL server; the reading on Turso Cloud
@@ -509,7 +518,8 @@ the maintainer's word. Switched off, an environment behaves as it does today.
   stays false there, so the console stays in the mode that can fall back. In
   that mode the batch route's ordinary `404` and `405` (a record that is gone,
   an object the API does not expose) start the same fallback; D4-R5 does not
-  cover them.
+  cover them. The question is settled with the entry points, before any
+  environment is switched on.
 - The line limit, the lock-wait time, and the refusals' codes and statuses.
   They are set with the entry points, within D4-R3 and D4-R5.
 - Whether a driver with ordinary transactions also writes the receipt, for the
