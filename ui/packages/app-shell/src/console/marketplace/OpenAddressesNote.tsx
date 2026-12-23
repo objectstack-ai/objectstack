@@ -10,8 +10,8 @@ import type { OpenAddress } from './marketplaceApi.js';
  * are not signed in, each marked when the upgrade just made opened it. Drawn
  * inside an install result as `ProtocolCheckSkippedNote` is, and in a frame of
  * its own (`framed`) on an installed app's page. `null` is the server saying
- * that it could not read them, drawn as that note's caution line, because the
- * app may open some. Nothing when there is none.
+ * that it could not read them, drawn as a caution, because the app may open
+ * some. Nothing when there is none.
  *
  * Its strings are the lazy `marketplace` namespace's: a page outside the
  * marketplace route draws it only once that namespace is ready.
@@ -23,7 +23,7 @@ export function OpenAddressesNote({ source, framed }: { source: unknown; framed?
     return (
       <p
         data-testid="open-addresses-unread"
-        className={`flex items-start gap-2 whitespace-normal text-sm text-amber-700 dark:text-amber-400 ${framed ? 'rounded-md border p-3' : 'mt-2'}`}
+        className={`flex items-start gap-2 whitespace-normal rounded-md border border-warning/40 bg-warning-subtle p-3 text-sm text-warning-subtle-foreground${framed ? '' : ' mt-2'}`}
       >
         <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" aria-hidden="true" />
         <span className="min-w-0 flex-1">{t('marketplace.install.openAddresses.unread')}</span>
