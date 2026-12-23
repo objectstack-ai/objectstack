@@ -207,7 +207,8 @@ describe('[#42826] beside the environment\'s own published row, a disabled packa
         expect((await d.readDraft()).item).toMatchObject({ label: 'new' });
         await d.discard();
         expect(d.stored()).toEqual(before);
-    });
+        // Seven doors in a row on one boot: over the 5 s default on a loaded runner.
+    }, 20_000);
 
     it('CONTROL: enabled again, the package\'s draft is the address as before', async () => {
         const d = await arrange('view', [['live', 'active', null], HIDDEN]);
