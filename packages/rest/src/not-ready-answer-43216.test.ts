@@ -9,7 +9,7 @@
  *  - the caller's identity cannot be resolved because the environment is still
  *    starting, so `resolveExecCtx` rejects. EVERY registered route that asks it
  *    is driven, not a hand-kept list, so a route added with its own catch-all
- *    `500` fails here (`/meta` excepted: its shared gate answers for it);
+ *    `500` fails here;
  *  - the environment's protocol cannot be acquired (`resolveProtocol`), on the
  *    `/data` routes.
  */
@@ -20,6 +20,7 @@ import { AuthzStoreUnavailableError } from '@objectstack/core';
 import '@objectstack/objectql';
 import { RestServer } from './rest-server.js';
 import { registerExternalDatasourceRoutes } from './external-datasource-routes.js';
+import { registerPackageRoutes } from './package-routes.js';
 
 const RETRY = { retryable: true, retryStrategy: 'retry_after', retryAfterSeconds: 15 };
 const starting = (extra: Record<string, unknown> = {}) =>
@@ -72,14 +73,11 @@ beforeEach(() => { quiet = (['error', 'warn'] as const).map((m) => vi.spyOn(cons
 afterEach(() => { for (const spy of quiet) spy.mockRestore(); });
 
 describe('a starting environment at the REST doors', () => {
-    it('every registered route outside /meta that resolves its caller answers 503, the fields and Retry-After', async () => {
+    it('every registered route that resolves its caller answers 503, the fields and Retry-After', async () => {
         const { rest, asked } = boot('resolveExecCtx', starting);
         const wrong: string[] = [];
         let reached = 0;
         for (const route of rest.getRoutes()) {
-            // `/meta` resolves its caller in one gate of its own, before any
-            // route body runs; that gate's answer is pinned with the gate.
-            if (route.path.startsWith('/api/v1/meta')) continue;
             asked.mockClear();
             const label = `${route.method} ${route.path}`;
             let out;
@@ -91,7 +89,7 @@ describe('a starting environment at the REST doors', () => {
         }
         expect(wrong).toEqual([]);
         // The sweep must not go green by reaching nothing.
-        expect(reached).toBeGreaterThanOrEqual(65);
+        expect(reached).toBeGreaterThanOrEqual(85);
     });
 
     it.each(['GET', 'POST'])('%s /data/:object answers it when the protocol cannot be acquired', async (method) => {
@@ -131,5 +129,23 @@ describe('a starting environment at the REST doors', () => {
         const { res, out } = mockRes();
         await routes[key]({ params: { name: 'wh' }, query: {}, headers: {}, body: {} }, res);
         expect({ status: out.status, ...fieldsOf(out.body), header: out.headers['Retry-After'] }).toEqual({ status: 503, ...RETRY, header: '15' });
+    });
+
+    it.each([
+        ['the caller cannot be resolved yet', async () => { throw starting(); }, vi.fn(), 0],
+        ['the package service is not ready yet', async () => ({ userId: 'u', systemPermissions: ['manage_metadata'] }), vi.fn(async () => { throw starting(); }), 1],
+    ])('POST /packages/publish answers it when %s', async (_when, resolveExecutionContext, publish, published) => {
+        const routes: Record<string, any> = {};
+        const rec = (verb: string) => (path: string, handler: any) => { routes[`${verb} ${path}`] = handler; };
+        registerPackageRoutes(
+            { get: rec('GET'), post: rec('POST'), put: rec('PUT'), delete: rec('DELETE'), patch: rec('PATCH') } as any,
+            () => ({ publish }) as any,
+            '/api/v1',
+            { resolveExecutionContext, resolveTenancyPosture: async () => undefined } as any,
+        );
+        const { res, out } = mockRes();
+        await routes['POST /api/v1/packages/publish']({ params: {}, query: {}, headers: {}, body: { manifest: { id: 'a', version: '1.0.0' }, metadata: [] } }, res);
+        expect({ status: out.status, ...fieldsOf(out.body), header: out.headers['Retry-After'] }).toEqual({ status: 503, ...RETRY, header: '15' });
+        expect(publish).toHaveBeenCalledTimes(published);
     });
 });
