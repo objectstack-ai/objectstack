@@ -100,8 +100,11 @@ export type OpenListLink = (target: ListLinkTarget) => void;
 /** The list-link path, everything before the `?` (objectstack#31869). */
 export const LIST_LINK_PATH_PATTERN = /^\/list\/([a-z_][a-z0-9_]*)$/;
 
-/** A view name a list link may carry, the object-name grammar. */
-const LIST_LINK_VIEW_PATTERN = /^[a-z_][a-z0-9_]*$/;
+/**
+ * A view name a list link may carry, the object-name grammar. The `data-table`
+ * part's `view` takes the same one (`toolResultParsers`).
+ */
+export const LIST_LINK_VIEW_PATTERN = /^[a-z_][a-z0-9_]*$/;
 
 /** The list-link query keys, and the only ones. */
 const LIST_LINK_VIEW_PARAM = "view";

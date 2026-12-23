@@ -10,9 +10,11 @@
  * peel, the pending-approval envelope and the chart readers. Kept apart from
  * `./mapMessages` so the console's first load reaches only these, not the
  * mapper and the schemas it parses with. Side-effect free; its one import back
- * into the chat UI is `import type`, which is erased.
+ * into the chat UI is `import type`, which is erased. `./recordLink` is the link
+ * grammar, which reaches nothing but React.
  */
 import type { ChatChart, ChatTable } from './ChatbotEnhanced';
+import { LIST_LINK_VIEW_PATTERN } from './recordLink';
 
 export interface AnyPart {
   type?: string;
@@ -289,8 +291,9 @@ export function extractTables(parts: readonly AnyPart[]): ChatTable[] | undefine
 
 /**
  * Which records a table shows: its object and its filter, the conditions in any
- * order. Its sort, columns, total and ask time say how they are shown. The
- * contract's conditions are flat, so there is no nested group to order.
+ * order. Its sort, columns, total and ask time say how they are shown, and its
+ * `view` how the list is opened from it. The contract's conditions are flat, so
+ * there is no nested group to order.
  */
 function sameRecordsKey({ object, filter }: ChatTable): string {
   const conditions = (filter?.conditions ?? []).map((c) => JSON.stringify(c)).sort();
@@ -298,7 +301,7 @@ function sameRecordsKey({ object, filter }: ChatTable): string {
 }
 
 /** The keys a `data-table` part's `data` may carry, and the only ones. */
-const TABLE_KEYS: ReadonlySet<string> = new Set(['object', 'filter', 'sort', 'columns', 'total', 'askedAt']);
+const TABLE_KEYS: ReadonlySet<string> = new Set(['object', 'view', 'filter', 'sort', 'columns', 'total', 'askedAt']);
 
 /** The keys the `filter` envelope may carry, and the only ones. */
 const TABLE_FILTER_KEYS: ReadonlySet<string> = new Set(['logic', 'conditions']);
@@ -336,6 +339,7 @@ function readTable(d: unknown): ChatTable | TableRefusal {
   const extra = Object.keys(d).filter((k) => !TABLE_KEYS.has(k));
   if (extra.length > 0) return { refused: `it carries keys the contract does not name: ${extra.join(', ')}` };
   if (typeof d.object !== 'string' || !TABLE_OBJECT_PATTERN.test(d.object)) return { refused: '`object` is not an object name' };
+  if (d.view !== undefined && (typeof d.view !== 'string' || !LIST_LINK_VIEW_PATTERN.test(d.view))) return { refused: '`view` is not a view name' };
   const columns = d.columns;
   if (
     !Array.isArray(columns) ||
@@ -383,6 +387,7 @@ function readTable(d: unknown): ChatTable | TableRefusal {
   }
   return {
     object: d.object,
+    ...(d.view !== undefined ? { view: d.view } : {}),
     ...(filter ? { filter } : {}),
     ...(sort && sort.length > 0 ? { sort } : {}),
     columns: [...(columns as string[])],
@@ -428,7 +433,7 @@ export function tableFromDescriptor(
     if (isDev()) {
       console.warn(
         `[@object-ui/plugin-chatbot] ${carrier} was refused and is not drawn: ${read.refused}. ` +
-          'Fix it at the producer: it carries the query (object, filter, sort, columns, total, askedAt), never rows.',
+          'Fix it at the producer: it carries the query (object, view, filter, sort, columns, total, askedAt), never rows.',
       );
     }
     return undefined;
