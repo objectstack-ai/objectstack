@@ -902,17 +902,21 @@ plain text input.
 | `file` | File upload ([a file field](#a-file-field)) |
 | `record_link` | Read-only link to a record; it takes no input |
 
+A field that lists `options` draws the picker over them whatever its `type`,
+except a `file`, a `record_link` and a `lookup` with a `reference`.
+
 `checkbox` and `markdown` are also accepted: they draw what `boolean` and
 `textarea` draw, and Studio does not offer them.
 
 Any other word is **refused** when the flow is saved, by `os validate` and by
 `registerFlow()`, with the list above in the message. That includes a display
 label (`文本`) and an object field type no screen draws (`rating`,
-`multiselect`). ⚠️ This is a **narrowing**: before `@objectstack/spec` 19.1.0 any
-word was accepted, and a word a screen did not know drew a plain text input. A
-stored flow keeps running and its fields keep the inputs they drew: when it is
-read, a case variant (`Number`) is lowercased and any other unknown word is
-dropped. `os migrate meta --from 19.0` lists the same edits for source files.
+`multiselect`). ⚠️ This is a **narrowing**: `@objectstack/spec` 19.0.0
+and earlier accepted any word, and a word a screen did not know drew a plain
+text input. A stored flow keeps running and its fields keep the inputs they
+drew: when it is read, a case variant (`Number`) is lowercased and any other
+unknown word is dropped. A case variant on a field that lists `options` is
+dropped too, unless it is `Select`, `File` or a `Lookup` with a `reference`. `os migrate meta --from 19.0` lists the same edits for source files.
 
 #### A field's bound, help text and lookup target
 

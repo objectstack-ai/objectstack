@@ -102,8 +102,35 @@ describe('screen field `type` — a flow stored before the set closed', () => {
     expect(typeOf({ type: 'Lookup', reference: 'crm_account' })).toBe('lookup');
     // These drew a text input: a lookup needs its target, and `record_link` is matched exactly.
     expect(typeOf({ type: 'Lookup' })).toBeUndefined();
+    expect(typeOf({ type: 'Lookup', reference: '  ' })).toBeUndefined();
     expect(typeOf({ type: 'Record_Link' })).toBeUndefined();
     expect(typeOf({ type: '文本' })).toBeUndefined();
+  });
+
+  it('keeps a field that drew the option picker free of a value check its options cannot pass', () => {
+    const typeOf = (field: Record<string, unknown>) => {
+      const healed = applyConversionsToStoredItem('flow', flowWith(field)) as ReturnType<typeof flowWith>;
+      return (healed.nodes[1]!.config!.fields[0] as { type?: string }).type;
+    };
+    const options = [{ value: 'low', label: 'Low' }];
+    expect(typeOf({ type: 'Number', options })).toBeUndefined();
+    expect(typeOf({ type: 'Text', options: [{ value: 1, label: 'One' }] })).toBeUndefined();
+    expect(typeOf({ type: 'Boolean', options })).toBeUndefined();
+    // An empty list draws no picker.
+    expect(typeOf({ type: 'Number', options: [] })).toBe('number');
+    // The picker's own member, and the two kinds the console draws before it looks at `options`.
+    expect(typeOf({ type: 'Select', options })).toBe('select');
+    expect(typeOf({ type: 'File', options })).toBe('file');
+    expect(typeOf({ type: 'Lookup', reference: 'crm_account', options })).toBe('lookup');
+    expect(typeOf({ type: 'Lookup', options })).toBeUndefined();
+  });
+
+  it.each(SCREEN_FIELD_TYPES.flatMap((type) => {
+    const variant = type.toUpperCase();
+    return [{ type: variant }, { type: variant, reference: '  ' }, { type: variant, reference: 'crm_account' }];
+  }))('heals the case variant %j into a flow that parses', (field) => {
+    const healed = applyConversionsToStoredItem('flow', flowWith(field));
+    expect(FlowSchema.safeParse(healed).error?.issues ?? []).toEqual([]);
   });
 
   it('reports each edit by the word, the field, the screen and the flow', () => {

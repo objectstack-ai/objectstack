@@ -21,7 +21,9 @@ export const entry: SemanticMigration = {
     'The key was an open string, so a display label, a typo and an object field type no screen draws all saved and '
     + 'published, and each drew a plain text input with nothing said (ADR-0078: no silently inert metadata). The D2 '
     + 'conversion `screen-field-type-outside-set-removed` makes each stored or existing flow parse: it lowercases a '
-    + 'case variant of a member and deletes any other word, so the platform console draws the field as before. '
+    + 'case variant of a member where the field drew that control and deletes any other word, so the platform console '
+    + 'draws the field as before. A lowercased type brings its value check on resume: a `defaultValue` of the wrong '
+    + "kind (`'5'` on a `number`, `5` on a `text`) that nobody touches is refused when the screen is submitted. "
     + 'What it cannot decide is which type the author meant, and it cannot see a client outside the platform that '
     + 'read the word it deletes',
   acceptanceCriteria:

@@ -984,7 +984,7 @@ function screenFieldTypeRefusal(value: unknown): string {
   return (
     `${quoteOptionValue(value)} is not a type a screen field can render. Write one of `
     + `${offered.map((type) => `\`${type}\``).join(', ')} (the type's own name, not its display label), or delete `
-    + '`type` for a plain text input. Before @objectstack/spec 19.1.0 any word was accepted and drew a text input. '
+    + '`type` for a plain text input. @objectstack/spec 19.0.0 and earlier accepted any word, and an unknown one drew a text input. '
     + 'Coming from 18.x, start from 18 instead of 19.0. Run `os migrate meta --from 19.0` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.'
   );
 }

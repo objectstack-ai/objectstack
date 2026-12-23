@@ -22,16 +22,27 @@ import { isDict, type Dict } from '../shared.js';
  * - **A case variant of a member** (`Number`, `Select`) is lowercased. The
  *   console lowercases the word before it picks a control, so the field drew
  *   that member's control already. The resume reads the exact word, so the
- *   member's value check starts to apply; the control submits what it admits.
+ *   member's value check starts to apply. What a user enters in the control
+ *   passes it. A `defaultValue` of the wrong kind that nobody touches does not:
+ *   the screen submits it as declared, so `'5'` on a `Number` or `5` on a `Text`
+ *   is refused, as it is under the lowercase spelling today.
  * - **Anything else is deleted.** An absent `type` draws the same control the
  *   unknown word drew (a text input, or a picker where the field lists
  *   `options`) and accepts the same values. ⛔ Not rewritten to `'text'`: that
  *   member has a value domain on resume, so a caller that answers the field
  *   with a number today would start to be refused.
  *
- * Two case variants are deleted rather than lowercased, because they drew the
- * plain text input too: `record_link`, which the console and the resume match
- * exactly, and `lookup` on a field that names no `reference`.
+ * Some case variants are deleted rather than lowercased, because the member's
+ * control is not what they drew:
+ *
+ * - `record_link`, which the console and the resume match exactly, and `lookup`
+ *   on a field whose `reference` is absent or blank, drew the plain text input.
+ * - A field that lists `options` drew the option picker, whatever its `type`:
+ *   the console looks at `options` before every kind but `record_link`, a
+ *   `lookup` with a target and `file`. The picker submits the option's own
+ *   value, so lowercasing `Number` over `low` / `high` would have the resume
+ *   refuse every choice the field offers. Only `Select` keeps its member there.
+ *   Not judged by the option values: a picker is what the field draws.
  *
  * ⛔ It does not guess the type a word meant (`文本` → `text`, `rating` →
  * `number`): what the author wanted is theirs to pick, and a guess would change
@@ -50,8 +61,10 @@ const MEMBERS: ReadonlySet<string> = new Set(SCREEN_FIELD_TYPES);
 function memberDrawnFor(written: string, field: Dict): string | undefined {
   const member = written.toLowerCase();
   if (!MEMBERS.has(member) || member === SCREEN_FIELD_RECORD_LINK_TYPE) return undefined;
-  if (member === 'lookup' && !(typeof field.reference === 'string' && field.reference.length > 0)) return undefined;
-  return member;
+  if (member === 'lookup' && !(typeof field.reference === 'string' && field.reference.trim() !== '')) return undefined;
+  // The console's order: these two are drawn before `options` is looked at, and every other kind after it.
+  if (member === 'lookup' || member === 'file' || member === 'select') return member;
+  return Array.isArray(field.options) && field.options.length > 0 ? undefined : member;
 }
 
 const screenFieldTypeOutsideSetRemoved: MetadataConversion = {
@@ -61,8 +74,8 @@ const screenFieldTypeOutsideSetRemoved: MetadataConversion = {
   retiredAfter: '19.0.0',
   surface: 'flow.node.screen.config.fields[].type',
   summary:
-    "a screen field's 'type' takes only the types a screen can render: a case variant of one is lowercased, and any "
-    + 'other word is deleted, which leaves the plain input that word already drew',
+    "a screen field's 'type' takes only the types a screen can render: a case variant of one is lowercased where the "
+    + "field drew that type's control, and any other word is deleted, which leaves the input the field already drew",
   apply(stack, emit) {
     return mapCollection(stack, 'flows', (flow, flowPath) => {
       if (!Array.isArray(flow.nodes)) return flow;
@@ -107,9 +120,13 @@ const screenFieldTypeOutsideSetRemoved: MetadataConversion = {
                   // Case variants of a member: lowercased.
                   { name: 'amount', type: 'Number' },
                   { name: 'owner', type: 'Lookup', reference: 'sys_user' },
+                  { name: 'stage', type: 'Select', options: [{ value: 'new', label: 'New' }] },
                   // Case variants that drew a text input: deleted.
                   { name: 'account', type: 'Lookup' },
+                  { name: 'contact', type: 'Lookup', reference: '  ' },
                   { name: 'created', type: 'Record_Link' },
+                  // A case variant that drew the option picker: deleted, and the picker stays.
+                  { name: 'priority', type: 'Number', options: [{ value: 'low', label: 'Low' }] },
                   // Already canonical: ride through untouched.
                   { name: 'agreed', type: 'checkbox' },
                   { name: 'note' },
@@ -144,8 +161,11 @@ const screenFieldTypeOutsideSetRemoved: MetadataConversion = {
                   { name: 'tags', options: [{ value: 'a', label: 'A' }] },
                   { name: 'amount', type: 'number' },
                   { name: 'owner', type: 'lookup', reference: 'sys_user' },
+                  { name: 'stage', type: 'select', options: [{ value: 'new', label: 'New' }] },
                   { name: 'account' },
+                  { name: 'contact', reference: '  ' },
                   { name: 'created' },
+                  { name: 'priority', options: [{ value: 'low', label: 'Low' }] },
                   { name: 'agreed', type: 'checkbox' },
                   { name: 'note' },
                 ],
@@ -163,8 +183,8 @@ const screenFieldTypeOutsideSetRemoved: MetadataConversion = {
         },
       ],
     },
-    // The six rewritten fields of `ask`, and the one inside the loop body.
-    expectedNotices: 7,
+    // The nine rewritten fields of `ask`, and the one inside the loop body.
+    expectedNotices: 10,
   },
 };
 
