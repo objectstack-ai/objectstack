@@ -9,10 +9,11 @@
  * and `SecurityPlugin`, so what a member may not read is withheld by the same
  * layer that withholds it on a deployed server. The member reads the deals and
  * most accounts; not account `a_hidden` (its row), not `tax_id` (its field),
- * and nothing of the vault object.
+ * and nothing of the vault object. The member reads the sites too, but not
+ * their `door_code`, and holds no export permission on them.
  */
 
-import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, afterAll, afterEach, vi } from 'vitest';
 import { PermissionSetSchema } from '@objectstack/spec/security';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
@@ -21,7 +22,7 @@ import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protoco
 import { SysMetadataAuditObject, SysMetadataCommitObject, SysMetadataHistoryObject, SysMetadataObject } from '@objectstack/metadata-core';
 import { SysUser } from '@objectstack/platform-objects/identity';
 import { RestServer } from './rest-server';
-import { planRelatedColumns } from './export-related-columns.js';
+import { judgeRelatedExport, planRelatedColumns } from './export-related-columns.js';
 import { DEFAULT_ORGANIZATION_ID, installDefaultOrganization } from './default-organization.testkit.js';
 import { loadXlsxWorkbook } from './xlsx-test-loader.js';
 
@@ -32,8 +33,12 @@ const MEMBER_SET = PermissionSetSchema.parse({
   objects: {
     '*': { allowRead: true, allowExport: true },
     erc_vault: { allowRead: false },
+    erc_site: { allowRead: true },
   },
-  fields: { 'erc_account.tax_id': { readable: false, editable: false } },
+  fields: {
+    'erc_account.tax_id': { readable: false, editable: false },
+    'erc_site.door_code': { readable: false, editable: false },
+  },
   rowLevelSecurity: [{ name: 'erc_account_scope', object: 'erc_account', operation: 'all', using: "record.region != 'HIDDEN'" }],
 });
 const MEMBER_CTX = {
@@ -69,12 +74,21 @@ const OBJECTS = [
     fields: { title: { name: 'title', type: 'text', label: 'Title' }, secret: { name: 'secret', type: 'text', label: 'Secret' } },
   },
   {
+    name: 'erc_site', label: 'Site', sharingModel: 'public_read_write', nameField: 'title',
+    fields: {
+      title: { name: 'title', type: 'text', label: 'Title' },
+      city: { name: 'city', type: 'text', label: 'City' },
+      door_code: { name: 'door_code', type: 'text', label: 'Door code' },
+    },
+  },
+  {
     name: 'erc_deal', label: 'Deal', sharingModel: 'public_read_write',
     fields: {
       name: { name: 'name', type: 'text', label: 'Name' },
       account: { name: 'account', type: 'lookup', label: 'Account', reference: 'erc_account' },
       partner: { name: 'partner', type: 'lookup', label: 'Partner', reference: 'erc_account', referenceNameVisible: true },
       vault: { name: 'vault', type: 'lookup', label: 'Vault', reference: 'erc_vault' },
+      site: { name: 'site', type: 'lookup', label: 'Site', reference: 'erc_site' },
       members: { name: 'members', type: 'lookup', label: 'Members', reference: 'erc_account', multiple: true },
       owner_user: { name: 'owner_user', type: 'user', label: 'Owner' },
       approver: { name: 'approver', type: 'lookup', label: 'Approver', reference: 'sys_user' },
@@ -119,11 +133,13 @@ let engine: ObjectQL;
 let route: any;
 let caller: Record<string, unknown> = MEMBER_CTX;
 let findData: ReturnType<typeof vi.spyOn>;
+/** The security service the door asks, `undefined` where none is registered. */
+let security: any;
 const audited: any[] = [];
 
-async function ask(query: Record<string, unknown>, headers: Record<string, string> = {}) {
+async function ask(query: Record<string, unknown>, headers: Record<string, string> = {}, object = 'erc_deal') {
   const { res, headers: sent, buffer } = makeRes();
-  await route.handler({ params: { object: 'erc_deal' }, query: { orderby: 'name:asc', ...query }, headers } as any, res);
+  await route.handler({ params: { object }, query: { orderby: 'name:asc', ...query }, headers } as any, res);
   return { status: res._status ?? 200, body: res._json, headers: sent, buffer: buffer() };
 }
 const csv = async (fields: string, headers?: Record<string, string>) => {
@@ -181,8 +197,9 @@ beforeAll(async () => {
     { id: 'a_hidden', name: 'Hidden Co', region: 'HIDDEN', industry: 'retail', founded: '2001-01-01', key_account: true, tax_id: 'TAX-HIDDEN' },
   ], system);
   await engine.insert('erc_vault', [{ id: 'v1', title: 'Vault One', secret: 'vault-secret' }], system);
+  await engine.insert('erc_site', [{ id: 's1', title: 'North Yard', city: 'Oslo', door_code: '4711' }], system);
   await engine.insert('erc_deal', [
-    { id: 'd1', name: 'D1', account: 'a_tech', partner: 'a_tech', vault: 'v1', members: ['a_tech'], owner_user: 'usr_member' },
+    { id: 'd1', name: 'D1', account: 'a_tech', partner: 'a_tech', vault: 'v1', site: 's1', members: ['a_tech'], owner_user: 'usr_member' },
     { id: 'd2', name: 'D2', account: 'a_bare' },
     { id: 'd3', name: 'D3' },
     { id: 'd4', name: 'D4', account: 'a_hidden', partner: 'a_hidden' },
@@ -194,6 +211,8 @@ beforeAll(async () => {
   const server = { get: noop, post: noop, put: noop, delete: noop, patch: noop, use: noop, listen: async () => {}, close: async () => {} };
   const rest = new RestServer(server as any, protocol as any, { api: { requireAuth: false } } as any);
   (rest as any).resolveExecCtx = async () => caller;
+  security = services.security;
+  (rest as any).resolveSecurityService = async () => security;
   (rest as any).resolveI18nService = async () => I18N;
   (rest as any).resolveAuditService = async () => ({ recordDataExport: async (event: unknown) => { audited.push(event); } });
   rest.registerRoutes();
@@ -282,6 +301,125 @@ describe('[#43831] what the caller may not read leaves the same cell as an empty
   });
 });
 
+describe('[#43831] the export permission of the related object', () => {
+  type Question = 'canExport' | 'canReadObject';
+  const spies: Array<{ mockRestore: () => void }> = [];
+  afterEach(() => { for (const spy of spies.splice(0)) spy.mockRestore(); });
+  /** The objects one question of the security service is asked of. */
+  const asked = (question: Question) => {
+    const spy = vi.spyOn(security, question);
+    spies.push(spy);
+    return () => spy.mock.calls.map(([object]) => object);
+  };
+  /** Make one question throw, for one object, the first time it is asked. */
+  const failOnce = (question: Question, object: string) => {
+    const real = security[question].bind(security);
+    let failed = false;
+    spies.push(vi.spyOn(security, question).mockImplementation(async (...args: any[]) => {
+      if (args[0] !== object || failed) return real(...args);
+      failed = true;
+      throw new Error('store down');
+    }));
+  };
+
+  it.each(['csv', 'xlsx', 'json'])('%s: a related object the caller may read but not export refuses the file before its first byte', async (format) => {
+    const own = await ask({ format }, {}, 'erc_site');
+    expect(own, 'control: the door\'s own refusal').toMatchObject({ status: 403, body: { code: 'EXPORT_NOT_PERMITTED', object: 'erc_site' } });
+    const { status, body, headers, buffer } = await ask({ format, fields: 'name,account.industry,site.city' });
+    expect({ status, body }).toEqual({
+      status: 403,
+      body: {
+        code: 'EXPORT_NOT_PERMITTED',
+        error: `${own.body.error}, so the column "site.city" cannot be exported`,
+        object: 'erc_site',
+        column: 'site.city',
+      },
+    });
+    expect(headers).not.toHaveProperty('Content-Disposition');
+    expect(buffer).toHaveLength(0);
+    expect(findData).not.toHaveBeenCalled();
+    expect(audited, 'a refused request is no export').toEqual([]);
+  });
+
+  it('the same caller exports without that column, the lookup itself included', async () => {
+    expect((await csv('name,site,account.industry'))[1]).toEqual(['D1', 'North Yard', 'Technology']);
+  });
+
+  it.each([
+    ['a related object the caller may neither read nor export', 'vault.secret'],
+    ['a related field the caller may not read, on an object the caller may not export', 'site.door_code'],
+  ])('%s: the bytes of an empty value, never a refusal', async (_what, fields) => {
+    for (const format of ['csv', 'json']) {
+      const [held, none] = await Promise.all(['D1', 'D3'].map((name) => ask({ format, fields, filter: JSON.stringify({ name }) })));
+      expect(held).toMatchObject({ status: 200, body: undefined });
+      expect(held.buffer.toString('utf8')).toBe(none.buffer.toString('utf8'));
+    }
+    const ws = await sheet(fields);
+    expect(ws.getRow(2).getCell(1).value).toBe(ws.getRow(4).getCell(1).value);
+    caller = SYS_CTX;
+    expect((await csv(fields))[1], 'control: the record holds a value').not.toEqual(['']);
+  });
+
+  it('names the column the caller may read when another of that object is withheld', async () => {
+    expect((await ask({ fields: 'site.door_code,site.title' })).body.column).toBe('site.title');
+  });
+
+  it('is asked once for each related object, whatever the columns and rows', async () => {
+    const exported = asked('canExport');
+    expect(await csv('name,account.industry,account.founded,partner.industry,partner.name')).toHaveLength(5);
+    expect(exported()).toEqual(['erc_deal', 'erc_account']);
+    // A granted export is the whole answer: the read questions are not asked.
+    const service = vi.fn();
+    const columns = ['x', 'y'].map((field) => ({ name: `a.${field}`, lookup: 'a', field, object: 't' }));
+    expect(await judgeRelatedExport(columns, 'deal', async () => true, service, undefined)).toEqual({ empty: new Set() });
+    expect(service).not.toHaveBeenCalled();
+  });
+
+  it('is not asked when no related column is named, nor again for the exported object itself', async () => {
+    const exported = asked('canExport');
+    await csv('name,account,site');
+    expect(exported()).toEqual(['erc_deal']);
+    const { status } = await ask({ fields: 'name,parent_account.industry' }, {}, 'erc_account');
+    expect(status).toBe(200);
+    expect(exported()).toEqual(['erc_deal', 'erc_account']);
+  });
+
+  it('a throw denies the export question', async () => {
+    failOnce('canExport', 'erc_account');
+    expect(await ask({ fields: 'account.industry' })).toMatchObject({ status: 403, body: { object: 'erc_account' } });
+  });
+
+  it('a throw of the read question is a no: the column is empty, though the read serves the value', async () => {
+    failOnce('canReadObject', 'erc_site');
+    expect((await csv('name,site,site.city'))[1]).toEqual(['D1', 'North Yard', '']);
+  });
+
+  it('with no security service registered, every related column is written', async () => {
+    const registered = security;
+    security = undefined;
+    try {
+      expect((await csv('site.city'))[1]).toEqual(['Oslo']);
+    } finally {
+      security = registered;
+    }
+  });
+
+  it('a service without `canReadObject` answers through `explain`; one that cannot say leaves the column empty', async () => {
+    const column = { name: 'a.x', lookup: 'a', field: 'x', object: 't' };
+    const judge = (answers: object) => judgeRelatedExport([column], 'deal', async () => false, async () => answers, undefined);
+    const explain = (allowed: boolean) => vi.fn(async () => ({ allowed }) as never);
+    const yes = explain(true);
+    expect(await judge({ explain: yes, getReadableFields: async () => ['x'] })).toEqual({ refused: column });
+    expect(yes).toHaveBeenCalledWith({ object: 't', operation: 'read' }, undefined);
+    expect(await judge({ explain: explain(false) })).toEqual({ empty: new Set(['a.x']) });
+    expect(await judge({})).toEqual({ empty: new Set(['a.x']) });
+    // The object is readable, so a refusal gives nothing away: no answer about the field refuses.
+    for (const getReadableFields of [undefined, async () => undefined, async () => { throw new Error('store down'); }]) {
+      expect(await judge({ canReadObject: async () => true, getReadableFields })).toEqual({ refused: column });
+    }
+  });
+});
+
 describe('[#43831] a dotted name that is no related column is a 400 before anything is written', () => {
   it.each([
     ['an undeclared field', 'account.industri'],
@@ -328,7 +466,7 @@ describe('[#43831] the read', () => {
   });
 
   it('without a related column asks what it always asked, columns named or not', async () => {
-    const whole = Object.fromEntries(['account', 'partner', 'vault', 'members', 'owner_user', 'approver'].map((r) => [r, { object: r }]));
+    const whole = Object.fromEntries(['account', 'partner', 'vault', 'site', 'members', 'owner_user', 'approver'].map((r) => [r, { object: r }]));
     for (const query of [{}, { fields: 'name,account' }]) {
       findData.mockClear();
       await ask(query);

@@ -70,7 +70,7 @@ import {
 } from './export-format.js';
 import { importControlOptOutRefusal, prepareImportRequest } from './import-prepare.js';
 import { readTemplateMode, templateFieldDefs, templateText } from './import-template.js';
-import { planRelatedColumns, relatedColumnRefusal } from './export-related-columns.js';
+import { judgeRelatedExport, planRelatedColumns, relatedColumnRefusal } from './export-related-columns.js';
 import { refuseRepeatedQueryParams } from './query-multiplicity.js';
 import { refuseUnknownQueryParams } from './query-allowlist.js';
 import { applyDroppedFieldsHeader, handleRouteError, logUnexpectedRouteError, mapDataError, nestedRefusalEnvelope } from './error-response.js';
@@ -259,6 +259,8 @@ export interface DataActionRouteHost {
     enforceApiAccess: RestServer['enforceApiAccess'];
     enforceImportTemplateGates: RestServer['enforceImportTemplateGates'];
     enforceExportPermission: RestServer['enforceExportPermission'];
+    mayExportObject: RestServer['mayExportObject'];
+    refuseExport: RestServer['refuseExport'];
     translateMetaItem: RestServer['translateMetaItem'];
     resolveMessageTranslator: RestServer['resolveMessageTranslator'];
     resolveSecurityService: RestServer['resolveSecurityService'];
@@ -1564,6 +1566,17 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                     sendEnvelopeError(res, 400, 'INVALID_FIELD', relatedColumnRefusal(related.refused));
                     return;
                 }
+                // The caller's export permission on each object those columns read.
+                const relatedExport = related && await judgeRelatedExport(
+                    related.columns, objectName,
+                    (target) => this.mayExportObject(req, environmentId, target, context),
+                    () => this.resolveSecurityService(environmentId, req),
+                    context,
+                );
+                if (relatedExport && 'refused' in relatedExport) {
+                    this.refuseExport(res, relatedExport.refused.object, relatedExport.refused.name);
+                    return;
+                }
                 if (related) {
                     metaMap = related.metaMap;
                     expandFields = Object.keys(related.expand);
@@ -1696,7 +1709,7 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                         : Array.isArray(result?.data) ? result.data
                             : Array.isArray(result?.rows) ? result.rows
                                 : Array.isArray(result) ? result : [];
-                    const rows = related ? read.map(related.row) : read;
+                    const rows = related ? read.map((row) => related.row(row, relatedExport!.empty)) : read;
 
                     // [#27682] json's opening bracket follows the FIRST read, as
                     // csv's first byte does: the first `res.write` commits the

@@ -2984,21 +2984,40 @@ export class RestServer {
         objectName: string,
         context: any,
     ): Promise<boolean> {
+        if (await this.mayExportObject(req, environmentId, objectName, context)) return false;
+        this.refuseExport(res, objectName);
+        return true;
+    }
+
+    /**
+     * The export question of {@link enforceExportPermission} for one object,
+     * with its fail stance. The export door also asks it of each object its
+     * related columns read (`judgeRelatedExport`, `./export-related-columns.ts`).
+     */
+    private async mayExportObject(
+        req: any,
+        environmentId: string | undefined,
+        objectName: string,
+        context: any,
+    ): Promise<boolean> {
         const security = await this.resolveSecurityService(environmentId, req);
-        if (!security || typeof security.canExport !== 'function') return false;
-        let allowed: boolean;
+        if (!security || typeof security.canExport !== 'function') return true;
         try {
-            allowed = await security.canExport(objectName, context);
+            return await security.canExport(objectName, context);
         } catch {
-            allowed = false; // access-narrowing answer → a throw is a denial
+            return false; // access-narrowing answer → a throw is a denial
         }
-        if (allowed) return false;
+    }
+
+    /** The one refusal of the export axis. `column` is the related column that reads `objectName`, if one does. */
+    private refuseExport(res: any, objectName: string, column?: string): void {
+        const refusal = `Export is not permitted on object '${objectName}' for this user`;
         res.status(403).json({
             code: 'EXPORT_NOT_PERMITTED',
-            error: `Export is not permitted on object '${objectName}' for this user`,
+            error: column === undefined ? refusal : `${refusal}, so the column ${JSON.stringify(column)} cannot be exported`,
             object: objectName,
+            ...(column === undefined ? {} : { column }),
         });
-        return true;
     }
 
     /**
@@ -6150,6 +6169,8 @@ export class RestServer {
             enforceApiAccess: (...a) => this.enforceApiAccess(...a),
             enforceImportTemplateGates: (...a) => this.enforceImportTemplateGates(...a),
             enforceExportPermission: (...a) => this.enforceExportPermission(...a),
+            mayExportObject: (...a) => this.mayExportObject(...a),
+            refuseExport: (...a) => this.refuseExport(...a),
             translateMetaItem: (...a) => this.translateMetaItem(...a),
             resolveMessageTranslator: (...a) => this.resolveMessageTranslator(...a),
             resolveSecurityService: (...a) => this.resolveSecurityService(...a),
