@@ -15,6 +15,7 @@
  * host's read of the conversation counts until a later turn says otherwise.
  */
 import '@testing-library/jest-dom/vitest';
+import { useLayoutEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { I18nProvider } from '@object-ui/i18n';
@@ -90,9 +91,13 @@ const read = (firstMessageId?: unknown, extra: Partial<ConversationRead> = {}): 
   ...extra,
 });
 
-let chat: ReturnType<typeof useObjectChat>;
+/** The hook's last answer, for a test to act on. */
+const held = {} as { chat: ReturnType<typeof useObjectChat> };
 function Host({ history, conversationRead }: { history?: typeof HISTORY; conversationRead?: ConversationRead }) {
-  chat = useObjectChat({ api: API, conversationId: 'c1', initialMessages: history, conversationRead, onError: () => {} });
+  const chat = useObjectChat({ api: API, conversationId: 'c1', initialMessages: history, conversationRead, onError: () => {} });
+  useLayoutEffect(() => {
+    held.chat = chat;
+  });
   return <ChatbotEnhanced messages={toRuntimeMessages(chat.messages)} isLoading={chat.isLoading} />;
 }
 const show = (props: Parameters<typeof Host>[0]) => {
@@ -101,10 +106,10 @@ const show = (props: Parameters<typeof Host>[0]) => {
 };
 async function ask(text: string) {
   const before = sent.length;
-  act(() => chat.sendMessage(text));
+  act(() => held.chat.sendMessage(text));
   await waitFor(() => {
     expect(sent.length).toBe(before + 1);
-    expect(chat.isLoading).toBe(false);
+    expect(held.chat.isLoading).toBe(false);
   });
 }
 
@@ -114,7 +119,7 @@ function under(): string | null {
   expect(lines.length).toBeLessThanOrEqual(1);
   return lines.length === 0 ? null : (lines[0].nextElementSibling?.textContent ?? '').replace(/Copy$/, '');
 }
-const idOf = (text: string) => (chat.messages as ObjectChatMessage[]).find((m) => m.content === text)?.id ?? '';
+const idOf = (text: string) => (held.chat.messages as ObjectChatMessage[]).find((m) => m.content === text)?.id ?? '';
 
 describe('a conversation as it was read (objectstack#43669)', () => {
   it.each([
@@ -233,7 +238,7 @@ describe('a live turn (objectstack#43669)', () => {
 
   it('a thread put back from the store keeps its folded ids, and sends none of them to the server', async () => {
     const { update } = show({});
-    act(() => chat.setMessages([
+    act(() => held.chat.setMessages?.([
       { id: 'r3', role: 'user', parts: [{ type: 'text', text: 'Second question' }] },
       { id: 'r4', role: 'assistant', parts: [{ type: 'text', text: 'Second answer' }], rowIds: ['r5-tool', 'r6'] },
     ]));
