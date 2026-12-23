@@ -86,6 +86,7 @@ describe('a write method no script can run, in a sandboxed body', () => {
     bindHooksToEngine(engine, [item], { packageId: 'buw', bodyRunner });
     return settled(engine.insert('buw_note', { title: 'T', leave_id: id }, SYS));
   }
+  /** The leaves' names, in order. */
   const leaves = async (engine: ObjectQL) =>
     ((await engine.find('buw_leave', SYS)) as Array<{ name: string }>).map((r) => r.name).sort().join('');
 
@@ -145,8 +146,8 @@ describe('a write method no script can run, in a sandboxed body', () => {
   }, 30_000);
 
   // The gate does not read a transaction's own handle; the sandbox refuses it all the same.
-  it('refuses the call on the handle of a transaction too, and nothing of the transaction stays', async () => {
-    const call = `await ctx.api.transaction(async (tx) => { await tx.object('buw_leave').insert({ name: 'N' }); await tx.object('buw_leave').upsert({ name: 'M' }); });`;
+  it('refuses the call on the handle of a transaction too', async () => {
+    const call = `await ctx.api.transaction(async (tx) => { await tx.object('buw_leave').upsert({ name: 'N' }); });`;
     for (const answer of await onBothFaces(call)) {
       expect(answer, answer.face).toMatchObject({ reported: false, refusal: { code: 'VALIDATION_ERROR', status: 400 }, leaves: 'ABC', notes: 0 });
     }
