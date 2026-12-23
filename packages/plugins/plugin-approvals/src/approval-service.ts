@@ -6294,6 +6294,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       throw err;
     }
     if (!isDecisionRefusal(err)) throw err;
+    // The page only says that nothing was recorded, so the reason is kept here. ⛔ Never the token.
+    this.logger?.warn?.('[approvals] a decision through an approval link was refused', {
+      request: token.request_id, action: token.action, refusal: (err as Error).message,
+    });
     return standing.ok ? { ok: false, reason: 'refused', request: standing.request } : standing;
   }
 
