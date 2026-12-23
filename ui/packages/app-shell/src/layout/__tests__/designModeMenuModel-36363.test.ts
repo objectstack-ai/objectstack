@@ -30,6 +30,8 @@ import {
   withOrderRewritten,
   type Menu,
 } from '../designModeMenuModel';
+// First loads of the source's dynamic imports, paid here at collection (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
 
 const MENU: Menu = Object.freeze([
   { id: 'home', type: 'dashboard', dashboardName: 'home' },

@@ -15,8 +15,11 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
 import { MetadataCtx } from '@object-ui/react';
 import { validateMetadataDraft } from '../clientValidation';
-// Paid at collection: clientValidation reaches it through a dynamic import.
+// First loads of the source's dynamic imports, paid here at collection (`check:test-source-alias`).
 import '@objectstack/lint';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/eval-permissions';
 
 const client = vi.hoisted(() => ({ list: async () => [] }));
 vi.mock('../useMetadata', async (importOriginal) => ({
@@ -52,8 +55,10 @@ let selected: string;
 function Editor({ navigation, at }: { navigation: Item[]; at: string }) {
   const [draft, setDraft] = React.useState<Item>({ name: 'crm', label: 'CRM', navigation });
   const [selection, setSelection] = React.useState({ kind: 'nav', id: at });
-  current = draft as typeof current;
-  selected = selection.id;
+  React.useLayoutEffect(() => {
+    current = draft as typeof current;
+    selected = selection.id;
+  });
   return (
     <MetadataCtx.Provider value={METADATA as never}>
       <AppNavInspector
