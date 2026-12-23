@@ -108,6 +108,22 @@ export function rowKey(row: RowRef): string {
     return JSON.stringify([row.object, String(row.id)]);
 }
 
+/** The name `object` is registered under. One the registry does not hold is left as it is: the engine refuses it. */
+function registeredName(engine: SeedRowGuardEngine, object: string): string {
+    return engine.registry?.getObject?.(object)?.name ?? object;
+}
+
+/**
+ * `rows` with each object under its registered name. The registry answers a
+ * prefixed object (`crm__account`) by its short name too, and the engine's walk
+ * names the row it starts from by the short one and the rest by the registered
+ * one. Rows are compared by name, so without this a sample row under its other
+ * name reads as somebody's record.
+ */
+export function asRegistered(engine: SeedRowGuardEngine, rows: readonly RowRef[]): RowRef[] {
+    return rows.map(({ object, id }) => ({ object: registeredName(engine, object), id }));
+}
+
 interface FieldDef {
     type?: unknown;
     reference?: unknown;
@@ -170,7 +186,7 @@ async function reachOf(engine: SeedRowGuardEngine, row: RowRef): Promise<RowRef[
         throw new Error('this data engine cannot say which records a delete would take along');
     }
     const own = rowKey(row);
-    return (await engine.inspectCascadeDelete(row.object, row.id)).filter((member) => rowKey(member) !== own);
+    return asRegistered(engine, await engine.inspectCascadeDelete(row.object, row.id)).filter((member) => rowKey(member) !== own);
 }
 
 /** Are the rows of `object` written by the platform as a consequence of other records? */
@@ -295,7 +311,8 @@ async function refusingReferences(
             const refuses = refusesTargetDelete(field ?? {});
             if (!refuses) continue;
             try {
-                const target = referenceTargetOf(field);
+                const reference = referenceTargetOf(field);
+                const target = reference && registeredName(engine, reference);
                 const ids = target ? idsByObject.get(target) : undefined;
                 if (!target || !ids) continue;
                 const wanted = new Set(ids);

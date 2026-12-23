@@ -397,6 +397,7 @@ const pt = {
       remove: 'Remover {{name}}',
       exceedsMaxSize: '"{{name}}" excede o tamanho máximo ({{max}} MB)',
       typeNotAccepted: '"{{name}}" não é um tipo de arquivo aceito ({{accept}})',
+      acceptImages: 'imagens',
       uploadFailed: 'Falha ao enviar "{{name}}": {{error}}',
       uploadIncomplete: 'O envio de "{{name}}" não foi concluído: nenhum ID de arquivo foi retornado, então nada foi salvo',
       restricted: 'Arquivo restrito',
@@ -2487,6 +2488,17 @@ const pt = {
         sms: "Convite por SMS",
         temporary: "Senha de uso único",
       },
+      notSavedTitle: "Importado, mas parte da linha não foi salva",
+      notSaved: {
+        fields: "Campos",
+        positions: "Cargos",
+        manager: "Gestor",
+        notAllowed: "você não pode alterá-lo",
+        duplicate: "o valor já está em uso",
+        notFound: "não encontrado",
+        unreadable: "não foi possível ler a célula",
+      },
+      ignoredTitle: "Colunas que a importação não salvou e quantas linhas tinham valor",
     },
     ai: {
       pendingDrafts: {
@@ -2750,6 +2762,7 @@ const pt = {
       },
     },
     initializing: "Abrindo seu console…",
+    wakingEnvironment: "Ativando seu ambiente… A primeira abertura pode levar cerca de meio minuto.",
     skipToContent: "Pular para o conteúdo",
     breadcrumb: {
       system: "Sistema",
@@ -2909,6 +2922,10 @@ const pt = {
     error: {
       connectionFailed: "Não é possível conectar ao servidor",
       checkServer: "Verifique sua conexão de rede ou se o backend está em execução.",
+      notAnswering: "Após {{seconds}} segundos de espera, o ambiente ainda não responde.",
+      notAnsweringStatus: "Após {{seconds}} segundos de espera, o ambiente ainda não responde (HTTP {{status}}).",
+      refusedStatus: "O servidor recusou a solicitação (HTTP {{status}}).",
+      unreadable: "Não foi possível ler a resposta do servidor.",
     },
     actions: {
       retry: "Tentar novamente",
@@ -3477,6 +3494,7 @@ const pt = {
       forcedPasswordChangeDescription: "Um administrador definiu uma senha temporária para você. Escolha uma nova senha sua para continuar.",
       forcedPasswordChangeNewPasswordLabel: "Nova senha",
       forcedPasswordChangeConfirmPasswordLabel: "Confirmar nova senha",
+      forcedPasswordChangeSignOutOthersLabel: "Desconectar outros dispositivos",
       forcedPasswordChangeRuleText: "Use pelo menos {min} caracteres.",
       forcedPasswordChangeSubmitButton: "Alterar senha e continuar",
       forcedPasswordChangeSubmittingButton: "Atualizando…",
@@ -3524,6 +3542,9 @@ const pt = {
       atLeast: "Use pelo menos {{min}} caracteres.",
       tooShort: "Esta senha é muito curta. Use pelo menos {{min}} caracteres.",
       tooLong: "Esta senha é muito longa. Use no máximo {{max}} caracteres.",
+    },
+    passwordChange: {
+      signOutOthers: "Desconectar outros dispositivos",
     },
     register: {
       title: "Criar uma conta",
@@ -5134,6 +5155,7 @@ const pt = {
       dataset: 'Conjunto de dados',
       metrics: 'Métricas',
       noAddedFilter: 'Nenhum filtro adicionado à definição do conjunto de dados',
+      nonMetricReading: 'Não é uma métrica definida',
     },
     recordCitations: {
       title: 'Citado de registros',

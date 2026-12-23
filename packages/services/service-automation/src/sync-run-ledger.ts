@@ -63,6 +63,8 @@ export interface SyncRunEnd {
     deletes?: string;
     /** [ADR-0153 D2 invariant 11] Source rows with a NULL watermark; a datasource run only. */
     skippedNullWatermark?: number;
+    /** [ADR-0153 D6] Whether the run judged its mapped source fields (`SyncDriftNote`); absent on a failed run. */
+    drift?: string;
 }
 
 /** The read position the latest committed run of a mapping stored. */
@@ -282,6 +284,7 @@ export class ObjectStoreSyncRunLedger implements SyncRunLedger {
             marked_deleted_count: end.counts.marked ?? 0,
             deletes: end.deletes ?? null,
             skipped_null_watermark: end.skippedNullWatermark ?? null,
+            drift: end.drift ?? null,
             failure_reason: end.failureReason ?? null,
             failure: end.failure ?? null,
         }, { where: { id: runId }, context: SYSTEM_CONTEXT });

@@ -6603,13 +6603,13 @@ export class SqlDriver implements IDataDriver {
   }
 
   /**
-   * Coercion-map key for a builder. Coercion maps (date/datetime) are keyed by
-   * OBJECT name, but after the federation change {@link getBuilder} targets the
-   * physical remote table, so a builder reports the remote name. Map it back to
-   * the object name for external objects; identity for managed ones (no reverse
-   * entry). Note datetime coercion is a SQLite-only concern (see
-   * coerceFilterValue), and SQLite external tables are bare-named, so this is
-   * exact where it matters.
+   * Coercion-map key for a builder. Every per-object map is keyed by OBJECT
+   * name, but {@link getBuilder} targets an external object's remote table, and
+   * several objects may be bound to one (#43022). So the builder carries the
+   * object it was opened for (`builder-object.ts`), and that is the key. Without
+   * one, the table is mapped back to the object bound to it last; a managed
+   * object's table has no such entry and is its own key. The fallback serves
+   * builders a caller opened itself.
    */
   protected coercionKey(builder: any): string | null {
     // [#29520 codemod] The body moved to `sql-driver-filter-helpers.ts` (see `FilterHelpersHost`).
@@ -9805,19 +9805,12 @@ export class SqlDriver implements IDataDriver {
     }));
     queryPlanHost.install((driver) => ({
       analyzeQuery: (...a) => driver.analyzeQuery(...a),
-      applyFilters: (...a) => driver.applyFilters(...a),
-      applyTenantScope: (...a) => driver.applyTenantScope(...a),
       get config() { return driver.config; },
-      get getBuilder() { return driver.getBuilder.bind(driver); },
-      get isMssql() { return driver.isMssql; },
       get isMysql() { return driver.isMysql; },
-      get isOracle() { return driver.isOracle; },
       get isPostgres() { return driver.isPostgres; },
       get isSqlite() { return driver.isSqlite; },
       get knex() { return driver.knex; },
-      mapSortField: (...a) => driver.mapSortField(...a),
-      primeMssqlGuidColumns: (...a) => driver.primeMssqlGuidColumns(...a),
-      primeOracleRawUuidColumns: (...a) => driver.primeOracleRawUuidColumns(...a), remoteColumn: (...a) => driver.remoteColumn(...a), // [#42785]
+      get readHost() { return crudHost.of(driver); },
     }));
     rotationHost.install((driver) => ({
       assertSchemaMutable: (...a) => driver.assertSchemaMutable(...a),

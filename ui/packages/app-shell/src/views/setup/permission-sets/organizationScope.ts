@@ -7,7 +7,7 @@
  * the server counts for it (`_holderCount`, `_directHolderCount`) are the
  * active organization's. With one organization the two are the same. With
  * several they are not, so the page then says which organization it counted,
- * and that a deletion reaches the others.
+ * and what a holder in another one does to a delete.
  *
  * The answer is the served `features.multiOrgEnabled`, which the server derives
  * from the tenancy posture in force: a fact about the deployment, never about

@@ -148,6 +148,8 @@ describe('row-table row actions (objectstack#40180)', () => {
     [{ ...UNINSTALL, successMessage: ' ' }, 'row-table: rowActions[0].successMessage is not a string or a translation map.'],
     [{ ...UNINSTALL, successMessage: { en: 'Removed ${ctx.record.name}' } }, 'row-table: rowActions[0].successMessage holds a ${…} token'],
     [{ name: 'open', label: 'Open', type: 'url', target: '/x', successMessage: 'Opened' }, 'row-table: rowActions[0].successMessage is read only by an action of type api.'],
+    [{ ...UNINSTALL, resultMessage: '{{ result.note }}' }, 'row-table: rowActions[0].resultMessage is not a dotted path into the answer.'],
+    [{ name: 'open', label: 'Open', type: 'url', target: '/x', resultMessage: 'note' }, 'row-table: rowActions[0].resultMessage is read only by an action of type api.'],
     [{ ...UNINSTALL, visible: 42 }, 'row-table: rowActions[0].visible is not a CEL predicate over the row.'],
     [{ ...UNINSTALL, visible: '  ' }, 'row-table: rowActions[0].visible is not a CEL predicate over the row.'],
     [{ ...UNINSTALL, label: ' ' }, 'row-table: rowActions[0].label is not a string or a translation map.'],

@@ -142,7 +142,7 @@ describe('[#31696] the http node signs with its own package\'s secret when two p
         for (const packageId of [P1, P2]) {
             const run = await engine.executeSlot(packageId, 'f');
             expect(run.success).toBe(false);
-            expect(run.error).toContain('names no package');
+            expect(run.error).toContain('so it is not used');
         }
         expect(received).toEqual([]);
     });

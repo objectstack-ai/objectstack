@@ -25,11 +25,47 @@ export interface BootConnectionSource {
   onConnectionStateChange?: (listener: (event: { state: ConnectionState }) => void) => () => void;
 }
 
+/** Why the first connection failed. Facts, not a sentence: the frame that draws it knows the language. */
+export type BootFailure =
+  /** No usable answer within the retry window; `status` when the last try was answered. */
+  | { kind: 'notAnswering'; seconds: number; status?: number }
+  /** A 4xx: the server decided. */
+  | { kind: 'refused'; status: number }
+  /** Discovery answered, and the console could not use the answer. */
+  | { kind: 'unreadable' };
+
+/** The `console.error` texts a {@link BootFailure} is written with. */
+export interface BootFailureStrings {
+  error: { notAnswering: string; notAnsweringStatus: string; refusedStatus: string; unreadable: string };
+}
+
+/**
+ * The sentence the error block draws for `failure`. The texts are handed in
+ * already resolved, because the boot reads its copy off the resident pack and
+ * not through `t()` (`LoadingScreen.tsx`, "NO ENGLISH BEFORE THE LOCALE").
+ */
+export function bootFailureText(failure: BootFailure, strings: BootFailureStrings): string {
+  switch (failure.kind) {
+    case 'notAnswering':
+      return failure.status === undefined
+        ? fill(strings.error.notAnswering, { seconds: failure.seconds })
+        : fill(strings.error.notAnsweringStatus, { seconds: failure.seconds, status: failure.status });
+    case 'refused':
+      return fill(strings.error.refusedStatus, { status: failure.status });
+    case 'unreadable':
+      return strings.error.unreadable;
+  }
+}
+
+function fill(text: string, values: Record<string, number>): string {
+  return text.replace(/\{\{(\w+)\}\}/g, (hole, name: string) => (name in values ? String(values[name]) : hole));
+}
+
 export interface BootConnection {
   /** Where the first connection stands. `error` is final: only `retry` leaves it. */
   adapter: BootConnectionSource;
-  /** What the error block says once the connection failed, else `null`. */
-  error: string | null;
+  /** Why the connection failed, once it has, else `null`. */
+  error: BootFailure | null;
   /** Starts the first connection again (a new adapter and a fresh retry window), without a page reload. */
   retry: () => void;
 }

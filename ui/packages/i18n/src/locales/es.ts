@@ -402,6 +402,7 @@ const es = {
       remove: 'Quitar {{name}}',
       exceedsMaxSize: '«{{name}}» supera el tamaño máximo ({{max}} MB)',
       typeNotAccepted: '«{{name}}» no es un tipo de archivo admitido ({{accept}})',
+      acceptImages: 'imágenes',
       uploadFailed: 'Error al subir «{{name}}»: {{error}}',
       uploadIncomplete: 'La subida de «{{name}}» no se completó: no se devolvió ningún identificador de archivo, así que no se guardó nada',
       restricted: 'Archivo restringido',
@@ -2492,6 +2493,17 @@ const es = {
         sms: "Invitación por SMS",
         temporary: "Contraseña de un solo uso",
       },
+      notSavedTitle: "Importado, pero parte de la fila no se guardó",
+      notSaved: {
+        fields: "Campos",
+        positions: "Puestos",
+        manager: "Responsable",
+        notAllowed: "no puede modificarlo",
+        duplicate: "el valor ya está en uso",
+        notFound: "no encontrado",
+        unreadable: "no se pudo leer la celda",
+      },
+      ignoredTitle: "Columnas que la importación no guardó y cuántas filas tenían un valor",
     },
     ai: {
       pendingDrafts: {
@@ -2755,6 +2767,7 @@ const es = {
       },
     },
     initializing: "Abriendo su consola…",
+    wakingEnvironment: "Activando su entorno… La primera apertura puede tardar alrededor de medio minuto.",
     skipToContent: "Saltar al contenido",
     breadcrumb: {
       system: "Sistema",
@@ -2914,6 +2927,10 @@ const es = {
     error: {
       connectionFailed: "No se puede conectar al servidor",
       checkServer: "Compruebe su conexión de red o que el backend esté en ejecución.",
+      notAnswering: "Tras {{seconds}} segundos de espera, el entorno sigue sin responder.",
+      notAnsweringStatus: "Tras {{seconds}} segundos de espera, el entorno sigue sin responder (HTTP {{status}}).",
+      refusedStatus: "El servidor rechazó la solicitud (HTTP {{status}}).",
+      unreadable: "No se pudo leer la respuesta del servidor.",
     },
     actions: {
       retry: "Reintentar",
@@ -3482,6 +3499,7 @@ const es = {
       forcedPasswordChangeDescription: "Un administrador le asignó una contraseña temporal. Elija una contraseña nueva propia para continuar.",
       forcedPasswordChangeNewPasswordLabel: "Nueva contraseña",
       forcedPasswordChangeConfirmPasswordLabel: "Confirmar nueva contraseña",
+      forcedPasswordChangeSignOutOthersLabel: "Cerrar sesión en los demás dispositivos",
       forcedPasswordChangeRuleText: "Usa al menos {min} caracteres.",
       forcedPasswordChangeSubmitButton: "Cambiar contraseña y continuar",
       forcedPasswordChangeSubmittingButton: "Actualizando…",
@@ -3529,6 +3547,9 @@ const es = {
       atLeast: "Usa al menos {{min}} caracteres.",
       tooShort: "Esta contraseña es demasiado corta. Usa al menos {{min}} caracteres.",
       tooLong: "Esta contraseña es demasiado larga. Usa como máximo {{max}} caracteres.",
+    },
+    passwordChange: {
+      signOutOthers: "Cerrar sesión en los demás dispositivos",
     },
     register: {
       title: "Crear una cuenta",
@@ -5139,6 +5160,7 @@ const es = {
       dataset: 'Conjunto de datos',
       metrics: 'Métricas',
       noAddedFilter: 'Sin filtro añadido a la definición del conjunto de datos',
+      nonMetricReading: 'No es una métrica definida',
     },
     recordCitations: {
       title: 'Citado de registros',

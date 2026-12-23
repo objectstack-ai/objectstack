@@ -407,4 +407,34 @@ describe('nullableHopMessage (#41833)', () => {
     expect(m).not.toContain('required: true`)');
     expect(m).toContain('it is advisory, so the write proceeds');
   });
+
+  // [#41950] Which repair keeps today's behaviour flips with the outcome, and
+  // `required` also refuses writes the rule never sees.
+  const conditionalAccepts = /the `conditional` starts accepting that write, with the rule skipped/i;
+  const conditionalKeeps = /The `conditional` keeps today's behaviour, where that write proceeds/;
+  const requiredKeeps = "`required: true` keeps today's refusal of an empty `parent`";
+  const requiredStarts = '`required: true` starts refusing it';
+  const requiredReach = 'where this rule does not run (another event, a branch its `when` does not pick, an inactive rule)';
+
+  it.each([
+    ['fail-closed', conditionalAccepts, conditionalKeeps, requiredKeeps, requiredStarts],
+    ['fail-open', conditionalKeeps, conditionalAccepts, requiredStarts, requiredKeeps],
+  ] as const)('%s, declared: says what each repair does to the empty-reference write, and the reach of `required`', (outcome, conditional, notConditional, required, notRequired) => {
+    const m = nullableHopMessage("validation rule 'r'", 'qa_order', declared, outcome);
+    expect(m).toMatch(conditional);
+    expect(m).not.toMatch(notConditional);
+    expect(m).toContain(required);
+    expect(m).not.toContain(notRequired);
+    expect(m).toContain(requiredReach);
+  });
+
+  it.each([
+    ['fail-closed', conditionalAccepts, conditionalKeeps],
+    ['fail-open', conditionalKeeps, conditionalAccepts],
+  ] as const)('%s, injected: says what the `conditional` does, and never offers `required` in any wording', (outcome, conditional, notConditional) => {
+    const m = nullableHopMessage("validation rule 'r'", 'qa_order', { field: 'owner_id', columns: ['name'], injected: true }, outcome);
+    expect(m).toMatch(conditional);
+    expect(m).not.toMatch(notConditional);
+    expect(m).not.toMatch(/requir/i);
+  });
 });

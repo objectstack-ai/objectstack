@@ -393,6 +393,7 @@ const de = {
       remove: '{{name}} entfernen',
       exceedsMaxSize: '„{{name}}“ überschreitet die maximale Größe ({{max}} MB)',
       typeNotAccepted: '„{{name}}“ ist kein zulässiger Dateityp ({{accept}})',
+      acceptImages: 'Bilder',
       uploadFailed: 'Hochladen von „{{name}}“ fehlgeschlagen: {{error}}',
       uploadIncomplete: 'Hochladen von „{{name}}“ wurde nicht abgeschlossen: Es wurde keine Datei-ID zurückgegeben, nichts wurde gespeichert',
       restricted: 'Eingeschränkte Datei',
@@ -2428,6 +2429,17 @@ const de = {
         sms: "SMS-Einladung",
         temporary: "Einmalpasswort",
       },
+      notSavedTitle: "Importiert, aber ein Teil der Zeile wurde nicht gespeichert",
+      notSaved: {
+        fields: "Felder",
+        positions: "Positionen",
+        manager: "Vorgesetzte",
+        notAllowed: "Sie dürfen dies nicht ändern",
+        duplicate: "der Wert wird bereits verwendet",
+        notFound: "nicht gefunden",
+        unreadable: "die Zelle konnte nicht gelesen werden",
+      },
+      ignoredTitle: "Spalten, die der Import nicht gespeichert hat, und Anzahl der Zeilen mit Wert",
     },
     ai: {
       pendingDrafts: {
@@ -2683,6 +2695,7 @@ const de = {
       },
     },
     initializing: "Ihre Konsole wird geöffnet…",
+    wakingEnvironment: "Ihre Umgebung wird aufgeweckt – das erste Öffnen kann etwa eine halbe Minute dauern…",
     skipToContent: "Zum Inhalt springen",
     breadcrumb: {
       system: "System",
@@ -2840,6 +2853,10 @@ const de = {
     error: {
       connectionFailed: "Verbindung zum Server nicht möglich",
       checkServer: "Bitte prüfen Sie Ihre Netzwerkverbindung oder ob das Backend läuft.",
+      notAnswering: "Nach {{seconds}} Sekunden Wartezeit antwortet die Umgebung noch immer nicht.",
+      notAnsweringStatus: "Nach {{seconds}} Sekunden Wartezeit antwortet die Umgebung noch immer nicht (HTTP {{status}}).",
+      refusedStatus: "Der Server hat die Anfrage abgelehnt (HTTP {{status}}).",
+      unreadable: "Die Antwort des Servers konnte nicht gelesen werden.",
     },
     actions: {
       retry: "Erneut versuchen",
@@ -3402,6 +3419,7 @@ const de = {
       forcedPasswordChangeDescription: "Ein Administrator hat ein temporäres Passwort für Sie festgelegt. Wählen Sie ein eigenes neues Passwort, um fortzufahren.",
       forcedPasswordChangeNewPasswordLabel: "Neues Passwort",
       forcedPasswordChangeConfirmPasswordLabel: "Neues Passwort bestätigen",
+      forcedPasswordChangeSignOutOthersLabel: "Andere Geräte abmelden",
       forcedPasswordChangeRuleText: "Verwenden Sie mindestens {min} Zeichen.",
       forcedPasswordChangeSubmitButton: "Passwort ändern & fortfahren",
       forcedPasswordChangeSubmittingButton: "Wird aktualisiert…",
@@ -3449,6 +3467,9 @@ const de = {
       atLeast: "Verwenden Sie mindestens {{min}} Zeichen.",
       tooShort: "Dieses Passwort ist zu kurz. Verwenden Sie mindestens {{min}} Zeichen.",
       tooLong: "Dieses Passwort ist zu lang. Verwenden Sie höchstens {{max}} Zeichen.",
+    },
+    passwordChange: {
+      signOutOthers: "Andere Geräte abmelden",
     },
     register: {
       title: "Konto erstellen",
@@ -5037,6 +5058,7 @@ const de = {
       dataset: 'Datenset',
       metrics: 'Kennzahlen',
       noAddedFilter: 'Kein zusätzlicher Filter zur Datenset-Definition',
+      nonMetricReading: 'Keine definierte Kennzahl',
     },
     recordCitations: {
       title: 'Zitiert aus Datensätzen',

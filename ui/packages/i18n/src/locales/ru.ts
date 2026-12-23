@@ -404,6 +404,7 @@ const ru = {
       remove: 'Удалить {{name}}',
       exceedsMaxSize: '«{{name}}» превышает максимальный размер ({{max}} МБ)',
       typeNotAccepted: '«{{name}}» — недопустимый тип файла ({{accept}})',
+      acceptImages: 'изображения',
       uploadFailed: 'Не удалось загрузить «{{name}}»: {{error}}',
       uploadIncomplete: 'Загрузка «{{name}}» не завершена: идентификатор файла не получен, ничего не сохранено',
       restricted: 'Файл с ограниченным доступом',
@@ -2556,6 +2557,17 @@ const ru = {
         sms: "Приглашение по SMS",
         temporary: "Одноразовый пароль",
       },
+      notSavedTitle: "Импортировано, но часть строки не сохранена",
+      notSaved: {
+        fields: "Поля",
+        positions: "Должности",
+        manager: "Руководитель",
+        notAllowed: "вы не можете это изменить",
+        duplicate: "значение уже используется",
+        notFound: "не найдено",
+        unreadable: "не удалось прочитать ячейку",
+      },
+      ignoredTitle: "Столбцы, которые импорт не сохранил, и число строк со значением",
     },
     ai: {
       pendingDrafts: {
@@ -2829,6 +2841,7 @@ const ru = {
       },
     },
     initializing: "Открытие консоли…",
+    wakingEnvironment: "Среда пробуждается… Первое открытие может занять около полуминуты.",
     skipToContent: "Перейти к содержимому",
     breadcrumb: {
       system: "Система",
@@ -2990,6 +3003,10 @@ const ru = {
     error: {
       connectionFailed: "Не удаётся подключиться к серверу",
       checkServer: "Проверьте сетевое подключение или работает ли бэкенд.",
+      notAnswering: "Время ожидания: {{seconds}} с. Среда по-прежнему не отвечает.",
+      notAnsweringStatus: "Время ожидания: {{seconds}} с. Среда по-прежнему не отвечает (HTTP {{status}}).",
+      refusedStatus: "Сервер отклонил запрос (HTTP {{status}}).",
+      unreadable: "Не удалось прочитать ответ сервера.",
     },
     actions: {
       retry: "Повторить",
@@ -3567,6 +3584,7 @@ const ru = {
       forcedPasswordChangeDescription: "Администратор задал для вас временный пароль. Чтобы продолжить, задайте собственный новый пароль.",
       forcedPasswordChangeNewPasswordLabel: "Новый пароль",
       forcedPasswordChangeConfirmPasswordLabel: "Подтвердите новый пароль",
+      forcedPasswordChangeSignOutOthersLabel: "Выйти на других устройствах",
       forcedPasswordChangeRuleText: "Используйте не менее {min} символов.",
       forcedPasswordChangeSubmitButton: "Изменить пароль и продолжить",
       forcedPasswordChangeSubmittingButton: "Обновление…",
@@ -3614,6 +3632,9 @@ const ru = {
       atLeast: "Используйте не менее {{min}} символов.",
       tooShort: "Пароль слишком короткий. Используйте не менее {{min}} символов.",
       tooLong: "Пароль слишком длинный. Используйте не более {{max}} символов.",
+    },
+    passwordChange: {
+      signOutOthers: "Выйти на других устройствах",
     },
     register: {
       title: "Создать аккаунт",
@@ -5250,6 +5271,7 @@ const ru = {
       dataset: 'Набор данных',
       metrics: 'Метрики',
       noAddedFilter: 'Без фильтров сверх определения набора данных',
+      nonMetricReading: 'Не по определённой метрике',
     },
     recordCitations: {
       title: 'Цитаты из записей',

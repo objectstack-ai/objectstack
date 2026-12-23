@@ -393,6 +393,7 @@ const ja = {
       remove: '{{name}} を削除',
       exceedsMaxSize: '「{{name}}」は最大サイズ（{{max}} MB）を超えています',
       typeNotAccepted: '「{{name}}」は許可されていないファイル形式です（{{accept}}）',
+      acceptImages: '画像',
       uploadFailed: '「{{name}}」のアップロードに失敗しました：{{error}}',
       uploadIncomplete: '「{{name}}」のアップロードが完了しませんでした：ファイル ID が返されなかったため、何も保存されていません',
       restricted: '制限付きファイル',
@@ -2428,6 +2429,17 @@ const ja = {
         sms: "SMS 招待",
         temporary: "ワンタイムパスワード",
       },
+      notSavedTitle: "取り込みましたが、行の一部は保存されませんでした",
+      notSaved: {
+        fields: "項目",
+        positions: "役職",
+        manager: "上司",
+        notAllowed: "変更する権限がありません",
+        duplicate: "この値はすでに使用されています",
+        notFound: "見つかりません",
+        unreadable: "セルを読み取れませんでした",
+      },
+      ignoredTitle: "保存されなかった列と、値があった行数",
     },
     ai: {
       pendingDrafts: {
@@ -2685,6 +2697,7 @@ const ja = {
       },
     },
     initializing: "コンソールを開いています…",
+    wakingEnvironment: "環境を起動しています。初回は 30 秒ほどかかることがあります…",
     skipToContent: "コンテンツへスキップ",
     breadcrumb: {
       system: "システム",
@@ -2842,6 +2855,10 @@ const ja = {
     error: {
       connectionFailed: "サーバーに接続できません",
       checkServer: "ネットワーク接続、またはバックエンドが稼働していることを確認してください。",
+      notAnswering: "{{seconds}} 秒待ちましたが、環境からまだ応答がありません。",
+      notAnsweringStatus: "{{seconds}} 秒待ちましたが、環境からまだ応答がありません（HTTP {{status}}）。",
+      refusedStatus: "サーバーがリクエストを拒否しました（HTTP {{status}}）。",
+      unreadable: "サーバーの応答を読み取れませんでした。",
     },
     actions: {
       retry: "再試行",
@@ -3404,6 +3421,7 @@ const ja = {
       forcedPasswordChangeDescription: "管理者が一時パスワードを設定しました。続行するには、ご自身の新しいパスワードを設定してください。",
       forcedPasswordChangeNewPasswordLabel: "新しいパスワード",
       forcedPasswordChangeConfirmPasswordLabel: "新しいパスワード（確認）",
+      forcedPasswordChangeSignOutOthersLabel: "他のデバイスからサインアウト",
       forcedPasswordChangeRuleText: "{min}文字以上で入力してください。",
       forcedPasswordChangeSubmitButton: "パスワードを変更して続行",
       forcedPasswordChangeSubmittingButton: "更新しています…",
@@ -3451,6 +3469,9 @@ const ja = {
       atLeast: "{{min}}文字以上で入力してください。",
       tooShort: "パスワードが短すぎます。{{min}}文字以上にしてください。",
       tooLong: "パスワードが長すぎます。{{max}}文字以下にしてください。",
+    },
+    passwordChange: {
+      signOutOthers: "他のデバイスからサインアウト",
     },
     register: {
       title: "アカウントを作成",
@@ -5039,6 +5060,7 @@ const ja = {
       dataset: 'データセット',
       metrics: '指標',
       noAddedFilter: 'データセットの定義に追加されたフィルターなし',
+      nonMetricReading: '指標定義外の集計',
     },
     recordCitations: {
       title: 'レコードからの引用',

@@ -2,9 +2,9 @@
 
 /**
  * objectstack#43413 — a permission set belongs to the environment, the people
- * its page counts are the active organization's. The page says so, and the
- * delete confirmation says the other organizations lose the set too, unless
- * the server said the environment has one organization:
+ * its page counts are the active organization's, and the server refuses to
+ * delete it while anyone in any organization holds it. The page says so,
+ * unless the server said the environment has one organization:
  *  1. Several: every count names this organization, and the confirmation ends
  *     with one fixed sentence about the others.
  *  2. Not known (no answer yet, or a failed read): as with several.
@@ -106,19 +106,19 @@ beforeEach(() => {
 afterEach(cleanup);
 
 const ELSEWHERE_EN =
-  'The permission set is shared by the whole environment: anyone who holds it in another organization loses these permissions too. This cannot be undone.';
-const ELSEWHERE_ZH = '权限集由整个环境共用：其他组织里如果有人持有，也会失去这些权限。删除后无法恢复。';
+  'People are counted in this organization only: while anyone in another organization holds it, it is not deleted. This cannot be undone.';
+const ELSEWHERE_ZH = '人数只算本组织：其他组织里只要还有人持有，就不会删除。删除后无法恢复。';
 
 describe('[#43413] an environment with several organizations', () => {
   it.each([
-    ['en', 'used', USED, `It is used by “Regional manager”, 3 people in this organization. After deleting they lose these permissions at once. ${ELSEWHERE_EN}`],
+    ['en', 'used', USED, 'It is used by “Regional manager”. Take it out of them first; it cannot be deleted while a position uses it. This cannot be undone.'],
     ['en', 'held directly', HELD, `No position uses it. 1 person in this organization holds it directly. After deleting they lose these permissions at once. ${ELSEWHERE_EN}`],
     ['en', 'unused', UNUSED, `No position uses it, and nobody in this organization holds it. ${ELSEWHERE_EN}`],
     ['en', 'not read', NOT_READ, `No position uses it. Whether anyone holds it could not be read. After deleting, anyone who does loses these permissions at once. ${ELSEWHERE_EN}`],
-    ['zh-CN', 'used', USED, `正在被 「Regional manager」 使用，本组织共 3 人。删除后他们立即失去这些权限。${ELSEWHERE_ZH}`],
+    ['zh-CN', 'used', USED, '正在被「Regional manager」使用，要先从这些岗位中移出，才能删除。删除后无法恢复。'],
     ['zh-CN', 'held directly', HELD, `没有岗位使用。本组织有 1 人直接持有。删除后他们立即失去这些权限。${ELSEWHERE_ZH}`],
     ['zh-CN', 'unused', UNUSED, `没有岗位使用，本组织也没有人持有。${ELSEWHERE_ZH}`],
-  ])('%s, %s: the confirmation counts this organization and warns about the others', async (locale, _state, usage, text) => {
+  ])('%s, %s: the confirmation counts this organization and says what the others do', async (locale, _state, usage, text) => {
     held.locale = locale;
     expect(await confirmation(usage)).toBe(text);
   });
@@ -158,7 +158,7 @@ describe('[#43413] an environment with one organization reads as before', () => 
   });
 
   it.each([
-    ['en', USED, 'It is used by “Regional manager”, 3 people in all. After deleting they lose these permissions at once. This cannot be undone.'],
+    ['en', USED, 'It is used by “Regional manager”. Take it out of them first; it cannot be deleted while a position uses it. This cannot be undone.'],
     ['en', HELD, 'No position uses it. 1 person holds it directly. After deleting they lose these permissions at once. This cannot be undone.'],
     ['en', UNUSED, 'No position or person uses it. This cannot be undone.'],
     ['zh-CN', UNUSED, '没有岗位或个人在用。删除后无法恢复。'],
