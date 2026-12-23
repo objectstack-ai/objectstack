@@ -82,7 +82,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { PLATFORM_PLUGIN_WIRED_RUNTIMES } from '@objectstack/spec/kernel';
-import { TENANCY_POSTURES } from '@objectstack/spec/security';
+import { REQUESTABLE_TENANCY_POSTURES } from '@objectstack/types';
 
 // The declaration and the table both live here since #12492 — `os serve` reads
 // the same module, which is what makes leg (iii) below a reading of the SHARING
@@ -197,15 +197,15 @@ describe('doctor — the posture description an operator reads names the declara
     expect(row.edition, `edition drift for the runtime doctor names ('${PKG}')`).toBe('enterprise');
   });
 
-  // LEG (iii) — the half legs (i) and (ii) cannot reach (#12492). `single` and
-  // `group` carry no package literal, so no roster leg is possible for them;
-  // before this card nothing anywhere read their text at either command, and a
+  // LEG (iii) — the half legs (i) and (ii) cannot reach (#12492). `single`
+  // carries no package literal, so no roster leg is possible for it;
+  // before this card nothing anywhere read its text at either command, and a
   // reword of one command's copy drifted from the other in total silence. What
   // closes that is not a pin on the PROSE — it is this: the bullets an operator
   // reads here are assembled from the SHARED table, the same one `os serve`
   // renders. A module-local hint table re-grown in `doctor.ts` reddens this.
-  it('leg (iii) — every posture bullet renders the SHARED hint table verbatim, `single` and `group` included', () => {
-    for (const posture of TENANCY_POSTURES) {
+  it('leg (iii) — every posture bullet renders the SHARED hint table verbatim, `single` included', () => {
+    for (const posture of REQUESTABLE_TENANCY_POSTURES) {
       const hint = TENANCY_POSTURE_FIX_HINTS[posture];
       expect(renderPostureBullet(posture)).toBe(
         `        • OS_TENANCY_POSTURE=${posture}${hint ? ` — ${hint}` : ''}`,
@@ -213,10 +213,9 @@ describe('doctor — the posture description an operator reads names the declara
     }
     // …and the sweep above actually swept. A posture vocabulary that went empty
     // would satisfy every assertion inside the loop without reading anything —
-    // the two entries this card is ABOUT are named explicitly for that reason.
-    expect(TENANCY_POSTURES).toContain('single');
-    expect(TENANCY_POSTURES).toContain('group');
-    expect(TENANCY_POSTURES).toContain('isolated');
+    // the entries are named explicitly for that reason.
+    expect(REQUESTABLE_TENANCY_POSTURES).toContain('single');
+    expect(REQUESTABLE_TENANCY_POSTURES).toContain('isolated');
   });
 
   it('no posture bullet an operator reads names any OTHER scoped package', () => {
@@ -258,17 +257,17 @@ describe('#12464 CONTROL — these pins can say no', () => {
 
   it('the shared-table comparison rejects a bullet whose hint was reworded (#12492)', () => {
     // If leg (iii) could not tell a reworded hint from the shared one it would
-    // be decorative. Anchored on `group` — one of the two entries that had
-    // nothing watching them at all before this card, and deliberately NOT a
-    // substring game: 'closed engine' is a different claim, not a truncation.
-    const real = `        • OS_TENANCY_POSTURE=group — ${TENANCY_POSTURE_FIX_HINTS.group}`;
+    // be decorative. Anchored on `single` — the entry that had nothing watching
+    // it at all before this card, and deliberately NOT a substring game:
+    // 'one wall' is a different claim, not a truncation.
+    const real = `        • OS_TENANCY_POSTURE=single — ${TENANCY_POSTURE_FIX_HINTS.single}`;
     expect(
-      '        • OS_TENANCY_POSTURE=group — organization wall enforced by the closed engine, one shared database',
+      '        • OS_TENANCY_POSTURE=single — one wall between organizations',
     ).not.toBe(real);
-    expect('        • OS_TENANCY_POSTURE=group').not.toBe(real);
+    expect('        • OS_TENANCY_POSTURE=single').not.toBe(real);
     // …and says yes to the real thing, so the two `not.toBe`s are a reading
     // rather than a pair of vacuous truths.
-    expect(renderPostureBullet('group')).toBe(real);
+    expect(renderPostureBullet('single')).toBe(real);
   });
 
   it('the roster key check rejects a name the roster does not declare', () => {

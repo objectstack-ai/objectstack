@@ -96,7 +96,7 @@ const SKIPPED_HEADLINE = 'installed-package ledger entr';
 const LEDGER_ROW_NAME = 'Installed packages';
 
 /** The postures that gate the D5e advisory OFF — where doctor used to be blind. */
-const BLIND_POSTURES = ['single', 'group'] as const;
+const BLIND_POSTURES = ['single'] as const;
 
 /**
  * The same preflight `doctor-ledger-read-failure.test.ts` carries, and for the

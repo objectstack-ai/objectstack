@@ -128,11 +128,6 @@ describe('#11640 — the dead-end shape warns, by name and with the remedy', () 
     expect(msg).not.toContain('REFUSING');
   });
 
-  it('the other walled posture (`group`) is covered, and names itself', () => {
-    walledWithDeclaredOwner('group');
-    expect(resolveWalledOwnerVerificationPathWarning(NOTHING_WIRED)).toContain("'group'");
-  });
-
   it('the legacy boolean spelling of a wall (OS_MULTI_ORG_ENABLED=true) is covered too', () => {
     process.env.OS_MULTI_ORG_ENABLED = 'true';
     process.env.OS_PLATFORM_OWNER_EMAIL = OWNER;

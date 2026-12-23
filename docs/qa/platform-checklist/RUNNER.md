@@ -750,7 +750,11 @@ contradicts it, and correct it here when it does.
   strength of the `automated` field alone: an unrun pin is a claim, not evidence — which
   is the same "ticking on a label" failure clause-grained acceptance exists to prevent.
 
-- **A walled boot is a fixture of its own: `os serve` boots `group` and `isolated` once the
+- **The `group` posture is closed to deployments (ADR-0105 D1, amended 2026-12-23).**
+  `OS_TENANCY_POSTURE=group` refuses the boot, so a leg an item names for a `group` boot cannot
+  be run: record it as not applicable, and run its `isolated` twin where the item has one.
+
+- **A walled boot is a fixture of its own: `os serve` boots `isolated` once the
   walled prerequisites are provisioned, and the stock showcase provisions only the first —
   the other two are environment variables the run sets.**
   18.0.0 boots a walled posture: under ruling record 6282882793 on the v18 epic it is
@@ -759,7 +763,7 @@ contradicts it, and correct it here when it does.
   so far, only the `18.0.0-next.5` prerelease carries that refusal, as `main` did from
   `ae6bd1a6` until step 4: `next.0` to `next.3` predate it, and no `next.4` was published.
   So on 18.0.0
-  `OS_TENANCY_POSTURE=group` or `isolated` (or the legacy `OS_MULTI_ORG_ENABLED=true`, which
+  `OS_TENANCY_POSTURE=isolated` (or the legacy `OS_MULTI_ORG_ENABLED=true`, which
   `resolveTenancyPosture()` in `packages/types/src/env.ts` reads as `isolated`) boots through
   `os serve`, and so `os dev` and `os start`. Through `os dev`, each prerequisite below
   refuses the boot with a FATAL naming itself when absent (QA run #24783 measured all three),

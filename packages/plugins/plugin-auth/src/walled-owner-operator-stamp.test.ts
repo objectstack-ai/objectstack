@@ -240,13 +240,6 @@ describe('#12751 — shouldStampOwnerVerifiedAtCreation, the contract as a matri
     ).toBe(false);
   });
 
-  it('the whole walled FAMILY is covered — `group` too', () => {
-    walledWithOwner(OWNER, 'group');
-    expect(
-      shouldStampOwnerVerifiedAtCreation({ email: OWNER, creationClass: 'self-serve', isBootstrap: true }),
-    ).toBe(true);
-  });
-
   it('owner UNDECLARED ⇒ never (that walled boot is refused elsewhere; off the boot path, no stamp)', () => {
     process.env.OS_TENANCY_POSTURE = 'isolated';
     expect(

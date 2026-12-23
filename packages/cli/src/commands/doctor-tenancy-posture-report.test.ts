@@ -57,7 +57,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { TENANCY_POSTURES } from '@objectstack/spec/security';
+import { REQUESTABLE_TENANCY_POSTURES } from '@objectstack/types';
 
 import Doctor, {
   resolveTenancyPostureOrFinding,
@@ -114,8 +114,8 @@ afterEach(() => {
 });
 
 describe('resolveTenancyPostureOrFinding — accepted values', () => {
-  it('passes every posture the spec vocabulary declares', () => {
-    for (const posture of TENANCY_POSTURES) {
+  it('passes every posture a deployment can request', () => {
+    for (const posture of REQUESTABLE_TENANCY_POSTURES) {
       process.env.OS_TENANCY_POSTURE = posture;
       expect(resolveTenancyPostureOrFinding(shellOnly)).toEqual({ ok: true, posture });
     }
@@ -136,6 +136,22 @@ describe('resolveTenancyPostureOrFinding — accepted values', () => {
   it('treats a blank value as unset — reporting it would flag `OS_TENANCY_POSTURE=` in a .env', () => {
     process.env.OS_TENANCY_POSTURE = '   ';
     expect(resolveTenancyPostureOrFinding(shellOnly)).toEqual({ ok: true, posture: 'single' });
+  });
+});
+
+describe('resolveTenancyPostureOrFinding — the closed posture', () => {
+  it.each(['group', ' Group '])('%j is refused as no longer available, offering isolated and never single', (value) => {
+    process.env.OS_TENANCY_POSTURE = value;
+    const reading = resolveTenancyPostureOrFinding(shellOnly);
+    if (reading.ok) throw new Error('expected a finding');
+    const text = plain(`${reading.result.message}\n${reading.result.fix ?? ''}`);
+    expect(text).toContain('is no longer available');
+    expect(text).not.toContain('not a recognized tenancy posture');
+    expect(text).toContain('OS_TENANCY_POSTURE=isolated');
+    expect(text).toContain('Do not choose single for such a deployment');
+    // Neither the default nor the unset variable that derives to it is a way out here.
+    expect(text).not.toContain('OS_TENANCY_POSTURE=single —');
+    expect(text).not.toContain('unset OS_TENANCY_POSTURE');
   });
 });
 
@@ -181,15 +197,15 @@ describe('resolveTenancyPostureOrFinding — the finding', () => {
     expect(text).not.toContain('config checks skipped');
   });
 
-  it('prescribes a way out for EVERY posture the vocabulary declares (drift guard)', () => {
+  it('prescribes a way out for EVERY posture a deployment can request (drift guard)', () => {
     process.env.OS_TENANCY_POSTURE = 'bogus';
     const reading = resolveTenancyPostureOrFinding(shellOnly);
     if (reading.ok) throw new Error('expected a finding');
 
     const fix = plain(reading.result.fix ?? '');
-    // Generated from TENANCY_POSTURES rather than restated, so a posture added
+    // Generated from REQUESTABLE_TENANCY_POSTURES rather than restated, so a posture added
     // to the spec cannot leave this advice quietly incomplete.
-    for (const posture of TENANCY_POSTURES) {
+    for (const posture of REQUESTABLE_TENANCY_POSTURES) {
       expect(fix).toContain(`OS_TENANCY_POSTURE=${posture}`);
     }
     // …plus the escape the enumeration cannot express.
@@ -325,7 +341,7 @@ describe('os doctor reports an unrecognized posture and exits non-zero', () => {
     // an error's `fix` unconditionally, and a diagnostic that names a problem
     // it will not tell you how to solve is half a diagnostic.
     expect(broken.out).toContain('Set one of the accepted values');
-    for (const posture of TENANCY_POSTURES) {
+    for (const posture of REQUESTABLE_TENANCY_POSTURES) {
       expect(broken.out).toContain(`OS_TENANCY_POSTURE=${posture}`);
     }
 

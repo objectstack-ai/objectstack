@@ -1,24 +1,30 @@
 ---
 title: Tenancy postures and membership models
 navTitle: Tenancy Postures & Membership
-description: "Choose single, group or isolated tenancy: how OS_TENANCY_POSTURE resolves, the membership policy for new users, and the degraded-tenancy boot guard."
+description: "Choose single or isolated tenancy: how OS_TENANCY_POSTURE resolves, the membership policy for new users, and the degraded-tenancy boot guard."
 ---
 
-An ObjectStack deployment runs in one of **three tenancy postures**. The posture
-is the single fact that decides what the authorization kernel's Layer 0
+An ObjectStack deployment runs in one of **two tenancy postures**, `single` or
+`isolated`. The posture is the single fact that decides what the authorization kernel's Layer 0
 organization wall enforces, how new users are placed into an organization, and
 which organization-management UI is available.
 
-The three-posture spectrum is
+The posture vocabulary is
 [ADR-0105 D1](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0105-group-tenancy-posture-and-first-class-org-scope.md);
 it generalizes the two-valued *tenancy mode* of
 [ADR-0093](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0093-tenancy-mode-and-membership-lifecycle.md),
 whose `tenancy` service, membership lifecycle and degraded-tenancy boot guard all
-still apply — widened to the three postures.
+still apply.
+
+<Callout type="warn" title="The `group` posture is no longer available">
+A deployment that sets `OS_TENANCY_POSTURE=group` is refused at boot, under
+`os serve` and in an embedded kernel alike, and `OS_ALLOW_DEGRADED_TENANCY` does
+not let it through. Set `OS_TENANCY_POSTURE=isolated` instead:
+[Moving a `group` deployment](#moving-a-group-deployment) says what changes.
+</Callout>
 
 <Callout type="warn" title="An existing database takes the ownership ceremony">
-Fresh installs are supported under every posture: `single`, `group` and
-`isolated`. A database with no birth marker, which 17.x and the 18.0
+Fresh installs are supported under both postures. A database with no birth marker, which 17.x and the 18.0
 pre-releases (`18.0.0-next.*`) created, is refused at boot until
 [`os migrate organization-ownership`](/docs/deployment/cli#os-migrate-organization-ownership)
 has upgraded it.
@@ -34,26 +40,52 @@ fallback **input** to posture resolution. See
 
 ---
 
-## The three postures
+## The two postures
 
-| | `single` (default) | `group` | `isolated` |
-|---|---|---|---|
-| Layer 0 organization wall | none between organizations — it denies only a person who holds no current membership | `organization_id IN accessible_org_ids` (union / MOAC) | `organization_id = <active organization>` |
-| Read reach | the whole dataset, subject to RBAC, for a current member | every organization the caller currently holds a membership in | the active organization only |
-| Shape | one logical tenant; sub-units modelled as business units in one tree | organizations are membership / invitation boundaries over one shared dataset | legal-entity / sovereignty isolation — the hard wall |
-| `organization_id` filled in on write | yes — the Default Organization | yes | yes |
-| Enterprise `@objectstack/organizations` | not needed | **required** | **required** |
-| Default organization | one bootstrapped "Default Organization" | owned by the enterprise runtime | owned by the enterprise runtime |
-| Org-management UI (create / switch org) | hidden | shown | shown |
-| Who writes the environment's metadata | any `manage_metadata` holder | the platform operator only | the platform operator only |
+| | `single` (default) | `isolated` |
+|---|---|---|
+| Layer 0 organization wall | none between organizations — it denies only a person who holds no current membership | `organization_id = <active organization>` |
+| Read reach | the whole dataset, subject to RBAC, for a current member | the active organization only |
+| Shape | one logical tenant; sub-units modelled as business units in one tree | legal-entity / sovereignty isolation — the hard wall |
+| `organization_id` filled in on write | yes — the Default Organization | yes |
+| Enterprise `@objectstack/organizations` | not needed | **required** |
+| Default organization | one bootstrapped "Default Organization" | owned by the enterprise runtime |
+| Org-management UI (create / switch org) | hidden | shown |
+| Who writes the environment's metadata | any `manage_metadata` holder | the platform operator only |
 
-Only the wall's **predicate** differs between `group` and `isolated`. Everything
-about how it composes is identical: Layer 0 is AND-composed ahead of, and
-independently of, business RLS, and no permissive business policy, sharing rule
+Layer 0 is AND-composed ahead of, and independently of, business RLS, and no permissive business policy, sharing rule
 or `viewAllRecords` / `modifyAllRecords` superuser bit can widen it (ADR-0095
-W1/W2, ADR-0105 D2/D4). A walled posture with no resolvable scope — no active
-organization under `isolated`, an empty membership set under `group` — fails
-closed to zero rows rather than falling through.
+W1/W2, ADR-0105 D2/D4). Under `isolated`, a caller with no active organization
+fails closed to zero rows rather than falling through.
+
+### Several companies in one deployment
+
+- **Companies that share data, reports and approvals** are one organization under
+  `single`, with each company a business unit in one tree. A position or a
+  permission set's read and write depth then decides who sees which company's
+  records. See [the administrator guide](/docs/permissions/administrator-guide).
+- **Companies that must not see each other's data** are an organization each under
+  `isolated`, or a deployment each.
+
+### Moving a `group` deployment
+
+Set `OS_TENANCY_POSTURE=isolated` and start the server. The data and the
+memberships stay as they are; no migration runs. What changes:
+
+- **A person works in one organization at a time.** They reach the records of
+  another organization they belong to by switching to it in the organization
+  switcher, where `group` listed the records of all of them together.
+- **Time-triggered flows and packaged jobs must name their organization.** One that
+  declares no `organization` does not run under `isolated`, and the startup log
+  names it. See [the acting organization](/docs/automation/flows#the-acting-organization).
+- **An API key must carry an organization.** One minted with none is refused; mint
+  a new one while working in the organization it should reach.
+- **An approver from another organization is refused.** Take `organization` off the
+  approvers of each approval node and name approvers of the request's own
+  organization.
+
+Do not set `single` on a deployment that holds several organizations: it draws no
+line between them.
 
 ### Under a wall, the environment's metadata is the platform operator's
 
@@ -61,7 +93,7 @@ A walled deployment is one environment with one schema and one catalog
 (ADR-0131 D12 items 7–8, D11). Its metadata (objects, fields, views, flows,
 apps, dashboards, translations, packages, positions, permission sets,
 capabilities, every type) carries no organization, so a write lands for every
-organization at once. Under `group` and `isolated` only the platform operator
+organization at once. Under `isolated` only the platform operator
 (the `PLATFORM_ADMIN` rung: an address declared in `OS_PLATFORM_OWNER_EMAIL`)
 and the engine's own writes (seeders, installers, migrations) write it. Holding
 `manage_metadata` inside an organization does not admit a write: the `/meta`
@@ -83,7 +115,7 @@ caller `403`, naming the posture.
 - **An organization that needs metadata of its own** is given an environment of
   its own.
 
-A datasource is metadata of this kind. Under `group` and `isolated` the
+A datasource is metadata of this kind. Under `isolated` the
 datasource admin routes that write one (`POST /datasources`, `PATCH` and
 `DELETE /datasources/:name`, and `POST /datasources/:name/migrate-credential`)
 are the platform operator's too: a caller holding `manage_platform_settings`
@@ -101,7 +133,7 @@ policies are dropped.
 
 ### Open code, entitled activation
 
-Both walled postures require the enterprise `@objectstack/organizations` runtime
+`isolated` requires the enterprise `@objectstack/organizations` runtime
 to **activate**. The wall's implementation is open — the Layer 0 compiler,
 `accessible_org_ids` resolution, and the write-side validation that rejects a
 forged `organization_id` all ship in open packages — but *enabling* a
@@ -111,7 +143,7 @@ an **absent** `organization_id` on write is the enterprise runtime's job;
 
 The installed runtime may narrow this further: the `org-scoping` service can
 declare `supportedPostures`, and the open core fails closed on any walled
-posture it does not list. A runtime that declares nothing entitles both.
+posture it does not list. A runtime that declares nothing entitles `isolated`.
 
 ---
 
@@ -163,13 +195,14 @@ back-compat input consulted only when the posture is unset.
 
 | `OS_TENANCY_POSTURE` | `OS_MULTI_ORG_ENABLED` | Requested posture |
 |---|---|---|
-| `single` / `group` / `isolated` | *not consulted* | that posture |
+| `single` / `isolated` | *not consulted* | that posture |
+| `group` | *not consulted* | none — **refused**: [no longer available](#moving-a-group-deployment) |
 | `multi` (legacy spelling) | *not consulted* | `isolated` |
 | unset, or empty/whitespace | any value other than a case-insensitive `false` | `isolated` |
 | unset, or empty/whitespace | unset, or `false` | `single` |
 | anything else | *not consulted* | none — resolution **throws** rather than guessing |
 
-Values are trimmed and lower-cased before matching, so `Isolated` and ` group `
+Values are trimmed and lower-cased before matching, so `Isolated` and ` single `
 resolve. An unrecognized value is never coerced to a weaker posture: resolution
 throws (`Invalid OS_TENANCY_POSTURE=…`) and `os serve` reports the error and
 exits non-zero rather than serving with a posture it could not parse.
@@ -205,7 +238,7 @@ interface TenancyService {
   readonly requestedPosture: TenancyPosture;
   /** True iff an organization wall is actually enforced. */
   readonly isolationActive: boolean;
-  /** True iff a wall-enforcing posture (`group` or `isolated`) was requested. */
+  /** True iff a wall-enforcing posture (`isolated`) was requested. */
   readonly requested: boolean;
   /** `requested && !isolationActive` — asked for a wall, did not get one. */
   readonly degraded: boolean;
@@ -361,8 +394,7 @@ Repair](/docs/deployment/seed-tenancy-repair).
 Requesting a walled posture **without** a working `@objectstack/organizations`
 package is dangerous: the organization wall cannot be enforced, so Layer 0 goes
 inert and every organization boundary becomes decorative — while the operator
-believes the deployment is walled. This applies to **both** walled postures;
-`group` is entitled exactly like `isolated` and degrades the same way.
+believes the deployment is walled.
 
 The platform **refuses to boot** in this state:
 
@@ -434,9 +466,7 @@ banner for this extreme, opt-in-past-a-refusal case.)
 A deployment that was *silently* degraded before this guard existed will fail to
 boot after upgrade. That is intentional — it was not actually walling anything.
 Either install the enterprise package or set `OS_ALLOW_DEGRADED_TENANCY=1` to
-acknowledge the state. Deployments that adopted `OS_TENANCY_POSTURE=group` during
-the window when it self-activated are in the same position: `group` now requires
-the enterprise runtime.
+acknowledge the state.
 </Callout>
 
 ---
@@ -446,7 +476,7 @@ the enterprise runtime.
 Time-triggered flows and packaged `defineJob` cron jobs do not run on a
 deployment that has not switched them on
 (`OS_AUTOMATION_SCHEDULED_WORK_ENABLED`), and that is true in **every** posture,
-including `single` and `group`. Whether a clock-driven workload is affordable is
+including `single`. Whether a clock-driven workload is affordable is
 a fact about the deployment — its database, its tenants, its budget — that no
 package author can know, so it is not metadata and there is no spec key for it.
 
@@ -455,28 +485,7 @@ Once it **is** on, the posture decides what a time-triggered flow owes:
 | posture | what an armed time-triggered flow needs |
 |---|---|
 | `single` | nothing. The deployment holds exactly one organization, the run carries **no** organization, and every tenant-scoped insert beneath it resolves that one organization the way a single-organization install always did. |
-| `group` | **optionally** `config.organization`. Declared, it behaves exactly as `isolated` below — bounding the sweep's query as well as its identity. Undeclared, the flow still arms: a `timeRelative` sweep reads group-wide and each run it launches acts as **its own swept record's organization**. |
 | `isolated` | `config.organization` on the start node, naming the organization the run executes as. A flow that declares none is **not armed** and is named in the boot summary. There is no fan-out: a sweep wanted in N organizations is declared N times, and nothing ever chooses an organization for a flow. |
-
-`group` is walled like `isolated` — an organization-less system insert is refused
-under any wall — but that is not the whole picture, and it is why the two rows
-differ. `group` is one legal group over one shared database, where group-wide
-visibility and cross-organization workflow are *inherent to the shape*, so a
-group-level batch job is a capability of the posture rather than a boundary
-violation. What was open until 2026-09-16 was which organization such a run's
-inserts belong to; the answer is the swept record's own, which is the
-subject-first order `sys_automation_run` already used.
-
-<Callout type="warn">
-A **record-less** flow under `group` — a plain `schedule` cron with no sweep —
-has nothing to derive an organization from. It binds and runs, but any
-tenant-scoped row it writes (a notification, an inbox message) is **refused** at
-the write, by name, with the remedy. Declare `organization` on such a flow if it
-writes per-organization data; its bind line says so at boot. ⛔ Nothing falls
-back to a "default" organization — a wrong `organization_id` is silently
-authoritative to every report and export that filters by organization, which is
-worse than a refusal.
-</Callout>
 
 While the switch is off, such a flow is listed in the startup summary and in
 `getTriggerBindingAudit()` as **disabled by deployment policy** — not as a
@@ -486,12 +495,12 @@ binding failure. Nothing about the flow needs fixing.
 
 | Variable | Default | Effect |
 |---|---|---|
-| `OS_TENANCY_POSTURE` | derived from `OS_MULTI_ORG_ENABLED` | The authoritative knob: `single`, `group`, or `isolated` (legacy spelling `multi` = `isolated`). An unrecognized value throws instead of falling back. Both walled postures require `@objectstack/organizations`. |
+| `OS_TENANCY_POSTURE` | derived from `OS_MULTI_ORG_ENABLED` | The authoritative knob: `single` or `isolated` (legacy spelling `multi` = `isolated`). `group` and an unrecognized value throw instead of falling back. `isolated` requires `@objectstack/organizations`. |
 | `OS_MULTI_ORG_ENABLED` | `false` | Superseded by `OS_TENANCY_POSTURE` and still honoured **only** when it is unset: any value other than a case-insensitive `false` selects `isolated`. |
 | `OS_ALLOW_DEGRADED_TENANCY` | `false` | Boot even when a walled posture is requested but the runtime is absent (degraded). Accepts `1` / `true` / `on` / `yes`. Does not cover a runtime that refused to mount. |
 | `OS_ORG_LIMIT` | unset (unlimited) | Cap on organizations a single user may **own**; organizations they were merely invited into never count against it. Only meaningful under a walled posture, since org creation is refused otherwise. |
 | `OS_AUTH_MEMBERSHIP_POLICY` | `auto` | Env override for the `auth.membership_policy` setting — `auto` or `invite-only`. |
-| `OS_AUTOMATION_SCHEDULED_WORK_ENABLED` | `false` | Whether package-authored scheduled work runs here at all — time-triggered flows and packaged `defineJob` cron jobs. OFF in **every** posture until set. Under `single` a time-triggered flow that is armed by it needs no `config.organization` and its runs carry none; under `group` the declaration is optional and an undeclared sweep acts as each swept record's own organization; under `isolated` it must declare one or it is not armed. See [The acting organization](/docs/automation/flows). |
+| `OS_AUTOMATION_SCHEDULED_WORK_ENABLED` | `false` | Whether package-authored scheduled work runs here at all — time-triggered flows and packaged `defineJob` cron jobs. OFF in **every** posture until set. Under `single` a time-triggered flow that is armed by it needs no `config.organization` and its runs carry none; under `isolated` it must declare one or it is not armed. See [The acting organization](/docs/automation/flows). |
 | `OS_SKIP_MEMBERSHIP_BACKFILL` | unset | Set to `1` to skip the boot-time membership backfill. |
 
 See [Environment variables](/docs/deployment/environment-variables) for the full

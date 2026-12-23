@@ -75,17 +75,6 @@ describe('#11184 — walled posture + undeclared owner email refuses startup', (
     expect(msg).toContain('first-registrant elevation');
   });
 
-  it('group: the other walled posture refuses identically, naming itself', async () => {
-    process.env.OS_TENANCY_POSTURE = 'group';
-    const err = await plugin()
-      .init(makeCtx())
-      .then(() => null)
-      .catch((e: unknown) => e);
-    expect(err).toBeInstanceOf(Error);
-    expect((err as Error).message).toContain('OS_PLATFORM_OWNER_EMAIL');
-    expect((err as Error).message).toContain("'group'");
-  });
-
   it('a blank value is undeclared: whitespace does not satisfy the clause', async () => {
     process.env.OS_TENANCY_POSTURE = 'isolated';
     process.env.OS_PLATFORM_OWNER_EMAIL = '   ';

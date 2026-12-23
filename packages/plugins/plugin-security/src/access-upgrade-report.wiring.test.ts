@@ -284,7 +284,7 @@ describe('[ADR-0126 §6 wall 3] the access upgrade report, wired at kernel:boots
     });
   });
 
-  for (const posture of ['isolated', 'group'] as const) {
+  for (const posture of ['isolated'] as const) {
     it(`${posture}: the same finding is raised to the operator alone, in the log — no emit, no organization told`, async () => {
       const { emit, logger } = await boot(posture, true);
       expect(emit).not.toHaveBeenCalled();
@@ -296,7 +296,7 @@ describe('[ADR-0126 §6 wall 3] the access upgrade report, wired at kernel:boots
     });
   }
 
-  for (const posture of ['isolated', 'group'] as const) {
+  for (const posture of ['isolated'] as const) {
     it(`${posture} with OS_PLATFORM_OWNER_ORGANIZATION: one notification in the operator's organization, to the operator, beside the operator line`, async () => {
       const first = await boot(posture, true, 'u1-platform-ops');
       expect(first.emit).toHaveBeenCalledTimes(1);

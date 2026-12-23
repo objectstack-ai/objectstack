@@ -60,12 +60,6 @@ describe('#5262 — os verify keys its multi-tenant suite off OS_TENANCY_POSTURE
     expect(under({ posture: 'isolated' })).toBe(true);
   });
 
-  it('`group` is a walled posture too — not just `isolated`', () => {
-    // `group` has no legacy-boolean spelling at all, so under the bug NO
-    // configuration could get `os verify` to exercise a group deployment.
-    expect(under({ posture: 'group' })).toBe(true);
-  });
-
   it('legacy-boolean-only deployment keeps working — back-compat via the posture resolver', () => {
     expect(under({ legacy: 'true' })).toBe(true);
   });

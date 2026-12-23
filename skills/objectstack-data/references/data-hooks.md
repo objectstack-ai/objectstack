@@ -464,7 +464,7 @@ const orgOf = (ctx: HookContext) => ctx.user?.organizationId ?? ctx.session?.org
 > **Two isolation axes — don't conflate them.** `organization_id` is
 > **org row-scoping**: many organizations share one database and every row
 > carries its owning org (`current_user.organizationId` filters reads/writes;
-> it needs a walled posture — `OS_TENANCY_POSTURE=group|isolated` — with
+> it needs a walled posture — `OS_TENANCY_POSTURE=isolated` — with
 > `@objectstack/organizations` declared by the app, open core since
 > ADR-0132). That is different from
 > **environment / database-per-tenant** isolation (`service-tenant`,

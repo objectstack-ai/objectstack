@@ -388,14 +388,14 @@ describe('the posture finding reads .env and says which file it came from', () =
 
   it('lets the shell override a broken .env, because that is what `os serve` does', () => {
     write('.env', 'OS_TENANCY_POSTURE=isolatd\n');
-    process.env.OS_TENANCY_POSTURE = 'group';
+    process.env.OS_TENANCY_POSTURE = 'isolated';
 
     // Not a leniency: `dotenvFlow.config()` does not overwrite a variable the
-    // shell defined, so this environment really does boot as `group`. Doctor
+    // shell defined, so this environment really does boot as `isolated`. Doctor
     // reporting the `.env` typo as fatal here would be a false alarm about a
     // value nothing reads.
     expect(resolveTenancyPostureOrFinding(readDotenvFiles(dir, 'production')))
-      .toEqual({ ok: true, posture: 'group' });
+      .toEqual({ ok: true, posture: 'isolated' });
   });
 
   it('derives from OS_MULTI_ORG_ENABLED in a .env when no posture is set anywhere', () => {

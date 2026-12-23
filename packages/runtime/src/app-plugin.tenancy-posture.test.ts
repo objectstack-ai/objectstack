@@ -134,12 +134,6 @@ describe('#5262 — inline seed (site 3) defers to per-org replay on a walled de
     // must still read the POSTURE, not the demoted boolean — otherwise the
     // defect simply relocates into the fallback.
     expect((await runSeeder({ posture: 'isolated' })).inlineSeeded).toBe(false);
-    expect((await runSeeder({ posture: 'group' })).inlineSeeded).toBe(false);
-  });
-
-  it('`group` is a walled posture too — not just `isolated`', async () => {
-    const run = await runSeeder({ posture: 'group', effectivePosture: 'group' });
-    expect(run.inlineSeeded).toBe(false);
   });
 
   it('DEGRADED boot seeds INLINE — the effective posture is what makes this right', async () => {
@@ -187,7 +181,7 @@ describe('#5262 — hot-reload seeder (site 4) is not installed on a walled depl
   });
 
   it('falls back to the requested posture with no tenancy service wired', async () => {
-    expect((await runSeeder({ posture: 'group' })).hotReloadSeederRegistered).toBe(false);
+    expect((await runSeeder({ posture: 'isolated' })).hotReloadSeederRegistered).toBe(false);
   });
 
   it('DEGRADED boot DOES register it — same reasoning as the inline seed', async () => {
@@ -214,7 +208,6 @@ describe('#5262 — the two seeder sites can never disagree', () => {
   // them before, which is a large part of why #5262 sat unnoticed.
   const scenarios: Array<{ name: string; scenario: Scenario; walled: boolean }> = [
     { name: 'posture=isolated, wall in force', scenario: { posture: 'isolated', effectivePosture: 'isolated' }, walled: true },
-    { name: 'posture=group, wall in force', scenario: { posture: 'group', effectivePosture: 'group' }, walled: true },
     { name: 'posture=isolated, no tenancy service', scenario: { posture: 'isolated' }, walled: true },
     { name: 'posture=isolated, DEGRADED', scenario: { posture: 'isolated', effectivePosture: 'single' }, walled: false },
     { name: 'posture=single', scenario: { posture: 'single', effectivePosture: 'single' }, walled: false },

@@ -57,7 +57,7 @@ const MULTI_ORG_ENV = 'OS_MULTI_ORG_ENABLED';
 const GRANTS_CACHE_ENV = 'OS_AUTHZ_GRANTS_CACHE_TTL_MS';
 const HARNESS_ENV = [POSTURE_ENV, MULTI_ORG_ENV, PLATFORM_OWNER_EMAIL_ENV, GRANTS_CACHE_ENV] as const;
 
-type Posture = 'single' | 'group' | 'isolated';
+type Posture = 'single' | 'isolated';
 type Tables = Record<string, Array<Record<string, unknown>>>;
 
 /**
@@ -153,7 +153,6 @@ const REMEDIES: readonly Remedy[] = [
  */
 const HONOURED_TODAY: Record<Posture, readonly boolean[]> = {
     single: [true, true],
-    group: [true, false],
     isolated: [true, false],
 };
 
@@ -260,7 +259,7 @@ async function cancelAs(h: Harness, ctx: HttpProtocolContext): Promise<unknown> 
 }
 
 describe('#19874 — the run-lifecycle refusal names exactly the remedies the posture honours', () => {
-    for (const posture of ['single', 'group', 'isolated'] as const) {
+    for (const posture of ['single', 'isolated'] as const) {
         describe(`under the '${posture}' tenancy posture`, () => {
             it('refuses a caller with no standing — PERMISSION_DENIED + 403, the verb never reached — naming the posture', async () => {
                 requestPosture(posture);

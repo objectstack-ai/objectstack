@@ -281,7 +281,7 @@ describe('[ADR-0131 D5] the engine door (a seed, a plugin, a script): the same r
   });
 
   it('CONTROL: under a wall the same write is admitted', async () => {
-    process.env.OS_TENANCY_POSTURE = 'group';
+    process.env.OS_TENANCY_POSTURE = 'isolated';
     const { engine } = await ownerOfB(TWO_NONE_DEFAULT);
 
     expect(await refusalOf(engine.update('sys_organization', { id: 'org_b', slug: 'default' }, SYSTEM))).toBeUndefined();
