@@ -42,6 +42,8 @@ import { QuickJSScriptRunner } from './sandbox/quickjs-runner.js';
 import { hookBodyRunnerFactory, actionBodyRunnerFactory } from './sandbox/body-runner.js';
 import { hookRefusalI18nReader } from './sandbox/hook-refusal-catalogue.js';
 import { bindAppArtifactHandlers, scheduleAppArtifactJobs } from './app-artifact-handlers.js';
+import { installedPluginIdOf } from './installed-plugin-identity.js';
+import { PullJobOrganizationMissingError, refusalOfInstalledPlugin } from './pull-job-organization.js';
 import { warnUnmountedDeclaredPlugins } from './artifact-declared-plugins.js';
 import { countServerTiming } from '@objectstack/observability';
 
@@ -1949,6 +1951,11 @@ export class AppPlugin implements Plugin {
                         // under a walled posture refuses the boot by name: the
                         // throw leaves this handler, and `kernel:ready` propagates.
                         pullWithoutOrganization: 'refuse',
+                    }).catch((err: unknown) => {
+                        const installedId = installedPluginIdOf(this);
+                        throw installedId !== undefined && err instanceof PullJobOrganizationMissingError
+                            ? refusalOfInstalledPlugin(err, installedId)
+                            : err;
                     });
                 });
             }

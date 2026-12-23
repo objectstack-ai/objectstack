@@ -28,6 +28,10 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import '@objectstack/spec/identity';
 import { MetadataAreaHostContext, type MetadataAreaHost } from './metadataAreaHost';
 import type { RichMetadataTypeEntry } from './useMetadata';
+// First loads of the source's dynamic imports, paid here at collection (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
 
 const PKG = 'com.example.app';
 
@@ -93,7 +97,7 @@ const fetchMock = vi.fn(async (url: string) => {
   const json = (status: number, body: unknown) =>
     new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
   const u = String(url);
-  if (u === '/api/v1/packages') {
+  if (u === '/api/v1/packages/summary') {
     return json(200, { success: true, data: { packages: [{ manifest: { id: PKG, name: 'App', scope: 'project' }, writable: true }] } });
   }
   if (u.startsWith('/api/v1/data/sys_metadata_activation')) {

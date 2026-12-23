@@ -1445,7 +1445,7 @@ export async function runSnapshotCommit({ from, repo, token, readHistory = readF
 // would leave a merge nobody tested. A covered push runs both: their plan,
 // shards and aggregate are in `MAIN_ONLY_JOBS`, and `borrowedVerdictWiring`
 // reds when one of them reads the probe. It holds the other half too: the
-// jobs in `QUEUE_SKIPPED_JOBS` name the queue in their `if:`, each of them,
+// jobs in `QUEUE_SKIPPED_JOBS` name the queue (and a draft) in their `if:`, each,
 // because a plan that skips alone leaves its matrix on the full roster. This
 // replaced #31519 Q2 = B, which borrowed Test UI from a whole-suite queue run.
 
@@ -1548,8 +1548,8 @@ export function borrowedRecordOf(jobs) {
 // runs only on a covered push; every read of `covered` compares with the
 // literal 'true', so an empty output (a probe that died) means the full
 // battery; no job in `MAIN_ONLY_JOBS` reads the probe or its record at all;
-// and every job in `QUEUE_SKIPPED_JOBS` opens its `if:` with the term that
-// keeps it out of the queue.
+// and every job in `QUEUE_SKIPPED_JOBS` opens its `if:` with the two terms that
+// keep it out of the queue and off a draft pull request.
 // Each opens with the two pr-event terms check-expected-skips derives a
 // PR / queue skip from (it reads no push term and no needs output); the
 // last term is the one that decides, so the behaviour is the push term's.
@@ -1571,9 +1571,10 @@ export const MAIN_ONLY_JOBS = Object.freeze([
   'test-ui',
   'test-ui-gate',
 ]);
-// The four jobs #43502 takes out of the queue, and the prefix that does it.
+// The four jobs #43502 takes out of the queue and #43281 off a draft pull
+// request, and the prefix that does both.
 export const QUEUE_SKIPPED_JOBS = Object.freeze(['test-plan', 'test', 'test-ui-plan', 'test-ui']);
-export const QUEUE_SKIPPED_IF_PREFIX = "${{ !cancelled() && github.event_name != 'merge_group' && ";
+export const QUEUE_SKIPPED_IF_PREFIX = "${{ !cancelled() && github.event_name != 'merge_group' && !github.event.pull_request.draft && ";
 export function borrowedVerdictWiring(ciYamlText) {
   const findings = [];
   const where = '.github/workflows/ci.yml';
@@ -1612,7 +1613,7 @@ export function borrowedVerdictWiring(ciYamlText) {
   }
   for (const id of QUEUE_SKIPPED_JOBS) {
     if (blocks.has(id) && !jobIf(blocks.get(id)).startsWith(QUEUE_SKIPPED_IF_PREFIX)) {
-      findings.push(`${where} job \`${id}\`'s if: does not open with '${QUEUE_SKIPPED_IF_PREFIX.trim()}', so the merge queue runs it (a plan that skips alone leaves its matrix on every shard)`);
+      findings.push(`${where} job \`${id}\`'s if: does not open with '${QUEUE_SKIPPED_IF_PREFIX.trim()}', so the merge queue or a draft runs it (a plan that skips alone leaves its matrix on every shard)`);
     }
   }
   return findings;
@@ -3765,10 +3766,12 @@ async function selfTest() {
     }
   });
   await check(() => {
-    // ... and each of the four, put back into the queue on its own.
+    // ... and each of the four, put back into the queue or onto a draft on its own.
     for (const id of QUEUE_SKIPPED_JOBS) {
-      const findings = borrowedVerdictWiring(inJob(id, " && github.event_name != 'merge_group'", ''));
-      if (findings.length !== 1 || !findings[0].includes(`job \`${id}\`'s if:`)) throw new Error(`wiring: ${id} back in the queue gave ${JSON.stringify(findings)}`);
+      for (const [term, back] of [[" && github.event_name != 'merge_group'", 'in the queue'], [' && !github.event.pull_request.draft', 'on a draft']]) {
+        const findings = borrowedVerdictWiring(inJob(id, term, ''));
+        if (findings.length !== 1 || !findings[0].includes(`job \`${id}\`'s if:`)) throw new Error(`wiring: ${id} back ${back} gave ${JSON.stringify(findings)}`);
+      }
     }
   });
   await check(() => {

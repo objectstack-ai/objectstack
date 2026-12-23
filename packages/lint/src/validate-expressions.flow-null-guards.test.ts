@@ -335,10 +335,10 @@ describe('a flow or hook condition over an injected system column is judged by w
 
   it('⭐ LIT — on a synced object an unguarded ordering over each `_sync_` provenance column is refused at every flow slot and at a hook, at both doors (#41005)', () => {
     // Measured on the engine: a hook `condition` on a row a system-context
-    // write created (not the pull) read all five `_sync_` columns as `null`,
+    // write created (not the pull) read all six `_sync_` columns as `null`,
     // on every insert and update event; on the pull's own writes
     // `_sync_deleted_at` was `null` on every one, and `_sync_run_id` where no
-    // ledger keeps the run. So none of the five is left out at these sites.
+    // ledger keeps the run. So none of the six is left out at these sites.
     const synced = { ...account, name: 'crm_synced_account', managedBy: 'synced' };
     for (const [column, condition] of [
       ['_sync_source', "record._sync_source > 'a'"],
@@ -346,6 +346,7 @@ describe('a flow or hook condition over an injected system column is judged by w
       ['_sync_pulled_at', "record._sync_pulled_at > timestamp('2025-01-01T00:00:00Z')"],
       ['_sync_run_id', "record._sync_run_id > 'a'"],
       ['_sync_deleted_at', "record._sync_deleted_at > timestamp('2025-01-01T00:00:00Z')"],
+      ['_sync_source_package', "record._sync_source_package > 'a'"],
     ] as const) {
       for (const write of writes(condition, 'crm_synced_account')) {
         expect(atBuild(write, [synced]).filter(nullGuardOn(column)), label(write, condition)).toHaveLength(1);
@@ -854,14 +855,14 @@ describe('a validation rule or requiredWhen over an injected system column is ju
     expect(atBuild(declared)).toEqual([]);
   });
 
-  // A `managedBy: 'synced'` object also carries the five `_sync_` provenance
+  // A `managedBy: 'synced'` object also carries the six `_sync_` provenance
   // columns (ADR-0153 D4). [#41005] Measured on the engine: a system-context
   // write is not the pull and may create a synced row, and the engine refuses
   // a `_sync_` key in any write but the pull's, so such a row holds `null` in
-  // all five, and a validation rule ordering any of them unguarded refused the
+  // all six, and a validation rule ordering any of them unguarded refused the
   // create; `_sync_run_id` is also `null` on a pull no ledger keeps the run
   // of, and `_sync_deleted_at` on every row no delete has marked. So the two
-  // rule sites judge all five, as the flow and hook sites do.
+  // rule sites judge all six, as the flow and hook sites do.
   const synced: Rec = { ...account, name: 'crm_synced_account', managedBy: 'synced' };
   const SYNC_COLUMN_READS: ReadonlyArray<[string, string]> = [
     ['_sync_source', "record._sync_source > 'a'"],
@@ -869,6 +870,7 @@ describe('a validation rule or requiredWhen over an injected system column is ju
     ['_sync_pulled_at', "record._sync_pulled_at > timestamp('2025-01-01T00:00:00Z')"],
     ['_sync_run_id', "record._sync_run_id > 'a'"],
     ['_sync_deleted_at', "record._sync_deleted_at > timestamp('2025-01-01T00:00:00Z')"],
+    ['_sync_source_package', "record._sync_source_package > 'a'"],
   ];
 
   it('⭐ LIT — on a synced object an unguarded ordering over each `_sync_` provenance column is refused at both doors, with the same finding (#41005)', () => {

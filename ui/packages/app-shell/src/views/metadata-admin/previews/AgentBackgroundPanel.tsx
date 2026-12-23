@@ -29,6 +29,11 @@
  * the read-only face: a notice, and no write button anywhere. It derives no
  * administrator predicate of its own.
  *
+ * The host keeps ONE account and ONE switch for the agent's NAME, so when two
+ * packages hold it, whatever is changed here changes both agents
+ * (objectstack#43422). The panel then says so above everything it is about,
+ * the strip's Bind and Resume included.
+ *
  * An edition that runs no agent in the background (`not_configured`: the
  * route answered 501 or 404 ROUTE_NOT_FOUND, or the host said so) shows the
  * strip and the trigger only: there is no account to bind and nothing to
@@ -72,6 +77,7 @@ import { t as tr, tFormat } from '../i18n.js';
 import { updateAgentBackground, type AgentBackgroundState, type AgentRunsSelection } from './agent-run-api.js';
 import { formatRunStart } from './AgentRunsPanel.js';
 import type { AgentWriteBack } from './agent-write-back-fields.js';
+import { useAgentNameShared } from './useAgentNameShared.js';
 import { useWriteBackLabels, writeBackNames, type WriteBackNames } from './write-back-labels.js';
 import {
   AgentBackgroundBindDialog,
@@ -311,6 +317,7 @@ export function AgentBackgroundPanel({
   const displayLocale = useDisplayLocale();
   const inRouter = useInRouterContext();
   const labels = useWriteBackLabels(writeBack);
+  const nameShared = useAgentNameShared(agentName);
   const [bindOpen, setBindOpen] = React.useState(false);
   const [saving, setSaving] = React.useState(false);
   const [writeError, setWriteError] = React.useState<string | null>(null);
@@ -562,6 +569,16 @@ export function AgentBackgroundPanel({
         >
           <Lock aria-hidden className="mt-0.5 h-3.5 w-3.5 shrink-0" />
           {tr('engine.agentBackground.readOnly', locale)}
+        </div>
+      )}
+      {data && nameShared && (
+        <div
+          className="flex items-start gap-2 rounded-lg border border-info/30 bg-info-subtle px-3 py-2 text-xs leading-relaxed text-info-subtle-foreground"
+          role="note"
+          data-testid="agent-background-name-shared"
+        >
+          <Info aria-hidden className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+          <span className="min-w-0 break-words">{tFormat('engine.agentBackground.nameShared', locale, { name: agentName })}</span>
         </div>
       )}
       {strip}

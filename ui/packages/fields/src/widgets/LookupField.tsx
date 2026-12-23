@@ -43,6 +43,8 @@ import { rememberPickedRecords } from './referenceRecordCache.js';
 import {
   amountCurrencyOf,
   pickedAmountCurrencyOf,
+  declaredPickWrites,
+  judgePickWrites,
   planDeclaredLookupAutofill,
   readLookupAutofillTargets,
   withheldAutofillMessage,
@@ -55,6 +57,7 @@ import {
   type LookupAutofillPair,
   type WithheldAutofill,
 } from './lookupAutofill.js';
+import { fillsAfterPick } from './pickOverwriteRule.js';
 import { useFollowedParentRead } from './followedParentRow.js';
 import { getCellRendererResolver } from './_cell-renderer-bridge.js';
 // The one place a lookup column's display value is decided — shared with the
@@ -1306,24 +1309,28 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
   /**
    * Fill the declared targets from the picked `row`. The current values are
    * the host's live record (`dependentValues`). "An earlier pick filled it" is
-   * read from `pickedRecords`, the rows this widget's own picks committed: the
-   * row the field held before this pick, if a pick in this form chose it, is
-   * the one whose `source` values count as pick-filled. A value the field held
-   * from the stored record was never picked here, so its targets stay.
+   * read from `pickFillsRef`: what the picks in this form filled into which
+   * target (`fillsAfterPick`), while the field still holds the last pick or was
+   * emptied since. So a clear, or a pick that writes nothing into a target,
+   * leaves the target an earlier pick's fill (objectstack#43687), as in the
+   * line grid. A value the field held from the stored record was never picked
+   * here, so its targets stay.
    */
+  const pickFillsRef = useRef<{ readonly id: string; readonly filled: Record<string, unknown> } | null>(null);
   const fillDeclaredTargets = useCallback(
     (row: Record<string, unknown> | undefined) => {
       if (!autofillPairs?.length || !onAutofill || !row) return;
       const heldId = normalizeId(value);
-      const previous =
-        heldId == null || heldId === ''
-          ? null
-          : pickedRecords.find((r) => String(recordValue(r, idField)) === String(heldId)) ?? null;
-      const { patch, withheld, copied } = planDeclaredLookupAutofill(autofillPairs, row, resolvedDependentValues, previous, currencyFor(row));
+      const last = pickFillsRef.current;
+      const filled = last && (heldId == null || heldId === '' || String(heldId) === last.id) ? last.filled : {};
+      const current = resolvedDependentValues ?? {};
+      const writes = autofillPairs.flatMap((pair) => declaredPickWrites([pair], row, current, { [pair.source]: filled[pair.target] }));
+      const { patch, withheld, copied } = judgePickWrites(writes, currencyFor(row));
+      pickFillsRef.current = { id: String(recordValue(row, idField)), filled: fillsAfterPick(filled, current, patch) };
       noteWithheld(recordValue(row, idField), withheld, copied ?? []);
       if (Object.keys(patch).length > 0) onAutofill(patch);
     },
-    [autofillPairs, onAutofill, normalizeId, value, pickedRecords, idField, resolvedDependentValues, currencyFor, noteWithheld],
+    [autofillPairs, onAutofill, normalizeId, value, idField, resolvedDependentValues, currencyFor, noteWithheld],
   );
 
   /**
@@ -1338,9 +1345,9 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
    * The record is the one hydration reads for the chip's label (an expanded
    * reference value is its own record), so the fill costs no second read. It
    * runs once per opening value, and not at all once the field holds anything
-   * else: from then on a pick fills, by the pick rule. The opening record is
-   * kept as this widget's earlier pick, so the next pick replaces what it
-   * filled exactly as it replaces what a pick filled.
+   * else: from then on a pick fills, by the pick rule. What it filled is
+   * kept as an earlier pick's (`pickFillsRef`), so the next pick replaces it
+   * exactly as it replaces what a pick filled.
    */
   const openingValue = props.openingValue;
   const openingFilledRef = useRef<string | null>(null);
@@ -1372,6 +1379,7 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
       null,
       currencyFor(row),
     );
+    pickFillsRef.current = { id: key, filled: fillsAfterPick({}, resolvedDependentValues ?? {}, patch) };
     noteWithheld(key, withheld, copied ?? []);
     if (Object.keys(patch).length > 0) onAutofill(patch, { opening: true });
   }, [autofillPairs, onAutofill, openingValue, value, normalizeId, hydratedRecords, idField, resolvedDependentValues, autofillCurrency, refSchemaSettled, followedParentPending, currencyFor, noteWithheld]);
@@ -1448,7 +1456,7 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
       }
       // A single pick from a Level-2 picker commits its id through `onSelect`
       // (`onChange`) just before this, so the declared targets fill here, from
-      // the picked row, with `pickedRecords` still holding the earlier picks.
+      // the picked row.
       if (!multiple && records.length === 1) fillDeclaredTargets(records[0]);
       setPickedRecords(records);
       // objectstack#36046 — the picked records are what the committed ids
