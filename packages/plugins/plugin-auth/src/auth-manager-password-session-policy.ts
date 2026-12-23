@@ -832,10 +832,11 @@ export async function enforceConcurrentCap(
   if (!engine) return;
   try {
     const SYSTEM_CTX = { isSystem: true, positions: [], permissions: [] };
+    // The whole set, the ended ones left out by the store: a cap counts every
+    // live session, however long the account's history is.
     const rows = await engine.find('sys_session', {
-      where: { user_id: userId },
+      where: { user_id: userId, revoked_at: null },
       fields: ['id', 'created_at', 'expires_at', 'revoked_at', 'active_organization_id'],
-      limit: 200,
       context: SYSTEM_CTX,
     });
     const now = Date.now();
