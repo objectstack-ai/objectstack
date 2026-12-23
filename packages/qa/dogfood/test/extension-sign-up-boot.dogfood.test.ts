@@ -204,21 +204,36 @@ describe('a rule or a limit that refuses only some people: it is kept, with a wa
     });
   }, 60_000);
 
-  it.each(['com.acme.invites', 'com.acme.gate'])('only people the hook of %s lets in may sign up', async (packageId) => {
+  it.each([['com.acme.invites', 'sys_user'], ['com.acme.gate', 'sys_user'], ['com.acme.gate', '*']])('only people the hook of %s on %s lets in may sign up', async (packageId, object) => {
     const packages = {
       'com.acme.invites': [{ extend: 'sys_user', fields: { invite_status: { type: 'text', label: 'Invitation' } } }],
       [APP]: [{ extend: 'sys_user', ...rule("record.invite_status != 'accepted'") }],
     };
     const onStart: ServerOptions['onStart'] = (ql) => {
       ql.registerHook('beforeInsert', async (h: any) => {
-        h.input.data.invite_status = h.input.data.email.startsWith('stranger') ? 'none' : 'accepted';
-      }, { object: 'sys_user', packageId });
+        const { email } = h.input.data;
+        if (typeof email === 'string') h.input.data.invite_status = email.startsWith('stranger') ? 'none' : 'accepted';
+      }, { object, packageId });
     };
     await on({ packages, onStart }, async (server) => {
       kept(server, "'acme_rule'");
       expect(await server.signUp('owner')).toBe(200);
       expect(await server.signUp('stranger')).not.toBe(200);
       expect(await server.signUp('friend')).toBe(200);
+    });
+  }, 60_000);
+
+  it('a value is required of everyone but one company\'s addresses', async () => {
+    await on({ packages: { [APP]: user({ requiredWhen: cel("record.email.startsWith('stranger')") }) } }, async (server) => {
+      expect(about(server.errors)).toEqual([]);
+      expect(await server.signUp('owner')).toBe(200);
+      expect(await server.signUp('stranger')).not.toBe(200);
+    });
+    await on({ packages: { [APP]: user({ requiredWhen: cel("record.email != 'owner@example.com' && !record.email.startsWith('acme')") }) } }, async (server) => {
+      kept(server, "'acme_code'");
+      expect(await server.signUp('owner')).toBe(200);
+      expect(await server.signUp('stranger')).not.toBe(200);
+      expect(await server.signUp('acme-ann')).toBe(200);
     });
   }, 60_000);
 

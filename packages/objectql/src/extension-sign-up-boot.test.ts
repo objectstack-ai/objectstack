@@ -216,6 +216,9 @@ describe('ExtensionSignUpBoot (#42788)', () => {
       ['the whole record', 'size(record) > 0'],
       ['a field computed from the address', "record.acme_code != 'x'", field({ defaultValue: { dialect: 'cel', source: 'record.email' } })],
       ['a field that starts with the time', 'record.acme_code != null', field({ type: 'datetime', defaultValue: 'NOW()' })],
+      ['what an added field points to', 'record.acme_team.closed != false', { acme_team: { type: 'lookup', reference: 'acme_team', label: 'Team', defaultValue: 'team_1' } }],
+      ['an added column the engine stamps', 'record.created_by == null', { created_by: { type: 'text', label: 'Made by' } }],
+      ['a field computed on every write', "record.acme_code != 'x'", field({ expression: { dialect: 'cel', source: 'record.email' } })],
       ['a format of the address', '', undefined, { type: 'format', field: 'email', regex: '@acme[.]com$', condition: undefined }],
       ['one branch of a condition', '', undefined, {
         type: 'conditional', condition: undefined, when: { dialect: 'cel', source: 'true' },
@@ -246,14 +249,86 @@ describe('ExtensionSignUpBoot (#42788)', () => {
     });
   });
 
+  describe('a demand for a value that may stop only some people', () => {
+    const REFUSES = "!record.email.endsWith('@acme.com')";
+    const judged = async (fields: Record<string, unknown>) => {
+      const setup = boot({ fields });
+      await setup.judge.settle({ beforeSchemaSync: false });
+      setup.judge.report();
+      return { ...setup, fields: setup.served().fields };
+    };
+    const when = (source: string) => ({ dialect: 'cel', source });
+
+    it.each<[string, Record<string, unknown>]>([
+      ['requiredWhen on the address', { requiredWhen: when(REFUSES) }],
+      ['required, shown by the address', { required: true, visibleWhen: when(REFUSES) }],
+      ['required, with a default for some addresses', { required: true, defaultValue: when("record.email.endsWith('@acme.com') ? 'x' : ''") }],
+      ['NOT NULL, with a default for some addresses', { storage: { notNull: true }, defaultValue: when("record.email.endsWith('@acme.com') ? 'x' : null") }],
+    ])('is kept, with a warning: %s', async (_what, over) => {
+      const { errors, warnings, fields } = await judged({ acme_code: { type: 'text', label: 'Code', ...over } });
+      expect(fields.acme_code).toMatchObject(over);
+      expect(errors).toEqual([]);
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0]).toContain('so the server keeps it');
+    });
+
+    it('is kept on one of the object\'s own fields declared again', async () => {
+      const { errors, warnings, fields } = await judged({ banned: { type: 'text', label: 'Again', requiredWhen: when(REFUSES) } });
+      expect(fields.banned.requiredWhen).toBeDefined();
+      expect(errors).toEqual([]);
+      expect(warnings).toHaveLength(1);
+    });
+
+    it.each<[string, Record<string, unknown>]>([
+      ['requiredWhen on what every sign-up writes', { requiredWhen: when("record.role == 'user'") }],
+      ['requiredWhen on a column a sign-up leaves at its default', { requiredWhen: when('record.banned == false') }],
+      ['required, always shown', { required: true, visibleWhen: when('true') }],
+    ])('is ignored where it stops every email sign-up: %s', async (_what, over) => {
+      const { errors, fields } = await judged({ acme_code: { type: 'text', label: 'Code', ...over } });
+      expect(fields.acme_code).toBeDefined();
+      expect(fields.acme_code.required ?? fields.acme_code.requiredWhen).toBeUndefined();
+      expect(errors).toHaveLength(1);
+    });
+  });
+
+  it('keeps `unique` on a NOT NULL field with a fixed default where a hook may fill it', async () => {
+    const field = { unique: true, defaultValue: 'x', storage: { notNull: true } };
+    const plain = boot(code(field));
+    await plain.judge.settle({ beforeSchemaSync: false });
+    expect(plain.served().fields.acme_code.unique).toBeUndefined();
+    const hooked = boot(code(field));
+    hooked.ql.registerHook('beforeInsert', async () => {}, { object: 'sys_user', packageId: APP });
+    await hooked.judge.settle({ beforeSchemaSync: false });
+    hooked.judge.report();
+    expect(hooked.served().fields.acme_code).toMatchObject(field);
+    expect(hooked.errors).toEqual([]);
+    expect(hooked.warnings).toHaveLength(1);
+  });
+
+  it('serves an ignored rule again when a hook that may fill its field arrives with a later package', async () => {
+    const { ql, judge, served, extend, warnings } = boot({
+      ...code(), validations: [{ type: 'script', name: 'acme_rule', message: 'No', condition: { dialect: 'cel', source: 'isBlank(record.acme_code)' } }],
+    });
+    const rules = (): string[] => (served().validations ?? []).map((v: any) => v.name);
+    await judge.settle({ beforeSchemaSync: false });
+    expect(rules()).toEqual([]);
+    ql.registerHook('beforeInsert', async () => {}, { object: 'sys_user', packageId: 'com.acme.gate' });
+    extend({ fields: { acme_team: { type: 'text', label: 'Team' } } }, 'com.acme.gate');
+    judge.judgeLate();
+    judge.report();
+    expect(rules()).toEqual(['acme_rule']);
+    expect(warnings).toHaveLength(1);
+  });
+
   it.each<[string, { packageId?: string; object: string }, boolean]>([
     ['of the package that adds the field: kept', { packageId: 'com.acme.invites', object: 'sys_user' }, true],
     ['of the package that adds the field, on every object: kept', { packageId: 'com.acme.invites', object: '*' }, true],
     ['that names no package: kept', { object: 'sys_user' }, true],
     ['of a third package, naming the object: kept', { packageId: 'com.acme.gate', object: 'sys_user' }, true],
-    ['of a third package, on every object: ignored', { packageId: 'com.acme.gate', object: '*' }, false],
+    ['of a third package, on every object: kept', { packageId: 'com.acme.gate', object: '*' }, true],
     ['of a third package, on another object: ignored', { packageId: 'com.acme.gate', object: 'acme_task' }, false],
     ['of the platform\'s own: ignored', { packageId: 'com.objectstack.plugin-auth.user-locale-case', object: 'sys_user' }, false],
+    ['of the platform\'s own, on every object: ignored', { packageId: 'sys:audit', object: '*' }, false],
   ])('a rule that reads another package\'s field, with a hook %s', async (_what, hook, kept) => {
     const { ql, judge, served, errors, warnings, extend } = boot({
       validations: [{ type: 'script', name: 'acme_rule', message: 'No', condition: { dialect: 'cel', source: "record.invite_status != 'accepted'" } }],

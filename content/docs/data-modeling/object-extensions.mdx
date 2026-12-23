@@ -558,7 +558,8 @@ package is fixed:
 | The field has no column in the database yet | The field is not loaded, and neither are the rules, indexes and placements that read it |
 | The field has a column | The field, its data and its pages stay. Only the setting is ignored: `required`, `requiredWhen`, `storage.notNull` or the default. A `unique` field with a fixed default loses the default, or loses `unique` if it is also `storage.notNull` |
 | A unique index over the object's own fields, or a validation rule that refuses every new row | Only the index or the rule is ignored |
-| A validation rule that refuses the row the server tries, and reads something that differs between new rows: one of the object's own fields, an added field that a `beforeInsert` hook may fill (one of the package that adds it, or one of any package that names the object), the signed-in user or the time | The rule is kept, with a warning, because it may be there to decide who can sign up. If nobody can, change the rule |
+| A validation rule that refuses the row the server tries, and reads something that differs between new rows: one of the object's own fields, a record a field points to, the signed-in user, the time, or an added field while a `beforeInsert` hook of any package runs for the object | The rule is kept, with a warning, because it may be there to decide who can sign up. If nobody can, change the rule |
+| `required`, `requiredWhen` or `storage.notNull` whose condition or default reads something that differs from one sign-up to the next, such as `email` | The setting is kept, with a warning, because it may stop only some people |
 | One of the object's own fields declared again | Served as declared, unless that stops every sign-up. Then only its display properties apply. A narrower limit, such as a shorter `maxLength`, may stop only some people, so it is kept, with a warning |
 
 Two things an earlier version may have left in the database are yours to clear, and the error
@@ -567,7 +568,15 @@ over the object's own fields or on a field that is `unique` and `storage.notNull
 
 Validation rules are tried when the server starts. A package installed while it runs is judged by its
 settings at once, and its rules at the next start. A `beforeInsert` hook your code registers is
-visible to a running server, so there the field is served as written, with a warning.
+visible to a running server, so there the field is served as written, with a warning. For
+`required`, `requiredWhen` and `storage.notNull`, that is a hook of the package that adds the field,
+or a hook that names the object and no package. Where only another package's hook fills the field,
+the setting is ignored; the hook still fills the field.
+
+The row the server tries is the one an email sign-up writes. A setting that a sign-in through an
+identity provider would satisfy, such as `image` declared again as `required`, is ignored, because
+nobody could sign up with an email address. A rule that refuses only people who come from an identity
+provider is not found, and stays in force.
 
 ---
 
