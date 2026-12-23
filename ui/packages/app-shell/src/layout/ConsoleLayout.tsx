@@ -68,6 +68,11 @@ interface ConsoleObject {
 
 interface ConsoleLayoutProps {
   children: React.ReactNode;
+  /**
+   * The open app's key (`appIdentityKey`): its name, or its address where
+   * another app shares that name. Read back with `matchAppBySegment`; never a
+   * text to show.
+   */
   activeAppName: string;
   activeApp: any;
   onAppChange: (name: string) => void;
@@ -163,7 +168,7 @@ export function ConsoleLayout({
   userId,
   hostRoutePaths,
 }: ConsoleLayoutProps) {
-  const appLabel = resolveKeyedI18nLabel(activeApp?.label) || activeAppName;
+  const appLabel = resolveKeyedI18nLabel(activeApp?.label) || activeApp?.name || activeAppName;
   // objectstack#28077 — once, before `AppShell`'s sidebar provider reads its
   // cookie: a narrow window's first frame is already the rail.
   useState(primeConsoleSidebarOpen);

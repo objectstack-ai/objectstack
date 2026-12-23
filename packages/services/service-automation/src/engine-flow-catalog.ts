@@ -267,7 +267,9 @@ export class FlowCatalogModule {
 
     /** `AutomationEngine#setFlowHistorySource`; the method's docblock there is its contract. */
     setFlowHistorySource(source: FlowHistorySource | undefined): void {
-        this.flowHistorySource = source;
+        // [#42773] The history stores a flow under its own name; a run asks by its slot key, which
+        // names the package too once two packages hold the name.
+        this.flowHistorySource = source && ((key, checksum) => source(this.flowSlotName(key), checksum));
     }
 
     /** The body of `AutomationEngine#canonicalizeStoredFlow`; the method's docblock there is its contract. */
@@ -465,6 +467,7 @@ export class FlowCatalogModule {
         // history keys this version by. See {@link SuspendedRun.flowChecksum}.
         const checksum = flowContentChecksum(definition);
         if (checksum !== undefined) this.flowChecksums.set(parsed, checksum);
+        this.flowSlots.noteBody(key, checksum);
         this.flowArms.set(parsed, arm);
         // [#39282] What an at-rest arming loaded the body past, keyed by the
         // parsed body as its arm is, so a replaced or withdrawn body takes its

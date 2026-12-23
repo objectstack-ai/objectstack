@@ -568,12 +568,25 @@ async function readPostgresIndexDefinition(
 }
 
 /**
+ * [#43198] Apply `respell` to a statement outside its string literals. A literal
+ * is part of the key it stands in, so its letters and spaces are kept as they
+ * are; `respell` sees `'<number>'` in its place. `undefined` when the quotes do
+ * not pair up.
+ */
+function respellOutsideLiterals(text: string, respell: (masked: string) => string): string | undefined {
+    const literals: string[] = [];
+    const masked = text.replace(/'(?:[^']|'')*'/g, (literal) => `'${literals.push(literal) - 1}'`);
+    if (masked.replace(/'\d+'/g, '').includes("'")) return undefined;
+    return respell(masked).replace(/'(\d+)'/g, (_masked, at: string) => literals[Number(at)]!);
+}
+
+/**
  * [#42845] One spelling for the two texts of a PostgreSQL index definition: the
  * `CREATE [UNIQUE] INDEX` a caller builds, and what `pg_get_indexdef` prints for
  * the index it built. PostgreSQL adds casts (`''::character varying`), wraps the
  * predicate in parentheses, and names the schema and the access method; those
- * are removed here, nothing else is. The table is not compared: the caller reads
- * the index off the table it asked about.
+ * are removed here, nothing else is, and nothing inside a string literal. The
+ * table is not compared: the caller reads the index off the table it asked about.
  *
  * `undefined` for a text this does not recognise, and for any access method but
  * btree, which is the only one these migrations build. ⛔ Never widen it to make
@@ -583,18 +596,20 @@ async function readPostgresIndexDefinition(
 export function comparablePostgresIndexKey(sql: string): string | undefined {
     const parsed = /^\s*CREATE (UNIQUE )?INDEX .*? ON .*?(?: USING (\w+))? ?(\(.*)$/s.exec(sql);
     if (!parsed || (parsed[2] ?? 'btree') !== 'btree') return undefined;
-    const key = parsed[3]!
-        .replace(/"/g, '')
-        // A cast. PostgreSQL prints type names in lowercase and keywords in
-        // uppercase, so `''::character varying IS NULL` loses only the type.
-        .replace(/::[a-z_]+(?: [a-z_]+)*(?:\(\d+(?:, ?\d+)*\))?/g, '')
-        // `(state)::text` leaves `(state)`: one bare name in its own parentheses,
-        // where no function name precedes them.
-        .replace(/(^|[\s(,])\((\w+)\)(?=[ =)])/g, '$1$2')
-        .replace(/ WHERE \((.*)\)$/s, ' WHERE $1')
-        .replace(/\s+/g, ' ')
-        .trim();
-    return `${parsed[1] ? 'unique ' : ''}${key}`;
+    const key = respellOutsideLiterals(parsed[3]!, (masked) =>
+        masked
+            .replace(/"/g, '')
+            // A cast. PostgreSQL prints type names in lowercase and keywords in
+            // uppercase, so `''::character varying IS NULL` loses only the type.
+            .replace(/::[a-z_]+(?: [a-z_]+)*(?:\(\d+(?:, ?\d+)*\))?/g, '')
+            // `(state)::text` leaves `(state)`: one bare name in its own parentheses,
+            // where no function name precedes them.
+            .replace(/(^|[\s(,])\((\w+)\)(?=[ =)])/g, '$1$2')
+            .replace(/ WHERE \((.*)\)$/s, ' WHERE $1')
+            .replace(/\s+/g, ' ')
+            .trim(),
+    );
+    return key === undefined ? undefined : `${parsed[1] ? 'unique ' : ''}${key}`;
 }
 
 /** What {@link readIndexStanding} found under an index name. */
@@ -1010,12 +1025,20 @@ function isMariaDbWithoutInvisibleColumns(version: string): boolean {
  * MariaDB has no functional key parts at any version, MySQL has them since
  * 8.0.13. A version that cannot be read or parsed is no obstacle: the build is
  * tried, and the server's own refusal answers.
+ *
+ * [#43198] TiDB answers as an old MySQL (`8.0.11-TiDB-v7.5.0`) and is named for
+ * what it is. By its documentation it takes only listed functions in an
+ * expression index, and the digest's `SHA2` and `UNHEX` are not among them,
+ * unless its `allow-expression-index` setting is on. Not run on a TiDB.
  */
 export async function readFunctionalKeyObstacle(exec: IndexExec): Promise<string | undefined> {
     const version = await readMysqlVersion(exec);
     if (/mariadb/i.test(version)) {
         const invisible = isMariaDbWithoutInvisibleColumns(version) ? ', and no INVISIBLE columns before 10.3' : '';
         return `the server is MariaDB (${version}), which has no functional key parts${invisible}`;
+    }
+    if (/tidb/i.test(version)) {
+        return `the server is TiDB (${version}), which does not allow this index's functions in an index by default`;
     }
     const parsed = /^(\d+)\.(\d+)\.(\d+)/.exec(version);
     if (!parsed) return undefined;
@@ -1030,18 +1053,22 @@ export async function readFunctionalKeyObstacle(exec: IndexExec): Promise<string
  * expression lower-cased, without spaces after commas, and its string literals
  * as `_utf8mb4\'…\'`. `undefined` for a statement that keys anything else.
  *
- * ⛔ Equal must mean the same key. What is dropped is letter case, spaces, the
- * charset introducer and the backslash before a quote; the only literal these
- * statements carry is `''`. A server that spells it another way compares
- * unequal, and then only pays for the probe.
+ * ⛔ Equal must mean the same key. What is dropped is the backslash before a
+ * quote and, outside string literals, letter case, spaces and the charset
+ * introducer. A literal that itself holds a backslash or an escaped quote is not
+ * read (`undefined`). A server that spells it another way compares unequal, and
+ * then only pays for the probe.
  */
 function comparableMysqlIndexKey(text: string): string | undefined {
     const key = /^(?:CREATE UNIQUE INDEX `[^`]+` ON `[^`]+`|UNIQUE) (\(\(.*\)\))$/s.exec(text)?.[1];
-    return key
-        ?.replace(/\\'/g, "'")
-        .replace(/_\w+(?=')/g, '')
-        .replace(/\s+/g, '')
-        .toLowerCase();
+    const unescaped = key?.replace(/\\'/g, "'");
+    if (unescaped === undefined || unescaped.includes('\\')) return undefined;
+    return respellOutsideLiterals(unescaped, (masked) =>
+        masked
+            .replace(/_\w+(?=')/g, '')
+            .replace(/\s+/g, '')
+            .toLowerCase(),
+    );
 }
 
 /**

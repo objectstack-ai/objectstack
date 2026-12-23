@@ -18,7 +18,7 @@ import * as React from 'react';
 import { cn } from '@object-ui/components';
 import { customizationPackageId } from '@objectstack/spec/browser-safe';
 import { t, tFormat } from '../metadata-admin/i18n.js';
-import { fetchListedPackageManifests } from './packages-io.js';
+import { fetchListedPackageSummaries } from './packageSummaryRead.js';
 import { fetchPackageCustomizations, type PackageCustomizations } from './packageCustomizations-io.js';
 import { indexCustomizations, type CustomizationMarkIndex, type CustomizationMarkKind } from './customizationMarks.js';
 
@@ -132,7 +132,7 @@ export type PackageCustomizationsState =
  * route refuses its id.
  *
  * The base's name, and each contributing package's (objectstack#29786), come
- * from the package list the area already reads (one request, `packages-io.ts`);
+ * from the package list the area already reads (one request, `packageSummaryRead.ts`);
  * when that list cannot name one, its id stands in.
  *
  * `refresh` (objectstack#28572): read again whenever it moves (Studio's
@@ -145,7 +145,7 @@ export function usePackageCustomizations(baseId: string | null, refresh: unknown
   React.useEffect(() => {
     if (!readable || baseId === null) return;
     let cancelled = false;
-    const listed = fetchListedPackageManifests().catch(() => null);
+    const listed = fetchListedPackageSummaries().catch(() => null);
     Promise.all([fetchPackageCustomizations(baseId), listed]).then(
       ([read, manifests]) => {
         if (cancelled) return;

@@ -88,10 +88,13 @@ function store(name: string, tag: string, packageId?: string) {
     return body;
 }
 
-/** What the next boot's R8 backfill writes on a row naming no package: the name's durable holder. */
+/**
+ * What the next boot's R8 backfill writes on a row naming no package: the name's durable holder. Such a row is one an
+ * older version stored; [#42773] a run stored now names that holder from the start.
+ */
 async function backfill(runs: InMemorySuspendedRunStore, runId: string, packageId: string) {
     const row = (await runs.load(runId)) as SuspendedRun;
-    expect(row.flowPackage).toBeUndefined();
+    expect(row.flowPackage).toBe(CUSTOM);
     await runs.save({ ...row, flowPackage: packageId });
 }
 

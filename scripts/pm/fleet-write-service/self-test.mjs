@@ -1,0 +1,259 @@
+#!/usr/bin/env node
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * fleet-write-service/self-test — the receiver, the bundle and the comparison, offline.
+ *
+ *   node scripts/pm/fleet-write-service/self-test.mjs --self-test
+ *
+ * A sample delivery signed with a test secret goes through the real handler, the relay's real validator and the real
+ * `schema.sql` on an in-memory SQLite (the engine D1 runs). Needs `pnpm install`: the bundle battery builds the Worker.
+ */
+
+import { createHmac } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { relative } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { fileURLToPath } from 'node:url';
+
+import { isEntrypoint } from '../../invoked-as.mjs';
+import { CLOCK_SKEW_MS, DEAD_LETTER_MS, DECLARED_DEAD_LETTER_MS } from '../fleet-write/dead-letter.mjs';
+import { RELAY_EVENT_TYPE, RELAY_REPO } from '../fleet-write/ops.mjs';
+import { fixturePayload } from '../fleet-write/validate.mjs';
+import { OUTFILE, buildService, digestOf, lagOf } from './build.mjs';
+import { EXIT_DIFFERENCES, EXIT_NOT_ENOUGH, LATE_AFTER_MS, compare, exitFor, parseArgs, readRuns, recordsOf, reportOf } from './compare.mjs';
+import { MAX_BODY_BYTES, handle } from './receive.mjs';
+import * as entry from './worker.mjs';
+
+const SELF_TEST_BATTERIES = Object.freeze({
+  'the door: only a delivery GitHub signed is read': 9,
+  'the record: what is kept of a relay dispatch': 6,
+  'no payload text: a planted sentence reaches no column, answer or log': 4,
+  'the answer: the relay validator and its age judgement': 6,
+  'storage: one row a delivery, and a failure is said': 3,
+  'the bundle: the relay sources themselves, stamped': 7,
+  'the comparison: missed, doubled, extra, late, sender, verdict': 10,
+  'the comparison: coverage, input and the run list': 7,
+});
+const SELF_TEST_BATTERY_FLOOR = 8;
+let selfTestReachedVerdict = false;
+
+const SECRET = 'a-test-secret-and-nothing-else';
+const NOW = Date.parse('2026-12-23T05:00:00.000Z');
+const PLANTED = 'PLANTED the login form skips its check';
+
+const sign = (body, secret = SECRET) => `sha256=${createHmac('sha256', secret).update(body).digest('hex')}`;
+const stampAt = (ageMs) => new Date(NOW - ageMs).toISOString();
+const freshPayload = (overrides = {}) => fixturePayload({ dispatched_at: stampAt(2000), dead_letter_ms: DECLARED_DEAD_LETTER_MS, ...overrides });
+const deliveryOf = (payload, overrides = {}) => ({ action: RELAY_EVENT_TYPE, branch: 'main', client_payload: payload, repository: { full_name: RELAY_REPO }, sender: { login: 'os-elon-musk' }, installation: { id: 1 }, ...overrides });
+
+function database() {
+  const sqlite = new DatabaseSync(':memory:');
+  sqlite.exec(readFileSync(new URL('./schema.sql', import.meta.url), 'utf8'));
+  return {
+    rows: () => sqlite.prepare('SELECT * FROM deliveries ORDER BY received_at').all().map((row) => ({ ...row })),
+    prepare: (sql) => ({ bind: (...values) => ({ run: async () => sqlite.prepare(sql).run(...values) }) }),
+  };
+}
+
+async function send(delivery, { env, headers = {}, body = JSON.stringify(delivery), nowMs = NOW, path = '/webhook', method = 'POST' } = {}) {
+  const request = new Request(`https://service.test${path}`, {
+    method,
+    headers: { 'x-github-event': 'repository_dispatch', 'x-github-delivery': '0b989ba4-242f-11e5-81e1-c7b6966d2516', 'x-hub-signature-256': sign(body), ...headers },
+    ...(method === 'POST' ? { body } : {}),
+  });
+  const response = await handle(request, env, { now: () => nowMs });
+  return { status: response.status, text: await response.text() };
+}
+
+const freshEnv = () => ({ OS_FLEET_WEBHOOK_SECRET: SECRET, DB: database() });
+
+async function recorded(payload, options = {}) {
+  const env = freshEnv();
+  const answer = await send(deliveryOf(payload, options.delivery), { env, ...options });
+  return { ...answer, rows: env.DB.rows(), row: env.DB.rows()[0] };
+}
+
+async function doorBattery(t) {
+  const statusOf = async (options, delivery = deliveryOf(freshPayload())) => {
+    const env = options.env ?? freshEnv();
+    const { status } = await send(delivery, { env, ...options });
+    return [status, env.DB?.rows().length ?? 0];
+  };
+  t('a signed relay dispatch is recorded', await statusOf({}), [202, 1]);
+  t('another secret, no signature and a short one are refused, and nothing is kept', [await statusOf({ headers: { 'x-hub-signature-256': sign('x', 'other') } }), await statusOf({ headers: { 'x-hub-signature-256': '' } }), await statusOf({ headers: { 'x-hub-signature-256': 'sha256=ab' } })], [[401, 0], [401, 0], [401, 0]]);
+  t('one changed byte breaks the signature', await statusOf({ headers: { 'x-hub-signature-256': sign(JSON.stringify(deliveryOf(freshPayload({ request_id: 'fw-other' })))) } }), [401, 0]);
+  t('no secret configured refuses everything', await statusOf({ env: { DB: database() } }), [503, 0]);
+  t('another event, another event type and another repository are signed and not recorded', [await statusOf({ headers: { 'x-github-event': 'ping' } }), await statusOf({}, deliveryOf(freshPayload(), { action: 'fleet-probe' })), await statusOf({}, deliveryOf(freshPayload(), { repository: { full_name: 'objectstack-ai/hotcrm' } }))], [[204, 0], [204, 0], [204, 0]]);
+  t('signed bytes that are not JSON are unreadable', await statusOf({ body: 'not json' }), [400, 0]);
+  t('a delivery without its id is unreadable', await statusOf({ headers: { 'x-github-delivery': '' } }), [400, 0]);
+  t('a body over the cap is refused unread', await statusOf({ body: 'x'.repeat(MAX_BODY_BYTES + 1) }), [413, 0]);
+  t('only POST /webhook and GET /version answer', [(await send(null, { env: freshEnv(), path: '/webhook', method: 'GET' })).status, (await send({}, { env: freshEnv(), path: '/other' })).status, JSON.parse((await send(null, { env: {}, path: '/version', method: 'GET' })).text).mode], [405, 404, 'record-only']);
+}
+
+async function recordBattery(t) {
+  const payload = freshPayload({ actions: [{ op: 'comment', issue: 1, body: 'x' }, { op: 'labels_add', issue: 1, labels: ['a'] }] });
+  const { row } = await recorded(payload);
+  t('the whole row', { ...row, ops: JSON.parse(row.ops) }, { delivery_id: '0b989ba4-242f-11e5-81e1-c7b6966d2516', request_id: payload.request_id, dispatched_at: stampAt(2000), received_at: new Date(NOW).toISOString(), sender: 'os-elon-musk', target_repo: payload.repo, ops: ['comment', 'labels_add'], answer: 'accepted', problem_count: 0, source_commit: null, receipts: 1 });
+  t('the sender is the signed one, not a payload key', (await recorded({ ...freshPayload(), sender: { login: 'somebody-else' } })).row.sender, 'os-elon-musk');
+  t('an App sender keeps its suffix', (await recorded(freshPayload(), { delivery: { sender: { login: 'objectstack-fleet[bot]' } } })).row.sender, 'objectstack-fleet[bot]');
+  t('a request id over the cap is not kept', (await recorded(freshPayload({ request_id: 'a'.repeat(65) }))).row.request_id, null);
+  t('a target outside the organization is not kept', (await recorded(freshPayload({ repo: 'somebody/else' }))).row.target_repo, null);
+  t('a dispatch with no payload at all is recorded as refused', await recorded(null).then(({ status, row: { answer, ops, request_id: id } }) => [status, answer, ops, id]), [202, 'refused', '[]', null]);
+}
+
+async function textBattery(t) {
+  const hostile = {
+    request_id: PLANTED,
+    repo: `objectstack-ai/${PLANTED}`,
+    session: PLANTED,
+    dispatched_at: PLANTED,
+    [PLANTED]: PLANTED,
+    actions: [{ op: PLANTED, body: PLANTED }, { op: 'advisory_report', summary: PLANTED, description: PLANTED, [PLANTED]: 1 }, PLANTED],
+  };
+  const lines = [];
+  const methods = ['log', 'info', 'warn', 'error', 'debug'];
+  const kept = methods.map((name) => console[name]);
+  let refused;
+  let accepted;
+  let unstored;
+  try {
+    for (const name of methods) console[name] = (...parts) => lines.push(parts.join(' '));
+    refused = await recorded(hostile, { delivery: { sender: { login: PLANTED } } });
+    accepted = await recorded(freshPayload({ actions: [{ op: 'advisory_report', summary: PLANTED, description: PLANTED }] }));
+    unstored = await send(deliveryOf(hostile), { env: { OS_FLEET_WEBHOOK_SECRET: SECRET, DB: { prepare: () => { throw new Error(PLANTED); } } } });
+  } finally {
+    methods.forEach((name, i) => { console[name] = kept[i]; });
+  }
+  const clean = (value) => !JSON.stringify(value).includes('PLANTED');
+  t('every payload value planted: refused, and only the shapes are left', [clean(refused), refused.row.answer, JSON.parse(refused.row.ops), refused.row.sender], [true, 'refused', ['unknown', 'advisory_report', 'unknown'], null]);
+  t('a valid advisory report keeps its op name alone', [clean(accepted), accepted.row.answer, accepted.row.ops], [true, 'accepted', '["advisory_report"]']);
+  t('a storage error quoting the payload is answered without it', [unstored.status, clean(unstored)], [503, true]);
+  t('nothing at all is logged', lines, []);
+}
+
+async function answerBattery(t) {
+  const answerOf = async (payload) => (await recorded(payload)).row.answer;
+  const undeclared = (ageMs) => { const payload = freshPayload({ dispatched_at: stampAt(ageMs) }); delete payload.dead_letter_ms; return payload; };
+  t('an unknown op is refused, with a count and no reason', await recorded(freshPayload({ actions: [{ op: 'pr_merge', pull: 1 }] })).then(({ row }) => [row.answer, row.problem_count > 0]), ['refused', true]);
+  t('a declared limit: at it accepted, past it dead', [await answerOf(freshPayload({ dispatched_at: stampAt(DECLARED_DEAD_LETTER_MS) })), await answerOf(freshPayload({ dispatched_at: stampAt(DECLARED_DEAD_LETTER_MS + 1) }))], ['accepted', 'dead-letter']);
+  t('no declared limit: the legacy one', [await answerOf(undeclared(DEAD_LETTER_MS)), await answerOf(undeclared(DEAD_LETTER_MS + 1))], ['accepted', 'dead-letter']);
+  t('stamped too far ahead is dead', await answerOf(freshPayload({ dispatched_at: stampAt(-CLOCK_SKEW_MS - 1) })), 'dead-letter');
+  t('an unknown envelope key is refused', await answerOf({ ...freshPayload(), extra: 1 }), 'refused');
+  t('a target outside the organization is refused', await answerOf(freshPayload({ repo: 'somebody/else' })), 'refused');
+}
+
+async function storageBattery(t) {
+  const env = freshEnv();
+  const delivery = deliveryOf(freshPayload());
+  await send(delivery, { env });
+  const again = await send(delivery, { env, nowMs: NOW + 60_000 });
+  t('a redelivery raises receipts and keeps the first receipt time', [again.status, env.DB.rows().map((row) => [row.receipts, row.received_at])], [202, [[2, new Date(NOW).toISOString()]]]);
+  await send(delivery, { env, headers: { 'x-github-delivery': '11111111-242f-11e5-81e1-c7b6966d2516' } });
+  t('the same request under another delivery id is a second row', env.DB.rows().length, 2);
+  t('no table is a 503, so GitHub lists the delivery as failed', (await send(delivery, { env: { OS_FLEET_WEBHOOK_SECRET: SECRET, DB: { prepare: () => ({ bind: () => ({ run: async () => { throw new Error('no such table'); } }) }) } } })).status, 503);
+}
+
+async function bundleBattery(t) {
+  const { text, stamp, sources, imports } = await buildService({ commit: 'c'.repeat(40), dirty: false });
+  t('it holds the relay validator, op table and dead-letter files themselves', ['validate', 'ops', 'dead-letter'].map((name) => sources.includes(`scripts/pm/fleet-write/${name}.mjs`)), [true, true, true]);
+  t('it imports built-ins of the runtime alone', [imports.length > 0, imports.filter((path) => !path.startsWith('node:') || /child_process|perf_hooks/.test(path))], [true, []]);
+  t('the entry exports its handler and nothing else: the runtime refuses to start on more', Object.keys(entry), ['default']);
+  const config = readFileSync(new URL('./wrangler.jsonc', import.meta.url), 'utf8');
+  t('the deploy configuration uploads the file the build writes', config.match(/"main": "([^"]+)"/)?.[1], relative(fileURLToPath(new URL('.', import.meta.url)), OUTFILE));
+  t('it carries its commit and digest', [text.includes(stamp.commit), text.includes(stamp.sourceDigest), /^[0-9a-f]{64}$/.test(stamp.sourceDigest)], [true, true, true]);
+  t('one changed byte in one source changes the digest', digestOf(['a', 'b'], (path) => path) === digestOf(['b', 'a'], (path) => (path === 'a' ? 'A' : path)), false);
+  const live = { service: 'fleet-write-service', commit: 'old', sourceDigest: stamp.sourceDigest };
+  t('a lag is a different digest, not a different commit, and another answer is no reading', [lagOf(live, stamp).lags, lagOf({ ...live, sourceDigest: 'x' }, stamp).lags, lagOf({ ok: true }, stamp)], [false, true, null]);
+}
+
+const FROM = Date.parse('2026-12-20T00:00:00Z');
+const TO = FROM + 72 * 3_600_000;
+const at = (ms) => new Date(ms).toISOString();
+const MIDDLE = FROM + 36 * 3_600_000;
+const runOf = (id, overrides = {}) => ({ id, name: `fleet-write ${id}`, created_at: at(MIDDLE), conclusion: 'success', actor: 'seat', ...overrides });
+const rowOf = (id, overrides = {}) => ({ delivery_id: `d-${id}`, request_id: id, received_at: at(MIDDLE + 1000), sender: 'seat', answer: 'accepted', source_commit: 'abc', receipts: 1, ...overrides });
+const peak = Array.from({ length: 600 }, (_, i) => `p${i}`);
+const compared = (runs, records) => compare({ runs: [...peak.map((id) => runOf(id)), ...runs], records: [...peak.map((id) => rowOf(id)), ...records], fromMs: FROM, toMs: TO });
+
+function differenceBattery(t) {
+  const only = (result) => Object.fromEntries(Object.entries(result.differences).filter(([, ids]) => ids.length > 0));
+  const clean = compared([], []);
+  t('a clean window has no difference and exits 0', [only(clean), exitFor(clean)], [{}, 0]);
+  const missed = compared([runOf('a')], []);
+  t('a run and no delivery is missed, and exits 1', [only(missed), exitFor(missed)], [{ missed: ['a'] }, EXIT_DIFFERENCES]);
+  t('two runs and one delivery of one id is missed too', only(compared([runOf('a'), runOf('a', { id: 2 })], [rowOf('a')])), { missed: ['a'] });
+  t('one run and two deliveries is doubled', only(compared([runOf('a')], [rowOf('a'), rowOf('a', { delivery_id: 'd2' })])), { doubled: ['a'] });
+  t('a delivery and no run is extra, unless it sits on the edge', only(compared([], [rowOf('a'), rowOf('b', { received_at: at(TO - 1000) })])), { extra: ['a'] });
+  t('late is over the limit, not at it', only(compared([runOf('a'), runOf('b')], [rowOf('a', { received_at: at(MIDDLE + LATE_AFTER_MS) }), rowOf('b', { received_at: at(MIDDLE + LATE_AFTER_MS + 1) })])), { late: ['b'] });
+  t('two accounts for one request', only(compared([runOf('a')], [rowOf('a', { sender: 'other' })])), { senders: ['a'] });
+  t('refused here and written there', only(compared([runOf('a')], [rowOf('a', { answer: 'refused' })])), { verdicts: ['a'] });
+  t('dead-lettered here and written there: a seat clock ahead of both is too new on receipt and fresh when the run judges it', only(compared([runOf('a')], [rowOf('a', { answer: 'dead-letter' })])), { verdicts: ['a'] });
+  t('a failed run is counted as lost by the relay and is no disagreement', [only(compared([runOf('a', { conclusion: 'failure' })], [rowOf('a')])), compared([runOf('a', { conclusion: 'failure' })], [rowOf('a')]).lostByRelay], [{}, 1]);
+}
+
+function coverageBattery(t) {
+  const short = compare({ runs: peak.map((id) => runOf(id)), records: peak.map((id) => rowOf(id)), fromMs: MIDDLE - 3_600_000, toMs: MIDDLE + 3_600_000 });
+  t('under 72 h is not enough, whatever it holds', [exitFor(short), reportOf(short, { fromMs: FROM, toMs: TO }).includes('NOT ENOUGH')], [EXIT_NOT_ENOUGH, true]);
+  t('72 h without a peak hour is not enough', exitFor(compare({ runs: [runOf('a')], records: [rowOf('a')], fromMs: FROM, toMs: TO })), EXIT_NOT_ENOUGH);
+  t('the report names a missed id', reportOf(compared([runOf('fw-lost')], []), { fromMs: FROM, toMs: TO }).includes('| Missed by the service | 1 | `fw-lost` |'), true);
+  t('rows are read from a plain list and from wrangler, and anything else is refused', [recordsOf([rowOf('a')]).length, recordsOf([{ results: [rowOf('a')], success: true }]).length, (() => { try { recordsOf([{ success: false }]); return 'read'; } catch { return 'refused'; } })()], [1, 1, 'refused']);
+  t('an unknown flag, a missing window and a reversed one are usage', [parseArgs(['--x', 'y']), parseArgs(['--records', 'r']), parseArgs(['--records', 'r', '--from', at(TO), '--to', at(FROM)])], [null, null, null]);
+
+  const all = Array.from({ length: 2500 }, (_, i) => ({ id: i, display_title: `fleet-write r${i}`, created_at: at(FROM + i * 1000), conclusion: null, actor: { login: 'seat' } }));
+  const get = ({ created, page }) => {
+    const [from, to] = created.split('..').map((text) => Date.parse(text));
+    const hits = all.filter((run) => Date.parse(run.created_at) >= from && Date.parse(run.created_at) <= to);
+    return { total_count: hits.length, workflow_runs: hits.slice(0, 1000).slice((page - 1) * 100, page * 100) };
+  };
+  t('a window over the 1,000-run list is halved until it is read whole', new Set(readRuns({ fromMs: FROM, toMs: FROM + 2500_000, get }).map((run) => run.id)).size, 2500);
+  const cut = (query) => ({ ...get(query), workflow_runs: query.page === 1 ? get(query).workflow_runs : [] });
+  t('a list that ends early is refused, never read as complete', (() => { try { readRuns({ fromMs: FROM, toMs: FROM + 500_000, get: cut }); return 'read'; } catch { return 'refused'; } })(), 'refused');
+}
+
+async function selfTest() {
+  const counts = new Map();
+  let failed = 0;
+  const run = async (name, battery) => {
+    counts.set(name, 0);
+    await battery((label, got, want) => {
+      counts.set(name, counts.get(name) + 1);
+      if (JSON.stringify(got) === JSON.stringify(want)) return;
+      failed += 1;
+      console.error(`✗ ${name}: ${label}\n    got  ${JSON.stringify(got)}\n    want ${JSON.stringify(want)}`);
+    });
+  };
+  const names = Object.keys(SELF_TEST_BATTERIES);
+  const batteries = [doorBattery, recordBattery, textBattery, answerBattery, storageBattery, bundleBattery, differenceBattery, coverageBattery];
+  for (const [i, battery] of batteries.entries()) await run(names[i] ?? `undeclared battery ${i}`, battery);
+
+  if (names.length < SELF_TEST_BATTERY_FLOOR) {
+    failed += 1;
+    console.error(`✗ the roster declares ${names.length} batteries, below the pinned ${SELF_TEST_BATTERY_FLOOR}`);
+  }
+  for (const name of new Set([...names, ...counts.keys()])) {
+    if ((counts.get(name) ?? 0) >= (SELF_TEST_BATTERIES[name] ?? Infinity)) continue;
+    failed += 1;
+    console.error(`✗ "${name}": ${counts.get(name) ?? 0} cases ran, ${SELF_TEST_BATTERIES[name] ?? 'none declared, so none'} pinned`);
+  }
+  if (failed > 0) {
+    console.error(`✗ fleet-write-service self-test: ${failed} failure(s)`);
+    return 1;
+  }
+  console.log(`✓ fleet-write-service self-test: ${[...counts.values()].reduce((sum, n) => sum + n, 0)} cases pass across ${counts.size} batteries.`);
+  selfTestReachedVerdict = true;
+  return 0;
+}
+
+if (isEntrypoint(import.meta.url)) {
+  if (process.argv.length !== 3 || process.argv[2] !== '--self-test') {
+    console.error('usage: self-test.mjs --self-test');
+    process.exitCode = 2;
+  } else {
+    const code = await selfTest();
+    if (code === 0 && !selfTestReachedVerdict) {
+      console.error('✗ fleet-write-service self-test: it returned without reaching its verdict');
+      process.exitCode = 1;
+    } else process.exitCode = code;
+  }
+}

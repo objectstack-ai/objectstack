@@ -66,7 +66,7 @@
  */
 
 import { AUDIT_PROVENANCE_FIELDS } from './field-group-layout';
-import { isTenancyDisabled } from './object.zod';
+import { isTenancyDisabled } from './tenancy-disabled';
 
 type AnyRec = Record<string, unknown>;
 

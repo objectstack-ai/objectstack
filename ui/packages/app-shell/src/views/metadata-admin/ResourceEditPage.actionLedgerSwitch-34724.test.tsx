@@ -66,7 +66,8 @@ vi.mock('../../hooks/useTenancyPosture', async (importOriginal) => ({
 const packageEntries = vi.hoisted(() => ({
   current: [] as Array<{ id: string; name: string; writable: boolean; namespace: string; kernel?: true }>,
 }));
-vi.mock('../studio-design/packageSummaryRead', () => ({
+vi.mock('../studio-design/packageSummaryRead', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   fetchPackageSummaries: vi.fn(async () => packageEntries.current),
 }));
 
