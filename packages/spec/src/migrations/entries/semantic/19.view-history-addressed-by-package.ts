@@ -18,8 +18,8 @@ export const entry: SemanticMigration = {
     'Requests naming no package on the history (GET /api/v1/meta/TYPE/NAME/history, historyMetaItem), the diff '
     + '(GET .../diff, diffMetaItem) and the rollback (POST .../rollback, rollbackMetaItem) of a view, form, '
     + 'datasource, seed, translation, position or external_catalog. (1) An item whose name two or more active rows '
-    + 'hold: two packages\', a package\'s beside the environment\'s, or a row a base package holds beside its '
-    + 'paired .custom package\'s override. (2) The rollback and the diff of a version '
+    + 'hold: two packages\', or a package\'s beside the environment\'s. Not the row of a base\'s paired .custom package '
+    + 'that declares an override of the base, beside the base\'s own row or the environment\'s: that is one item. (2) The rollback and the diff of a version '
     + 'that another package, whose row of the item is gone, saved from this release on. (3) The rollback of a '
     + 'deleted item whose versions record a package',
   replacement:
@@ -30,14 +30,17 @@ export const entry: SemanticMigration = {
     + 'the message, and nothing is written. In case (2) the rollback answered success and wrote the deleted item\'s '
     + 'content, live, and the diff compared it; both now answer 404 VERSION_NOT_FOUND naming the package that saved '
     + 'the version. In case (3) the item came back bound to no package and missing from its package\'s list; it now '
-    + 'goes back into the package its version records, named or not. A history that names the package lists that '
+    + 'goes back into the package its version records, named or not, while that package is installed, enabled and '
+    + 'writable, and otherwise into no package, as before. A declared override of a view, form or translation (or a doc) beside its base\'s own row or the '
+    + 'environment\'s is read, compared and rolled back naming no package as before, its earlier versions included, '
+    + 'and naming the pair or the base addresses that same row. A history that names the package lists that '
     + 'package\'s versions alone; one naming no package, of an item one row holds, lists the name\'s whole log as '
     + 'before. Each version saved through the /meta doors from this release on records its package. An earlier '
     + 'version records none and is not back-filled: while one row holds the name it counts as that row\'s own, a '
     + 'version another package saved before its row was deleted included, and while two hold it no package\'s history '
     + 'lists it and a rollback to it answers 404 VERSION_NOT_FOUND; to bring such content back, save it naming the '
-    + 'package it is for. The SDK method client.meta.rollbackItem sends no package, so for an item two packages hold '
-    + 'send the request to the REST door. An item one package alone holds is read and rolled back naming no package '
+    + 'package it is for. The SDK methods client.meta.rollbackItem and client.meta.diffItem send no package, so for an '
+    + 'item two packages hold send the request to the REST door. An item one package alone holds is read and rolled back naming no package '
     + 'as before',
   reason:
     'Two packages can each store an item of one name of these types, and its versions recorded neither, so one '

@@ -640,10 +640,18 @@ function historySnapshotPackageColumn(
  * `DatabaseLoader.rollbackSlot` keeps it: a package took over the
  * package-less row, or saved after it was removed), so neither is ever
  * guessed onto one of several holders.
+ *
+ * `overrides`: the base package whose item the slot's row, its `.custom`
+ * pair's, declares an override of, where that item is stored in more slots
+ * than the pair's and they are one item (`historySlotOf`, ADR-0146 D8 item 2).
+ * A version recorded as the base's is then a version of the item too: it is
+ * listed, and its restore into the pair's row is judged by the override write
+ * gate.
  */
 export interface HistoryVersionOwner {
   packageId: string | null;
   sole: boolean;
+  overrides?: string;
 }
 
 /**
@@ -654,7 +662,8 @@ export interface HistoryVersionOwner {
 export function isVersionOf(row: Record<string, unknown>, owner: HistoryVersionOwner): boolean {
   const attributed = historyRowAttribution(row);
   if (attributed === undefined) return owner.sole;
-  return attributed === owner.packageId || (attributed === null && owner.sole);
+  return attributed === owner.packageId
+    || (attributed === null ? owner.sole : attributed === owner.overrides);
 }
 
 /**

@@ -2885,7 +2885,13 @@ const HISTORY_PACKAGE_SELECTOR_DESCRIPTION =
   + 'in code, whose active rows a base package and one or more packages declaring it hold, '
   + 'with no package-unbound row beside them): there the base\'s slot is addressed, as '
   + 'naming the base addresses it. Two '
-  + 'packages neither of which declares the other are still refused. On dashboard, report, app, page, hook, '
+  + 'packages neither of which declares the other are still refused. And except, on doc, view, form and '
+  + 'translation, where a base package\'s own row, the package-less row, or both stand beside the row of the '
+  + 'base\'s `.custom` pair that declares an override of it, with no other row: those rows are one item, so the '
+  + 'row the read naming no package serves is addressed, the pair\'s, and naming the pair or the base addresses '
+  + 'it too. The item\'s versions are then the pair\'s, the base\'s, the environment\'s and those attributed to no '
+  + 'package, and a version that declares no override is not restored into the pair\'s row (403 '
+  + '`NOT_OVERRIDABLE`). On dashboard, report, app, page, hook, '
   + 'book and analytics_cube a package holding the name only in code counts for the rollback alone, beside '
   + 'another package\'s own stored item; the history and the diff count stored rows. On doc, view, form, '
   + 'datasource, seed, translation, position and external_catalog all three count '
@@ -3268,13 +3274,13 @@ export const DiffMetaItemRequestSchema = lazySchema(() => z.object({
   fromVersion: z.number().int().optional().describe(
     'The older side\'s history version, a whole number as the history lists it. Absent, the nearest '
     + 'earlier version whose body differs from the `to` side\'s. A version with no history row of the '
-    + 'item (or, with `packageId`, or with none where one row slot holds the name or the row-held '
-    + 'base\'s slot is addressed, of that holder) is refused 404 `VERSION_NOT_FOUND`.',
+    + 'item (or, with `packageId`, or with none where one row slot holds the name or the slot of the '
+    + 'row-held base or of a declared override is addressed, of that holder) is refused 404 `VERSION_NOT_FOUND`.',
   ),
   toVersion: z.number().int().optional().describe(
     'The newer side\'s history version, a whole number as the history lists it. Absent, the active '
-    + 'row (with `packageId`, or with none where one row slot holds the name or the row-held base\'s '
-    + 'slot is addressed, that holder\'s own active row). Refused 404 `VERSION_NOT_FOUND` as '
+    + 'row (with `packageId`, or with none where one row slot holds the name or the slot of the '
+    + 'row-held base or of a declared override is addressed, that holder\'s own active row). Refused 404 `VERSION_NOT_FOUND` as '
     + '`fromVersion` is.',
   ),
   packageId: z.string().optional().describe(HISTORY_PACKAGE_SELECTOR_DESCRIPTION),

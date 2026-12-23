@@ -23,7 +23,12 @@
  *  - while two rows hold the name, the three doors naming no package answer
  *    `409 RESOURCE_CONFLICT` naming both, and nothing is written;
  *  - a deleted item goes back into the package its version records, named or
- *    not (the rule of #43600), and is in that package's list again.
+ *    not (the rule of #43600), and is in that package's list again;
+ *  - a base package's own row, or the package-less row, beside the row of the
+ *    base's `.custom` pair that declares an override of it is ONE item, not
+ *    two holders: naming no package, the doors address the row the read naming
+ *    none serves, the pair's, versions with no recorded package included, as
+ *    before; naming the pair or the base answers the same.
  *
  * ⚠️ NOT repaired, pinned as it is: a version saved before the change names no
  * package and is not back-filled (ruling 7517889498). It is restorable while
@@ -64,6 +69,8 @@ import '@objectstack/metadata';
 
 const CRM = 'com.qa.crm';
 const HR = 'com.qa.hr';
+const BASE = 'com.qa.base';
+const PAIR = `${BASE}.custom`;
 const PLATFORM_PKG = 'com.objectstack.platform';
 const OBJECT = 'qa_ticket';
 const SYSTEM = { context: { isSystem: true } };
@@ -177,14 +184,29 @@ async function boot(type: string, environmentId: string | undefined) {
     /** Saves the item into the package; `extra` adds to the save request. */
     save: (packageId: string, content: string, extra: Row = {}) => protocol.saveMetaItem({ type, name, item: body(content), packageId, ...extra }),
     remove: (packageId: string) => protocol.deleteMetaItem({ type, name, packageId }),
-    /** The environment's own row, laid straight into the store: the save door opens none for a new item. */
-    lay: (content: string) => {
+    /** The environment's own row, or `packageId`'s, laid straight into the store: the save door opens none. */
+    lay: (content: string, packageId: string | null = null) => {
       const now = new Date().toISOString();
       return (engine as any).insert('sys_metadata', {
-        id: 'seed_environment', type, name, package_id: null, state: 'active',
+        id: `seed_${packageId ?? 'environment'}`, type, name, package_id: packageId, state: 'active',
         metadata: JSON.stringify(body(content)), checksum: hashSpec(body(content), type), version: 1, created_at: now, updated_at: now,
       }, SYSTEM);
     },
+    /** A version of the item as the store records it: `packageId` the package it names, `null` for one saved before this change. */
+    laidVersion: (version: number, content: string, packageId: string | null) => (engine as any).insert('sys_metadata_history', {
+      id: `seed_version_${version}`, event_seq: version, type, name, version, operation_type: 'update', package_id: packageId,
+      metadata: JSON.stringify(body(content)), checksum: hashSpec(body(content), type), recorded_at: new Date().toISOString(),
+    }, SYSTEM),
+    /** The read-only base package, which ships the item, and its `.custom` pair. */
+    async installBase() {
+      (engine as any).registerApp({ id: BASE, name: 'qa', version: '1.0.0', type: 'app', namespace: 'qa' });
+      engine.registry.registerItem(type as any, { ...body('shipped'), name } as any, 'name' as any, BASE);
+      await protocol.ensureCustomizationPackage({ basePackageId: BASE });
+    },
+    /** Saves the pair's declared override of the base's item. */
+    override: (content: string) => protocol.saveMetaItem({
+      type, name, item: { ...body(content), overrides: { package: BASE, basedOn: '1.0.0' } }, packageId: PAIR,
+    }),
     /** crm's item registered in code. */
     ship: () => engine.registry.registerItem(type as any, { ...body('shipped'), name } as any, 'name' as any, CRM),
     /** A `/meta/TYPE/NAME` door of the real `RestServer`; `answer` is its status, its code and its body. */
@@ -403,6 +425,86 @@ for (const type of TYPES) for (const [kernel, environmentId] of KERNELS) {
         else expectRefused(answer, 'NOT_OVERRIDABLE', 403);
       }
       expect(await p.rowsOf()).toEqual([`${HR}:active:${CASES[type]!.overlay ? 'hr v1' : 'hr v2'}`]);
+    }, LIMIT);
+  });
+}
+
+/** How a request says whose item it means, in the state below: not at all, by the pair, by the base. */
+const NAMED: ReadonlyArray<readonly [string, string | undefined]> = [['no package', undefined], ['the pair', PAIR], ['the base', BASE]];
+/**
+ * `beside`'s row and its version 1, both from an earlier release, then the
+ * pair's declared override saved twice by that release (versions 2 and 3, no
+ * package recorded) and once by this one (version 4).
+ */
+async function overrideBeside(type: string, environmentId: string | undefined, beside: string | null): Promise<Booted> {
+  const p = await boot(type, environmentId);
+  await p.installBase();
+  await p.lay('other', beside);
+  await p.laidVersion(1, 'other', null);
+  for (const text of ['pair v1', 'pair v2']) await p.override(text);
+  await p.unattribute();
+  await p.override('pair v3');
+  expect(await p.recorded()).toEqual(['1:null', '2:null', '3:null', `4:${PAIR}`]);
+  return p;
+}
+const STANDING: ReadonlyArray<readonly [string, string | null]> = [['the base\'s own row', BASE], ['the package-less row', null]];
+
+for (const type of ['view', 'form']) for (const [kernel, environmentId] of KERNELS) {
+  describe(`a ${type}'s declared override beside what it overrides is one item (#43742) · ${kernel}`, () => {
+    it.each(STANDING)('beside %s: naming no package, the pair and the base answer the same: the pair\'s row, its older versions included', async (_row, beside) => {
+      const p = await overrideBeside(type, environmentId, beside);
+      const rows = (pair: string) => [`${beside ?? ''}:active:other`, `${PAIR}:active:${pair}`].sort();
+      expect(await p.rowsOf()).toEqual(rows('pair v3'));
+      expect(CASES[type]!.text((await p.door('GET', '')).body.item)).toBe('pair v3');
+
+      for (const [, packageId] of NAMED) {
+        const query = packageId ? { package: packageId } : {};
+        const history = await p.door('GET', '/history', query);
+        expect(history.body.events?.map((event: Row) => event.version), JSON.stringify(history.body)).toEqual([1, 2, 3, 4]);
+        const diff = await p.door('GET', '/diff', query);
+        expect({ from: diff.body.fromVersion, to: diff.body.toVersion, changed: diff.body.changed }, JSON.stringify(diff.body))
+          .toEqual({ from: 3, to: 4, changed: [{ path: 'label', from: 'pair v2', to: 'pair v3' }] });
+      }
+      for (const [, packageId] of NAMED) for (const [toVersion, text] of [[2, 'pair v1'], [3, 'pair v2']] as const) {
+        expectOk(await rollback(p, toVersion, packageId));
+        expect(await p.rowsOf()).toEqual(rows(text));
+      }
+      // The other row's version declares no override, so it is not written into the pair's row.
+      const recorded = await p.recorded();
+      for (const [, packageId] of NAMED) expectRefused(await rollback(p, 1, packageId), 'NOT_OVERRIDABLE', 403);
+      expect(await p.rowsOf()).toEqual(rows('pair v2'));
+      expect(await p.recorded()).toEqual(recorded);
+    }, LIMIT);
+
+    it('beside both rows: one item still', async () => {
+      const p = await overrideBeside(type, environmentId, BASE);
+      await p.lay('environment');
+      for (const [, packageId] of NAMED) expectOk(await rollback(p, 2, packageId));
+      expect(await p.rowsOf()).toEqual([':active:environment', `${PAIR}:active:pair v1`, `${BASE}:active:other`]);
+    }, LIMIT);
+
+    it('a version another package saved is not found, however the item is named', async () => {
+      const p = await overrideBeside(type, environmentId, BASE);
+      await p.laidVersion(5, 'hr v1', HR);
+      for (const [, packageId] of NAMED) {
+        const query = packageId ? { package: packageId } : {};
+        expectNotFound(await rollback(p, 5, packageId));
+        expectNotFound(await p.door('GET', '/diff', { ...query, from: '5', to: '4' }));
+        expect((await p.door('GET', '/history', query)).body.events.map((event: Row) => event.version)).toEqual([1, 2, 3, 4]);
+      }
+      expect(await p.rowsOf()).toEqual([`${PAIR}:active:pair v3`, `${BASE}:active:other`]);
+    }, LIMIT);
+
+    it('a third holder: naming no package is refused naming every holder, nothing written', async () => {
+      const p = await overrideBeside(type, environmentId, BASE);
+      await p.lay('hr v1', HR);
+      const [rows, recorded] = [await p.rowsOf(), await p.recorded()];
+      for (const answer of [await p.door('GET', '/history'), await p.door('GET', '/diff'), await rollback(p, 2)]) {
+        expectRefused(answer, 'RESOURCE_CONFLICT', 409);
+        expect(answer.body.details.candidates.map((c: Row) => c.packageId)).toEqual([BASE, PAIR, HR]);
+      }
+      expect(await p.rowsOf()).toEqual(rows);
+      expect(await p.recorded()).toEqual(recorded);
     }, LIMIT);
   });
 }

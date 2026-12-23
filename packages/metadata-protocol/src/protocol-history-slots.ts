@@ -22,10 +22,13 @@
  *    by more than one row slot — two packages', or a package's beside the
  *    package-less row — is refused `409` naming every holder
  *    (`ambiguous-in-environment`), before any row is read or written: nothing
- *    picks one (ADR-0150 D3, epic red line 2), except where the bare read
- *    serves the row-held base (#34441 cell 2): there the door addresses the
- *    base's slot, as naming the base does (#34681,
- *    `packagelessRowHeldBaseAddress`). So is, for a type stored per
+ *    picks one (ADR-0150 D3, epic red line 2), except in two states whose one
+ *    item the bare read serves. It serves the row-held base (#34441 cell 2):
+ *    there the door addresses the base's slot, as naming the base does (#34681,
+ *    `packagelessRowHeldBaseAddress`). [#43742] It serves a `.custom` pair's
+ *    declared override beside what that overrides (a type outside
+ *    `PACKAGE_SCOPED_TYPES`): there the door addresses the pair's slot, as
+ *    naming the pair or its base does (below). So is, for a type stored per
  *    `(package, name)`, a name the bare plain
  *    read refuses (ADR-0150 D5: a holder in code counts, so two packages
  *    shipping the name are two holders while only one has saved a row): the
@@ -48,6 +51,21 @@
  *    `P`'s slot only when `P` ships the name (ADR-0150 D4: that row is then
  *    `P`'s customization): a read naming any other package falls back to it
  *    too, and ⛔ such a package never addresses it.
+ *
+ * [#43742, ADR-0146 D8 item 2] A declared override and what it overrides are
+ * ONE item in several rows ({@link overriddenItemOf}): the pair's row that
+ * declares an override of base `X`, beside `X`'s own row (stored before the
+ * write naming the base was closed), the package-less row the migration has
+ * not moved, or both. The doors naming no package address the row the read
+ * naming none serves there, the pair's; naming the pair, or `X`, addresses it
+ * too. It is the item's sole slot, so a version attributed to no package, and
+ * the environment's own, is the item's, and so is one recorded as `X`'s
+ * (`HistoryVersionOwner.overrides`); a version recorded as any other package's
+ * is refused `404`. A restore writes the pair's row and no other, and the
+ * override write gate refuses a version that declares no override. A third
+ * holder, another package's row or another base's pair, makes two holders of
+ * the name again: refused `409`. The types of `PACKAGE_SCOPED_TYPES` are
+ * refused `409` in this state too.
  *
  * [#37915, ADR-0150 D3] The history READ naming no package (`read: true`)
  * first asks whether only disabled packages hold the name, by the judgment
@@ -91,9 +109,11 @@
  * each type of [#43742], counts its row slots alone on all three doors: it is
  * no package-scoped type (`PACKAGE_SCOPED_TYPES`, ADR-0150 D1), so neither
  * {@link ownItemHoldersRefusal} nor the disabled-holders judgment above judges
- * it. Beside a shipper the seal refuses `403` a rollback of a package's row
- * instead, except of a `view` or a `translation`, which open an environment
- * overlay: there the row's own version is restored into the row.
+ * it. Of these, `doc`, `view`, `form` and `translation` take a declared
+ * override, the one item in several rows above. Beside a shipper the seal
+ * refuses `403` a rollback of a package's row instead, except of a `view` or a
+ * `translation`, which open an environment overlay: there the row's own
+ * version is restored into the row.
  *
  * Every other type is not addressed by package on these doors: `?package=` is
  * refused `400 VALIDATION_ERROR` there, as `?member=` is on a type with no
@@ -107,7 +127,10 @@ import {
     type PackageScopedRefusal,
     type PackageScopedResolvableType,
 } from '@objectstack/core';
+import { isPackageScopedType } from '@objectstack/metadata-core';
 import { PACKAGE_ADDRESSED_HISTORY_META_TYPES, PACKAGE_SLOTTED_METADATA_TYPES } from '@objectstack/spec/api';
+import { isCustomizationPackage } from '@objectstack/spec/kernel';
+import { installedManifestsOfEngine } from './installed-manifests.js';
 import { ownItemHoldersRefusal } from './protocol-meta-item-face.js';
 import { packageScopedRefusalOf } from './protocol-meta-item-reads.js';
 import type { ProtocolHost } from './protocol-host.js';
@@ -116,6 +139,7 @@ import { shippingPackageIds } from './protocol-environment-rows.js';
 import type { HistoryVersionOwner } from './sys-metadata-repository.js';
 import { packagelessHolderRefusal, packagelessRowHeldBaseAddress } from './protocol-save.js';
 import { metadataItemNotFoundError } from './protocol-client-failures.js';
+import { declaredOverrideBaseOf } from './served-override.js';
 
 /** The types these doors address by package; `type` here is always the canonical key. */
 const ADDRESSED_TYPES: ReadonlySet<string> = new Set(PACKAGE_ADDRESSED_HISTORY_META_TYPES);
@@ -249,6 +273,71 @@ export async function refuseRollbackBesideOwnItemHolders(
     if (refusal) throw refusal;
 }
 
+/** The row slot a row {@link historySlotOf} read stands in: its package, or `null` for the package-less row. */
+function slotOfRow(row: { package_id?: unknown } | null | undefined): string | null {
+    const binding = row?.package_id;
+    return typeof binding === 'string' && binding !== '' ? binding : null;
+}
+
+/** One item stored in several row slots: a declared override beside what it overrides. */
+interface OverriddenItem {
+    /** The `.custom` pair whose row declares the override. */
+    readonly pair: string;
+    /** The base package the override is of. */
+    readonly base: string;
+    /** The slot of the row the read naming no package serves. */
+    readonly served: string | null;
+}
+
+/**
+ * [#43742, ADR-0146 D8 item 2] The one item the row slots of a name hold, when
+ * one is the row of a `.custom` pair that declares an override of base package
+ * `X` and every other is `X`'s own row or the package-less row; `undefined`
+ * for any other set of slots (two packages' rows, a pair's row that declares
+ * nothing, a third holder beside these), which holds as many items as it has
+ * holders. Judged on the pair's row ({@link declaredOverrideBaseOf}, or the
+ * package the read serves it as).
+ *
+ * `served` is the row the read naming no package serves, asked as that read
+ * asks it: the pair's wherever `X` alone ships the item. Where the read
+ * serves another of the rows (two packages ship the name, or `X` ships it no
+ * more while its row stays), the door follows it there.
+ *
+ * Only for a type outside `PACKAGE_SCOPED_TYPES`.
+ */
+async function overriddenItemOf(
+    host: Pick<ProtocolHost, 'engine' | 'findServedOverlayRow' | 'packagelessReadAddress' | 'readItemActiveRows'>,
+    type: string,
+    name: string,
+    member: string | undefined,
+    slots: ReadonlyArray<string | null>,
+): Promise<OverriddenItem | undefined> {
+    if (slots.length < 2 || isPackageScopedType(type)) return undefined;
+    const [pair, ...otherPairs] = slots.filter((slot): slot is string => isCustomizationPackage(slot));
+    if (pair === undefined || otherPairs.length > 0) return undefined;
+    // The rows as the read takes them, so a read at no package's address picks the row it picks here.
+    const rows = await host.readItemActiveRows(type, name);
+    const rowAt = (packageId: string | null | undefined) => host.findServedOverlayRow({
+        type, name, state: 'active', ...(packageId !== undefined ? { packageId } : {}), ...memberOption(member), servedOverride: true,
+    }, rows);
+    const answer = await rowAt(await host.packagelessReadAddress(type, name, member));
+    if (answer === undefined) return undefined;
+    const served = slotOfRow(answer.row);
+    const pairs = served === pair ? answer : await rowAt(pair);
+    const base = pairs?.overrideOf ?? declaredOverrideBaseOf(pairs?.row, installedManifestsOfEngine(host.engine));
+    if (base === undefined || slots.some((slot) => slot !== pair && slot !== base && slot !== null)) return undefined;
+    return { pair, base, served };
+}
+
+/** The slot of `item` a door addresses, the item's sole one: the pair's holds the base's versions too. */
+function slotOfOverriddenItem(item: OverriddenItem, packageId: string | null): HistorySlot {
+    return {
+        owner: { packageId, sole: true, ...(packageId === item.pair ? { overrides: item.base } : {}) },
+        addressed: true,
+        held: true,
+    };
+}
+
 /**
  * The row slot a history or rollback request of `(type, name)` addresses —
  * see the module header. `type` is the canonical type key and `member` the
@@ -267,19 +356,24 @@ export async function refuseRollbackBesideOwnItemHolders(
  * ({@link packagelessRowHeldBaseAddress}) addresses that base's slot, as the
  * same request naming it does: the history, diff and rollback naming no
  * package read and restore the base's versions, never another holder's.
+ * [#43742] And a bare request of a name whose rows are one item, a declared
+ * override beside its base's row or the package-less row
+ * ({@link overriddenItemOf}), addresses the row the read naming no package
+ * serves, the pair's; so does one naming the pair or the base. Either answer
+ * is `addressed`, as the request naming that package is.
  *
  * @throws a `404 RESOURCE_NOT_FOUND` for a bare `read` of a name only
  *   disabled packages hold ({@link refuseDisabledHoldersOnlyRead}), before
  *   any refusal below.
  * @throws {PackageScopedNameRefusedError} `ambiguous-in-environment` for a
  *   bare request of a name two or more row slots hold (other than a row-held
- *   base's, above), or, for a type stored per `(package, name)`, the bare
+ *   base's or a declared override's, above), or, for a type stored per `(package, name)`, the bare
  *   plain read's own refusal; `not-held-by-qualifier` for a package that neither
  *   holds a row of the name nor ships it, while any slot holds one (the
  *   package-less row included, which such a package never addresses).
  */
 export async function historySlotOf(
-    host: Pick<ProtocolHost, 'declinesStoredRow' | 'engine' | 'findServedOverlayRow' | 'packagelessAddress' | 'readItemActiveRows' | 'rethrowUnlessMetadataStoreUnprovisioned' | 'shippedArtifactsOf'>,
+    host: Pick<ProtocolHost, 'declinesStoredRow' | 'engine' | 'findServedOverlayRow' | 'packagelessAddress' | 'packagelessReadAddress' | 'readItemActiveRows' | 'rethrowUnlessMetadataStoreUnprovisioned' | 'shippedArtifactsOf'>,
     request: {
         type: string;
         name: string;
@@ -298,8 +392,10 @@ export async function historySlotOf(
     refusePackageSelectorOutsideSlottedTypes(type, packageId);
     if (!ADDRESSED_TYPES.has(type)) return undefined;
     const slots = await rowSlotsOf(host, type, name, member);
+    const item = await overriddenItemOf(host, type, name, member, slots);
     if (packageId === undefined) {
         if (request.read === true) refuseDisabledHoldersOnlyRead(host, type, name, member, slots);
+        if (item !== undefined) return slotOfOverriddenItem(item, item.served);
         if (slots.length > 1) {
             const base = await packagelessRowHeldBaseAddress(host, type, name, member);
             if (base !== undefined) return historySlotOf(host, { ...request, packageId: base });
@@ -315,10 +411,8 @@ export async function historySlotOf(
     const served = await host.findServedOverlayRow({
         type, name, state: 'active', packageId, ...memberOption(member), servedOverride: true,
     });
-    const binding = (served?.row as { package_id?: unknown } | undefined)?.package_id;
-    const slot: string | null = served === undefined
-        ? packageId
-        : typeof binding === 'string' && binding !== '' ? binding : null;
+    const slot: string | null = served === undefined ? packageId : slotOfRow(served.row);
+    if (item !== undefined && (packageId === item.pair || packageId === item.base)) return slotOfOverriddenItem(item, slot);
     // [#37130] `P` holds the slot it addresses by a row bound to it (its own,
     // its pair's declared override); the package-less row the read falls back
     // to is held by no package, and is `P`'s only when `P` ships the name.

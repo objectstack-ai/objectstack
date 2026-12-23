@@ -711,11 +711,6 @@ describe('the commit doors: restoring a row bound to the base is closed, removin
  * read were both package-agnostic, so with the base row stored first the
  * rollback of the pair's override addressed the base row and was refused by
  * the named-base close, naming a row the caller never meant.
- *
- * [#43742] A `view`'s rollback counts its row slots, and these are two: naming
- * no package it is refused `409` naming both, nothing written, as a page's or a
- * dashboard's is. Naming the pair, or the base whose read serves the pair's
- * declared override, it addresses the pair's row, and the rest is as above.
  */
 describe('the per-item rollback addresses the row the read serves: the pair\'s declared override beside a row bound to the base (#29848)', () => {
     const declared = (label: string) => ({ ...VIEW.body(label), overrides: { package: BASE, basedOn: BASE_VERSION } });
@@ -733,23 +728,16 @@ describe('the per-item rollback addresses the row the read serves: the pair\'s d
         expect(saved, JSON.stringify(saved)).toMatchObject({ success: true });
     }
 
-    it.each([['the pair', PAIR], ['the base', BASE]] as const)('the measured two-row state (the base row stored first): naming no package is refused, and naming %s the pair\'s row rolls back, the base row untouched', async (_named, packageId) => {
+    it('the measured two-row state (the base row stored first): the pair\'s row rolls back, the base row is untouched', async () => {
         const { protocol, rows, storeBaseRow } = makeProtocol();
         await storeBaseRow(VIEW.type, VIEW.name, VIEW.body('BaseRow'));
         await savePair(protocol, 'PairFirst');
         await savePair(protocol, 'PairSecond');
         expect((await protocol.getMetaItem({ type: VIEW.type, name: VIEW.name })).item.label).toBe('PairSecond');
 
-        const toVersion = await versionOf(protocol, 'PairFirst');
-        const bare = await thrown(() => protocol.rollbackMetaItem({ type: VIEW.type, name: VIEW.name, toVersion, actor: 'admin' }));
-        expect(resolveThrownHttpError(bare)).toMatchObject({ status: 409, code: 'RESOURCE_CONFLICT' });
-        expect(bare.refusal.candidates.map((c: { packageId?: string }) => c.packageId)).toEqual([BASE, PAIR]);
-        expect(rows(VIEW.type, VIEW.name)).toEqual([
-            { package_id: BASE, state: 'active', label: 'BaseRow' },
-            { package_id: PAIR, state: 'active', label: 'PairSecond' },
-        ]);
-
-        const receipt = await protocol.rollbackMetaItem({ type: VIEW.type, name: VIEW.name, packageId, toVersion, actor: 'admin' });
+        const receipt = await protocol.rollbackMetaItem({
+            type: VIEW.type, name: VIEW.name, toVersion: await versionOf(protocol, 'PairFirst'), actor: 'admin',
+        });
 
         expect(receipt).toMatchObject({ success: true });
         expect(rows(VIEW.type, VIEW.name)).toEqual([
@@ -762,15 +750,15 @@ describe('the per-item rollback addresses the row the read serves: the pair\'s d
         expect((await protocol.getMetaItem({ type: VIEW.type, name: VIEW.name, packageId: BASE })).item.label).toBe('PairFirst');
     });
 
-    it('the pair\'s rollback to the base row\'s version is refused as not the pair\'s, not by the named-base close; nothing is written', async () => {
+    it('the pair\'s rollback to the base row\'s version is the override write gate\'s refusal, not the named-base close; nothing is written', async () => {
         const { protocol, rows, storeBaseRow } = makeProtocol();
         await storeBaseRow(VIEW.type, VIEW.name, VIEW.body('BaseRow'));
         await savePair(protocol, 'PairFirst');
 
         const toVersion = await versionOf(protocol, 'BaseRow');
-        const refused = await thrown(() => protocol.rollbackMetaItem({ type: VIEW.type, name: VIEW.name, packageId: PAIR, toVersion, actor: 'admin' }));
+        const refused = await thrown(() => protocol.rollbackMetaItem({ type: VIEW.type, name: VIEW.name, toVersion, actor: 'admin' }));
 
-        expect(resolveThrownHttpError(refused)).toMatchObject({ status: 404, code: 'VERSION_NOT_FOUND' });
+        expect(resolveThrownHttpError(refused)).toMatchObject({ status: 403, code: 'NOT_OVERRIDABLE' });
         expect(String(refused.message)).not.toContain('a rollback of its row bound to the read-only base is closed');
         expect(rows(VIEW.type, VIEW.name)).toEqual([
             { package_id: BASE, state: 'active', label: 'BaseRow' },
