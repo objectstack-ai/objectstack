@@ -10,7 +10,7 @@
  * It also speaks for an environment that is still starting (objectstack#43217),
  * once for every view: the adapter sends their reads again meanwhile.
  * - Once the wait passes {@link ROUTE_SLOW_LOAD_MS}, the boot's own line,
- *   「Waking up your environment」. A shorter wait draws nothing.
+ *   「Waking up your system」. A shorter wait draws nothing.
  * - Once the adapter gives up, that the environment cannot be reached, with
  *   Retry and the server's error code behind Details. Retry waits again and
  *   then has every view read its data again; the page is not reloaded, so
@@ -78,12 +78,12 @@ export function ConnectionBanner({ state, startingOnly = false }: ConnectionBann
   } else if (state === 'waking') {
     if (slowWaking || retrying) {
       label = t('console.wakingEnvironment', {
-        defaultValue: 'Waking up your environment — the first open can take about half a minute…',
+        defaultValue: 'Waking up your system — the first open can take about half a minute…',
       });
       busy = true;
     }
   } else if (failure) {
-    label = t('console.environmentUnreachable', { defaultValue: 'The environment cannot be reached right now' });
+    label = t('console.environmentUnreachable', { defaultValue: 'The system cannot be reached right now' });
     tone = 'error';
   } else if (startingOnly) {
     label = undefined;

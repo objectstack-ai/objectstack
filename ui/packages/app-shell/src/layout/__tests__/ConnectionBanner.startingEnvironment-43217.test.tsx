@@ -12,8 +12,8 @@ import type { ConnectionState } from '@object-ui/data-objectstack';
 import { ROUTE_SLOW_LOAD_MS } from '../../skeletons/RouteSlowLoadLine';
 import { ConnectionBanner } from '../ConnectionBanner';
 
-const WAKING = /Waking up your environment/;
-const UNREACHABLE = 'The environment cannot be reached right now';
+const WAKING = /Waking up your system/;
+const UNREACHABLE = 'The system cannot be reached right now';
 
 function banner(state: ConnectionState, adapter: object | null = null, startingOnly = false) {
   return (
