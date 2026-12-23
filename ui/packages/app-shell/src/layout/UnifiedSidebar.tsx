@@ -59,7 +59,7 @@ import { appSegmentOf } from '../console/home/appLastOpened.js';
 import { useNavDocTargetCheck } from '../hooks/useNavDocTargetCheck.js';
 import { useNavMemberGates } from '../hooks/useNavMemberGates.js';
 import { matchAppBySegment } from '../utils/index.js';
-import { appAddressSegment } from '../utils/appRoute.js';
+import { appAddressSegment, appIdentityKey } from '../utils/appRoute.js';
 import { withoutUnreadableObjectEntries } from '../utils/navObjectReadGate.js';
 import { useHomePath } from '../hooks/useHomePath.js';
 // Aliased for symmetry with objectui's own `resolveKeyedI18nLabel` above (the
@@ -175,7 +175,7 @@ const ICON_RAIL_SCROLLS_VERTICALLY =
  */
 
 interface UnifiedSidebarProps {
-  /** When in app context, the active app name */
+  /** When in app context, the open app's key (`appIdentityKey`) or route segment */
   activeAppName?: string;
   /** Callback when user switches apps */
   onAppChange?: (name: string) => void;
@@ -349,6 +349,9 @@ export function UnifiedSidebar({
   // ADR-0048 (A) — route segment may be a package id; match by it (name fallback).
   const enabledApps = apps.filter((a: any) => a.active !== false);
   const activeApp = matchAppBySegment(enabledApps, activeAppName || currentAppName) || activeApps[0];
+  // objectstack#43614 — what this sidebar keeps per app is keyed by the app,
+  // not by a name another package's app may share.
+  const activeAppKey = appIdentityKey(apps, activeApp);
   // A Studio package entry is labelled from the package list (objectui#11863),
   // which this sidebar does not load, so it is left out here rather than drawn
   // as its id. The Studio landing lists the recent packages. From 768 px up
@@ -399,7 +402,7 @@ export function UnifiedSidebar({
   // values are injected into nav items as `{<id>}` template vars so a
   // single dropdown transparently scopes every secondary menu.
   const { contextValues, element: contextSelectorsUI } = useAppContextSelectors(
-    activeApp?.name || 'home',
+    activeAppKey || 'home',
     activeApp?.contextSelectors,
     t,
   );
@@ -498,7 +501,7 @@ export function UnifiedSidebar({
   // user's selection, and a user's own pick holds on a page it addresses.
   React.useEffect(() => {
     setActiveAreaId((prev) => electSidebarArea(visibleAreas, prev, areaRoute));
-  }, [activeApp?.name, visibleAreaIds, location.pathname, location.search, context]);
+  }, [activeAppKey, visibleAreaIds, location.pathname, location.search, context]);
 
   // Resolve navigation items. The render-time `?? visibleAreas[0]` fallback
   // covers the frame between a gating change hiding the active area and the
@@ -937,7 +940,7 @@ export function UnifiedSidebar({
               <SidebarDocsPortalMenu onAppChange={(segment) => confirmUnsavedLeave(() => onAppChange?.(segment))} />
             ) : (
               <SidebarAppMenu
-                activeAppName={activeAppName ?? activeApp.name}
+                activeAppName={activeAppName ?? activeAppKey ?? activeApp.name}
                 onAppChange={(segment) => confirmUnsavedLeave(() => onAppChange?.(segment))}
               />
             )}

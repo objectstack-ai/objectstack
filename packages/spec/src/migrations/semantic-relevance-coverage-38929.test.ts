@@ -328,6 +328,7 @@ const BARE_MANIFEST = { id: 'com.example.site', name: 'Site', version: '1.0.0', 
 /** Ids of protocol-19 entries, without the `19:` prefix, for the site table below. */
 const ACTION_BODY = [
   'action-body-regexp-literal-token-refused',
+  'body-delete-options-invalid-refused',
   'body-regexp-pattern-refused',
   'body-update-fields-as-options-refused',
   'hook-action-body-system-identity-assignment-update-by-id-refused',
@@ -461,6 +462,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
     stack: { hooks: [{ name: 'h' }] },
     entries: [
       'before-insert-hook-stamped-column-ordering-by-priority',
+      'body-delete-options-invalid-refused',
       'body-regexp-pattern-refused',
       'body-update-fields-as-options-refused',
       'flow-hook-condition-stamped-column-null-guard-at-build',

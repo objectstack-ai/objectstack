@@ -70,6 +70,7 @@ import {
 import { createConsoleServerActionHandler } from '../utils/consoleServerAction.js';
 import { browserPrintFallback, printDoorBody, PRINT_FALLBACK_TOAST_MS } from '../utils/printBrowserFallback.js';
 import { withNewTabUrlFastPath } from '../utils/newTabUrlFastPath.js';
+import { modalActionPackageId } from '../utils/modalActionPackage.js';
 import { modalTargetRefusalMessage } from '../utils/modalTargetDiagnostics.js';
 import { actionContextOrg } from '../utils/actionContextOrg.js';
 import { resolveHostAppSegment } from '../utils/appRoute.js';
@@ -114,6 +115,13 @@ export interface ConsoleActionRuntimeOptions {
    * app the user had open, not necessarily one they are in now.
    */
   routeAppSegment?: string;
+  /**
+   * The package of the page the caller draws (its served `_packageId`). A
+   * `type: 'modal'` button written on that page opens the page its own package
+   * ships under the target name (objectstack#43601). Omitted where the actions
+   * come from an object: those name their package through it.
+   */
+  hostPackageId?: string;
 }
 
 export interface ConsoleActionRuntime {
@@ -174,7 +182,7 @@ export interface ConsoleActionRuntime {
 }
 
 export function useConsoleActionRuntime(opts: ConsoleActionRuntimeOptions): ConsoleActionRuntime {
-  const { dataSource, objects, objectName, onRefresh, routeAppSegment } = opts;
+  const { dataSource, objects, objectName, onRefresh, routeAppSegment, hostPackageId } = opts;
   const navigate = useNavigate();
   const { user, activeOrganization } = useAuth();
   // [ADR-0066 D4] System capabilities for the action capability gate. Forwarded
@@ -1049,7 +1057,11 @@ export function useConsoleActionRuntime(opts: ConsoleActionRuntimeOptions): Cons
    */
   const modalActionHandler = useCallback(async (action: ActionDef, _context?: ActionContext): Promise<ActionResult> => {
     const schema = (action as any).modal ?? action.target ?? (action as any).params?.schema;
-    const descriptor = schema != null ? await resolveModalTarget(schema) : null;
+    // The package whose page the target names (objectstack#43601).
+    const packageId = modalActionPackageId(action, { objects, objectName, hostPackageId });
+    const descriptor = schema == null
+      ? null
+      : await (packageId ? resolveModalTarget(schema, packageId) : resolveModalTarget(schema));
     if (descriptor) return modalHandler(descriptor);
     return {
       success: false,
@@ -1059,7 +1071,7 @@ export function useConsoleActionRuntime(opts: ConsoleActionRuntimeOptions): Cons
         serverHandlerHint: true,
       }),
     };
-  }, [resolveModalTarget, modalHandler]);
+  }, [resolveModalTarget, modalHandler, objects, objectName, hostPackageId]);
 
   const actionProviderProps = useMemo(() => ({
     context: {

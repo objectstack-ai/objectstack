@@ -11,6 +11,8 @@
  *     sort are inherited unless the page defines its own `columns` /
  *     `sort`; its base filter is always inherited, with the page's
  *     `filterBy` appended (ADR-0047 revised);
+ *   • a page that names NO `sourceView` borrows display defaults only from the
+ *     object's default view: never its filter, never its `userFilters`;
  *   • end users get exactly the `userFilters` the author enabled;
  *   • the visualization comes from `appearance.allowedVisualizations`
  *     (a single entry renders no switcher);
@@ -497,8 +499,15 @@ export function InterfaceListPage({ page, className, onConfigChange, reserveEdit
     // Data semantics — ADR-0047 (revised): the PAGE owns its view metadata.
     // Precedence everywhere: the page's own config → legacy sourceView view
     // (back-compat) → a sensible default derived from the object.
+    //
+    // With no `sourceView`, `view` is a stand-in this page picked for display
+    // defaults, and nothing that narrows the records may come from it: the page
+    // would show part of them with no sign of a filter. Asked of `cfg`, not of
+    // `resolveSourceView`, so a filter the hydration read brings in is held
+    // back too.
+    const namesView = !!cfg.sourceView;
     const filters = [
-      ...(Array.isArray(view.filter) ? view.filter : []),
+      ...(namesView && Array.isArray(view.filter) ? view.filter : []),
       ...(Array.isArray(cfg.filterBy) ? cfg.filterBy : []),
     ];
 
@@ -581,7 +590,10 @@ export function InterfaceListPage({ page, className, onConfigChange, reserveEdit
       ...(view.timesheet !== undefined ? { timesheet: view.timesheet } : {}),
 
       // Presentation policy — the page layer (ADR-0047).
-      userFilters: cfg.userFilters ?? view.userFilters,
+      // Quick filters can narrow the list on open (`defaultValues`, a default
+      // tab), so a view the page never named does not supply them; ADR-0047:
+      // none until the author configures `userFilters`.
+      userFilters: cfg.userFilters ?? (namesView ? view.userFilters : undefined),
       appearance,
       // The page author's INTENT, not the final predicate: `ListView` draws the
       // chrome only when this whitelist INTERSECTED with its capability gate

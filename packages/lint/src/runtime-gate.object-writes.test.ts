@@ -226,6 +226,9 @@ describe('the object write door dispatches at the adjudicated scope (#4716)', ()
       // An inline action body whose `ctx.api` `update` carries fields as options.
       // Door cases in `validate-body-update-options.test.ts`.
       'validateBodyUpdateOptions',
+      // The same for `delete` with an argument that is no options bag. Door cases
+      // in `validate-body-delete-options.test.ts`.
+      'validateBodyDeleteOptions',
       'validateRuleSchemaFormats',
       // [#39441] A validation rule's predicate comparing a choice field with an
       // option label: the object write carries the rules it judges. Door cases
@@ -625,6 +628,7 @@ describe('the object write door dispatches at the adjudicated scope (#4716)', ()
       'validateActionBodyCompiles', // see the roster pin above
       'validateActionBodyCapabilities', // [#35143] — see the roster pin above
       'validateBodyUpdateOptions', // see the roster pin above
+      'validateBodyDeleteOptions', // see the roster pin above
       'validateRuleSchemaFormats',
       'validateValidationRuleOptionLabels', // [#39441] — see the roster pin above
       'validateActionDeleteConfirmation', // see the roster pin above

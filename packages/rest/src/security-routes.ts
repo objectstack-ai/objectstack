@@ -81,6 +81,7 @@ import { logError } from './log.js';
 import { unknownQueryParamRefusalMessage } from './query-allowlist.js';
 import { refuseRepeatedQueryParams } from './query-multiplicity.js';
 import type { RestServer } from './rest-server.js';
+import { answerNotReady } from './not-ready-route-answer.js';
 
 /**
  * The `RestServer` members {@link registerSecurityExplainEndpoints} reads —
@@ -217,6 +218,7 @@ export function registerSecurityExplainEndpoints(this: SecurityExplainRouteHost,
      * throw stays the handler's own arms'.
      */
     const respondUnresolvable = (res: any, error: unknown): boolean => {
+        if (answerNotReady(res, error)) return true;
         if (!isAuthzStoreUnavailableError(error)) return false;
         const mapped = mapDataError(error);
         logUnexpectedRouteError(error, mapped);
@@ -770,6 +772,7 @@ export function registerSecurityEndpoints(this: SecurityRouteHost, basePath: str
         res, 501, 'NOT_IMPLEMENTED', 'Security service is not configured on this deployment',
     );
     const handleError = (err: any, res: any, defaultCode: string) => {
+        if (answerNotReady(res, err)) return;
         // An authorization input that could not be read — the security service
         // `resolveService` could not resolve, or the caller's context — is the
         // `/data` door's own `503 SERVICE_UNAVAILABLE` (`mapDataError`, message

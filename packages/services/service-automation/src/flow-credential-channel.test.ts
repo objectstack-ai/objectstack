@@ -680,6 +680,188 @@ describe('a credential stored before it belonged to one package', () => {
     });
 });
 
+describe('a flow registered in code, whose name no package holds', () => {
+    /** The answer of both reads for the hook secret. */
+    const readBy = async (channel: FlowCredentialChannel) => {
+        await channel.loadIndex();
+        return [channel.holds(NAME, 'begin', 'secret'), await channel.resolve(NAME, 'begin', 'secret')];
+    };
+
+    it('uses no credential that names a package; that package\'s own flow uses it', async () => {
+        const saved = async (ql: ObjectQL) => {
+            await channelFor(ql, P1).store({ name: NAME, packageId: P1, state: 'active', body: inbound({ hook: HOOK }) });
+        };
+        const savedEarlier = (ql: ObjectQL) => earlier(ql, P1, { hook: HOOK });
+        for (const save of [saved, savedEarlier]) {
+            const ql = await boot();
+            await save(ql);
+            const inCode = channelFor(ql);
+            expect(await readBy(inCode), save.name).toEqual([false, undefined]);
+            expect(inCode.held(NAME)).toEqual([]);
+            // CONTROL: the package holds the name again.
+            expect(await readBy(channelFor(ql, P1)), save.name).toEqual([true, HOOK]);
+        }
+    });
+
+    it('nor one that names a package and is marked as nobody\'s', async () => {
+        const ql = await boot();
+        await earlier(ql, P1, { hook: HOOK });
+        const inCode = channelFor(ql);
+        await inCode.settleStoredRows(always);
+        expect((await channelRows(ql)).map((row) => isUnplacedFlowCredentialRow(row))).toEqual([true]);
+        expect(await readBy(inCode)).toEqual([false, undefined]);
+    });
+
+    it('CONTROL: gets one that names no package, also beside a package\'s at the same position', async () => {
+        const ql = await boot();
+        await channelFor(ql, P1).store({ name: NAME, packageId: P1, state: 'active', body: inbound({ hook: OTHER }) });
+        const inCode = channelFor(ql);
+        await inCode.store({ name: NAME, state: 'active', body: inbound({ hook: HOOK }) });
+        expect(await readBy(inCode)).toEqual([true, HOOK]);
+        expect(await readBy(channelFor(ql, P1))).toEqual([true, OTHER]);
+
+        const older = await boot();
+        await earlier(older, null, { hook: HOOK });
+        expect(await readBy(channelFor(older))).toEqual([true, HOOK]);
+    });
+});
+
+describe('a flow no package holds, beside the flows packages store', () => {
+    /** Nobody holds the name in the registry; `active` stores an active flow of it. `asks` counts the store's answers. */
+    const storedBy = (ql: ObjectQL, active: () => readonly string[], registered?: () => unknown) => {
+        const seen = { asks: 0, warned: [] as Array<[string, unknown]> };
+        const channel = new FlowCredentialChannel(
+            () => ql as never,
+            {
+                ...heldBy(),
+                storedPackagesOf: async (_name, states) => {
+                    seen.asks += 1;
+                    return states.includes('active') ? active() : [];
+                },
+            },
+            { logger: { warn: (message: string, meta?: unknown) => { seen.warned.push([message, meta]); } }, registeredFlow: () => registered?.() },
+        );
+        return { channel, seen };
+    };
+    const savedBy = async (packageId: string, secrets: { hook?: string; sign?: string }) => {
+        const ql = await boot();
+        await channelFor(ql, packageId).store({ name: NAME, packageId, state: 'active', body: inbound(secrets) });
+        return ql;
+    };
+    const down = () => { throw new Error('store down'); };
+
+    it('a package\'s credential answers while that package stores an active flow of the name', async () => {
+        const ql = await savedBy(P1, { hook: HOOK });
+        for (const [active, expected] of [[[P1], HOOK], [[P2, P1], HOOK], [[P2], undefined], [[`${P1}.custom`], undefined], [[], undefined]] as const) {
+            const { channel } = storedBy(ql, () => active);
+            await channel.loadIndex();
+            expect(channel.holds(NAME, 'begin', 'secret'), String(active)).toBe(expected !== undefined);
+            expect(await channel.resolve(NAME, 'begin', 'secret'), String(active)).toBe(expected);
+        }
+    });
+
+    it('is refused while the stored flows cannot be read, and answers once they can', async () => {
+        const ql = await savedBy(P1, { hook: HOOK });
+        let active: () => readonly string[] = down;
+        const { channel, seen } = storedBy(ql, () => active(), () => inbound());
+        await channel.loadIndex();
+        // Held, never "no credential": an `http` step is refused rather than sent unsigned.
+        expect(channel.holds(NAME, 'begin', 'secret')).toBe(true);
+        expect(() => channel.held(NAME)).toThrow(FlowCredentialUnresolvableError);
+        await expect(channel.resolve(NAME, 'begin', 'secret')).rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE', status: 503 });
+        const refused = await channel.resolve(NAME, 'begin', 'secret').catch((e: unknown) => e) as Error;
+        for (const kept of [P1, HOOK]) expect(refused.message).not.toContain(kept);
+        expect(seen.warned).toEqual([]);
+
+        active = () => [P1];
+        expect(await channel.resolve(NAME, 'begin', 'secret')).toBe(HOOK);
+        expect(channel.held(NAME)).toEqual([{ nodeId: 'begin', key: 'secret' }]);
+
+        // A later read that fails drops what was known.
+        active = down;
+        await channel.loadIndex();
+        await expect(channel.resolve(NAME, 'begin', 'secret')).rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE' });
+    });
+
+    it('CONTROL: a credential that names no package answers without the stored flows', async () => {
+        const ql = await boot();
+        await channelFor(ql).store({ name: NAME, state: 'active', body: inbound({ hook: HOOK }) });
+        const { channel, seen } = storedBy(ql, down);
+        await channel.loadIndex();
+        expect(await channel.resolve(NAME, 'begin', 'secret')).toBe(HOOK);
+        expect(seen.asks).toBe(0);
+    });
+
+    it('asks the store once for each load of the index, not for each read', async () => {
+        const ql = await savedBy(P1, { hook: HOOK, sign: SIGN });
+        const { channel, seen } = storedBy(ql, () => [P1]);
+        await channel.loadIndex();
+        for (let i = 0; i < 3; i += 1) expect(await channel.resolve(NAME, 'begin', 'secret')).toBe(HOOK);
+        expect(seen.asks).toBe(1);
+        // Nor for a name a package holds.
+        const held = new FlowCredentialChannel(() => ql as never, { ...heldBy(P1), storedPackagesOf: async () => { seen.asks += 1; return []; } });
+        await held.loadIndex();
+        expect(await held.resolve(NAME, 'begin', 'secret')).toBe(HOOK);
+        expect(seen.asks).toBe(1);
+    });
+
+    it('a flow stored after the index was loaded answers at once, and one deleted since no longer does', async () => {
+        const ql = await boot();
+        let active: readonly string[] = [];
+        const { channel } = storedBy(ql, () => active);
+        await channel.loadIndex();
+        // The save door writes the credential first, and the flow's row after it.
+        await channel.store({ name: NAME, packageId: P1, state: 'active', body: inbound({ hook: HOOK }) });
+        expect(channel.holds(NAME, 'begin', 'secret')).toBe(true);
+        active = [P1];
+        expect(await channel.resolve(NAME, 'begin', 'secret')).toBe(HOOK);
+
+        active = [];
+        await channel.loadIndex();
+        expect(channel.holds(NAME, 'begin', 'secret')).toBe(false);
+        expect(await channel.resolve(NAME, 'begin', 'secret')).toBeUndefined();
+    });
+
+    it('a credential that is not used is said once for each step of the flow, by flow and step only', async () => {
+        const ql = await savedBy(P1, { hook: HOOK, sign: SIGN });
+        const { channel, seen } = storedBy(ql, () => [], () => inbound());
+        await channel.loadIndex();
+        // Said by the load itself: an `http` step says it before it first sends.
+        expect(seen.warned.map(([, meta]) => meta)).toEqual([{ flow: NAME, step: 'begin' }, { flow: NAME, step: 'callout' }]);
+        for (const [message] of seen.warned) {
+            expect(message).toContain(NAME);
+            for (const kept of [P1, HOOK, SIGN]) expect(message).not.toContain(kept);
+        }
+        await channel.loadIndex();
+        channel.holds(NAME, 'callout', 'signingSecret');
+        await channel.resolve(NAME, 'callout', 'signingSecret');
+        expect(seen.warned).toHaveLength(2);
+    });
+
+    it('nothing is said for a flow whose credential answers, one that carries its own, or one nobody registered', async () => {
+        const ql = await savedBy(P1, { hook: HOOK, sign: SIGN });
+        for (const [active, registered] of [
+            [[P1], inbound()],
+            [[], inbound({ hook: OTHER, sign: OTHER })],
+            [[], undefined],
+        ] as const) {
+            const { channel, seen } = storedBy(ql, () => active, () => registered);
+            await channel.loadIndex();
+            await channel.settleStoredRows(always);
+            if (registered) channel.holds(NAME, 'begin', 'secret');
+            expect(seen.warned).toEqual([]);
+        }
+    });
+
+    it('a flow being registered is said for the step it asks about', async () => {
+        const ql = await savedBy(P1, { hook: HOOK, sign: SIGN });
+        const { channel, seen } = storedBy(ql, () => []);
+        await channel.loadIndex();
+        expect(channel.holds(NAME, 'begin', 'secret')).toBe(false);
+        expect(seen.warned.map(([, meta]) => meta)).toEqual([{ flow: NAME, step: 'begin' }]);
+    });
+});
+
 describe('the first boot settles whose each credential saved by an earlier release is', () => {
     const ledgerBoot = () => boot(true, [SysMigration]);
     const read = (channel: FlowCredentialChannel, flowPackage?: string) => channel.resolve(NAME, 'begin', 'secret', flowPackage);

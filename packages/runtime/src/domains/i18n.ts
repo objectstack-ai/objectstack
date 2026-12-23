@@ -45,6 +45,7 @@ import type { DomainHandlerDeps, DomainRoute } from '../domain-handler-registry.
 // [#23214] The repo's one sentence for a repeated single-valued parameter.
 import { repeatedQueryParamMessage } from '@objectstack/rest';
 import { catalogNotImplemented } from './own-door-bridge.js';
+import { decodePathSegment } from '../path-segment.js';
 
 /**
  * [#23214] `?locale=` on the two arms whose PATH names no locale
@@ -270,7 +271,7 @@ export async function handleI18nRequest(
 
     // GET /i18n/translations/:locale  OR  /i18n/translations?locale=xx
     if (parts[0] === 'translations') {
-        let locale = parts[1] ? decodeURIComponent(parts[1]) : undefined;
+        let locale = parts[1] ? decodePathSegment(parts[1], 'locale') : undefined;
         if (!parts[1]) {
             const read = readQueryLocale(deps, query);
             if ('refused' in read) return read.refused;
@@ -301,8 +302,8 @@ export async function handleI18nRequest(
 
     // GET /i18n/labels/:object/:locale  OR  /i18n/labels/:object?locale=xx
     if (parts[0] === 'labels' && parts.length >= 2) {
-        const objectName = decodeURIComponent(parts[1]);
-        let locale = parts[2] ? decodeURIComponent(parts[2]) : undefined;
+        const objectName = decodePathSegment(parts[1], 'object name');
+        let locale = parts[2] ? decodePathSegment(parts[2], 'locale') : undefined;
         if (!parts[2]) {
             const read = readQueryLocale(deps, query);
             if ('refused' in read) return read.refused;

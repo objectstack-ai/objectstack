@@ -76,7 +76,7 @@ import { applyDroppedFieldsHeader, handleRouteError, logUnexpectedRouteError, ma
 // [#24348] The shared ADR-0112 nested envelope for the import doors' control
 // opt-out refusal — the flat sibling-`code` dialect the doors' older answers
 // use is ratcheted down by `check:route-envelope`.
-import { answerVariesByLanguage, LOCALIZED_ANSWER_VARY, resolveThrownHttpError, sendError as sendEnvelopeError, sendOk } from '@objectstack/types';
+import { answerVariesByLanguage, applyRetryAfter, LOCALIZED_ANSWER_VARY, resolveThrownHttpError, sendError as sendEnvelopeError, sendOk } from '@objectstack/types';
 // [#26594] The read path's ONE no-row answer, for a row that left the caller's
 // sight between the record read and the projection.
 import { recordNotFoundError } from '@objectstack/core';
@@ -619,6 +619,7 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                 // say it varies by `Accept-Language`, as the `/data` by-id read
                 // does (`answerVariesByLanguage`, `@objectstack/types`).
                 if (answerVariesByLanguage(mapped.body)) res.header('Vary', [LOCALIZED_ANSWER_VARY]);
+                applyRetryAfter(res, mapped.body);
                 res.status(mapped.status).json(mapped.body);
             }
         },

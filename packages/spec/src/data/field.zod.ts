@@ -1388,7 +1388,7 @@ export const InlineGridColumnSchema = lazySchema(() => strictObject({
   // mirror); the describe names the one type set it still applies to.
   scale: z.number().int().nonnegative().max(MAX_RENDERABLE_SCALE, { message: SCALE_UPPER_BOUND_MESSAGE }).optional()
     .describe('Decimal places to round a computed numeric result to (integer 0-100). REFUSED on a column declaring `type: \'currency\'` — delete it there: the currency\'s CLDR fraction digits decide. The upper bound is the renderer\'s: the grid rounds with `toFixed`, which throws a RangeError above 100.').meta({ title: 'Scale' }),
-  autofill: z.boolean().optional().describe("For `lookup` columns: picking a record copies its same-named fields into sibling columns (a product's unit_price/description). On by default; set false to disable. An amount of money is copied only into a cell in the same currency: a picked amount in another currency than its cell (its child field's: a `fixed` code, the code the line or its header holds, or the home currency) is not copied, the cell stays empty and the grid says why. Nothing is converted.").meta({ title: 'Autofill' }),
+  autofill: z.boolean().optional().describe("For `lookup` columns: picking a record copies its same-named fields into sibling columns (a product's unit_price/description). On by default; set false to disable. It follows the overwrite rule of the field key `lookupAutofill`: a cell is filled only while it is empty or still holds the value an earlier pick filled in, so a value the user typed, or one the saved line already held, stays — change the product on a saved line and the old price stays. On a line not saved yet, a cell nobody has edited since the line started on its field's default is filled too. An amount of money is copied only into a cell in the same currency: a picked amount in another currency than its cell (its child field's: a `fixed` code, the code the line or its header holds, or the home currency) is not copied, the cell stays empty and the grid says why. Nothing is converted.").meta({ title: 'Autofill' }),
   readonlyWhen: EvaluatedExpressionInputSchema.optional().describe("Predicate (CEL) — the cell is read-only when TRUE, evaluated per row against the row as `record` plus the header as `parent` (e.g. P`parent.status == 'paid'`).").meta({ title: 'Read-only When' }),
   requiredWhen: EvaluatedExpressionInputSchema.optional().describe('Predicate (CEL) — the cell is required when TRUE. Same `record` + `parent` scope as `readonlyWhen`. PRESENTATION ONLY: this flags the cell inline-invalid in the grid; nothing on the write path reads it. The server-enforced contract is the child FIELD\'s own `requiredWhen` — a transition gate, see `Field.requiredWhen` — which hydration copies onto an identity-only column, so declaring the requirement here alone enforces nothing.').meta({ title: 'Required When' }),
 }).superRefine((column, ctx) => {
@@ -2777,9 +2777,11 @@ export const FieldSchema = lazySchema(() => {
    *
    * ⭐ Relation to the grid column key `autofill` (`InlineGridColumnSchema`):
    * that key governs only the grid's implicit SAME-NAMED copy (on by default,
-   * overwriting). A declared pair applies in the grid too, under this key's
-   * own overwrite rule, and takes its target out of the same-named copy, so
-   * one target never has two writers on one pick.
+   * under this key's default overwrite rule; it also fills a cell of an
+   * unsaved line nobody edited since the line started on its default). A
+   * declared pair applies in the grid too, under this key's own overwrite
+   * rule, and takes its target out of the same-named copy, so one target
+   * never has two writers on one pick.
    *
    * ⭐ The currency rule binds both copies (maintainer ruling 「B 币种不同就不填并说明」,
    * record 7075336705 on objectstack-ai/objectstack#36249): an amount of money
