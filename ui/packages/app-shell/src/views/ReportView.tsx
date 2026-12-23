@@ -484,7 +484,7 @@ export function ReportView({ dataSource }: { dataSource?: DataSource }) {
     <div className="flex flex-col h-full overflow-hidden bg-background">
       {/* objectstack#36111 — the console page header every list and
           dashboard draws: the report's name, its description behind the
-          hairline, and the report's 「Edit」 (the design mode with this
+          info icon (objectstack#43766), and the report's 「Edit」 (the design mode with this
           report selected, objectstack#39374, not Studio) as its action. The
           shell's top-right group follows the action where the shell turns
           it on. */}
