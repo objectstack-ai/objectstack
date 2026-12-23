@@ -1104,7 +1104,7 @@ async function refuseDefaultOrganizationSlugCapture(
       `it, and re-slugging ${named} to it would make that organization the Default Organization. ` +
       `${standing} Keep another slug. To name a Default Organization, hold one organization (the sole ` +
       `organization is the Default Organization and may then take the slug '${DEFAULT_ORGANIZATION_SLUG}'), ` +
-      'or declare a walled tenancy posture (OS_TENANCY_POSTURE=group or isolated), where a slug anchors nothing.',
+      'or declare a walled tenancy posture (OS_TENANCY_POSTURE=isolated), where a slug anchors nothing.',
     SystemObjectName.ORGANIZATION,
   );
 }

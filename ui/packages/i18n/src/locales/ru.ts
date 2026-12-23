@@ -331,6 +331,9 @@ const ru = {
       copy: 'Копировать значение',
       show: 'Показать QR-код',
       hide: 'Скрыть QR-код',
+      alt: 'QR-код',
+      tooLong: 'Это значение слишком длинное для QR-кода.',
+      failed: 'Не удалось нарисовать QR-код. Скройте его и покажите снова, чтобы повторить попытку.',
     },
     // The scan button text and lookup fields show inside the mobile shell.
     scan: {
@@ -821,6 +824,11 @@ const ru = {
     yes: "Да",
     no: "Нет",
     systemFields: "Система",
+    // A column that shows a field of the related record.
+    relatedColumn: {
+      noAccess: "Нет доступа",
+      sortUnsupported: "Сортировка по полю связанной записи пока не поддерживается",
+    },
     // objectui#10881 — the grouped grid's two refusals: over a data source
     // that cannot answer the group header query, and over rows a host
     // handed in while declaring them one page of more. `queryGroupHeaders`

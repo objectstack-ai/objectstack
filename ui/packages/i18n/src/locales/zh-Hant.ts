@@ -332,6 +332,9 @@ const zhHant = {
       copy: '複製值',
       show: '顯示二維碼',
       hide: '隱藏二維碼',
+      alt: '二維碼',
+      tooLong: '內容太長，無法生成二維碼。',
+      failed: '二維碼未能生成。請隱藏後重新顯示以重試。',
     },
     relativeDate: {
       overdue: '逾期 {{count}} 天',
@@ -768,6 +771,11 @@ const zhHant = {
     yes: '是',
     no: '否',
     systemFields: '系統欄位',
+    // A column that shows a field of the related record.
+    relatedColumn: {
+      noAccess: '無權檢視',
+      sortUnsupported: '關聯欄位暫不支援',
+    },
     // objectui#10881 — the grouped grid's two refusals: over a data source
     // that cannot answer the group header query, and over rows a host
     // handed in while declaring them one page of more. `queryGroupHeaders`

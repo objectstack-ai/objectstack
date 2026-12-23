@@ -4888,6 +4888,100 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       }
     }
   },
+  sys_lifecycle_state: {
+    label: "生命周期状态",
+    pluralLabel: "生命周期状态",
+    description: "生命周期清理的时钟状态：定时保留期清理上一次在此数据存储上完成的时间。每个时钟一行。",
+    fields: {
+      id: {
+        label: "时钟 ID",
+        help: "约定的时钟 ID。`lifecycle` 是 ObjectQL 的生命周期清理。每个时钟一行。"
+      },
+      last_swept_at: {
+        label: "上次清理时间",
+        help: "上一次清理在此数据存储上无策略错误完成的时间。如果数据存储是由本进程从空库创建的，则为发现库为空的时间，因为其中不可能有更早的行。"
+      },
+      created_at: {
+        label: "创建时间"
+      },
+      updated_at: {
+        label: "更新时间"
+      }
+    }
+  },
+  sys_recycle_bin: {
+    label: "回收站条目",
+    pluralLabel: "回收站",
+    description: "每次删除操作一个条目：保存被删除的行，直到清除期限为止，以便按原 ID 恢复。",
+    fields: {
+      id: {
+        label: "ID",
+        help: "条目 ID。每次删除操作一个条目。"
+      },
+      object_name: {
+        label: "对象",
+        help: "删除操作所针对的对象，即级联集合的主记录所属对象。"
+      },
+      record_id: {
+        label: "记录 ID",
+        help: "删除操作所针对记录的 ID，恢复后保持不变。"
+      },
+      record_count: {
+        label: "行数",
+        help: "快照包含的行数：主记录及其级联删除的明细。"
+      },
+      snapshot: {
+        label: "快照",
+        help: "删除时的级联集合：先是主记录，然后按级联顺序是其明细，再加上删除时被置空的 set_null 引用。不包含密钥通道的引用。"
+      },
+      deleted_by: {
+        label: "删除者",
+        help: "删除这些行的主体。每个人可以恢复自己删除的条目。"
+      },
+      deleted_at: {
+        label: "删除时间",
+        help: "删除操作在级联遍历之前开始的时间：即开始采集的时刻，而不是条目写入的时刻。"
+      },
+      retention_days: {
+        label: "保留期（天）",
+        help: "删除时由保留期解析器给出的天数，没有时取配置的默认值：正整数。"
+      },
+      purge_after: {
+        label: "清除期限",
+        help: "清除期限，删除时按 deleted_at 加 retention_days 写入。在此之前不会清除任何条目。"
+      },
+      organization_id: {
+        label: "组织",
+        help: "条目所保存记录的所属组织。删除该组织会同时删除其条目。"
+      }
+    }
+  },
+  sys_seed_landed_key: {
+    label: "已写入的种子键",
+    pluralLabel: "已写入的种子键",
+    description: "哪些已声明的种子行已写入本组织，每个种子键一行：某行被删除后，重放种子数据时不会再次插入已记录的键。",
+    fields: {
+      id: {
+        label: "ID"
+      },
+      object_name: {
+        label: "对象",
+        help: "该键所属的种子数据对象。"
+      },
+      seed_key: {
+        label: "种子键",
+        help: "种子行的自然键：其数据集的 externalId 字段名，以及匹配该行时所用的值，以 JSON 编码（`[[\"name\",\"Acme\"]]`）。"
+      },
+      organization_id: {
+        label: "组织",
+        help: "种子行写入的组织。删除该组织会同时删除其行。"
+      },
+      created_at: {
+        label: "写入时间",
+        help: "种子加载器首次在本组织中记录该键的时间。"
+      }
+    }
+  },
   sys_exchange_rate: {
     label: "汇率",
     pluralLabel: "汇率",

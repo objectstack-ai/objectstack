@@ -679,6 +679,21 @@ export interface TableColumn {
    */
   cell?: (value: any, row: any) => any;
   /**
+   * Reads the column's value off a row, for a column whose value does not
+   * stand on the row under {@link TableColumn.accessorKey}: a field of the
+   * related record, which the row carries inside its lookup. `data-table` then
+   * hands this value to `cell` and reads it for the copied text, the tooltip,
+   * the client search, the CSV export and the width estimate. Absent, every
+   * one of them reads `row[accessorKey]`.
+   *
+   * It reads only. A column with it should set `editable: false`: an edit is
+   * still staged and saved under `accessorKey`.
+   *
+   * RUNTIME SLOT, like {@link TableColumn.cell}: a host-supplied function, so
+   * the zod twin refuses the key by name. `ObjectGrid` supplies it.
+   */
+  cellValue?: (row: any) => unknown;
+  /**
    * Icon node rendered into the header cell, before the header text (e.g. the
    * column-type icons `ObjectGrid` writes under `showColumnTypeIcons`). A
    * rendered React node — a runtime slot like {@link TableColumn.cell}, not
@@ -871,6 +886,17 @@ export interface TableColumn {
    * (objectui#13377).
    */
   foreignKey?: boolean;
+  /**
+   * Why the column cannot be sorted, in the reader's language. The column menu
+   * of a `sortable: false` column then keeps its two sort entries, disabled,
+   * with this line under them, so the reader learns the reason instead of
+   * looking for a missing entry. Absent, the menu offers no sort at all, as
+   * before. Never read on a column that sorts.
+   *
+   * Written by `ObjectGrid` on a column that shows a field of the related
+   * record.
+   */
+  sortDisabledReason?: string;
 }
 
 /**
@@ -955,6 +981,12 @@ export interface StaticTableColumn {
    */
   foreignKey?: never;
   /**
+   * NOT on the static `table` surface: declared on the rich {@link TableColumn}
+   * only. The static renderer has no column menu. Use `data-table`.
+   * @deprecated Not part of the static `table` renderer's contract.
+   */
+  sortDisabledReason?: never;
+  /**
    * RETIRED from the static `table` surface (objectui#5474, ADR-0049) — the
    * static renderer never read it; a right-aligned column authored here was
    * silently inert. Use `data-table`, or a Tailwind `cellClassName` such as
@@ -1004,6 +1036,12 @@ export interface StaticTableColumn {
    * @deprecated Not part of the static `table` renderer's contract.
    */
   cell?: never;
+  /**
+   * NOT on the static `table` surface: declared on the rich {@link TableColumn}
+   * only. The static renderer reads `row[accessorKey]`. Use `data-table`.
+   * @deprecated Not part of the static `table` renderer's contract.
+   */
+  cellValue?: never;
   /**
    * NOT on the static `table` surface (objectui#6424, under #5474's lockstep
    * rule: every rich key needs a deliberate static-side decision). Declared on

@@ -3573,8 +3573,8 @@ os verify --flow notify_on_new_case --flow-record '{"subject":"Printer jam"}'   
    (`outboundStops`), and a later node that fails is still the first failure
    and still fails `os verify`.
    `--multi-tenant` boots org-scoped so tenant-isolation RLS policies
-   apply; a walled tenancy posture (`OS_TENANCY_POSTURE` set to `isolated` or
-   `group`) asks for the same boot.
+   apply; a walled tenancy posture (`OS_TENANCY_POSTURE=isolated`) asks for the
+   same boot.
 
 The config is the one `--app` names, or the auto-detected one — see
 [Config File Auto-Detection](#config-file-auto-detection).

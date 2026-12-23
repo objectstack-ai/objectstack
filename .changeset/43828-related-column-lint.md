@@ -21,5 +21,3 @@ The head is a `lookup` or `master_detail` that holds one record, and the tail is
 A related object that another package declares is not known to the check, so its field names are not judged.
 
 Two new warnings, same id, for a dotted name in a place that cannot use one: `sort`, where the server answers `400 INVALID_SORT` on every load of the list, and `rowColor.field`, where no row is coloured. Name a field of the list's own object. No list that was accepted is refused.
-
-A related column's cell shows a dash until the console draws it, which is the next step of this feature.

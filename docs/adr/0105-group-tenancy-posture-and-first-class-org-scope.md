@@ -1,6 +1,6 @@
 # ADR-0105: Group Tenancy Posture — Organization Scope as a First-Class Authorization Dimension
 
-**Status**: Accepted (2026-07-27; proposed 2026-07-25) — Phase 0/1 implemented (#3559). Amended 2026-07-27: **D12 correction** — `group` posture activation is entitled, not open (#3570; see the D12 Amendment). Phase 2 **D8** and **D9** implemented 2026-07-28 — D8: #3645 (host seam) → #3663 (placement engine) → #3674 (`/security/my-delegable-scope`) → #3695 (issuer-grant resolution) → #3722 (`delegated_admin` + invitation role cap, #3697) → #3767 (`sys_member` governed), console objectui#2868/#2891, e2e cloud#886; the membership-role channel D8's placement replaces is closed by [ADR-0108](./0108-membership-grade-is-not-a-capability-channel.md). D9: #3824 + #3873 (see the D9 amendment below). **D12 amended 2026-09-06** by [ADR-0132](./0132-multi-organization-runtime-is-open-core.md) — the multi-org runtime moves to open core; the entitlement stays commercial. D10 **withdrawn** 2026-09-04 by maintainer ruling (「不考虑集团级模板行，作废相关需求」「不考虑 分层主数据」; recorded in [ADR-0131](./0131-total-organization-ownership-no-null-organization-id.md) D12 — see the note under D10); D13 not started. **D7 amended 2026-12-22** — a field that a package shipped as code adds to `sys_user` or `sys_organization` is not an entry of the whitelist module (ruling record [`7942120532`](https://github.com/objectstack-ai/objectstack/issues/42783#issuecomment-7942120532) on #42783; see the D7 Amendment)
+**Status**: Accepted (2026-07-27; proposed 2026-07-25) — Phase 0/1 implemented (#3559). Amended 2026-07-27: **D12 correction** — `group` posture activation is entitled, not open (#3570; see the D12 Amendment). Phase 2 **D8** and **D9** implemented 2026-07-28 — D8: #3645 (host seam) → #3663 (placement engine) → #3674 (`/security/my-delegable-scope`) → #3695 (issuer-grant resolution) → #3722 (`delegated_admin` + invitation role cap, #3697) → #3767 (`sys_member` governed), console objectui#2868/#2891, e2e cloud#886; the membership-role channel D8's placement replaces is closed by [ADR-0108](./0108-membership-grade-is-not-a-capability-channel.md). D9: #3824 + #3873 (see the D9 amendment below). **D12 amended 2026-09-06** by [ADR-0132](./0132-multi-organization-runtime-is-open-core.md) — the multi-org runtime moves to open core; the entitlement stays commercial. D10 **withdrawn** 2026-09-04 by maintainer ruling (「不考虑集团级模板行，作废相关需求」「不考虑 分层主数据」; recorded in [ADR-0131](./0131-total-organization-ownership-no-null-organization-id.md) D12 — see the note under D10); D13 not started. **D7 amended 2026-12-22** — a field that a package shipped as code adds to `sys_user` or `sys_organization` is not an entry of the whitelist module (ruling record [`7942120532`](https://github.com/objectstack-ai/objectstack/issues/42783#issuecomment-7942120532) on #42783; see the D7 Amendment). **D1 amended 2026-12-23** — the `group` posture is closed to deployments: requesting it refuses the boot (see the D1 Amendment)
 **Deciders**: ObjectStack Protocol Architects
 **Builds on**: [ADR-0049](./0049-no-unenforced-security-properties.md) (enforce-or-remove), [ADR-0057](./0057-erp-authorization-core-business-units-and-scope-depth.md) (business units + scope depth), [ADR-0066](./0066-unified-authorization-model.md) (unified authz, superuser bypass), [ADR-0086](./0086-authz-metadata-config-boundary-and-cross-package-composition.md), [ADR-0090](./0090-permission-model-v2-concept-convergence.md) (permission set / position / business unit), [ADR-0091](./0091-grant-lifecycle-and-recertification.md) (validity windows), [ADR-0092](./0092-sys-user-profile-field-delegation.md) (identity write guard + field whitelist), [ADR-0093](./0093-tenancy-mode-and-membership-lifecycle.md) (tenancy service), [ADR-0095](./0095-authz-kernel-tenant-layer-and-posture-ladder.md) (tenant Layer 0, posture ladder), [ADR-0103](./0103-managedby-write-policy-and-engine-write-guard.md); cloud ADR-0016 (open/paid boundary: 强制免费、治理收费), cloud ADR-0081 (`@objectstack/organizations`)
 **Tracking**: #3541 (P0 findings F1/F2 became #3539/#3540, closed by #3559); cloud-side tracking cloud #874
@@ -169,6 +169,32 @@ The tenancy service (ADR-0093) gains a `group` mode. Semantics:
 
 `isolated` behavior is unchanged. `single` behavior is unchanged except D3/D4
 correctness fixes. Existing `multi` configuration maps to `isolated`.
+
+> **Amendment (2026-12-23) — the `group` posture is closed to deployments.**
+> Maintainer ruling of 2026-12-23. No deployment may request `group` any more.
+> A deployment runs `single` or `isolated`.
+>
+> - **Where it is refused.** `resolveTenancyPosture()` (`@objectstack/types`)
+>   throws on `OS_TENANCY_POSTURE=group`. Every host reads its requested posture
+>   through that function, so the refusal holds under `os serve`, in a composed
+>   or embedded kernel, and under `OS_ALLOW_DEGRADED_TENANCY`, which accepts a
+>   missing wall and does not decide which posture may be requested. The
+>   `@objectstack/organizations` runtime declares
+>   `supportedPostures = ['isolated']`.
+> - **Where a deployment goes.** One that holds several organizations sets
+>   `isolated`: its data and memberships stay as they are, and each person works
+>   in one organization at a time. It is never sent to `single`, which draws no
+>   line between organizations. Companies that share data, reports and approvals
+>   are modelled as business units of one organization under `single`, the shape
+>   Appendix A describes.
+> - **What this suspends.** The `group` row of the D1 table, D2's union read wall,
+>   D9's cross-organization approver targeting (an approver that declares
+>   `organization` is refused under both remaining postures) and D13's
+>   `single → group → isolated` path. D3–D8, D11 and D12's rule for `isolated`
+>   stand.
+> - **What stays in the code.** The `TENANCY_POSTURES` vocabulary and the
+>   `group` branches of the engine stay, unreachable from a deployment's
+>   configuration. Removing them is separate work.
 
 **D2 — `accessible_org_ids`: core-resolved union org scope.**
 `resolveAuthzContext` resolves the caller's full set of *currently valid* org

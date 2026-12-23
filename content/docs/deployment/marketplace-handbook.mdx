@@ -231,8 +231,8 @@ the detail.
    sample records it needs itself. The confirm says how many records go and how
    many stay, and the result says it again
    ([What a purge keeps](/docs/data-modeling/seed-data#what-a-purge-keeps)). On
-   a hosted environment, records added under a sample record can be deleted with
-   it, and the confirm says so. Behind the actions are
+   a hosted environment the purge keeps the same records; the confirm gives no
+   numbers there, and the result does. Behind the actions are
    `POST /api/v1/marketplace/install-local/:manifestId/reseed-sample-data` and
    `…/purge-sample-data`, both requiring `manage_metadata`. For an unmanaged
    copy installed with its sample data, call them with the copy's base id: they
