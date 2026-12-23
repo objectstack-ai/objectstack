@@ -51,9 +51,9 @@
  * An argument that is neither a literal nor spelled like an id, a loop variable
  * and a parameter included (`for (const id of ids) … delete(id)`); a literal
  * with a spread, a computed key, a method or an accessor; a `where` that is no
- * object literal, or that has more keys beside `id`; and `permanent`, which the sandbox refuses in its
- * own words. A method the sandbox does not run at all (`deleteById`,
- * `deleteMany`) is another question than the argument of this one.
+ * object literal, or that has more keys beside `id`; and `permanent`, which the
+ * sandbox refuses in its own words. A method the sandbox does not run at all
+ * (`deleteById`, `deleteMany`) is another question than the argument of this one.
  *
  * Every shape reported here and every shape left alone is run through the real
  * sandbox and engine in `packages/runtime/src/sandbox/
