@@ -79,6 +79,7 @@ import {
   URL_TRIPLE_OP_WORD,
   type FilterTriple,
 } from './drillUrlFilters.js';
+import { askMembershipOnMultiValueFields, holdsSeveralValues } from './multiValueAddressFilter.js';
 import {
   defaultColumnsFromObject,
   defaultKanbanFromObject,
@@ -510,11 +511,14 @@ export function ObjectDataPage({ dataSource, objects }: any) {
     // can carry `{current_user_id}`. Routed through the shared resolver so a
     // link also gets `{current_org_id}` and date macros, instead of the single
     // hard-coded token this used to compare against (objectstack-ai/objectstack#3574).
-    return resolveFilterPlaceholders(readable, {
+    const resolved = resolveFilterPlaceholders(readable, {
       currentUserId: user?.id ?? null,
       currentOrgId: activeOrganization?.id ?? null,
     }) as FilterTriple[];
-  }, [filterParamsKey, canRead, user?.id, activeOrganization?.id]);
+    // objectstack#43869 — no list is drawn before `objectDef` is known, so no
+    // read goes out in the form a multi-value field refuses.
+    return askMembershipOnMultiValueFields(resolved, objectDef?.fields);
+  }, [filterParamsKey, canRead, user?.id, activeOrganization?.id, objectDef?.fields]);
 
   /**
    * objectstack#35601 — a list opened by a record's related list (「↗」)
@@ -582,7 +586,7 @@ export function ObjectDataPage({ dataSource, objects }: any) {
       (opt) => String(opt.value) === raw,
     );
     return option ? optionDisplayLabel(option) : raw;
-  });
+  }, (field) => holdsSeveralValues(objectDef?.fields, field));
 
   const conditionsAreSourced = sourceConditionOn
     && Array.from(searchParams.keys()).every((k) => k === sourceFilterKey || !(k.startsWith('filter[') || k.startsWith('uf_')));
