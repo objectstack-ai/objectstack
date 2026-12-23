@@ -191,15 +191,19 @@ describe('activityRowToFeedItem — an AI employee\'s write names the agent and 
       </RecordContextProvider>,
     );
     // The actor and the run are two pieces of the line: the run never sits
-    // inside the truncated actor, so it stays readable at any width.
+    // inside the actor, so it stays readable at any width.
     expect(await screen.findByText('AI employee 工单摘要员 (as Dev Admin)')).toBeTruthy();
     expect(screen.getByText('AI employee 工单摘要员 (as 工单摘要服务账号)')).toBeTruthy();
     const runs = Array.from(document.querySelectorAll('[data-stream-agent-run]')).map((el) => el.textContent);
     expect(runs.sort()).toEqual(['· run run_bg_8', '· run run_try_7']);
     for (const el of document.querySelectorAll('[data-stream-agent-run]')) {
-      // The run does not give way to the actor: the actor shrinks, the run keeps its width.
+      // The run does not give way to the actor, and the actor is not cut to make
+      // room for it (objectstack#42850): it wraps, and the run comes after it.
       expect(el.className).toContain('shrink-0');
-      expect(el.previousElementSibling?.className).toMatch(/(^|\s)shrink(\s|$)/);
+      const actor = el.closest('[data-stream-row]')?.querySelector('[data-stream-actor]');
+      expect(actor?.className).toMatch(/(^|\s)break-words(\s|$)/);
+      expect(actor?.className).not.toMatch(/(^|\s)truncate(\s|$)/);
+      expect(actor!.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       expect(el.closest('[data-stream-actor]')).toBeNull();
     }
     // No host link: the run is text.
