@@ -225,7 +225,7 @@ describe('FormPage: a submit the starting environment did not execute', () => {
     await userEvent.type(screen.getByLabelText(/Title/), 'Ship it');
     await userEvent.click(screen.getByRole('button', { name: /Submit/ }));
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('this save was not submitted');
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('this save was not submitted'));
     expect(screen.getByRole('alert')).toHaveTextContent('Click "Submit" again');
     expect(screen.getByLabelText(/Title/)).toHaveValue('Ship it');
     expect(screen.getByRole('button', { name: /Submit/ })).toBeEnabled();

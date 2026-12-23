@@ -97,7 +97,7 @@ describe('InlineEditSaveBar: a save the starting environment did not execute (ob
     renderBar(vi.fn(), { onFieldSave: first });
     fireEvent.click(screen.getByText('edit-note'));
     fireEvent.click(save());
-    expect((await screen.findByRole('alert')).textContent).toContain(NOT_SUBMITTED);
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain(NOT_SUBMITTED));
     expect(first).toHaveBeenCalledTimes(1);
     cleanup();
 
@@ -105,7 +105,7 @@ describe('InlineEditSaveBar: a save the starting environment did not execute (ob
     renderBar(vi.fn(), { onFieldSave: second });
     fireEvent.click(screen.getByText('edit-note'));
     fireEvent.click(save());
-    expect((await screen.findByRole('alert')).textContent).not.toContain(NOT_SUBMITTED);
+    await waitFor(() => expect(screen.getByRole('alert').textContent).not.toContain(NOT_SUBMITTED));
     expect(second).toHaveBeenCalledTimes(2);
   });
 });

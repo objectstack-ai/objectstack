@@ -535,6 +535,6 @@ describe('data-table autosave: a save the starting environment did not execute (
   it('a plain 503 keeps the server text', async () => {
     const t = renderTable(vi.fn().mockRejectedValue(Object.assign(new Error('Service Unavailable'), { httpStatus: 503 })));
     t.typeAndEnter(0, 0, 'Alpha 2');
-    expect(await screen.findByRole('alert')).toHaveTextContent('Service Unavailable');
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Service Unavailable'));
   });
 });
