@@ -14,8 +14,8 @@ Run `os migrate record-depth` against a deployment's database before upgrading. 
 
 For each person, object and read/write it compares two reaches, `unit_and_below` expanded to the units below:
 
-- **reach before**: one depth, the widest the person holds, over all of the person's units (every unit their valid assignments name or, when none names one, the units they are a member of);
-- **reach after**: what each post's depth reaches, added up.
+- **reach before**: what the version without this rule reads for the person;
+- **reach after**: what this rule reads: what each post's depth reaches, added up.
 
 Everyone whose two reaches differ is listed. What is gained is counted and shown apart from what is lost, and first. Each change comes with the object, the units by name and what to do about it: set the unit on the assignment, anchor it at a common parent unit, use a second position (one person holds a position once in an organization), replace a direct grant with a position, or add the write grant a write depth needs, to the post's position or directly.
 

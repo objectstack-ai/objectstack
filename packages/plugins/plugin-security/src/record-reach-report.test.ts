@@ -162,7 +162,7 @@ describe('the people whose reach changes (ADR-0057 D1, ADR-0090 Addendum)', () =
     ]);
   });
 
-  it('names the people a post brings back down the manager chain, with an anchored assignment and without one', () => {
+  it('names the people a post brings down the manager chain, with an anchored assignment and without one', () => {
     const repairs = [['review_reports_depth', 'rr_head']];
     expect(changes('gil')).toEqual(['read', 'write'].map((access) =>
       ({ access, objects: [DEAL], before: EAST, after: [...EAST, 'reports'], gained: ['reports'], lost: [], repairs })));
@@ -196,7 +196,7 @@ describe('the people whose reach changes (ADR-0057 D1, ADR-0090 Addendum)', () =
     expect(report).toMatchObject({ gaining: 5, losing: 6 });
   });
 
-  it('lists nobody else: one unit, no unit, one depth in two units, organization-wide depth, an ended assignment, a direct write grant beside the depth', () => {
+  it('lists nobody else: one unit, no unit, posts of the same depth in two units, organization-wide depth, an ended assignment, a direct write grant beside the depth', () => {
     for (const id of ['sam', 'una', 'olga', 'exp', 'uma', 'rex', 'amy', 'ben']) expect(person(id)).toBeUndefined();
     expect(report.checked).toBe(18);
     expect(report.notCovered).toBe(RECORD_REACH_NOT_COVERED);
@@ -217,7 +217,7 @@ describe('the assignments without a unit', () => {
 });
 
 describe('for information: posts of different depth in different units', () => {
-  it('names the people and each post; one unit, one depth and organization-wide depth are not named', () => {
+  it('names the people and each post; one unit, posts of the same depth and organization-wide depth are not named', () => {
     expect(report.mixedDepths.map((p) => p.userId)).toEqual(['cam', 'pat']);
     const [east, west] = [{ id: 'bu_east', name: 'East' }, { id: 'bu_west', name: 'West' }];
     expect(report.mixedDepths[1]).toEqual({

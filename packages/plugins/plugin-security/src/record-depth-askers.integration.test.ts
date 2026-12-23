@@ -13,9 +13,8 @@
  *
  * A real engine, the real security and sharing services, and this suite's own
  * hierarchy-scope resolver, which answers each leg from a fixed unit tree and
- * manager chain. It reads a request that hands it no legs as the widest scope
- * over the person's own units, so a door that loses the legs reaches other
- * people's rows and misses the ones it should reach.
+ * manager chain. A door that loses the legs reaches other people's rows and
+ * misses the ones it should reach.
  *
  * Pat leads the east subtree and views the west unit; Pat's own unit is home.
  * Lee leads without a unit and views the west unit; Lee's own unit is home too.
@@ -79,7 +78,7 @@ const legResolver: IHierarchyScopeResolver = {
     return ownersOver(ctx.userId, ctx.depthLegs ?? [legOver(scope, null)]);
   },
 };
-/** A resolver that reads the scope alone (`HierarchyScopeContext.depthLegs`, "Absent"), from the person's own rows. */
+/** A resolver that does not apply `depthLegs`: every call is answered as the contract states for one without them. */
 const scopeResolver: IHierarchyScopeResolver = {
   async resolveOwnerIds(ctx, scope) {
     const rows = await engine.find('sys_user_position', { where: { user_id: ctx.userId }, ...(SYS as object) } as never) as Array<{ business_unit_id?: string | null }>;
@@ -319,7 +318,7 @@ describe('the write depth is one value for every write', () => {
 
 /**
  * The three ways to give a position's depth where it is needed, taken while the
- * registered resolver still reads the scope alone.
+ * registered resolver does not apply `depthLegs`.
  */
 describe('a repair made before the upgrade', () => {
   const ASSIGNMENT = 'sys_user_position';

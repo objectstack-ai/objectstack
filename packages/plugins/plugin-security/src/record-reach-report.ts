@@ -7,12 +7,9 @@
  *
  * For each person, organization, object and read/write it compares two reaches:
  *
- *  - reach BEFORE: ONE depth, the widest any set of the person declares. A unit
- *    depth is taken over one set of units: every unit the person's valid
- *    assignments name or, when none names one, the units the person is a member
- *    of;
- *  - reach AFTER: what {@link recordDepthOver} answers. The rule is not
- *    restated here.
+ *  - reach BEFORE: what the version without this rule reads for the person;
+ *  - reach AFTER: what this rule reads, as {@link recordDepthOver} answers it.
+ *    The rule is not restated here.
  *
  * A reach is business units, the people below the person on the manager chain,
  * or the whole organization. Units are expanded the same way on both sides
@@ -21,8 +18,8 @@
  *
  * Beside the changes it lists every assignment without a unit that brings a
  * unit depth to a person who belongs to several units: that depth applies in
- * each of them, before and after. For information, it also lists the people
- * whose posts bring different depths in different units.
+ * each of them. For information, it also lists the people whose posts bring
+ * different depths in different units.
  *
  * ## Who is resolved
  *
@@ -404,7 +401,11 @@ interface Ground {
   readonly managers: ReadonlySet<string>;
 }
 
-/** The reach of a depth for `person`. A unit depth without legs is read over all their units, as before. */
+/**
+ * The reach of a depth for `person`. A depth without legs is resolved as the
+ * resolver contract states for a call without `depthLegs`
+ * (`HierarchyScopeContext.depthLegs`, `@objectstack/spec/contracts`).
+ */
 function reachOf(ground: Ground, person: Person, { scope, legs }: RecordDepth): RecordReach {
   const { units, managers } = ground;
   if (scope === 'org') return { ...NOTHING, organizationWide: true };
@@ -479,7 +480,7 @@ function repairsFor(units: Units, before: ObjectAccessScope, sources: readonly R
       continue;
     }
     if (depth === 'org') continue;
-    // Only a holding of the widest depth restores a unit that depth reached.
+    // Only a holding of the depth `reachBefore` was read from restores a unit lost from it.
     const restores = tops.length > 0 && depth === before;
     const moves = restores || (gained !== null && gained.units.length > 0);
     if (heldBy === 'assignment' && unit !== null) {

@@ -79,15 +79,15 @@ function printSide(title: string, people: readonly RecordReachPerson[], side: 'g
  * ADR-0090 Addendum).
  *
  * Read-only, its only form. Run it against the deployment's database before
- * upgrading. Per person, object and read/write it compares the reach when one
- * depth covers all of the person's units ("reach before") with the reach when
- * each post's depth is read on its own ("reach after"), and lists every
- * difference, what is gained first, with the units by name and what to do about
- * it: give the assignment its unit, anchor it at a common parent unit, use a
- * second position, or replace a direct grant with a position. Then it names the
- * assignments without a unit that bring a unit depth to a person who belongs to
- * several units, whether or not that person's reach changes, and, for
- * information, the people whose posts bring different depths in different units.
+ * upgrading. Per person, object and read/write it compares what the version
+ * without this rule reads for the person ("reach before") with what this rule
+ * reads ("reach after"), and lists every difference, what is gained first,
+ * with the units by name and what to do about it: give the assignment its unit,
+ * anchor it at a common parent unit, use a second position, or replace a direct
+ * grant with a position. Then it names the assignments without a unit that bring
+ * a unit depth to a person who belongs to several units, whether or not that
+ * person's reach changes, and, for information, the people whose posts bring
+ * different depths in different units.
  * The comparison and the limits it states are `buildRecordReachReport`'s
  * (`@objectstack/plugin-security`), whose "after" is the same function the
  * server answers with.
@@ -226,7 +226,7 @@ export default class MigrateRecordDepth extends Command {
     printInfo(`Database: ${chalk.white(stack.dbLabel)}`);
     if (stack.composition.hostConfigPath) printInfo(`Host config: ${chalk.white(stack.composition.hostConfigPath)}`);
     reads.notice(false);
-    printInfo('Reach before: one depth over all of a person\'s units. Reach after: each post\'s depth on its own, in the post\'s unit.');
+    printInfo('Reach before: what the version without this rule reads for the person. Reach after: what this rule reads, each post\'s depth in the post\'s unit.');
     console.log('');
     printSide(`Reach gained (${report.gaining})`, report.people, 'gained');
     printSide(`Reach lost (${report.losing})`, report.people, 'lost');

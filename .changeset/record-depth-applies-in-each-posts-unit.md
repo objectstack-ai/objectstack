@@ -29,7 +29,7 @@ Metadata-protocol: none
 
 **Unaffected**: a deployment where no assignment names a unit and nobody holds the sets that name one object through more than one post, counting the direct grants, the `everyone` baseline and a membership role as posts. Nothing changes there.
 
-The hierarchy depths are resolved by the `hierarchy-scope-resolver` service. The platform hands it the legs of a depth in the same single call. With a resolver that does not apply them, the units and the manager chain are read as before, and the server log says once per boot, naming what to install, that the registered one does not declare that it does; which write depths count holds with every resolver.
+The hierarchy depths are resolved by the `hierarchy-scope-resolver` service. The platform hands it the legs of a depth in the same single call. A resolver that does not declare that it applies them is asked all the same, and the server log says so once per boot, naming what to install; which write depths count holds with every resolver.
 
 Published surface, all optional or additive:
 
