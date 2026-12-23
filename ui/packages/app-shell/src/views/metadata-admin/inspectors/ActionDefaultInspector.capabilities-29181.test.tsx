@@ -132,7 +132,7 @@ describe('ActionDefaultInspector — script body capabilities (objectstack#29181
       .getAllByRole('checkbox')
       .map((el) => el.closest('label')!.textContent);
     expect(names).toEqual([...HookBodyCapability.options]);
-    expect(within(control).getByText('ctx.api.object(…).insert / update / delete / updateMany / deleteMany / upsert')).toBeInTheDocument();
+    expect(within(control).getByText('ctx.api.object(…).insert / update / updateById / delete')).toBeInTheDocument();
     // The hint names the action, not the hook.
     expect(within(control).getByText(t('engine.inspector.action.capabilitiesHint', 'en-US'))).toBeInTheDocument();
 
