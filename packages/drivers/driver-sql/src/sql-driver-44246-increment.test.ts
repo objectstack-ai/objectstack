@@ -148,6 +148,15 @@ function suite(cell: DialectCell) {
       expect(await driver.incrementById(TABLE, 'r1', { increment: { qty: { by: -9007199254740990, min: 0 } } })).toMatchObject({ qty: 1 });
     });
 
+    it.skipIf(cell.live)('past 2^53 an amount can be lost on a float column, as the contract names', async () => {
+      await driver.update(TABLE, 'r1', { qty: 2 ** 53 });
+      expect(await driver.incrementById(TABLE, 'r1', { increment: { qty: { by: 1 } } })).toMatchObject({ qty: 2 ** 53 });
+    });
+
+    it('a field may be named like a member every object has', async () => {
+      await expect(driver.incrementById(TABLE, 'r1', { increment: { constructor: { by: 1 } } as any })).rejects.not.toThrow(/in both/);
+    });
+
     it('a whole-number column takes whole amounts only', async () => {
       await expect(driver.incrementById(TABLE, 'r1', { increment: { stars: { by: 0.5 } } })).rejects.toThrow(/whole number/);
       expect(await driver.incrementById(TABLE, 'r1', { increment: { stars: { by: 1, max: 5 } } })).toMatchObject({ stars: 3 });
@@ -200,24 +209,63 @@ function suite(cell: DialectCell) {
 
 for (const cell of DIALECT_CELLS) declareDialectCell(cell, 'increment [#44246]', suite);
 
-/** A PostgreSQL table built before number columns were `numeric` still holds `real`. */
-declareDialectCell(PG_CELL, 'increment on a real column [#44246]', (cell) => {
-  it('keeps every digit the column is read with', async () => {
-    const driver = new SqlDriver(cell.config());
-    try {
-      await driver.execute(`drop table if exists ${TABLE}`);
-      await driver.initObjects([SHAPE]);
-      await driver.execute(`alter table ${TABLE} alter column qty type real`);
-      await driver.create(TABLE, { id: 'r1', organization_id: 'org_a', qty: 1234567.9 });
-      expect(await driver.incrementById(TABLE, 'r1', { increment: { qty: { by: -3, min: 0 } } })).toMatchObject({ qty: 1234564.9 });
-      await driver.update(TABLE, 'r1', { qty: 0.7 });
-      expect(await driver.incrementById(TABLE, 'r1', { increment: { qty: { by: -0.7, min: 0 } } })).toMatchObject({ qty: 0 });
-    } finally {
-      await driver.execute(`drop table if exists ${TABLE}`);
-      await driver.disconnect();
-    }
+/**
+ * Tables built before number columns were decimal still hold 4-byte floats.
+ * One keeps about 7 digits: 20000000 less 1 passes `min: 0` and stores 20000000.
+ */
+const floatColumns = (single: string, double: string, decimal: string, type: (column: string, to: string) => string) => (cell: DialectCell) => {
+  let driver: SqlDriver;
+  beforeEach(async () => {
+    driver = new SqlDriver(cell.config());
+    await driver.execute(`drop table if exists ${TABLE}`);
+    await driver.initObjects([SHAPE]);
+    await driver.execute(type('qty', single));
+    await driver.execute(type('value', double));
+    await driver.create(TABLE, { id: 'r1', organization_id: 'org_a', status: 'open', qty: 20000000, value: 12345678901234.56, stars: 2 });
   });
-});
+  afterEach(async () => {
+    await driver.execute(`drop table if exists ${TABLE}`);
+    await driver.disconnect();
+  });
+
+  it('a 4-byte float is refused by name with 501, never sold from without going down', async () => {
+    for (const by of [-1, -0.7]) {
+      await expect(driver.incrementById(TABLE, 'r1', { increment: { stars: { by: 1 }, qty: { by, min: 0 } }, set: { status: 'sold' } }))
+        .rejects.toMatchObject({ code: 'NOT_IMPLEMENTED', status: 501, message: expect.stringMatching(/column 'qty' is a 4-byte float/) });
+    }
+    expect(await driver.findOne(TABLE, { where: { id: 'r1' } })).toMatchObject({ qty: 20000000, status: 'open', stars: 2 });
+  });
+
+  it('is refused on the caller\'s own transaction, which stays usable', async () => {
+    const trx = await driver.beginTransaction();
+    await expect(driver.incrementById(TABLE, 'r1', { increment: { qty: { by: -1 } } }, { transaction: trx })).rejects.toMatchObject({ status: 501 });
+    expect(await driver.incrementById(TABLE, 'r1', { increment: { stars: { by: 1 } } }, { transaction: trx })).toMatchObject({ stars: 3 });
+    await driver.commit(trx);
+  });
+
+  it('the other columns of the table are changed, an 8-byte float with every digit it is read with', async () => {
+    expect(await driver.incrementById(TABLE, 'r1', { increment: { stars: { by: 1 }, value: { by: -0.01, min: 0 } } }))
+      .toMatchObject({ stars: 3, value: 12345678901234.55 });
+  });
+
+  it('works once the column is converted, with no restart', async () => {
+    await expect(driver.incrementById(TABLE, 'r1', { increment: { qty: { by: -1 } } })).rejects.toMatchObject({ status: 501 });
+    await driver.execute(type('qty', decimal));
+    expect(await driver.incrementById(TABLE, 'r1', { increment: { qty: { by: -1, min: 0 } } })).toMatchObject({ qty: 19999999 });
+  });
+
+  it('reads the catalog once for a table without one', async () => {
+    await driver.execute(type('qty', decimal));
+    const asked: string[] = [];
+    (driver as any).knex.on('query', ({ sql }: { sql: string }) => { if (/pg_attribute|information_schema/.test(sql)) asked.push(sql); });
+    for (let i = 0; i < 3; i++) await driver.incrementById(TABLE, 'r1', { increment: { qty: { by: -1 } } });
+    expect(asked).toHaveLength(1);
+  });
+};
+declareDialectCell(PG_CELL, 'increment on float columns [#44246]',
+  floatColumns('real', 'double precision', 'numeric', (column, to) => `alter table ${TABLE} alter column ${column} type ${to}`));
+declareDialectCell(MYSQL_CELL, 'increment on float columns [#44246]',
+  floatColumns('float', 'double', 'decimal(65,30)', (column, to) => `alter table ${TABLE} modify ${column} ${to}`));
 
 describe('sql-driver: incrementById finds its table and columns as update() does [#44246]', () => {
   let driver: any;

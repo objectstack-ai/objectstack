@@ -10,18 +10,17 @@
  * ## The sum, per dialect
  *
  * The sum is written once ({@link sumSql}) and used in `SET` and in every
- * bound, so the number judged is the number stored.
+ * bound, so the number judged is the number stored in every column this driver
+ * builds. An external column with fewer decimals than the amount rounds the sum
+ * as it stores it.
  *
- * - **PostgreSQL**: exact decimal. The column goes through `text`, because a
- *   table built before number columns were `numeric` still holds `real`, and
- *   `real::numeric` keeps 6 digits only (1234567.9 becomes 1234570) where
- *   `real::text` keeps the value as it is read. For `numeric` and `integer`
- *   the detour changes nothing.
+ * - **PostgreSQL**: exact decimal. The column goes through `text`, because an
+ *   external `double precision` cast to `numeric` keeps 15 digits only, where
+ *   its text keeps the value as it is read. For `numeric` and `integer` the
+ *   detour changes nothing.
  * - **MySQL**: exact decimal, `DECIMAL(65,30)`, the width number columns have.
  *   The amount is cast too: the client writes 1e-7 into the statement as a
- *   float literal, which would make the whole sum a float. A table built
- *   before number columns were `DECIMAL` still holds `FLOAT`, whose stored
- *   0.7 is 0.699999988: there, taking the whole 0.7 with `min: 0` is refused.
+ *   float literal, which would make the whole sum a float.
  * - **SQLite**: the column is a float, and `q + ?` alone is wrong at a bound:
  *   0.3 less 0.1 three times leaves 0.09999999999999998 before the last step,
  *   and `min: 0` refuses it. A sum of two decimals has no more decimal places
@@ -32,12 +31,18 @@
  *   1000000.1 - 1000000. Numbers of up to 15 digits come out exact; past that
  *   the last digit is the float's own.
  *
+ * A 4-byte float (`real`, MySQL's `FLOAT`), which a table built before number
+ * columns were decimal still holds, is refused before the statement
+ * ({@link refuseSingleFloats}). It keeps about 7 digits: 20000000 less 1 passes
+ * `min: 0` and stores 20000000 again, a sale that takes nothing from the stock.
+ *
  * ## The row
  *
  * PostgreSQL and SQLite answer the row from the statement (`RETURNING`). MySQL
  * has none, so the row is read back inside the same transaction, where it is
  * still locked and no other writer can have moved it. `null` tells the caller
  * that nothing was written, so a written row that cannot be read back throws.
+ * The read-back goes by `id`, which the table must keep unique, as for `update`.
  *
  * SQL Server and Oracle are not measured and are refused, before any statement.
  */
@@ -57,12 +62,59 @@ import { orValueRefusal } from './sql-driver-value-refusal.js';
 function incrementNotImplementedError(): Error {
   const err = new Error(
     'Changing a number by an amount in one statement is not implemented on this database. Nothing was written. ' +
-      'Keep the object on PostgreSQL, MySQL or SQLite, or write the field with update().',
-  ) as Error & { code?: string; status?: number };
-  err.code = StandardErrorCode.enum.NOT_IMPLEMENTED;
-  err.status = 501;
-  return err;
+      'Keep the object on PostgreSQL, MySQL or SQLite. Reading the number and writing it with update() does not ' +
+      'guard against a second writer.',
+  );
+  return Object.assign(err, { code: StandardErrorCode.enum.NOT_IMPLEMENTED, status: 501 });
 }
+
+/** By knex client, the tables read and found to hold no 4-byte float. One that holds some is read again, so converting it is enough. */
+const tablesWithoutSingleFloats = new WeakMap<object, Set<string>>();
+
+/** Every column of a table, and whether it is a 4-byte float. `to_regclass` finds the table as the statement does. */
+const SINGLE_FLOATS = {
+  pg: `SELECT a.attname::text AS name, COALESCE(NULLIF(t.typbasetype, 0), t.oid) = 'real'::regtype AS single
+         FROM pg_catalog.pg_attribute a JOIN pg_catalog.pg_type t ON t.oid = a.atttypid
+        WHERE a.attrelid = to_regclass(?) AND a.attnum > 0 AND NOT a.attisdropped`,
+  mysql: `SELECT COLUMN_NAME AS name, DATA_TYPE = 'float' AS single FROM information_schema.COLUMNS
+           WHERE TABLE_SCHEMA = COALESCE(?, DATABASE()) AND TABLE_NAME = ?`,
+};
+
+/** Refuse (NOT_IMPLEMENTED / 501) a column that is a 4-byte float, by its type in the database. Read once per table. */
+async function refuseSingleFloats(
+  dialect: 'pg' | 'mysql',
+  knex: Knex,
+  object: string,
+  columns: readonly string[],
+  builder: Knex.QueryBuilder,
+  options?: DriverOptions,
+): Promise<void> {
+  const { _single } = builder as Knex.QueryBuilder & { _single: { table: string; schema?: string } };
+  // A remote name may spell its schema (`sales.orders`), which knex splits in the statement.
+  const path = [...(_single.schema ? [_single.schema] : []), ..._single.table.split('.')];
+  const key = JSON.stringify(path);
+  const clean = tablesWithoutSingleFloats.get(knex.client) ?? new Set<string>();
+  tablesWithoutSingleFloats.set(knex.client, clean);
+  if (clean.has(key)) return;
+  const bindings = dialect === 'pg'
+    ? [path.map((part) => `"${part.replace(/"/g, '""')}"`).join('.')]
+    : [path.length > 1 ? path[path.length - 2]! : null, path[path.length - 1]!];
+  // On the caller's own connection inside its transaction: a second one could wait on a pool the transaction holds.
+  const answer = await ((options?.transaction ?? knex) as Pick<Knex, 'raw'>).raw(SINGLE_FLOATS[dialect], bindings as Knex.RawBinding[]);
+  const rows = (dialect === 'pg' ? answer.rows : answer[0]) as Array<{ name: string; single: unknown }>;
+  const singles = rows.filter((row) => row.single).map((row) => row.name.toLowerCase());
+  if (rows.length > 0 && singles.length === 0) clean.add(key);
+  const refused = columns.filter((column) => singles.includes(column.toLowerCase()));
+  if (refused.length === 0) return;
+  const err = new Error(
+    `incrementById('${object}'): column ${refused.map((column) => `'${column}'`).join(', ')} is a 4-byte float, which keeps about 7 digits, ` +
+      'so a change could be lost. Nothing was written. ' +
+      `Convert the column to ${dialect === 'pg' ? 'numeric' : 'DECIMAL(65,30)'} first.`,
+  );
+  throw Object.assign(err, { code: StandardErrorCode.enum.NOT_IMPLEMENTED, status: 501 });
+}
+
+const hasOwn = (bag: object, key: string): boolean => Object.prototype.hasOwnProperty.call(bag, key);
 
 /** A change the caller spelled wrong is refused before any statement: a plain error, for the developer. */
 function assertChange(object: string, change: DriverIncrementChange, columns: Pick<AggregationHost, 'aggregandColumnClassOf'>): void {
@@ -71,14 +123,15 @@ function assertChange(object: string, change: DriverIncrementChange, columns: Pi
   };
   const entries = Object.entries(change?.increment ?? {});
   if (entries.length === 0) wrong('`increment` names no field.');
-  if ('id' in change.increment || 'id' in (change.set ?? {})) wrong('a row keeps its `id`: take it out of the change.');
+  const set = change.set ?? {};
+  if (hasOwn(change.increment, 'id') || hasOwn(set, 'id')) wrong('a row keeps its `id`: take it out of the change.');
   for (const [field, { by, min, max }] of entries as Array<[string, DriverIncrement]>) {
     if (typeof by !== 'number' || !Number.isFinite(by) || by === 0) wrong(`\`by\` of '${field}' must be a finite number other than 0.`);
     for (const [name, bound] of [['min', min], ['max', max]] as const) {
       if (bound !== undefined && (typeof bound !== 'number' || !Number.isFinite(bound))) wrong(`\`${name}\` of '${field}' must be a finite number.`);
     }
     if (min !== undefined && max !== undefined && min > max) wrong(`\`min\` of '${field}' is above its \`max\`.`);
-    if (field in (change.set ?? {})) wrong(`'${field}' is in both \`increment\` and \`set\`.`);
+    if (hasOwn(set, field)) wrong(`'${field}' is in both \`increment\` and \`set\`.`);
     // PostgreSQL and MySQL round a decimal assigned to an integer column, silently.
     if (columns.aggregandColumnClassOf(object, field) === 'integral' && !Number.isInteger(by)) wrong(`\`by\` of '${field}' must be a whole number: its column stores whole numbers.`);
   }
@@ -116,11 +169,11 @@ function sumSql(dialect: 'pg' | 'mysql' | 'sqlite', column: string, by: number):
 
 /**
  * The body of `SqlDriver#incrementById`; `IDataDriver.incrementById` is its
- * contract. `row` is what the by-id `update` reads of the driver, `filter` what
+ * contract. `this` is what the by-id `update` reads of the driver, `filter` what
  * the predicate `updateMany` reads, `columns` the declared class of a column.
  */
 export async function incrementById(
-  row: SequenceSemanticsHost,
+  this: SequenceSemanticsHost,
   filter: BulkOperationsHost,
   columns: Pick<AggregationHost, 'aggregandColumnClassOf'>,
   object: string,
@@ -128,39 +181,40 @@ export async function incrementById(
   change: DriverIncrementChange,
   options?: DriverOptions,
 ): Promise<Record<string, unknown> | null> {
-  const dialect = row.isPostgres ? 'pg' : row.isMysql ? 'mysql' : row.isSqlite ? 'sqlite' : undefined;
+  const dialect = this.isPostgres ? 'pg' : this.isMysql ? 'mysql' : this.isSqlite ? 'sqlite' : undefined;
   if (dialect === undefined) throw incrementNotImplementedError();
   assertChange(object, change, columns);
 
   // MySQL reads the row back, and only a transaction keeps other writers off it until then.
   if (dialect === 'mysql' && !options?.transaction) {
-    return row.knex.transaction((trx) => incrementById(row, filter, columns, object, id, change, { ...options, transaction: trx }));
+    return this.knex.transaction((trx) => incrementById.call(this, filter, columns, object, id, change, { ...options, transaction: trx }));
   }
 
   // What `update` and `updateMany` settle before a key or a filter is bound.
-  await assertExactKeys(row, object, [id], options);
+  await assertExactKeys(this, object, [id], options);
   if (change.where) {
     await primeFixedReadLeafKeyTypes(filter, object, change.where, options);
     await primeKeyColumnTypes(filter, object, change.where, options);
   }
-  row.auditMissingTenant(object, 'update', options);
+  this.auditMissingTenant(object, 'update', options);
 
-  const formatted = row.applyWriteColumnMap(object, row.formatInput(object, change.set ?? {}));
-  const idColumn = row.remoteColumn(object, 'id', 'id');
+  const formatted = this.applyWriteColumnMap(object, this.formatInput(object, change.set ?? {}));
+  const idColumn = this.remoteColumn(object, 'id', 'id');
   const sums = Object.entries(change.increment).map(([field, { by, min, max }]) => {
-    const column = row.remoteColumn(object, field, field);
+    const column = this.remoteColumn(object, field, field);
     return { column, by, min, max, ...sumSql(dialect, column, by) };
   });
   const bound = dialect === 'pg' ? 'CAST(? AS numeric)' : dialect === 'mysql' ? 'CAST(? AS DECIMAL(65,30))' : '?';
   const bind = (value: number): Knex.RawBinding => (dialect === 'sqlite' ? value : String(value));
 
   let written: Record<string, any> | undefined;
-  for (const target of row.rotationShardsOf(object) ?? [object]) {
+  for (const target of this.rotationShardsOf(object) ?? [object]) {
     const address = (issueOptions?: DriverOptions): Knex.QueryBuilder => {
-      const builder = row.getBuilder(target, issueOptions).where(idColumn, id);
-      row.applyTenantScope(builder, object, issueOptions);
+      const builder = this.getBuilder(target, issueOptions).where(idColumn, id);
+      this.applyTenantScope(builder, object, issueOptions);
       return builder;
     };
+    if (dialect !== 'sqlite') await refuseSingleFloats(dialect, this.knex, object, sums.map(({ column }) => column), address(options), options);
     // One definition of the statement, for the speculative stamp and its retry.
     const issue = async (payload: Record<string, any>, issueOptions?: DriverOptions): Promise<number> => {
       const builder = address(issueOptions);
@@ -172,31 +226,31 @@ export async function incrementById(
         builder.whereNotNull(column);
         if (min !== undefined) builder.whereRaw(`${sql} >= ${bound}`, [...bindings, bind(min)]);
         if (max !== undefined) builder.whereRaw(`${sql} <= ${bound}`, [...bindings, bind(max)]);
-        values[column] = row.knex.raw(sql, bindings);
+        values[column] = this.knex.raw(sql, bindings);
         amounts[column] = by;
       }
       if (dialect === 'mysql') {
-        return orValueRefusal(row, object, [amounts], builder.update(values) as unknown as Promise<number>);
+        return orValueRefusal(this, object, [amounts], builder.update(values) as unknown as Promise<number>);
       }
-      const rows = await orValueRefusal(row, object, [amounts], builder.update(values).returning('*') as unknown as Promise<Record<string, any>[]>);
+      const rows = await orValueRefusal(this, object, [amounts], builder.update(values).returning('*') as unknown as Promise<Record<string, any>[]>);
       written = rows[0];
       return rows.length;
     };
 
-    const stamping = row.stampsUpdatedAt(object) && !row.keepSuppliedUpdatedAt(formatted, options);
-    const payload = stamping ? { ...formatted, updated_at: row.updatedAtStamp() } : formatted;
-    const count = stamping && row.updatedAtStampIsPresumed(object)
-      ? await row.updateWithPresumedTimestamp(object, payload, options, issue)
+    const stamping = this.stampsUpdatedAt(object) && !this.keepSuppliedUpdatedAt(formatted, options);
+    const payload = stamping ? { ...formatted, updated_at: this.updatedAtStamp() } : formatted;
+    const count = stamping && this.updatedAtStampIsPresumed(object)
+      ? await this.updateWithPresumedTimestamp(object, payload, options, issue)
       : await issue(payload, options);
     if (count === 0) continue;
     if (dialect === 'mysql') {
       // A `set` that moves the row to another organization takes it out of the caller's scope: read it where it is now.
-      const tenantField = row.resolveTenantField(object);
+      const tenantField = this.resolveTenantField(object);
       const moved = tenantField ? change.set?.[tenantField] : undefined;
       written = await address(moved === undefined ? options : { ...options, tenantId: moved as string, tenantIds: undefined }).first();
     }
     if (!written) throw new Error(`incrementById('${object}'): the row was written but could not be read back. Roll the transaction back; do not read this as refused.`);
-    return row.formatOutput(object, written);
+    return this.formatOutput(object, written);
   }
   return null;
 }

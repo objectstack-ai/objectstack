@@ -3286,7 +3286,7 @@ export class TursoDriver extends SqlDriver {
         '`incrementById()`',
         'the number was not changed and nothing was sent.',
         'The transport has no statement for it yet, and the inherited one runs on a Knex connection remote mode does not have.',
-        'Use the local or embedded-replica transport, or write the field with `update()`.',
+        'Use the local or embedded-replica transport. Reading the number and writing it with `update()` does not guard against a second writer.',
       );
     }
     return super.incrementById(object, id, change, options);

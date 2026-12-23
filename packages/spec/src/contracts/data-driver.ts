@@ -325,12 +325,12 @@ export interface IDataDriver {
   updateMany?(object: string, query: DriverQuery, data: Record<string, unknown>, options?: DriverOptions): Promise<number>;
 
   /**
-   * Change number fields of one row by an amount, in ONE statement (optional).
+   * Change number fields of one row by an amount, as ONE atomic change (optional).
    *
    * Reading a number, adding to it and writing it back loses changes: two
-   * buyers of the last unit both read 1 and both write 0. Here the database
-   * does the arithmetic and the check, so of many concurrent calls exactly as
-   * many succeed as the bound allows.
+   * buyers of the last unit both read 1 and both write 0. Here no other writer
+   * comes between the check and the write, so of many concurrent calls exactly
+   * as many succeed as the bound allows.
    *
    * - **All or nothing.** Every field of `increment` and `set` is written, or
    *   none is. `updated_at` is stamped as `update()` stamps it.
@@ -346,14 +346,16 @@ export interface IDataDriver {
    *   passes `min: 0`. A database that stores a float (SQLite) is exact while
    *   the stored number, the amount and the result have at most 15 digits,
    *   counted at the longer scale: 12.5 less 0.0000001 has 9.
-   * - **Two limits.** Past 2^53 (9007199254740992) a JavaScript number, and a
-   *   float column, no longer hold every whole number, so an amount can be
-   *   lost: adding 1 there changes nothing on SQLite and still answers the row.
-   *   And a MySQL table old enough to hold `FLOAT` columns stores 0.7 as
-   *   0.699999988, so taking all of it with `min: 0` answers `null`.
-   * - **Never read-then-write.** A driver that cannot do this in one statement
-   *   omits the member, or refuses the call (`NOT_IMPLEMENTED` / 501) where one
-   *   class serves a backend that can and one that cannot.
+   * - **The number written is the number judged.** A driver refuses a column
+   *   it knows would round the result away (`NOT_IMPLEMENTED` / 501), such as a
+   *   4-byte float, which stores 20000000 less 1 as 20000000. Past 2^53
+   *   (9007199254740992) a JavaScript number, and an 8-byte float column, no
+   *   longer hold every whole number, so an amount can be lost there: adding 1
+   *   changes nothing on SQLite and still answers the row.
+   * - **No other writer in between.** A driver that cannot keep that omits the
+   *   member, or refuses the call (`NOT_IMPLEMENTED` / 501) where one class
+   *   serves a backend that can and one that cannot. A read followed by a
+   *   separate write does not keep it.
    *
    * Field rules are not judged here: whether the field may be changed, and what
    * its declaration allows, is the caller's to settle before the call.
