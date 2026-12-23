@@ -127,7 +127,7 @@
 
 import { createFieldPresenceProbe } from '@objectstack/metadata-core';
 import type { ApprovalActionKind } from '@objectstack/spec/contracts';
-import { translateObject, type ObjectLike, type ResolveOptions, type TranslationBundle } from '@objectstack/spec/system';
+import { itemOwnerPackageId, translateObject, type ObjectLike } from '@objectstack/spec/system';
 import { pinnedEquality } from './payload-predicate-guard.js';
 import { APPROVAL_REQUEST_OBJECT, type MiddlewareEngine } from './payload-redaction-middleware.js';
 import { REQUEST_READ_OPS, type RequestVisibilitySource } from './request-read-gate.js';
@@ -135,8 +135,10 @@ import { fieldListOf, resolveReadableSnapshotFields, type FieldVisibilitySource 
 import { approvalMessageKey, interpolate } from './approval-notification-text.js';
 import {
   flowNameOfProcess,
+  metaLabelTranslation,
   negotiatedReaderLocale,
   readerLabelsFor,
+  type MetaLabelTranslation,
   type ReaderLabelI18n,
   type ReaderLabels,
   type ReaderObjectSource,
@@ -671,40 +673,6 @@ export function localizeApprovalActivityRow(
   if (line) row.summary = line.slice(0, SUMMARY_MAX);
 }
 
-/** What a field's label is translated with: the bundle and the metadata route's `ResolveOptions`. */
-interface FieldLabelTranslation {
-  bundle: TranslationBundle | undefined;
-  options: ResolveOptions;
-}
-
-/**
- * [#40399] The bundle and options `GET /meta/object` translates an object's
- * fields with, for a reader in `locale` (already negotiated): the glue
- * `reader-locale-labels.ts` builds around `translateObject` for the object's
- * own label, restated here for the field's (that module exposes the object's
- * label only). `undefined` for a service that cannot hand its translations
- * over.
- */
-function fieldLabelTranslation(service: ReaderLabelI18n, locale: string): FieldLabelTranslation | undefined {
-  if (typeof service.getLocales !== 'function' || typeof service.getTranslations !== 'function') return undefined;
-  const bundle: Record<string, unknown> = {};
-  for (const code of service.getLocales()) {
-    const data = service.getTranslations(code);
-    if (data && typeof data === 'object') bundle[code] = data;
-  }
-  const fallback = typeof service.getFallbackLocale === 'function' ? service.getFallbackLocale() : undefined;
-  const source = typeof service.getSourceLocale === 'function' ? service.getSourceLocale() : undefined;
-  const authored = typeof source === 'string' && source.length > 0
-    ? source
-    : typeof service.getDefaultLocale === 'function' ? service.getDefaultLocale() : undefined;
-  const options: ResolveOptions = {
-    locale,
-    ...(typeof fallback === 'string' && fallback.length > 0 ? { fallbackChain: [fallback] } : {}),
-    ...(typeof authored === 'string' && authored.length > 0 ? { defaultLocale: authored } : {}),
-  };
-  return { bundle: Object.keys(bundle).length > 0 ? (bundle as TranslationBundle) : undefined, options };
-}
-
 /** One field of an object's served definition, `undefined` when it serves none by that name. */
 function servedFieldDef(objects: ReaderObjectSource | undefined, object: string, field: string): Record<string, unknown> | undefined {
   try {
@@ -745,7 +713,7 @@ export function restoredFieldLabelsFor(
   requested: string | undefined,
   objects: ReaderObjectSource | undefined,
 ): (object: string, field: string) => string {
-  let translation: { value: FieldLabelTranslation | undefined } | undefined;
+  let translation: { value: MetaLabelTranslation | undefined } | undefined;
   const seen = new Map<string, string>();
   return (object, field) => {
     const key = `${object}.${field}`;
@@ -755,12 +723,15 @@ export function restoredFieldLabelsFor(
     let label = text(def?.label) ?? field;
     if (def && service && typeof requested === 'string' && requested.length > 0) {
       try {
-        translation ??= { value: fieldLabelTranslation(service, negotiatedReaderLocale(service, requested)) };
+        translation ??= { value: metaLabelTranslation(service, negotiatedReaderLocale(service, requested)) };
         if (translation.value) {
-          const { bundle, options } = translation.value;
+          const { bundle, optionsFor } = translation.value;
           const packagedBase = packagedBaseOf(objects, object);
           const doc: ObjectLike = { name: object, fields: { [field]: def } };
-          const out = translateObject(doc, bundle, { ...options, ...(packagedBase !== undefined ? { packagedBase } : {}) });
+          const out = translateObject(doc, bundle, {
+            ...optionsFor(itemOwnerPackageId(packagedBase, objects?.getSchema?.(object))),
+            ...(packagedBase !== undefined ? { packagedBase } : {}),
+          });
           label = text((out.fields as Record<string, { label?: unknown }> | undefined)?.[field]?.label) ?? label;
         }
       } catch {
@@ -802,7 +773,7 @@ export function bindApprovalActivityLocale(
     let labels: ReaderLabels | undefined;
     try {
       i18n = getI18n();
-      labels = readerLabelsFor(i18n, context.locale);
+      labels = readerLabelsFor(i18n, context.locale, engine);
     } catch {
       // The i18n service is optional and late-bound: the stored line stands.
       labels = undefined;

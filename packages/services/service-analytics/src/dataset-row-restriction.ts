@@ -3,10 +3,11 @@
 /**
  * [#42678] Whether a row-level restriction applied to one dataset answer: the
  * slot `query_dataset` hands to `AnalyticsService.queryDataset`, and the one
- * fact its `sourceLine` reads back out of it.
+ * fact its answer reads back out of it. `provenance.scope` reads the slot, and
+ * the answer's `sourceLine` is composed from `provenance`.
  *
  * The service writes it where it resolves the read scopes it runs the query
- * under (`AnalyticsService.callCtx`), so the sentence and the statement come
+ * under (`AnalyticsService.callCtx`), so the stated scope and the statement come
  * from one resolution. Judged over the objects the query READS — the base
  * object, every object a named member or filter reaches, every relation a
  * condition nests into — and not over a declared join the query never uses,

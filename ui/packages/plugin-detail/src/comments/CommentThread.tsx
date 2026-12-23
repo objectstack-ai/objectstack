@@ -14,6 +14,7 @@ import { useDetailTranslation } from '../useDetailTranslation';
 import { CommentAuthorAvatar } from '../CommentAuthorAvatar';
 import { CommentComposer } from './CommentComposer';
 import { CommentItem } from './CommentItem';
+import { CommentMentionLabelsContext, knownMentionLabels } from './CommentText';
 import { latestRepliers, threadResolvable, threadResolved, type CommentThreadData } from './commentThreads';
 import type { RecordCommentsData } from './useRecordComments';
 
@@ -191,6 +192,13 @@ export const CommentThread: React.FC<RecordCommentThreadProps> = ({
   // a mention list the composer already loaded is used too, never read for it.
   const resolvedBy = resolved ? resolverName(root, comments.mentionSuggestions) : undefined;
 
+  // The people a comment of the thread may name whole (objectstack#43734).
+  const { mentionSuggestions } = comments;
+  const mentionLabels = React.useMemo(
+    () => knownMentionLabels(mentionSuggestions, [root, ...replies]),
+    [mentionSuggestions, root, replies],
+  );
+
   const openReply = React.useCallback(() => {
     if (mode !== 'expand') {
       onOpen?.();
@@ -250,8 +258,8 @@ export const CommentThread: React.FC<RecordCommentThreadProps> = ({
   const itemOf = (item: FeedItem, isRoot: boolean, footer?: React.ReactNode, itemClassName?: string) => {
     const actions = renderActions || itemInteraction ? actionsOf(item, isRoot) : undefined;
     return (
+    <CommentMentionLabelsContext.Provider key={String(item.id)} value={mentionLabels}>
     <CommentItem
-      key={String(item.id)}
       item={item}
       className={itemClassName}
       actions={actions && renderActions?.(actions)}
@@ -270,6 +278,7 @@ export const CommentThread: React.FC<RecordCommentThreadProps> = ({
       footer={footer}
       targeted={targetId != null && String(item.id) === targetId}
     />
+    </CommentMentionLabelsContext.Provider>
     );
   };
 

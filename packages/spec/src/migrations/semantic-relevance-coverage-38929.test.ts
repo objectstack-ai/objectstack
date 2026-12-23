@@ -250,6 +250,10 @@ const STAYS_LISTED: Readonly<Record<string, { readonly class: StaysListedClass; 
     class: 'deployment',
     why: 'its check previews the deployment\'s protocol switch over the forms it stores',
   },
+  '19:webhook-without-triggers-refused-at-save': {
+    class: 'deployment',
+    why: 'saves, publishes and installs on a running server, and the webhooks it stores',
+  },
 };
 
 const STAYS_LISTED_CLASSES: readonly StaysListedClass[] = ['code', 'deployment', 'every-stack'];
@@ -330,6 +334,7 @@ const ACTION_BODY = [
   'action-body-regexp-literal-token-refused',
   'body-delete-options-invalid-refused',
   'body-regexp-pattern-refused',
+  'body-unrunnable-writes-refused',
   'body-update-fields-as-options-refused',
   'hook-action-body-system-identity-assignment-update-by-id-refused',
   'hook-and-action-bodies-calling-an-ungranted-gate-refused',
@@ -464,6 +469,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
       'before-insert-hook-stamped-column-ordering-by-priority',
       'body-delete-options-invalid-refused',
       'body-regexp-pattern-refused',
+      'body-unrunnable-writes-refused',
       'body-update-fields-as-options-refused',
       'flow-hook-condition-stamped-column-null-guard-at-build',
       'hook-action-body-system-identity-assignment-update-by-id-refused',
