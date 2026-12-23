@@ -4,8 +4,10 @@
 
 fix(objectql): `today()` in a validation rule names the day in the business time zone, not the UTC day
 
-Clause-②: no
+Clause-②: yes (widening)
 Metadata-protocol: none
+
+The widening: the exported `EvaluateRulesOptions` takes an optional `timezone`, the zone `evaluateValidationRules` names the day in. A caller that leaves it out gets the UTC day, as before.
 
 A deployment or organization with a time zone set computed `today()` in a formula field and in a default as the day in that zone, and `today()` in a rule as the UTC day. For some hours of every day the two disagreed. With the rule `record.close_date < today()`, a user in Los Angeles was refused their own today in the evening, and a user in Shanghai could save yesterday's date before eight in the morning.
 
