@@ -205,7 +205,7 @@ const manifest = {
       description: 'sk-... — issued at dashscope.console.aliyun.com.',
       visible: on('dashscope') },
     { type: 'text', key: 'dashscope_model', label: 'Model', required: false,
-      default: 'qwen3.7-plus',
+      default: 'qwen-plus',
       description: 'Examples: qwen3.7-plus, qwen4-max, qwen3.8-flash.',
       visible: on('dashscope') },
     modelList('dashscope'),
