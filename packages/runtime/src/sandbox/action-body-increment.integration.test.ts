@@ -68,7 +68,7 @@ for (const cell of CELLS) {
         e.registerDriver(driver as any, true);
         await e.init();
         e.registry.registerObject(OBJECT as any);
-        for (const id of ['a', 'b', 'c']) await e.insert(STOCK, { id, name: id, qty: 5 }, SYS as any);
+        for (const id of ['a', 'b', 'c']) await e.insert(STOCK, { id, name: id, qty: 5 }, SYS);
         let begun = 0;
         const begin = driver.beginTransaction.bind(driver);
         driver.beginTransaction = (...args) => { begun += 1; return begin(...args); };
@@ -77,7 +77,7 @@ for (const cell of CELLS) {
         const run = (source: string) => actionBodyRunnerFactory(new QuickJSScriptRunner(), { ql: e, appId: 'abi' })({
           name: 'abi_post', objectName: STOCK, type: 'script', body: { language: 'js', source, capabilities: ['api.write', 'api.transaction'] },
         })!({ recordId: 'a', record: {}, executionContext: context, api: e.createContext(context as any) } as any);
-        const stock = async () => Object.fromEntries(((await e.find(STOCK, SYS as any)) as any[]).map((r) => [r.id, Number(r.qty)]));
+        const stock = async () => Object.fromEntries(((await e.find(STOCK, SYS)) as any[]).map((r) => [r.id, Number(r.qty)]));
         return { run, stock, begun: () => begun };
       }
 
