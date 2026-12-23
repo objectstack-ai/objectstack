@@ -111,7 +111,11 @@ export function AssistantTopBarButton({ className, iconOnly = false }: Assistant
   // from its content; the button still reads them as its description, which
   // names the marker by id.
   const marker = planPending ? (
-    <span aria-hidden="true" className="absolute right-1 top-1 flex size-2.5" data-testid="topbar-ai-assistant-plan-pending">
+    <span
+      aria-hidden="true"
+      className={cn('absolute flex size-2.5', phone ? 'right-1 top-1' : 'right-0.5 top-0.5')}
+      data-testid="topbar-ai-assistant-plan-pending"
+    >
       <span className="size-2.5 rounded-full bg-amber-500 ring-2 ring-background" />
       <span id={markerId} className="sr-only">
         {t('console.ai.dock.planAwaitingApproval')}

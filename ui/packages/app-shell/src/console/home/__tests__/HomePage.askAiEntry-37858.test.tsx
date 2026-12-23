@@ -11,6 +11,11 @@
  * real `useAgents` does); the entry is observed, not run.
  */
 
+// Loaded here so that no case pays a dependency's first load inside its own clock
+// (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import React from 'react';
