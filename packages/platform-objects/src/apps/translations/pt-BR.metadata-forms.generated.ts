@@ -1541,7 +1541,11 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Campo"
       },
       "sort.order": {
-        label: "Direção"
+        label: "Direção",
+        options: {
+          asc: "Crescente",
+          desc: "Decrescente"
+        }
       },
       searchableFields: {
         label: "Campos pesquisáveis",
@@ -1870,7 +1874,11 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Campo"
       },
       "interfaceConfig.sort.order": {
-        label: "Direção"
+        label: "Direção",
+        options: {
+          asc: "Crescente",
+          desc: "Decrescente"
+        }
       },
       "interfaceConfig.levels": {
         label: "Níveis",
@@ -2955,7 +2963,11 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Ordenar por"
       },
       "order.direction": {
-        label: "Direção"
+        label: "Direção",
+        options: {
+          asc: "Crescente",
+          desc: "Decrescente"
+        }
       },
       drilldown: {
         label: "Detalhamento",
@@ -2995,6 +3007,16 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "blocks.order": {
         label: "Ordem"
+      },
+      "blocks.order.by": {
+        label: "Ordenar por"
+      },
+      "blocks.order.direction": {
+        label: "Direção",
+        options: {
+          asc: "Crescente",
+          desc: "Decrescente"
+        }
       },
       runtimeFilter: {
         label: "Filtro em tempo de execução",

@@ -15,12 +15,12 @@
  *
  *  1. the copies cannot drift from the pack: each option map in
  *     `ZH_CN_SPEC_FORMS` equals the pack's map byte for byte, and every option
- *     each of the eight selects renders under zh-CN reads the pack's name (the
+ *     each of these selects renders under zh-CN reads the pack's name (the
  *     dashboard's map lives in `./metadata-form-i18n.ts`, so it is pinned
  *     through the form it renders);
- *  2. the pack names options on no ninth row of these forms, so a new one is
+ *  2. the pack names options on no other row of these forms, so a new one is
  *     copied here rather than missed (the column's align, pinned and summary
- *     selects joined as rows six to eight, #42078);
+ *     selects joined with #42078, the sort directions with #39768);
  *  3. per form, one zh-CN option name reaches the form the inspector renders;
  *  4. CONTROL: under en the same option keeps the spec's English.
  */
@@ -36,6 +36,7 @@ import type { FormViewSpec } from './SchemaForm.js';
 import { getPageForm } from './page-schema.js';
 import { getReportForm } from './report-schema.js';
 import { getDashboardForm } from './dashboard-schema.js';
+import { getViewForm } from './view-schema.js';
 import { getListColumnForm } from './inspectors/ViewColumnInspector.js';
 import { ZH_CN_SPEC_FORMS } from './metadata-form-zh-cn.js';
 
@@ -82,7 +83,7 @@ const labelOf = (form: FormViewSpec | undefined, path: string, value: string) =>
   optionsAt(form, path).find((o) => o.value === value)?.label;
 
 /**
- * The eight selects the platform pack names options for, on these forms: the
+ * The selects the platform pack names options for, on these forms: the
  * pack's path, the form the console renders it in, and the path in that form
  * (the column inspector's form is the `columns` row's children, so its path
  * drops the `columns.` head).
@@ -96,6 +97,10 @@ const ROWS: Array<[type: string, path: string, form: (locale: string) => FormVie
   ['view', 'columns.align', getListColumnForm, 'align'],
   ['view', 'columns.pinned', getListColumnForm, 'pinned'],
   ['view', 'columns.summary', getListColumnForm, 'summary'],
+  ['view', 'sort.order', getViewForm, 'sort.order'],
+  ['page', 'interfaceConfig.sort.order', getPageForm, 'interfaceConfig.sort.order'],
+  ['report', 'order.direction', getReportForm, 'order.direction'],
+  ['report', 'blocks.order.direction', getReportForm, 'blocks.order.direction'],
 ];
 
 describe('#37607 — curated inspectors name a select’s options under zh-CN', () => {
@@ -110,6 +115,10 @@ describe('#37607 — curated inspectors name a select’s options under zh-CN', 
         'view:columns.align',
         'view:columns.pinned',
         'view:columns.summary',
+        'view:sort.order',
+        'page:interfaceConfig.sort.order',
+        'report:order.direction',
+        'report:blocks.order.direction',
       ].sort(),
     );
     for (const [type, path, options] of rows) {
@@ -145,6 +154,7 @@ describe('#37607 — curated inspectors name a select’s options under zh-CN', 
     expect(labelOf(getListColumnForm('zh-CN'), 'align', 'center')).toBe('居中');
     expect(labelOf(getListColumnForm('zh-CN'), 'pinned', 'left')).toBe('左侧');
     expect(labelOf(getListColumnForm('zh-CN'), 'summary', 'count_empty')).toBe('空值数');
+    expect(labelOf(getViewForm('zh-CN'), 'sort.order', 'desc')).toBe('降序');
   });
 
   it('CONTROL — under en the same options keep the spec’s English', () => {
@@ -154,5 +164,6 @@ describe('#37607 — curated inspectors name a select’s options under zh-CN', 
     expect(labelOf(getListColumnForm('en-US'), 'prefix.type', 'badge')).toBe('Badge');
     expect(labelOf(getListColumnForm('en-US'), 'align', 'center')).toBe('Center');
     expect(labelOf(getListColumnForm('en-US'), 'summary', 'count_empty')).toBe('Count empty');
+    expect(labelOf(getViewForm('en-US'), 'sort.order', 'desc')).toBe('Descending');
   });
 });

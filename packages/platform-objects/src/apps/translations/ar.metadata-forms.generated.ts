@@ -1541,7 +1541,11 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "الحقل"
       },
       "sort.order": {
-        label: "الاتجاه"
+        label: "الاتجاه",
+        options: {
+          asc: "تصاعدي",
+          desc: "تنازلي"
+        }
       },
       searchableFields: {
         label: "الحقول القابلة للبحث",
@@ -1870,7 +1874,11 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "الحقل"
       },
       "interfaceConfig.sort.order": {
-        label: "الاتجاه"
+        label: "الاتجاه",
+        options: {
+          asc: "تصاعدي",
+          desc: "تنازلي"
+        }
       },
       "interfaceConfig.levels": {
         label: "المستويات",
@@ -2955,7 +2963,11 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "الترتيب حسب"
       },
       "order.direction": {
-        label: "الاتجاه"
+        label: "الاتجاه",
+        options: {
+          asc: "تصاعدي",
+          desc: "تنازلي"
+        }
       },
       drilldown: {
         label: "التعمق",
@@ -2995,6 +3007,16 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "blocks.order": {
         label: "الترتيب"
+      },
+      "blocks.order.by": {
+        label: "الترتيب حسب"
+      },
+      "blocks.order.direction": {
+        label: "الاتجاه",
+        options: {
+          asc: "تصاعدي",
+          desc: "تنازلي"
+        }
       },
       runtimeFilter: {
         label: "عامل تصفية وقت التشغيل",

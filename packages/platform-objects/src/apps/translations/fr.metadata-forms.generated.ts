@@ -1541,7 +1541,11 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Champ"
       },
       "sort.order": {
-        label: "Sens"
+        label: "Sens",
+        options: {
+          asc: "Croissant",
+          desc: "Décroissant"
+        }
       },
       searchableFields: {
         label: "Champs de recherche",
@@ -1870,7 +1874,11 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Champ"
       },
       "interfaceConfig.sort.order": {
-        label: "Sens"
+        label: "Sens",
+        options: {
+          asc: "Croissant",
+          desc: "Décroissant"
+        }
       },
       "interfaceConfig.levels": {
         label: "Niveaux",
@@ -2955,7 +2963,11 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Trier par"
       },
       "order.direction": {
-        label: "Sens"
+        label: "Sens",
+        options: {
+          asc: "Croissant",
+          desc: "Décroissant"
+        }
       },
       drilldown: {
         label: "Exploration",
@@ -2995,6 +3007,16 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "blocks.order": {
         label: "Ordre"
+      },
+      "blocks.order.by": {
+        label: "Trier par"
+      },
+      "blocks.order.direction": {
+        label: "Sens",
+        options: {
+          asc: "Croissant",
+          desc: "Décroissant"
+        }
       },
       runtimeFilter: {
         label: "Filtre d’exécution",

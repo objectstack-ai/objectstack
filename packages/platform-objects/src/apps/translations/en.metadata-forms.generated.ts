@@ -1541,7 +1541,11 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Field"
       },
       "sort.order": {
-        label: "Direction"
+        label: "Direction",
+        options: {
+          asc: "Ascending",
+          desc: "Descending"
+        }
       },
       searchableFields: {
         label: "Searchable Fields",
@@ -1870,7 +1874,11 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Field"
       },
       "interfaceConfig.sort.order": {
-        label: "Direction"
+        label: "Direction",
+        options: {
+          asc: "Ascending",
+          desc: "Descending"
+        }
       },
       "interfaceConfig.levels": {
         label: "Levels",
@@ -2955,7 +2963,11 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Sort By"
       },
       "order.direction": {
-        label: "Direction"
+        label: "Direction",
+        options: {
+          asc: "Ascending",
+          desc: "Descending"
+        }
       },
       drilldown: {
         label: "Drilldown",
@@ -2995,6 +3007,16 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "blocks.order": {
         label: "Sort Order"
+      },
+      "blocks.order.by": {
+        label: "Sort By"
+      },
+      "blocks.order.direction": {
+        label: "Direction",
+        options: {
+          asc: "Ascending",
+          desc: "Descending"
+        }
       },
       runtimeFilter: {
         label: "Runtime Filter",

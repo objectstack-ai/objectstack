@@ -1541,7 +1541,11 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Campo"
       },
       "sort.order": {
-        label: "Dirección"
+        label: "Dirección",
+        options: {
+          asc: "Ascendente",
+          desc: "Descendente"
+        }
       },
       searchableFields: {
         label: "Campos buscables",
@@ -1870,7 +1874,11 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Campo"
       },
       "interfaceConfig.sort.order": {
-        label: "Dirección"
+        label: "Dirección",
+        options: {
+          asc: "Ascendente",
+          desc: "Descendente"
+        }
       },
       "interfaceConfig.levels": {
         label: "Niveles",
@@ -2955,7 +2963,11 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Ordenar por"
       },
       "order.direction": {
-        label: "Dirección"
+        label: "Dirección",
+        options: {
+          asc: "Ascendente",
+          desc: "Descendente"
+        }
       },
       drilldown: {
         label: "Desglose",
@@ -2995,6 +3007,16 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "blocks.order": {
         label: "Orden"
+      },
+      "blocks.order.by": {
+        label: "Ordenar por"
+      },
+      "blocks.order.direction": {
+        label: "Dirección",
+        options: {
+          asc: "Ascendente",
+          desc: "Descendente"
+        }
       },
       runtimeFilter: {
         label: "Filtro en tiempo de ejecución",

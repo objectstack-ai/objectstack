@@ -1541,7 +1541,11 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "字段"
       },
       "sort.order": {
-        label: "排序方向"
+        label: "排序方向",
+        options: {
+          asc: "升序",
+          desc: "降序"
+        }
       },
       searchableFields: {
         label: "可搜索字段",
@@ -1870,7 +1874,11 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "字段"
       },
       "interfaceConfig.sort.order": {
-        label: "排序方向"
+        label: "排序方向",
+        options: {
+          asc: "升序",
+          desc: "降序"
+        }
       },
       "interfaceConfig.levels": {
         label: "层级",
@@ -2955,7 +2963,11 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "排序依据"
       },
       "order.direction": {
-        label: "排序方向"
+        label: "排序方向",
+        options: {
+          asc: "升序",
+          desc: "降序"
+        }
       },
       drilldown: {
         label: "下钻",
@@ -2995,6 +3007,16 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "blocks.order": {
         label: "排序"
+      },
+      "blocks.order.by": {
+        label: "排序依据"
+      },
+      "blocks.order.direction": {
+        label: "排序方向",
+        options: {
+          asc: "升序",
+          desc: "降序"
+        }
       },
       runtimeFilter: {
         label: "运行时筛选",

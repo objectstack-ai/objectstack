@@ -323,7 +323,7 @@ export const ZH_CN_SPEC_FORMS: NonNullable<TranslationData['metadataForms']> = {
       columns: { label: '列分组', helpText: '横向展开的分组（仅矩阵报表）' },
       order: { label: '排序', helpText: '排序依据，最重要的在前（某个分组或指标）。时间分组默认按时间先后排列。' },
       'order.by': { label: '排序依据' },
-      'order.direction': { label: '排序方向' },
+      'order.direction': { label: '排序方向', options: { asc: '升序', desc: '降序' } },
       drilldown: { label: '下钻', helpText: '点击汇总后的行或单元格，打开其中的记录' },
       // ⟨36373⟩ blocks.*
       blocks: { label: '分块', helpText: '各有数据来源的子报表（仅联合报表）' },
@@ -337,6 +337,8 @@ export const ZH_CN_SPEC_FORMS: NonNullable<TranslationData['metadataForms']> = {
       'blocks.values': { label: '指标' },
       'blocks.runtimeFilter': { label: '运行时筛选', helpText: '在数据来源之上进一步缩小此分块显示的行。' },
       'blocks.order': { label: '排序' },
+      'blocks.order.by': { label: '排序依据' },
+      'blocks.order.direction': { label: '排序方向', options: { asc: '升序', desc: '降序' } },
       // ⟨36373⟩ follows the English (objectstack#36838); the platform's zh-CN row is
       // the ledger-pinned rendering of the older render-time / AND sentence.
       runtimeFilter: { label: '运行时筛选', helpText: '每次显示报表时都会应用的筛选，叠加在数据来源自身的条件之上' },
@@ -460,7 +462,7 @@ export const ZH_CN_SPEC_FORMS: NonNullable<TranslationData['metadataForms']> = {
       filter: { label: '筛选', helpText: '筛选条件——与列表工具栏相同的可视化构建器，运算符与取值输入随字段类型变化' },
       sort: { label: '排序', helpText: '默认排序方式' },
       'sort.field': { label: '字段' },
-      'sort.order': { label: '排序方向' },
+      'sort.order': { label: '排序方向', options: { asc: '升序', desc: '降序' } },
       searchableFields: { label: '可搜索字段', helpText: '可用于快速搜索的字段名' },
       resizable: { label: '可调整大小', helpText: '允许调整列宽' },
       compactToolbar: { label: '紧凑工具栏', helpText: '将分组 / 颜色 / 密度 / 隐藏字段收进同一个“视图设置”弹出框。默认开启：省略或为 `true` 时，渲染器绘制这个紧凑工具栏；为 `false` 时绘制宽工具栏，每个控件一个按钮。紧凑工具栏不绘制刷新按钮，因此 `userActions.refresh` 只作用于宽工具栏；下拉刷新不受这两个键影响。' },
@@ -669,7 +671,7 @@ export const ZH_CN_SPEC_FORMS: NonNullable<TranslationData['metadataForms']> = {
       'interfaceConfig.filterBy': { label: '筛选条件', helpText: '页面始终生效的基础筛选——与列表工具栏相同的可视化构建器。' },
       'interfaceConfig.sort': { label: '排序', helpText: '页面的默认排序方式，直接在页面上定义。' },
       'interfaceConfig.sort.field': { label: '字段' },
-      'interfaceConfig.sort.order': { label: '排序方向' },
+      'interfaceConfig.sort.order': { label: '排序方向', options: { asc: '升序', desc: '降序' } },
       'interfaceConfig.levels': { label: '层级', helpText: '要展示的层级（树形数据源）' },
       'interfaceConfig.appearance': { label: '外观', helpText: '允许的可视化（Grid / Kanban / Calendar / …）与描述是否显示' },
       'interfaceConfig.userFilters': { label: '用户筛选器', helpText: '终端用户筛选栏：None（不显示筛选栏）/ Tabs（命名预设）/ Dropdown（按字段）。None 会移除该配置。' },
