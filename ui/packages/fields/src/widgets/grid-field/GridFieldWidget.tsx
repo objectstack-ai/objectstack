@@ -518,6 +518,9 @@ function gridAutofillCurrency(
   };
 }
 
+/** What a lookup cell hands over beside the option it picked: the referenced object's fields and the picked record. */
+type LookupPick = Parameters<NonNullable<FieldWidgetComponentProps['onSelectRecord']>>[1];
+
 /**
  * What the last pick on one line did not copy (objectstack#36249): the lookup
  * column picked, the value it committed, and each withheld value. The note
@@ -978,7 +981,11 @@ function GridFieldBody({
    * whose column name matches a field on the chosen record (and isn't itself a
    * lookup/computed column). The catalog-typeahead behaviour every invoicing
    * tool has: pick a product → its unit_price / description drop into the row.
-   * Opt out per column with `autofill: false`.
+   * Opt out per column with `autofill: false`. The id comes from the lookup's
+   * option and every copied field from the record handed beside it
+   * (`picked.record`), so neither the text the picker built nor a record field
+   * named `value` or `label` can stand for the other (objectstack#42897,
+   * objectstack#43251). An authored option is no record: it copies nothing.
    *
    * The column's declared `lookupAutofill` pairs fill their targets too, under
    * the spec's overwrite rule. "An earlier pick filled it" is read from the
@@ -994,14 +1001,16 @@ function GridFieldBody({
   // what it held at the pick.
   const [withheldFills, setWithheldFills] = React.useState<ReadonlyMap<number, WithheldPick>>(() => new Map());
   const applyLookupSelection = useCallback(
-    (rowIdx: number, col: GridColumn, record: any, picked?: { sourceFields?: Readonly<Record<string, unknown>> | null }) => {
+    (rowIdx: number, col: GridColumn, option: any, picked?: LookupPick) => {
       const row = rows[rowIdx] ?? blankRow();
+      const record: Row = picked?.record ?? {};
       const pickKey = (id: unknown) => `${col.name}\u0000${String(id)}`;
       const heldId = row[col.name];
       const previous = heldId == null || heldId === '' ? null : pickedLookupRecords.current.get(pickKey(heldId)) ?? null;
       const currency = gridAutofillCurrency(columns, picked?.sourceFields, record, columnCurrencies, tenantCurrency, columnFields, row);
-      const { patch, withheld, copied = [] } = planLookupAutofill(columns, col, record, { pairs: lookupAutofill?.[col.name], row, previous }, currency);
-      if (record && typeof record === 'object' && patch[col.name] != null) {
+      const { patch: fills, withheld, copied = [] } = planLookupAutofill(columns, col, record, { pairs: lookupAutofill?.[col.name], row, previous }, currency);
+      const patch: Row = { ...fills, [col.name]: option?.value };
+      if (patch[col.name] != null) {
         pickedLookupRecords.current.set(pickKey(patch[col.name]), record);
       }
       setWithheldFills((prev) => {
@@ -1469,7 +1478,7 @@ function GridFieldBody({
           // multi-select, tags and people cells do (objectstack#36552).
           onChange={(v: any) => setCellValue(rowIdx, c.name, emptyListAsNull(v))}
           dataSource={cellSource}
-          onSelectRecord={(rec: any, picked?: { sourceFields?: Readonly<Record<string, unknown>> | null }) => applyLookupSelection(rowIdx, c, rec, picked)}
+          onSelectRecord={(option, picked) => applyLookupSelection(rowIdx, c, option, picked)}
           compact
           field={{
             reference: c.reference, displayField: c.displayField, idField: c.idField, multiple: c.multiple, options: c.options, placeholder: '—',

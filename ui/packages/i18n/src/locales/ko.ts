@@ -16,6 +16,7 @@ const ko = {
   },
   // objectui#2600 B5 — capability picker scope group headers (labels come from the capability registry).
   capability: {
+    administratorNotice: "“{{capability}}” 권한이 포함됩니다. 보유자는 모든 권한 세트와 직위가 부여하는 권한을 바꿀 수 있습니다. 관리자로 지정할 만한 사람에게만 부여하세요.",
     label: {
       manage_users: "사용자 관리",
       manage_org_users: "조직 사용자 관리",
@@ -33,7 +34,7 @@ const ko = {
     description: {
       manage_users: "플랫폼 전체에서 사용자를 생성, 편집, 비활성화합니다.",
       manage_org_users: "호출자 조직 내의 구성원을 관리합니다.",
-      manage_metadata: "개체, 보기, 흐름 및 기타 메타데이터를 작성하고 게시합니다.",
+      manage_metadata: "개체, 보기, 흐름 및 기타 메타데이터를 작성하고 게시합니다. 보유자는 모든 권한 세트와 직위가 부여하는 권한을 바꿀 수 있으므로 관리자로 지정할 만한 사람에게만 부여하세요.",
       manage_platform_settings: "전역 플랫폼 설정(메일, 스토리지, AI, 라이선스 등)과 플랫폼 전용 설정 페이지를 구성합니다.",
       setup_access: "설정 앱에 들어갑니다.",
       setup_write: "테넌트 및 설정 페이지의 변경 사항을 저장합니다.",
@@ -192,6 +193,7 @@ const ko = {
     undone: '변경 실행 취소됨',
     undoneOperation: '실행 취소: {{description}}',
     redoneOperation: '다시 실행: {{description}}',
+    undoConflict: '이 작업 이후에 레코드가 변경되어 최신 내용을 유지했습니다.',
   },
   validation: {
     required: "{{field}}은(는) 필수입니다",
@@ -1782,6 +1784,9 @@ const ko = {
     approvalAdminRescueYours: "승인 대기 · 승인자를 찾을 수 없음",
     approvalAdminRescueStep: "승인 진행 중 · {{step}} · 관리자에게 전달됨",
     approvalAdminRescue: "승인 진행 중 · 관리자에게 전달됨",
+    approvalNoApprover: "승인자 없음",
+    approvalNoApproverAsk: "승인자 없음 · 조직 관리자에게 문의",
+    approvalNoApproverHandOn: "승인자 없음 · 재배정 필요",
     approvalPendingNotEditableTooltip: "이 레코드에 대기 중인 승인 요청이 있습니다",
     approvalProgress: "승인 — {{need}}건 중 {{got}}건",
     approvalProgressGroups: "합의 — {{need}}개 그룹 중 {{got}}개",
@@ -2423,6 +2428,17 @@ const ko = {
         sms: "SMS 초대",
         temporary: "일회용 비밀번호",
       },
+      notSavedTitle: "가져왔지만 행의 일부가 저장되지 않았습니다",
+      notSaved: {
+        fields: "필드",
+        positions: "직위",
+        manager: "관리자",
+        notAllowed: "변경 권한이 없습니다",
+        duplicate: "이미 사용 중인 값입니다",
+        notFound: "찾을 수 없습니다",
+        unreadable: "셀을 읽을 수 없습니다",
+      },
+      ignoredTitle: "저장되지 않은 열과 값이 있는 행 수",
     },
     ai: {
       pendingDrafts: {
@@ -2678,6 +2694,7 @@ const ko = {
       },
     },
     initializing: "콘솔을 여는 중…",
+    wakingEnvironment: "환경을 깨우는 중입니다. 처음 열 때는 30초 정도 걸릴 수 있습니다…",
     skipToContent: "본문으로 건너뛰기",
     breadcrumb: {
       system: "시스템",
@@ -2835,6 +2852,10 @@ const ko = {
     error: {
       connectionFailed: "서버에 연결할 수 없습니다",
       checkServer: "네트워크 연결을 확인하거나 백엔드가 실행 중인지 확인하세요.",
+      notAnswering: "{{seconds}}초 동안 기다렸지만 환경이 아직 응답하지 않습니다.",
+      notAnsweringStatus: "{{seconds}}초 동안 기다렸지만 환경이 아직 응답하지 않습니다(HTTP {{status}}).",
+      refusedStatus: "서버가 요청을 거부했습니다(HTTP {{status}}).",
+      unreadable: "서버의 응답을 읽을 수 없습니다.",
     },
     actions: {
       retry: "재시도",
@@ -3349,8 +3370,11 @@ const ko = {
         invalidOrigin: "이 시스템은 이 페이지를 연 주소에서의 로그인을 허용하지 않습니다. {{url}}에서 이 페이지를 열고 다시 시도하세요.",
         invalidOriginNoUrl: "이 시스템은 이 페이지를 연 주소에서의 로그인을 허용하지 않습니다. 관리자가 알려 준 주소로 열고 다시 시도하세요.",
         accountDisabled: "계정이 비활성화되어 로그인할 수 없습니다. 관리자에게 다시 활성화해 달라고 요청하세요.",
+        serviceUnavailable: "서버 문제로 지금은 로그인할 수 없습니다. 잠시 후 다시 시도하세요. 문제가 계속되면 관리자에게 문의하세요.",
         passwordTooShort: "이 비밀번호는 이 시스템의 최소 길이보다 짧습니다. 더 긴 비밀번호를 사용하거나 관리자에게 최소 길이를 문의하세요.",
         passwordTooLong: "이 비밀번호는 이 시스템에서 허용하는 길이보다 깁니다. 더 짧은 비밀번호를 사용하세요.",
+        defaultPasswordChoice: "개발 전용 기본 비밀번호이므로 이 시스템에서 사용할 수 없습니다. 다른 비밀번호를 사용하세요.",
+        defaultPasswordSignIn: "개발 전용 기본 비밀번호이므로 이 시스템에 로그인할 때 사용할 수 없습니다. 서버 운영 담당자가 \"os user set-password\" 명령으로 새 비밀번호를 설정할 수 있습니다.",
         invalidCredentials: "잘못된 이메일 또는 비밀번호입니다. 여러 번 실패하면 잠시 동안 로그인이 일시 중지됩니다. 비밀번호를 잊으셨나요? 재설정하면 바로 로그인할 수 있습니다.",
         invalidCredentialsNoMail: '잘못된 이메일 또는 비밀번호입니다. 여러 번 실패하면 잠시 동안 로그인이 일시 중지됩니다. 비밀번호를 잊으셨나요? 관리자에게 재설정을 요청하세요.',
         emailNotVerified: "로그인하기 전에 이메일을 확인하세요.",
@@ -5028,6 +5052,7 @@ const ko = {
       dataset: '데이터셋',
       metrics: '지표',
       noAddedFilter: '데이터셋 정의에 추가된 필터 없음',
+      nonMetricReading: '지표 외 집계',
     },
     recordCitations: {
       title: '레코드에서 인용',
@@ -5496,6 +5521,9 @@ const ko = {
     waitingOn: '대기 중인 승인자',
     adminRescueNotice: "이 단계에서 지정한 승인자를 찾을 수 없어 요청이 조직 관리자에게 전달되었습니다. 이유는 아래 활동에 있습니다.",
     adminRescueHint: "이후 요청이 전달되도록 이 단계의 승인자를 지정하세요(예: 직위에 담당자 지정). 이 요청은 「재배정」으로 적절한 사람에게 넘길 수 있습니다.",
+    noApproverNotice: "아직 이 요청을 승인할 수 있는 사람이 없습니다.",
+    noApproverAsk: "조직 관리자에게 문의하여 승인할 수 있는 사람에게 재배정해 달라고 요청하세요.",
+    noApproverHandOn: "「재배정」으로 승인할 수 있는 사람에게 넘기세요. 그런 구성원이 없으면 먼저 조직에 추가하세요.",
     approverNameSeparator: ', ',
     approverUnstaffed: '{{seat}}(현재 담당자 없음)',
     history: '승인 활동',

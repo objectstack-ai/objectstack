@@ -11,6 +11,7 @@
  *
  *   GET  /tables[?schema=]              → data: { tables: RemoteTable[] }
  *   POST /tables/:remote/draft          → data: { draft: ObjectDraft }
+ *   POST /tables/:remote/import         → data: { object: ImportObjectResult }
  *   POST /refresh-catalog               → data: { catalog: ExternalCatalog }
  *   POST /validate                      → data: { ok, results: SchemaValidationResult[] }
  *
@@ -26,14 +27,11 @@
  */
 
 import { createAuthenticatedFetch } from '@object-ui/auth';
-// objectui#8676 - this module is the SECOND of the three in-repo doors that PUT
-// `/meta/:type/:name`, and the one no `client.save(` or `.saveItem(` sweep can
-// see: it is a hand-rolled fetch. It writes `object` metadata, so it applies the
-// same invariant `MetadataClient.save` applies, from the same module.
-import { assertObjectMetadataWritable } from '@object-ui/data-objectstack';
 import { readEnvelopeFailureText } from '../../../utils/apiErrorEnvelope.js';
 import type {
   GenerateDraftOpts,
+  ImportObjectOpts,
+  ImportObjectResult,
   ObjectDraft,
   RemoteTable,
   SchemaValidationResult,
@@ -43,7 +41,7 @@ import type { ExternalCatalog } from '@objectstack/spec/data';
 // ---------------------------------------------------------------------------
 // Contract types — RE-EXPORTED from `@objectstack/spec`, not mirrored.
 //
-// These nine used to be hand-written copies under the spec's own names, with a
+// Most of these used to be hand-written copies under the spec's own names, with a
 // comment claiming they were "kept local so app-shell does not take a build
 // dependency on the framework spec package". That reason was already false:
 // `@objectstack/spec` is a direct dependency of this package (package.json),
@@ -65,6 +63,7 @@ import type { ExternalCatalog } from '@objectstack/spec/data';
 export type {
   RemoteTable,
   GenerateDraftOpts,
+  ImportObjectResult,
   ObjectDraft,
   SchemaValidationResult,
 } from '@objectstack/spec/contracts';
@@ -226,60 +225,45 @@ export async function validateDatasource(
 }
 
 /**
- * Persist a generated Object draft as a real `object` metadata item
- * (PUT `/api/v1/meta/object/:name`, mirroring `MetadataClient.save`). The
- * draft's `definition` is the parseable ObjectSchema body.
+ * Import one remote table as a live federated object, through the server's own
+ * import door: the one "Sync objects" uses too.
  *
- * ⛔ Not {@link readExternalData}: this is the `/meta` door, not an
- * `/external/*` route, and it answers in its own shapes (objectui#11628,
- * measured against a live showcase). Its success body is the save result
- * itself (`{ success, version, seq, state, message }`, no `data`), which
- * nothing here reads. Its refusals come in two dialects, and the door answers
- * both: the capability gate writes the nested `{ error: { code, message } }`
- * (a caller without `manage_metadata` gets `403 FORBIDDEN` in it), while a
- * spec-validation refusal writes the flat `{ error: '<sentence>', code }`
- * (`422 INVALID_METADATA`, `400 VALIDATION_ERROR`). The old reader handled the
- * flat one only, and printed the 403 as `[object Object]`.
+ * ⛔ Never a `PUT /meta/object/:name` from here. An authored item is saved into
+ * a writable package (ADR-0070 D1), and which one is the server's rule: the
+ * datasource's own package, or the `.custom` pair of a read-only one, whose
+ * namespace the object's name then carries. So the name to show afterwards is
+ * the ANSWER's, not the draft's.
+ *
+ * Writes stay off unless asked for (ADR-0015 Gate 3, which also needs the
+ * datasource's own `external.allowWrites`).
  */
-export async function importObjectDraft(draft: ObjectDraft): Promise<void> {
-  assertObjectMetadataWritable('object', draft.definition, 'importObjectDraft');
-  const res = await authFetch(
-    `${serverBase()}/api/v1/meta/object/${encodeURIComponent(draft.name)}`,
-    {
-      method: 'PUT',
-      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
-      body: JSON.stringify(draft.definition),
-    },
-  );
-  if (res.ok) return;
-  const body = await readBody(res);
-  const flat = (body as { error?: unknown } | null | undefined)?.error;
-  throw new Error(
-    readEnvelopeFailureText(body) ??
-      (typeof flat === 'string' && flat ? flat : `${res.status} ${res.statusText}`),
-  );
-}
-
-/**
- * The draft with its runtime-persona write opt-in applied: `external.writable`
- * set when the author asked for writes, the draft as the server wrote it
- * otherwise. Federated objects are read-only unless opted in (ADR-0015 Gate 3,
- * which also needs the datasource's own `external.allowWrites`).
- */
-export function withWriteOptIn(draft: ObjectDraft, writable: boolean): ObjectDraft {
-  if (!writable) return draft;
-  const external = (draft.definition.external ?? {}) as Record<string, unknown>;
-  return { ...draft, definition: { ...draft.definition, external: { ...external, writable: true } } };
+export async function importRemoteTable(
+  datasource: string,
+  table: RemoteTable,
+  opts: { writable?: boolean } = {},
+): Promise<ImportObjectResult> {
+  const url = `${externalBase(datasource)}/tables/${encodeURIComponent(table.name)}/import`;
+  const body: ImportObjectOpts = {
+    ...(table.schema ? { remoteSchema: table.schema } : {}),
+    ...(opts.writable ? { writable: true } : {}),
+  };
+  const res = await authFetch(url, {
+    method: 'POST',
+    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const data = await readExternalData<{ object: ImportObjectResult }>(res, url);
+  return data.object;
 }
 
 /** One table's outcome in {@link importRemoteTables}. */
 export interface RemoteTableImport {
   table: RemoteTable;
-  /** The object name the draft was saved under, when the import landed. */
+  /** The object name the server saved the table under, when the import landed. */
   name?: string;
-  /** The draft's review notes (lossy columns, navigations left out). */
+  /** The review notes (lossy columns, navigations left out). */
   review: ObjectDraft['review'];
-  /** The refusal, when the draft or the save failed. */
+  /** The refusal, when the draft or the import failed. */
   error?: string;
 }
 
@@ -290,7 +274,7 @@ export interface RemoteTableImport {
  * A draft turns a navigation into a lookup only when its target is already
  * imported, and an imported object cannot have a field retyped into a lookup
  * later without the save door's destructive-change acknowledgement. So the
- * order matters: each round drafts every table still pending and saves the
+ * order matters: each round drafts every table still pending and imports the
  * ones whose draft waits on no other pending table, then drafts the rest again
  * against the objects that round saved. A draft waits on a table when its
  * review names it as a navigation target the draft left out — the review entry
@@ -325,8 +309,8 @@ export async function importRemoteTables(
         continue;
       }
       try {
-        await importObjectDraft(withWriteOptIn(draft, opts.writable === true));
-        results.push({ table, name: draft.name, review: draft.review });
+        const object = await importRemoteTable(datasource, table, { writable: opts.writable });
+        results.push({ table, name: object.name, review: object.review });
       } catch (err) {
         results.push({ table, review: draft.review, error: err instanceof Error ? err.message : String(err) });
       }

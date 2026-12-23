@@ -16,6 +16,7 @@ const pt = {
   },
   // objectui#2600 B5 — capability picker scope group headers (labels come from the capability registry).
   capability: {
+    administratorNotice: "Inclui “{{capability}}”: quem a possui pode alterar o que cada conjunto de permissões e cada cargo concede. Conceda-a somente a pessoas que você tornaria administradoras.",
     label: {
       manage_users: "Gerenciar usuários",
       manage_org_users: "Gerenciar usuários da organização",
@@ -33,7 +34,7 @@ const pt = {
     description: {
       manage_users: "Criar, editar e desativar usuários em toda a plataforma.",
       manage_org_users: "Gerenciar os membros da organização de quem faz a chamada.",
-      manage_metadata: "Criar e publicar objetos, visualizações, fluxos e outros metadados.",
+      manage_metadata: "Criar e publicar objetos, visualizações, fluxos e outros metadados. Quem a possui pode alterar o que cada conjunto de permissões e cada cargo concede; por isso, conceda-a somente a pessoas que você tornaria administradoras.",
       manage_platform_settings: "Configurar as configurações globais da plataforma (e-mail, armazenamento, IA, licenciamento, …) e as páginas de configuração exclusivas da plataforma.",
       setup_access: "Entrar no aplicativo de configuração.",
       setup_write: "Salvar alterações nas páginas de configurações do locatário e da configuração.",
@@ -194,6 +195,7 @@ const pt = {
     undone: 'Alteração desfeita',
     undoneOperation: 'Desfazer: {{description}}',
     redoneOperation: 'Refazer: {{description}}',
+    undoConflict: 'Este registro foi alterado depois dessa ação, por isso os valores mais recentes foram mantidos.',
   },
   validation: {
     required: "{{field}} é obrigatório",
@@ -1834,6 +1836,9 @@ const pt = {
     approvalAdminRescueYours: "Aguardando sua aprovação · aprovadores não encontrados",
     approvalAdminRescueStep: "Em aprovação · {{step}} · enviada aos administradores",
     approvalAdminRescue: "Em aprovação · enviada aos administradores",
+    approvalNoApprover: "Ainda sem aprovador",
+    approvalNoApproverAsk: "Sem aprovador · fale com um administrador",
+    approvalNoApproverHandOn: "Sem aprovador · reatribua",
     approvalPendingNotEditableTooltip: "Este registro tem uma solicitação de aprovação pendente",
     approvalProgress: "Aprovações — {{got}} de {{need}}",
     approvalProgressGroups: "Assinaturas — {{got}} de {{need}} grupos",
@@ -2482,6 +2487,17 @@ const pt = {
         sms: "Convite por SMS",
         temporary: "Senha de uso único",
       },
+      notSavedTitle: "Importado, mas parte da linha não foi salva",
+      notSaved: {
+        fields: "Campos",
+        positions: "Cargos",
+        manager: "Gestor",
+        notAllowed: "você não pode alterá-lo",
+        duplicate: "o valor já está em uso",
+        notFound: "não encontrado",
+        unreadable: "não foi possível ler a célula",
+      },
+      ignoredTitle: "Colunas que a importação não salvou e quantas linhas tinham valor",
     },
     ai: {
       pendingDrafts: {
@@ -2745,6 +2761,7 @@ const pt = {
       },
     },
     initializing: "Abrindo seu console…",
+    wakingEnvironment: "Ativando seu ambiente… A primeira abertura pode levar cerca de meio minuto.",
     skipToContent: "Pular para o conteúdo",
     breadcrumb: {
       system: "Sistema",
@@ -2904,6 +2921,10 @@ const pt = {
     error: {
       connectionFailed: "Não é possível conectar ao servidor",
       checkServer: "Verifique sua conexão de rede ou se o backend está em execução.",
+      notAnswering: "Após {{seconds}} segundos de espera, o ambiente ainda não responde.",
+      notAnsweringStatus: "Após {{seconds}} segundos de espera, o ambiente ainda não responde (HTTP {{status}}).",
+      refusedStatus: "O servidor recusou a solicitação (HTTP {{status}}).",
+      unreadable: "Não foi possível ler a resposta do servidor.",
     },
     actions: {
       retry: "Tentar novamente",
@@ -3424,8 +3445,11 @@ const pt = {
         invalidOrigin: "Este sistema não aceita login a partir do endereço em que esta página foi aberta. Abra esta página em {{url}} e tente novamente.",
         invalidOriginNoUrl: "Este sistema não aceita login a partir do endereço em que esta página foi aberta. Abra-o no endereço que o administrador informou e tente novamente.",
         accountDisabled: "Sua conta foi desativada, por isso você não pode entrar. Peça ao administrador para reativá-la.",
+        serviceUnavailable: "Não é possível entrar no momento por causa de um problema no servidor. Aguarde um instante e tente novamente. Se o problema continuar, fale com o administrador.",
         passwordTooShort: "Esta senha é mais curta que o tamanho mínimo deste sistema. Escolha uma senha mais longa ou pergunte ao administrador qual é o mínimo.",
         passwordTooLong: "Esta senha é mais longa do que este sistema permite. Escolha uma senha mais curta.",
+        defaultPasswordChoice: "Esta é uma senha padrão apenas para desenvolvimento, por isso este sistema não a aceita. Escolha outra senha.",
+        defaultPasswordSignIn: "Esta é uma senha padrão apenas para desenvolvimento, por isso não pode ser usada para entrar aqui. A pessoa que administra este servidor pode definir uma nova senha com o comando \"os user set-password\".",
         invalidCredentials: "E-mail ou senha inválidos. Após várias tentativas sem sucesso, o login fica pausado por um tempo. Esqueceu a senha? Redefina-a para entrar imediatamente.",
         invalidCredentialsNoMail: 'E-mail ou senha inválidos. Após várias tentativas sem sucesso, o login fica pausado por um tempo. Esqueceu a senha? Peça ao seu administrador para redefini-la.',
         emailNotVerified: "Por favor, verifique seu e-mail antes de fazer login.",
@@ -5126,6 +5150,7 @@ const pt = {
       dataset: 'Conjunto de dados',
       metrics: 'Métricas',
       noAddedFilter: 'Nenhum filtro adicionado à definição do conjunto de dados',
+      nonMetricReading: 'Não é uma métrica definida',
     },
     recordCitations: {
       title: 'Citado de registros',
@@ -5604,6 +5629,9 @@ const pt = {
     waitingOn: 'Aguardando',
     adminRescueNotice: "Nenhum aprovador desta etapa foi encontrado, então a solicitação foi para os administradores da organização. A atividade abaixo diz o motivo.",
     adminRescueHint: "Defina os aprovadores da etapa (por exemplo, um titular para um cargo) para que as próximas solicitações cheguem a eles, e passe esta para a pessoa certa com Reatribuir.",
+    noApproverNotice: "Ninguém pode aprovar esta solicitação ainda.",
+    noApproverAsk: "Peça a um administrador da sua organização que a reatribua a alguém que possa aprová-la.",
+    noApproverHandOn: "Passe-a com Reatribuir a alguém que possa aprová-la. Se nenhum membro puder, adicione um à organização primeiro.",
     approverNameSeparator: ', ',
     approverUnstaffed: '{{seat}} (atualmente sem titular)',
     history: 'Atividade',

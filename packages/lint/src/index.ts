@@ -1268,6 +1268,7 @@ export {
   ACTION_BODY_CAPABILITY_UNDECLARED,
   HOOK_BODY_CAPABILITY_UNDECLARED,
 } from './validate-action-body-capabilities.js';
+export { BODY_UPDATE_FIELDS_AS_OPTIONS } from './validate-body-update-options.js';
 // [#38690] The sandbox's gate census the capability rule judges by, exported so
 // the CLI's hook-body extractor pins its inference against this table itself
 // rather than a copy: the rule judges a lowered body, so every gate it reads
@@ -1632,3 +1633,7 @@ export type {
 // is why it lives here and not in the CLI.
 export { authorWarnedTranslationGroups, collectExpectedEntries, humanizeFieldPath } from './i18n-walk.js';
 export type { ExpectedEntry, ExpectedEntryOptions } from './i18n-walk.js';
+
+// An action open to AI that deletes without `ai.requiresConfirmation: true`.
+export { validateActionDeleteConfirmation, ACTION_DELETE_UNCONFIRMED } from './validate-action-delete-confirmation.js';
+export type { ActionDeleteConfirmationFinding } from './validate-action-delete-confirmation.js';

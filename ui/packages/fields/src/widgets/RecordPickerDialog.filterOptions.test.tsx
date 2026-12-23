@@ -429,8 +429,9 @@ describe('RecordPickerDialog filter panel — picked option keeps its authored t
     });
 
     // Pre-fix this was the string "1"; `toBe` distinguishes them, `==` would not.
-    await waitFor(() => expect(lastFilter(ds).level).toBe(1));
-    expect(typeof lastFilter(ds).level).toBe('number');
+    // The picked value narrows the `in` list, so it is a member of `$and`.
+    await waitFor(() => expect(lastFilter(ds).$and?.[0].level).toBe(1));
+    expect(typeof lastFilter(ds).$and[0].level).toBe('number');
   });
 
   /** REPRODUCER (red before the fix) — the boolean half of the same morph. */
@@ -457,8 +458,9 @@ describe('RecordPickerDialog filter panel — picked option keeps its authored t
 
     // Pre-fix this was the string "false" — which is TRUTHY, so the query asked
     // for the opposite of what the user picked wherever the backend coerces.
-    await waitFor(() => expect(lastFilter(ds).active).toBe(false));
-    expect(typeof lastFilter(ds).active).toBe('boolean');
+    // The picked value narrows the `in` list, so it is a member of `$and`.
+    await waitFor(() => expect(lastFilter(ds).$and?.[0].active).toBe(false));
+    expect(typeof lastFilter(ds).$and[0].active).toBe('boolean');
   });
 
   /**

@@ -38,6 +38,7 @@ import { fileURLToPath } from 'node:url';
  * change, as objectui#11005 ruled for the calendar.
  * objectstack#42896 added the calendar's events on the workspace's zone, whose
  * pins hold that the browser's zone changes none of them.
+ * objectstack#43017 added the gantt and the timeline on that same zone.
  * A later date-only read site registers here the same way.
  *
  * ## Why a driver, and why the forks pool
@@ -143,6 +144,14 @@ const PINS = [
   // the display zone, in a browser west and east of it.
   'packages/core/src/evaluator/__tests__/FormulaFunctions.displayZone-42609.test.ts',
   'packages/app-shell/src/views/metadata-admin/previews/runPanels.displayZone-42609.test.tsx',
+  // objectstack#43017: the gantt and the timeline place a datetime on the
+  // display zone's day, and a gantt drag writes the moment the chart shows,
+  // round a clock change of either zone too.
+  'packages/plugin-gantt/src/__tests__/gantt.displayZone-43017.test.tsx',
+  'packages/plugin-timeline/src/__tests__/timeline.displayZone-43017.test.tsx',
+  // objectstack#43017: a date-time filter saved with no zone is shown as the
+  // moment the server compares with, in a browser west and east of UTC.
+  'packages/plugin-list/src/conditions/__tests__/conditionDates.displayZone-43017.test.ts',
 ] as const;
 
 /** The vitest CLI entry, resolved rather than assumed at a `node_modules` path. */

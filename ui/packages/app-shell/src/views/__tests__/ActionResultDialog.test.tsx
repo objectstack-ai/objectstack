@@ -527,3 +527,53 @@ describe('ActionResultDialog — a `datetime` field draws an ISO instant in the 
     expect(within(rows[1]!).getByRole('cell').textContent).toBe('"2027-03-03 23:11:20Z"');
   });
 });
+
+describe('ActionResultDialog — a text field with no value reads as empty (objectstack#43108)', () => {
+  it('draws a `null` text value in the result dialog as an empty text, never the word `null`', () => {
+    i18nState.language = 'en';
+    open(
+      { title: 'Groups claim', fields: [{ path: 'groupsClaim', label: 'Groups claim', format: 'text' }] },
+      { groupsClaim: null },
+    );
+
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByText('Groups claim', { selector: 'div' })).toBeInTheDocument();
+    expect(within(dialog).queryByText('null')).not.toBeInTheDocument();
+    // The text block, as an empty string draws: a code element with no text.
+    const code = dialog.querySelector('code');
+    expect(code).not.toBeNull();
+    expect(code!.textContent).toBe('');
+    expect(dialog.querySelector('pre')).toBeNull();
+  });
+
+  // The preflight panel draws each declared field as `<ResultField field value />`
+  // with no default format (ActionParamDialog's PreflightPanel), and passes a
+  // selected `null` through as the value; `undefined` too, for an empty path.
+  it.each([null, undefined])('draws a %s text value, as the preflight panel passes it, as an empty text', (value) => {
+    i18nState.language = 'en';
+    const { container } = render(
+      <ResultField field={{ path: 'groupsClaim', label: 'Groups claim', format: 'text' }} value={value} />,
+    );
+
+    expect(screen.queryByText('null')).not.toBeInTheDocument();
+    expect(screen.queryByText('undefined')).not.toBeInTheDocument();
+    expect(container.querySelector('code')!.textContent).toBe('');
+    expect(container.querySelector('pre')).toBeNull();
+  });
+
+  it('still draws a text field whose value is really JSON (an object) as JSON', () => {
+    i18nState.language = 'en';
+    const { container } = render(
+      <ResultField field={{ path: 'groupsClaim', label: 'Groups claim', format: 'text' }} value={{ claim: 'groups' }} />,
+    );
+
+    expect(container.querySelector('pre')!.textContent).toBe('{\n  "claim": "groups"\n}');
+  });
+
+  it('still draws a `null` json field as the JSON word `null`', () => {
+    i18nState.language = 'en';
+    const { container } = render(<ResultField field={{ path: 'x', label: 'X', format: 'json' }} value={null} />);
+
+    expect(container.querySelector('pre')!.textContent).toBe('null');
+  });
+});

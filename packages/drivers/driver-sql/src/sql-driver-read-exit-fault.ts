@@ -75,6 +75,7 @@ import {
   unsupportedFilterError,
 } from './sql-driver.js';
 import { federationUnresolvableColumnOf } from './sql-driver-top-level.js';
+import { lockConflictRefusal } from './sql-driver-lock-conflict.js';
 import { predicateValueRefusal } from './sql-driver-value-refusal.js';
 
 /**
@@ -431,8 +432,9 @@ export function backendStatementFault(this: Pick<ReadExitFaultHost, 'deferredDdl
   const declared = (error as { status?: unknown } | null | undefined)?.status;
   if (typeof declared === 'number') return error as Error;
   // [#42834] The database itself said a value it was compared with is unreadable,
-  // so naming that is not the guess refused above.
-  const refused = predicateValueRefusal(error);
+  // so naming that is not the guess refused above. [#42843] Nor is a locking read
+  // that lost to another transaction: the dialect's code says exactly that.
+  const refused = predicateValueRefusal(error) ?? lockConflictRefusal(error);
   if (refused) return refused;
 
   const detail = (error as { message?: unknown } | null | undefined)?.message;

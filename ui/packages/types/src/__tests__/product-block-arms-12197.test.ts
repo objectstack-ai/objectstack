@@ -20,7 +20,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { StrictAnyComponentSchema, safeValidateSchema } from '../zod/index.zod.js';
-import { RowTableColumnSchema } from '../zod/product-blocks.zod.js';
+import { RowTableColumnSchema, RowTableRowActionSchema } from '../zod/product-blocks.zod.js';
 
 const BINDING = { provider: 'api', read: { url: '/api/v1/cloud/home' }, path: 'data' };
 
@@ -201,6 +201,77 @@ describe('product-page block arms (objectui#12197)', () => {
     });
   });
 
+  describe('row-table date column and success toast (objectstack#41403)', () => {
+    it('accepts `date` on a column and on a second-line part, with no enum map or tones beside it', () => {
+      const column = { path: 'sentOn', label: 'Sent', format: 'date', secondary: [{ path: 'expiresOn', format: 'date' }] };
+      expect(RowTableColumnSchema.safeParse(column).success).toBe(true);
+      const mapped = RowTableColumnSchema.safeParse({ path: 'sentOn', label: 'Sent', format: 'date', enum: { a: 'A' } });
+      expect(mapped.error?.issues.map((issue) => issue.path.join('.'))).toEqual(['enum']);
+    });
+
+    const invite = (extra: Record<string, unknown>) =>
+      RowTableRowActionSchema.safeParse({ name: 'invite', label: 'Invite again', type: 'api', target: '/api/v1/x', ...extra });
+
+    it('accepts a success message as a string or a locale map, holes over the row and the answer included', () => {
+      expect(invite({ successMessage: 'Invitation sent to {{ record.email }}' }).success).toBe(true);
+      expect(invite({ successMessage: { en: 'Sent to {{ result.email }}', 'zh-CN': '邀请已发送' } }).success).toBe(true);
+    });
+
+    it.each([
+      ['blank', { successMessage: ' ' }],
+      ['blank in one language', { successMessage: { en: 'Sent', 'zh-CN': ' ' } }],
+      ["spelled with `target`'s token", { successMessage: 'Sent to ${ctx.record.email}' }],
+      ['on a url action, which toasts nothing', { type: 'url', target: '/x', successMessage: 'Opened' }],
+    ])('refuses a success message %s, at the key', (_what, extra) => {
+      expect(invite(extra).error?.issues.map((issue) => issue.path.join('.'))).toEqual(['successMessage']);
+    });
+  });
+
+  describe('row-table message from the answer (objectstack#41478)', () => {
+    const demote = (extra: Record<string, unknown>) =>
+      RowTableRowActionSchema.safeParse({ name: 'demote', label: 'Make member', type: 'api', target: '/api/v1/x', ...extra });
+
+    it('accepts a dotted path, alone or beside a success message', () => {
+      expect(demote({ resultMessage: 'adminAccessNote' }).success).toBe(true);
+      expect(demote({ resultMessage: 'access.note', successMessage: 'Now a member' }).success).toBe(true);
+    });
+
+    it.each([
+      ['a sentence', { resultMessage: 'Now a member' }],
+      ['a hole', { resultMessage: '{{ result.note }}' }],
+      ['blank', { resultMessage: '' }],
+      ['not a string', { resultMessage: { en: 'note' } }],
+      ['on a url action, which toasts nothing', { type: 'url', target: '/x', resultMessage: 'note' }],
+    ])('refuses %s, at the key', (_what, extra) => {
+      expect(demote(extra).error?.issues.map((issue) => issue.path.join('.'))).toEqual(['resultMessage']);
+    });
+  });
+
+  describe('row-table constant body fields (objectstack#41479)', () => {
+    const setRole = (extra: Record<string, unknown>) =>
+      RowTableRowActionSchema.safeParse({
+        name: 'make_admin', label: 'Make admin', type: 'api', target: '/api/v1/x', values: { memberId: 'id' }, ...extra,
+      });
+    const REASON = { name: 'reason', label: 'Reason', type: 'text' };
+
+    it('accepts constants of any JSON kind beside row values and inputs', () => {
+      const bodyExtra = { role: 'admin', notify: false, level: 2, tags: ['a'], scope: { all: true }, note: null };
+      expect(setRole({ bodyExtra, params: [REASON] }).success).toBe(true);
+    });
+
+    it.each([
+      ['that a row value fills too', { bodyExtra: { role: 'admin', memberId: 'm1' } }, 'bodyExtra.memberId'],
+      ['that an input fills too', { bodyExtra: { reason: 'x' }, params: [REASON] }, 'bodyExtra.reason'],
+      ['the runner keeps (recordId)', { bodyExtra: { recordId: 'x' } }, 'bodyExtra.recordId'],
+      ['the runner keeps (_…)', { bodyExtra: { _rowRecord: {} } }, 'bodyExtra._rowRecord'],
+      ['holding a row token', { bodyExtra: { owner: '${ctx.record.owner}' } }, 'bodyExtra.owner'],
+      ['holding a row token deeper in', { bodyExtra: { filter: { owner: ['${ctx.record.owner}'] } } }, 'bodyExtra.filter'],
+      ['on a url action, which sends no body', { type: 'url', target: '/x', values: undefined, bodyExtra: { role: 'admin' } }, 'bodyExtra'],
+    ])('refuses a constant %s, at the key', (_what, extra, path) => {
+      expect(setRole(extra).error?.issues.map((issue) => issue.path.join('.'))).toEqual([path]);
+    });
+  });
+
   describe('tile-grid columns, fallback and empty slot', () => {
     const grid = (extra: Record<string, unknown>) => ({
       type: 'tile-grid',
@@ -250,6 +321,15 @@ describe('product-page block arms (objectui#12197)', () => {
     it('refuses a hero avatar with no name, or written as a bare string', () => {
       expect(safeValidateSchema({ type: 'hero', properties: { title: 'Acme', avatar: {} } }).success).toBe(false);
       expect(safeValidateSchema({ type: 'hero', properties: { title: 'Acme', avatar: 'A' } }).success).toBe(false);
+    });
+
+    it('takes a circle or square shape on a hero avatar, and on no stack avatar', () => {
+      const hero = (avatar: Record<string, unknown>) => ({ type: 'hero', properties: { title: 'Acme', avatar: { name: 'Acme', ...avatar } } });
+      expect(safeValidateSchema(hero({ shape: 'square', src: '/logo.png' })).success).toBe(true);
+      expect(safeValidateSchema(hero({ shape: 'circle' })).success).toBe(true);
+      expect(safeValidateSchema(hero({ shape: 'round' })).success).toBe(false);
+      expect(safeValidateSchema(hero({ image: '/logo.png' })).success).toBe(false);
+      expect(safeValidateSchema({ type: 'avatar-stack', properties: { items: [{ name: 'Ada', shape: 'square' }] } }).success).toBe(false);
     });
   });
 });

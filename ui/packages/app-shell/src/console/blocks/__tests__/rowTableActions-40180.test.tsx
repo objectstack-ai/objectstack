@@ -145,6 +145,11 @@ describe('row-table row actions (objectstack#40180)', () => {
     [{ ...UNINSTALL, values: { id: '${data.id}' } }, 'row-table: rowActions[0].values.id is not a dotted path into the row.'],
     [{ ...UNINSTALL, name: 'Uninstall App' }, 'row-table: rowActions[0].name is not a snake_case name.'],
     [{ ...UNINSTALL, target: '' }, 'row-table: rowActions[0].target is not a URL or an API path.'],
+    [{ ...UNINSTALL, successMessage: ' ' }, 'row-table: rowActions[0].successMessage is not a string or a translation map.'],
+    [{ ...UNINSTALL, successMessage: { en: 'Removed ${ctx.record.name}' } }, 'row-table: rowActions[0].successMessage holds a ${…} token'],
+    [{ name: 'open', label: 'Open', type: 'url', target: '/x', successMessage: 'Opened' }, 'row-table: rowActions[0].successMessage is read only by an action of type api.'],
+    [{ ...UNINSTALL, resultMessage: '{{ result.note }}' }, 'row-table: rowActions[0].resultMessage is not a dotted path into the answer.'],
+    [{ name: 'open', label: 'Open', type: 'url', target: '/x', resultMessage: 'note' }, 'row-table: rowActions[0].resultMessage is read only by an action of type api.'],
     [{ ...UNINSTALL, visible: 42 }, 'row-table: rowActions[0].visible is not a CEL predicate over the row.'],
     [{ ...UNINSTALL, visible: '  ' }, 'row-table: rowActions[0].visible is not a CEL predicate over the row.'],
     [{ ...UNINSTALL, label: ' ' }, 'row-table: rowActions[0].label is not a string or a translation map.'],
@@ -154,6 +159,12 @@ describe('row-table row actions (objectstack#40180)', () => {
     [{ name: 'open', label: 'Open', type: 'url', target: '//evil.example' }, 'row-table: rowActions[0].target opens with `//`'],
     [{ ...UNINSTALL, values: { _rowRecord: 'id' } }, 'row-table: rowActions[0].values._rowRecord is a key the action runner keeps for itself'],
     [{ ...UNINSTALL, values: { recordId: 'id' } }, 'row-table: rowActions[0].values.recordId is a key the action runner keeps for itself'],
+    [{ ...UNINSTALL, bodyExtra: ['admin'] }, 'row-table: rowActions[0].bodyExtra is not a map of request keys to constants.'],
+    [{ ...UNINSTALL, bodyExtra: { packageId: 'x' } }, 'row-table: rowActions[0].bodyExtra.packageId is a values key too'],
+    [{ ...UNINSTALL, bodyExtra: { reason: 'x' }, params: [{ name: 'reason', label: 'Reason', type: 'text' }] }, 'row-table: rowActions[0].bodyExtra.reason is an input\'s name too'],
+    [{ ...UNINSTALL, bodyExtra: { recordId: 'x' } }, 'row-table: rowActions[0].bodyExtra.recordId is a key the action runner keeps for itself'],
+    [{ ...UNINSTALL, bodyExtra: { owner: '${ctx.record.owner}' } }, 'row-table: rowActions[0].bodyExtra.owner holds a ${…} token'],
+    [{ name: 'open', label: 'Open', type: 'url', target: '/x', bodyExtra: { a: 1 } }, 'row-table: rowActions[0].bodyExtra is read only by an action of type api.'],
   ])('refuses a malformed action with the read-error face naming the key (%#)', (action, sentence) => {
     renderTable({ rows: APPS, columns: COLUMNS, rowActions: [action] });
     const panel = screen.getByTestId('row-table-datasource-error');

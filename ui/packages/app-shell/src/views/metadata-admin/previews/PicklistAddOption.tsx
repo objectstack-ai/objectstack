@@ -16,6 +16,7 @@ import { formatMetadataError } from '@object-ui/data-objectstack';
 import { EXTENSION_FIELD_SUFFIX } from '@objectstack/spec/browser-safe';
 import { t as tr, tFormat } from '../i18n.js';
 import { useMetadataClient } from '../useMetadata.js';
+import { emitMetadataRefresh } from '../../../assistant/assistantBus.js';
 import { ensureCustomizationPackage } from '../../studio-design/packages-io.js';
 import {
   addOptionInputProblem,
@@ -88,6 +89,9 @@ export function PicklistAddOption({
         },
         { ensureCustomization: ensureCustomizationPackage, client },
       );
+      // objectstack#43258 — the pair's extension is live: the surface around
+      // this page counts and marks it.
+      emitMetadataRefresh();
       setDone(tFormat('engine.picklistPreview.added', locale, { label: label.trim(), value: value.trim() }));
       reset();
       setOpen(false);

@@ -2,6 +2,7 @@
 import React, { useState, useEffect, useContext, useCallback, useMemo } from 'react';
 import { useDataScope, SchemaRendererContext, SchemaRenderer, useDrillNavigation, useFilterScope, ElementDataSourceGate, useDataInvalidation, type ElementDataSourceMapping } from '@object-ui/react';
 import { ChartRenderer } from './ChartRenderer';
+import { ChartEmptySource } from './ChartEmptySource';
 import { normalizeChartSchema } from './normalizeChartSchema';
 import { tagObjectAggregateSeries } from './objectAggregateSeries';
 import { ComponentRegistry, chartMeasureKey, isStructuredGroupBy, objectAggregateSpecQuery, humanizeLabel, extractRecords, computeDrillFilter, composeDrillFilter, FilterOperatorError, isDrillEnabled, resolveDrillTitle, resolveFilterPlaceholders, resolveContextTokens, shiftFilterByCompareTo, compareToTrendLabelKey, chartTypeIgnoresCompareTo, buildChartSeries, buildOptionColorMap, buildCategoryOrder, buildCategoryRank, deriveDimensionLabelMaps, dimensionOptionTranslator, loadDimensionFieldMeta, relabelDimensions, localizeFieldOptions, elementDataSourceBlock, type DimensionFieldMeta, type CompareToConfig, type DrillEvent, type ChartResultField, type ChartSegmentClickEvent } from '@object-ui/core';
@@ -1642,10 +1643,12 @@ export const ObjectChart = (props: ObjectChartProps) => {
             'This widget loaded successfully and its query returned no records yet.',
           )}
         >
-          <p className="text-xs text-muted-foreground/80" data-testid="chart-empty-source">
-            <span>{tt('dashboard.empty.sourceLabel', 'Source:')}</span>{' '}
-            <span className="font-mono">{schema.dataset || schema.objectName}</span>
-          </p>
+          <ChartEmptySource
+            dataSource={dataSource}
+            dataset={schema.dataset}
+            objectName={schema.objectName}
+            callerPackage={props.packageId}
+          />
         </DataEmptyState>
       );
   }

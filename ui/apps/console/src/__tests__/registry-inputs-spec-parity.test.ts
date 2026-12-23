@@ -2864,6 +2864,10 @@ const MEMBER_PINS: Record<string, MemberPin> = {
     file: 'packages/components/src/renderers/action/__tests__/action-group-menu-inputs-11168.test.tsx',
     pins: 'Members are ACTION OBJECTS the group draws and runs itself, driven through the real `SchemaRenderer`: `label` is the button text (the dropdown falls back to `name`), a member\'s own `visible` / `disabled` gate THAT member only (a sibling is the control), `variant`, `size` and `className` style it, with a member `size` outranking the group\'s and the group\'s outranking the `sm` fallback, `tags: [separator-before]` draws the dropdown divider, and `locations` is what the group\'s `location` filters on. A click hands the runner the member under its OWN `type` with its own keys (`target`, `objectName`). The list kind is pinned against the contract as well: the spec refuses an `object` at `actions` by kind and accepts a list of objects, which is the narrowing objectui#11168 slice 1 made to the declaration.',
   },
+  'action:group.label': {
+    file: 'packages/components/src/renderers/action/__tests__/action-group-menu-inputs-11168.test.tsx',
+    pins: 'The `object` arm is an inline locale map, drawn on the dropdown trigger (the inline mode draws no group label): through the real `SchemaRenderer`, a map listing `en` first names the trigger by its `zh-CN` entry under `zh-CN` and by its `en` entry under `en`, so a first-entry or `en` fallback fails; a string label renders as written (objectstack#41390).',
+  },
   'action:group.visible': {
     file: 'packages/components/src/renderers/action/__tests__/action-group-menu-inputs-11168.test.tsx',
     pins: 'The `object` arm is the CEL predicate envelope `{ dialect: \'cel\', source }`, mounted through the real `SchemaRenderer` with `data` bound: an envelope that holds renders the group and its twin that fails hides it, and the boolean and bare-CEL arms carry the same holds/fails pair — every row asserts both halves, so a gate never consulted (equal verdicts) is red (objectui#11168 slice 1).',
@@ -2871,6 +2875,10 @@ const MEMBER_PINS: Record<string, MemberPin> = {
   'action:menu.actions': {
     file: 'packages/components/src/renderers/action/__tests__/action-group-menu-inputs-11168.test.tsx',
     pins: 'Members are ACTION OBJECTS, one menu item each, read through the real `SchemaRenderer` with the Radix menu opened: `label` is the item text (falling back to `name`), a member\'s own `visible` hides and its own `disabled` greys THAT item (a sibling is the control), `tags: [separator-before]` draws the divider, `variant: danger` paints the item, and selecting an item hands the runner the member under its OWN `type` with its own keys (`target`, `objectName`). The list kind is pinned against the contract: the spec refuses an `object` at `actions` by kind and accepts a list of objects (objectui#11168 slice 1).',
+  },
+  'action:menu.label': {
+    file: 'packages/components/src/renderers/action/__tests__/action-group-menu-inputs-11168.test.tsx',
+    pins: 'The `object` arm is an inline locale map, drawn on the trigger and read as its accessible name: through the real `SchemaRenderer`, a map listing `en` first names the trigger by its `zh-CN` entry under `zh-CN` and by its `en` entry under `en`, so a first-entry or `en` fallback fails; a string label renders as written, and with no label the icon-only trigger keeps its "More actions" name (objectstack#41390).',
   },
   'action:menu.visible': {
     file: 'packages/components/src/renderers/action/__tests__/action-group-menu-inputs-11168.test.tsx',

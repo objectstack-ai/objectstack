@@ -55,7 +55,7 @@ Namespace `action`.
 
 | Input | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| `label` | `string` |  | — |
+| `label` | `string` \| `object` |  | Dropdown trigger text. Accepts an inline translation map (\{ en, "zh-CN", … \}). Inline mode draws no group label |
 | `icon` | `string` |  | — |
 | `actions` | `array` of `object` |  | The actions in this group, in order. Each member is an action object the group draws and runs itself (`name`, `label`, `icon`, `type`, `target`, `locations`, `visible`, `disabled`, …); a member's executor is its own `type` |
 | `display` | `enum`: `inline`, `dropdown` |  | — |
@@ -103,7 +103,7 @@ Namespace `action`.
 
 | Input | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| `label` | `string` |  | — |
+| `label` | `string` \| `object` |  | Trigger text and accessible label. Accepts an inline translation map (\{ en, "zh-CN", … \}). Omit for an icon-only trigger |
 | `icon` | `string` |  | — |
 | `actions` | `array` of `object` |  | The menu's actions, in order. Each member is an action object the menu draws and runs itself (`name`, `label`, `icon`, `type`, `target`, `visible`, `disabled`, `tags`, …); a member's executor is its own `type` |
 | `variant` | `enum`: `default`, `secondary`, `outline`, `ghost` |  | — |

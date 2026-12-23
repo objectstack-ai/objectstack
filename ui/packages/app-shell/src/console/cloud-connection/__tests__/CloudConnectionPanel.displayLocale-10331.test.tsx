@@ -24,6 +24,7 @@
 import '@testing-library/jest-dom/vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
+import { formatDateTimeStamp } from '@object-ui/core';
 import { I18nProvider, LocalizationProvider } from '@object-ui/i18n';
 import { isMachineLocale, recordLocaleArgumentsAsync } from '@object-ui/test-support';
 
@@ -61,10 +62,10 @@ afterEach(() => {
 });
 
 /** The bound panel's "Since" value, under an ENGLISH UI with `locale` as the display locale. */
-async function boundSince(locale: string): Promise<string> {
+async function boundSince(locale: string, timezone?: string): Promise<string> {
   render(
     <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }} persistLanguage={false}>
-      <LocalizationProvider value={{ locale }}>
+      <LocalizationProvider value={{ locale, timezone }}>
         <CloudConnectionPanel />
       </LocalizationProvider>
     </I18nProvider>,
@@ -80,13 +81,13 @@ describe('CloudConnectionPanel — the bound-since date follows the display loca
   it('formats as de-CH under an English UI with a de-CH display locale', async () => {
     const text = await boundSince('de-CH');
     expect(text, `got: ${text}`).toMatch(/4\.3\.2020/);
-    expect(text).toBe(new Date(BOUND_AT).toLocaleString('de-CH'));
+    expect(text).toBe(formatDateTimeStamp(BOUND_AT, { locale: 'de-CH' }));
   });
 
   it('control: formats as en-US under an en-US display locale', async () => {
     const text = await boundSince('en-US');
     expect(text, `got: ${text}`).toMatch(/3\/4\/2020/);
-    expect(text).toBe(new Date(BOUND_AT).toLocaleString('en-US'));
+    expect(text).toBe(formatDateTimeStamp(BOUND_AT, { locale: 'en-US' }));
   });
 
   it('is a reading of the session, not of the machine', async () => {
@@ -101,5 +102,13 @@ describe('CloudConnectionPanel — the bound-since date follows the display loca
     expect(dates.length, `saw: ${JSON.stringify(calls).slice(0, 2000)}`).toBeGreaterThan(0);
     expect(dates.every((c) => c.locale === 'de-CH'), `saw: ${JSON.stringify(dates)}`).toBe(true);
     expect(calls.filter(isMachineLocale), 'these call sites formatted in the machine locale').toEqual([]);
+  });
+});
+
+// The browser is in UTC, the zone the suite runs in; the workspace is in Shanghai.
+describe('CloudConnectionPanel — the bound-since time is in the workspace zone (objectstack#43356)', () => {
+  it('reads the workspace clock, and the browser clock while no zone is known', async () => {
+    expect(await boundSince('en-US')).toMatch(/^3\/4\/2020, 12:00:00\sPM$/);
+    expect(await boundSince('en-US', 'Asia/Shanghai')).toMatch(/^3\/4\/2020, 8:00:00\sPM$/);
   });
 });

@@ -37,6 +37,8 @@ import {
     summarizeActionParams,
     summarizeFlowInputParams,
 } from './action-execution.js';
+import * as runtimeEntry from './index.js';
+import type { FlowInputParamSummary } from './index.js';
 // Paid at collection, not inside a clocked case (check:test-source-alias).
 import '@objectstack/metadata';
 
@@ -94,7 +96,7 @@ const FLOW = {
 
 describe('summarizeFlowInputParams (#15705)', () => {
     it('publishes every isInput variable, in declaration order, enriched from its screen field', () => {
-        expect(summarizeFlowInputParams(NO_DEPS, FLOW)).toEqual([
+        expect(summarizeFlowInputParams(FLOW)).toEqual([
             { name: 'subject', type: 'string', required: true, description: 'Subject' },
             { name: 'dueDate', type: 'string', required: true, description: 'Due date' },
             {
@@ -105,28 +107,28 @@ describe('summarizeFlowInputParams (#15705)', () => {
     });
 
     it('keeps a non-input variable private', () => {
-        const names = summarizeFlowInputParams(NO_DEPS, FLOW).map((p) => p.name);
+        const names = summarizeFlowInputParams(FLOW).map((p) => p.name);
         expect(names).not.toContain('internal_cursor');
     });
 
     it('lists an input no screen collects — without the screen-only enrichments', () => {
         const flow = { ...FLOW, variables: [{ name: 'silent', type: 'number', isInput: true }] };
-        expect(summarizeFlowInputParams(NO_DEPS, flow)).toEqual([
+        expect(summarizeFlowInputParams(flow)).toEqual([
             { name: 'silent', type: 'number', required: false },
         ]);
     });
 
     it('is inert on every absence', () => {
-        expect(summarizeFlowInputParams(NO_DEPS, undefined)).toEqual([]);
-        expect(summarizeFlowInputParams(NO_DEPS, {})).toEqual([]);
-        expect(summarizeFlowInputParams(NO_DEPS, { variables: [] })).toEqual([]);
-        expect(summarizeFlowInputParams(NO_DEPS, { variables: [{ name: 'x', isInput: false }] })).toEqual([]);
+        expect(summarizeFlowInputParams(undefined)).toEqual([]);
+        expect(summarizeFlowInputParams({})).toEqual([]);
+        expect(summarizeFlowInputParams({ variables: [] })).toEqual([]);
+        expect(summarizeFlowInputParams({ variables: [{ name: 'x', isInput: false }] })).toEqual([]);
     });
 });
 
 describe('summarizeActionParams / summarizeAction fall back to the flow (#15705)', () => {
     it('CONTROL — the reported shape: no flow resolved, no params key, exactly as before', () => {
-        expect(summarizeActionParams(NO_DEPS, FLOW_ACTION, undefined)).toEqual([]);
+        expect(summarizeActionParams(FLOW_ACTION, undefined)).toEqual([]);
         expect(summarizeAction(NO_DEPS, FLOW_ACTION, undefined, 'crm_lead')).not.toHaveProperty('params');
     });
 
@@ -142,13 +144,21 @@ describe('summarizeActionParams / summarizeAction fall back to the flow (#15705)
             ...FLOW_ACTION,
             params: [{ name: 'only_this', type: 'text', required: true, label: 'Only this' }],
         };
-        const params = summarizeActionParams(NO_DEPS, declaring, undefined, FLOW);
+        const params = summarizeActionParams(declaring, undefined, FLOW);
         expect(params.map((p: any) => p.name)).toEqual(['only_this']);
     });
 
     it('CONTROL — a non-flow action handed a flow is unchanged (the caller resolves none)', () => {
         const script = { name: 'close_case', type: 'script', target: 'closeCase', locations: ['record_page'] };
-        expect(summarizeActionParams(NO_DEPS, script, undefined)).toEqual([]);
+        expect(summarizeActionParams(script, undefined)).toEqual([]);
         expect(summarizeAction(NO_DEPS, script, undefined, 'crm_case')).not.toHaveProperty('params');
+    });
+});
+
+describe('the package entry exports the flow input reader (#41704)', () => {
+    it('answers a host exactly what list_actions publishes for the same flow action', () => {
+        const fromEntry: FlowInputParamSummary[] = runtimeEntry.summarizeFlowInputParams(FLOW);
+        expect(fromEntry.map((p) => p.name)).toEqual(['subject', 'dueDate', 'activityType']);
+        expect(summarizeAction(NO_DEPS, FLOW_ACTION, undefined, 'crm_lead', FLOW).params).toEqual(fromEntry);
     });
 });

@@ -22,8 +22,10 @@
  *
  * The parse is now the shared step, `toDisplayDate` (`@object-ui/core`, the
  * objectui#10183 convention). A date-only value prints its ISO day from local
- * getters; a value with a time part keeps its instant, and its ISO face keeps
- * the instant's UTC day. A value the shared step refuses (a day its month does
+ * getters; a value with a time part is an instant, and every face, the ISO one
+ * included, prints the day the page shows it on: the viewer's here, where no
+ * display zone is declared (objectstack#43017; the ISO face used to print the
+ * instant's UTC day). A value the shared step refuses (a day its month does
  * not have, objectui#10026) prints as written on the ISO face instead of
  * throwing, and the `short` / `long` faces give it the face they give any
  * unparsable value.
@@ -119,11 +121,11 @@ describe.runIf(DRIVEN)('timeline item date west of UTC (objectui#10866)', () => 
     expect(face('iso', DAY)).toBe(DAY);
   });
 
-  it('control: an instant keeps its local day here, the 5th, and its ISO face keeps its UTC day', () => {
+  it('control: an instant prints its local day here, the 5th, on every face', () => {
     enter(WEST);
     expect(face('short', INSTANT)).toBe('10/5/2026');
     expect(face('long', INSTANT)).toBe('October 5, 2026');
-    expect(face('iso', INSTANT)).toBe('2026-10-06');
+    expect(face('iso', INSTANT)).toBe('2026-10-05');
   });
 });
 
@@ -145,7 +147,7 @@ describe.runIf(DRIVEN)('timeline item date east of UTC, the control (objectui#10
     expect(face('iso', DAY)).toBe(DAY);
   });
 
-  it('control: an instant keeps its local day here, the 6th, and its ISO face keeps its UTC day', () => {
+  it('control: an instant prints its local day here, the 6th, on every face', () => {
     enter(EAST);
     expect(face('short', INSTANT)).toBe('10/6/2026');
     expect(face('long', INSTANT)).toBe('October 6, 2026');

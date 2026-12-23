@@ -298,6 +298,17 @@ export type RestProtocol = DataProtocol & MetadataProtocol & {
      * it refuses nothing, as before.
      */
     packagelessLayeredReadRefusal?(request: { type: string; name: string; member?: string }): Promise<Error | undefined>;
+    /**
+     * [#42729] The version comparison of `updateData` / `deleteData` on its
+     * own, as a read that writes nothing (metadata-protocol's
+     * `assertRecordVersion`), equally optional: the cross-object batch asks it
+     * for each operation that carries `expectedVersion`, before the first one
+     * runs; a protocol without it refuses such a batch `501` rather than write
+     * it unguarded. Being a read, it is not atomic with the batch's writes as
+     * the single-record doors' check is: concurrent batches holding one
+     * version are not serialised.
+     */
+    assertRecordVersion?(request: { object: string; id: string; expectedVersion?: string; context?: unknown }): Promise<void>;
 };
 
 // [#23050 slice 10] `TransportScopedMetaRequest`, the meta doors' request envelope, moved to
@@ -407,6 +418,7 @@ import {
 } from './meta-record-currency-backfill-route.js';
 // [ADR-0158 U7 R1, Open item 12] The unit code backfill door, its twin — see its header.
 import { registerMetaUnitCodeBackfillRoute, type MetaUnitCodeBackfillRouteHost } from './meta-unit-code-backfill-route.js';
+import { registerMetaLooseCountsRoute, type MetaLooseCountsRouteHost } from './meta-loose-counts-route.js';
 import { loadExcelJs, type Worksheet } from './xlsx-module.js';
 // [#18386] `?template=true` on the export door: the import template's column
 // rule, request reading and workbook. See the module header.
@@ -5772,6 +5784,19 @@ export class RestServer {
         // `MetaRouteScope` (`meta-collection-routes.ts`) for what each binding is
         // and why all four stay in this head.
         const scope: MetaRouteScope = { metadata, metaPath, isScoped, registerPerItemRoute };
+
+        // [#42690] The loose-item counts (`GET {metaPath}/_loose-counts`), in
+        // `meta-loose-counts-route.ts`, behind the maintenance switch. Registered HERE, above
+        // the group that ends in `GET {metaPath}/:type`, which would capture the segment. The
+        // literal is built inside this method for the reason the one below gives.
+        const looseCountsHost: MetaLooseCountsRouteHost = {
+            routeManager: this.routeManager,
+            resolveProtocol: (...a) => this.resolveProtocol(...a),
+            resolveExecCtx: (...a) => this.resolveExecCtx(...a),
+            metaListAnswerSources: (...a) => this.metaListAnswerSources(...a),
+            metaTypeSingular: (...a) => RestServer.metaTypeSingular(...a),
+        };
+        registerMetaLooseCountsRoute.call(looseCountsHost, scope);
 
         // [#23050 slice 13a] The type list, the whole-store maintenance family and
         // the per-type list (`GET {metaPath}`, `/types`, `/diagnostics`, `/_drafts`,

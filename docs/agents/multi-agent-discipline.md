@@ -132,8 +132,7 @@ A check outside the required set is advisory and rides through, and an advisory 
 
 ← [`AGENTS.md` › Multi-agent working discipline](../../AGENTS.md#multi-agent-working-discipline)
 
-**Two speeds** (ruling record 6120820653): PR and queue runs carry the fast set, about 20 minutes
-   of wall per queue entry (median, 2026-11-05); `main`'s scheduled (4-hourly) and push runs
+**Two speeds** (ruling record 6120820653): PR and queue runs carry the fast set; `main`'s scheduled (4-hourly) and push runs
    carry the full battery — dogfood, e2e, `Temporal Conformance (live PG + MySQL)` — read by the publish lane before
    any approval. Queue runs also carry the three `Dogfood Regression Gate` shards (ruling record
    6663883327), so a dogfood red shows on the queue build; `Dogfood Verify CLI` and
@@ -142,12 +141,18 @@ A check outside the required set is advisory and rides through, and an advisory 
    context again (ruling record 7238262118), so a red there ejects the entry. The `Dogfood Regression
    Gate` context is in the required set again (ruling record 6669982756), so a dogfood red ejects the entry.
 
+**The queue does not run `Test Core` or `Test UI`** (#43502, a one-week trial). Both checks report success on a
+queue run with every shard skipped. The PR run tests the head before it enters the queue, and the push run on `main`
+is the first one that tests the merge. When either suite is red there, `scheduled-full-run-card.yml` runs the failed
+jobs once more; a second red files one card with the pull requests of that push and the failing files. Fix or revert
+it within 2 hours. Rules and self-test: `scripts/ci/main-push-red.mjs`.
+
 **A push run borrows what the queue ran** (#31519). Every commit the queue lands was tested there on the same
 sha. A push run's `Queue verdict` job walks the pushed commits and reads each one's newest `merge_group` run. When
-every commit has one that is green and built on its first parent, the push runs only the main-only jobs, `Type Check
-UI`, `Lint UI` and the builds, keeps its Turbo seeds through seed-only Test Core and dogfood legs, and records the
-queue runs in its `Borrowed queue verdict` job. `Test UI` is borrowed only when the head's queue run ran the whole
-suite. A missing, red, running or differently based queue run, or any read failure, runs the whole battery. The
+every commit has one that is green and built on its first parent, the push runs only the main-only jobs, `Test Core`,
+`Test UI`, `Type Check UI`, `Lint UI` and the builds, keeps its Turbo seeds through seed-only dogfood legs, and records
+the queue runs in its `Borrowed queue verdict` job. `Test Core` and `Test UI` are never borrowed: the queue does not
+run them. A missing, red, running or differently based queue run, or any read failure, runs the whole battery. The
 release gate re-reads the head's queue run when a borrowed push decides, and the 4-hourly schedule is unchanged.
 Rules and pins: `scripts/ci/scheduled-full-run.mjs` HALF 4.
 

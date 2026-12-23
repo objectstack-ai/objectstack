@@ -24,6 +24,7 @@ const zhHant = {
   // objectui#2600 B5 — 能力選擇器的作用域分組標題(能力標籤本身來自
   // capability 登錄檔,這裡只本地化分組標題這類 UI 字串)。
   capability: {
+    administratorNotice: '包含「{{capability}}」：持有人可以更改任何權限集和職位授予的權限。請只授予您願意設為管理員的人。',
     group: {
       platform: '平台',
       org: '組織',
@@ -47,7 +48,7 @@ const zhHant = {
     description: {
       manage_users: '在整個平台建立、編輯和停用使用者。',
       manage_org_users: '管理呼叫者所在組織內的成員。',
-      manage_metadata: '編寫並發布物件、檢視、流程及其他中繼資料。',
+      manage_metadata: '編寫並發布物件、檢視、流程及其他中繼資料。持有人可以更改任何權限集和職位授予的權限，請只授予您願意設為管理員的人。',
       manage_platform_settings: '配置平台全域設定(郵件、儲存、AI、許可等)以及僅平台可用的 Setup 頁面。',
       setup_access: '進入 Setup 應用。',
       setup_write: '儲存租戶及 Setup 設定頁面的更改。',
@@ -201,6 +202,7 @@ const zhHant = {
     undone: '已撤銷更改',
     undoneOperation: '撤銷：{{description}}',
     redoneOperation: '重做：{{description}}',
+    undoConflict: '此記錄在該操作之後又被修改，已保留最新的內容。',
   },
   validation: {
     required: '{{field}}不能為空',
@@ -1594,6 +1596,9 @@ const zhHant = {
     approvalAdminRescueYours: "待你審批 · 未找到審批人",
     approvalAdminRescueStep: "審批中 · {{step}} · 已轉交管理員",
     approvalAdminRescue: "審批中 · 已轉交管理員",
+    approvalNoApprover: "無人可審批",
+    approvalNoApproverAsk: "無人可審批 · 請聯絡組織管理員",
+    approvalNoApproverHandOn: "無人可審批 · 請轉籤",
     approvalPendingNotEditableTooltip: '該記錄有待審批的請求',
     approvalProgress: '審批 — 已通過 {{got}} / 共需 {{need}}',
     approvalProgressGroups: '會籤 — 已完成 {{got}} / 共 {{need}} 個組',
@@ -2508,6 +2513,7 @@ const zhHant = {
     savedViewsRefused: "伺服器拒絕了此請求，因此該列表為空是因為讀取失敗，而不是因為該物件沒有已儲存的檢視。請重新登入，或聯絡管理員申請訪問權限。",
     savedViewsUnreadable: "該列表為空是因為讀取失敗，而不是因為該物件沒有已儲存的檢視。請重試；如果反覆出現，請反饋此問題。",
     initializing: '正在開啟你的控制台…',
+    wakingEnvironment: '環境正在喚醒，首次開啟可能需要半分鐘…',
     skipToContent: '跳到主要內容',
     search: '搜尋…',
     breadcrumb: {
@@ -2705,6 +2711,10 @@ const zhHant = {
     error: {
       connectionFailed: '無法連線到伺服器',
       checkServer: '請檢查網路連線，或確認後端服務正在執行。',
+      notAnswering: '已等待 {{seconds}} 秒，環境仍沒有響應。',
+      notAnsweringStatus: '已等待 {{seconds}} 秒，環境仍沒有響應（HTTP {{status}}）。',
+      refusedStatus: '伺服器拒絕了請求（HTTP {{status}}）。',
+      unreadable: '無法讀取伺服器的響應。',
     },
     actions: {
       retry: '重試',
@@ -3111,6 +3121,17 @@ const zhHant = {
         sms: '簡訊邀請',
         temporary: '一次性密碼',
       },
+      notSavedTitle: '使用者已匯入，但該行有內容沒有儲存',
+      notSaved: {
+        fields: '欄位',
+        positions: '職位',
+        manager: '上級',
+        notAllowed: '你無權修改',
+        duplicate: '該值已被佔用',
+        notFound: '不存在',
+        unreadable: '單元格內容無法識別',
+      },
+      ignoredTitle: '沒有儲存的列，以及有值的行數',
     },
     // objectstack#30205 — the ban dialog's account of a user's open work (app-shell UserAssignedWorkPanel).
     assignedWork: {
@@ -3477,8 +3498,11 @@ const zhHant = {
         invalidOrigin: "本系統不接受從當前頁面地址發起的登入。請改用 {{url}} 開啟此頁面後重試。",
         invalidOriginNoUrl: "本系統不接受從當前頁面地址發起的登入。請使用管理員提供的地址開啟本系統後重試。",
         accountDisabled: "你的賬號已被停用，無法登入。請聯絡管理員重新啟用。",
+        serviceUnavailable: "伺服器出現問題，暫時無法登入。請稍後再試；如果問題持續，請聯絡管理員。",
         passwordTooShort: "該密碼短於本系統要求的最小長度。請設定更長的密碼，或向管理員詢問最小長度要求。",
         passwordTooLong: "該密碼超過了本系統允許的長度。請設定更短的密碼。",
+        defaultPasswordChoice: "這是僅供開發使用的預設密碼，本系統不接受。請設定其他密碼。",
+        defaultPasswordSignIn: "這是僅供開發使用的預設密碼，不能用於登入本系統。請伺服器的維護人員執行命令“os user set-password”設定新密碼。",
       },
       // objectui#3546 slice three — phone/OTP sign-in. `{seconds}` is LoginForm's own
       // literal `.replace()` hole, not i18next interpolation: keep the single braces.
@@ -5294,6 +5318,7 @@ const zhHant = {
       dataset: '資料集',
       metrics: '指標',
       noAddedFilter: '未在資料集定義之外新增篩選條件',
+      nonMetricReading: '非指標口徑',
     },
     recordCitations: {
       title: '引自記錄',
@@ -5763,6 +5788,9 @@ const zhHant = {
     waitingOn: '等待以下審批人',
     adminRescueNotice: "此步驟沒有找到指定的審批人，申請已轉交本組織管理員處理。原因見下方動態。",
     adminRescueHint: "請補齊此步驟的審批人（例如為職位指定任職人員），之後的申請才會送到他們手中；這一條可用「轉籤」交給合適的人處理。",
+    noApproverNotice: "目前沒有人能審批此申請。",
+    noApproverAsk: "請聯絡本組織管理員，把它轉籤給可以審批的人。",
+    noApproverHandOn: "請用「轉籤」把它交給可以審批的人；如果沒有這樣的成員，請先為組織新增一名。",
     approverNameSeparator: '、',
     approverUnstaffed: '{{seat}}（暫無在崗人員）',
     history: '審批動態',

@@ -16,6 +16,7 @@ const de = {
   },
   // objectui#2600 B5 — capability picker scope group headers (labels come from the capability registry).
   capability: {
+    administratorNotice: "Enthält „{{capability}}“: Wer sie besitzt, kann ändern, was jeder Berechtigungssatz und jede Position gewährt. Vergeben Sie sie nur an Personen, die Sie zu Administratoren machen würden.",
     label: {
       manage_users: "Benutzer verwalten",
       manage_org_users: "Organisationsbenutzer verwalten",
@@ -33,7 +34,7 @@ const de = {
     description: {
       manage_users: "Benutzer plattformweit anlegen, bearbeiten und deaktivieren.",
       manage_org_users: "Mitglieder in der Organisation des Aufrufers verwalten.",
-      manage_metadata: "Objekte, Ansichten, Flows und andere Metadaten erstellen und veröffentlichen.",
+      manage_metadata: "Objekte, Ansichten, Flows und andere Metadaten erstellen und veröffentlichen. Wer sie besitzt, kann ändern, was jeder Berechtigungssatz und jede Position gewährt; vergeben Sie sie daher nur an Personen, die Sie zu Administratoren machen würden.",
       manage_platform_settings: "Globale Plattformeinstellungen (E-Mail, Speicher, KI, Lizenzierung, …) und nur der Plattform vorbehaltene Einrichtungsseiten konfigurieren.",
       setup_access: "Die Einrichtungs-App öffnen.",
       setup_write: "Änderungen an Mandanten- und Einrichtungsseiten speichern.",
@@ -192,6 +193,7 @@ const de = {
     undone: 'Änderung rückgängig gemacht',
     undoneOperation: 'Rückgängig: {{description}}',
     redoneOperation: 'Wiederholen: {{description}}',
+    undoConflict: 'Dieser Datensatz wurde nach der Aktion geändert, daher wurden die neuesten Werte beibehalten.',
   },
   validation: {
     required: "{{field}} ist erforderlich",
@@ -1782,6 +1784,9 @@ const de = {
     approvalAdminRescueYours: "Wartet auf Ihre Genehmigung · keine Genehmiger gefunden",
     approvalAdminRescueStep: "In Genehmigung · {{step}} · an Administratoren übergeben",
     approvalAdminRescue: "In Genehmigung · an Administratoren übergeben",
+    approvalNoApprover: "Noch kein Genehmiger",
+    approvalNoApproverAsk: "Kein Genehmiger · Administrator fragen",
+    approvalNoApproverHandOn: "Kein Genehmiger · neu zuweisen",
     approvalPendingNotEditableTooltip: "Dieser Datensatz hat eine ausstehende Genehmigungsanfrage",
     approvalProgress: "Genehmigungen — {{got}} von {{need}}",
     approvalProgressGroups: "Freigabe — {{got}} von {{need}} Gruppen",
@@ -2423,6 +2428,17 @@ const de = {
         sms: "SMS-Einladung",
         temporary: "Einmalpasswort",
       },
+      notSavedTitle: "Importiert, aber ein Teil der Zeile wurde nicht gespeichert",
+      notSaved: {
+        fields: "Felder",
+        positions: "Positionen",
+        manager: "Vorgesetzte",
+        notAllowed: "Sie dürfen dies nicht ändern",
+        duplicate: "der Wert wird bereits verwendet",
+        notFound: "nicht gefunden",
+        unreadable: "die Zelle konnte nicht gelesen werden",
+      },
+      ignoredTitle: "Spalten, die der Import nicht gespeichert hat, und Anzahl der Zeilen mit Wert",
     },
     ai: {
       pendingDrafts: {
@@ -2678,6 +2694,7 @@ const de = {
       },
     },
     initializing: "Ihre Konsole wird geöffnet…",
+    wakingEnvironment: "Ihre Umgebung wird aufgeweckt – das erste Öffnen kann etwa eine halbe Minute dauern…",
     skipToContent: "Zum Inhalt springen",
     breadcrumb: {
       system: "System",
@@ -2835,6 +2852,10 @@ const de = {
     error: {
       connectionFailed: "Verbindung zum Server nicht möglich",
       checkServer: "Bitte prüfen Sie Ihre Netzwerkverbindung oder ob das Backend läuft.",
+      notAnswering: "Nach {{seconds}} Sekunden Wartezeit antwortet die Umgebung noch immer nicht.",
+      notAnsweringStatus: "Nach {{seconds}} Sekunden Wartezeit antwortet die Umgebung noch immer nicht (HTTP {{status}}).",
+      refusedStatus: "Der Server hat die Anfrage abgelehnt (HTTP {{status}}).",
+      unreadable: "Die Antwort des Servers konnte nicht gelesen werden.",
     },
     actions: {
       retry: "Erneut versuchen",
@@ -3349,8 +3370,11 @@ const de = {
         invalidOrigin: "Dieses System akzeptiert keine Anmeldung von der Adresse, unter der diese Seite geöffnet wurde. Öffnen Sie diese Seite unter {{url}} und versuchen Sie es erneut.",
         invalidOriginNoUrl: "Dieses System akzeptiert keine Anmeldung von der Adresse, unter der diese Seite geöffnet wurde. Öffnen Sie es unter der Adresse, die Ihnen Ihr Administrator genannt hat, und versuchen Sie es erneut.",
         accountDisabled: "Ihr Konto wurde deaktiviert, daher können Sie sich nicht anmelden. Bitten Sie Ihren Administrator, es wieder zu aktivieren.",
+        serviceUnavailable: "Die Anmeldung ist wegen eines Serverproblems vorübergehend nicht möglich. Warten Sie einen Moment und versuchen Sie es erneut. Wenn das Problem weiterhin besteht, wenden Sie sich an Ihren Administrator.",
         passwordTooShort: "Dieses Passwort ist kürzer als die Mindestlänge dieses Systems. Wählen Sie ein längeres Passwort oder fragen Sie Ihren Administrator nach der Mindestlänge.",
         passwordTooLong: "Dieses Passwort ist länger, als dieses System erlaubt. Wählen Sie ein kürzeres Passwort.",
+        defaultPasswordChoice: "Dies ist ein Standardpasswort nur für die Entwicklung, daher akzeptiert dieses System es nicht. Wählen Sie ein anderes Passwort.",
+        defaultPasswordSignIn: "Dies ist ein Standardpasswort nur für die Entwicklung, daher können Sie sich hier nicht damit anmelden. Wer diesen Server betreibt, kann mit dem Befehl „os user set-password“ ein neues Passwort festlegen.",
         invalidCredentials: "Ungültige E-Mail oder Passwort. Nach mehreren fehlgeschlagenen Versuchen wird die Anmeldung für eine Weile pausiert. Passwort vergessen? Setzen Sie es zurück, um sich sofort anzumelden.",
         invalidCredentialsNoMail: 'Ungültige E-Mail oder Passwort. Nach mehreren fehlgeschlagenen Versuchen wird die Anmeldung für eine Weile pausiert. Passwort vergessen? Bitten Sie Ihre Administration, es zurückzusetzen.',
         emailNotVerified: "Bitte bestätigen Sie Ihre E-Mail-Adresse, bevor Sie sich anmelden.",
@@ -5029,6 +5053,7 @@ const de = {
       dataset: 'Datenset',
       metrics: 'Kennzahlen',
       noAddedFilter: 'Kein zusätzlicher Filter zur Datenset-Definition',
+      nonMetricReading: 'Keine definierte Kennzahl',
     },
     recordCitations: {
       title: 'Zitiert aus Datensätzen',
@@ -5497,6 +5522,9 @@ const de = {
     waitingOn: 'Wartet auf',
     adminRescueNotice: "Für diesen Schritt wurde kein Genehmiger gefunden, daher ging die Anfrage an die Administratoren der Organisation. Den Grund nennt die Aktivität unten.",
     adminRescueHint: "Geben Sie dem Schritt seine Genehmiger (etwa einen Inhaber für eine Position), damit spätere Anfragen sie erreichen, und übergeben Sie diese mit „Neu zuweisen“ an die richtige Person.",
+    noApproverNotice: "Noch kann niemand diese Anfrage genehmigen.",
+    noApproverAsk: "Bitten Sie einen Administrator Ihrer Organisation, sie jemandem zuzuweisen, der sie genehmigen kann.",
+    noApproverHandOn: "Übergeben Sie sie mit „Neu zuweisen“ an jemanden, der sie genehmigen kann. Kann das kein Mitglied, fügen Sie der Organisation zuerst eines hinzu.",
     approverNameSeparator: ', ',
     approverUnstaffed: '{{seat}} (derzeit unbesetzt)',
     history: 'Aktivität',

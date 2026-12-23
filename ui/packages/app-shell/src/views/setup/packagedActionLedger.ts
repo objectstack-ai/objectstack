@@ -35,7 +35,8 @@
 import * as React from 'react';
 import { actionErrorDetail } from '@object-ui/core';
 import { apiBase } from '../../utils/apiBase.js';
-import { fetchPackages, type PkgEntry } from '../studio-design/packages-io.js';
+import { fetchPackageSummaries } from '../studio-design/packageSummaryRead.js';
+import type { PkgEntry } from '../studio-design/packages-io.js';
 import { envelopeData, envelopeRefused } from './packagedFlows.js';
 import { ledgerPageTruncated, readActionActivation, readDataRecords } from './packagedActions.js';
 import { useFlowLedgerWalledReadOnly, type FlowDoorFallbacks } from './packagedFlowLedger.js';
@@ -171,7 +172,7 @@ export function useActionLedger(packageId: string | null): ActionLedgerHandle {
   React.useEffect(() => {
     if (!packageId) return;
     let cancelled = false;
-    fetchPackages()
+    fetchPackageSummaries()
       .then((entries) => {
         if (!cancelled) setAppPackage({ for: packageId, app: isAppPackageListed(entries, packageId) });
       })

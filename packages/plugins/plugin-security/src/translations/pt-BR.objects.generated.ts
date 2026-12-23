@@ -48,6 +48,10 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         label: "Concedido por",
         help: "O usuário que concedeu este conjunto de permissões."
       },
+      granted_at_account_creation: {
+        label: "Concedido na criação da conta",
+        help: "Sim quando o usuário recebeu este conjunto de permissões na criação da conta, ao criar um usuário ou adicionar usuários de SSO. Essa atribuição não precisa de data de término nem de motivo. A plataforma preenche este campo; ele fica vazio em qualquer outra atribuição e nas anteriores a este registro."
+      },
       valid_from: {
         label: "Válido a partir de",
         help: "A atribuição entra em vigor neste momento. Deixe em branco para valer imediatamente. Ela começa na hora, sem esperar nenhuma tarefa agendada."

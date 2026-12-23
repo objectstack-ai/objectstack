@@ -295,3 +295,111 @@ describe('[ADR-0168 D3.3] a first entry for an undeclared field that votes read 
     expect(restored.body?.data).toMatchObject({ outcome: 'deleted', extension: null });
   });
 });
+
+describe('[ADR-0168 D2] a stored cell stays the customer\'s through other saves and app versions, over HTTP, for a holder', () => {
+  /** The app registered again as `version`, its set's create cell at `allowCreate`. */
+  const ship = async (version: string, allowCreate: boolean) => {
+    const engine: any = await kernel.getServiceAsync('objectql');
+    const manifest = structuredClone(engine.registry.getPackage(PIN_APP.manifest.id).manifest);
+    manifest.version = version;
+    manifest.permissions.find((p: any) => p.name === SET).objects[OBJECT].allowCreate = allowCreate;
+    engine.registerApp(manifest);
+  };
+  const create = (title: string) => as(memberToken, 'POST', `/data/${OBJECT}`, { title });
+
+  it('create taken away, another cell saved under the next version: the holder is refused under every later version', async () => {
+    expect([200, 201]).toContain((await create('before')).status);
+    const noCreate = { ...DEAL, allowCreate: false };
+    const saved = await as(adminToken, 'PUT', DOOR, { permissionSet: { objects: { [OBJECT]: noCreate } }, note: 'pin: no create' });
+    expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+    expect((await create('taken away')).status).toBe(403);
+
+    await ship('1.1.0', false);
+    const other = await as(adminToken, 'PUT', DOOR, { permissionSet: { objects: { [OBJECT]: { ...noCreate, allowExport: false } } }, note: 'pin: no export' });
+    expect(other.status, JSON.stringify(other.body)).toBe(200);
+    expect(other.body?.data?.extension?.objects).toEqual({ [OBJECT]: { allowCreate: false, allowExport: false } });
+
+    await ship('1.2.0', true);
+    const refused = await create('a later version');
+    expect(refused.status, JSON.stringify(refused.body)).toBe(403);
+    expect(refused.body?.code, JSON.stringify(refused.body)).toBe('PERMISSION_DENIED');
+
+    // Restored, the holder follows the app again (control).
+    const restored = await as(adminToken, 'PUT', DOOR, { permissionSet: { objects: { [OBJECT]: DEAL } }, confirmWidening: true });
+    expect(restored.body?.data, JSON.stringify(restored.body)).toMatchObject({ outcome: 'deleted', extension: null });
+    expect([200, 201]).toContain((await create('restored')).status);
+  });
+
+  it('an entry the app no longer carries: another save and its preview keep it, and dropping it asks to confirm', async () => {
+    const closed = await as(adminToken, 'PUT', DOOR, { permissionSet: { objects: { [OBJECT]: { ...DEAL, allowCreate: false } } }, note: 'pin: no create' });
+    expect(closed.status, JSON.stringify(closed.body)).toBe(200);
+    // The next version answers the object with its '*' entry.
+    const engine: any = await kernel.getServiceAsync('objectql');
+    const manifest = structuredClone(engine.registry.getPackage(PIN_APP.manifest.id).manifest);
+    manifest.version = '1.3.0';
+    manifest.permissions.find((p: any) => p.name === SET).objects = { '*': DEAL };
+    engine.registerApp(manifest);
+    expect((await create('after the entry went')).status).toBe(403);
+
+    const inForce = { '*': DEAL, [OBJECT]: { allowCreate: false } };
+    const edited = { objects: { ...inForce, '*': { ...DEAL, allowExport: false } } };
+    const preview = await as(adminToken, 'POST', '/security/access-impact', { permissionSet: { name: SET, content: edited } });
+    expect(preview.status, JSON.stringify(preview.body)).toBe(200);
+    expect(preview.body.data.people.flatMap((p: any) => p.gained?.objects ?? [])).toEqual([]);
+    const dry = await as(adminToken, 'PUT', `${DOOR}?dryRun=true`, { permissionSet: edited });
+    expect(dry.body?.data, JSON.stringify(dry.body)).toMatchObject({ widened: [], extension: { objects: { [OBJECT]: { allowCreate: false } } } });
+
+    // 「保持」 changes nothing, so it asks nothing.
+    const kept = await as(adminToken, 'PUT', DOOR, { permissionSet: { objects: inForce }, acknowledge: true });
+    expect(kept.body?.data, JSON.stringify(kept.body)).toMatchObject({ outcome: 'saved', widened: [], composed: { objects: { [OBJECT]: { allowCreate: false } } } });
+
+    // Sent as in force, the entry stays; left out, the holders gain what '*' gives.
+    // The first send spells what '*' gives now; the same request again changes nothing.
+    for (const outcome of ['saved', 'unchanged']) {
+      const same = await as(adminToken, 'PUT', DOOR, { permissionSet: { objects: inForce } });
+      expect(same.body?.data, JSON.stringify(same.body)).toMatchObject({ outcome, widened: [] });
+    }
+    const without = { objects: { '*': DEAL } };
+    const dropped = await as(adminToken, 'PUT', DOOR, { permissionSet: without });
+    expect(dropped.status, JSON.stringify(dropped.body)).toBe(400);
+    expect(JSON.stringify(dropped.body)).toContain('confirmWidening');
+    expect((await create('still closed')).status).toBe(403);
+    const confirmed = await as(adminToken, 'PUT', DOOR, { permissionSet: without, confirmWidening: true });
+    expect(confirmed.body?.data, JSON.stringify(confirmed.body)).toMatchObject({ outcome: 'deleted' });
+
+    // The entry added closed over '*': stored, with nothing to confirm, and the holder is refused.
+    expect([200, 201]).toContain((await create('answered by the wildcard')).status);
+    const added = await as(adminToken, 'PUT', DOOR, { permissionSet: { objects: { '*': DEAL, [OBJECT]: {} } } });
+    expect(added.body?.data, JSON.stringify(added.body)).toMatchObject({ outcome: 'saved', widened: [] });
+    expect((await create('closed again')).status).toBe(403);
+  });
+});
+
+describe('[ADR-0168] the access-impact preview reads the entries the save keeps, over HTTP', () => {
+  it('a kept field entry still votes for a holder of a second set that hides the field: no loss is reported', async () => {
+    const engine: any = await kernel.getServiceAsync('objectql');
+    const ship = (version: string, objects: unknown) => {
+      const manifest = structuredClone(engine.registry.getPackage(PIN_APP.manifest.id).manifest);
+      manifest.version = version;
+      manifest.permissions.find((p: any) => p.name === SET).objects = objects;
+      engine.registerApp(manifest);
+    };
+    ship('1.4.0', { [OBJECT]: DEAL });
+    const notes = { [NOTES]: { readable: true, editable: false } };
+    const saved = await as(adminToken, 'PUT', DOOR, { permissionSet: { objects: { [OBJECT]: DEAL }, fields: notes }, confirmWidening: true });
+    expect(saved.body?.data?.extension?.fields, JSON.stringify(saved.body)).toEqual({ [NOTES]: { editable: false } });
+
+    // The next version gives no edit on the object: the stored cell equals its reading.
+    const noEdit = { ...DEAL, allowEdit: false };
+    ship('1.5.0', { [OBJECT]: noEdit });
+    const edited = { objects: { [OBJECT]: { ...noEdit, allowExport: false } }, fields: notes };
+    const dry = await as(adminToken, 'PUT', `${DOOR}?dryRun=true`, { permissionSet: edited });
+    expect(dry.body?.data?.extension, JSON.stringify(dry.body)).toMatchObject({ objects: { [OBJECT]: { allowExport: false } }, fields: { [NOTES]: { editable: false } } });
+
+    const preview = await as(adminToken, 'POST', '/security/access-impact', { permissionSet: { name: SET, content: edited } });
+    expect(preview.status, JSON.stringify(preview.body)).toBe(200);
+    const lost = preview.body.data.people.map((p: any) => p.lost);
+    expect(lost.flatMap((l: any) => l?.objects ?? [])).toContainEqual({ object: OBJECT, cells: ['allowExport'] });
+    expect(lost.flatMap((l: any) => l?.fields ?? [])).toEqual([]);
+  });
+});

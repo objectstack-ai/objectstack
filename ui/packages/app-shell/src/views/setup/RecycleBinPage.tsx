@@ -39,7 +39,7 @@ import {
   Skeleton,
   buttonVariants,
 } from '@object-ui/components';
-import { getRecordDisplayName, recordDelete, recycleBinRestoreRefusalText } from '@object-ui/core';
+import { formatDate, formatDateTime, getRecordDisplayName, recordDelete, recycleBinRestoreRefusalText } from '@object-ui/core';
 import { useDisplayLocale, useObjectTranslation } from '@object-ui/i18n';
 import { usePermissions } from '@object-ui/permissions';
 import { useAdapter, useMetadata } from '@object-ui/react';
@@ -200,18 +200,21 @@ function usePeopleLookUp(
   return { lookUpPeople, peopleRef };
 }
 
-/** A timestamp and a date in the display locale; an unreadable one as given, none as a dash. */
+/**
+ * A time and a day as a list's `datetime` and `date` columns write them, in the
+ * workspace's zone, which can put the day on the next or the previous one
+ * (objectstack#43098). An unreadable one as given, none as a dash.
+ */
 function useDisplayTimes() {
   const displayLocale = useDisplayLocale();
   const when = (at: string | null) => {
     if (!at) return '—';
-    const d = new Date(at);
-    return Number.isNaN(d.getTime()) ? at : d.toLocaleString(displayLocale);
+    return Number.isNaN(Date.parse(at)) ? at : formatDateTime(at, { style: 'compact', locale: displayLocale });
   };
   const day = (at: string | null) => {
     if (!at) return '—';
-    const d = new Date(at);
-    return Number.isNaN(d.getTime()) ? at : d.toLocaleDateString(displayLocale);
+    // The year is always written: an entry deleted in December is purged in January.
+    return Number.isNaN(Date.parse(at)) ? at : formatDate(at, undefined, { locale: displayLocale, alwaysShowYear: true });
   };
   return { when, day };
 }

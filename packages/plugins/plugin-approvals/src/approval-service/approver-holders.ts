@@ -523,11 +523,15 @@ export class ApproverHolders {
    *  1. `sys_user_position` — sharing projects `valid_from` / `valid_until` and
    *     drops rows on `isGrantActive` inside its own helper; we project
    *     `user_id` alone, so an assignment that expired last month still routes.
-   *     This is the one real divergence, and it is the intended one.
-   *  2. `sys_member.role` — raw on BOTH sides (`TeamGraphService.expandRoleUsers`
-   *     projects `user_id` too). The table carries no window columns at all and
-   *     `isGrantActive` reads an absent bound as unbounded, so there is nothing
-   *     a filter could do here; membership tier names have no `sys_position`
+   *     This divergence is the intended one.
+   *  2. `sys_member.role` — no validity or catalogue filter on either
+   *     side, but the value is matched differently:
+   *     `TeamGraphService.expandRoleUsers` reads the column as a
+   *     comma-separated list of tiers, and we compare the whole value, so a
+   *     member stored as `admin,member` holds both tiers there and neither
+   *     here. The table carries no window columns at all and `isGrantActive`
+   *     reads an absent bound as unbounded, so there is nothing a filter could
+   *     do here; membership tier names have no `sys_position`
    *     row either (commit 04d03c3a0's "a name with no row is untouched" fallback), so no
    *     catalogue flag either. This limb cannot be brought into parity by
    *     adding a filter — see {@link ApproverHolders.expandMembershipTierUsers}.

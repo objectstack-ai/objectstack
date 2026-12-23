@@ -95,20 +95,28 @@ export function inexactKeyComparandMessage(site: InexactKeyComparand, context: s
 }
 
 /**
- * Refuse an update whose payload names its row by a JavaScript number past
- * 2^53. With no `where`, that `id` is the only address, and the row it rounds
- * to is the one the statement would write. The data API refuses a numeric id in
- * its request schema, so only an in-process caller reaches this.
+ * The refusal of a write whose payload names its row by an `id` no number holds
+ * exactly ({@link readKeyComparand}), or `undefined`.
+ *
+ * On an update with no `where`, that `id` is the only address, and the row it
+ * rounds to is the one the statement would write; the data API refuses a
+ * numeric id in its update schema, so only an in-process caller reaches this.
+ * On an insert (#42994) the row was created under the rounded key and the
+ * answer named that key: `POST /data/:object` with a JSON number answered 201.
  */
-export function assertExactPayloadId(object: string, data: unknown): void {
+export function inexactPayloadIdRefusal(
+  verb: 'insert' | 'update', object: string, schema: unknown, data: unknown,
+): ValidationError | undefined {
   const id = (data as { id?: unknown } | null | undefined)?.id;
-  if (!isInexactInteger(id)) return;
-  throw new ValidationError([{
+  if (readKeyComparand(id, mayBeKeyedByNumber(schema)) !== 'refused') return undefined;
+  const why = typeof id === 'number'
+    ? `the number ${id}, which is past the integers a JavaScript number holds exactly (2^53). More than one key reads as it`
+    : `${JSON.stringify(id)}, a fraction or an exponent that no JavaScript number holds exactly. A database rounds it to a key`;
+  return new ValidationError([{
     field: 'id',
     code: 'invalid_type',
     message:
-      `update('${object}'): "id" is the number ${id}, which is past the integers a JavaScript number holds ` +
-      'exactly (2^53). More than one key reads as it, so it could reach another record. ' +
+      `${verb}('${object}'): "id" is ${why}, so it could ${verb === 'insert' ? 'name' : 'reach'} another record. ` +
       'Send the key as a string of its digits, the way the record answers it. Nothing was written.',
   }]);
 }
