@@ -7,7 +7,7 @@ feat(lint)!: an action or hook body whose `delete` can never delete, such as `de
 
 Clause-②: yes (narrowing)
 Metadata-protocol: narrowed
-Skills-docs: updated here — content/docs/automation/hook-bodies.mdx, content/docs/deployment/validating-metadata.mdx
+Skills-docs: updated here — content/docs/automation/hook-bodies.mdx, content/docs/deployment/validating-metadata.mdx; the pages under skills/ already teach `delete({ where: { id } })`
 
 <!-- adr-0087: registered body-delete-options-invalid-refused -->
 

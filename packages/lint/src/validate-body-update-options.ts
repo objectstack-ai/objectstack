@@ -294,7 +294,7 @@ function holdsRecordId(body: BodyReading, name: string): boolean {
 }
 
 /** Every place a body spells `name`, as a bare name, a member or a key. */
-const spellingsOf = (masked: string, name: string): IterableIterator<RegExpMatchArray> =>
+const spellingsOf = (masked: string, name: string) =>
   masked.matchAll(new RegExp(String.raw`(?<![\w$])${name.replace(/\$/g, '\\$')}(?![\w$])`, 'g'));
 
 /**
