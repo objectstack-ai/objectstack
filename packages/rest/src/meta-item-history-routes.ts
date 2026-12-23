@@ -167,7 +167,7 @@ import {
 // `readDeclaredQueryNumber` in `rest-server.ts`.
 import { AuditMetaItemRequestSchema, DiffMetaItemRequestSchema, HistoryMetaItemRequestSchema, RollbackMetaItemRequestSchema } from '@objectstack/spec/api';
 import type { AuditMetaItemRequest, DiffMetaItemRequest, HistoryMetaItemRequest, PublishMetaItemRequest } from '@objectstack/spec/api';
-import { handleRouteError, sendFieldVisibilityFault, thrownAnswerIsBareNotFound } from './error-response.js';
+import { handleRouteError, sendFieldVisibilityFault, thrownAnswerIsBareNotFound, thrownAnswerIsNotHeldByQualifier } from './error-response.js';
 import type { MetaRouteScope, TransportScopedMetaRequest } from './meta-collection-routes.js';
 import {
     META_ITEM_MEMBER_PARAM,
@@ -1059,14 +1059,22 @@ export function registerMetaItemHistoryRoutes(this: MetaItemHistoryRouteHost, sc
                     return;
                 }
                 const diffGated = this.gatesPerCaller(diffMetaType);
+                const diffPackageId = historyPackageSelector(req.query).packageId;
                 let diffCurrent: any;
+                // [#44063] `?package=X` named, X holds no item of the name while
+                // another holder does: no current document AT X to gate, so the
+                // diff falls through to its `?package=` versions read
+                // (`diffMetaItem`) — never the 404 for a genuinely absent
+                // current document below. The history twin's `eventDoorRefusal`
+                // case.
+                let diffNamedHolderMiss = false;
                 try {
                     // [#44063] The `?package=` holder, threaded to the current
                     // document read so a name two packages hold and this door
                     // names resolves to ONE holder here, as the versions read
                     // below already does — where naming it once answered 409.
                     diffCurrent = diffGated
-                        ? await this.fetchCurrentMetaDocument(req, p, historyPackageSelector(req.query).packageId)
+                        ? await this.fetchCurrentMetaDocument(req, p, diffPackageId)
                         : undefined;
                 } catch (currentError: any) {
                     // [#7557, #24210] A withheld item (a disabled package's)
@@ -1076,7 +1084,16 @@ export function registerMetaItemHistoryRoutes(this: MetaItemHistoryRouteHost, sc
                         sendMetaItemAbsent(res);
                         return;
                     }
-                    throw currentError;
+                    // [#44063] The named-holder miss: treat as "no current
+                    // document" and fall through to the versions read. Every
+                    // OTHER refusal (the AMBIGUOUS bare-name one included) still
+                    // answers through the umbrella catch unchanged.
+                    if (diffPackageId !== undefined && thrownAnswerIsNotHeldByQualifier(currentError)) {
+                        diffCurrent = undefined;
+                        diffNamedHolderMiss = true;
+                    } else {
+                        throw currentError;
+                    }
                 }
                 // [#22639] A list view's and a dashboard's per-caller gate
                 // is the item's OWN `requiredPermissions`. With no
@@ -1087,7 +1104,12 @@ export function registerMetaItemHistoryRoutes(this: MetaItemHistoryRouteHost, sc
                 // names a capability: no key, no change. Its draft is
                 // judged where it is served whole (`?state=draft`,
                 // `/layers`).
-                if (diffGated && diffCurrent == null && !this.gatesOnItsOwnKey(diffMetaType)) {
+                // [#44063] `diffNamedHolderMiss` is NOT a genuinely absent
+                // current document: the name IS held, just not by the named
+                // package, so the door falls through to the `?package=` versions
+                // read below (as `main` answered before the current read took
+                // the selector) rather than this 404.
+                if (diffGated && diffCurrent == null && !this.gatesOnItsOwnKey(diffMetaType) && !diffNamedHolderMiss) {
                     sendMetaItemAbsent(res);
                     return;
                 }

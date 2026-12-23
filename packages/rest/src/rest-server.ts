@@ -466,6 +466,9 @@ import {
     // (#23050 slice 13b) and the diff door's to `meta-item-history-routes.ts` (#23050
     // slice 13d); the event doors' refusal here still reads it (#24210).
     thrownAnswerIsBareNotFound,
+    // [#44063] The event doors' refusal reads this too: a `?package=`-named
+    // holder that holds no item of the name is no current document to gate.
+    thrownAnswerIsNotHeldByQualifier,
     // `logUnexpectedRouteError` and `applyDroppedFieldsHeader`, read only by the CRUD doors' catches
     // and their two write answers, moved with `registerCrudEndpoints`' body to `crud-routes.ts`
     // (#23050 slice 12); the header is now also set by the batch, createMany, updateMany, clone
@@ -4086,6 +4089,17 @@ export class RestServer {
             current = await this.fetchCurrentMetaDocument(req, p, packageId);
         } catch (error: any) {
             if (thrownAnswerIsBareNotFound(error)) return sendMetaItemAbsent;
+            // [#44063] `?package=X` was named AND X holds no item of the name
+            // while another holder does: the PRECISE read refuses `409
+            // not-held-by-qualifier`. There is no current document AT X to
+            // gate, so — exactly as `current == null` below — this door has no
+            // gate to answer and falls through to its `?package=` VERSIONS read
+            // (`historyMetaItem`), which decides the answer. Without this the
+            // refusal reached the umbrella catch and answered the whole door
+            // `409`, even where naming no package reached the versions read.
+            // Every OTHER refusal (the AMBIGUOUS bare-name one included) is
+            // rethrown unchanged.
+            if (packageId !== undefined && thrownAnswerIsNotHeldByQualifier(error)) return undefined;
             throw error;
         }
         if (current == null) return undefined;
