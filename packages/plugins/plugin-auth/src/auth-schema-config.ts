@@ -270,13 +270,13 @@ export const AUTH_INVITATION_SCHEMA = {
   },
   /**
    * [ADR-0105 D8] Placement intent rides the invitation better-auth already
-   * creates, so acceptance can apply it atomically with the membership
+   * creates, so acceptance can apply it right after the membership
    * (`additionalFields` is better-auth's own extension seam — no shadow
-   * table, no second write to keep in sync).
+   * table to keep in sync).
    *
    * These ARE client-suppliable (input stays on) because a placement intent
    * is a REQUEST, not an authority: the `beforeCreateInvitation` hook runs
-   * unconditionally and authorizes the pair against the ISSUER's `adminScope`
+   * unconditionally and authorizes the unit, with any positions, against the ISSUER's `adminScope`
    * (ADR-0090 D12) via the `invitation-placement` service, rejecting the whole
    * invitation when the unit is outside their subtree or a position
    * distributes a set they may not hand out. Marking them `input: false`

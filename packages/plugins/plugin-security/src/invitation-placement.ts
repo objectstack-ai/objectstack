@@ -34,10 +34,9 @@
  * "would this actor be allowed to write these `sys_user_position` rows?", so
  * it builds exactly that operation context and dry-runs the gate. An intent
  * with no position has no such row, so the gate judges its unit alone
- * (`assertUnitPlacement`), and judges it again at acceptance, on the authority
- * the issuer holds then. Any future
- * tightening of the gate tightens invitations in the same commit — the two
- * can never drift, which is what ADR-0105 D8 means by "the existing
+ * (`assertUnitPlacement`), and judges it again at acceptance (`apply` says
+ * why). Any future tightening of the gate tightens invitations in the same
+ * commit — the two can never drift, which is what ADR-0105 D8 means by "the existing
  * anti-escalation gate, reused verbatim".
  *
  * Registered by `SecurityPlugin` as the `invitation-placement` service.
@@ -66,8 +65,8 @@ export interface InvitationPlacementService {
   /**
    * Authorize ISSUANCE. Throws (the gate's `PermissionDeniedError`) when the
    * actor may not place into this unit / with these positions, and for every
-   * actor when the unit does not exist or belongs to an organization other
-   * than the invitation's.
+   * actor when the unit does not exist, is switched off, or belongs to an
+   * organization other than the invitation's.
    */
   assertIssuable(args: {
     intent: InvitationPlacementIntent;
@@ -87,8 +86,8 @@ export interface InvitationPlacementService {
    * twice, so a retried/replayed acceptance converges instead of duplicating
    * rows.
    *
-   * Nothing is written when the unit does not exist or belongs to another
-   * organization, or, for an intent with no position, when the issuer
+   * Nothing is written when the unit does not exist, is switched off or belongs
+   * to another organization, or, for an intent with no position, when the issuer
    * (`grantedBy`) may not place into the unit now. Past that, a row that cannot
    * be written does not hold back the others. Either way it throws once, with
    * every reason in the message; the caller adds whose invitation it was.
@@ -188,14 +187,16 @@ export function createInvitationPlacementService(
 
   /**
    * The unit the intent names, when an invitation to `invitedTo` may name it:
-   * it exists, and its organization, where it has one, is the invitation's.
+   * it exists, its organization, where it has one, is the invitation's, and it
+   * is not switched off (`active: false`, which a SQL driver hands back as `0`).
    */
   const invitableUnit = async (businessUnitId: string, invitedTo: string | null): Promise<any> => {
     const unit = await ql.findOne('sys_business_unit', { where: { id: businessUnitId } }, { context: SYSTEM_CTX });
-    const reason = !unit
-      ? 'does not exist'
-      : unit.organization_id && invitedTo && String(unit.organization_id) !== invitedTo
-        ? 'is not a unit of the organization the invitation is for'
+    // A missing unit and one of another organization answer alike.
+    const reason = !unit || (unit.organization_id && invitedTo && String(unit.organization_id) !== invitedTo)
+      ? 'does not exist in the organization the invitation is for'
+      : unit.active === false || unit.active === 0
+        ? 'is switched off, so nobody can be placed in it; switch it on first, or name another unit'
         : null;
     if (reason) {
       throw new PermissionDeniedError(
@@ -292,7 +293,10 @@ export function createInvitationPlacementService(
     async apply({ intent, userId, organizationId, grantedBy }) {
       const unit = await invitableUnit(intent.businessUnitId, organizationId ?? null);
       if (intent.positions.length === 0) {
-        // Judged again on the authority the issuer holds now.
+        // Judged again, on the authority the issuer holds now. An invitation
+        // with positions is judged at issuance only. One with a unit alone was
+        // not judged at all before this check existed, and its stored row does
+        // not say which kind it is, so every such row is judged here.
         await gate.assertUnitPlacement(intent.businessUnitId, await issuerContext(grantedBy, organizationId));
       }
 

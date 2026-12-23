@@ -341,8 +341,10 @@ export async function buildOrganizationPlugin(this: OrganizationPluginHost) {
       // [ADR-0105 D8] Issuance gate. A placement intent on an invitation
       // is a REQUEST; the authority to honour it is the ISSUER's
       // `adminScope` (ADR-0090 D12), judged HERE — at issuance, while the
-      // actor is the inviter — not at acceptance, when the actor is the
-      // invitee. Rejecting throws out of the endpoint, so no invitation
+      // actor is the inviter, so the inviter is told. Acceptance, whose
+      // actor is the invitee, checks the unit again, and for a unit with
+      // no position the issuer's authority over it
+      // (`InvitationPlacementService.apply`). Rejecting throws out of the endpoint, so no invitation
       // row is created.
       //
       // Fail closed on a missing service: without plugin-security there
@@ -833,9 +835,10 @@ export interface InvitationAcceptedEffectsInput {
 
 /**
  * [ADR-0105 D8] The accept-time effects of an invitation, in ONE place: the
- * placement the issuance gate approved lands WITH the better-auth membership,
- * so the invitee arrives already in the right unit and positions, and the
- * host's `onInvitationAccepted` is told. Run by the accept hook above and, through
+ * placement the issuance gate approved is written right after the better-auth
+ * membership (not in one transaction with it), so the invitee arrives already
+ * in the right unit and positions, and the host's `onInvitationAccepted` is
+ * told. Run by the accept hook above and, through
  * that same hook, by the platform administrator's admit door
  * (`organization-admit-invitation.ts`, ADR-0093 D1 amendment: "or a platform
  * administrator adds it"), so a later change to acceptance cannot miss the
@@ -843,7 +846,10 @@ export interface InvitationAcceptedEffectsInput {
  *
  * The apply is idempotent (a replayed acceptance converges) and
  * failure-isolated: a placement miss must not undo a valid membership, and
- * the host seam still fires either way. Neither throws to the caller.
+ * the host seam still fires either way. Neither throws to the caller. The door
+ * answers 200 and the invitation reads `accepted` either way, so a miss is an
+ * `error` (AGENTS.md, "Degradation log levels"): the log is the only place that
+ * says the placement is missing.
  */
 export async function applyInvitationAcceptedEffects(
   config: Pick<AuthManager['config'], 'invitationPlacement' | 'onInvitationAccepted'>,
@@ -853,18 +859,20 @@ export async function applyInvitationAcceptedEffects(
   if (intent) {
     try {
       const svc = await config.invitationPlacement?.();
-      if (svc) {
-        await svc.apply({
-          intent,
-          userId: String(user?.id ?? member?.userId),
-          organizationId: organization?.id ?? invitation?.organizationId ?? member?.organizationId,
-          grantedBy: invitation?.inviterId ?? invitation?.inviter_id ?? null,
-        });
-      }
+      // An invitation issued before the runtime was taken out of the deployment.
+      if (!svc) throw new Error('this deployment has no delegated-administration runtime to write it');
+      await svc.apply({
+        intent,
+        userId: String(user?.id ?? member?.userId),
+        organizationId: organization?.id ?? invitation?.organizationId ?? member?.organizationId,
+        grantedBy: invitation?.inviterId ?? invitation?.inviter_id ?? null,
+      });
     } catch (err: any) {
-      console.warn(
-        // Everything an administrator needs to place the person by hand.
-        '[auth] invitation placement failed (membership kept):',
+      console.error(
+        '[auth] invitation placement failed: the person joined the organization and the invitation reads accepted, ' +
+          'but not everything it names was written, and nothing retries it. ' +
+          'Fix: add the person to the business unit, and assign the positions the invitation lists, by hand.',
+        // Everything an administrator needs to do that.
         {
           invitationId: invitation?.id,
           userId: user?.id ?? member?.userId,

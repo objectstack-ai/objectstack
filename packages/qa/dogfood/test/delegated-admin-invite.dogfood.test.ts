@@ -219,6 +219,27 @@ describe('#3697: delegated_admin may invite — as `member` only', () => {
     ).toBe(0);
   }, 30_000);
 
+  it('an invitation into a unit that is switched off is REFUSED, for an organization owner too', async () => {
+    const email = 'invitee.unitoff.44075@example.com';
+    await ql.insert(
+      'sys_business_unit',
+      { id: 'bu_off_44075', name: 'Closed Branch', kind: 'department', organization_id: orgId, active: false },
+      { context: SYSTEM_CTX },
+    );
+    const res = await stack.apiAs(adminToken, 'POST', '/auth/organization/invite-member', {
+      email,
+      role: 'member',
+      organizationId: orgId,
+      businessUnitId: 'bu_off_44075',
+    });
+
+    const body = await res.clone().json();
+    expect(res.status, JSON.stringify(body)).toBe(403);
+    expect(body?.code).toBe('INVITE_PLACEMENT_OUTSIDE_ISSUER_SCOPE');
+    expect(body?.message).toMatch(/is switched off/);
+    expect((await findRows(ql, 'sys_invitation', { email }, 5)).length).toBe(0);
+  }, 30_000);
+
   it('accepting an invitation that names a unit puts the person in it, as their one primary unit', async () => {
     const email = 'invitee.joins.44075@example.com';
     await ql.insert(

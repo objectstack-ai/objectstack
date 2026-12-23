@@ -324,10 +324,10 @@ describe('apply — the unit membership', () => {
     expect(ql.tables.sys_user_position.map((r: any) => r.position)).toEqual(['line_lead']);
   });
 
-  it('a unit of another organization, or one that does not exist, places nobody', async () => {
-    for (const businessUnitId of ['bu_elsewhere', 'bu_nowhere']) {
+  it('a unit of another organization, one switched off, or one that does not exist, places nobody', async () => {
+    for (const businessUnitId of ['bu_elsewhere', 'bu_off', 'bu_nowhere']) {
       for (const positions of [[], ['qc_inspector']]) {
-        const ql = makeStore({ sys_business_unit: UNITS });
+        const ql = makeStore({ sys_business_unit: [...UNITS, { id: 'bu_off', organization_id: 'org_1', active: false }] });
         const { svc } = makeService({ ql });
         const err: any = await svc.apply({ intent: { businessUnitId, positions }, userId: 'u', organizationId: 'org_1' })
           .then(() => null, (e) => e);
@@ -364,7 +364,7 @@ describe('apply — the unit membership', () => {
   });
 });
 
-describe('assertIssuable — the unit belongs to the organization the invitation is for', () => {
+describe('assertIssuable — the unit belongs to the organization the invitation is for, and is switched on', () => {
   const issue = (businessUnitId: string, positions: string[]) =>
     // A gate that admits everything, as it does for a tenant-level administrator.
     makeService({ ql: makeStore({
@@ -372,16 +372,33 @@ describe('assertIssuable — the unit belongs to the organization the invitation
         { id: 'bu_plant_a', organization_id: 'org_1' },
         { id: 'bu_shared', organization_id: null },
         { id: 'bu_other', organization_id: 'org_2' },
+        { id: 'bu_on', organization_id: 'org_1', active: 1 },
+        { id: 'bu_off', organization_id: 'org_1', active: false },
+        { id: 'bu_off_sql', organization_id: 'org_1', active: 0 },
       ],
     }) }).svc
       .assertIssuable({ intent: { businessUnitId, positions }, actorUserId: 'u_root', organizationId: 'org_1' })
       .then(() => 'issued', (e: any) => [e?.code, e?.status]);
+
+  it("a missing unit and another organization's unit answer alike", async () => {
+    const refusal = async (businessUnitId: string) => {
+      const { svc } = makeService({ ql: makeStore({ sys_business_unit: [{ id: 'bu_other', organization_id: 'org_2', active: false }] }) });
+      const err: any = await svc
+        .assertIssuable({ intent: { businessUnitId, positions: [] }, actorUserId: 'u_root', organizationId: 'org_1' })
+        .then(() => null, (e) => e);
+      return String(err?.message).replace(businessUnitId, 'UNIT');
+    };
+    expect(await refusal('bu_other')).toBe(await refusal('bu_nowhere'));
+  });
 
   it.each([[[]], [['qc_inspector']]])('positions %j', async (positions: string[]) => {
     expect(await issue('bu_plant_a', positions)).toBe('issued');
     expect(await issue('bu_shared', positions)).toBe('issued');
     expect(await issue('bu_other', positions)).toEqual(['PERMISSION_DENIED', 403]);
     expect(await issue('bu_nowhere', positions)).toEqual(['PERMISSION_DENIED', 403]);
+    expect(await issue('bu_on', positions)).toBe('issued');
+    expect(await issue('bu_off', positions)).toEqual(['PERMISSION_DENIED', 403]);
+    expect(await issue('bu_off_sql', positions)).toEqual(['PERMISSION_DENIED', 403]);
   });
 });
 

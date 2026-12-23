@@ -187,10 +187,9 @@ A delegate assigns positions to people who already belong to one of its units
   delegate can staff them. The companion grants above give the delegate read on
   that object only;
 - a delegate can still [invite](#letting-a-delegate-invite-delegated_admin) a
-  new person with a placement, which is judged on the unit and the positions.
-  Accepting it writes the position assignments and no unit membership, so until
-  the person is added to a unit the delegate can remove those assignments but
-  not edit them or add others.
+  new person with a placement: a unit, with or without positions, judged on
+  both. Accepting it adds the person to that unit and assigns the positions, so
+  from then on the delegate can staff them like anyone else in the unit.
 
 ## Explaining delegated decisions
 
@@ -258,7 +257,9 @@ Four properties worth knowing:
 
 Scoped invitations (ADR-0105 D8) are the first consumer: the invitation form
 narrows its unit/position pickers with this, and the invitation's placement
-intent is then authorized against the *issuer's* scope at issuance time.
+intent is then authorized against the *issuer's* scope at issuance time. The
+report also lists units that are switched off, and an invitation into one of
+those is refused.
 
 ## Letting a delegate invite (`delegated_admin`)
 
