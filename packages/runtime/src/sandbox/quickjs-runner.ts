@@ -790,7 +790,9 @@ export class QuickJSScriptRunner implements ScriptRunner {
       const READ = ['find', 'findOne', 'count', 'aggregate'] as const;
       // `updateById` is the id-first single-record write `HookObjectApi` and
       // `IScopedObjectRepository` declare; its id argument is judged at the
-      // crossing ({@link ID_ARGUMENT_INDEX}).
+      // crossing ({@link ID_ARGUMENT_INDEX}). `updateMany`, `deleteMany` and
+      // `upsert` are installed only to answer with the form that works
+      // ({@link UNRUNNABLE_WRITE_FORMS}): no repository implements them.
       const WRITE = ['insert', 'update', 'updateById', 'delete', 'updateMany', 'deleteMany', 'upsert'] as const;
       for (const m of READ) installApiMethod(vm, wrap, m, objectName, ctx, caps, 'api.read', origin, txState, deferreds, crossing);
       for (const m of WRITE) installApiMethod(vm, wrap, m, objectName, ctx, caps, 'api.write', origin, txState, deferreds, crossing);
@@ -1599,7 +1601,7 @@ function installApiMethod(
         const proxy = (source.object as (n: string) => Record<string, unknown>)(objectName);
         const m = proxy[method] as ((...a: unknown[]) => unknown) | undefined;
         if (typeof m !== 'function') {
-          throw new SandboxError(`ctx.api.object('${objectName}').${method} not implemented`);
+          throw unrunnableWriteRefusal(objectName, method) ?? new SandboxError(`ctx.api.object('${objectName}').${method} not implemented`);
         }
         const ret = await Promise.resolve(m.apply(proxy, args));
         if (!vm.alive) return; // VM disposed (e.g. timed out) before we settled.
@@ -1686,6 +1688,41 @@ function refuseNonScalarIdArgument(
     { code: ID_ARGUMENT_REFUSAL_CODE, status: ID_ARGUMENT_REFUSAL_STATUS },
   );
   throw hostErrorToVm(vm, refusal);
+}
+
+/**
+ * The installed write names no repository implements, each with the call that
+ * does its work. A body reaches the engine's `ObjectRepository`, which has none
+ * of the three, so a call can only be refused; the publish gate refuses the
+ * body first (`body-unrunnable-write`, `@objectstack/lint`).
+ */
+const UNRUNNABLE_WRITE_FORMS: ReadonlyMap<string, string> = new Map([
+  ['updateMany', 'To write every record a filter matches, call update({ … }, { where, multi: true }).'],
+  ['deleteMany', 'To delete every record a filter matches, call delete({ where, multi: true }).'],
+  [
+    'upsert',
+    'Read the record with findOne, then call update({ id, … }) when there is one or insert({ … }) when there is none, ' +
+      'and declare the field you match on unique.',
+  ],
+]);
+
+/** The code and status an unrunnable write is answered with: the body's own call is invalid, as a refused id argument is. */
+const UNRUNNABLE_WRITE_REFUSAL_CODE = 'VALIDATION_ERROR';
+const UNRUNNABLE_WRITE_REFUSAL_STATUS = 400;
+
+/**
+ * The refusal of a write the sandbox installs and no repository implements, or
+ * `undefined` for any other name. A plain coded error, for the reasons
+ * {@link throwCapabilityDenial} gives: the call is the body's mistake, not a
+ * sandbox fault, so the caller is told what it was and what to write instead.
+ */
+function unrunnableWriteRefusal(objectName: string, method: string): Error | undefined {
+  const form = UNRUNNABLE_WRITE_FORMS.get(method);
+  if (form === undefined) return undefined;
+  return Object.assign(
+    new Error(`ctx.api.object('${objectName}').${method} is not a method a script can run, so the call did nothing. ${form}`),
+    { code: UNRUNNABLE_WRITE_REFUSAL_CODE, status: UNRUNNABLE_WRITE_REFUSAL_STATUS },
+  );
 }
 
 /**

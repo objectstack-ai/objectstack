@@ -45,6 +45,7 @@ import {
   DATASET_NEXT_STEP_PRECEDENCE,
   composeDatasetNextStep,
   composeDatasetSourceLine,
+  filterFieldNames,
 } from './dataset-next-step.js';
 import type { GroupCountRequest } from './dataset-group-count.js';
 import type { RowRestrictionRequest } from './dataset-row-restriction.js';
@@ -82,7 +83,8 @@ import type { RowRestrictionRequest } from './dataset-row-restriction.js';
  * tool resolved and the selection the service answered. Nothing in it is read
  * from the model's input except the selection's own member names (each one a
  * member the dataset declares, {@link assertDeclaredMembers}, which the service
- * then judged), its `runtimeFilter` and its date windows, echoed as sent. Its
+ * then judged), its `runtimeFilter` and its date windows, echoed as sent. The
+ * labels of the filter's fields are the dataset's own ({@link filterFieldLabels}). Its
  * `scope` is the service's answer (`dataset-row-restriction.ts`). The input is a
  * strict object, so a `provenance` (or any other key) the model puts beside
  * `datasetName` / `selection` is refused, never merged.
@@ -772,14 +774,13 @@ export function createDatasetTools(deps: DatasetToolsDeps): DatasetTools {
 
     // Composed last, so nothing the answer carries can stand in for them.
     const { locale, sentence } = await answerLocales(context);
-    const provenance = composeProvenance(dataset, raw.selection, answer, rowRestriction, locale);
+    const provenance = composeProvenance(dataset, raw.selection, answer, rowRestriction, admissions.get(dataset), locale);
     return {
       ...rest,
       rows: served,
       provenance,
-      // [ADR-0149 M1 note] The same source as one line, from `provenance`; the
-      // fields its filter names are shown by the labels this caller may be told.
-      sourceLine: composeDatasetSourceLine(provenance, sentence, filterFieldLabels(dataset, admissions.get(dataset), locale)),
+      // [ADR-0149 M1 note] The same source as one line, from `provenance`.
+      sourceLine: composeDatasetSourceLine(provenance, sentence),
       rowCount: served.length,
       truncated,
       ...(totalGroups !== undefined ? { totalGroups } : {}),
@@ -854,9 +855,10 @@ function assertDeclaredMembers(
  * the selection the service answered: the dataset's name and label, each
  * selected measure's name, label and description, each dimension the answer is
  * grouped by (the `dimensions` list, then a `timeDimensions` entry's dimension
- * not already named), the caller's `runtimeFilter` as sent, each
- * `timeDimensions` entry's `dateRange` as sent, and the row scope. The dataset's
- * own `filter` is never echoed.
+ * not already named), the caller's `runtimeFilter` as sent, the label each field
+ * it names may be shown by ({@link labelledFilterFields}), each `timeDimensions`
+ * entry's `dateRange` as sent, and the row scope. The dataset's own `filter` is
+ * never echoed.
  *
  * [#42678] A `timeDimensions` entry with no `granularity`, on a dimension the
  * selection does not list, removes rows and groups nothing
@@ -872,6 +874,7 @@ function composeProvenance(
   selection: DatasetSelection,
   answer: AnalyticsResult,
   rowRestriction: RowRestrictionRequest,
+  admission: Extract<DatasetCatalogAdmission, { admitted: true }> | undefined,
   locale: string | undefined,
 ): DatasetProvenance {
   const measureByName = new Map((dataset.measures ?? []).map((m) => [m.name, m]));
@@ -889,6 +892,7 @@ function composeProvenance(
   const dateRanges = (selection.timeDimensions ?? []).flatMap(({ dimension, dateRange }) => (
     dateRange == null ? [] : [{ ...named(dimension), dateRange }]
   ));
+  const filterFields = labelledFilterFields(selection.runtimeFilter, filterFieldLabels(dataset, admission, locale));
   return {
     kind: 'dataset',
     dataset: { name: dataset.name, label: text(dataset.label, locale, dataset.name) },
@@ -902,14 +906,15 @@ function composeProvenance(
     }),
     dimensions: dimensionNames.map(named),
     ...(selection.runtimeFilter !== undefined ? { runtimeFilter: selection.runtimeFilter } : {}),
+    ...(filterFields.length > 0 ? { filterFields } : {}),
     ...(dateRanges.length > 0 ? { dateRanges } : {}),
     scope: rowRestriction.restricted === false ? 'all_records' : 'visible_to_you',
   } as DatasetProvenance;
 }
 
 /**
- * [#42678] The label each field a `runtimeFilter` may name is shown by in the
- * `sourceLine`, from the dataset's own dimensions, so nothing is read for it.
+ * [#42678] The label each field a `runtimeFilter` may name is shown by, from
+ * the dataset's own dimensions, so nothing is read for it.
  *
  * A filter key names a FIELD of the dataset's object (`dataset-filter-field-binding.ts`),
  * so a dimension labels the field it reads (`field`), never a field that only
@@ -936,6 +941,24 @@ function filterFieldLabels(
     if (label) labels.set(field, label);
   }
   return labels;
+}
+
+/**
+ * The fields `filter` names that have a label, for `provenance.filterFields`:
+ * none when two of the fields it names would read the same, so no reader
+ * merges two conditions into one. A label of a field the filter does not name
+ * is not told.
+ */
+function labelledFilterFields(
+  filter: unknown,
+  labels: ReadonlyMap<string, string>,
+): NonNullable<DatasetProvenance['filterFields']> {
+  const names = [...new Set(filterFieldNames(filter))];
+  if (new Set(names.map((name) => labels.get(name) ?? name)).size !== names.length) return [];
+  return names.flatMap((name) => {
+    const label = labels.get(name);
+    return label === undefined ? [] : [{ name, label }];
+  });
 }
 
 /**

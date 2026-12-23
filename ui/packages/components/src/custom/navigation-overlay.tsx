@@ -713,7 +713,7 @@ export const NavigationOverlay: React.FC<NavigationOverlayProps> = ({
         data-record-drawer-card=""
       >
         {resizeHandle}
-        <SheetHeader className="shrink-0 gap-0 space-y-0 p-0 text-left">
+        <SheetHeader className="shrink-0 gap-0 space-y-0 p-0 text-start">
           {/* The title and description stay for assistive technology only
               (Radix requires the title). */}
           <SheetTitle className="sr-only">{resolvedTitle}</SheetTitle>

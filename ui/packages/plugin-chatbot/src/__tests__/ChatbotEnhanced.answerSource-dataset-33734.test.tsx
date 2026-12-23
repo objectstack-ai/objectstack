@@ -354,4 +354,83 @@ describe('objectstack#43411 — a metric answer states its row scope and its dat
     expect(stored).toEqual(stated);
     expect(detectAnswerSource({ provenance: stored })).toEqual(stated);
   });
+
+  /**
+   * objectstack#43847 — the filter beside a window reads as the window does: a
+   * field by its label (`filterFields`), a date token in words.
+   */
+  describe('objectstack#43847 — a filter condition reads like the date window beside it', () => {
+    const CLOSED_ON = { name: 'closed_on', label: 'Close date' };
+    const conditions = (el: HTMLElement) =>
+      within(within(el).getByTestId('answer-source-filter')).getAllByRole('listitem').map((li) => li.textContent);
+
+    it.each([
+      ['en', 'Close date Today', ['AND Close date Equals Today', 'AND Region Equals EMEA']],
+      ['zh', 'Close date 今天', ['且 Close date 等于 今天', '且 Region 等于 EMEA']],
+    ])('%s: a window and a filter on one date field', async (language, window, filter) => {
+      const el = await section(
+        {
+          dateRanges: [{ ...CLOSED_ON, dateRange: 'today' }],
+          runtimeFilter: { closed_on: '{today}', region: 'EMEA' },
+          filterFields: [CLOSED_ON, { name: 'region', label: 'Region' }],
+        },
+        language,
+      );
+      await waitFor(() => expect(conditions(el)).toEqual(filter));
+      expect(windows(el)).toEqual([window]);
+      expect(el).not.toHaveTextContent('closed_on');
+      // The machine name is on the label's tooltip, in both rows.
+      expect(within(el).getAllByTitle('closed_on').map((label) => label.textContent)).toEqual(['Close date', 'Close date']);
+    });
+
+    it('a field with no label keeps its machine name, beside one that has a label', async () => {
+      const el = await section({ runtimeFilter: { closed_on: '{yesterday}', amount: { $gte: 1000 } }, filterFields: [CLOSED_ON] });
+      expect(conditions(el)).toEqual(['Close date Equals Yesterday', 'AND amount Greater than or equal 1000']);
+      // The name is already what is read, so no tooltip repeats it.
+      expect(within(el).queryByTitle('amount')).toBeNull();
+    });
+
+    it.each([
+      ['the bounds of a preset', { $between: ['{current_quarter_start}', '{current_quarter_end}'] }, 'Close date This quarter', 'Close date 本季度'],
+      ['a date and a token', { $between: ['2026-07-01', '{today}'] }, 'Close date Between 2026-07-01 – Today', 'Close date 介于 2026-07-01 – 今天'],
+      ['a token no preset names', { $gte: '{45_days_ago}' }, 'Close date Greater than or equal {45_days_ago}', 'Close date 大于或等于 {45_days_ago}'],
+    ])('%s reads as it does in a window', async (_case, comparand, en, zh) => {
+      const members = { runtimeFilter: { closed_on: comparand }, filterFields: [CLOSED_ON] };
+      expect(conditions(await section(members))).toEqual([en]);
+      cleanup();
+      const el = await section(members, 'zh');
+      await waitFor(() => expect(conditions(el)).toEqual([zh]));
+    });
+
+    it('an OR of labelled fields, and a filter that does not lower, which stays as served', async () => {
+      const either = await section({ runtimeFilter: { $or: [{ closed_on: '{today}' }, { region: 'EMEA' }] }, filterFields: [CLOSED_ON] });
+      expect(conditions(either)).toEqual(['Close date Equals Today', 'OR region Equals EMEA']);
+      cleanup();
+      const nested = { $not: { closed_on: '{today}' } };
+      const served = await section({ runtimeFilter: nested, filterFields: [CLOSED_ON] });
+      expect(within(served).getByTestId('answer-source-filter-served')).toHaveTextContent(JSON.stringify(nested));
+    });
+
+    it('an answer stored before the member existed keeps the machine names', async () => {
+      const el = await section({ runtimeFilter: { closed_on: { $gte: '2026-07-01' }, region: 'EMEA' } });
+      expect(conditions(el)).toEqual(['closed_on Greater than or equal 2026-07-01', 'AND region Equals EMEA']);
+    });
+
+    it('a reload keeps the labels: the stored copy lifts to itself again', () => {
+      const stated = { ...BARE, runtimeFilter: { closed_on: '{today}' }, filterFields: [CLOSED_ON] };
+      const stored = JSON.parse(JSON.stringify(detectAnswerSource(wrapped({ ...ANSWER, provenance: stated }))));
+      expect(stored).toEqual(stated);
+      expect(detectAnswerSource({ provenance: stored })).toEqual(stated);
+    });
+
+    it('an object query draws its date tokens in the same words, its fields by name as before', () => {
+      renderTurn([
+        toolPart('t1', 'query_records', wrapped({
+          source: { object: 'crm_opportunity', filter: { closed_on: '{today}', stage: 'open' }, scope: 'all_records', line: 'Read the matching records' },
+        })),
+      ]);
+      openBlock();
+      expect(conditions(screen.getByTestId('answer-source-section'))).toEqual(['closed_on Equals Today', 'AND stage Equals open']);
+    });
+  });
 });

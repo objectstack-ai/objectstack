@@ -416,6 +416,29 @@ describe('query_dataset output', () => {
     }
   });
 
+  it('provenance carries the labels of the fields its filter names, beside the filter as sent; absent is fine', () => {
+    const filtered = { ...provenance, runtimeFilter: { closed_on: '{today}', region: 'emea' } };
+    const block = { ...filtered, filterFields: [{ name: 'closed_on', label: '关闭日期' }] };
+    expect(DatasetProvenanceSchema.parse(block)).toEqual(block);
+    expect(DatasetProvenanceSchema.parse(filtered)).toEqual(filtered);
+    expect(Object.keys(DatasetProvenanceSchema.parse(filtered))).not.toContain('filterFields');
+  });
+
+  it('refuses a null, an empty list, and an entry with no name or no label', () => {
+    const refused: Array<[unknown, PropertyKey[]]> = [
+      [null, ['filterFields']],
+      [[], ['filterFields']],
+      [{ closed_on: 'Close date' }, ['filterFields']],
+      [[{ name: 'closed_on' }], ['filterFields', 0, 'label']],
+      [[{ label: 'Close date' }], ['filterFields', 0, 'name']],
+    ];
+    for (const [filterFields, path] of refused) {
+      const parsed = DatasetProvenanceSchema.safeParse({ ...provenance, filterFields });
+      expect(parsed.success, JSON.stringify(filterFields)).toBe(false);
+      expect(parsed.error?.issues[0]?.path, JSON.stringify(filterFields)).toEqual(path);
+    }
+  });
+
   it('the scope words are the object-query source\'s own', () => {
     expect(DatasetProvenanceSchema.shape.scope.unwrap().options).toEqual(ObjectQuerySourceSchema.shape.scope.options);
   });
@@ -497,12 +520,13 @@ describe('JSON Schema projection', () => {
     expect(outputSchema.properties.sourceLine?.minLength).toBe(1);
   });
 
-  it('the `query_dataset` outputSchema carries the provenance\'s `scope` and `dateRanges`: optional, never empty', () => {
+  it('the `query_dataset` outputSchema carries the provenance\'s `scope`, `dateRanges` and `filterFields`: optional, never empty', () => {
     const { provenance: block } = (getDatasetToolJsonSchemas().query_dataset.outputSchema as unknown as {
       properties: Record<string, { required: string[]; properties: Record<string, { enum?: string[]; minItems?: number }> }>;
     }).properties;
-    expect(block.required).toEqual(expect.not.arrayContaining(['scope', 'dateRanges']));
+    for (const optional of ['scope', 'dateRanges', 'filterFields']) expect(block.required).not.toContain(optional);
     expect(block.properties.scope?.enum).toEqual(['visible_to_you', 'all_records']);
     expect(block.properties.dateRanges?.minItems).toBe(1);
+    expect(block.properties.filterFields?.minItems).toBe(1);
   });
 });
