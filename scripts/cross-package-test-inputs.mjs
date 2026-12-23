@@ -1066,7 +1066,7 @@ export const CROSS_PACKAGE_TEST_INPUTS = {
       //     this package's suite.
       'examples/app-showcase/src/data/objects/index.ts',
       'examples/app-showcase/src/data/objects/external/index.ts',
-      'examples/app-showcase/src/data/extensions/account.extension.ts',
+      'examples/app-showcase/src/data/extensions/**',
       'examples/app-showcase/src/security/permission-sets.ts',
       'examples/app-showcase/src/ui/apps/index.ts',
       'sdui.manifest.json',

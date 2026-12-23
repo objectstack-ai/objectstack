@@ -1541,7 +1541,11 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "フィールド"
       },
       "sort.order": {
-        label: "並び方向"
+        label: "並び方向",
+        options: {
+          asc: "昇順",
+          desc: "降順"
+        }
       },
       searchableFields: {
         label: "検索対象フィールド",
@@ -1870,7 +1874,11 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "フィールド"
       },
       "interfaceConfig.sort.order": {
-        label: "並び方向"
+        label: "並び方向",
+        options: {
+          asc: "昇順",
+          desc: "降順"
+        }
       },
       "interfaceConfig.levels": {
         label: "階層レベル",
@@ -2955,7 +2963,11 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "並び替えキー"
       },
       "order.direction": {
-        label: "並び方向"
+        label: "並び方向",
+        options: {
+          asc: "昇順",
+          desc: "降順"
+        }
       },
       drilldown: {
         label: "ドリルダウン",

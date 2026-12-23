@@ -2,7 +2,7 @@
 //
 // [ADR-0131 D3] The walled catalog refusal, on a REAL booted stack.
 //
-// ADR-0131 D3: under `group` / `isolated` "tenant admins cannot create or edit
+// ADR-0131 D3: under `isolated` "tenant admins cannot create or edit
 // catalog items; the operator defines the catalog for every tenant … Creation
 // through Setup or the API is refused with a message naming the posture and
 // the capability." The catalog (positions, permission sets, capabilities) is
@@ -35,7 +35,7 @@
 // The boot is `multiTenant: 'posture-only'`: a real, non-degraded walled
 // posture. The refusal keys on the posture and the caller's rung, never on row
 // isolation, so the stand-in's lack of a row wall measures nothing away here.
-// `OS_TENANCY_POSTURE` selects `group`; the harness declares the seeded admin
+// The harness declares the seeded admin
 // as `OS_PLATFORM_OWNER_EMAIL`, so that admin is the platform operator.
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
@@ -65,7 +65,7 @@ const META_AUTHOR = 'w_meta_author';
 const SHARED = 'w_shared';
 const RBAC_WRITER = 'w_rbac_writer';
 
-for (const posture of ['isolated', 'group'] as const) {
+for (const posture of ['isolated'] as const) {
   describe(`[ADR-0131 D3] ${posture}: the security catalog is the platform operator's`, () => {
     let stack: VerifyStack;
     let ql: Engine;

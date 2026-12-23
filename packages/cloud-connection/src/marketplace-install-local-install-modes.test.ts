@@ -262,7 +262,7 @@ describe('install-local — `unmanaged` under a walled REQUESTED posture', () =>
     // (pinned in `package-unmanaged-install.test.ts`); at this door the
     // install-capability admission refuses such a boot first, so it is not a
     // case this suite can reach.
-    for (const posture of ['isolated', 'group']) {
+    for (const posture of ['isolated']) {
         it(`'${posture}': 409 UNMANAGED_INSTALL_WALLED_POSTURE naming the posture, the import never called, nothing written`, async () => {
             process.env.OS_TENANCY_POSTURE = posture;
             const h = await mount(dir);

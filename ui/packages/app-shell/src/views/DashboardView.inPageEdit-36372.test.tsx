@@ -464,6 +464,7 @@ describe('DashboardView in-page edit (objectstack#36372)', () => {
     await openEdit();
     fireEvent.click(screen.getByText('stub-rename'));
     fireEvent.click(barCancel());
+    fireEvent.click(screen.getByTestId('discard-question-discard'));
     expect(screen.queryByTestId('dashboard-editing-badge')).not.toBeInTheDocument();
     expect(packages.ensured).toEqual([]);
     expect(client.value.save).not.toHaveBeenCalled();
@@ -509,6 +510,7 @@ describe('DashboardView in-page edit (objectstack#36372)', () => {
     await openEdit();
     fireEvent.click(screen.getByText('stub-rename'));
     fireEvent.click(barCancel());
+    fireEvent.click(screen.getByTestId('discard-question-discard'));
     expect(screen.queryByTestId('dashboard-editing-badge')).not.toBeInTheDocument();
     expect((await screen.findAllByText('Total (served)')).length).toBeGreaterThan(0);
     expect(client.value.save).not.toHaveBeenCalled();
@@ -919,6 +921,7 @@ describe('dashboards designed in place under the design mode (objectstack#39371)
     await editBoth(app);
     await draftLabel('Renamed (36372)');
     fireEvent.click(barCancel());
+    fireEvent.click(screen.getByTestId('discard-question-discard'));
     expect(screen.queryByTestId('design-mode-bar')).not.toBeInTheDocument();
     expect(screen.queryByTestId('dashboard-editing-badge')).not.toBeInTheDocument();
     expect(screen.queryByTestId('dashboard-edit-panel')).not.toBeInTheDocument();

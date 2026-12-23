@@ -10,7 +10,7 @@
 import { useState, useEffect, useMemo, useRef, useCallback, type ReactNode } from 'react';
 import { toast } from 'sonner';
 import { ObjectStackAdapter } from '@object-ui/data-objectstack';
-import { createAuthenticatedFetch } from '@object-ui/auth';
+import { createAuthenticatedFetch, TokenStorage } from '@object-ui/auth';
 import { AdapterCtx } from '@object-ui/react';
 import { useObjectTranslation, useSafeFieldLabel } from '@object-ui/i18n';
 import { installSettleSignalGlobal, withSettleSignal } from '../observability/settleSignal.js';
@@ -167,6 +167,23 @@ export function AdapterProvider({ children, adapter: externalAdapter }: AdapterP
       for (const id of readWarningToasts) toast.dismiss(id);
     };
   }, [externalAdapter, connectAttempt]);
+
+  // objectstack#43826 — the session is the browser's, not this tab's. When
+  // another tab signs out or signs somebody else in, this tab still draws the
+  // first person's page, but the rows held for a returned-to list were theirs
+  // and must not be shown to whoever comes back to it.
+  useEffect(() => {
+    if (!adapter) return;
+    let token = TokenStorage.get();
+    const onStorage = () => {
+      const current = TokenStorage.get();
+      if (current === token) return;
+      token = current;
+      adapter.heldListReads?.clear();
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, [adapter]);
 
   const bootConnection = useMemo<BootConnection | null>(
     () => {

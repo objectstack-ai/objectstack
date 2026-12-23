@@ -28,7 +28,7 @@
  * the subtree, and use `resolveModalTarget` to ask — without opening anything —
  * whether a target names something this hook can render.
  */
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import {
   Button,
   Dialog,
@@ -53,6 +53,7 @@ import {
 import { servedPackageId, type ActionContext, type ActionDef } from '@object-ui/core';
 import { SchemaRenderer, useMetadata } from '@object-ui/react';
 import { useObjectLabel, useObjectTranslation } from '@object-ui/i18n';
+import { useActionDialogReturnFocus } from '../views/actionDialogReturnFocus.js';
 import { LazyModalForm } from '../views/lazyFormSurfaces.js';
 import { recordFormSubforms } from '../utils/recordFormNavigation.js';
 import { recordFormFieldNames } from '../utils/recordFormFields.js';
@@ -182,6 +183,9 @@ export function useActionModal(dataSource?: any) {
   const { t } = useObjectTranslation();
   const { objectLabel } = useObjectLabel();
 
+  // What had the focus when the bottom drawer opened (below).
+  const drawerOpener = useRef<Element | null>(null);
+
   const close = useCallback((r: ActionResult) => {
     setState((s) => {
       s?.resolve(r);
@@ -284,6 +288,10 @@ export function useActionModal(dataSource?: any) {
     [resolveModalTarget, ensureType],
   );
 
+  // The `Sheet` and the `Dialog` below open from the runner, with no trigger, so
+  // focus returns to the control that started the action (see the helper).
+  const returnFocus = useActionDialogReturnFocus(state !== null);
+
   let modalElement: React.ReactNode = null;
   if (state) {
     const d = state.d;
@@ -357,7 +365,12 @@ export function useActionModal(dataSource?: any) {
       if (placement === 'side') {
         modalElement = (
           <Sheet open onOpenChange={onOpenChange}>
-            <SheetContent side={d.side || 'right'} className={cn('w-full overflow-y-auto', SIDE_SIZE_CLASS[d.size || 'default'])}>
+            <SheetContent
+              ref={returnFocus.contentRef}
+              onCloseAutoFocus={returnFocus.onCloseAutoFocus}
+              side={d.side || 'right'}
+              className={cn('w-full overflow-y-auto', SIDE_SIZE_CLASS[d.size || 'default'])}
+            >
               {d.title && (
                 <SheetHeader>
                   <SheetTitle>{d.title}</SheetTitle>
@@ -371,7 +384,20 @@ export function useActionModal(dataSource?: any) {
       } else if (placement === 'bottom') {
         modalElement = (
           <Drawer open onOpenChange={onOpenChange}>
-            <DrawerContent>
+            {/* As in the authored `drawer` (objectstack#44072): vaul lets a drawer
+                take no focus, so its own element takes it, not a field that would
+                raise a phone's keyboard, and it goes back on close to where it was. */}
+            <DrawerContent
+              className="outline-none"
+              onOpenAutoFocus={(event) => {
+                drawerOpener.current = document.activeElement;
+                (event.currentTarget as HTMLElement).focus({ preventScroll: true });
+              }}
+              onCloseAutoFocus={(event) => {
+                event.preventDefault();
+                (drawerOpener.current as HTMLElement | null)?.focus({ preventScroll: true });
+              }}
+            >
               {d.title && (
                 <DrawerHeader>
                   <DrawerTitle>{d.title}</DrawerTitle>
@@ -386,6 +412,8 @@ export function useActionModal(dataSource?: any) {
         modalElement = (
           <Dialog open onOpenChange={onOpenChange}>
             <DialogContent
+              ref={returnFocus.contentRef}
+              onCloseAutoFocus={returnFocus.onCloseAutoFocus}
               className={cn(
                 placement === 'fullscreen'
                   ? 'h-[95vh] w-full max-w-[98vw] overflow-y-auto'

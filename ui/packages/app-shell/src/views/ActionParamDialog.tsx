@@ -74,7 +74,8 @@
  * key selects it. Today the one companion is the ban dialog's account of the
  * user's open work and its optional hand-over (`UserAssignedWorkPanel`). The
  * companion never gates Confirm: Confirm runs the action whatever the panel
- * is doing.
+ * is doing. On an AI service account's row (`agentRow`) the dialog's
+ * description is the account's too, in place of the action's own.
  *
  * ## A declared server read before submit (objectstack#31808)
  *
@@ -1069,7 +1070,11 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
               warning ahead of the action's declared description here; collapsed
               to one run-on paragraph the warning stops reading as a warning. */}
           <DialogDescription className="whitespace-pre-line">
-            {state.description || t('actionDialog.description')}
+            {/* The ban action's own description names what a person loses, so on
+                an AI service account's row the host words it (objectstack#43870). */}
+            {hostChrome?.agentRow
+              ? t('console.banDialog.agentDescription')
+              : state.description || t('actionDialog.description')}
           </DialogDescription>
         </DialogHeader>
 
