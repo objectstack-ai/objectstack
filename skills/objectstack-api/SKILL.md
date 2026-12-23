@@ -111,14 +111,14 @@ rejected: compute the value in a flow or a formula field.
    `POST /api/v1/data/{object}/recycle-bin/:entryId/restore` restores it:
    `allowRestoreOwnDeleted` for your own deletes, `manageRecycleBin` for others' and to
    list, purge or empty the bin. No soft-delete.
-4. **An update with no version token skips the concurrency check.** On `PATCH` send
-   `If-Match`, or `expectedVersion` in the body (the body wins), typically the `updated_at`
-   the client read; a mismatch answers `409 CONCURRENT_UPDATE`. In `POST /api/v1/batch` each
-   `update` or `delete` carries its own (`400` on a `create`): `{ operations: [{ object:
-   'acme_lead', action: 'update', id: lead.id, data, expectedVersion: lead.updated_at }] }`.
-   One mismatch rolls the whole batch back; its `409` adds
-   `failedOperation: { index, object }`. The per-object `/batch` and `/updateMany` drop a
-   row's token and write unchecked.
+4. **An update with no version token skips the concurrency check.** Send `expectedVersion`,
+   the `updated_at` you read. `PATCH`: in the body (it wins) or `If-Match`; a mismatch is
+   `409 CONCURRENT_UPDATE`. `POST /api/v1/batch`: on an `update` or `delete` (`400` on a
+   `create`); the `409` rolls all back and adds `failedOperation: { index, object }`.
+   Per-object `/batch` and `/updateMany`: on each row (`upsert` too); a stale row is not
+   written, yet the status is a success, `207`: read `results[].errors[0]`. A `create` row
+   ignores it; empty or `null` is `400`. Bulk routes read no `If-Match`, `/deleteMany` no
+   token.
 5. **A public form answers `404 FORM_NOT_FOUND` unless its `sharing` declares all three**:
    `enabled: true`, `allowAnonymous: true` and a `publicLink` slug. Then
    `GET /api/v1/forms/:slug` and `POST …/:slug/submit` bypass auth, for the create and
