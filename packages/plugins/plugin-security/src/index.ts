@@ -181,6 +181,7 @@ export type {
 } from './access-upgrade-check.js';
 export { buildRecordReachReport, RECORD_REACH_NOT_COVERED } from './record-reach-report.js';
 export type {
+  RecordReach,
   RecordReachChange,
   RecordReachInput,
   RecordReachPerson,
@@ -188,4 +189,6 @@ export type {
   RecordReachReport,
   RecordReachSource,
   RecordReachUnit,
+  RecordReachUnitlessAssignment,
+  RecordReachWho,
 } from './record-reach-report.js';

@@ -3,7 +3,7 @@
 import { Command, Flags } from '@oclif/core';
 import chalk from 'chalk';
 import { bindSecurityCatalogReader, createSecurityCatalogReader, STACK_TIER_PRESETS } from '@objectstack/core';
-import type { RecordReachChange, RecordReachPerson, RecordReachReport, RecordReachUnit } from '@objectstack/plugin-security';
+import type { RecordReach, RecordReachChange, RecordReachPerson, RecordReachReport, RecordReachWho } from '@objectstack/plugin-security';
 import {
   printHeader,
   printSuccess,
@@ -28,41 +28,65 @@ const NO_SECURITY_PLUGIN =
   + '`os serve` composes it when an auth secret is set and the `auth` tier is on, or the host config does: run this with '
   + 'the environment, `--preset` and `--dev` the deployment boots with.';
 
-const unitList = (units: readonly RecordReachUnit[]): string =>
-  units.length > 0 ? units.map((unit) => unit.name).join(', ') : 'no unit (their own records)';
+/** A reach in words: the units by name, the people below the person, or the whole organization. */
+function reachText(reach: RecordReach): string {
+  if (reach.organizationWide) return 'every record of the organization';
+  const parts = [...reach.units.map((unit) => unit.name), ...(reach.reports ? ['everyone below them on the manager chain'] : [])];
+  return parts.length > 0 ? parts.join(', ') : 'their own records';
+}
 
-/** The lines one change is reported in. */
-function changeLines(change: RecordReachChange): string[] {
+/** The lines one change is reported in, on the side of what it gains or of what it loses. */
+function changeLines(change: RecordReachChange, side: 'gained' | 'lost'): string[] {
+  const moved = change[side];
+  if (!moved) return [];
+  // The advice for a change of both kinds stands once, beside what is lost.
+  const repairs = side === 'lost' || !change.lost ? change.repairs : [];
   return [
     `${change.access} ${change.objects.join(', ')}`,
-    `  reach before: ${unitList(change.reachBefore)}`,
-    `  reach after:  ${unitList(change.reachAfter)}`,
-    ...(change.gained.length > 0 ? [`  ${chalk.yellow('+')} ${unitList(change.gained)}`] : []),
-    ...(change.lost.length > 0 ? [`  ${chalk.yellow('-')} ${unitList(change.lost)}`] : []),
-    ...change.repairs.map((repair) => `  ${chalk.dim('→')} ${repair.text}`),
+    `  reach before: ${reachText(change.reachBefore)}`,
+    `  reach after:  ${reachText(change.reachAfter)}`,
+    `  ${chalk.yellow(side === 'gained' ? '+' : '-')} ${reachText(moved)}`,
+    ...repairs.map((repair) => `  ${chalk.dim('→')} ${repair.text}`),
   ];
 }
 
 /** One person, as the report names them. */
-function personLine(person: RecordReachPerson): string {
+function personLine(person: RecordReachWho): string {
   const who = person.name ?? person.email ?? person.userId;
   return `${chalk.bold(who)}${person.name && person.email ? ` <${person.email}>` : ''} ${chalk.dim(`(${person.organization})`)}`;
 }
 
+/** The people one side of the list names, each with their changes on that side. */
+function printSide(title: string, people: readonly RecordReachPerson[], side: 'gained' | 'lost'): void {
+  if (!people.some((person) => person.changes.some((change) => change[side]))) return;
+  console.log(chalk.bold(title));
+  for (const person of people) {
+    const lines = person.changes.flatMap((change) => changeLines(change, side));
+    if (lines.length === 0) continue;
+    console.log(`• ${personLine(person)}`);
+    for (const line of lines) console.log(`    ${line}`);
+    console.log('');
+  }
+}
+
 /**
  * `os migrate record-depth` — list the people whose record reach changes under
- * the rule that a post's record depth (`readScope` / `writeScope`) applies in
- * the business unit the post is anchored to, and a post without a unit in the
- * person's own units (ADR-0057 D1, ADR-0090 Addendum).
+ * the rule that a record depth (`readScope` / `writeScope`) is read post by
+ * post: a unit depth applies in the business unit the post is anchored to, a
+ * post without a unit in the person's own units, `own_and_reports` stands
+ * beside another post's unit depth, and a write depth counts only where its own
+ * post grants a write (ADR-0057 D1, ADR-0090 Addendum).
  *
  * Read-only, its only form. Run it against the deployment's database before
- * upgrading. Per person, object and read/write it compares the units reached
- * when one depth covers all of the person's units ("reach before") with the
- * units reached when each depth applies where it is held ("reach after"), and
- * lists every difference in either direction with the units by name and what to
- * do about it: give the assignment its unit, assign the same position in the
- * other unit, or replace a direct grant with a position. The comparison and
- * the limits it states are `buildRecordReachReport`'s
+ * upgrading. Per person, object and read/write it compares the reach when one
+ * depth covers all of the person's units ("reach before") with the reach when
+ * each post's depth is read on its own ("reach after"), and lists every
+ * difference, what is gained first, with the units by name and what to do about
+ * it: give the assignment its unit, anchor it at a common parent unit, use a
+ * second position, or replace a direct grant with a position. Then it names the
+ * assignments without a unit that bring a unit depth to a person who belongs to
+ * several units, whether or not that person's reach changes. The comparison
+ * and the limits it states are `buildRecordReachReport`'s
  * (`@objectstack/plugin-security`), whose "after" is the same function the
  * server answers with.
  *
@@ -76,8 +100,8 @@ function personLine(person: RecordReachPerson): string {
  */
 export default class MigrateRecordDepth extends Command {
   static override description =
-    'List the people whose record reach changes when each post\'s record depth applies in the post\'s own business '
-    + 'unit, with the units and what to do about each. Read-only: writes nothing. Run before upgrading.';
+    'List the people whose record reach changes when a record depth is read post by post, each in the post\'s own '
+    + 'business unit: who gains, who loses, and what to do about each. Read-only: writes nothing. Run before upgrading.';
 
   static override examples = [
     '$ os migrate record-depth',
@@ -176,7 +200,7 @@ export default class MigrateRecordDepth extends Command {
     const metadata = stack.kernel.getService('metadata');
     bindSecurityCatalogReader(engine, createSecurityCatalogReader({ registry: engine.registry, metadata }));
     const report: RecordReachReport = reads.absent('sys_user_position')
-      ? { checked: 0, people: [], notCovered: RECORD_REACH_NOT_COVERED }
+      ? { checked: 0, gaining: 0, losing: 0, people: [], unitlessAssignments: [], notCovered: RECORD_REACH_NOT_COVERED }
       : await buildRecordReachReport({ ql: engine, metadata });
 
     if (json) {
@@ -186,7 +210,10 @@ export default class MigrateRecordDepth extends Command {
         hostConfig: stack.composition.hostConfigPath,
         checked: report.checked,
         changed: report.people.length,
+        gaining: report.gaining,
+        losing: report.losing,
         people: report.people,
+        unitlessAssignments: report.unitlessAssignments,
         notCovered: report.notCovered,
         duration: timer.elapsed(),
       });
@@ -196,19 +223,25 @@ export default class MigrateRecordDepth extends Command {
     printInfo(`Database: ${chalk.white(stack.dbLabel)}`);
     if (stack.composition.hostConfigPath) printInfo(`Host config: ${chalk.white(stack.composition.hostConfigPath)}`);
     reads.notice(false);
-    printInfo('Reach before: one depth over all of a person\'s units. Reach after: each depth in the unit it is held at.');
+    printInfo('Reach before: one depth over all of a person\'s units. Reach after: each post\'s depth on its own, in the post\'s unit.');
     console.log('');
-    for (const person of report.people) {
-      console.log(`• ${personLine(person)}`);
-      for (const change of person.changes) for (const line of changeLines(change)) console.log(`    ${line}`);
-      console.log('');
+    printSide(`Reach gained (${report.gaining})`, report.people, 'gained');
+    printSide(`Reach lost (${report.losing})`, report.people, 'lost');
+    if (report.unitlessAssignments.length > 0) {
+      console.log(chalk.bold(`Assignments without a unit, held by people in several units (${report.unitlessAssignments.length})`));
+      console.log(chalk.dim('  The depth applies in each unit the person belongs to. Give the assignment its unit to hold it to that one.'));
+      for (const assignment of report.unitlessAssignments) {
+        console.log(`• ${personLine(assignment)}`);
+        console.log(`    position ${assignment.position}, member of ${assignment.memberOf.map((unit) => unit.name).join(', ')}`);
+        for (const { access, depth, objects } of assignment.depths) console.log(`    ${access} ${objects.join(', ')}: ${depth}`);
+        console.log('');
+      }
     }
     console.log(chalk.bold('Not covered by this list:'));
     for (const line of report.notCovered) console.log(chalk.dim(`  • ${line}`));
     console.log('');
-    const checked = `${report.checked} with an assignment that names a unit checked`;
-    if (report.people.length === 0) printSuccess(`Nobody's reach changes (${checked}) ${chalk.dim(`(${timer.display()})`)}`);
-    else printWarning(`The reach of ${report.people.length} changes (${checked}). Nothing was written ${chalk.dim(`(${timer.display()})`)}`);
+    if (report.people.length === 0) printSuccess(`Nobody's reach changes (${report.checked} checked) ${chalk.dim(`(${timer.display()})`)}`);
+    else printWarning(`The reach of ${report.people.length} changes: ${report.gaining} gain, ${report.losing} lose (${report.checked} checked). Nothing was written ${chalk.dim(`(${timer.display()})`)}`);
     return 0;
   }
 }

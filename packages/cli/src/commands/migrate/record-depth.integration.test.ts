@@ -2,7 +2,8 @@
 
 /**
  * `os migrate record-depth` against a real SQLite database: the list of the
- * people whose record reach changes, in both directions, composed as `os serve`
+ * people whose record reach changes, what they gain apart from what they lose,
+ * and the assignments without a unit it names, composed as `os serve`
  * composes the deployment, and the database left exactly as it was.
  *
  * The comparison itself is pinned where it lives
@@ -51,10 +52,12 @@ const ARTIFACT = {
   permissions: [
     { name: 'rdc_lead', label: 'Lead', objects: { rdc_deal: { ...crud, readScope: 'unit_and_below', writeScope: 'unit_and_below' } } },
     { name: 'rdc_view', label: 'Viewer', objects: { rdc_deal: { allowRead: true, readScope: 'unit' } } },
+    { name: 'rdc_claim', label: 'Claim', objects: { rdc_deal: { allowRead: true, readScope: 'own', writeScope: 'org' } } },
   ],
   positions: [
     { name: 'rdc_lead', label: 'Lead', permissionSets: ['rdc_lead'] },
     { name: 'rdc_viewer', label: 'Viewer', permissionSets: ['rdc_view'] },
+    { name: 'rdc_claimant', label: 'Claimant', permissionSets: ['rdc_claim'] },
   ],
 };
 
@@ -137,16 +140,20 @@ beforeAll(async () => {
   try {
     const insert = async (table: string, rows: Array<Record<string, unknown>>) => { await (driver as any).knex(table).insert(rows); };
     await insert('sys_organization', [{ id: ORG, name: 'Example Org', slug: 'default' }]);
-    await insert('sys_user', [{ id: 'u_pat', name: 'Pat', email: 'pat@example.test' }, { id: 'u_lee', name: 'Lee', email: 'lee@example.test' }]);
-    await insert('sys_member', ['u_pat', 'u_lee'].map((id) => ({ id: `m_${id}`, user_id: id, organization_id: ORG, role: 'member' })));
+    await insert('sys_user', [['u_pat', 'Pat'], ['u_lee', 'Lee'], ['u_kim', 'Kim'], ['u_uma', 'Uma']]
+      .map(([id, name]) => ({ id, name, email: `${name!.toLowerCase()}@example.test` })));
+    await insert('sys_member', ['u_pat', 'u_lee', 'u_kim', 'u_uma'].map((id) => ({ id: `m_${id}`, user_id: id, organization_id: ORG, role: 'member' })));
     await insert('sys_business_unit', [['bu_east', 'East'], ['bu_west', 'West'], ['bu_home', 'Home']]
       .map(([id, name]) => ({ id, name, organization_id: ORG })));
-    await insert('sys_business_unit_member', [{ id: 'bm_lee', user_id: 'u_lee', business_unit_id: 'bu_home', organization_id: ORG }]);
+    await insert('sys_business_unit_member', [['u_lee', 'bu_home'], ['u_uma', 'bu_home'], ['u_uma', 'bu_west']]
+      .map(([user_id, business_unit_id]) => ({ id: `bm_${user_id}_${business_unit_id}`, user_id, business_unit_id, organization_id: ORG })));
     const post = (user_id: string, position: string, business_unit_id: string | null) =>
       ({ id: `${user_id}_${position}`, user_id, position, business_unit_id, organization_id: ORG });
     await insert('sys_user_position', [
       post('u_pat', 'rdc_lead', 'bu_east'), post('u_pat', 'rdc_viewer', 'bu_west'),
       post('u_lee', 'rdc_lead', null), post('u_lee', 'rdc_viewer', 'bu_west'),
+      post('u_kim', 'rdc_lead', 'bu_east'), post('u_kim', 'rdc_claimant', 'bu_east'),
+      post('u_uma', 'rdc_lead', null),
     ]);
   } finally {
     await driver.disconnect();
@@ -166,32 +173,49 @@ afterAll(() => {
 beforeEach(() => { process.chdir(dir); });
 afterEach(() => { process.chdir(savedCwd); });
 
+const reach = (r: any): string => (r === null ? '' : [...(r.organizationWide ? ['everything'] : []), ...r.units.map((u: any) => u.name), ...(r.reports ? ['reports'] : [])].join('+'));
 const summary = (payload: any) => payload.people.map((p: any) => [p.name, p.organization, ...p.changes.map((c: any) =>
-  `${c.access} ${c.objects} +${c.gained.map((u: any) => u.name)} -${c.lost.map((u: any) => u.name)} ${c.repairs.map((r: any) => `${r.kind}:${r.position}`)}`)]);
+  `${c.access} ${c.objects} +${reach(c.gained)} -${reach(c.lost)} ${c.repairs.map((r: any) => `${r.kind}:${r.position}`)}`)]);
 
 describe('os migrate record-depth', () => {
-  it('lists each person whose reach changes, in both directions, and writes nothing', async () => {
+  it('lists each person whose reach changes, gains counted apart from losses, and writes nothing', async () => {
     const before = await digest(db);
     const { payload, exitCode } = await run(['--database-url', `file:${db}`, '--json']);
     expect(payload.error, JSON.stringify(payload).slice(0, 600)).toBeUndefined();
     expect(exitCode).toBe(0);
-    expect(payload).toMatchObject({ checked: 2, changed: 2 });
+    expect(payload).toMatchObject({ checked: 4, changed: 3, gaining: 1, losing: 3 });
     expect(summary(payload)).toEqual([
       ['Lee', 'Example Org',
         'read rdc_deal +Home - give_assignment_its_unit:rdc_lead',
         'write rdc_deal +Home -West give_assignment_its_unit:rdc_lead'],
+      ['Kim', 'Example Org',
+        'write rdc_deal + -everything grant_write_with_depth:rdc_claimant'],
       ['Pat', 'Example Org',
-        'write rdc_deal + -West assign_position_in_unit:rdc_lead'],
+        'write rdc_deal + -West use_second_position:rdc_lead'],
     ]);
+    expect(payload.unitlessAssignments).toEqual([expect.objectContaining({
+      name: 'Uma', position: 'rdc_lead', memberOf: [{ id: 'bu_home', name: 'Home' }, { id: 'bu_west', name: 'West' }],
+    })]);
     expect(payload.notCovered.length).toBeGreaterThan(0);
     expect(await digest(db)).toBe(before);
   }, CASE_TIMEOUT_MS);
 
-  it('prints the units, the repair and what it does not cover', async () => {
+  it('prints what is gained before what is lost, the assignments without a unit, the repair and what it does not cover', async () => {
     const { printed, exitCode } = await run(['--database-url', `file:${db}`]);
     expect(exitCode).toBe(0);
-    for (const line of ['Pat <pat@example.test> (Example Org)', 'write rdc_deal', 'reach before: East, West', 'reach after:  East',
-      "Assign position 'rdc_lead' in 'West' as well", 'Not covered by this list:', 'Nothing was written']) expect(printed).toContain(line);
+    const lines = [
+      'Reach gained (1)', 'Lee <lee@example.test> (Example Org)', '+ Home',
+      'Reach lost (3)', 'Pat <pat@example.test> (Example Org)', 'write rdc_deal', 'reach before: East, West', 'reach after:  East', '- West', 'assign a second position there',
+      'Assignments without a unit, held by people in several units (1)', 'Uma <uma@example.test> (Example Org)',
+      'position rdc_lead, member of Home, West', 'read rdc_deal: unit_and_below',
+      'Not covered by this list:', 'The reach of 3 changes: 1 gain, 3 lose (4 checked). Nothing was written',
+    ];
+    let from = 0;
+    for (const line of lines) {
+      const found = printed.indexOf(line, from);
+      expect(found, `${line}\n---\n${printed}`).toBeGreaterThanOrEqual(0);
+      from = found;
+    }
   }, CASE_TIMEOUT_MS);
 
   it('refuses, rather than naming nobody, when the composition carries no security plugin', async () => {
@@ -209,7 +233,7 @@ describe('os migrate record-depth', () => {
   it('answers an empty list, and creates no file, for a database that is not there', async () => {
     const absent = join(dir, 'absent.db');
     const { payload, exitCode } = await run(['--database-url', `file:${absent}`, '--json']);
-    expect(payload).toMatchObject({ checked: 0, changed: 0, people: [] });
+    expect(payload).toMatchObject({ checked: 0, changed: 0, gaining: 0, losing: 0, people: [], unitlessAssignments: [] });
     expect(exitCode).toBe(0);
     expect(() => readFileSync(absent)).toThrow(/ENOENT/);
   }, CASE_TIMEOUT_MS);
