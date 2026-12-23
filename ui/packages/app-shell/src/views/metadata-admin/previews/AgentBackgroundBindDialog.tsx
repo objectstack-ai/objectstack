@@ -295,7 +295,8 @@ export function AgentBackgroundBindDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
-        className="max-w-[calc(100vw-2rem)] sm:max-w-lg"
+        // A column no taller than the window: the account list gives up height, so Bind stays on screen.
+        className="flex max-h-[calc(100dvh-2rem)] max-w-[calc(100vw-2rem)] flex-col overflow-y-auto sm:max-w-lg"
         aria-describedby={sharedName ? `${descriptionId} ${sharedNoticeId}` : descriptionId}
         data-testid="agent-background-bind-dialog"
       >
@@ -325,7 +326,11 @@ export function AgentBackgroundBindDialog({
           <div
             role="radiogroup"
             aria-label={tr('engine.agentBackground.bind.title', locale)}
-            className="max-h-[50vh] divide-y overflow-auto rounded-lg border"
+            // Never squeezed below two rows (one, when there is one).
+            className={cn(
+              'max-h-[50vh] divide-y overflow-auto rounded-lg border',
+              load.accounts.length > 1 ? 'min-h-28' : 'min-h-14',
+            )}
           >
             {load.accounts.map((a) => {
               const checked = picked === a.id;
