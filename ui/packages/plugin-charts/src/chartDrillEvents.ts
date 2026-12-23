@@ -6,13 +6,17 @@
  * LICENSE file in the root directory of this source tree.
  *
  * Pure mappers from a Recharts element-click payload to the shared
- * `{ category, series, value }` drill event consumed by ObjectChart's drill
+ * `{ category, categoryId, series, value }` drill event consumed by ObjectChart's drill
  * drawer. Kept separate from AdvancedChartImpl so the (Recharts-shape-sensitive)
  * payload extraction can be unit-tested without rendering a chart.
  */
 
+import { chartRowBucketId } from '@object-ui/core';
+
 export interface ChartDrillEvent {
   category?: string;
+  /** The clicked category's identity, when its row carried one: two categories can read the same. */
+  categoryId?: string;
   series?: string;
   value?: number;
 }
@@ -42,6 +46,7 @@ export function mapScatterClick(
   const dk = seriesKey(series);
   return {
     category: String(cat),
+    categoryId: chartRowBucketId(row),
     series: dk,
     value: typeof row?.[dk] === 'number' ? row[dk] : undefined,
   };
@@ -61,6 +66,7 @@ export function mapTreemapClick(
   const val = node.value ?? node.size ?? node.payload?.size;
   return {
     category: String(name),
+    categoryId: chartRowBucketId(node) ?? chartRowBucketId(node.payload),
     series: seriesKey(series),
     value: typeof val === 'number' ? val : undefined,
   };
@@ -81,6 +87,7 @@ export function mapSankeyClick(
   if (name == null || node?.depth === 0) return null;
   return {
     category: String(name),
+    categoryId: chartRowBucketId(node),
     series: seriesKey(series),
     value: typeof node?.value === 'number' ? node.value : undefined,
   };

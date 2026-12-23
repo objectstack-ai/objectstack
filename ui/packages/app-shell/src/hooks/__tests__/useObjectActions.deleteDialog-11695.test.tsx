@@ -40,7 +40,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, waitFor, fireEvent, cleanup, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { MemoryRouter } from 'react-router-dom';
-import { I18nProvider } from '@object-ui/i18n';
+import { I18nProvider, interpolateNames } from '@object-ui/i18n';
 import { builtInLocales } from '@object-ui/i18n/locales';
 import type { ConfirmationHandler } from '@object-ui/core';
 
@@ -75,7 +75,7 @@ const PACKS = {
 };
 
 const fill = (template: string, vars: Record<string, string | number>) =>
-  template.replace(/\{\{(\w+)\}\}/g, (_m, k: string) => String(vars[k]));
+  interpolateNames(template, vars);
 
 const PRODUCT = {
   name: 'crm_product',
