@@ -2700,6 +2700,31 @@ export function rotationColumnList(obj: { fields?: Record<string, any> }): strin
   return [...builtin, ...declared].map((c) => `"${c}"`).join(', ');
 }
 
+/**
+ * Forget everything an external registration recorded about where `object` is
+ * stored: its remote table, schema and column map, and what was read from that
+ * table's catalog (its paging key and `uniqueidentifier` columns on SQL Server,
+ * its RAW(16) uuid columns on Oracle). Asked by both registrations, so neither
+ * keeps a part of the binding before it: {@link registerExternalObject} (which
+ * passes the table it binds to next) and `registerManagedObjectMetadata`.
+ */
+export function releaseExternalBinding(this: Pick<SchemaSyncHost, 'columnFieldByObject' | 'fieldColumnByObject' | 'mssqlGuidColumnsByObject' | 'mssqlPagingKeyByObject' | 'objectByPhysicalTable' | 'oracleRawUuidFieldsByObject' | 'physicalSchemaByObject' | 'physicalTableByObject'>, object: string, nextTable?: string): void {
+  const table = this.physicalTableByObject[object];
+  if (table !== undefined && table !== nextTable && this.objectByPhysicalTable[table] === object) {
+    // Another object bound to that table takes it over, as if it had been the last one registered.
+    const heir = Object.keys(this.physicalTableByObject).find((o) => o !== object && this.physicalTableByObject[o] === table);
+    if (heir === undefined) delete this.objectByPhysicalTable[table];
+    else this.objectByPhysicalTable[table] = heir;
+  }
+  delete this.physicalTableByObject[object];
+  delete this.physicalSchemaByObject[object];
+  delete this.fieldColumnByObject[object];
+  delete this.columnFieldByObject[object];
+  this.oracleRawUuidFieldsByObject.delete(object);
+  this.mssqlPagingKeyByObject.delete(object);
+  this.mssqlGuidColumnsByObject.delete(object);
+}
+
 /** The body of `SqlDriver#registerExternalObject`; the method's docblock there is its contract. */
 export function registerExternalObject(this: Pick<SchemaSyncHost, 'autoNumberFields' | 'booleanFields' | 'columnFieldByObject' | 'computeAndRecordTenantField' | 'dateFields' | 'datetimeFields' | 'fieldColumnByObject' | 'fractionalNumericFields' | 'isJsonField' | 'isSqlite' | 'jsonFields' | 'logger' | 'mediaFields' | 'mssqlGuidColumnsByObject' | 'mssqlPagingKeyByObject' | 'numericFields' | 'numericValueFields' | 'objectByPhysicalTable' | 'oracleRawUuidFieldsByObject' | 'physicalSchemaByObject' | 'physicalTableByObject' | 'tenantFieldByTable' | 'timeFields' | 'valueShapeFields'>, schema: {
   name: string;
@@ -2710,26 +2735,10 @@ export function registerExternalObject(this: Pick<SchemaSyncHost, 'autoNumberFie
   const key = schema.name;
   const remoteName = schema.external?.remoteName || schema.name;
   const remoteSchema = schema.external?.remoteSchema;
-  // [#43047] A re-registration replaces the binding whole. What the new one does
-  // not declare is cleared here: a kept schema or column map went on reading the
-  // old table, or the old columns, until the process restarted.
-  const previousTable = this.physicalTableByObject[key];
-  if (previousTable !== undefined && previousTable !== remoteName && this.objectByPhysicalTable[previousTable] === key) {
-    // Another object bound to that table takes it over, as if it had been the last one registered.
-    const heir = Object.keys(this.physicalTableByObject).find((o) => o !== key && this.physicalTableByObject[o] === previousTable);
-    if (heir === undefined) delete this.objectByPhysicalTable[previousTable];
-    else this.objectByPhysicalTable[previousTable] = heir;
-  }
-  delete this.physicalSchemaByObject[key];
-  delete this.fieldColumnByObject[key];
-  delete this.columnFieldByObject[key];
+  // [#43047] A re-registration replaces the binding whole: what the new one does
+  // not declare must not stay behind.
+  releaseExternalBinding.call(this, key, remoteName);
   this.physicalTableByObject[key] = remoteName;
-  // [#31390] What was read from the old table's catalog is read again on the
-  // object's next door: its RAW(16) uuid columns on Oracle, its paging key and
-  // its uniqueidentifier columns on SQL Server.
-  this.oracleRawUuidFieldsByObject.delete(key);
-  this.mssqlPagingKeyByObject.delete(key);
-  this.mssqlGuidColumnsByObject.delete(key);
   this.objectByPhysicalTable[remoteName] = key;
   if (remoteSchema) {
     if (this.isSqlite) {
