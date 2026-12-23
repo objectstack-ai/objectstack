@@ -170,7 +170,15 @@ export class ItemsFacet {
     return primary;
   }
 
-  /** [ADR-0150 D4] `SchemaRegistry#getPackageOwnActions`: every action package `packageId` holds under `name`, one per object it binds. */
+  /**
+   * [ADR-0150 D4] `SchemaRegistry#getPackageOwnActions`: every action package
+   * `packageId` itself registered under `name`, one per object it binds. A
+   * package may ship one name on two objects, or on an object and on none;
+   * `getPackageScopedItem` and `getArtifactItem` see no object and answer one
+   * of them, so a reader of one object's action asks this. That one is first.
+   * A stored row over a package's action is not among them. Empty when the
+   * package holds none.
+   */
   static getPackageOwnActions<T>(this: Pick<ItemsHost, 'metadata'>, name: string, packageId: string): T[] {
     const collection = this.metadata.get('action');
     return collection === undefined ? [] : packageActionsOf(collection, name, packageId) as T[];

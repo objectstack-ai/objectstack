@@ -136,7 +136,7 @@ import {
   bareNameColdBootWarning, bareNameConflictLine, bareNameReasonFor, bundleBaseKey, carriesTenantScopeColumn,
   coldBootConflictMessage, collectBundle, declaresTenantIndex, mergeValidationsByName, overlaySlotEntriesOf,
   overlaySlotKey, packageBodySlot, parseOverlaySlotKey, parsePackageAction, picklistReferrerOf, sameActionDeclaration,
-  packageActionSlotEntriesOf, packageActionsOf, sameHolder, shadowedCodeArtifact, storedRowCollisionWarning, storesObjectLessPackagelessRow, withArrivingMembers, withDiscriminator,
+  packageActionSlotEntriesOf, packageActionsOf, packagelessActionOwnerKey, sameHolder, shadowedCodeArtifact, storedRowCollisionWarning, storesObjectLessPackagelessRow, withArrivingMembers, withDiscriminator,
 } from './registry-top-level.js';
 import type {
   ArtifactInstallScope, BareNameConflict, BoundActionCollision, BundleArrival, BundleEntry, CoOwnershipSource,
@@ -4208,12 +4208,8 @@ export class SchemaRegistry {
     const rowPackage = !packageId && typeof options?.storedRowPackage === 'string' && options.storedRowPackage !== ''
       ? options.storedRowPackage
       : undefined;
-    // [ADR-0150 D4] …and an action its own object's slot, when the package
-    // ships the name on another object too ({@link placePackageAction}).
     const storageKey = packageId
-      ? type === 'action'
-        ? this.placePackageAction(collection, `${packageId}:${baseName}`, packageId, item)
-        : withDisc(`${packageId}:${baseName}`)
+      ? type === 'action' ? ItemsFacet.placePackageAction.call(itemsHost.of(this), collection, `${packageId}:${baseName}`, packageId, item) : withDisc(`${packageId}:${baseName}`)
       : rowPackage !== undefined ? overlaySlotKey(rowPackage, bareKey) : bareKey;
 
     const unchanged = isUnchangedItemRegistration(collection, storageKey, item, { packagelessActionName: type === 'action' && !packageId && rowPackage === undefined ? bareKey : undefined, recordsPackageBody: packageId !== undefined && this.openPackageBody?.packageId === packageId });
@@ -4361,13 +4357,9 @@ export class SchemaRegistry {
     if (unchanged) return markWriteUnchanged(this); // [ADR-0156 D2] An equal body changed no answer (registry-revision.ts): no move, no cache drop.
     if (type === 'picklist') this.invalidateAll();
     // [#24400] A bound action is attached to its target on read
-    // ({@link attachBoundActions}); drop that object's cached fold, and the
-    // fold of the object the action it replaces was attached to.
+    // ({@link attachBoundActions}); drop that object's cached fold, and the replaced action's.
     if (type === 'action') {
-      for (const action of [item, replaced]) {
-        const target = standaloneActionOwnerKey(action);
-        if (!isObjectLessActionKey(target)) this.invalidate(target);
-      }
+      for (const target of [item, replaced].map(standaloneActionOwnerKey)) if (!isObjectLessActionKey(target)) this.invalidate(target);
     }
     // [#28877] A flow can change whether an action launching it is withheld
     // ({@link isActionWithheldByDisabledPackage}), which only a disable makes
@@ -4379,11 +4371,6 @@ export class SchemaRegistry {
   private keepPackagelessActionOwnerKeys(collection: Map<string, any>, name: string, incoming: unknown): void {
     // [#33949 codemod] The body moved to `registry-items.ts`, its docblock with it (see `ItemsHost`).
     return ItemsFacet.keepPackagelessActionOwnerKeys.call(itemsHost.of(this), collection, name, incoming);
-  }
-
-  /** Docblock and body: `ItemsFacet.placePackageAction` in `registry-items.ts` (see `ItemsHost`). */
-  private placePackageAction(collection: Map<string, any>, primary: string, packageId: string, incoming: unknown): string {
-    return ItemsFacet.placePackageAction.call(itemsHost.of(this), collection, primary, packageId, incoming);
   }
 
   private packagelessActionEntryToRetire(collection: Map<string, any>, name: string): string {
@@ -4481,9 +4468,7 @@ export class SchemaRegistry {
     // Scan composite keys
     for (const key of collection.keys()) {
       if (key.endsWith(`:${name}`)) {
-        // [ADR-0150 D4] A name names no object: the package's actions of the
-        // name on its other objects leave with it.
-        if (type === 'action') for (const beside of packageActionSlotEntriesOf(collection, key)) collection.delete(beside.key);
+        if (type === 'action') for (const beside of packageActionSlotEntriesOf(collection, key)) collection.delete(beside.key); // [ADR-0150 D4]
         collection.delete(key);
         this.log(`[Registry] Unregistered ${type}: ${key}`);
         return;
@@ -4899,14 +4884,7 @@ export class SchemaRegistry {
     return (PackageAddressingFacet.getEnvironmentScopedActions<T>).call(packageAddressingHost.of(this), name);
   }
 
-  /**
-   * [ADR-0150 D4] Every action package `packageId` itself registered under
-   * `name`, one per object it binds. A package may ship one name on two
-   * objects, or on an object and on none; {@link getPackageScopedItem} and
-   * {@link getArtifactItem} see no object and answer one of them, so a reader
-   * of one object's action asks this. That one is first. A stored row over a
-   * package's action is not among them. Empty when the package holds none.
-   */
+  /** [ADR-0150 D4] Docblock and body: `ItemsFacet.getPackageOwnActions` in `registry-items.ts`. */
   getPackageOwnActions<T>(name: string, packageId: string): T[] {
     return (ItemsFacet.getPackageOwnActions<T>).call(itemsHost.of(this), name, packageId);
   }
@@ -6431,13 +6409,9 @@ function pairRowDeclaresAnotherHolder(item: unknown, packageId: string, holders:
  */
 function actionHoldersOnOwnerKeyOf(item: unknown, name: string, collection: Map<string, any>,
   holders: ReadonlySet<string>): string[] {
-  const ownerKey = (action: unknown): string => {
-    const owner = standaloneActionOwnerKey(action);
-    return isObjectLessActionKey(owner) ? GLOBAL_ACTION_OBJECT_KEY : owner;
-  };
-  const key = ownerKey(item);
+  const key = packagelessActionOwnerKey(item);
   return [...holders].filter((holder) => packageActionsOf(collection, name, holder)
-    .some((own) => own !== null && typeof own === 'object' && ownerKey(own) === key));
+    .some((own) => own !== null && typeof own === 'object' && packagelessActionOwnerKey(own) === key));
 }
 
 /** The base a row's body declares it customizes (`overrides.package`, ADR-0146 D2), or `undefined`. */
