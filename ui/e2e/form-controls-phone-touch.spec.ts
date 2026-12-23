@@ -34,6 +34,9 @@ import { uiRoot } from '../scripts/ui-root.mjs';
  * objectstack#43838 holds the wizard's step indicator and its two arrows to the
  * page's direction: right to left they are the mirror of left to right.
  *
+ * objectstack#43707 and #43709 hold a row of the advanced filter: its date box
+ * has room for the longest date and time, and its other controls are 44 px.
+ *
  * REAL, read out of the source at run time: the two tokens, the primitives'
  * base classes, each control's own, and the calendar's cell-size classes (the
  * primitive's default and the date picker's override) — plus real Tailwind
@@ -109,6 +112,21 @@ const CLS = {
   valuesRemove: grab(FILTER, /const VALUE_LIST_REMOVE_CLASS =\s*"([^"]+)"/, ['ml-0.5']),
   valuesIcon: grab(FILTER, /className=\{VALUE_LIST_REMOVE_CLASS\}[\s\S]*?<X className="([^"]+)"/, ['h-3', 'w-3']),
   valuesInput: grab(FILTER, /const VALUE_LIST_INPUT_CLASS =\s*"([^"]+)"/, ['h-7']),
+  filterRow: grab(FILTER, /<div key=\{condition\.id\} className="([^"]+)">/, ['flex', 'gap-2']),
+  filterGrid: grab(FILTER, /<div key=\{condition\.id\} className="[^"]+">\s*<div className="([^"]+)">/, ['grid', 'grid-cols-12']),
+  filterFieldCell: grab(FILTER, /const fieldSpan = pairsWith \? "[^"]+" : "([^"]+)"/, ['col-span-4']),
+  filterCell: grab(FILTER, /const span = pairsWith \? "[^"]+" : "([^"]+)"/, ['col-span-4']),
+  filterDateCell: grab(FILTER, /takesOwnLine\(inputType\) && \(pair [^\n]*\) return "([^"]+)"/, ['col-span-12']),
+  filterPairCell: grab(FILTER, /return pair \? cn\(span, "([^"]+)"\) : span/, ['max-sm:col-span-12']),
+  filterChoice: grab(FILTER, /<SelectTrigger\s+className="([^"]+)"\s+aria-label=\{t\('filterBuilder\.value'\)\}/, ['h-9']),
+  filterDate: grab(FILTER, /<Widget\s[\s\S]*?className=\{cn\("([^"]+)", className\)\}/, ['h-9', 'text-sm']),
+  filterNumber: grab(FILTER, /<Input\s+type=\{inputType\}\s+className=\{cn\(\s*"([^"]+)"/, ['h-9']),
+  filterOption: grab(FILTER, /className=\{cn\(\s*"([^"]+)",\s*isChecked \?/, ['py-1']),
+  filterRecord: grab(FILTER, /className=\{cn\(\s*"([^"]+)",[^)]*?\)\}\s*data-testid=\{`lookup-picker-/, ['h-9', 'px-3']),
+  filterRecordClear: grab(FILTER, /const LOOKUP_CLEAR_CLASS =\s*"([^"]+)"/, ['absolute', 'h-3.5']),
+  filterRemove: grab(FILTER, /className="([^"]+)"\s*onClick=\{\(\) => removeCondition/, ['h-9', 'w-9']),
+  selectTrigger: grab('packages/components/src/ui/select.tsx', /"(flex h-10 w-full items-center justify-between [^"]+)"/, ['h-10']),
+  dateBox: grab(`${WIDGETS}/date-picker/DatePickerField.tsx`, /cn\(PHONE_TOUCH_HEIGHT, '([^']+)', domProps\.className\)/, ['pr-24', 'sm:pr-16']),
 };
 
 /**
@@ -128,6 +146,8 @@ grab(`${WIDGETS}/TagsField.tsx`, /<button[^<]*className=\{(REMOVE_CLASS)\}/, ['R
 grab(FILTER, /className=\{(VALUE_LIST_BOX_CLASS)\}/, ['VALUE_LIST_BOX_CLASS']);
 grab(FILTER, /<Badge [^>]*variant="secondary" className=\{(VALUE_LIST_TAG_CLASS)\}/, ['VALUE_LIST_TAG_CLASS']);
 grab(FILTER, /className=\{(VALUE_LIST_INPUT_CLASS)\}/, ['VALUE_LIST_INPUT_CLASS']);
+grab(FILTER, /<button\s+type="button"\s+className=\{(LOOKUP_CLEAR_CLASS)\}/, ['LOOKUP_CLEAR_CLASS']);
+grab(FILTER, /<div className="(relative flex w-full)">\s*<PopoverTrigger asChild>/, ['relative']);
 
 /** Tailwind-merge's effect on an `Input` whose className names its own sizes. */
 const without = (cls: string, re: RegExp) => cls.split(/\s+/).filter((t) => !re.test(t)).join(' ');
@@ -260,6 +280,73 @@ const wizardFrame = (last: boolean) =>
   }).join('') +
   `</ol></div>${wizardBar(last)}`;
 
+/** The longest dates and times the date box writes: 12 hours, 24 hours, and Arabic. */
+const LONGEST_DATES: Record<string, string> = {
+  en: '12/28/2026, 10:48 PM',
+  de: '28.12.2026, 22:48',
+  ar: '28\u200f/12\u200f/2026، 10:48 ص',
+};
+
+/** One row of the advanced filter; `cells` are the ones after the field and the operator. */
+const filterRow = (cells: string) => {
+  const select = (id: string, own: string) => `<button id="${id}" type="button" class="${without(CLS.selectTrigger, /^h-10$/)} ${own}"><span>Custom</span></button>`;
+  return '<form style="padding:0 16px">' +
+    `<div class="${CLS.filterRow}"><div class="${CLS.filterGrid}">` +
+    `<div class="${CLS.filterFieldCell}">${select('field', CLS.filterChoice)}</div>` +
+    `<div class="${CLS.filterCell}">${select('operator', CLS.filterChoice)}</div>${cells}</div>` +
+    `<button id="remove" type="button" class="${CLS.buttonBase} ${CLS.filterRemove}">x</button></div></form>`;
+};
+const filterInput = (id: string, own: string, value: string) =>
+  `<input id="${id}" class="${without(CLS.input, /^(h-10|text-base|md:text-sm)$/)} ${own}" value="${value}" />`;
+const FILTER_ROWS = {
+  date: (value: string) => filterRow(
+    `<div class="${CLS.filterCell}"><button id="choice" type="button" class="${without(CLS.selectTrigger, /^h-10$/)} ${CLS.filterChoice}"><span>Custom</span></button></div>` +
+    `<div class="${CLS.filterDateCell}"><div class="relative">${filterInput('date', `${CLS.height} ${CLS.dateBox} ${CLS.filterDate}`, value)}</div></div>`,
+  ),
+  numbers: () => filterRow(
+    `<div class="${CLS.filterCell.replace(/max-sm:col-span-\d+/, '')} ${CLS.filterPairCell}"><div class="flex items-center gap-1.5">` +
+    `${filterInput('from', CLS.filterNumber, '1000')}<span class="shrink-0">-</span>${filterInput('to', CLS.filterNumber, '2500000')}</div></div>`,
+  ),
+  options: () => filterRow(`<div class="${CLS.filterCell}"><label id="option" class="${CLS.filterOption}"><span>Negotiation</span></label></div>`),
+  record: () => filterRow(
+    `<div class="${CLS.filterCell}"><div class="relative flex w-full"><button id="record" type="button" class="${CLS.filterRecord}"><span class="truncate">Northwind Trading</span>` +
+    '<span class="flex items-center gap-1 shrink-0"><span class="w-3.5"></span><svg id="arrow" class="h-3.5 w-3.5" viewBox="0 0 24 24"></svg></span></button>' +
+    `<button id="clear" type="button" class="${CLS.filterRecordClear}"><svg class="h-3.5 w-3.5" viewBox="0 0 24 24"></svg></button></div></div>`,
+  ),
+};
+
+/** A filter row's controls, and the room each text box has for its text. */
+async function measureFilterRow(page: Page, width: number, row: string, dir: 'ltr' | 'rtl' = 'ltr') {
+  await page.setViewportSize({ width, height: 812 });
+  await page.setContent(`<html dir="${dir}"><style>html,body{margin:0}${css}</style>${row}</html>`, { waitUntil: 'load' });
+  return page.evaluate(() => {
+    const pen = document.createElement('canvas').getContext('2d')!;
+    const clear = document.getElementById('clear');
+    const c = clear?.getBoundingClientRect();
+    // `x` runs from the icon's end, 2 px past it, over the text before it.
+    const rtl = document.documentElement.dir === 'rtl';
+    const hit = (x: number, dy: number) =>
+      clear!.contains(document.elementFromPoint(rtl ? c!.left - 2 + x : c!.right + 2 - x, c!.top + c!.height / 2 + dy));
+    const arrow = document.getElementById('arrow')?.getBoundingClientRect();
+    return {
+      docScroll: document.documentElement.scrollWidth,
+      heights: Object.fromEntries(
+        // The clear button is drawn 14 px and takes its tap on an `::after`, see `clearTap`.
+        Array.from(document.querySelectorAll('button:not(#clear), input, label')).map((el) => [el.id, el.getBoundingClientRect().height]),
+      ),
+      boxes: Object.fromEntries(Array.from(document.querySelectorAll('input')).map((el) => {
+        const style = getComputedStyle(el);
+        pen.font = style.font;
+        const [start, end] = [parseFloat(style.paddingLeft), parseFloat(style.paddingRight)];
+        return [el.id, { room: el.getBoundingClientRect().width - 2 - start - end, text: pen.measureText(el.value).width }];
+      })),
+      // One pixel inside the middle of each edge of the 44 px square.
+      clearTap: clear ? [hit(1, 0), hit(43, 0), hit(22, -20), hit(22, 20)] : [],
+      arrowClears: arrow ? clear!.contains(document.elementFromPoint(arrow.left + arrow.width / 2, arrow.top + arrow.height / 2)) : undefined,
+    };
+  });
+}
+
 let css = '';
 test.beforeAll(async () => {
   const twEntry = fileURLToPath(import.meta.resolve('tailwindcss/index.css'));
@@ -271,7 +358,7 @@ test.beforeAll(async () => {
     },
   });
   css = compiler.build(
-    [...Object.values(CLS), 'h-7 w-7 size-(--cell-size) h-10 px-4 py-2 w-full w-32 h-8 w-8 shrink-0 mt-6'].join(' ').split(/\s+/).filter(Boolean),
+    [...Object.values(CLS), 'relative h-3.5 w-3.5 gap-1.5 truncate h-7 w-7 size-(--cell-size) h-10 px-4 py-2 w-full w-32 h-8 w-8 shrink-0 mt-6'].join(' ').split(/\s+/).filter(Boolean),
   );
   if (!css.includes('@media')) throw new Error('Tailwind produced no media queries — `sm:` would be inert.');
 });
@@ -563,6 +650,45 @@ test.describe('form field controls at phone width (objectstack#29072)', () => {
       }
     });
   }
+
+  test('a row of the advanced filter: a date and time can be read, and every control is 44 px high (objectstack#43707, #43709)', async ({ page }) => {
+    for (const width of [375, 390]) {
+      for (const [locale, value] of Object.entries(LONGEST_DATES)) {
+        const r = await measureFilterRow(page, width, FILTER_ROWS.date(value), locale === 'ar' ? 'rtl' : 'ltr');
+        expect.soft(r.boxes.date.room, `${locale} at ${width}px: room for the date and time`).toBeGreaterThanOrEqual(r.boxes.date.text);
+        expect.soft(r.docScroll, `${locale} at ${width}px: the page scrolls sideways`).toBeLessThanOrEqual(width);
+      }
+      const numbers = await measureFilterRow(page, width, FILTER_ROWS.numbers());
+      for (const [id, box] of Object.entries(numbers.boxes)) {
+        expect.soft(box.room, `number ${id} at ${width}px: room for its text`).toBeGreaterThanOrEqual(box.text);
+      }
+      for (const [name, row] of Object.entries(FILTER_ROWS)) {
+        const r = await measureFilterRow(page, width, row(LONGEST_DATES.en));
+        for (const [id, height] of Object.entries(r.heights)) {
+          expect.soft(height, `${name} row at ${width}px: ${id}`).toBeGreaterThanOrEqual(44);
+        }
+      }
+      for (const dir of ['ltr', 'rtl'] as const) {
+        const r = await measureFilterRow(page, width, FILTER_ROWS.record(), dir);
+        expect.soft(r.clearTap, `the icon that clears a record at ${width}px, ${dir}`).toEqual([true, true, true, true]);
+        expect.soft(r.arrowClears, `the arrow beside it clears the record at ${width}px, ${dir}`).toBe(false);
+      }
+    }
+  });
+
+  test('from sm up a row of the advanced filter keeps its heights, and its date box still fits a date and time (objectstack#43707, #43709)', async ({ page }) => {
+    // 640 px is the first width of `sm`; the advanced filter opens in a panel about that wide.
+    for (const width of [640, 1280]) {
+      const date = await measureFilterRow(page, width, FILTER_ROWS.date(LONGEST_DATES.en));
+      expect(date.heights).toEqual({ field: 36, operator: 36, choice: 36, date: 36, remove: 36 });
+      expect(date.boxes.date.room).toBeGreaterThanOrEqual(date.boxes.date.text);
+      expect((await measureFilterRow(page, width, FILTER_ROWS.options())).heights.option).toBe(28);
+      const record = await measureFilterRow(page, width, FILTER_ROWS.record());
+      expect(record.heights.record).toBe(36);
+      // No tap area beyond the drawing.
+      expect(record.clearTap).toEqual([false, false, false, false]);
+    }
+  });
 
   test('from sm up the list of values and the step buttons keep their sizes (objectstack#42965)', async ({ page }) => {
     const list = await measureForm(page, 1280, valueList(VALUE_SETS.several), ['draft']);
