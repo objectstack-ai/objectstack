@@ -1,0 +1,184 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * objectstack#43370 — the item page reads the answer to a reset or a delete.
+ *
+ * The delete door answers `200` with `reset: false` and a `message` when it
+ * removed nothing. Two such answers are reachable from this page, both measured
+ * against a running server and quoted below: the customization of a shipped item
+ * is an old row stored under no package while the page names one, and somebody
+ * else removed the item after the page was opened. The page took either for a
+ * reset that worked: it reloaded, or went back to the list, and said nothing.
+ *
+ * Both answers are pinned for an item with a shipped version (`resettable`) and
+ * for one without.
+ */
+
+import '@testing-library/jest-dom/vitest';
+import * as React from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+
+const NAME = 'team_home';
+const PKG = 'com.acme.crm.custom';
+const SHIPPED = { name: NAME, label: 'Team home', type: 'app', regions: [] };
+const CUSTOMIZED = { ...SHIPPED, label: 'Team home, customized' };
+
+const ROW_REMAINS =
+  `No row of page/${NAME} is bound to package '${PKG}', so nothing was deleted: its package-less row remains.`;
+const ALREADY_GONE = `No page '${NAME}' found — nothing to delete.`;
+
+type Answer = { success: true; reset: boolean; message: string };
+
+/** The item's stored layers, and what the delete door answers. */
+const server: { code: unknown; overlay: unknown; answer: Answer } = {
+  code: null,
+  overlay: null,
+  answer: { success: true, reset: true, message: 'removed' },
+};
+
+const mockClient = {
+  list: vi.fn(async () => []),
+  listDrafts: vi.fn(async () => []),
+  layered: vi.fn(async () => ({
+    code: server.code,
+    overlay: server.overlay,
+    overlayScope: server.overlay ? 'env' : null,
+    effective: server.overlay ?? server.code,
+    editable: true,
+    deletable: true,
+    resettable: server.code != null,
+  })),
+  getDraft: vi.fn(async () => null),
+  get: vi.fn(async () => null),
+  save: vi.fn(async () => ({})),
+  publish: vi.fn(async () => ({})),
+  reset: vi.fn(async () => {
+    if (server.answer.reset) server.overlay = null;
+    return server.answer;
+  }),
+  references: vi.fn(async () => []),
+};
+
+vi.mock('./useMetadata', async (importOriginal) => {
+  const mod = await importOriginal<typeof import('./useMetadata')>();
+  return {
+    ...mod,
+    useMetadataClient: () => mockClient,
+    useMetadataTypes: () => ({
+      entries: [{ type: 'page', name: 'page', label: 'Page', allowEnvironmentOverlay: true, allowRuntimeCreate: true }],
+    }),
+  };
+});
+
+// The source under test reaches these by dynamic `import()`: pay their load at
+// collection, never inside a case's clocked window (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
+import { MetadataResourceEditPage } from './ResourceEditPage';
+import { getMetadataPreview, registerMetadataPreview } from './preview-registry';
+
+/** Canvas stand-in that says which body the page holds: this suite is about the delete door. */
+function StubPageCanvas({ draft }: { draft?: { label?: string } }) {
+  return <div data-testid="page-canvas">{draft?.label}</div>;
+}
+const realPagePreview = getMetadataPreview('page');
+
+beforeEach(() => {
+  for (const fn of Object.values(mockClient)) (fn as unknown as { mockClear: () => void }).mockClear();
+  window.localStorage.setItem('metadata-admin:autosave', '0');
+  registerMetadataPreview('page', StubPageCanvas as never);
+});
+
+afterEach(() => {
+  cleanup();
+  window.localStorage.removeItem('metadata-admin:autosave');
+  if (realPagePreview) registerMetadataPreview('page', realPagePreview);
+  window.history.replaceState(null, '', '/');
+});
+
+async function settle() {
+  await act(async () => {
+    for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 0));
+  });
+}
+
+/** Open the item in the package, press the button and accept the confirm. */
+async function openAndConfirm(icon: 'reset-icon' | 'delete-icon') {
+  const path = `/metadata/page/${NAME}?package=${PKG}`;
+  window.history.replaceState(null, '', path);
+  render(
+    <MemoryRouter initialEntries={[path]}>
+      <Routes>
+        <Route path="/metadata/page/:name" element={<MetadataResourceEditPage type="page" name={NAME} />} />
+        <Route path="/metadata/page" element={<span data-testid="list-view">list</span>} />
+      </Routes>
+    </MemoryRouter>,
+  );
+  const button = await screen.findByTestId('reset-or-delete-button', {}, { timeout: 8000 });
+  await settle();
+  expect(within(button).getByTestId(icon)).toBeInTheDocument();
+  expect(screen.getByTestId('page-canvas')).toHaveTextContent(CUSTOMIZED.label);
+  fireEvent.click(button);
+  fireEvent.click(within(await screen.findByRole('alertdialog')).getByTestId('resource-edit-confirm-action'));
+  await waitFor(() => expect(mockClient.reset).toHaveBeenCalledTimes(1), { timeout: 8000 });
+  await settle();
+}
+
+/** The whole message: a longer one leads with its first part, the rest behind "More" (objectui#13332). */
+function expectSaid(message: string) {
+  const line = screen.getByTestId('resource-edit-error');
+  const more = within(line).queryByTestId('refusal-more');
+  if (more) fireEvent.click(more);
+  expect(more ? within(line).getByTestId('refusal-detail') : line).toHaveTextContent(message);
+}
+
+describe('ResourceEditPage — a reset of an item with a shipped version (objectstack#43370)', () => {
+  beforeEach(() => {
+    server.code = SHIPPED;
+    server.overlay = CUSTOMIZED;
+  });
+
+  it('nothing removed: the page says what the server said, and the customization is still shown', async () => {
+    server.answer = { success: true, reset: false, message: ROW_REMAINS };
+    await openAndConfirm('reset-icon');
+
+    expectSaid(ROW_REMAINS);
+    expect(screen.queryByTestId('list-view')).toBeNull();
+    expect(screen.getByTestId('page-canvas')).toHaveTextContent(CUSTOMIZED.label);
+  });
+
+  it('row removed: the page shows the shipped version and no message', async () => {
+    server.answer = { success: true, reset: true, message: `Reset page '${NAME}' to artifact default.` };
+    await openAndConfirm('reset-icon');
+
+    expect(screen.queryByTestId('resource-edit-error')).toBeNull();
+    expect(screen.queryByTestId('list-view')).toBeNull();
+    expect(screen.getByTestId('page-canvas').textContent).toBe(SHIPPED.label);
+  });
+});
+
+describe('ResourceEditPage — a delete of an item with no shipped version (objectstack#43370)', () => {
+  beforeEach(() => {
+    server.code = null;
+    server.overlay = CUSTOMIZED;
+  });
+
+  it('nothing removed: the page says what the server said and does not leave for the list', async () => {
+    server.answer = { success: true, reset: false, message: ALREADY_GONE };
+    await openAndConfirm('delete-icon');
+
+    expect(screen.queryByTestId('list-view')).toBeNull();
+    expectSaid(ALREADY_GONE);
+  });
+
+  it('row removed: the page goes back to the list', async () => {
+    server.answer = { success: true, reset: true, message: `Deleted page '${NAME}' — it no longer exists.` };
+    await openAndConfirm('delete-icon');
+
+    expect(screen.getByTestId('list-view')).toBeInTheDocument();
+  });
+});

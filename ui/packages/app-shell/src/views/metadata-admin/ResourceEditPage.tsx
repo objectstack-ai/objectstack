@@ -2805,10 +2805,15 @@ function MetadataResourceEditPageImpl({
       // The body being deleted, read before the DELETE: its provenance decides
       // whether the delete writes navigation (objectstack#28680).
       const deletedBody = layered?.effective;
-      await client.reset(type, name, {
+      const answer = await client.reset<{ reset?: boolean; message?: string } | undefined>(type, name, {
         ...(activePackage ? { packageId: activePackage } : {}),
         ...memberScope,
       });
+      // objectstack#43370 — the door answers `200` with `reset: false` when it
+      // removed nothing (a customization stored under no package, an item
+      // somebody else removed first), and `message` says why. The page shows
+      // it, and stays: no way back to the list, no navigation write.
+      const nothingRemoved = answer?.reset === false ? answer.message : undefined;
       // objectui#11773 — the buffer below is re-read from the layers, with no
       // draft read behind it, so nothing pins its next save.
       forgetDraftVersion();
@@ -2816,7 +2821,7 @@ function MetadataResourceEditPageImpl({
       // package-less page or dashboard drops it from app navigation. A reset
       // leaves the item in place, so it writes nothing. Not awaited: each app
       // write reports itself (a toast with Undo, or its failure).
-      if (!resetSemantic && !activePackage) {
+      if (!resetSemantic && !activePackage && !nothingRemoved) {
         void navigationWrites.deleted(type, name, deletedBody);
       }
       if (resetSemantic) {
@@ -2835,10 +2840,11 @@ function MetadataResourceEditPageImpl({
         } else {
           setEditing(false);
         }
-      } else {
+      } else if (!nothingRemoved) {
         // No artifact baseline → return to the list view (in its scope).
         navigate(`../${scopeSuffix}`, { relative: 'path' });
       }
+      if (nothingRemoved) setError(nothingRemoved);
     } catch (err: any) {
       setError(err?.message ?? String(err));
     } finally {
