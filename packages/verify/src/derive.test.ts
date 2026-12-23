@@ -562,11 +562,4 @@ describe('deriveCrudCases: a text field that holds a unit code takes a standard 
     const optional = { ...fields, qty: quantity('uom', 'mass') };
     expect(fixtureBody(caseOf(optional).body!, { fields: optional }, 1, 'u')).toEqual({});
   });
-
-  it('vary moves a unit code to another code, never to a tagged string', () => {
-    const codes = Object.keys(STANDARD_UNITS);
-    expect(new Set(codes.map((_, k) => vary('H87', k + 1, 'u')))).toEqual(new Set(codes));
-    for (let k = 1; k <= 8; k++) expect(standardUnitOf(vary('KGM', k, 'u'))?.dimension).toBe('mass');
-    expect(vary('KGM', 1, 'u')).not.toBe('KGM');
-  });
 });

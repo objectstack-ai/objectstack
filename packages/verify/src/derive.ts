@@ -149,7 +149,7 @@ function unitFieldOf(def: any): string | undefined {
  * objectql's `unitCodeSources` judges a write by. Read from the whole field
  * map, because the pointing quantity may be declared after its code field.
  */
-function unitCodeFields(fields: Record<string, any>): Map<string, UnitCodeField> {
+export function unitCodeFields(fields: Record<string, any>): Map<string, UnitCodeField> {
   const dimensions = new Map<string, Set<string>>();
   for (const [name, def] of Object.entries(fields)) {
     const holder = def?.type === 'text' && def?.unitConfig?.unitMode === 'code' ? name : unitFieldOf(def);
@@ -541,26 +541,17 @@ export function laterBy(value: unknown, days: number): unknown {
   return /^\d{4}-\d{2}-\d{2}$/.test(value) ? moved.slice(0, 10) : moved;
 }
 
-/** The `k`-th code of a closed list, around again past its end. */
-const nthCode = (codes: readonly string[], k: number): string => codes[k % codes.length]!;
-
 /**
  * The `k`-th distinct value of a sample `base`. A number moves by `k`, a date
  * by `k` days, and a phone number gains `k`'s digits. Any other string takes
  * `tag`, the calling family's own letter, beside `k`: `Acme-u3`,
  * `ada-u3@example.com`, `https://example.com/u3`. Each family passes its own
  * letter, so the values it writes are the ones it has always written.
- *
- * A standard unit code moves to another code, never to a tagged string the
- * engine refuses: `H87`, the sample of a field with no dimension, over the
- * whole table, any other code over its own dimension. The table is closed, so
- * the values repeat once `k` passes its length. {@link fixtureBody} holds the
- * object, and reads the field's own codes instead.
+ * Never called on a unit code: a tagged one is no unit
+ * ({@link fixtureUnitCodes}).
  */
 export function vary(base: string | number, k: number, tag: string): string | number {
   if (typeof base === 'number') return base + k;
-  const unit = standardUnitOf(base);
-  if (unit) return nthCode(base === ALL_UNIT_CODES[0] ? ALL_UNIT_CODES : unitCodesOf([unit.dimension]), k);
   if (/^\d{4}-\d{2}-\d{2}/.test(base)) return laterBy(base, k);
   const at = base.indexOf('@');
   if (at > 0) return `${base.slice(0, at)}-${tag}${k}${base.slice(at)}`;
@@ -585,6 +576,33 @@ export function uniqueFields(objectDef: any): Set<string> {
 }
 
 /**
+ * The unit code fields a record of `objectDef` built from `body` carries, each
+ * with its value: the required ones, and one a required quantity points at,
+ * required or not, because the engine refuses a quantity beside a blank code
+ * (ADR-0158 U5); with `full`, every one the case synthesized. A
+ * unique-constrained field takes the `n`-th code it admits, around again past
+ * the end of that closed list; any other keeps the case's code.
+ */
+export function fixtureUnitCodes(
+  body: Record<string, unknown>,
+  objectDef: any,
+  n: number,
+  full = false,
+): Map<string, unknown> {
+  const unique = uniqueFields(objectDef);
+  const fields: Record<string, any> = objectDef?.fields ?? {};
+  const pointedAt = new Set(
+    Object.entries(fields).flatMap(([name, def]) => (def?.required === true && name in body ? unitFieldOf(def) ?? [] : [])),
+  );
+  const out = new Map<string, unknown>();
+  for (const [name, { codes }] of unitCodeFields(fields)) {
+    if (!(name in body) || (!full && fields[name]?.required !== true && !pointedAt.has(name))) continue;
+    out.set(name, unique.has(name) && codes.length > 0 ? codes[n % codes.length] : body[name]);
+  }
+  return out;
+}
+
+/**
  * A record of `objectDef` built from the `body` a CRUD case synthesized (its
  * required relations already filled). By default it is the smallest: the
  * values for the fields the object REQUIRES, so every optional field takes the
@@ -593,10 +611,8 @@ export function uniqueFields(objectDef: any): Set<string> {
  * Each `date` / `datetime` value is one day after the one declared before it,
  * so a "starts before it ends" rule holds. Each unique-constrained value is
  * made distinct by `n` through {@link vary}, with the family's `tag`, so a
- * fixture collides with nothing but the value a probe writes on purpose. A
- * unique unit code takes the `n`-th code its field admits. A kept quantity
- * brings the unit code field it points at, required or not: the engine refuses
- * a quantity beside a blank code (ADR-0158 U5).
+ * fixture collides with nothing but the value a probe writes on purpose. Unit
+ * codes are {@link fixtureUnitCodes}'s.
  */
 export function fixtureBody(
   body: Record<string, unknown>,
@@ -606,21 +622,18 @@ export function fixtureBody(
   full = false,
 ): Record<string, unknown> {
   const unique = uniqueFields(objectDef);
-  const fields: Record<string, any> = objectDef?.fields ?? {};
-  const unitCodes = unitCodeFields(fields);
-  const carriesUnitOf = new Set(
-    Object.entries(fields).flatMap(([name, def]) => (def?.required === true && name in body ? unitFieldOf(def) ?? [] : [])),
-  );
+  const unitCodes = fixtureUnitCodes(body, objectDef, n, full);
   const out: Record<string, unknown> = {};
   let dates = 0;
-  for (const [name, def] of Object.entries(fields)) {
-    if ((!full && def?.required !== true && !carriesUnitOf.has(name)) || !(name in body)) continue;
+  for (const [name, def] of Object.entries<any>(objectDef?.fields ?? {})) {
+    if (unitCodes.has(name)) {
+      out[name] = unitCodes.get(name);
+      continue;
+    }
+    if ((!full && def?.required !== true) || !(name in body)) continue;
     let value = body[name];
     if ((def?.type === 'date' || def?.type === 'datetime') && typeof value === 'string') value = laterBy(value, dates++);
-    if (unique.has(name) && (typeof value === 'string' || typeof value === 'number')) {
-      const codes = unitCodes.get(name)?.codes;
-      value = codes?.length ? nthCode(codes, n) : vary(value, n, tag);
-    }
+    if (unique.has(name) && (typeof value === 'string' || typeof value === 'number')) value = vary(value, n, tag);
     out[name] = value;
   }
   return out;
