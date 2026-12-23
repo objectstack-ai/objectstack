@@ -328,7 +328,7 @@ function requiredWhenMissing(fields: Record<string, any>, body: Record<string, u
     evaluateValidationRules({ fields }, record, 'insert');
     return [];
   } catch (e) {
-    return refusedFields(e).filter((f) => f.code === 'required' && candidates.has(f.field)).map((f) => f.field);
+    return refusedFields(e).filter((f) => f.code === 'required' && candidates.has(f.field)).map((f) => f.field); // adr0112-ok: D6 a field-addressed validator code in the refusal's fields[], not an error.code
   }
 }
 
@@ -358,7 +358,7 @@ export function requiredWhenNote(objectDef: any, refusal: unknown): string | und
     const def = objectDef?.fields?.[f.field];
     const condition = requiredWhenSource(def);
     if (condition === undefined) return [];
-    if (f.code === 'required') return [`${def.type} field "${f.field}" is required when \`${condition}\`, and the sample record holds no value for it`];
+    if (f.code === 'required') return [`${def.type} field "${f.field}" is required when \`${condition}\`, and the sample record holds no value for it`]; // adr0112-ok: D6 a field-addressed validator code in the refusal's fields[], not an error.code
     return f.constraint?.rule === 'requiredWhen'
       ? [`whether ${def.type} field "${f.field}" is required could not be decided: \`${condition}\` failed to evaluate`]
       : [];

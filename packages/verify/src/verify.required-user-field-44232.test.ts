@@ -17,6 +17,8 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { defineStack } from '@objectstack/spec';
 
 import { bootStack, type VerifyStack } from './harness.js';
+// Pays this dist-resolved dep's first load at collection, never inside a clocked case.
+import '@objectstack/service-automation';
 import { warmUpBoot } from './boot-warm-up.testkit.js';
 import { runCrudVerification, formatReport, type VerifyReport } from './verify.js';
 import { provisionRlsPositionPersona, provisionRlsProbePersona, rlsProbeSecurity, runRlsProofs, type RlsPositionPersona, type RlsReport } from './rls.js';
