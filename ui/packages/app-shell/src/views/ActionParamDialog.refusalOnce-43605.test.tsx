@@ -29,12 +29,12 @@ import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import React from 'react';
 import { ActionRunner, type ActionResult } from '@object-ui/core';
 
-const REFUSAL = 'Password is too common. Choose another one.';
+const REFUSAL = 'Password is too common';
 
 const { fetchMock } = vi.hoisted(() => ({
   fetchMock: vi.fn(async () =>
     new Response(
-      JSON.stringify({ success: false, error: { code: 'BAD_REQUEST', message: 'Password is too common. Choose another one.' } }),
+      JSON.stringify({ success: false, error: { code: 'BAD_REQUEST', message: 'Password is too common' } }),
       { status: 400, headers: { 'Content-Type': 'application/json' } },
     ),
   ),
@@ -143,7 +143,7 @@ describe('a refusal is shown once (objectstack#43605)', () => {
     expect(screen.getByLabelText('Password')).toHaveValue('password123');
     // Announced once: one alert carries the sentence, and no toast (a second
     // live region, the one that lay over Confirm at 390 px) is raised.
-    expect(screen.getAllByRole('alert').filter((n) => n.textContent?.includes('Password is too common.'))).toHaveLength(1);
+    expect(screen.getAllByRole('alert').filter((n) => n.textContent?.includes(REFUSAL))).toHaveLength(1);
     expect(errorToasts()).toEqual([]);
     expect(toast.success).not.toHaveBeenCalled();
   });
