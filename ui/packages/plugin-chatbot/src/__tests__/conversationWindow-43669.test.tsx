@@ -1,0 +1,279 @@
+/**
+ * ObjectUI
+ * Copyright (c) 2024-present ObjectStack Inc.
+ *
+ * This source code is licensed under the MIT license found in the
+ * LICENSE file in the root directory of this source tree.
+ */
+
+/**
+ * objectstack#43669 — the line above the first message the assistant sees
+ * directly, through the real chat runtime (`useObjectChat` over a stubbed
+ * event stream) and the real `<ChatbotEnhanced>`.
+ *
+ * One window per conversation, and the newest turn that ran decides it. The
+ * host's read of the conversation counts until a later turn says otherwise.
+ */
+import '@testing-library/jest-dom/vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { I18nProvider } from '@object-ui/i18n';
+import { builtInLocales } from '@object-ui/i18n/locales';
+import { CONVERSATION_WINDOW_PART_TYPE, TURN_END_PART_TYPE } from '@objectstack/spec/ai';
+import { ChatbotEnhanced } from '../ChatbotEnhanced';
+import { toRuntimeMessages } from '../chatMessageAdapter';
+import { useObjectChat, type ObjectChatMessage, type UseObjectChatOptions } from '../useObjectChat';
+import type { ConversationRead } from '../chat/conversationWindow';
+
+const API = 'https://example.test/api/v1/ai/agents/ask/chat';
+const EN = 'The assistant sees the conversation from here on, and looks up earlier parts when needed';
+const enc = new TextEncoder();
+const sse = (chunk: unknown) => enc.encode(`data: ${JSON.stringify(chunk)}\n\n`);
+
+const windowPart = (data: unknown) => ({ type: CONVERSATION_WINDOW_PART_TYPE, data });
+const turnEnd = (extra: Record<string, unknown> = {}) => ({
+  type: TURN_END_PART_TYPE,
+  data: { reason: 'answered', wrapUp: false, resumable: false, resumesLeft: 0, turnId: 't', ...extra },
+});
+
+/** What each request's stream carries besides its text: after `start`, and at the end. `breaks` drops the connection. */
+interface Turn { first?: unknown[]; last?: unknown[]; breaks?: boolean }
+let turns: Turn[];
+let sent: Array<{ messages: Array<Record<string, unknown>> }>;
+
+function answer({ first = [], last = [], breaks = false }: Turn): Response {
+  const chunks = [
+    { type: 'start' },
+    ...first,
+    { type: 'text-start', id: 'x' },
+    { type: 'text-delta', id: 'x', delta: `Answer ${sent.length}` },
+    { type: 'text-end', id: 'x' },
+    ...last,
+    ...(breaks ? [] : [{ type: 'finish' }]),
+  ];
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (const chunk of chunks) controller.enqueue(sse(chunk));
+      if (breaks) setTimeout(() => controller.error(new Error('connection lost')), 5);
+      else controller.close();
+    },
+  });
+  return new Response(body, {
+    status: 200,
+    headers: { 'Content-Type': 'text/event-stream', 'x-vercel-ai-ui-message-stream': 'v1' },
+  });
+}
+
+beforeEach(() => {
+  turns = [];
+  sent = [];
+  vi.stubGlobal('fetch', vi.fn(async (_url: unknown, init?: { body?: string }) => {
+    sent.push(JSON.parse(init?.body ?? '{}'));
+    return answer(turns[sent.length - 1] ?? {});
+  }));
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+/** A restored thread: two turns, the second one's answer folded from three stored rows. */
+const HISTORY: NonNullable<UseObjectChatOptions['initialMessages']> = [
+  { id: 'r1', role: 'user', content: 'First question', turnId: 'client-1' },
+  { id: 'r2', role: 'assistant', content: 'First answer', turnId: 'client-1' },
+  { id: 'r3', role: 'user', content: 'Second question', turnId: 'client-2' },
+  { id: 'r4', role: 'assistant', content: 'Second answer', turnId: 'client-2', rowIds: ['r5-tool', 'r6'] },
+];
+const read = (firstMessageId?: unknown, extra: Partial<ConversationRead> = {}): ConversationRead => ({
+  readAt: Date.now(),
+  ...(firstMessageId === undefined ? {} : { conversationWindow: { firstMessageId } }),
+  ...extra,
+});
+
+let chat: ReturnType<typeof useObjectChat>;
+function Host({ history, conversationRead }: { history?: typeof HISTORY; conversationRead?: ConversationRead }) {
+  chat = useObjectChat({ api: API, conversationId: 'c1', initialMessages: history, conversationRead, onError: () => {} });
+  return <ChatbotEnhanced messages={toRuntimeMessages(chat.messages)} isLoading={chat.isLoading} />;
+}
+const show = (props: Parameters<typeof Host>[0]) => {
+  const view = render(<Host {...props} />);
+  return { ...view, update: (next: Parameters<typeof Host>[0]) => view.rerender(<Host {...next} />) };
+};
+async function ask(text: string) {
+  const before = sent.length;
+  act(() => chat.sendMessage(text));
+  await waitFor(() => {
+    expect(sent.length).toBe(before + 1);
+    expect(chat.isLoading).toBe(false);
+  });
+}
+
+/** The words of the message right under the line, or null with no line; more than one line fails. */
+function under(): string | null {
+  const lines = screen.queryAllByRole('separator', { name: EN });
+  expect(lines.length).toBeLessThanOrEqual(1);
+  return lines.length === 0 ? null : (lines[0].nextElementSibling?.textContent ?? '').replace(/Copy$/, '');
+}
+const idOf = (text: string) => (chat.messages as ObjectChatMessage[]).find((m) => m.content === text)?.id ?? '';
+
+describe('a conversation as it was read (objectstack#43669)', () => {
+  it.each([
+    ['a plain row', 'r3', 'Second question'],
+    ['the first row of an answer', 'r4', 'Second answer'],
+    ['a folded tool row', 'r5-tool', 'Second answer'],
+    ['a later row of an answer', 'r6', 'Second answer'],
+    ['the first message of the list', 'r1', 'First question'],
+    ['a person\'s message by the id its client gave it', 'client-2', 'Second question'],
+  ])('draws one line above the message that holds %s', (_what, id, text) => {
+    show({ history: HISTORY, conversationRead: read(id) });
+    expect(under()).toBe(text);
+  });
+
+  it.each([
+    ['no window', read()],
+    ['no read at all', undefined],
+    ['an id no message has', read('r99')],
+    ['a shape the contract refuses: an unknown key', read(undefined, { conversationWindow: { firstMessageId: 'r3', size: 60 } })],
+    ['a shape the contract refuses: a number', read(3)],
+    ['a null window', read(undefined, { conversationWindow: null })],
+  ])('draws nothing with %s, and every message all the same', (_what, conversationRead) => {
+    show({ history: HISTORY, conversationRead });
+    expect(under()).toBeNull();
+    for (const { content } of HISTORY) expect(screen.getByText(String(content))).toBeInTheDocument();
+  });
+
+  it('a thread without a window is drawn exactly as before', () => {
+    const markup = (conversationRead?: ConversationRead) => {
+      const { container } = show({ history: HISTORY, conversationRead });
+      const html = container.innerHTML.replace(/(id|for|aria-controls|aria-labelledby)="[^"]*"/g, '');
+      cleanup();
+      return html;
+    };
+    expect(markup(read('r99'))).toBe(markup());
+    expect(markup(read('r3'))).not.toBe(markup());
+  });
+});
+
+describe('a live turn (objectstack#43669)', () => {
+  it('a turn that cut history marks its window, before its answer ends, and a later window replaces it', async () => {
+    show({ history: HISTORY });
+    turns = [{ first: [windowPart({ firstMessageId: 'r3' })], last: [turnEnd()] }];
+    await ask('Third question');
+    expect(under()).toBe('Second question');
+
+    turns.push({ first: [windowPart({ firstMessageId: idOf('Third question') })], last: [turnEnd()] });
+    await ask('Fourth question');
+    expect(under()).toBe('Third question');
+  });
+
+  it('a turn that cut nothing takes the mark away, the one the read gave too', async () => {
+    show({ history: HISTORY, conversationRead: read('r3', { readAt: Date.now() - 1000 }) });
+    expect(under()).toBe('Second question');
+    turns = [{ last: [turnEnd()] }];
+    await ask('Third question');
+    expect(under()).toBeNull();
+  });
+
+  it.each([
+    ['a stopped turn end', { last: [turnEnd({ stopped: true })] }],
+    ['no turn end', {}],
+    ['a turn end the contract refuses', { last: [turnEnd({ extra: 1 })] }],
+    ['a stream that broke off', { breaks: true }],
+  ])('%s leaves the mark where it was', async (_what, turn: Turn) => {
+    show({ history: HISTORY, conversationRead: read('r3', { readAt: Date.now() - 1000 }) });
+    turns = [{ first: [windowPart({ firstMessageId: 'r4' })], last: [turnEnd()] }, turn];
+    await ask('Third question');
+    expect(under()).toBe('Second answer');
+    await ask('Fourth question');
+    expect(under()).toBe('Second answer');
+  });
+
+  it('a window part the contract refuses costs the mark only: the answer is drawn', async () => {
+    show({ history: HISTORY, conversationRead: read('r3', { readAt: Date.now() - 1000 }) });
+    turns = [{ first: [windowPart({ first: 'r4' })], last: [turnEnd()] }];
+    await ask('Third question');
+    expect(under()).toBeNull();
+    expect(screen.getByText('Answer 1')).toBeInTheDocument();
+  });
+
+  it('a window part from a stream that broke off counts, and the next read then decides', async () => {
+    const { update } = show({ history: HISTORY });
+    turns = [{ first: [windowPart({ firstMessageId: 'r3' })], breaks: true }];
+    await ask('Third question');
+    expect(under()).toBe('Second question');
+    update({ history: HISTORY, conversationRead: read() });
+    expect(under()).toBeNull();
+  });
+
+  it('a read sent before the turn said its window does not undo it', async () => {
+    const { update } = show({ history: HISTORY });
+    const early = read('r1', { readAt: Date.now() - 1000 });
+    turns = [{ first: [windowPart({ firstMessageId: 'r3' })], last: [turnEnd()] }];
+    await ask('Third question');
+    update({ history: HISTORY, conversationRead: early });
+    expect(under()).toBe('Second question');
+  });
+
+  it('a later read names live messages by the store\'s ids, and the line still finds them', async () => {
+    const { update } = show({ history: HISTORY });
+    turns = [{ last: [turnEnd()] }];
+    await ask('Third question');
+    const turnId = idOf('Third question');
+    const messages = [
+      { id: 'r7', role: 'user', turnId },
+      { id: 'r8', role: 'assistant', turnId },
+      { id: 'r9', role: 'tool', turnId },
+      { id: 'r10', role: 'assistant', turnId },
+    ];
+    for (const [row, text] of [['r7', 'Third question'], ['r8', 'Answer 1'], ['r9', 'Answer 1'], ['r10', 'Answer 1']]) {
+      update({ history: HISTORY, conversationRead: read(row, { messages }) });
+      expect(under(), row).toBe(text);
+    }
+  });
+
+  it('a thread put back from the store keeps its folded ids, and sends none of them to the server', async () => {
+    const { update } = show({});
+    act(() => chat.setMessages([
+      { id: 'r3', role: 'user', parts: [{ type: 'text', text: 'Second question' }] },
+      { id: 'r4', role: 'assistant', parts: [{ type: 'text', text: 'Second answer' }], rowIds: ['r5-tool', 'r6'] },
+    ]));
+    update({ conversationRead: read('r6') });
+    expect(under()).toBe('Second answer');
+    await ask('Third question');
+    expect(sent[0].messages).toHaveLength(3);
+    for (const message of sent[0].messages) expect(message).not.toHaveProperty('rowIds');
+  });
+});
+
+describe('the line itself (objectstack#43669)', () => {
+  it('reads the language pack: its words are drawn, and are the separator\'s name', () => {
+    for (const [language, pack] of Object.entries(builtInLocales)) {
+      const text = (pack as unknown as { chatbot: { conversationWindow: { start: string } } }).chatbot.conversationWindow.start;
+      render(
+        <I18nProvider config={{ defaultLanguage: language, detectBrowserLanguage: false }} persistLanguage={false}>
+          <ChatbotEnhanced messages={[{ id: 'a', role: 'user', content: 'x' }, { id: 'b', role: 'user', content: 'y', windowStart: true }]} />
+        </I18nProvider>,
+      );
+      expect(screen.getByRole('separator', { name: text }), language).toHaveTextContent(text);
+      cleanup();
+    }
+  });
+
+  it('stands above a whole group of step turns, never inside it', () => {
+    const step = (id: string, windowStart = false) => ({
+      id, role: 'assistant' as const, content: '', windowStart,
+      toolInvocations: [{ toolCallId: `call-${id}`, toolName: 'query_records', state: 'output-available' as const }],
+    });
+    render(<ChatbotEnhanced messages={[{ id: 'q', role: 'user', content: 'x' }, step('s1'), step('s2', true)]} />);
+    const group = screen.getByTestId('assistant-step-group');
+    expect(screen.getByRole('separator', { name: EN }).nextElementSibling).toBe(group);
+  });
+
+  it('never remounts a message when it comes', () => {
+    const messages = [{ id: 'a', role: 'user' as const, content: 'one' }, { id: 'b', role: 'user' as const, content: 'two' }];
+    const { rerender } = render(<ChatbotEnhanced messages={messages} />);
+    const bubble = screen.getByText('two');
+    rerender(<ChatbotEnhanced messages={[messages[0], { ...messages[1], windowStart: true }]} />);
+    expect(screen.getByText('two')).toBe(bubble);
+  });
+});
