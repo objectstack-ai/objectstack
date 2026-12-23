@@ -154,5 +154,63 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         message: "\"position\"에는 프레임워크가 예약한 기본 제공 ID 이름(platform_admin, org_owner, org_admin, org_member, org_external)을 쓸 수 없습니다. 이 이름들은 기본 제공 ID로, 플랫폼이 각자의 원본 데이터에서 current_user.positions로 투영하며, 이 중 하나를 쓴 행은 해당 ID의 할당이 아닙니다. 다른 이름을 고르세요."
       }
     }
+  },
+  sys_audience_binding_suggestion: {
+    label: "대상 연결 제안",
+    pluralLabel: "대상 연결 제안",
+    description: "패키지가 자신의 권한 세트 중 하나를 로그인하는 모든 사람에게 부여하자고 하는 제안과 그에 대한 결정입니다.",
+    fields: {
+      id: {
+        label: "제안 ID",
+        help: "이 제안의 UUID입니다."
+      },
+      package_id: {
+        label: "패키지",
+        help: "제안된 권한 세트를 제공하는 패키지입니다."
+      },
+      permission_set_name: {
+        label: "권한 세트",
+        help: "제안된 권한 세트의 이름입니다(확인할 때 보안 카탈로그에서 찾습니다)."
+      },
+      permission_set_package: {
+        label: "권한 세트 제공 앱",
+        help: "제안된 권한 세트를 제공하는 앱입니다. 플랫폼이 입력합니다."
+      },
+      anchor: {
+        label: "대상 앵커",
+        help: "패키지가 연결하자고 제안하는 대상 앵커 직위입니다.",
+        options: {
+          everyone: "모든 사람",
+          guest: "게스트"
+        }
+      },
+      status: {
+        label: "상태",
+        help: "대기 중 = 결정을 기다리는 중. 확인됨 = \"모든 사람\" 직위에 이 권한 세트가 들어 있음(승인되었거나 기준에 이미 있었음). 닫힘 = 거절되었거나 취소됨.",
+        options: {
+          pending: "대기 중",
+          confirmed: "확인됨",
+          dismissed: "닫힘"
+        }
+      },
+      deployment_decision: {
+        label: "배포 전체 결정",
+        help: "manage_metadata 권한 보유자가 배포 전체에 대해 이 제안을 승인하거나 닫았으면 true입니다. 이 표시가 있고 승인된 행만 \"모든 사람\" 직위의 부여를 넓힙니다. 이 표시 없이 처리된 행은 시스템이 발견한 것이거나, 승인이 배포 전체 결정이 되기 전에 테넌트 관리자가 정한 것이며, 기준에 그 권한 세트가 아직 없으면 다시 열립니다."
+      },
+      resolved_by: {
+        label: "처리한 사용자",
+        help: "제안을 승인하거나 닫은 사람입니다. 확인됨 상태인데 비어 있으면, 안내에서 승인한 것이 아니라 그 권한 세트가 \"모든 사람\" 직위(배포 기준)에 이미 있었다는 뜻입니다."
+      },
+      resolved_at: {
+        label: "처리 일시",
+        help: "제안이 대기 중 상태에서 벗어난 시각입니다."
+      },
+      created_at: {
+        label: "생성 일시"
+      },
+      updated_at: {
+        label: "수정 일시"
+      }
+    }
   }
 };

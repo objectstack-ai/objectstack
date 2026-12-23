@@ -391,6 +391,7 @@ import {
     type UnmanagedCopyPackageStore,
 } from './marketplace-install-local-unmanaged-copies.js';
 import { SysUnmanagedCopy } from './sys-unmanaged-copy.object.js';
+import { contributeObjectTranslations } from './translations/contribute.js';
 import {
     isStampableOwner,
     stampSeedOwner,
@@ -2411,6 +2412,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             else ctx.logger?.warn?.(message);
             return;
         }
+        contributeObjectTranslations(ctx);
         this.copyRecordEngine = () => {
             for (const name of ['objectql', 'data']) {
                 try {

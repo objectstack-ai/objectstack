@@ -154,5 +154,63 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         message: "« position » ne peut pas reprendre un nom d’identité intégrée réservé au framework (platform_admin, org_owner, org_admin, org_member, org_external). Ces noms sont des identités intégrées : la plateforme les projette dans current_user.positions à partir de leurs propres sources de vérité, et une ligne qui en reprend un n’attribue pas cette identité. Choisissez un autre nom."
       }
     }
+  },
+  sys_audience_binding_suggestion: {
+    label: "Suggestion de liaison d’audience",
+    pluralLabel: "Suggestions de liaison d’audience",
+    description: "La suggestion d’un paquet d’accorder l’un de ses ensembles d’autorisations à toute personne qui se connecte, et la décision prise.",
+    fields: {
+      id: {
+        label: "ID de la suggestion",
+        help: "UUID de cette suggestion."
+      },
+      package_id: {
+        label: "Paquet",
+        help: "Le paquet qui fournit l’ensemble d’autorisations suggéré."
+      },
+      permission_set_name: {
+        label: "Ensemble d’autorisations",
+        help: "Nom de l’ensemble d’autorisations suggéré (recherché dans le catalogue de sécurité au moment de la confirmation)."
+      },
+      permission_set_package: {
+        label: "Application de l’ensemble d’autorisations",
+        help: "L’application d’où vient l’ensemble d’autorisations suggéré. Renseignée par la plateforme."
+      },
+      anchor: {
+        label: "Ancre d’audience",
+        help: "Le poste d’ancrage d’audience auquel le paquet suggère de lier l’ensemble.",
+        options: {
+          everyone: "Tout le monde",
+          guest: "Invité"
+        }
+      },
+      status: {
+        label: "Statut",
+        help: "En attente = une décision est attendue ; Confirmée = le poste « Tout le monde » contient l’ensemble (accepté, ou déjà présent dans la base de référence) ; Ignorée = refusée ou révoquée.",
+        options: {
+          pending: "En attente",
+          confirmed: "Confirmée",
+          dismissed: "Ignorée"
+        }
+      },
+      deployment_decision: {
+        label: "Décision pour le déploiement",
+        help: "True lorsqu’une personne détenant manage_metadata a accepté ou ignoré la suggestion pour tout le déploiement. Seule une ligne acceptée portant cette marque élargit le poste « Tout le monde » ; une ligne traitée sans elle a été constatée par le système, ou décidée par un administrateur du locataire avant que l’acceptation ne vaille pour tout le déploiement, et elle est rouverte sauf si la base de référence contient déjà l’ensemble."
+      },
+      resolved_by: {
+        label: "Traitée par",
+        help: "La personne qui a accepté ou ignoré la suggestion. Vide sur une ligne confirmée : l’ensemble figurait déjà dans le poste « Tout le monde » (base de référence du déploiement) et n’a pas été accepté depuis l’invite."
+      },
+      resolved_at: {
+        label: "Traitée le",
+        help: "Quand la suggestion a cessé d’être en attente."
+      },
+      created_at: {
+        label: "Créé le"
+      },
+      updated_at: {
+        label: "Mis à jour le"
+      }
+    }
   }
 };
