@@ -44,7 +44,7 @@ import { AutomationServicePlugin } from '@objectstack/service-automation';
 import { MessagingServicePlugin } from '@objectstack/service-messaging';
 
 /** The most round trips a rebuild of this composition may wait for. See "When the ceiling fails". */
-const REBUILD_ROUND_TRIP_CEILING = 184;
+const REBUILD_ROUND_TRIP_CEILING = 133;
 
 type Statement = string | { sql: string; args?: unknown[] };
 
