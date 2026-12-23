@@ -50,8 +50,8 @@
  * judged here: the engine's own reference check answers for the unit a payload
  * names (`engine-referential-integrity.ts`, `reference_not_found`), and
  * {@link unknownUnit} answers with that code when a membership of such a unit
- * is handed to another person. A system writer is judged on the stored unit,
- * whatever organization its context names.
+ * is handed to another person. For a system writer the stored unit then
+ * decides, whatever organization its context names.
  *
  * Limit: a unit that an app's own before-insert hook fills in, and that a
  * writer other than a system one cannot read, is not judged by rule 2.
@@ -202,14 +202,12 @@ async function storedUnit(engine: WriteRulesEngine, ctx: any, unitId: string): P
 }
 
 /**
- * The unit as the writer reads it: a system writer the stored one, any other
- * through the hook's `api`, which carries the write's own execution context.
- * `null` = that read returns no such unit, a refusal of the read included. A
- * read that failed throws, so it refuses the write instead of passing for an
- * answer.
+ * The unit as the writer reads it, through the hook's `api`, which carries the
+ * write's own execution context. `null` = that read returns no such unit, a
+ * refusal of the read included. A read that failed throws, so it refuses the
+ * write instead of passing for an answer.
  */
-async function unitTheWriterReads(engine: WriteRulesEngine, ctx: any, unitId: string): Promise<Row | null> {
-  if (isSystemWrite(ctx)) return storedUnit(engine, ctx, unitId);
+async function unitTheWriterReads(ctx: any, unitId: string): Promise<Row | null> {
   try {
     const row = await ctx.api.object(BUSINESS_UNIT_OBJECT).findOne({ where: { id: unitId } });
     return isRecord(row) ? row : null;
@@ -221,8 +219,8 @@ async function unitTheWriterReads(engine: WriteRulesEngine, ctx: any, unitId: st
 
 /** A write that would place somebody in a unit that is switched off. `unit` is {@link unitTheWriterReads}'s answer. */
 async function assertUnitActive(engine: WriteRulesEngine, ctx: any, unit: Row | null, unitId: string): Promise<void> {
-  if (!unit) return; // the reference check's to answer
-  if (isFalse(unit.active)) {
+  if (!unit && !isSystemWrite(ctx)) return; // the reference check's to answer
+  if (unit && isFalse(unit.active)) {
     const name = typeof unit.name === 'string' && unit.name !== '' ? `Business unit '${unit.name}'` : 'This business unit';
     throw refuse(
       'business_unit_id',
@@ -230,8 +228,8 @@ async function assertUnitActive(engine: WriteRulesEngine, ctx: any, unit: Row | 
         'Choose an active business unit, or switch this one on first.',
     );
   }
-  if (isTrue(unit.active)) return;
-  // The writer's read served no switch: the stored one decides.
+  if (unit && isTrue(unit.active)) return;
+  // The writer's read served no switch, or a system writer's no unit: the stored one decides.
   if (isFalse((await storedUnit(engine, ctx, unitId))?.active)) {
     throw refuse('business_unit_id', 'Nobody can be added to this business unit. Choose another one.');
   }
@@ -290,7 +288,7 @@ async function beforeInsert(engine: WriteRulesEngine, ctx: any): Promise<void> {
   assertPeriod(data);
 
   const unitId = idOf(data.business_unit_id);
-  const unit = unitId === null ? null : await unitTheWriterReads(engine, ctx, unitId);
+  const unit = unitId === null ? null : await unitTheWriterReads(ctx, unitId);
   if (unitId !== null) await assertUnitActive(engine, ctx, unit, unitId);
 
   const userId = idOf(data.user_id);
@@ -322,7 +320,7 @@ async function beforeUpdate(engine: WriteRulesEngine, ctx: any): Promise<void> {
 
   const unitId = idOf(row.business_unit_id);
   if (unitId !== null && (changed('business_unit_id') || changed('user_id'))) {
-    const unit = await unitTheWriterReads(engine, ctx, unitId);
+    const unit = await unitTheWriterReads(ctx, unitId);
     if (!unit && !changed('business_unit_id') && !isSystemWrite(ctx)) throw unknownUnit(ctx, data, unitId);
     await assertUnitActive(engine, ctx, unit, unitId);
   }

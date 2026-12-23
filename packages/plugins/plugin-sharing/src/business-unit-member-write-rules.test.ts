@@ -322,12 +322,16 @@ describe('the unit is judged on what the writer reads', () => {
     }
     const BOUND = { isSystem: true, tenantId: ORG } as any;
     const FLOW = markFlowWriteReferenceCheck({ ...BOUND, userId: 'u1', actor: 'svc:flow:join' }) as any;
+    const expectPlain = (err: any) => {
+      expectRefusal(err, 'business_unit_id');
+      expect(err.message).toContain('Nobody can be added to this business unit.');
+      expect(err.message).not.toMatch(/Unit far|switched/);
+    };
     for (const context of [BOUND, FLOW]) {
-      for (const unit of ['closed', 'far_closed']) {
-        const err = await engine.insert(MEMBER, own('m1', unit), { context }).catch((e) => e);
-        expectRefusal(err, 'business_unit_id');
-        expect(err.message).toContain(`'Unit ${unit}' is switched off`);
-      }
+      const near = await engine.insert(MEMBER, own('m1', 'closed'), { context }).catch((e) => e);
+      expectRefusal(near, 'business_unit_id');
+      expect(near.message).toContain("'Unit closed' is switched off");
+      expectPlain(await engine.insert(MEMBER, own('m1', 'far_closed'), { context }).catch((e) => e));
     }
     expect(await flags(engine)).toEqual({});
 
@@ -339,7 +343,10 @@ describe('the unit is judged on what the writer reads', () => {
     const hand = (user_id: string, context: any) => engine.update(MEMBER, { id: 'm1', user_id }, { context } as any);
     await hand('u2', BOUND);
     await engine.update(BU, { id: 'far', active: false }, { context: SYS } as any);
-    for (const context of [BOUND, FLOW]) expectRefusal(await hand('u1', context).catch((e) => e), 'business_unit_id');
+    for (const context of [BOUND, FLOW]) expectPlain(await hand('u1', context).catch((e) => e));
+    const unbound = await hand('u1', SYS).catch((e) => e);
+    expectRefusal(unbound, 'business_unit_id');
+    expect(unbound.message).toContain("'Unit far' is switched off");
     const stored = (await engine.findOne(MEMBER, { where: { id: 'm1' }, context: SYS })) as any;
     expect([stored.user_id, stored.organization_id]).toEqual(['u2', ORG]);
 
