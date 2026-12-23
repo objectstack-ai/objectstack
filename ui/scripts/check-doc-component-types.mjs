@@ -913,9 +913,13 @@ const DOC_TYPE_EXEMPTIONS = {
       'the terminator `start` above is the sentinel for. Same vocabulary as `decision` above.',
     api:
       '`row-table` row action kind under `rowActions[].type` — the `url` / `api` enum of ' +
-      '`RowTableRowActionSchema` (@object-ui/types product-blocks arm), the page button\'s action ' +
+      '`RowTableRequestRowActionSchema` (@object-ui/types product-blocks arm), the page button\'s action ' +
       'vocabulary the page action runner dispatches. It names what an action does, not a node type: ' +
       'a row action is never handed to `SchemaRenderer`.',
+    object_action:
+      '`row-table` row action kind under `rowActions[].type` — the `type` literal of ' +
+      '`RowTableObjectRowActionSchema` (@object-ui/types product-blocks arm), a row action that runs an ' +
+      'action an object declares. Same vocabulary as `api` above.',
   },
   'packages/data-objectstack/README.md': {
     lookup:

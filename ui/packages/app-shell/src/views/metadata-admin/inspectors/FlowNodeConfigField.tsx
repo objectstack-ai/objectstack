@@ -33,7 +33,9 @@ import {
   valueSlotTemplateRefusals,
   type FlowNodeExpressionBlock,
 } from '@objectstack/spec/automation';
-import { FlowKeyValueField, type FlowKeyValueFieldProps } from './FlowKeyValueField.js';
+import { isMultiValueField } from '@objectstack/spec/browser-safe';
+import { FlowKeyValueField, type FlowKeyValueFieldProps, type ValueChoices } from './FlowKeyValueField.js';
+import { choiceOptionsOf } from './OptionValueField.js';
 import { FlowExprIssue } from './FlowExprIssue.js';
 import { FlowFieldHelp } from './FlowFieldHelp.js';
 import {
@@ -91,10 +93,14 @@ const FLOW_TRIGGER_CONTEXT_SUBJECTS: ReadonlyArray<{ value: string; label?: stri
  * key cell shows a field's label and stores its API name, for the field values
  * and for the `filter` that names the record(s) to update, whose keys are
  * fields of the same object. The other record nodes keep the suggested text box.
+ *
+ * A field value written to a choice field is picked from the field's options
+ * (`picksOptions`). The `filter` is not: its text cell also takes an operator
+ * object (`{"$in": [...]}`), which a picker has no way to write.
  */
-const FIELD_VALUE_MAPS: ReadonlyArray<{ nodeType: string; path: readonly string[]; byLabel?: boolean }> = [
-  { nodeType: 'create_record', path: ['config', 'fields'] },
-  { nodeType: 'update_record', path: ['config', 'fields'], byLabel: true },
+const FIELD_VALUE_MAPS: ReadonlyArray<{ nodeType: string; path: readonly string[]; byLabel?: boolean; picksOptions?: boolean }> = [
+  { nodeType: 'create_record', path: ['config', 'fields'], picksOptions: true },
+  { nodeType: 'update_record', path: ['config', 'fields'], byLabel: true, picksOptions: true },
   { nodeType: 'update_record', path: ['config', 'filter'], byLabel: true },
 ];
 
@@ -106,7 +112,7 @@ const FIELD_VALUE_MAPS: ReadonlyArray<{ nodeType: string; path: readonly string[
 function fieldValueMapObject(
   node: Record<string, unknown> | null | undefined,
   path: readonly string[],
-): { objectName: string; byLabel: boolean } | null {
+): { objectName: string; byLabel: boolean; picksOptions: boolean } | null {
   const type = node?.type;
   if (typeof type !== 'string') return null;
   const hit = FIELD_VALUE_MAPS.find(
@@ -114,16 +120,17 @@ function fieldValueMapObject(
   );
   if (!hit) return null;
   const objectName = configOf(node).objectName;
-  return { objectName: typeof objectName === 'string' ? objectName.trim() : '', byLabel: hit.byLabel === true };
+  return { objectName: typeof objectName === 'string' ? objectName.trim() : '', byLabel: hit.byLabel === true, picksOptions: hit.picksOptions === true };
 }
 
 /** A record node's field-value map: the key-value editor with the object's fields as key suggestions. */
 function FieldValueMapField({
   objectName,
   byLabel,
+  picksOptions,
   locale,
   ...kv
-}: FlowKeyValueFieldProps & { objectName: string; byLabel: boolean; locale?: string }) {
+}: FlowKeyValueFieldProps & { objectName: string; byLabel: boolean; picksOptions: boolean; locale?: string }) {
   // The same field source the reference picker's `object-field` kind reads.
   const { fields } = useObjectFields(objectName || undefined);
   // The hint names the object by its label, not its machine name.
@@ -138,9 +145,15 @@ function FieldValueMapField({
       })),
     [fields, byLabel],
   );
+  const choicesOf = (key: string): ValueChoices | undefined => {
+    const field = fields.find((f) => f.name === key);
+    const options = choiceOptionsOf(field);
+    return options && field?.type ? { options, multiple: isMultiValueField({ type: field.type, multiple: field.multiple }) } : undefined;
+  };
   return (
     <FlowKeyValueField
       {...kv}
+      choicesOf={picksOptions ? choicesOf : undefined}
       keyOptions={keyOptions}
       keysByLabel={byLabel}
       keyHint={
@@ -828,7 +841,7 @@ export function FlowNodeConfigField({ field, value, onCommit, disabled, locale, 
         // value cell is untouched.
         const fieldMap = fieldValueMapObject(context?.node, field.path);
         if (fieldMap === null) return <FlowKeyValueField {...kv} />;
-        const map = <FieldValueMapField {...kv} objectName={fieldMap.objectName} byLabel={fieldMap.byLabel} locale={locale} />;
+        const map = <FieldValueMapField {...kv} objectName={fieldMap.objectName} byLabel={fieldMap.byLabel} picksOptions={fieldMap.picksOptions} locale={locale} />;
         // objectstack#27834 — the update's target: the record that started the flow.
         return isTriggeringRecordSite(context?.node, field.path, fieldMap.objectName, triggerScope) ? (
           <div className="space-y-2">

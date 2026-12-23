@@ -344,7 +344,9 @@ it from the action runtime's refresh). Every reader below reads again and no
 reader outside it does. The last answer stays on screen while the new read is in
 flight, with no loading panel; the new answer replaces it in place, and a failed
 read draws the error panel, never the answer from before the write. A read asked
-after `reread()` never joins a request asked before it.
+after `reread()` never joins a request asked before it. A block that runs a write
+itself takes the page's signal from `useElementApiReread()` (`null` outside a
+scope) and calls `reread()` when `generation()` shows the host's runtime did not.
 
 ### useSettledSchema
 
