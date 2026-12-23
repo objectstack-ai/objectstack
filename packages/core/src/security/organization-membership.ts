@@ -1,7 +1,6 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { vetOrganizationClaim } from './resolve-authz-context.js';
-import { isOutsideEveryOrganization } from './tenant-layer0-verdict.js';
 
 /**
  * ── Who may act on, continue or read what an organization holds ─────────────
@@ -15,10 +14,10 @@ import { isOutsideEveryOrganization } from './tenant-layer0-verdict.js';
  * member of its organization), a paused run's (who continues it) and the
  * in-app inbox's (whose notices it serves).
  *
- * One rule in three shapes, because a door asks it of a row, of a list, or
+ * One rule in four shapes, because a door asks it of a row, of a list, or
  * hands it to a service that takes no context: {@link admitsOrganizationRecord},
- * {@link memberOrganizationsOf} and {@link memberOrganizationsWhere}. None of
- * them reads anything: the membership set is the resolver's
+ * {@link memberOrganizationsOf}, {@link memberOrganizationsWhere} and
+ * {@link organizationsAdmit}. None of them reads anything: the membership set is the resolver's
  * (`accessible_org_ids`), read once per request and carried on the execution
  * context.
  */
@@ -40,7 +39,7 @@ interface MembershipFacts {
  *    deployment's, not a membership (ADR-0131 D5, ADR-0095 D3);
  *  - a context that names no user, or carries no membership set
  *    (`accessible_org_ids`): it is not judged here, the reading
- *    {@link isOutsideEveryOrganization} documents. Every person context the
+ *    `isOutsideEveryOrganization` (`tenant-layer0-verdict.ts`) documents. Every person context the
  *    platform builds carries the set.
  *
  * An EMPTY array is an answer, not an absence: a person who is a member of no
@@ -64,7 +63,7 @@ export function memberOrganizationsOf(context: unknown): readonly string[] | und
  *    membership in it ({@link vetOrganizationClaim}).
  *  - A record that names none (`null`, `undefined`, or blank): it is no
  *    organization's, so it is refused only to a person who is a member of no
- *    organization at all ({@link isOutsideEveryOrganization}).
+ *    organization at all.
  *
  * This is the membership half of a door's rule and never the whole of it: a
  * door still asks what the person is to the record (approver, submitter, the
@@ -72,9 +71,18 @@ export function memberOrganizationsOf(context: unknown): readonly string[] | und
  */
 export function admitsOrganizationRecord(context: unknown, organizationId: unknown): boolean {
   const organizations = memberOrganizationsOf(context);
-  if (organizations === undefined) return true;
+  return organizations === undefined || organizationsAdmit(organizations, organizationId);
+}
+
+/**
+ * {@link admitsOrganizationRecord} for a service a door handed
+ * {@link memberOrganizationsOf}'s answer to: whether a caller who is a member
+ * of exactly `organizations` may be served a record of `organizationId`. An
+ * EMPTY list admits nothing, a record that names no organization included.
+ */
+export function organizationsAdmit(organizations: readonly string[], organizationId: unknown): boolean {
   const named = organizationId == null ? '' : String(organizationId);
-  if (named === '') return !isOutsideEveryOrganization(context);
+  if (named === '') return organizations.length > 0;
   return vetOrganizationClaim(named, organizations) !== undefined;
 }
 

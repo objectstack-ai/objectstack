@@ -11,7 +11,9 @@ import type { Logger } from '@objectstack/spec/contracts';
 // be a third answer to a question the codebase already answered two ways.
 import { createRecordOrganizationResolver, type RecordOrganizationResolver } from '@objectstack/metadata-core';
 import { keysetWalk } from '@objectstack/types';
-import { isTerminalRunStatus } from './engine.js';
+import { TERMINAL_RUN_STATUSES, isTerminalRunStatus } from './engine.js';
+import { memberOrganizationsWhere, organizationsAdmit } from '@objectstack/core';
+import { runOrganizationOf } from './run-organization-scope.js';
 import { runOriginOf } from './runtime-identity.js';
 import { bindCalledRunMarks, type CalledRunMarks } from './called-run-mark.js';
 import type {
@@ -252,9 +254,17 @@ export class InMemorySuspendedRunStore implements SuspendedRunStore {
     }
   }
 
-  async listHistory(flowName: string, limit: number): Promise<RunRecord[]> {
+  async listPausedWithin(flowName: string, limit: number, organizations: readonly string[]): Promise<SuspendedRun[]> {
+    return [...this.runs.values()]
+      .filter((r) => r.flowName === flowName && organizationsAdmit(organizations, runOrganizationOf(this, r)))
+      .sort((a, b) => (b.startedAt ?? '').localeCompare(a.startedAt ?? ''))
+      .slice(0, limit)
+      .map(jsonClone);
+  }
+
+  async listHistory(flowName: string, limit: number, organizations?: readonly string[]): Promise<RunRecord[]> {
     return [...this.history.values()]
-      .filter((r) => r.flowName === flowName)
+      .filter((r) => r.flowName === flowName && (organizations === undefined || organizationsAdmit(organizations, r.organizationId)))
       .sort((a, b) => (b.startedAt ?? '').localeCompare(a.startedAt ?? ''))
       .slice(0, limit)
       .map(jsonClone);
@@ -755,6 +765,15 @@ export class ObjectStoreSuspendedRunStore implements SuspendedRunStore {
     return runs;
   }
 
+  /** The newest paused rows of one flow that name one of `organizations`, or none, as one bounded query. */
+  async listPausedWithin(flowName: string, limit: number, organizations: readonly string[]): Promise<SuspendedRun[]> {
+    const rows = await this.engine.find(TABLE, {
+      where: { flow_name: flowName, status: 'paused', ...memberOrganizationsWhere(organizations) },
+      orderBy: [{ field: 'started_at', order: 'desc' }], limit, context: SYSTEM_CTX,
+    });
+    return (Array.isArray(rows) ? rows : []).map((r) => this.deserialize(r));
+  }
+
   /**
    * Persist a TERMINAL run as durable history — whichever member of the one
    * terminal vocabulary the run reached ({@link isTerminalStatus}); ⛔ not
@@ -1016,12 +1035,17 @@ export class ObjectStoreSuspendedRunStore implements SuspendedRunStore {
   }
 
   /** Newest terminal run-history rows for one flow — all four
-   *  {@link TERMINAL_RUN_STATUSES} members. */
-  async listHistory(flowName: string, limit: number): Promise<RunRecord[]> {
+   *  {@link TERMINAL_RUN_STATUSES} members. With `organizations`, only the
+   *  rows that name one of them, or none, and then the window is the query's
+   *  own: newest first, exactly `limit` of them where that many exist. */
+  async listHistory(flowName: string, limit: number, organizations?: readonly string[]): Promise<RunRecord[]> {
     // Fetch the flow's rows and filter terminal in memory — avoids depending on
     // IN-clause support in the driver's `where`. Paused rows are excluded.
-    const rows = await this.engine.find(TABLE, {
+    const rows = await this.engine.find(TABLE, organizations === undefined ? {
       where: { flow_name: flowName }, limit: Math.max(limit * 4, 200), context: SYSTEM_CTX,
+    } : {
+      where: { flow_name: flowName, status: { $in: [...TERMINAL_RUN_STATUSES] }, ...memberOrganizationsWhere(organizations) },
+      orderBy: [{ field: 'started_at', order: 'desc' }], limit, context: SYSTEM_CTX,
     });
     // [#15223] The filter used to spell `'completed' || 'failed'` inline — a
     // SECOND copy of the vocabulary, and the one that would have silently
@@ -1103,8 +1127,14 @@ export class ObjectStoreSuspendedRunStore implements SuspendedRunStore {
     };
   }
 
-  /** The organization a paused run's row is stamped with; {@link serialize} writes this very answer. */
-  organizationOf(run: SuspendedRun): string | null {
+  /**
+   * The organization a paused run's row is stamped with; {@link serialize}
+   * writes this very answer. A run read off a row that names one answers the
+   * row's ({@link SuspendedRun.organizationId}); its terminal row is stamped by
+   * {@link writeTerminal} from the same inputs, in the same precedence.
+   */
+  organizationOf(run: Pick<SuspendedRun, 'context' | 'organizationId'>): string | null {
+    if (run.organizationId) return run.organizationId;
     const ctx = (run.context ?? {}) as Record<string, unknown>;
     // [cloud#1395] `tenantId` is the ONLY spelling — it is the field
     // `AutomationContext` declares for the triggering identity's organization,
@@ -1212,6 +1242,8 @@ export class ObjectStoreSuspendedRunStore implements SuspendedRunStore {
       startedAt,
       startTime: typeof row.start_time === 'number' ? row.start_time : (Date.parse(startedAt) || Date.now()),
       ...readActiveMs(row),
+      // The organization the row is filed under; a row that names none answers off the run ({@link organizationOf}).
+      ...(row.organization_id ? { organizationId: String(row.organization_id) } : {}),
       correlation: row.correlation ?? undefined,
       screen: parseJson<SuspendedRun['screen']>(row.screen_json, undefined as any),
     };

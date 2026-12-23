@@ -282,6 +282,12 @@ export interface SuspendedRun {
     correlation?: string;
     /** Screen the run paused on (screen-flow runtime), for re-fetch + UI render. */
     screen?: ScreenSpec;
+    /**
+     * The organization the stored row names, set by a store that read it off
+     * one ({@link SuspendedRunStore.organizationOf} answers it). Absent on a
+     * run no store read back, and where the row names none.
+     */
+    organizationId?: string;
 }
 
 /**
@@ -868,10 +874,13 @@ export interface SuspendedRunStore {
      * run without a read. The doors that continue a paused run check the
      * caller's membership against it.
      *
+     * The run log asks it of a finished run's context too, whose terminal row
+     * the store stamps from the same inputs.
+     *
      * OPTIONAL: a store that stamps no organization leaves it out, and the
      * run's acting tenant (`context.tenantId`) answers instead.
      */
-    organizationOf?(run: SuspendedRun): string | null;
+    organizationOf?(run: Pick<SuspendedRun, 'context' | 'organizationId'>): string | null;
     /** List all currently-stored suspended runs. */
     list(): Promise<SuspendedRun[]>;
     /**
@@ -887,6 +896,15 @@ export interface SuspendedRunStore {
      * instead of enumerating every run in the deployment.
      */
     listByFlow?(flowNames: readonly string[]): Promise<SuspendedRun[]>;
+    /**
+     * The newest `limit` paused runs of one flow whose row names one of
+     * `organizations`, or none: what the run history serves a member of them
+     * (`./run-organization-scope.ts`, which judges every row again).
+     *
+     * OPTIONAL: a store without it is read through {@link listByFlow}, else
+     * {@link list}, and the rows are narrowed there.
+     */
+    listPausedWithin?(flowName: string, limit: number, organizations: readonly string[]): Promise<SuspendedRun[]>;
     /**
      * [#14333] CONDITIONALLY consume a suspension: remove the durable record
      * only if it is still parked where the caller read it — "delete only if
@@ -920,8 +938,14 @@ export interface SuspendedRunStore {
      * `paused`, and deleted on completion) so the two lifecycles never collide.
      */
     recordTerminal?(record: RunRecord): Promise<void>;
-    /** Newest terminal run-history records for a flow (for the Runs tab). */
-    listHistory?(flowName: string, limit: number): Promise<RunRecord[]>;
+    /**
+     * Newest terminal run-history records for a flow (for the Runs tab). With
+     * `organizations`, the newest whose row names one of them, or none. A store
+     * that ignores the argument is still read correctly, at the price of wider
+     * windows: the reader judges every record again and asks for more until its
+     * page is full (`./run-organization-scope.ts`).
+     */
+    listHistory?(flowName: string, limit: number, organizations?: readonly string[]): Promise<RunRecord[]>;
     /**
      * Load one terminal run-history record by its raw `runId`, or `null` when
      * none is stored. Backs {@link AutomationEngine.getRun}'s durable fallback

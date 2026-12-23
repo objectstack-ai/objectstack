@@ -9,6 +9,7 @@ import {
   admitsOrganizationRecord,
   memberOrganizationsOf,
   memberOrganizationsWhere,
+  organizationsAdmit,
 } from './organization-membership.js';
 
 const person = (accessible_org_ids: unknown, extra: Record<string, unknown> = {}) =>
@@ -68,5 +69,24 @@ describe('memberOrganizationsWhere — the same rule as a filter', () => {
 
   it('keeps only the rows of no organization for a member of none', () => {
     expect(memberOrganizationsWhere([])).toEqual({ $and: [{ organization_id: null }] });
+  });
+});
+
+describe('organizationsAdmit — the same rule for a service handed the organizations alone', () => {
+  it.each([
+    [['org_a']],
+    [['org_a', 'org_b']],
+    [['org_b']],
+    [[]],
+  ])('answers for %j what the rule answers for a member of exactly those', (organizations) => {
+    for (const named of ['org_a', 'org_b', '', null, undefined]) {
+      expect(organizationsAdmit(organizations, named)).toBe(admitsOrganizationRecord(person(organizations), named));
+    }
+  });
+
+  it('admits nothing for an empty list, and a record that names none for any other', () => {
+    expect(organizationsAdmit([], 'org_a')).toBe(false);
+    expect(organizationsAdmit([], null)).toBe(false);
+    expect(organizationsAdmit(['org_a'], null)).toBe(true);
   });
 });
