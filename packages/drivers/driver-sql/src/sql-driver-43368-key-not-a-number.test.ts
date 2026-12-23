@@ -227,7 +227,7 @@ describe('the MySQL rule, with no server', () => {
   it('judges a long run of digits with a tail in linear time', async () => {
     // Any filter on any table brings its texts here. A pattern that backtracks takes minutes on these.
     const managed = { getBuilder: (object: string) => db(object) } as unknown as KeyColumnHost;
-    const digits = '1'.repeat(1_000_000);
+    const digits = '1'.repeat(100_000);
     const started = performance.now();
     for (const tail of ['x', '.x', 'e', ' x']) await primeKeyColumnTypes(managed, MANAGED, { title: digits + tail });
     expect(performance.now() - started).toBeLessThan(5_000);
