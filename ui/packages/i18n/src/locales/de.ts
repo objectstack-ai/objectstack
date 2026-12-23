@@ -322,6 +322,9 @@ const de = {
       copy: 'Wert kopieren',
       show: 'QR-Code anzeigen',
       hide: 'QR-Code verbergen',
+      alt: 'QR-Code',
+      tooLong: 'Dieser Wert ist zu lang für einen QR-Code.',
+      failed: 'Der QR-Code konnte nicht gezeichnet werden. Blenden Sie ihn aus und wieder ein, um es erneut zu versuchen.',
     },
     // The scan button text and lookup fields show inside the mobile shell.
     scan: {

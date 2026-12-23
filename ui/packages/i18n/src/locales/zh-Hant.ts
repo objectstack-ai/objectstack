@@ -332,6 +332,9 @@ const zhHant = {
       copy: '複製值',
       show: '顯示二維碼',
       hide: '隱藏二維碼',
+      alt: '二維碼',
+      tooLong: '內容太長，無法生成二維碼。',
+      failed: '二維碼未能生成。請隱藏後重新顯示以重試。',
     },
     relativeDate: {
       overdue: '逾期 {{count}} 天',
