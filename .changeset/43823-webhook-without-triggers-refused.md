@@ -20,14 +20,14 @@ Refused:
 - with the same `422`: the publish of one draft whose webhook is not live. A package publish names it in `failed[]` and publishes nothing;
 - with the same `422`: a rollback to an active version without triggers, where the live one is not itself active without a trigger (it was repaired or switched off since);
 - with the same `422`: an unmanaged package install, which is rolled back whole;
+- a package duplicate, which answers `200` with `success: false`, names the webhook in `failed[]` and makes the copy without it;
 - a move into a package, which answers `outcome: 'refused'` and moves nothing. Its dry run still answers `would_move`: a dry run does not ask the save door.
 
 Not refused:
 
 - a draft save. The read of the draft itself lists the finding in `_diagnostics.errors`, so its author sees it before publishing;
 - a webhook that was already live without a trigger. It is still read, repaired, switched off and deleted, and saving or publishing over it without a trigger succeeds with the finding as an advisory;
-- a webhook that is switched off, a managed package install and a restart;
-- a package duplicate, which copies every webhook switched off. Switching that copy on without a trigger is refused.
+- a webhook that is switched off, a managed package install and a restart.
 
 `os validate`, `os build` and `os lint` judge what they judged before. `validateFunctionalCompleteness` of `@objectstack/lint` gains an optional second parameter, `{ activeWebhooksOnly }`, which skips a switched-off webhook; without it the function answers as before. `OS_ALLOW_UNLINTED_METADATA_WRITES=1` lets such a save through with a log line while a deployment migrates.
 

@@ -263,10 +263,7 @@ describe('#43823 — the doors that write a webhook at another address refuse on
         const { protocol, stored, rowsOf } = protocolOver(NEVER_FIRES, FIRES);
         const res = await protocol.duplicatePackage({ sourcePackageId: APP, targetPackageId: COPY, targetNamespace: 'copy' });
         expect(res).toMatchObject({ success: true, failed: [], copied: [{ type: 'webhook', name: 'never_fires' }, { type: 'webhook', name: 'fires' }] });
-        expect(res.notes).toEqual([
-            expect.objectContaining({ type: 'webhook', name: 'never_fires', code: 'webhook_switched_off' }),
-            expect.objectContaining({ type: 'webhook', name: 'fires', code: 'webhook_switched_off' }),
-        ]);
+        expect(res.notes.map((note: Rec) => [note.name, note.code])).toEqual([['never_fires', 'webhook_switched_off'], ['fires', 'webhook_switched_off']]);
         expect(addresses(rowsOf('sys_metadata'))).toEqual([`never_fires@${APP}`, `fires@${APP}`, `never_fires@${COPY}`, `fires@${COPY}`]);
         const copy = () => JSON.parse(rowsOf('sys_metadata').find((row) => row.name === 'never_fires' && row.package_id === COPY)!.metadata as string);
         expect(copy()).toMatchObject({ isActive: false });
