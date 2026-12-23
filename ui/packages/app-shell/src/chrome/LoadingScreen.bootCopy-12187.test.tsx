@@ -117,7 +117,7 @@ describe('LoadingScreen boot copy (objectui#12187)', () => {
     expect(first[0].text).toBe(`${PRODUCT}${en.console.initializing}`);
   });
 
-  it('renders the product name and one line — no step list, no hint, and nothing walks on a timer', () => {
+  it('renders the product name and one line — no step list, no hint, and time adds only the waking line', () => {
     vi.useFakeTimers();
     browserLanguage('en-US');
 
@@ -133,16 +133,22 @@ describe('LoadingScreen boot copy (objectui#12187)', () => {
     expect(container.textContent).toBe(expected);
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(PRODUCT);
 
-    // The old screen advanced a step every 1200 ms. Nothing may change with time.
+    // The old screen advanced a step every 1200 ms. The one thing time adds is
+    // the waking line, once, at 5 s with no boot step landed (objectstack#42717).
     act(() => {
-      vi.advanceTimersByTime(10_000);
+      vi.advanceTimersByTime(4_500);
     });
     expect(container.textContent).toBe(expected);
+    act(() => {
+      vi.advanceTimersByTime(60_000);
+    });
+    expect(container.textContent).toBe(`${expected}${en.console.wakingEnvironment}`);
   });
 
   it('shows no line — not English — while the active pack is not resident, and the line once it lands', () => {
     browserLanguage('ja-JP');
     residency.hidden.add('ja');
+    vi.useFakeTimers();
     const i18n = createI18n();
     expect(i18n.language).toBe('ja');
 
@@ -152,18 +158,21 @@ describe('LoadingScreen boot copy (objectui#12187)', () => {
       </I18nProvider>,
     );
 
-    // Neutral: the product name alone.
+    // Neutral: the product name alone, and still so once the frame is waking.
     expect(container.textContent).toBe(PRODUCT);
-    expect(screen.queryByText(en.console.initializing)).toBeNull();
+    act(() => {
+      vi.advanceTimersByTime(6_000);
+    });
+    expect(container.textContent).toBe(PRODUCT);
 
     // The catalogue lands: resident in the registry, then the store write the
     // provider performs on its arrival — which is what re-renders the screen.
     residency.hidden.delete('ja');
     act(() => {
-      i18n.addResourceBundle('ja', 'translation', { console: { initializing: ja.console.initializing } }, true, false);
+      i18n.addResourceBundle('ja', 'translation', { console: ja.console }, true, false);
     });
 
-    expect(container.textContent).toBe(`${PRODUCT}${ja.console.initializing}`);
+    expect(container.textContent).toBe(`${PRODUCT}${ja.console.initializing}${ja.console.wakingEnvironment}`);
   });
 
   it.each([

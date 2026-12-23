@@ -446,6 +446,9 @@ const CARD_CALLBACKS = Object.freeze([
 // scan it could not complete. An exception here therefore files nothing, which
 // is the correct direction: a missed refresh costs one stale body, and a
 // spurious create costs a duplicate card every hour until somebody notices.
+//
+// `body` is the text, or a function of the open card (`null` when there is none)
+// for a card that keeps something of its last body (`./main-push-red.mjs`).
 export async function fileOrRefreshCard({
   identity,
   body,
@@ -497,10 +500,11 @@ export async function fileOrRefreshCard({
       }
     }
     const note = renderBlockNote(block);
-    await updateIssue({ number: existing.number, body: note ? withBlockNote(body, note, identity.footer) : body });
+    const text = typeof body === 'function' ? body(existing) : body;
+    await updateIssue({ number: existing.number, body: note ? withBlockNote(text, note, identity.footer) : text });
     return { action: 'refreshed', number: existing.number, block: block.verdict, blockSummary: summariseBlock(block) };
   }
-  const created = await createIssue({ title: identity.title, body, labels: identity.labels });
+  const created = await createIssue({ title: identity.title, body: typeof body === 'function' ? body(null) : body, labels: identity.labels });
   return { action: 'filed', number: created.number };
 }
 
@@ -950,7 +954,8 @@ export function renderSnapshotCardBody({ identity, kind, reason, runUrl, commit,
 // ---------------------------------------------------------------------------
 //
 // A PR or queue build carries the FAST SET since #22998 (ci.yml's THE TWO
-// SPEEDS; a queue build adds the three dogfood shards since #30461);
+// SPEEDS; a queue build adds the three dogfood shards since #30461 and runs
+// neither Test Core nor Test UI since #43502);
 // `dogfood-verify` and the temporal leg run only on `main`'s push, 4-hourly
 // schedule and dispatch runs. "Tested before a release" is
 // therefore a statement about those runs, and this half makes it a gate:
@@ -1061,7 +1066,7 @@ export function selectFullBatteryRun({ history, runs, workflowFile }) {
 //
 // A BORROWED PUSH VERDICT (#31519). A `push` run of a `borrows` workflow whose
 // queue-verdict probe found every pushed commit covered runs only the main-only
-// jobs and borrows the rest from the queue (HALF 4). Its own `success` is then
+// jobs, Test Core and Test UI, and borrows the rest from the queue (HALF 4). Its own `success` is then
 // not the whole battery, so when such a run decides, the gate re-reads the
 // queue run it borrowed from: the newest `merge_group` run of the workflow on
 // the SAME sha must be completed, `success`, and built on that commit's first
@@ -1433,11 +1438,16 @@ export async function runSnapshotCommit({ from, repo, token, readHistory = readF
 // A covered push still runs the main-only jobs (THE TWO SPEEDS in ci.yml),
 // and its `borrowed-verdict` job (`Borrowed queue verdict`) is the run's
 // record that it borrowed: the release gate (HALF 3) reads that job and
-// re-reads the head commit's queue run. `testUiFullGreen` answers ci.yml's
-// Test UI question (#31519 Q2 = B): the head's queue run ran all sixteen
-// `Test UI (k/16)` shards green, which only a full plan starts
-// (objectstack#31914). Whether those shards ran the WHOLE suite is the
-// `borrowed-verdict` job's half, from the queue's own selector.
+// re-reads the head commit's queue run.
+//
+// ⛔ TEST CORE AND TEST UI ARE NEVER BORROWED (#43502). The queue does not run
+// them, so its green says nothing about either, and a push that borrowed them
+// would leave a merge nobody tested. A covered push runs both: their plan,
+// shards and aggregate are in `MAIN_ONLY_JOBS`, and `borrowedVerdictWiring`
+// reds when one of them reads the probe. It holds the other half too: the
+// jobs in `QUEUE_SKIPPED_JOBS` name the queue in their `if:`, each of them,
+// because a plan that skips alone leaves its matrix on the full roster. This
+// replaced #31519 Q2 = B, which borrowed Test UI from a whole-suite queue run.
 
 // The two ci.yml job ids and the record job's display name, which the release
 // gate finds the record by (`borrowedVerdictWiring` pins all three).
@@ -1449,15 +1459,6 @@ export const BORROWED_VERDICT_JOB_NAME = 'Borrowed queue verdict';
 export const QUEUE_VERDICT_COMMIT_CAP = 20;
 // The merge queue's ref for an entry, which carries the base it was built on.
 export const QUEUE_REF = /^gh-readonly-queue\/main\/pr-\d+-([0-9a-f]{40})$/;
-// ci.yml's Test UI matrix: a renamed or resized matrix makes this read false,
-// and Test UI then runs on the push -- the safe direction. Since
-// objectstack#31914 the matrix is planned and 16 is its slot roster: only a
-// full plan starts all sixteen, so an affected queue run (fewer slots) reads
-// false here as well. The probe job's sparse checkout cannot read ci.yml, so
-// the self-test holds this equal to the roster `scripts/ci-shard-matrix.mjs`
-// reads off it.
-export const TEST_UI_SHARDS = 16;
-const TEST_UI_SHARD_NAME = /^Test UI \((\d+)\/16\)$/;
 const SHA_RE = /^[0-9a-f]{40}$/;
 const short = (sha) => String(sha ?? '').slice(0, 10);
 
@@ -1535,18 +1536,6 @@ export function queueVerdict({ commits, queueRunsBySha, workflowFile = 'ci.yml' 
   return { covered: true, reason: null, rows };
 }
 
-// All sixteen `Test UI (k/16)` shards of one run's latest attempt concluded
-// `success`. A skipped shard (the queue's ui filter said no) is not a run one.
-export function testUiFullGreen(jobs) {
-  const green = new Set();
-  for (const job of jobs ?? []) {
-    const m = TEST_UI_SHARD_NAME.exec(String(job?.name ?? ''));
-    if (m && job.conclusion === 'success') green.add(Number(m[1]));
-  }
-  for (let shard = 1; shard <= TEST_UI_SHARDS; shard += 1) if (!green.has(shard)) return false;
-  return true;
-}
-
 // The record a push run's jobs carry: `borrowed` when its record job ran.
 export function borrowedRecordOf(jobs) {
   const job = (jobs ?? []).find((j) => j?.name === BORROWED_VERDICT_JOB_NAME);
@@ -1558,14 +1547,33 @@ export function borrowedRecordOf(jobs) {
 // gate finds it by name, so a rename would read every push as a full run) and
 // runs only on a covered push; every read of `covered` compares with the
 // literal 'true', so an empty output (a probe that died) means the full
-// battery; and no main-only job reads it at all.
+// battery; no job in `MAIN_ONLY_JOBS` reads the probe or its record at all;
+// and every job in `QUEUE_SKIPPED_JOBS` opens its `if:` with the term that
+// keeps it out of the queue.
 // Each opens with the two pr-event terms check-expected-skips derives a
 // PR / queue skip from (it reads no push term and no needs output); the
 // last term is the one that decides, so the behaviour is the push term's.
 const PR_EVENT_TERMS = "github.event_name != 'pull_request' && github.event_name != 'merge_group'";
 export const QUEUE_VERDICT_IF = `${PR_EVENT_TERMS} && github.event_name == 'push'`;
 export const BORROWED_VERDICT_IF = `\${{ success() && ${PR_EVENT_TERMS} && needs.${QUEUE_VERDICT_JOB}.outputs.covered == 'true' }}`;
-export const MAIN_ONLY_JOBS = Object.freeze(['temporal-conformance', 'dogfood-verify', 'ui-published-artifacts']);
+// The jobs a push never borrows, because the queue does not run what they carry:
+// the three main-only jobs, and Test Core's and Test UI's plan, shards and
+// aggregate (#43502). The aggregates do report on the queue, over a skip; that
+// green is not a test verdict, so a push may not borrow it either.
+export const MAIN_ONLY_JOBS = Object.freeze([
+  'temporal-conformance',
+  'dogfood-verify',
+  'ui-published-artifacts',
+  'test-plan',
+  'test',
+  'test-gate',
+  'test-ui-plan',
+  'test-ui',
+  'test-ui-gate',
+]);
+// The four jobs #43502 takes out of the queue, and the prefix that does it.
+export const QUEUE_SKIPPED_JOBS = Object.freeze(['test-plan', 'test', 'test-ui-plan', 'test-ui']);
+export const QUEUE_SKIPPED_IF_PREFIX = "${{ !cancelled() && github.event_name != 'merge_group' && ";
 export function borrowedVerdictWiring(ciYamlText) {
   const findings = [];
   const where = '.github/workflows/ci.yml';
@@ -1598,8 +1606,13 @@ export function borrowedVerdictWiring(ciYamlText) {
   }
   for (const id of MAIN_ONLY_JOBS) {
     if (!blocks.has(id)) findings.push(`${where} has no main-only job \`${id}\``);
-    else if (code(blocks.get(id)).some((line) => line.includes(QUEUE_VERDICT_JOB))) {
+    else if (code(blocks.get(id)).some((line) => line.includes(QUEUE_VERDICT_JOB) || line.includes(BORROWED_VERDICT_JOB))) {
       findings.push(`${where} main-only job \`${id}\` reads the queue verdict; the queue never runs it, so a push must`);
+    }
+  }
+  for (const id of QUEUE_SKIPPED_JOBS) {
+    if (blocks.has(id) && !jobIf(blocks.get(id)).startsWith(QUEUE_SKIPPED_IF_PREFIX)) {
+      findings.push(`${where} job \`${id}\`'s if: does not open with '${QUEUE_SKIPPED_IF_PREFIX.trim()}', so the merge queue runs it (a plan that skips alone leaves its matrix on every shard)`);
     }
   }
   return findings;
@@ -1663,7 +1676,7 @@ export async function withBorrowRecords(decide, readRecord, cap = BORROW_RECORD_
 // decided outcome: every failure is `covered: false` with its reason.
 export async function runQueueVerdict({ before, after, repo, token, fetchImpl = fetch, sleep } = {}) {
   const budget = boardReadBudget({ sleep });
-  const notCovered = (reason, rows = []) => ({ covered: false, reason, rows, headRun: null, uiFullGreen: false });
+  const notCovered = (reason, rows = []) => ({ covered: false, reason, rows, headRun: null });
   try {
     if (!repo || !token) throw new Error('GITHUB_REPOSITORY and GITHUB_TOKEN are both required');
     const early = pushedCommits({ before, after, compare: { status: 'ahead', ahead_by: 0, commits: [] } });
@@ -1676,15 +1689,7 @@ export async function runQueueVerdict({ before, after, repo, token, fetchImpl = 
     for (const { sha } of walk.commits) queueRunsBySha.set(sha, await readQueueRuns({ repo, token, sha, fetchImpl, budget }));
     const verdict = queueVerdict({ commits: walk.commits, queueRunsBySha });
     if (!verdict.covered) return notCovered(verdict.reason, verdict.rows);
-    const headRun = verdict.rows[0].runId;
-    let uiFullGreen = false;
-    let uiNote = '';
-    try {
-      uiFullGreen = testUiFullGreen(await readRunJobs({ repo, token, runId: headRun, fetchImpl, budget }));
-    } catch (error) {
-      uiNote = error.message;
-    }
-    return { covered: true, reason: null, rows: verdict.rows, headRun, uiFullGreen, uiNote };
+    return { covered: true, reason: null, rows: verdict.rows, headRun: verdict.rows[0].runId };
   } catch (error) {
     return notCovered(`the queue's verdict could not be read (${error.message})`);
   }
@@ -1696,8 +1701,8 @@ export function renderQueueVerdict(result) {
   for (const row of result.rows) lines.push(`queue-verdict: ${short(row.sha)} (parent ${short(row.parent)}) -- queue run ${row.runId}, success`);
   if (result.covered) {
     lines.push(
-      `queue-verdict: COVERED -- every pushed commit has a green queue run on its first parent; this push runs the main-only jobs ` +
-        `and borrows the rest. Test UI on the head's queue run: ${result.uiFullGreen ? `all ${TEST_UI_SHARDS} shards green` : `not all ${TEST_UI_SHARDS} shards green${result.uiNote ? ` (${result.uiNote})` : ''}`}.`
+      'queue-verdict: COVERED -- every pushed commit has a green queue run on its first parent; this push runs the main-only jobs, ' +
+        'Test Core and Test UI, and borrows the rest.'
     );
   } else {
     lines.push(`queue-verdict: NOT COVERED -- ${result.reason}. This push runs its whole battery.`);
@@ -1707,7 +1712,6 @@ export function renderQueueVerdict(result) {
     `reason=${String(result.reason ?? '').replace(/\s+/g, ' ')}`,
     `runs=${result.rows.map((row) => row.runId).join(',')}`,
     `head_run=${result.headRun ?? ''}`,
-    `ui_full_green=${result.uiFullGreen ? 'true' : 'false'}`,
   ];
   return { lines, output: `${output.join('\n')}\n` };
 }
@@ -3607,13 +3611,10 @@ async function selfTest() {
     run_started_at: '2026-11-08T10:00:00Z',
     ...extra,
   });
-  const uiJobs = (green = TEST_UI_SHARDS) =>
-    Array.from({ length: TEST_UI_SHARDS }, (_, k) => ({ name: `Test UI (${k + 1}/16)`, conclusion: k < green ? 'success' : 'skipped' }));
-  const probeRoute = ({ compare = compareBody(), compareStatus = 200, queue = (i) => [queueOf(i)], queueStatus = 200, jobs = uiJobs(), jobsStatus = 200 } = {}) => (url) => {
+  const probeRoute = ({ compare = compareBody(), compareStatus = 200, queue = (i) => [queueOf(i)], queueStatus = 200 } = {}) => (url) => {
     if (url === `https://api.github.com/repos/o/r/compare/${BEFORE}...${Q[0]}?per_page=100`) return { status: compareStatus, body: compare };
     const listing = /\/actions\/workflows\/ci\.yml\/runs\?event=merge_group&head_sha=([0-9a-f]{40})&per_page=20$/.exec(url);
     if (listing) return { status: queueStatus, body: { workflow_runs: queue(Q.indexOf(listing[1])) } };
-    if (/\/actions\/runs\/500\/jobs\?filter=latest&per_page=100&page=1$/.test(url)) return { status: jobsStatus, body: { jobs } };
     return undefined;
   };
   const probe = async (route = probeRoute(), extra = {}) => {
@@ -3622,13 +3623,14 @@ async function selfTest() {
     return { ...result, calls, rendered: renderQueueVerdict(result) };
   };
   await check(async () => {
-    // Every commit covered: COVERED, one row per commit head first, and the
-    // head's queue run ran all sixteen Test UI shards green.
+    // Every commit covered: COVERED, one row per commit head first, from the
+    // compare and the three listings alone: no jobs list is read, because
+    // nothing the queue's jobs say decides Test Core or Test UI (#43502).
     const p = await probe();
-    if (!p.covered || p.rows.map((r) => r.runId).join() !== '500,501,502' || p.headRun !== 500 || !p.uiFullGreen) {
+    if (!p.covered || p.rows.map((r) => r.runId).join() !== '500,501,502' || p.headRun !== 500 || p.calls.length !== 4) {
       throw new Error(`probe: three green commits must be covered: ${JSON.stringify(p)}`);
     }
-    if (!p.rendered.output.includes('covered=true\n') || !p.rendered.output.includes('runs=500,501,502\n') || !p.rendered.output.includes('ui_full_green=true\n')) {
+    if (!p.rendered.output.includes('covered=true\n') || !p.rendered.output.includes('runs=500,501,502\n')) {
       throw new Error(`probe: the outputs of a covered push: ${p.rendered.output}`);
     }
   });
@@ -3699,17 +3701,6 @@ async function selfTest() {
     const unauth = await probe(probeRoute(), { token: '' });
     if (unauth.covered || unauth.calls.length !== 0) throw new Error('probe: a probe with no token read or was covered');
   });
-  await check(async () => {
-    // Test UI: 15 of 16 green shards, or an unreadable jobs list, still covers
-    // the push but keeps Test UI running on it.
-    const partial = await probe(probeRoute({ jobs: uiJobs(15) }));
-    if (!partial.covered || partial.uiFullGreen || !partial.rendered.output.includes('ui_full_green=false\n')) throw new Error('probe: 15 of 16 Test UI shards read as all green');
-    const unread = await probe(probeRoute({ jobsStatus: 404 }));
-    if (!unread.covered || unread.uiFullGreen) throw new Error('probe: an unread Test UI jobs list read as all green');
-    if (testUiFullGreen([...uiJobs(), { name: 'Test UI (1/8)', conclusion: 'success' }]) !== true || testUiFullGreen(uiJobs().slice(1)) !== false) {
-      throw new Error('probe: testUiFullGreen counted the wrong shards');
-    }
-  });
   await check(() => {
     // The deciding queue run: newest by start then id, merge_group of ci.yml only.
     const runs = [queueOf(0, 'failure'), queueOf(0, 'success', { id: 700, run_started_at: '2026-11-08T11:00:00Z' }), { ...queueOf(0, 'success', { id: 800, run_started_at: '2026-11-08T12:00:00Z' }), event: 'push' }, { ...queueOf(0, 'success', { id: 900, run_started_at: '2026-11-08T12:00:00Z' }), path: '.github/workflows/lint.yml' }];
@@ -3720,8 +3711,8 @@ async function selfTest() {
   });
   await check(() => {
     // The rendered reason is ONE output line whatever the reason holds.
-    const { output } = renderQueueVerdict({ covered: false, reason: 'a\nb', rows: [], headRun: null, uiFullGreen: false });
-    if (output.split('\n').filter(Boolean).length !== 5 || !output.includes('reason=a b\n')) throw new Error(`probe: the outputs are not five lines: ${output}`);
+    const { output } = renderQueueVerdict({ covered: false, reason: 'a\nb', rows: [], headRun: null });
+    if (output.split('\n').filter(Boolean).length !== 4 || !output.includes('reason=a b\n')) throw new Error(`probe: the outputs are not four lines: ${output}`);
   });
   await check(() => {
     // The CLI: with no token it decides NOT COVERED, exits 0 and writes the outputs.
@@ -3740,20 +3731,6 @@ async function selfTest() {
     const findings = borrowedVerdictWiring(ciYml);
     if (findings.length > 0) throw new Error(`wiring: the checked-in ci.yml: ${findings.join(' | ')}`);
   });
-  await check(async () => {
-    // objectstack#31914: the probe's 16 is the planned matrix's slot roster and
-    // its leg name, read the way every other reader of shard sizes reads them.
-    // Imported here, not at the top: the probe job's sparse checkout has no
-    // scripts/ci-shard-matrix.mjs to load.
-    const { shardTotal } = await import('../ci-shard-matrix.mjs');
-    const roster = shardTotal(ciYml, 'test-ui');
-    if (roster !== TEST_UI_SHARDS) throw new Error(`wiring: ci.yml's test-ui roster is ${roster}, the probe counts ${TEST_UI_SHARDS}`);
-    if (!ciYml.includes(`    name: Test UI (\${{ matrix.shard }}/${TEST_UI_SHARDS})\n`) || !TEST_UI_SHARD_NAME.test(`Test UI (1/${TEST_UI_SHARDS})`)) {
-      throw new Error('wiring: the test-ui leg name is not the one TEST_UI_SHARD_NAME reads');
-    }
-    // An affected plan's queue run: three planned slots, all green, is not the whole suite.
-    if (testUiFullGreen(uiJobs().slice(0, 3)) !== false) throw new Error('probe: an affected plan of three green slots read as all green');
-  });
   await check(() => {
     const cut = ciYml.replace(`    name: ${BORROWED_VERDICT_JOB_NAME}\n`, '    name: Borrowed verdict\n');
     if (cut === ciYml) throw new Error('wiring: the record job name anchor did not match, so this case tests nothing');
@@ -3768,6 +3745,31 @@ async function selfTest() {
     const cut = ciYml.replace(/(\n {2}temporal-conformance:\n(?:.*\n)*? {4}needs: )filter\n/, '$1[filter, queue-verdict]\n');
     if (cut === ciYml) throw new Error('wiring: the temporal-conformance needs: anchor did not match, so this case tests nothing');
     if (!borrowedVerdictWiring(cut).some((f) => f.includes('main-only job `temporal-conformance`'))) throw new Error('wiring: a main-only job reading the probe passed');
+  });
+  // #43502: each of the six test jobs, made to read the probe, and the shards
+  // made to read its record job: a push would borrow a verdict nobody gave.
+  const jobHead = (id) => `\n  ${id}:\n`;
+  const inJob = (id, from, to) => {
+    const at = ciYml.indexOf(jobHead(id));
+    const hit = at === -1 ? -1 : ciYml.indexOf(from, at);
+    const next = at === -1 ? -1 : ciYml.slice(at + jobHead(id).length).search(/\n {2}[A-Za-z0-9_-]+:\n/);
+    if (hit === -1 || (next !== -1 && hit > at + jobHead(id).length + next)) throw new Error(`wiring: job ${id} carries no ${JSON.stringify(from)}, so this case tests nothing`);
+    return ciYml.slice(0, hit) + to + ciYml.slice(hit + from.length);
+  };
+  await check(() => {
+    for (const id of ['test-plan', 'test', 'test-gate', 'test-ui-plan', 'test-ui', 'test-ui-gate']) {
+      for (const probeJob of [QUEUE_VERDICT_JOB, BORROWED_VERDICT_JOB]) {
+        const findings = borrowedVerdictWiring(inJob(id, '\n    needs: ', `\n    needs: ${probeJob} # `));
+        if (!findings.some((f) => f.includes(`main-only job \`${id}\``))) throw new Error(`wiring: ${id} reading ${probeJob} passed`);
+      }
+    }
+  });
+  await check(() => {
+    // ... and each of the four, put back into the queue on its own.
+    for (const id of QUEUE_SKIPPED_JOBS) {
+      const findings = borrowedVerdictWiring(inJob(id, " && github.event_name != 'merge_group'", ''));
+      if (findings.length !== 1 || !findings[0].includes(`job \`${id}\`'s if:`)) throw new Error(`wiring: ${id} back in the queue gave ${JSON.stringify(findings)}`);
+    }
   });
   await check(() => {
     const cut = ciYml.replace(`    if: ${QUEUE_VERDICT_IF}\n`, "    if: github.event_name != 'pull_request'\n");

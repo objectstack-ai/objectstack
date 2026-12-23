@@ -2428,6 +2428,17 @@ const ja = {
         sms: "SMS 招待",
         temporary: "ワンタイムパスワード",
       },
+      notSavedTitle: "取り込みましたが、行の一部は保存されませんでした",
+      notSaved: {
+        fields: "項目",
+        positions: "役職",
+        manager: "上司",
+        notAllowed: "変更する権限がありません",
+        duplicate: "この値はすでに使用されています",
+        notFound: "見つかりません",
+        unreadable: "セルを読み取れませんでした",
+      },
+      ignoredTitle: "保存されなかった列と、値があった行数",
     },
     ai: {
       pendingDrafts: {
@@ -2685,6 +2696,7 @@ const ja = {
       },
     },
     initializing: "コンソールを開いています…",
+    wakingEnvironment: "環境を起動しています。初回は 30 秒ほどかかることがあります…",
     skipToContent: "コンテンツへスキップ",
     breadcrumb: {
       system: "システム",
@@ -2842,6 +2854,10 @@ const ja = {
     error: {
       connectionFailed: "サーバーに接続できません",
       checkServer: "ネットワーク接続、またはバックエンドが稼働していることを確認してください。",
+      notAnswering: "{{seconds}} 秒待ちましたが、環境からまだ応答がありません。",
+      notAnsweringStatus: "{{seconds}} 秒待ちましたが、環境からまだ応答がありません（HTTP {{status}}）。",
+      refusedStatus: "サーバーがリクエストを拒否しました（HTTP {{status}}）。",
+      unreadable: "サーバーの応答を読み取れませんでした。",
     },
     actions: {
       retry: "再試行",
@@ -5039,6 +5055,7 @@ const ja = {
       dataset: 'データセット',
       metrics: '指標',
       noAddedFilter: 'データセットの定義に追加されたフィルターなし',
+      nonMetricReading: '指標定義外の集計',
     },
     recordCitations: {
       title: 'レコードからの引用',

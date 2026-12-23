@@ -43,9 +43,10 @@
  *
  * ## What it costs
  *
- * A walk of the filter. The catalog is read only for a table that is sent a text
- * of the suspect form, once per table and knex client. A read that fails, or
- * finds no table, records nothing, so the next statement asks again.
+ * A walk of the filter. The catalog is read only for an external object's table
+ * that is sent a text of the suspect form, once per table and knex client. A
+ * read that fails, or finds no table, records nothing, so the next statement
+ * asks again.
  *
  * SQL Server and Oracle are not read: neither was measured to round.
  */
@@ -56,6 +57,7 @@ import { REFERENCE_VALUE_TYPES, isComposedReadableIds } from '@objectstack/spec/
 import type { DriverOptions } from '@objectstack/spec/data';
 import type { FieldErrorCode } from '@objectstack/spec/api';
 import { validationFailure, VALIDATION_FAILED_STATUS } from '@objectstack/types';
+import { objectOf } from './builder-object.js';
 import { readableIdsLeafObject } from './readable-ids-leaf-object.js';
 import { withheldFilterError } from './sql-driver-top-level.js';
 import type { SqlDriver } from './sql-driver.js';
@@ -194,7 +196,9 @@ async function keyColumnsOf(host: KeyColumnHost, object: string, options?: Drive
   const { client } = builder;
   let readings = readingsByClient.get(client);
   if (readings === undefined) readingsByClient.set(client, (readings = { byTable: new Map(), byObject: new Map() }));
-  const columns = await tableColumns(builder, readings.byTable, options);
+  // [#43599] `getBuilder` names the object on an external one's builder alone. No
+  // other is judged, and a generated id may start like a number: `3e7bkOF7gXbUhJyA`.
+  const columns = objectOf(builder) === undefined ? undefined : await tableColumns(builder, readings.byTable, options);
   if (columns === undefined) readings.byObject.delete(object);
   else readings.byObject.set(object, columns);
   return columns;

@@ -168,6 +168,14 @@ const PAIR_FR = { status: 200, subject: PAIR_SUBJECT, locale: 'fr-FR', _packageI
 const BASE_EN_ROW = ['en-US', BASE, SHIPPED_SUBJECT];
 const PAIR_FR_ROW = ['fr-FR', PAIR, PAIR_SUBJECT];
 
+/**
+ * The limit of the case that creates a dependent package and publishes into it.
+ * Vitest's default is 5000 ms; in 10 green merge-queue builds of 2026-12-22
+ * it ran for 1375 to 2867 ms.
+ * It is a ceiling for a loaded machine, not a claim about how fast the doors are.
+ */
+const SLOW_CASE_LIMIT_MS = 60_000;
+
 describe('[#28802] a dependent\'s email template locale the base does not ship stays under the dependent (showcase)', () => {
     const r = showcaseRig();
 
@@ -305,5 +313,5 @@ describe('[#28802] the pair\'s own email template locale the base does not ship 
         expect(await r.listed(BASE)).toEqual([BASE_EN_ROW, PAIR_FR_ROW]);
         expect(await r.executing()).toEqual([BASE_EN_ROW, PAIR_FR_ROW]);
         expect(await r.rendered('fr-FR')).toBe('Pair FR: T');
-    });
+    }, SLOW_CASE_LIMIT_MS);
 });
