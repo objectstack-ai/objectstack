@@ -156,6 +156,7 @@ export const SCHEMA_REGISTRY_METHOD_KINDS: Readonly<Record<SchemaRegistryMethodN
   getPackage: 'read',
   recordResidualOwnerDependencies: 'write',
   residualOwnerDependenciesOf: 'read',
+  residualOwnerNamespaceOf: 'read',
   getAllPackages: 'read',
   enablePackage: 'write',
   disablePackage: 'write',

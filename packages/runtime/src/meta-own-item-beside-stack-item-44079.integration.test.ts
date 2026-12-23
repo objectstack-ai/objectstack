@@ -1,0 +1,324 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * [#44079, ADR-0150 D1/D2, ADR-0146 D2, ADR-0130 D4] A writable package's own
+ * item beside an item of the same name that a STACK holds itself.
+ *
+ * A stack made of several packages can hold items at its own top level. They
+ * register under the stack's own id, which has no package record. Package
+ * `other`, of another namespace, saves its own item of such a name.
+ *
+ * FROM (`main` 854e8cb683, measured over this file's composition, on both
+ * kernels): the save was refused `NOT_OVERRIDABLE` / 403 for every type of
+ * {@link TYPES}, because the seal read a holder's namespace from its package
+ * record alone and a holder with no namespace meets every package. A row saved
+ * before the stack shipped the item was no longer served after a restart: the
+ * read naming `other` answered the stack's item, and `other`'s list lost the
+ * name. TO: the seal
+ * reads the namespace the stack declares, as the install does (#43608), so
+ * both items are held and served, each in its own package.
+ *
+ * Refused as before, and pinned here: a writer of the stack's own namespace or
+ * of none; a stack that declares none; the stack's own customization package; a
+ * package that depends on the stack, for a type a declared override applies
+ * to; a permission set, which the install keeps refusing too.
+ *
+ * The composition is a REAL `ObjectKernel` with the REAL `ObjectQLPlugin`, the
+ * stack registered through its `manifest` service, a REAL `SqlDriver`
+ * (better-sqlite3, on disk), the REAL `PackageServicePlugin` and the REAL
+ * `ObjectStackProtocolImplementation`.
+ */
+
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { ObjectKernel, type PluginContext } from '@objectstack/core';
+import { ObjectQLPlugin, type ObjectQL } from '@objectstack/objectql';
+import { SqlDriver } from '@objectstack/driver-sql';
+import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
+import { SysMetadataObject, SysMetadataHistoryObject, SysMetadataAuditObject } from '@objectstack/metadata-core';
+import { PackageServicePlugin } from '@objectstack/service-package';
+// Paid during collection, not inside a case's clock: the state store's
+// `standalone-stack.ts` loads it lazily.
+import '@objectstack/metadata';
+import { getOverrideTypeClassification } from '@objectstack/spec/kernel';
+import { singularToPlural } from '@objectstack/spec/shared';
+
+type Row = Record<string, any>;
+
+const CRM = 'com.qa.crm';
+const ACCOUNT = 'crm_account';
+/** The stack's own id: no package record answers it. */
+const SUITE = 'com.acme.suite';
+const SUITE_CORE = 'com.acme.suite.core';
+/** A writable package of its own namespace, with no claim on the stack. */
+const OTHER = 'com.qa.other';
+const NAME = 'suite_welcome';
+
+/** Every sealed package-scoped type the stack can hold at its top level and a package can author at runtime here. */
+const TYPES = ['skill', 'agent', 'flow', 'action', 'page', 'webhook', 'mapping', 'dataset'] as const;
+const KERNELS: ReadonlyArray<readonly [string, string | undefined]> = [['environment kernel', 'env_qa'], ['kernel with no environment', undefined]];
+
+const quiet = { debug() {}, info() {}, warn() {}, error() {} };
+
+let cleanup: Array<() => void | Promise<void>> = [];
+afterEach(async () => {
+  for (const c of cleanup.reverse()) await c();
+  cleanup = [];
+});
+
+const priorHome = process.env.OS_HOME;
+let home: string;
+beforeAll(() => {
+  home = mkdtempSync(join(tmpdir(), 'os-44079-home-'));
+  process.env.OS_HOME = home;
+});
+afterAll(() => {
+  if (priorHome === undefined) delete process.env.OS_HOME;
+  else process.env.OS_HOME = priorHome;
+  rmSync(home, { recursive: true, force: true });
+});
+
+let warnSpy: ReturnType<typeof vi.spyOn>;
+beforeEach(() => { warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {}); });
+afterEach(() => { warnSpy.mockRestore(); });
+
+function newDir() {
+  const dir = mkdtempSync(join(tmpdir(), 'os-44079-db-'));
+  cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+/** A valid body of `type`, captioned by whose it is. */
+const item = (type: string, whose: string): Row => {
+  const base = { name: NAME, label: `${whose} item` };
+  switch (type) {
+    case 'agent': return { ...base, role: whose, instructions: whose };
+    case 'skill': return { ...base, description: whose, instructions: whose, tools: [] };
+    case 'flow': return { ...base, type: 'autolaunched', status: 'active', nodes: [{ id: 'start', type: 'start', label: 'Start' }], edges: [] };
+    case 'action': return { ...base, type: 'url', target: `/${whose}` };
+    case 'page': return { ...base, type: 'home', regions: [] };
+    case 'webhook': return { ...base, url: `https://hooks.example/${whose}`, method: 'POST', isActive: false };
+    case 'mapping': return { ...base, sourceFormat: 'csv', targetObject: ACCOUNT, fieldMapping: [{ source: 'Name', target: 'name' }] };
+    case 'dataset': return { ...base, object: ACCOUNT, dimensions: [{ name: 'note', label: 'Note', field: 'name', type: 'string' }], measures: [{ name: 'count', label: 'Count', aggregate: 'count' }] };
+    case 'email_template': return { ...base, locale: 'en-US', subject: whose, bodyHtml: `<p>${whose}</p>` };
+    case 'permission': return { ...base, objects: {} };
+    default: throw new Error(`no body for ${type}`);
+  }
+};
+
+const manifestOf = (id: string, namespace: string | undefined, extra: Row = {}): Row => ({
+  id, name: id.split('.').pop(), version: '1.0.0', type: 'app', ...(namespace === undefined ? {} : { namespace }), ...extra,
+});
+
+interface Composition {
+  /** Bound to an environment, as a per-environment kernel is. */
+  environmentId?: string;
+  /** The type the stack's own top level holds {@link NAME} in; none before the stack shipped it. */
+  holds?: string;
+  /** The namespace the stack declares. */
+  stackNamespace?: string | undefined;
+  /**
+   * A package laid into the registry before the stored rows are read, for a
+   * manifest the install door does not take as it stands: it derives a
+   * namespace for one that states none, and refuses a dependency on the
+   * stack's own id, which is no installed package.
+   */
+  registered?: Row;
+}
+
+/** One process over the database in `dir`: crm and the stack registered from code, then the stored rows read. */
+async function boot(dir: string, { environmentId, holds, registered, ...rest }: Composition) {
+  const stackNamespace = 'stackNamespace' in rest ? rest.stackNamespace : 'suite';
+  const kernel = new ObjectKernel({ logger: { level: 'silent' }, gracefulShutdown: false } as any);
+  const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: join(dir, 'data.sqlite') }, useNullAsDefault: true });
+  await driver.initObjects([SysMetadataObject, SysMetadataHistoryObject, SysMetadataAuditObject] as any[]);
+  await kernel.use(new ObjectQLPlugin());
+  await kernel.use({
+    name: 'com.qa.composition',
+    dependencies: ['com.objectstack.engine.objectql'],
+    init: async (ctx: PluginContext) => {
+      ctx.getService<ObjectQL>('objectql').registerDriver(driver as never, true);
+      const door = ctx.getService<{ register(manifest: unknown): Promise<void> | void }>('manifest');
+      await door.register(manifestOf(CRM, 'crm', {
+        objects: [{ name: ACCOUNT, label: 'Account', fields: { name: { name: 'name', label: 'Name', type: 'text' } } }],
+      }));
+      const manifest = manifestOf(SUITE, stackNamespace);
+      await door.register({
+        ...manifest,
+        manifest,
+        packages: [{ manifest: manifestOf(SUITE_CORE, 'core') }],
+        ...(holds === undefined ? {} : { [singularToPlural(holds)]: [item(holds, 'suite')] }),
+      });
+    },
+  });
+  await kernel.bootstrap();
+
+  const engine = kernel.getService<ObjectQL>('objectql');
+  const services = new Map<string, unknown>([['objectql', engine]]);
+  const ctx: any = {
+    logger: quiet,
+    getService: (name: string) => services.get(name),
+    registerService: (name: string, service: unknown) => { services.set(name, service); },
+  };
+  const packages = new PackageServicePlugin();
+  await packages.init(ctx);
+  await packages.start(ctx);
+  const protocol = new ObjectStackProtocolImplementation(engine as never, () => services as any, environmentId, 'package-author') as any;
+  services.set('protocol', protocol);
+  if (registered !== undefined) engine.registry.installPackage(registered as never, 'authored');
+  await protocol.loadMetaFromDb();
+
+  let down = false;
+  const destroy = async () => {
+    if (down) return;
+    down = true;
+    await kernel.shutdown();
+  };
+  cleanup.push(destroy);
+  return { engine, protocol, destroy, dir };
+}
+type Booted = Awaited<ReturnType<typeof boot>>;
+
+const install = (p: Booted, id: string, namespace: string, dependencies: Row = { [CRM]: '*' }) =>
+  p.protocol.installPackage({ manifest: manifestOf(id, namespace, { dependencies }) });
+/** `saved`, or the refusal's `STATUS CODE`. */
+const save = (p: Booted, type: string, packageId: string): Promise<string> => p.protocol
+  .saveMetaItem({ type, name: NAME, item: item(type, packageId === OTHER ? 'other' : packageId), packageId })
+  .then((r: any) => (r?.success === true ? 'saved' : JSON.stringify(r)), (e: any) => `${e?.status} ${e?.code}`);
+/** What the read naming `packageId` answers: the item's `PACKAGE: LABEL`, or `STATUS CODE`. */
+const read = (p: Booted, type: string, packageId: string): Promise<string> => p.protocol
+  .getMetaItem({ type, name: NAME, packageId })
+  .then((r: any) => `${r?.item?._packageId}: ${r?.item?.label}`, (e: any) => `${e?.status} ${e?.code}`);
+/** The items of the name `packageId`'s own list holds. */
+const list = async (p: Booted, type: string, packageId: string): Promise<string[]> =>
+  ((await p.protocol.getMetaItems({ type, packageId })).items as any[]).filter((i) => i.name === NAME).map((i) => i.label);
+const storedRows = async (p: Booted): Promise<string[]> =>
+  (await p.engine.find('sys_metadata', { where: { name: NAME }, context: { isSystem: true } } as never)).map((r: any) => `${r.package_id}:${r.state}`);
+
+/** Both items of the name, each in its own package. */
+async function expectBothServed(p: Booted, type: string) {
+  expect({
+    other: await read(p, type, OTHER), suite: await read(p, type, SUITE),
+    otherList: await list(p, type, OTHER), suiteList: await list(p, type, SUITE),
+  }).toEqual({
+    other: `${OTHER}: other item`, suite: `${SUITE}: suite item`,
+    otherList: ['other item'], suiteList: ['suite item'],
+  });
+}
+
+describe('a package\'s own item beside one a stack holds at its top level (#44079)', () => {
+  for (const [kernel, environmentId] of KERNELS) {
+    describe(kernel, () => {
+      it.each(TYPES)('%s: another namespace\'s save is stored in its own package, and both are served, also after a restart', async (type) => {
+        const p = await boot(newDir(), { environmentId, holds: type });
+        expect(p.engine.registry.getPackage(SUITE), 'the stack\'s own id has no package record').toBeUndefined();
+        await install(p, OTHER, 'other');
+        expect(await save(p, type, OTHER)).toBe('saved');
+        expect(await storedRows(p)).toEqual([`${OTHER}:active`]);
+        await expectBothServed(p, type);
+
+        await p.destroy();
+        const q = await boot(p.dir, { environmentId, holds: type });
+        await expectBothServed(q, type);
+      }, 60_000);
+
+      it.each(TYPES)('%s: a row saved before the stack shipped the name is still served after the restart that brings it', async (type) => {
+        const p = await boot(newDir(), { environmentId });
+        await install(p, OTHER, 'other');
+        expect(await save(p, type, OTHER)).toBe('saved');
+
+        await p.destroy();
+        const q = await boot(p.dir, { environmentId, holds: type });
+        await expectBothServed(q, type);
+      }, 60_000);
+
+      it.each(TYPES)('%s: once both are held, a request naming no package chooses neither, and the package\'s delete removes its own', async (type) => {
+        const p = await boot(newDir(), { environmentId, holds: type });
+        await install(p, OTHER, 'other');
+        expect(await save(p, type, OTHER)).toBe('saved');
+        const answer = (request: Promise<unknown>) => request.then(() => 'accepted', (e: any) => e?.status);
+        // As beside a PACKAGE that ships the name (measured): 409 names both holders.
+        expect(await answer(p.protocol.getMetaItem({ type, name: NAME }))).toBe(409);
+        // FROM: accepted for `skill`, `page` and `dataset`, and it removed the package's row.
+        expect([403, 409]).toContain(await answer(p.protocol.deleteMetaItem({ type, name: NAME })));
+        await expectBothServed(p, type);
+
+        expect(await answer(p.protocol.deleteMetaItem({ type, name: NAME, packageId: OTHER }))).toBe('accepted');
+        expect(await storedRows(p)).toEqual([]);
+        expect(await read(p, type, SUITE)).toBe(`${SUITE}: suite item`);
+      }, 60_000);
+
+      it('email_template: its saves were never refused, and every answer beside the stack\'s item stays', async () => {
+        const type = 'email_template';
+        const p = await boot(newDir(), { environmentId, holds: type });
+        await install(p, OTHER, 'other');
+        expect(await save(p, type, OTHER)).toBe('saved');
+        expect(await read(p, type, OTHER)).toBe(`${OTHER}: other item`);
+        expect(await read(p, type, SUITE)).toBe(`${SUITE}: suite item`);
+        expect((await p.protocol.getMetaItem({ type, name: NAME })).item?._packageId).toBe(SUITE);
+      }, 60_000);
+
+      /**
+       * A writer the verdict does not reach as an own item: its save beside the
+       * stack's item is refused, and its row saved before the stack shipped the
+       * name is no item of the writer's after the restart: the one item of the
+       * name is the stack's. `served` is that item's label.
+       */
+      const expectRefusedAndDeclined = async (type: string, writer: Row, composition: Composition = {}, viaInstall = false, served = 'suite item') => {
+        const compose = (more: Composition): Composition => ({ environmentId, ...composition, ...(viaInstall ? {} : { registered: writer }), ...more });
+        const beside = await boot(newDir(), compose({ holds: type }));
+        if (viaInstall) await beside.protocol.installPackage({ manifest: writer });
+        expect(beside.engine.registry.getPackage(writer.id)?.manifest?.namespace, 'the installed writer').toBe(writer.namespace);
+        expect(await save(beside, type, writer.id)).toBe('403 NOT_OVERRIDABLE');
+        expect(await storedRows(beside)).toEqual([]);
+        expect(await read(beside, type, SUITE)).toBe(`${SUITE}: suite item`);
+        await beside.destroy();
+
+        const before = await boot(newDir(), compose({}));
+        if (viaInstall) await before.protocol.installPackage({ manifest: writer });
+        expect(await save(before, type, writer.id)).toBe('saved');
+        await before.destroy();
+        const after = await boot(before.dir, compose({ holds: type }));
+        expect(after.engine.registry.getPackage(writer.id)?.manifest?.namespace, 'the writer after the restart').toBe(writer.namespace);
+        expect(await storedRows(after)).toEqual([`${writer.id}:active`]);
+        expect(await read(after, type, writer.id)).toBe(`${SUITE}: ${served}`);
+        expect(await list(after, type, writer.id)).toEqual([]);
+        expect(await read(after, type, SUITE)).toBe(`${SUITE}: ${served}`);
+      };
+      const onCrm = { dependencies: { [CRM]: '*' } };
+      const onSuite = { dependencies: { [CRM]: '*', [SUITE]: '*' } };
+
+      it.each(TYPES)('%s: a package of the stack\'s own namespace is refused, its earlier row declined', async (type) => {
+        await expectRefusedAndDeclined(type, manifestOf('com.qa.suite-two', 'suite', onCrm), {}, true);
+      }, 60_000);
+
+      it.each(TYPES)('%s: a package with no namespace is refused, its earlier row declined', async (type) => {
+        await expectRefusedAndDeclined(type, manifestOf('com.qa.nons', undefined, onCrm));
+      }, 60_000);
+
+      it.each(TYPES)('%s: beside a stack that declares no namespace, a package of another one is refused, its earlier row declined', async (type) => {
+        await expectRefusedAndDeclined(type, manifestOf(OTHER, 'other', onCrm), { stackNamespace: undefined }, true);
+      }, 60_000);
+
+      it.each(TYPES)('%s: the stack\'s own customization package is refused, its earlier row stays no item of its own', async (type) => {
+        const pair = `${SUITE}.custom`;
+        // A customization's row of these types is laid over the item it customizes (measured FROM and TO).
+        const laidOver = ['skill', 'agent', 'action', 'webhook'].includes(type);
+        await expectRefusedAndDeclined(type, manifestOf(pair, 'suitex', onSuite), {}, false, laidOver ? `${pair} item` : 'suite item');
+      }, 60_000);
+
+      it.each(TYPES.filter((type) => getOverrideTypeClassification(type)?.disposition === 'overridable'))('%s: a package that depends on the stack is refused, its earlier row declined', async (type) => {
+        await expectRefusedAndDeclined(type, manifestOf('com.qa.dependent', 'dependent', onSuite));
+      }, 60_000);
+
+      it('permission: another namespace\'s set of the stack\'s own name stays refused, as the install refuses it', async () => {
+        const p = await boot(newDir(), { environmentId, holds: 'permission' });
+        await install(p, OTHER, 'other');
+        expect(await save(p, 'permission', OTHER)).toBe('403 NOT_OVERRIDABLE');
+        expect(await storedRows(p)).toEqual([]);
+      }, 60_000);
+    });
+  }
+});
