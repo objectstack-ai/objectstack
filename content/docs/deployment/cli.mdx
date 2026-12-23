@@ -4715,9 +4715,14 @@ carrying any other type is refused `422 VALIDATION_ERROR` naming each such item,
 manifest other than the one its ensure door writes is refused
 `400 PLUGIN_MANIFEST_INVALID`, both before anything is written. It installs on its own,
 never inside a multi-package artifact (`422`), and never as an unmanaged copy or a dry
-run (`400 INVALID_REQUEST`). When the save door refuses an item part-way, the items
-written before it stay and the package is kept (it is never uninstalled): correct the
-item and install the export again.
+run (`400 INVALID_REQUEST`). Every item is checked before the first one is written: if
+any would be refused, the answer is one `422 INVALID_METADATA` that lists each of them
+in `details.refused`, with the objects a permission set grants on that the target does
+not have (`missingObjects`), and no item is written. Install the app those objects
+belong to and install the export again, or take the named sets, or those grants, out of
+the file. A grant on a missing object is accepted only when a permission set the
+platform ships in the target grants on it too. The package itself is kept, empty when
+the install created it (it is never uninstalled).
 
 A `404` means the target runtime does not mount `MarketplaceInstallLocalPlugin`
 (from `@objectstack/cloud-connection`). The endpoint is opt-in, so a runtime

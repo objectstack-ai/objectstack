@@ -348,6 +348,7 @@ const zh = {
       remove: '移除 {{name}}',
       exceedsMaxSize: '“{{name}}” 超过大小上限（{{max}} MB）',
       typeNotAccepted: '“{{name}}” 不是允许的文件类型（{{accept}}）',
+      acceptImages: '图片',
       uploadFailed: '上传 “{{name}}” 失败：{{error}}',
       uploadIncomplete: '“{{name}}” 上传未完成：未返回文件 ID，未保存任何内容',
       restricted: '受限文件',
@@ -3194,7 +3195,8 @@ const zh = {
     objectView: {
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {
-        inviteLine: '此环境由云端托管，请在云端组织中邀请成员。「未授权」的用户只有基础权限，请为其分配权限集或岗位。',
+        inviteLine: '此环境由云端托管，请直接在本页添加成员。「未授权」的用户只有基础权限，请为其分配权限集或岗位。',
+        inviteLineNoAdd: '此环境由云端托管，成员由平台管理员在本页添加。「未授权」的用户只有基础权限，请为其分配权限集或岗位。',
         unauthorized: '未授权',
         unauthorizedHint: '除每位已登录成员都有的基础权限外，未持有任何权限集。请为其分配权限集或岗位。',
         // objectstack#41302 — the roster state the hosting cloud reports for a row.
@@ -4786,7 +4788,7 @@ const zh = {
     title: '操作参数',
     description: '请填写以下信息以继续操作。',
     selectPlaceholder: '请选择 {{label}}',
-    requiredError: '{{label}} 为必填项',
+    requiredError: '{{label}}为必填项',
     placementIncomplete: '还需选择{{label}}：安置需要同时选业务单元和至少一个岗位，或者都不选。',
     lookupPlaceholder: '{{label}} 的记录 ID',
     lookupHelpText: '该参数未配置引用对象，无法使用记录选择器。请直接填写记录 ID，或联系管理员修正该动作参数。',

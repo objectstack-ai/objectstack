@@ -335,7 +335,12 @@ default organization is bootstrapped (cloud ADR-0081 D1).
 
 A sharing rule's grants are **materialized** — evaluating a rule writes real
 `sys_record_share` rows with `source: 'rule'` and `source_id` set to the rule.
-Because those rows outlive the evaluation that produced them, withdrawal has to
+
+One grant is one row: a rule keeps a single `sys_record_share` row per record
+and recipient, however many passes run at once. A share a person gave to the
+same recipient is a row of its own, and neither withdraws the other.
+
+Because a rule's rows outlive the evaluation that produced them, withdrawal has to
 be an explicit act, and it happens at **six** moments:
 
 | When | What is reconciled |
