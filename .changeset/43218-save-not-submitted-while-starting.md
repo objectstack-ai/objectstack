@@ -1,11 +1,11 @@
 ---
-'@object-ui/react': minor
-'@object-ui/components': minor
-'@object-ui/fields': minor
-'@object-ui/plugin-detail': minor
-'@object-ui/plugin-form': minor
-'@object-ui/app-shell': minor
-'@object-ui/console': minor
+'@object-ui/react': patch
+'@object-ui/components': patch
+'@object-ui/fields': patch
+'@object-ui/plugin-detail': patch
+'@object-ui/plugin-form': patch
+'@object-ui/app-shell': patch
+'@object-ui/console': patch
 ---
 
 Clause-②: yes (widening)
