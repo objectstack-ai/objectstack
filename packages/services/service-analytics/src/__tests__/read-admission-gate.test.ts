@@ -449,15 +449,15 @@ describe('analytics — the read admission is asked before any answer about an o
   ];
 
   /** An authored cube whose declared join no request below has to use. */
-  const LEDGER_CUBE = {
+  const LEDGER_CUBE: Cube = {
     name: 'ledger_cube',
     title: 'Ledger',
     sql: 'ledger',
-    joins: { vault: { name: 'vault', relationship: 'many_to_one', sql: '${ledger}.vault = ${vault}.id' } },
-    measures: { count: { name: 'count', label: 'Count', type: 'count', sql: '*' } },
-    dimensions: { title: { name: 'title', label: 'Title', type: 'string', sql: 'title' } },
+    joins: { vault: { name: 'vault' } },
+    measures: { count: { label: 'Count', type: 'count', sql: '*' } },
+    dimensions: { title: { label: 'Title', type: 'string', sql: 'title' } },
     public: true,
-  } as unknown as Cube;
+  };
 
   describe.each(STRATEGY_PATHS)('$label', ({ capabilities }) => {
     describe.each(CUBE_DOORS)('$door', ({ run }) => {
