@@ -29,6 +29,8 @@ import { wallClockToUtcMs, zonedWallClockToUtcMs } from '@objectstack/spec/data'
 export { wallClockToUtcMs, zonedWallClockToUtcMs } from '@objectstack/spec/data';
 export type { WallClockParts } from '@objectstack/spec/data';
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
 /** Calendar-day parts in a reference timezone. `month` is 1-12. */
 export interface CalendarParts {
   year: number;
@@ -74,28 +76,46 @@ export function calendarPartsInTzOrUtc(d: Date, tz?: string): CalendarParts {
 
 /**
  * The UTC instant (epoch ms) at which calendar day `ymd` (`YYYY-MM-DD`) *begins*
- * in reference timezone `tz` — i.e. local **midnight** of that day rendered as a
- * UTC instant. The inverse direction of {@link calendarPartsInTz}.
+ * in reference timezone `tz` — local **midnight** of that day rendered as a UTC
+ * instant or, where the zone's clock skips that midnight, the day's first
+ * instant. The inverse direction of {@link calendarPartsInTz}.
  *
- * DST-safe: the zone offset is read from the platform tz database via
- * `Intl.DateTimeFormat` (never hand-computed), and a two-pass resolution settles
- * the rare case where the offset differs side-to-side of the target instant. An
- * unset, `'UTC'`, invalid, or unparseable input returns plain UTC midnight.
+ * DST-safe: the zone arithmetic is {@link zonedWallClockToUtcMs}'s. That rule
+ * resolves a SKIPPED reading to just before the gap, which for a midnight is
+ * the day BEFORE (Africa/Cairo, Asia/Beirut, America/Santiago, America/Havana
+ * and Atlantic/Azores spring forward over midnight), so a day whose midnight is
+ * skipped starts at the transition instead. ⛔ Not a second daylight-saving
+ * rule: a wall clock and the start of a day are different questions, and only
+ * the second has one answer on that day.
+ *
+ * An unset, `'UTC'` or invalid zone returns plain UTC midnight; an unparseable
+ * day is `NaN`.
  *
  * Used by date-bucket drill ranges (#1752): a `datetime` field buckets on the
- * reference-tz calendar, so its bucket boundary is that tz's midnight instant.
+ * reference-tz calendar, so its bucket boundary is the instant that tz's day begins.
  *
  * Date-only by contract: a `YYYY-MM-DD HH:mm:ss` argument is still `NaN` here.
  * Callers holding a wall clock with a time-of-day want
- * {@link zonedWallClockToUtcMs}, which this delegates its zone arithmetic to.
+ * {@link zonedWallClockToUtcMs}.
  */
 export function zonedDateStartToUtcMs(ymd: string, tz?: string): number {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd);
   if (!m) return NaN;
-  return zonedWallClockToUtcMs(
-    { year: Number(m[1]), month: Number(m[2]), day: Number(m[3]) },
-    tz,
-  );
+  const day = { year: Number(m[1]), month: Number(m[2]), day: Number(m[3]) };
+  const midnight = zonedWallClockToUtcMs(day, tz);
+  const target = wallClockToUtcMs(day);
+  /** Has the zone's calendar reached the day at instant `t`? */
+  const reached = (t: number): boolean => wallClockToUtcMs(calendarPartsInTzOrUtc(new Date(t), tz)) >= target;
+  if (reached(midnight)) return midnight;
+  // Skipped: `midnight` is before the transition, and a day later is past it.
+  let before = midnight;
+  let start = midnight + DAY_MS;
+  while (start - before > 1) {
+    const mid = Math.floor((before + start) / 2);
+    if (reached(mid)) start = mid;
+    else before = mid;
+  }
+  return start;
 }
 
 /**
