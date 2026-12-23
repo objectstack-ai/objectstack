@@ -4131,8 +4131,13 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
    * caller, whose form says the save was not executed. With
    * `autoReconnect: false` nothing is resent, and before the first successful
    * {@link connect} its discovery read has its own retries.
+   *
+   * Public for a host whose own requests go to the same server past this
+   * adapter (the console's metadata clients, objectstack#44285): `transport` is
+   * the host's authenticated fetch, called with `input` and `init` as given. It
+   * brings its own headers; the adapter adds none.
    */
-  private async sendRequest(
+  async sendRequest(
     transport: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>,
     input: RequestInfo | URL,
     init?: RequestInit,
