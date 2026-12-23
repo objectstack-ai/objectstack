@@ -4659,7 +4659,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.celTest.notObject': '应为 JSON 对象。',
   'engine.bookPreview.nameTitle': '为文档书命名',
   'engine.bookPreview.nameDescription': '在“表单”标签页中输入名称，即可开始编写文档目录骨架。',
-  'engine.bookPreview.treeTitle': '以下是已发布的文档书中每个分组的文档，不包含你尚未发布的更改。',
+  'engine.bookPreview.treeTitle': '以下是每个分组中已发布的文档，不包含你尚未发布的更改。',
   'engine.bookPreview.treeLoading': '正在加载文档…',
   'engine.bookPreview.treeFailed': '无法加载文档：{message}',
   'engine.bookPreview.unpublished': '尚未发布。发布后会在此列出文档。',

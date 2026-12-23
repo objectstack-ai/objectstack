@@ -357,7 +357,7 @@ function GroupCard({
   const rows = docs.status === 'loaded' ? docs.entries.map(nodeOf) : docs.status === 'loading' ? [] : group.pages ?? [];
   return (
     <div className="rounded border bg-background">
-      <div className="flex items-center gap-2 border-b bg-muted/20 px-3 py-2">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b bg-muted/20 px-3 py-2">
         <FolderTree className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
         <span className="text-xs font-medium text-foreground truncate">{group.label}</span>
         <span className="font-mono text-[10px] text-muted-foreground">{group.key}</span>
@@ -366,7 +366,7 @@ function GroupCard({
             #{group.order}
           </span>
         )}
-        <div className="ml-auto flex items-center gap-1.5">
+        <div className="ml-auto flex flex-wrap items-center gap-1.5">
           {group.package && (
             <span
               className="inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] text-muted-foreground"
@@ -492,10 +492,13 @@ function PageRow({ node, locale }: { node: PageNode; locale?: string }) {
       ) : (
         <FileText className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
       )}
-      <span className="truncate">{display}</span>
-      {!isExternal && docName && node.label && (
-        <span className="font-mono text-[10px] text-muted-foreground">{docName}</span>
-      )}
+      {/* The title keeps its words on a narrow canvas: the name drops below it. */}
+      <span className="flex min-w-0 flex-wrap items-center gap-x-2">
+        <span className="min-w-0 break-words">{display}</span>
+        {!isExternal && docName && node.label && (
+          <span className="min-w-0 break-all font-mono text-[10px] text-muted-foreground">{docName}</span>
+        )}
+      </span>
       {node.badge && (
         <span className="rounded-full border border-primary/30 bg-primary/5 px-1.5 py-0.5 text-[9px] uppercase tracking-wider text-foreground">
           {node.badge}
