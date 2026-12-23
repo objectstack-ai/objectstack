@@ -19,7 +19,7 @@ vi.mock('../useMetadata', async (importOriginal) => {
   return { ...mod, useMetadataClient: () => state.metadataClient };
 });
 
-import { ViewDefaultInspector } from './ViewInspector';
+import { ViewVariantInspector } from './ViewVariantInspector';
 
 afterEach(cleanup);
 
@@ -42,7 +42,9 @@ function renderPanel(initial: Draft) {
       held.current = draft;
     }, [draft]);
     return (
-      <ViewDefaultInspector
+      <ViewVariantInspector
+        variantKey="config"
+        isHome
         type="view"
         name="job.all_jobs"
         draft={draft}
