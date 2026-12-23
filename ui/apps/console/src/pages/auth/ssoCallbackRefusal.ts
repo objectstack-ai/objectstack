@@ -113,6 +113,16 @@ const ACCOUNT_DISABLED: RefusalCopy = {
   defaultValue: 'Your account has been disabled, so you cannot sign in. Ask your administrator to enable it again.',
 };
 
+/**
+ * True on both pages that show it: the sign-in service's own login page, where
+ * the refused system is another one, and that system's.
+ */
+const ADDRESS_REFUSED: RefusalCopy = {
+  key: 'auth.login.errors.ssoAddressRefused',
+  defaultValue:
+    'The sign-in service does not accept the address of the system you are signing in to. Trying again will not help. Tell your administrator.',
+};
+
 const GENERIC: RefusalCopy = {
   key: 'auth.login.errors.oauthCallbackFailed',
   defaultValue:
@@ -175,7 +185,13 @@ const GENERIC: RefusalCopy = {
  *    redirects with that code). Every retry is refused the same way, so the
  *    sentence names the administrator. The redirect does not say whether an
  *    administrator or the organization's directory disabled the account, and
- *    the sentence is true of both.
+ *    the sentence is true of both;
+ *  - `invalid_request`, `invalid_redirect`: the ObjectStack provider refused
+ *    an authorize request before it trusted the callback address (an address
+ *    that is not HTTPS, or one not registered for the system), so it answers on
+ *    its own login page instead of redirecting there. Every retry is refused
+ *    the same way until an administrator corrects the address
+ *    ({@link isRefusedAddress}).
  *
  * A code missing here keeps the generic sentence.
  */
@@ -194,7 +210,18 @@ const SSO_CALLBACK_REFUSALS: Readonly<Record<string, RefusalCopy>> = {
   INVALID_EMAIL: EMAIL_NOT_AN_ADDRESS,
   [SIGNUP_DISABLED]: SIGNUP_DISABLED_COPY,
   BANNED_USER: ACCOUNT_DISABLED,
+  invalid_request: ADDRESS_REFUSED,
+  invalid_redirect: ADDRESS_REFUSED,
 };
+
+/**
+ * Whether `code` says the sign-in service refused the address of the system
+ * the person was signing in to. A signed-in person is held on the login page
+ * for it (`./RefusedAddressNotice`).
+ */
+export function isRefusedAddress(code: string | null | undefined): boolean {
+  return code === 'invalid_request' || code === 'invalid_redirect';
+}
 
 /**
  * The sentence an end user reads for a refused single sign-on. It never

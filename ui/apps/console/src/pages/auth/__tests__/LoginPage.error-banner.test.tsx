@@ -96,6 +96,9 @@ describe('LoginPage — a refused single sign-on names its own cause (objectstac
   const EMAIL_DOMAIN_SENTENCE =
     "No account was created: your email address isn't at a domain this system accepts new accounts from. Use your organization email, or ask your administrator.";
 
+  const ADDRESS_REFUSED_SENTENCE =
+    'The sign-in service does not accept the address of the system you are signing in to. Trying again will not help. Tell your administrator.';
+
   const CASES: ReadonlyArray<{ code: string; label?: string; description?: string; sentence: string }> = [
     {
       code: 'SELF_REGISTRATION_CLOSED',
@@ -167,6 +170,18 @@ describe('LoginPage — a refused single sign-on names its own cause (objectstac
       description:
         'You have been banned from this application. Please contact support if you believe this is an error.',
       sentence: 'Your account has been disabled, so you cannot sign in. Ask your administrator to enable it again.',
+    },
+    // objectstack#43537 — the ObjectStack provider's own refusals of an
+    // authorize request, before it trusts the callback address.
+    {
+      code: 'invalid_request',
+      description: 'Redirect URI must use HTTPS',
+      sentence: ADDRESS_REFUSED_SENTENCE,
+    },
+    {
+      code: 'invalid_redirect',
+      description: 'invalid redirect uri',
+      sentence: ADDRESS_REFUSED_SENTENCE,
     },
   ];
 
