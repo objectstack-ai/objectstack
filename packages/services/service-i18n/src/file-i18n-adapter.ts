@@ -167,6 +167,12 @@ export class FileI18nAdapter implements II18nService {
    * `defaultLocale` as the authored language). It changes no `t()` lookup.
    */
   private sourceLocale: string | undefined;
+
+  /**
+   * [#43800] The source language each package declared for itself, by package
+   * id. A package that declared none has no entry.
+   */
+  private readonly packageSourceLocales = new Map<string, string>();
   /**
    * [#7679] The app's DECLARED `i18n.supportedLocales`, injected by
    * `AppPlugin.loadTranslations` the same way `defaultLocale` is. `undefined`
@@ -438,6 +444,18 @@ export class FileI18nAdapter implements II18nService {
     this.sourceLocale = locale;
   }
 
+  /** @see II18nService.getPackageSourceLocale — [#43800] */
+  getPackageSourceLocale(packageId: string): string | undefined {
+    return this.packageSourceLocales.get(packageId);
+  }
+
+  /** @see II18nService.setPackageSourceLocale — [#43800] */
+  setPackageSourceLocale(packageId: string, locale: string | undefined): void {
+    this.changeRevision++;
+    if (locale) this.packageSourceLocales.set(packageId, locale);
+    else this.packageSourceLocales.delete(packageId);
+  }
+
   /**
    * Load all JSON translation files from a directory.
    * Each file should be named `{locale}.json`.
@@ -568,10 +586,12 @@ export const FILE_I18N_ADAPTER_METHOD_KINDS: Readonly<Record<FileI18nAdapterMeth
   getDefaultLocale: 'read',
   getFallbackLocale: 'read',
   getSourceLocale: 'read',
+  getPackageSourceLocale: 'read',
   loadTranslations: 'write',
   replacePackageTranslations: 'write',
   replaceAuthoredTranslations: 'write',
   setSupportedLocales: 'write',
   setDefaultLocale: 'write',
   setSourceLocale: 'write',
+  setPackageSourceLocale: 'write',
 });
