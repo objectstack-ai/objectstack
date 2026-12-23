@@ -468,19 +468,21 @@ export async function packagelessReadAddress(
  * [#43283, ADR-0150 D3] Of a name an enabled package ships, a disabled
  * package's draft is not the address where a package-unbound draft is stored
  * beside it: the read serves the package-unbound one, with no `version`
- * (`saveWritesAnotherDraft`).
+ * (`saveAddressesAnotherDraft`).
  */
 export interface StrictDraftReadAddress {
     readonly packageId: string | null;
     readonly bestEffort: boolean;
     /**
      * [#43283] The draft at `packageId` is not the one a draft save naming no
-     * package writes: that save still takes the disabled package's draft. The
+     * package addresses: that address is the disabled package's draft, where
+     * the save is refused and writes neither draft ([#42826]
+     * `disabledDraftAddressRefusal`, or an earlier refusal of the save). The
      * read then serves no `version` ({@link readVersionToken}: a token is the
-     * save's address', and a read of another row serves `null`), so no save
-     * pinned to this read writes the disabled package's draft.
+     * save's address', and a read of another row serves `null`), never the
+     * disabled package's draft version beside the environment's content.
      */
-    readonly saveWritesAnotherDraft?: true;
+    readonly saveAddressesAnotherDraft?: true;
 }
 
 /** The body of `ObjectStackProtocolImplementation#strictDraftReadAddress`; the method's docblock there is its contract. */
@@ -500,7 +502,7 @@ export async function strictDraftReadAddress(
     // (D3's 2026-11-26 note), and the address stays the withheld one.
     if (address.key !== null && address.drafts.unbound && !holdsDraft(this, singular, name, address.key)
         && [...shippingPackageIds(this.shippedArtifactsOf(singular, name))].some((shipper) => holdsDraft(this, singular, name, shipper))) {
-        return { packageId: null, bestEffort: false, saveWritesAnotherDraft: true };
+        return { packageId: null, bestEffort: false, saveAddressesAnotherDraft: true };
     }
     return { packageId: address.key, bestEffort: false };
 }

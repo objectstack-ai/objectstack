@@ -203,27 +203,36 @@ describe('[#43283] crm ships X, hr stores its own X, the environment stores its 
   }
 });
 
-describe('[#43283] the draft read beside a disabled package\'s draft gives no version a save could write that package\'s draft with', () => {
+describe('[#43283] the draft read beside a disabled package\'s draft gives no version: a draft save naming no package is refused there and writes neither draft', () => {
+  const BESIDE: ReadonlyArray<readonly [name: string, rows: readonly Stored[]]> = [
+    ['beside the environment\'s published row and hr\'s', ACTIVE],
+    ['beside hr\'s published row alone', [[HR, 'active']]],
+  ];
   for (const type of TYPES) {
-    for (const order of ORDERS) {
-      it(`${type} · ${order}: version null; the draft save pinned to it is refused 409 METADATA_CONFLICT and both drafts stay`, async () => {
-        const p = await compose({ type, environmentId: 'env_qa', ships: [[CRM, order]], rows: [...ACTIVE, [null, 'draft']] });
-        // Saved through the door, so the draft carries a version.
-        await p.protocol.saveMetaItem({ type, name: X, packageId: HR, mode: 'draft', item: bodyOf(type, 'hr draft') });
-        const hrDraft = await p.protocol.getMetaItem({ type, name: X, packageId: HR, state: 'draft' });
-        expect(typeof hrDraft.version, 'hr\'s draft has a version').toBe('string');
-        p.engine.registry.disablePackage(HR);
+    for (const [name, active] of BESIDE) {
+      for (const order of ORDERS) {
+        it(`${type} · ${name} · ${order}: version null; the draft save, pinned to it or not, is refused 409 RESOURCE_CONFLICT and both drafts stay`, async () => {
+          const p = await compose({ type, environmentId: 'env_qa', ships: [[CRM, order]], rows: [...active, [null, 'draft']] });
+          // Saved through the door, so the draft carries a version.
+          await p.protocol.saveMetaItem({ type, name: X, packageId: HR, mode: 'draft', item: bodyOf(type, 'hr draft') });
+          const hrDraft = await p.protocol.getMetaItem({ type, name: X, packageId: HR, state: 'draft' });
+          expect(typeof hrDraft.version, 'hr\'s draft has a version').toBe('string');
+          p.engine.registry.disablePackage(HR);
 
-        const served = await p.protocol.getMetaItem({ type, name: X, state: 'draft' });
-        expect([served.item.label, served.version]).toEqual([ENV_DRAFT, null]);
-        await expect(p.protocol.saveMetaItem({
-          type, name: X, mode: 'draft', item: bodyOf(type, 'written over'), parentVersion: served.version,
-        })).rejects.toMatchObject({ code: 'METADATA_CONFLICT', status: 409 });
+          const served = await p.protocol.getMetaItem({ type, name: X, state: 'draft' });
+          expect([served.item.label, served.version]).toEqual([ENV_DRAFT, null]);
+          // [#42826] The save's address is hr's draft, so the door refuses it before any version is compared.
+          for (const pin of [{}, { parentVersion: served.version }, { parentVersion: hrDraft.version }]) {
+            await expect(p.protocol.saveMetaItem({
+              type, name: X, mode: 'draft', item: bodyOf(type, 'written over'), ...pin,
+            }), JSON.stringify(pin)).rejects.toMatchObject({ code: 'RESOURCE_CONFLICT', status: 409 });
+          }
 
-        const drafts = (await p.engine.find('sys_metadata', { where: { name: X, state: 'draft' } })) as any[];
-        const labelIn = (metadata: unknown) => (typeof metadata === 'string' ? JSON.parse(metadata) : metadata as Row).label;
-        expect(drafts.map((r) => [r.package_id ?? null, labelIn(r.metadata)]).sort()).toEqual([[HR, 'hr draft'], [null, ENV_DRAFT]].sort());
-      }, 60_000);
+          const drafts = (await p.engine.find('sys_metadata', { where: { name: X, state: 'draft' } })) as any[];
+          const labelIn = (metadata: unknown) => (typeof metadata === 'string' ? JSON.parse(metadata) : metadata as Row).label;
+          expect(drafts.map((r) => [r.package_id ?? null, labelIn(r.metadata)]).sort()).toEqual([[HR, 'hr draft'], [null, ENV_DRAFT]].sort());
+        }, 60_000);
+      }
     }
   }
 });
