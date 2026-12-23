@@ -182,12 +182,12 @@ describe('suggestOfferedMappings', () => {
     expect(names(headers, [amount], all)).toEqual([null, 'amount']);
   });
 
-  it('an offered field of the same label wins the column: a tie is the offered field\'s', () => {
+  it('an offered field of the same label wins the column', () => {
     const phone = { name: 'phone_number', label: 'Phone', type: 'text' };
     expect(names(['Phone'], [phone], { phone_number: phone, old_phone: { label: 'Phone', type: 'text' } })).toEqual(['phone_number']);
   });
 
-  it('an equal likeness is the offered field\'s too', () => {
+  it('a tie is the offered field\'s', () => {
     const phone = { name: 'phone_number', label: 'Phone Number', type: 'text' };
     const all = { phone_number: phone, badge_number: { label: 'Badge Number', type: 'text' } };
     expect(names(['Locker Number'], [phone], all)).toEqual(['phone_number']);
@@ -213,6 +213,7 @@ describe('suggestOfferedMappings', () => {
     const due = { name: 'due', label: 'Contract end', type: 'date' };
     const all = { due, contract_end_note: { label: 'Note', type: 'textarea' } };
     const map = (rows?: string[][]) => suggestOfferedMappings(['Contract end no'], [due], rows, all)[0].fieldName;
+    expect(map(), 'CONTROL: by the header alone it is the note\'s').toBeNull();
     expect(map([['2026-01-31'], ['2026-02-28']])).toBe('due');
   });
 });
