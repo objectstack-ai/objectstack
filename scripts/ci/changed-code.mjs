@@ -56,6 +56,10 @@ import { scanSource, stripComments } from '../js-comment-mask.mjs';
 
 export const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
+/** The two workflows the self-test reads the wiring from: who narrows, and who must not. */
+const CI_WORKFLOW = '.github/workflows/ci.yml';
+const LINT_WORKFLOW = '.github/workflows/lint.yml';
+
 /** A test file, by the name vitest's projects include it under. */
 export const TEST_FILE = /\.test\.[cm]?[jt]sx?$/;
 /** A source whose comments this file can take out AND whose syntax it can check. */
@@ -485,11 +489,11 @@ async function selfTest() {
   }
 
   // ── the wiring: both Test Core jobs narrow, on a pull request only; the type check never does ──
-  const workflow = (name) => readFileSync(path.join(REPO_ROOT, '.github', 'workflows', name), 'utf8');
+  const [ci, lint] = [CI_WORKFLOW, LINT_WORKFLOW].map((file) => readFileSync(path.join(REPO_ROOT, file), 'utf8'));
   const NARROW_ENV = "\n          OS_SHARD_NARROW: ${{ github.event_name == 'pull_request' && 'true' || '' }}\n";
-  check('ci.yml hands OS_SHARD_NARROW to `test-plan` and `test`', workflow('ci.yml').split(NARROW_ENV).length - 1, 2);
-  check('ci.yml sets it nowhere else', workflow('ci.yml').match(/^\s*OS_SHARD_NARROW:/gm)?.length, 2);
-  check('lint.yml does not', workflow('lint.yml').includes('OS_SHARD_NARROW'), false);
+  check('ci.yml hands OS_SHARD_NARROW to `test-plan` and `test`', ci.split(NARROW_ENV).length - 1, 2);
+  check('ci.yml sets it nowhere else', ci.match(/^\s*OS_SHARD_NARROW:/gm)?.length, 2);
+  check('lint.yml does not', lint.includes('OS_SHARD_NARROW'), false);
 
   console.log(failed ? `changed-code self-test: ${failed} of ${checks} checks FAILED` : `changed-code self-test: ${checks} checks passed`);
   return failed ? 1 : 0;
