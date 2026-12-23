@@ -17,7 +17,7 @@
  */
 
 import React, { useMemo } from 'react';
-import type { DataSource, TableColumn } from '@object-ui/types';
+import { isSystemManagedField, type DataSource, type TableColumn } from '@object-ui/types';
 import {
   columnIdentity,
   isDeadlineSettled,
@@ -31,6 +31,7 @@ import { EmptyValue } from '@object-ui/components';
 import { MaskedCellRenderer } from '@object-ui/fields';
 import { usePermissions } from '@object-ui/permissions';
 import { usePredicateScope, useSafeFieldLabel } from '@object-ui/react';
+import { REFERENCE_VALUE_TYPES } from '@objectstack/spec/browser-safe';
 import { Lock } from 'lucide-react';
 import { linkCellRenderer, resolveGridCellRendering } from './cellRendererResolution';
 import { useLookupTargetDefs } from './lookupGroupTargets';
@@ -135,6 +136,69 @@ export function useRelatedColumns({ dataSource, objectName, fields, columns }: {
   }, [fields, objectName, targetDefs, pending, perms, fieldLabel, translateOptions]);
 
   return { relatedColumn, targets, lookups };
+}
+
+/** What one lookup offers a reader who picks the columns of a list. */
+export interface RelatedFieldChoices {
+  lookup: string;
+  /** `pending` while the related object's definition is being read. */
+  status: 'pending' | 'ready';
+  /**
+   * The fields that can become a column, business fields first: `name` is the
+   * column (`account.industry`), `label` its full header, `shortLabel` the
+   * field's own label.
+   */
+  fields: Array<{ name: string; label: string; shortLabel: string; type?: string }>;
+}
+
+/**
+ * The fields of related records a reader may add to a list as columns, by
+ * lookup, in the order the listed object declares its lookups.
+ *
+ * Offered is what the list would draw and the publish check would accept: a
+ * lookup and a field the reader may read, neither declared `hidden`, and no
+ * field that is a reference itself (a cell would hold a record's id).
+ *
+ * Reads the definition of every object the lookups point at, so a list asks
+ * (`enabled`) only once its field picker is open.
+ */
+export function useRelatedFieldChoices({ dataSource, objectName, fields, enabled }: {
+  dataSource: Pick<DataSource, 'getObjectSchema'> | null | undefined;
+  objectName: string | undefined;
+  fields: Record<string, unknown> | undefined;
+  enabled: boolean;
+}): RelatedFieldChoices[] {
+  const { fieldLabel } = useSafeFieldLabel();
+  const probe = (lookup: string) => `${lookup}.id`;
+  const lookups = enabled && fields
+    ? Object.keys(fields).filter((name) =>
+      (fields[name] as FieldDef | undefined)?.hidden !== true && parseRelatedColumn(probe(name), fields) !== null)
+    : [];
+  const { relatedColumn } = useRelatedColumns({ dataSource, objectName, fields, columns: lookups.map(probe) });
+
+  return lookups.flatMap((lookup): RelatedFieldChoices[] => {
+    const head = relatedColumn(probe(lookup));
+    // `readable` of the probe answers for the related object's `id` too.
+    if (!head || !head.readable || head.status === 'unread') return [];
+    if (head.status === 'pending') return [{ lookup, status: 'pending', fields: [] }];
+    const offered = Object.entries(head.targetFields ?? {}).flatMap(([field, def]) => {
+      const type = typeof def?.type === 'string' ? def.type : undefined;
+      if (!def || def.hidden === true || (type !== undefined && REFERENCE_VALUE_TYPES.has(type))) return [];
+      const face = relatedColumn(`${lookup}.${field}`);
+      if (!face?.readable) return [];
+      return [{
+        system: isSystemManagedField(field, def),
+        choice: {
+          name: `${lookup}.${field}`,
+          label: face.label,
+          shortLabel: fieldLabel(head.target, field, authoredLabel(def, field)),
+          ...(type !== undefined && { type }),
+        },
+      }];
+    });
+    const choices = [...offered.filter((o) => !o.system), ...offered.filter((o) => o.system)].map((o) => o.choice);
+    return choices.length > 0 ? [{ lookup, status: 'ready', fields: choices }] : [];
+  });
 }
 
 /**
