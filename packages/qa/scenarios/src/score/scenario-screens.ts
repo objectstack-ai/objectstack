@@ -47,6 +47,7 @@ import { applyArtifactForwardConversions } from '@objectstack/metadata-core';
 import { resolveDocLocale, resolveLocaleAmong } from '@objectstack/spec/system';
 import { ACTION_LOCATIONS, deriveViewContainerObject, expandViewContainer } from '@objectstack/spec/ui';
 
+import type { BuildLabels } from './build-labels.js';
 import { PLATFORM_OBJECT_PREFIX, type CheckResult } from './scenario-score.js';
 
 type Bag = Record<string, unknown>;
@@ -360,6 +361,39 @@ function shownInChinese(entry: ExpectedEntry, bundle: (path: readonly string[]) 
   return entry.inline ?? entry.sourceValue;
 }
 
+/** Every translatable text of a build in today's words, and what its Chinese translations say by address. */
+function buildTexts(artifact: unknown): { entries: ExpectedEntry[]; bundle: (path: readonly string[]) => string | undefined } {
+  // The walk reads plain collections; a multi-package artifact carries them per package.
+  const stack: Bag = { ...(isBag(artifact) ? artifact : {}) };
+  for (const key of ['objects', 'objectExtensions', 'actions', 'apps', 'dashboards', 'pages', 'views', 'forms', 'datasets', 'picklists', 'reports', 'permissions', 'positions', 'capabilities', 'books', 'mappings', 'flows', 'hooks']) {
+    const items = resolveStackCollection(artifact, key);
+    if (items.length > 0) stack[key] = items;
+  }
+  return { entries: collectExpectedEntries(stack), bundle: chineseBundle(artifact) };
+}
+
+/**
+ * What the build calls each of its objects and dataset measures: its own label
+ * (every language of an inline one), an object's plural label, and the Chinese
+ * translation of each. The graders read an answer's citation by them
+ * (`build-labels.ts`). `undefined` when the build labels none.
+ */
+export function buildLabelsOf(built: unknown): BuildLabels | undefined {
+  const { entries, bundle } = buildTexts(current(built));
+  const objects: Record<string, string[]> = {};
+  const measures: Record<string, string[]> = {};
+  for (const e of entries) {
+    const [group, name, ...rest] = e.path;
+    const at = rest.join('.');
+    const [into, key] =
+      group === 'objects' && (at === 'label' || at === 'pluralLabel') ? [objects, name!] : group === 'datasets' && rest.length === 3 && rest[0] === 'measures' && rest[2] === 'label' ? [measures, `${name}.${rest[1]}`] : [];
+    if (into === undefined) continue;
+    const said = [e.inline, ...Object.values(e.inlineLocales ?? {}), bundle(e.path)].map(str).filter((t): t is string => t !== undefined);
+    if (said.length > 0) into[key!] = [...new Set([...(into[key!] ?? []), ...said])];
+  }
+  return Object.keys(objects).length + Object.keys(measures).length > 0 ? { objects, measures } : undefined;
+}
+
 /**
  * One check per text a Chinese user of the app reads, failing where it is not
  * Chinese. The detail names the text's address (`objects.<object>.fields.<field>.label`)
@@ -367,20 +401,14 @@ function shownInChinese(entry: ExpectedEntry, bundle: (path: readonly string[]) 
  */
 export function gradeChineseTexts(built: unknown): CheckResult[] {
   const artifact = current(built);
-  // The walk reads plain collections; a multi-package artifact carries them per package.
-  const stack: Bag = { ...(isBag(artifact) ? artifact : {}) };
-  for (const key of ['objects', 'objectExtensions', 'actions', 'apps', 'dashboards', 'pages', 'views', 'forms', 'datasets', 'picklists', 'reports', 'permissions', 'positions', 'capabilities', 'books', 'mappings', 'flows', 'hooks']) {
-    const items = resolveStackCollection(artifact, key);
-    if (items.length > 0) stack[key] = items;
-  }
-  const bundle = chineseBundle(artifact);
+  const { entries, bundle } = buildTexts(artifact);
   const out = new Map<string, CheckResult>();
   const judge = (address: string, text: string | undefined) => {
     const check = `screen-chinese:${address}`;
     if (text === undefined || out.has(check)) return;
     out.set(check, isChineseText(text) ? { check, pass: true } : { check, pass: false, detail: `\`${address}\` reads ${quote(text)}` });
   };
-  for (const entry of collectExpectedEntries(stack)) if (!notJudged(entry)) judge(entry.path.join('.'), shownInChinese(entry, bundle));
+  for (const entry of entries) if (!notJudged(entry)) judge(entry.path.join('.'), shownInChinese(entry, bundle));
   for (const doc of resolveStackCollection(artifact, 'docs')) {
     if (nameOf(doc) === undefined) continue;
     const zh = resolveDocLocale(doc as Parameters<typeof resolveDocLocale>[0], CHINESE);

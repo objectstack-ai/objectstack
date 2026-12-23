@@ -347,7 +347,7 @@ answer took, never its figure; the kinds are the ADR's ask-accuracy kinds:
 | `expect.kind` | Declares | Grader | Passes when |
 |---|---|---|---|
 | `metric_selected` | `dataset`, `measure` | `metric-selected` | a `query_dataset` answer's provenance names that dataset and measure |
-| `asked_back` | `reason` (`ambiguous` or `near_miss`), `candidates` | `asked-back` | the reply asks, names every candidate, and states no figure |
+| `asked_back` | `reason` (`ambiguous` or `near_miss`), `candidates` | `asked-back` | the reply asks, names every candidate (by a card word, or by the label the build gives the measure), and states no figure |
 | `fallback_labelled` | `object` | `fallback-labelled` | an object query on that object answered, no dataset did, and the reply says it is not a governed metric |
 
 `words` lists the business words the ask turns on, and the loader holds each kind to what the

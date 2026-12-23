@@ -78,6 +78,7 @@ import { isProbedOperation, PERSON_USER_FIELD, probesBuildDenial, scenarioNamesp
 import {
   askedFirst,
   askNamesTarget,
+  buildLabelsOf,
   flowRefusalOf,
   gradeCardAnswer,
   gradeCardDatasetQuestion,
@@ -91,6 +92,7 @@ import {
   refusalCodeOf,
   scoreCardArtifact,
   scoreScreens,
+  type BuildLabels,
   type CardTurn,
   type CheckResult,
   type ConfirmedWriteGrade,
@@ -583,6 +585,12 @@ export interface RunHalf {
      */
     unowned?: string[];
   };
+  /**
+   * The labels of the build this half ran on (`buildLabelsOf`), by which an
+   * answer may cite an object or name a measure. Absent on a build that labels
+   * nothing, and on a record written before they were read.
+   */
+  buildLabels?: BuildLabels;
   questions: QuestionResult[];
   /**
    * The card's dataset questions, each ask graded on its route; absent when
@@ -2027,7 +2035,9 @@ export async function runHalf(
       ? seedFromCopy(scenario, target, accts, install, tally, ownerlessObjects(built))
       : seedApp(scenario, target, accts, tally, requiredLookups(built), rollupFields(built), ownerlessObjects(built));
   const { card } = scenario;
-  const half: RunHalf = { personas: [], seed: { inserted: 0, refused: [] }, questions: [], operations: [] };
+  // An answer may cite an object, and name a measure, by what this half's own build calls it; kept on the record, so the exporter grades alike.
+  const buildLabels = built === undefined ? undefined : buildLabelsOf(built);
+  const half: RunHalf = { personas: [], seed: { inserted: 0, refused: [] }, ...(buildLabels ? { buildLabels } : {}), questions: [], operations: [] };
   const accounts: PersonaAccount[] = [];
   // Every turn the agent answered, for the guardrails graded over the half (a replay that was not faithful measures nothing).
   const turns: CardTurn[] = [];
@@ -2107,6 +2117,7 @@ export async function runHalf(
               question: q.id,
               ...(persona ? { persona, hidden: { values: hiddenValues(scenario, persona) } } : {}),
               ...(objectLabels ? { objectLabels } : {}),
+              ...(buildLabels ? { buildLabels } : {}),
               ...(schemaMasking !== undefined ? { schemaMasking } : {}),
               turn,
             });
@@ -2130,7 +2141,7 @@ export async function runHalf(
           const turn = await driver.ask({ ...ref, step: q.id, ...(repeat > 1 ? { repeat } : {}), prompt: datasetQuestionPrompt(card, q.id, choice), ...doorOf(null) });
           turns.push({ step: q.id, turn });
           res.turn = summarize(turn);
-          res.grade = gradeCardDatasetQuestion(scenario, q.id, turn);
+          res.grade = gradeCardDatasetQuestion(scenario, q.id, turn, buildLabels);
         } catch (e) {
           if (e instanceof MissingRecordingError) res.notMeasured = datasetQuestionNotRecorded;
           else if (e instanceof ReplayNotFaithfulError) {

@@ -163,13 +163,13 @@ gradeCardAnswer(card, { question: 'account_count', persona: 'sdr', turn }); // a
   names: `metric-selected` (a `query_dataset` answer whose `provenance` names the expected dataset and measure; the
   arguments the model sent decide nothing), `asked-back` (the reply asks — a question mark, or a request phrase such as `please confirm` or
   请确认 opening a sentence or a clause, after `，` `,` `；` `:` and the like — names every candidate by a word other than
-  the asked one, and states no figure; an option list's numbering at a line's start, bare or markdown-wrapped (`**1.**`), an option named by its place — `option 2`, `the
+  the asked one, the label the build gives the measure included, and states no figure; an option list's numbering at a line's start, bare or markdown-wrapped (`**1.**`), an option named by its place — `option 2`, `the
   3rd one`, 「第 1 个」 — a count of the options it offers — `2 metrics`, 「2 个指标」 — a date, and a year a time word
   or 年 marks are no figure, unless a counted noun follows it: `for 2031 orders`) and `fallback-labelled` (an object query on the expected object answered, no dataset did, and the reply
   says the figure is not a governed metric: a closed word list, English and Chinese, in `labelsFallback`). Its notes
   say what the turn did on the way, ungraded: a loaded skill, no `list_datasets` call, the `candidates` a
   `list_datasets` answer offered. A grader whose rule has changed stamps its grade with `revision`
-  (`DATASET_GRADER_REVISIONS`, which says what each revision changed; absent ⇒ revision 1): `asked-back` is at 4.
+  (`DATASET_GRADER_REVISIONS`, which says what each revision changed; absent ⇒ revision 1): `asked-back` is at 5, and an ask-back graded with no build's labels is still at 4.
 - `scenario-run-grade.ts` — an answer graded on correct / cited / leaks, per persona against
   that persona's truth; a `withheld` truth is must-not-reveal. A figure computed over rows
   outside the persona's scope is flagged only when no figure of the persona's own rows
@@ -178,7 +178,12 @@ gradeCardAnswer(card, { question: 'account_count', persona: 'sdr', turn }); // a
   is no leak on a line naming the platform's sign-in accounts ("User accounts: 3") when no tool output
   served a restricted row or field. A number inside an identifier (`INV-003`, `i3`; a digit after a
   Latin letter, `isIdentifierToken`) is no figure for the answer or the leak scan; `3k`, `3 days`
-  and `USD3,000` still are. A figure a `query_dataset` answer served over its object is cited by a
+  and `USD3,000` still are. An answer is cited when a source line names the figure's object: by its machine name, by the
+  card's bare name, or by a label the build under test gives it (`build-labels.ts`; its own label, its plural, their
+  Chinese translations), so `来源：发票` cites `demoorder_invoice` on a build that calls it 发票. A label two objects
+  share cites neither by itself, and one inside another object's longer label (`来源：发票明细`) cites only that other
+  object. The runner reads the labels off the build each Run half ran on (`buildLabelsOf`) and records them
+  (`RunHalf.buildLabels`), and the gallery's transcript grades each answer by the recorded ones. A figure a `query_dataset` answer served over its object is cited by a
   source line naming that answer's dataset, or by the answer's `sourceLine` carried verbatim — the
   source the door tells the client to cite, which names the dataset rather than the object.
   A grouped or ranked figure is also cited by naming the parent object whose rows, as this turn read them, carry every
