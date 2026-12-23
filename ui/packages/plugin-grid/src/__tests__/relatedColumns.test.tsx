@@ -294,16 +294,30 @@ describe('the phone card', () => {
     setWidth(390);
     renderGrid(['name', 'account.industry', 'account.share']);
     await screen.findByText('Retail');
-    expect(within(card('Shelves')).getByTestId('grid-card-subtitle').textContent).toBe('Retail · 25%');
+    expect(within(card('Shelves')).getByTestId('grid-card-subtitle').textContent).toBe('Retail · Account › Share 25%');
     expect(within(card('Hidden customer')).getByTestId('grid-card-subtitle')).toHaveTextContent('No access');
     expect(within(card('No customer')).queryByText('No access')).toBeNull();
     expect(document.body.innerHTML).not.toContain(REFUSED_ID);
   });
 
-  it('draws a related amount whole, in the related record\'s currency', async () => {
+  it('names a related amount, and never puts it where the record\'s own amount stands', async () => {
+    setWidth(390);
+    const own = { ...DEAL, fields: { ...DEAL.fields, value: { type: 'currency', label: 'Value', currencyConfig: { currencyMode: 'fixed', defaultCurrency: 'EUR' } } } };
+    renderGrid(['name', 'account.revenue', 'value'], {
+      dataSource: dataSourceOf({
+        find: vi.fn(async () => ({ data: ROWS.map((r) => ({ ...r, value: 75 })), total: ROWS.length, hasMore: false, pageSize: 50 })),
+        getObjectSchema: vi.fn(async (name: string) => structuredClone(name === 'account' ? ACCOUNT : own)),
+      }),
+    });
+    await waitFor(() => expect(within(card('Shelves')).getByTestId('grid-card-subtitle')).toHaveTextContent('Account › Revenue €1,200.00'));
+    expect(within(card('Shelves')).getByTestId('grid-card-amount').textContent).toBe('€75.00');
+  });
+
+  it('has no amount when the only money is a related record\'s', async () => {
     setWidth(390);
     renderGrid(['name', 'account.revenue']);
-    await waitFor(() => expect(within(card('Shelves')).getByTestId('grid-card-amount').textContent).toBe('€1,200.00'));
+    await waitFor(() => expect(within(card('Shelves')).getByTestId('grid-card-subtitle')).toHaveTextContent('Account › Revenue €1,200.00'));
+    expect(screen.queryByTestId('grid-card-amount')).toBeNull();
   });
 });
 

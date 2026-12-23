@@ -225,6 +225,7 @@ export function RelatedColumnCell({ face, row, insideLink, inGridColumn }: {
   const { rendererType, Renderer } = resolveGridCellRendering(face.def);
   const Face = (insideLink && linkCellRenderer(rendererType, Renderer)) || Renderer;
   return (
+    // eslint-disable-next-line react-hooks/static-components -- both sides answer a renderer the registry already holds, not a component created during render
     <Face
       value={cell.value}
       field={face.def as never}

@@ -20,7 +20,7 @@ A list view that names a field of a related record as a column (`account.industr
 - **Cell**: drawn by the related field's own type: option colour and translation, date, percent, an amount in the related record's currency. It is read-only: no editor, no paste, no fill. The column menu shows both sort entries disabled, with the reason.
 - **Blanks**: an empty field and a missing related record draw the usual empty cell. A related record the reader may not read says "No access". The server answers a deleted record's id the same way, so a lookup that still names a deleted record says "No access" too.
 - **Permissions**: a reader who may not read the lookup, the related field or the related object gets no such column.
-- **Phone cards, and the compact and short lists of a page block**, draw the column too.
+- **Phone cards, and the compact and short lists of a page block**, draw the column too. On a phone card a related number or amount stands under its label, and never in the card's amount slot, which stays the record's own.
 - **Refresh**: saving the related record in the console reads the list again in place.
 
 A column whose related field no longer exists draws empty cells. An export still carries the lookup in its place (#43831).

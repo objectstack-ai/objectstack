@@ -4782,8 +4782,12 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     // its total, not the unit price its table happens to show first), and the
     // subtitle takes the next three, in that order, each number, currency and
     // percent part under its field label, so `2 · 10` reads as quantities.
+    //
+    // A related column is never the amount: the slot carries no visible label,
+    // so a customer's yearly revenue there would read as this record's own
+    // amount. It stays a subtitle part, under its label.
     const amountCol = cardBodyColumns.find(
-      (c) => c.accessorKey !== statusKey && drawsAsMoney(c) && !isMaskedCardColumn(c.accessorKey),
+      (c) => c.accessorKey !== statusKey && !c.cellValue && drawsAsMoney(c) && !isMaskedCardColumn(c.accessorKey),
     );
     // objectstack#41200 — a host that asks for every field (`cardShowsEveryField`)
     // gets the whole body, uncut.
@@ -4795,7 +4799,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     const cardColumnLabel = (c: ObjectGridColumnDraft): string | undefined =>
       typeof c.header === 'string' && c.header !== '' ? c.header : undefined;
     const labelsSubtitlePart = (c: ObjectGridColumnDraft): boolean => {
-      if (!followsHighlights) return false;
+      if (!followsHighlights && !c.cellValue) return false;
       if (c.type === 'number' || c.type === 'currency' || c.type === 'percent') return true;
       if (c.type !== 'formula' && c.type !== 'summary') return false;
       const def = cardFieldDefs[c.accessorKey];
