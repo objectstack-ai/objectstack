@@ -727,7 +727,6 @@ async function layStoredViews(registry: LentEnvelopeRegistry, records: Records, 
             for (const [key, row] of since.laid) if (sameViewRow(row, since.read.get(key))) since.laid.delete(key);
             return generation() !== readAt || since.removed.size > 0 || since.laid.size > 0;
         };
-        const lay = async ({ data, options }: ViewRow) => { await host.hydrateOverlayIntoRegistry('view', data, options); };
         const rows: ViewRow[] = [];
         const unreadable = (stored: any, error: unknown) => {
             failure ??= {
@@ -748,18 +747,20 @@ async function layStoredViews(registry: LentEnvelopeRegistry, records: Records, 
             }
         }
         const nameOf = (row: ViewRow) => String((row.data as { name?: unknown } | undefined)?.name);
+        const lay = async (row: ViewRow) => {
+            try {
+                await host.hydrateOverlayIntoRegistry('view', row.data, row.options);
+            } catch (error) {
+                unreadable({ name: nameOf(row) }, error);
+            }
+        };
         for (const row of rows) since.read.set(viewRowKey(nameOf(row), row.options.packageId), row);
         for (const row of rows) {
             if (!last && overtaken()) return false;
             const name = nameOf(row);
             // Only the last pass gets here with something reported.
             const now = since.laid.get(viewRowKey(name, row.options.packageId)) ?? (since.removed.has(name) ? undefined : row);
-            if (now === undefined) continue;
-            try {
-                await lay(now);
-            } catch (error) {
-                unreadable({ name }, error);
-            }
+            if (now !== undefined) await lay(now);
         }
         settled = !overtaken();
         if (!settled && !last) return false;
