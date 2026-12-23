@@ -95,7 +95,9 @@
 > 本注记**不裁定** `ownership: 'business_unit'` 这一档写到哪一级。裁决说 "never a department"；提请裁决的评论
 > [`7989768321`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-7989768321)（1a）说
 > "Objects with `ownership: 'business_unit'` keep the exact unit"。两句对这一档的读法不同，这一档的卡动工前
-> 先取得裁决。上表不改。
+> 先取得裁决。裁决记录 [`7998156414`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-7998156414)
+> 的 "Not ruled" 一节把它留到第一次真实使用："No object on main declares it, so it waits for a first real use."
+> 上表不改。
 
 ### D2 盖章策略：按对象声明，默认"钉死"
 
