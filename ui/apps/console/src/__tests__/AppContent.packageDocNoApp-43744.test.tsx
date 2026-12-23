@@ -14,7 +14,7 @@
 import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import React from 'react';
-import { render, screen, fireEvent, within } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom';
 
 const { WORLD, ADAPTER } = vi.hoisted(() => {
@@ -151,7 +151,7 @@ function openAt(entry: string) {
 
 async function choose(packageId: string) {
   const list = await screen.findByRole('list', { name: 'Packages that provide this document' });
-  fireEvent.click(within(list).getByRole('link', { name: new RegExp(packageId.replaceAll('.', '\\.')) }));
+  fireEvent.click(within(list).getByRole('link', { name: (label) => label.includes(packageId) }));
 }
 const where = () => screen.getByTestId('where').textContent;
 
@@ -166,7 +166,7 @@ describe('objectstack#43744 — the package chooser opens the doc of a package w
   it('a package that ships docs and no app opens its document', async () => {
     openAt('/docs/shared_guide#setup');
     await choose(DOCS_ONLY);
-    expect(await screen.findByTestId('doc-content')).toHaveTextContent('MANUALS SHARED BODY');
+    await waitFor(() => expect(screen.getByTestId('doc-content')).toHaveTextContent('MANUALS SHARED BODY'));
     expect(screen.queryByTestId('app-not-available')).not.toBeInTheDocument();
     expect(where()).toBe(`/docs/${DOCS_ONLY}/shared_guide?package=${DOCS_ONLY}#setup`);
   });
@@ -175,13 +175,13 @@ describe('objectstack#43744 — the package chooser opens the doc of a package w
     WORLD.state.apps = [];
     openAt('/docs/shared_guide');
     await choose(WITH_APP);
-    expect(await screen.findByTestId('doc-content')).toHaveTextContent('ALPHA SHARED BODY');
+    await waitFor(() => expect(screen.getByTestId('doc-content')).toHaveTextContent('ALPHA SHARED BODY'));
   });
 
   it('CONTROL: a package with an app the reader can open opens inside that app', async () => {
     openAt('/docs/shared_guide');
     await choose(WITH_APP);
-    expect(await screen.findByTestId('doc-content')).toHaveTextContent('ALPHA SHARED BODY');
+    await waitFor(() => expect(screen.getByTestId('doc-content')).toHaveTextContent('ALPHA SHARED BODY'));
     expect(screen.getByTestId('console-layout')).toBeInTheDocument();
     expect(where()).toBe(`/apps/${WITH_APP}/docs/${WITH_APP}/shared_guide`);
   });
@@ -193,7 +193,7 @@ describe('objectstack#43744 — the package chooser opens the doc of a package w
     expect(await screen.findByRole('heading', { name: 'You do not have access to this documentation' })).toBeInTheDocument();
     expect(screen.getByText(REASON)).toBeInTheDocument();
     // The read names the refused package, and no read follows it by name.
-    expect(WORLD.state.reads.at(-1)).toBe(GATED);
+    expect(WORLD.state.reads.slice(-1)).toEqual([GATED]);
   });
 });
 
@@ -202,7 +202,7 @@ describe('objectstack#43744 — the address the docs page gives, /docs/PACKAGE/N
 
   it('opens that package\'s document, asking for it by package only', async () => {
     openAt(ADDRESS);
-    expect(await screen.findByTestId('doc-content')).toHaveTextContent('MANUALS SHARED BODY');
+    await waitFor(() => expect(screen.getByTestId('doc-content')).toHaveTextContent('MANUALS SHARED BODY'));
     expect(WORLD.state.reads).toEqual([DOCS_ONLY]);
     // The next article of the book is the same package's.
     expect(screen.getByTestId('doc-pager')).toHaveTextContent('manuals_next');
