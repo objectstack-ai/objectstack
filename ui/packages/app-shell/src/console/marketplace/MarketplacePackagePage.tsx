@@ -1228,8 +1228,10 @@ function MarketplacePackagePageBody() {
   /**
    * Delete the sample data this package seeded. Use before going live
    * with a clean production environment. The control plane deletes the records
-   * the package's seed datasets declare, and the environment's cascade takes
-   * the records added under them (the confirm says so).
+   * the package's seed datasets declare, except the ones that records people
+   * added depend on: those stay with the added records, and the answer counts
+   * them in `kept`. While any stay, the install still has sample data, so the
+   * purge stays on offer.
    */
   const doPurgeSampleData = async () => {
     if (!cloudInstall) return;
@@ -1238,14 +1240,12 @@ function MarketplacePackagePageBody() {
     try {
       const r = await purgeSampleData(cloudInstall.installationId);
       if (r.ok) {
-        setCloudInstall({ ...cloudInstall, withSampleData: false });
+        setCloudInstall({ ...cloudInstall, withSampleData: r.kept !== undefined });
         const removed = r.deleted ?? 0;
-        setSampleDataMsg({
-          ok: true,
-          text: removed > 0
-            ? t('marketplace.detail.purgeSuccess', { count: removed })
-            : t('marketplace.detail.purgeNoData'),
-        });
+        const texts: string[] = [];
+        if (removed > 0) texts.push(t('marketplace.detail.purgeSuccess', { count: removed }));
+        if (r.kept) texts.push(t('marketplace.detail.purgeKept', { count: r.kept.count }));
+        setSampleDataMsg({ ok: true, text: texts.length > 0 ? texts.join(' ') : t('marketplace.detail.purgeNoData') });
       } else if (errorCodeIs(r, 'ENVIRONMENT_KERNEL_UNAVAILABLE')) {
         setCloudSampleDataRefused(true);
         setSampleDataMsg({ ok: false, text: t('marketplace.detail.sampleDataKernelUnavailable') });
@@ -1530,8 +1530,9 @@ function MarketplacePackagePageBody() {
   // install answered. A cloud purge draws none.
   const purgeConfirmCount = purgeConfirm?.target === 'local' ? localSampleCount : null;
   // objectstack#43160 — the runtime keeps a sample row a person's record
-  // depends on and counts it here; the control plane's purge keeps none, so a
-  // cloud purge is confirmed in its own words.
+  // depends on and counts it here. The control plane's purge keeps such rows
+  // too, but answers their count only after the purge, so a cloud purge is
+  // confirmed in its own words, without a number.
   const purgeConfirmKept = purgeConfirm?.target === 'local' && keptSamples && keptSamples.manifestId === localInstall?.manifestId
     ? keptSamples.count
     : null;

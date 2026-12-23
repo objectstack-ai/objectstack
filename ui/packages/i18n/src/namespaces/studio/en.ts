@@ -878,6 +878,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.inspector.pageBlock.list.remove': 'Remove',
   'engine.inspector.pageBlock.list.removeItem': 'Remove item',
   'engine.inspector.pageBlock.objectPlaceholder': 'snake_case object',
+  'engine.inspector.pageBlock.fieldsCleared': 'The new object does not have these fields, so they were removed from this block: {fields}',
   'engine.inspector.pageBlock.fieldPlaceholder': 'field name',
   // Page block inspector — curated property labels (#3913) and the prose
   // placeholders (#3979).
@@ -4318,7 +4319,8 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.packageMenu.duplicatePartial': '“{name}” was created, but these items were not copied ({count}):',
   'engine.studio.packageMenu.duplicateEmpty': '“{name}” was created, but it is empty: nothing was copied.',
   'engine.studio.packageMenu.duplicateLinksRemoved': 'These forms were copied without their public link, which stays with the original: {forms}. To open one to visitors, give it a new address in the copy.',
-  'engine.studio.packageMenu.duplicateFormSeparator': ', ',
+  'engine.studio.packageMenu.duplicateWebhooksOff': 'These webhooks were saved switched off in the copy: {webhooks}. To send from the copy as well, open the webhook in the copy, under {place}, and switch it on.',
+  'engine.studio.packageMenu.duplicateListSeparator': ', ',
   'engine.studio.packageMenu.duplicateOpen': 'Open the copy',
   'engine.studio.packageMenu.duplicateClose': 'Close',
   'engine.studio.packageMenu.revertTitle': 'Revert “{name}” to its last publish?',

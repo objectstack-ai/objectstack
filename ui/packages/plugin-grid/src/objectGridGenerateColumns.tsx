@@ -23,6 +23,7 @@ import { formatActionLabel } from './components/RowActionMenu';
 import { type ObjectGridColumnDraft, normalizeColumns, resolveColumnLabel } from './objectGridColumns';
 import { LinkCell, recordPointerFace, rowRecordId } from './objectGridLinkCell';
 import { useGridTranslation } from './objectGridTranslations';
+import { RelatedColumnCell, relatedTableColumn, type RelatedColumnFace, type RelatedColumnResolver } from './relatedColumns';
 import type { useObjectGridQueryInputs } from './objectGridQueryInputs';
 
 type QueryInputs = ReturnType<typeof useObjectGridQueryInputs>;
@@ -49,7 +50,7 @@ export function alignsAsNumber(rendererType: string | null | undefined, returnTy
 export function useObjectGridGenerateColumns({
   schema, dataSource, data, dataConfig, hasInlineData, objectName, objectSchema, objectFields,
   objectTypesPending, schemaFields, schemaColumns, perms, navigation, executeAction, predicateScope,
-  resolveFieldLabel, translateOptions, uiLanguage, recordLinkAdornment, rowOpensRecord,
+  resolveFieldLabel, translateOptions, uiLanguage, recordLinkAdornment, rowOpensRecord, relatedColumn,
 }: {
   schema: ObjectGridSchema;
   dataSource: DataSource | undefined;
@@ -73,7 +74,31 @@ export function useObjectGridGenerateColumns({
   recordLinkAdornment?: (record: any) => React.ReactNode;
   /** objectstack#33317 — `false` ⇒ the host's row click opens nothing (`ObjectGrid`'s prop). */
   rowOpensRecord?: boolean;
+  /** The columns that show a field of the related record (`useRelatedColumns`). */
+  relatedColumn: RelatedColumnResolver;
 }) {
+  const { t } = useGridTranslation();
+  // A related column's face. `null` also where the host's rows carry the value
+  // under the dotted name itself: that column is the host's own join, and it is
+  // drawn from the row as before.
+  const relatedFaceOf = useCallback((column: unknown): RelatedColumnFace | null => {
+    const face = relatedColumn(column);
+    if (!face) return null;
+    const name = columnIdentity(column)!;
+    const joinedByHost = data.some((row) => row !== null && typeof row === 'object' && Object.prototype.hasOwnProperty.call(row, name));
+    return joinedByHost ? null : face;
+  }, [relatedColumn, data]);
+
+  // A related column's draft with no record link and no view-authored key.
+  const relatedDraft = useCallback((name: string, face: RelatedColumnFace): ObjectGridColumnDraft => ({
+    header: face.label,
+    accessorKey: name,
+    ...(face.def.type && { type: face.def.type as string }),
+    ...(alignsAsNumber(resolveGridCellRendering(face.def).rendererType, face.def.returnType) && { align: 'right' as const }),
+    cell: (_value: any, row: any) => <RelatedColumnCell face={face} row={row} inGridColumn />,
+    ...relatedTableColumn(face, t),
+  }), [t]);
+
   // One object field's column draft, as the SYNTHESIZED path (no authored
   // `columns` / `fields`) draws it: the field's own renderer, its translated
   // label, and field-level security (`null` for a field the viewer may not
@@ -84,6 +109,8 @@ export function useObjectGridGenerateColumns({
     if (!objectSchema) return null;
     const settledFor = (field: unknown, row: Record<string, unknown> | undefined): boolean =>
       isDeadlineSettled(field as Parameters<typeof isDeadlineSettled>[0], row, { scope: predicateScope, fields: objectFields });
+    const related = relatedFaceOf(fieldName);
+    if (related) return related.readable ? relatedDraft(fieldName, related) : null;
     const field = objectSchema.fields?.[fieldName];
     if (!field) return null;
 
@@ -121,7 +148,7 @@ export function useObjectGridGenerateColumns({
       cell: (value: any, row: any) => pointerFace?.(row) ?? <CellRenderer value={value} field={fieldForCell} dependentValues={row} deadlineSettled={settledFor(fieldForCell, row)} inGridColumn />,
       sortable: field.sortable !== false,
     };
-  }, [objectSchema, objectFields, resolveFieldLabel, translateOptions, schema.objectName, perms, dataSource, predicateScope]);
+  }, [objectSchema, objectFields, resolveFieldLabel, translateOptions, schema.objectName, perms, dataSource, predicateScope, relatedFaceOf, relatedDraft]);
 
   const generateColumns = useCallback((): ObjectGridColumnDraft[] => {
     // objectui#11815 — the host's verdict on a declared deadline's
@@ -281,6 +308,8 @@ export function useObjectGridGenerateColumns({
       // first: `ObjectView`, `ObjectManager`, `FieldDesigner`. Pinned in
       // `authoredColumnsFls-6799.test.tsx`.
       const passesFieldGate = (entry: unknown): boolean => {
+        // A related column is asked of both objects; a name no object declares is not.
+        if (relatedFaceOf(entry)?.readable === false) return false;
         if (!perms?.isLoaded || !schema.objectName) return true;
         const fieldName = columnIdentity(entry);
         // No readable identity ⇒ nothing to ask the policy about.
@@ -345,7 +374,11 @@ export function useObjectGridGenerateColumns({
             // title") even when the field has a localized label (e.g. "申请标题")
             // on a non-English app.
             const authoredHeader = resolveColumnLabel(col.label, uiLanguage);
-            const rawHeader = resolveColumnLabel(objectFields?.[col.field]?.label, uiLanguage)
+            // A field of the related record is drawn by that field's own
+            // definition, whatever type the view authors for the column.
+            const related = relatedFaceOf(col);
+            const rawHeader = related?.label
+              || resolveColumnLabel(objectFields?.[col.field]?.label, uiLanguage)
               || col.field.charAt(0).toUpperCase() + col.field.slice(1).replace(/_/g, ' ');
             const header = authoredHeader
               || (schema.objectName ? resolveFieldLabel(schema.objectName, col.field, rawHeader) : rawHeader);
@@ -357,13 +390,13 @@ export function useObjectGridGenerateColumns({
             // Format hints (e.g. `text` + `format: 'phone'`) promote to the
             // richer renderer (PhoneCellRenderer) via the grid's one shared
             // resolve, `./cellRendererResolution` (objectui#8920).
-            const objectDefField = objectFields?.[col.field];
+            const objectDefField = related ? related.def : objectFields?.[col.field];
             // objectui#10657 — an untyped column while the object's field types
             // are unknown is WITHHELD: drawn as the mask, never as text, and
             // flagged masked (`isWithheldGridColumn`). No type is inferred for
             // it — a heuristic guess from the name or the values is exactly
             // how a credential field ended up drawn as text.
-            const withheld = isWithheldGridColumn(col.type, objectTypesPending);
+            const withheld = !related && isWithheldGridColumn(col.type, objectTypesPending);
             // ⭐ ANNOTATED, and the annotation is load-bearing (objectui#6004).
             // `objectSchema` is `useState<any>`, so `objectDefField?.type` is
             // `any` — and an `any` SPREAD into an object literal collapses the
@@ -373,7 +406,7 @@ export function useObjectGridGenerateColumns({
             // the producer vocabulary here stops `any` at this one boundary.
             const baseInferredType: string | null = withheld
               ? null
-              : col.type || objectDefField?.type || inferColumnType({ field: col.field }) || null;
+              : (related ? undefined : col.type) || objectDefField?.type || inferColumnType({ field: col.field }) || null;
             // objectui#6458 — the column-level `format` read is RETIRED. The
             // object-field fallback below is now the only road, which is what
             // every measured author already used.
@@ -481,7 +514,10 @@ export function useObjectGridGenerateColumns({
             const LinkContentRenderer = linkCellRenderer(inferredType, CellRenderer);
             // A `referenceVia` pointer column draws the record it names
             // (objectui#12608); `null` per row falls through to the faces below.
-            const pointerFace = withheld ? null : recordPointerFace(col.field, baseInferredType, objectDefField, dataSource);
+            // A related column draws through its own cell, whatever the row holds.
+            const pointerFace = related
+              ? (row: any) => <RelatedColumnCell face={related} row={row} insideLink={!!isLinked} inGridColumn />
+              : withheld ? null : recordPointerFace(col.field, baseInferredType, objectDefField, dataSource);
 
             // Auto-infer alignment from field type if not explicitly set. The link
             // cell below reads it too.
@@ -653,6 +689,7 @@ export function useObjectGridGenerateColumns({
               // is forwarded as the author wrote it and reaches the consumer as
               // a decision, not as an absence.
               ...(col.wrap !== undefined && { wrap: col.wrap }),
+              ...(related && relatedTableColumn(related, t)),
             };
           });
       }
@@ -663,11 +700,13 @@ export function useObjectGridGenerateColumns({
         .filter((fieldName) => passesFieldGate(fieldName))
         .filter((fieldName) => notWithheld(fieldName))
         .map((fieldName, colIndex) => {
-          const fieldDef = objectFields?.[fieldName];
+          // A field of the related record, as path A reads it.
+          const related = relatedFaceOf(fieldName);
+          const fieldDef = related ? related.def : objectFields?.[fieldName];
           // objectui#10657 — a bare field name carries no type of its own, so
           // while the object's field types are unknown it is WITHHELD (see
           // path A): the mask, no inferred type.
-          const withheld = isWithheldGridColumn(undefined, objectTypesPending);
+          const withheld = !related && isWithheldGridColumn(undefined, objectTypesPending);
           const rawFieldLabel = fieldDef?.label;
           const rawHeader = rawFieldLabel || fieldName.charAt(0).toUpperCase() + fieldName.slice(1).replace(/_/g, ' ');
           const header = schema.objectName ? resolveFieldLabel(schema.objectName, fieldName, rawHeader) : rawHeader;
@@ -742,7 +781,9 @@ export function useObjectGridGenerateColumns({
           // The face the value takes inside the link (objectui#11817).
           const LinkContentRenderer = linkCellRenderer(rendererType, CellRenderer);
           // A `referenceVia` pointer column (objectui#12608), as path A.
-          const pointerFace = withheld ? null : recordPointerFace(fieldName, declaredType, fieldDef, dataSource);
+          const pointerFace = related
+            ? (row: any) => <RelatedColumnCell face={related} row={row} insideLink={isPrimaryField} inGridColumn />
+            : withheld ? null : recordPointerFace(fieldName, declaredType, fieldDef, dataSource);
 
           if (isPrimaryField && LinkContentRenderer) {
             cellRenderer = (value: any, row: any) => {
@@ -791,6 +832,7 @@ export function useObjectGridGenerateColumns({
             ...(inferredAlign && { align: inferredAlign }),
             ...(cellRenderer && { cell: cellRenderer }),
             sortable: fieldDef?.sortable !== false,
+            ...(related && relatedTableColumn(related, t)),
           };
         });
     }
@@ -866,6 +908,7 @@ export function useObjectGridGenerateColumns({
         // future host having read the docs. Pinned as a byte-for-byte no-op on
         // that path in `inlineDataFls-6723.test.tsx`.
         const fieldsToShow = (schemaFields || Object.keys(inlineData[0])).filter((fieldName) => {
+          if (relatedFaceOf(fieldName)?.readable === false) return false;
           if (!perms?.isLoaded || !schema.objectName) return true;
           // Undeclared ⇒ host-joined / derived ⇒ not this gate's business.
           // `hasOwnProperty` rather than a truthiness read so an inherited
@@ -874,7 +917,9 @@ export function useObjectGridGenerateColumns({
           if (!Object.prototype.hasOwnProperty.call(objectFields ?? {}, fieldName)) return true;
           return perms.checkField(schema.objectName, fieldName, 'read');
         });
-        return fieldsToShow.map((fieldName) => {
+        return fieldsToShow.map((fieldName): ObjectGridColumnDraft => {
+          const related = relatedFaceOf(fieldName);
+          if (related) return relatedDraft(fieldName, related);
           const fieldDef = objectFields?.[fieldName];
           // objectui#10657 — a row key carries no type of its own, so while
           // the object's field types are unknown it is WITHHELD (see path A):
@@ -1024,7 +1069,7 @@ export function useObjectGridGenerateColumns({
     });
 
     return generatedColumns;
-  }, [objectSchema, objectFields, objectTypesPending, schemaFields, schemaColumns, dataConfig, hasInlineData, objectName, navigation.handleClick, executeAction, data, resolveFieldLabel, translateOptions, schema.objectName, perms, uiLanguage, dataSource, predicateScope, recordLinkAdornment, rowOpensRecord, synthesizeFieldColumn]);
+  }, [objectSchema, objectFields, objectTypesPending, schemaFields, schemaColumns, dataConfig, hasInlineData, objectName, navigation.handleClick, executeAction, data, resolveFieldLabel, translateOptions, schema.objectName, perms, uiLanguage, dataSource, predicateScope, recordLinkAdornment, rowOpensRecord, synthesizeFieldColumn, relatedFaceOf, relatedDraft, t]);
 
   return { generateColumns, synthesizeFieldColumn };
 }

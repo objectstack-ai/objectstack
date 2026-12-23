@@ -123,7 +123,7 @@ const es = {
       reseedAgain: 'Volver a cargar datos de ejemplo',
       purgeSampleData: 'Eliminar datos de ejemplo',
       purgeConfirm: '¿Eliminar los registros de ejemplo creados por este paquete? Los registros añadidos por los usuarios nunca se eliminan, y un registro de ejemplo del que dependen se conserva. Si un registro añadido solo enlaza con un registro de ejemplo eliminado, ese enlace queda vacío.',
-      purgeConfirmCloud: '¿Eliminar los registros de ejemplo creados por este paquete? Los registros que los usuarios hayan añadido bajo un registro de ejemplo pueden eliminarse con él.',
+      purgeConfirmCloud: '¿Eliminar los datos de ejemplo de esta aplicación? Los registros que usted ha añadido se conservan, y también los registros de ejemplo a los que pertenecen.',
       purgeSuccess: 'Se eliminaron {{count}} registro(s) de ejemplo.',
       purgeSuccess_one: 'Se eliminó {{count}} registro de ejemplo.',
       purgeSuccess_many: 'Se eliminaron {{count}} de registros de ejemplo.',

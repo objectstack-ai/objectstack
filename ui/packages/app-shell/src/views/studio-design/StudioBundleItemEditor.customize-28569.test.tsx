@@ -48,6 +48,9 @@ import * as React from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
+// Paid at collection as well (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
 
 const BASE = 'com.example.hotcrm';
 const PAIR = 'com.example.hotcrm.custom';
@@ -92,6 +95,12 @@ const mockClient = vi.hoisted(() => ({
     const draft = srv.drafts.get(opts.packageId ?? '')?.get(slot(type, name, opts.member));
     if (!draft) return null;
     return { type, name, item: srv.servedLocale === 'zh' ? translated(draft) : clone(draft), version: `v${srv.version}` };
+  }),
+  /** The published item as `/meta` serves it in the console's language: the pair's row over the base's. */
+  get: vi.fn(async (type: string, name: string) => {
+    const key = slot(type, name);
+    const row = srv.rows.get(PAIR)?.get(key) ?? srv.rows.get(BASE)?.get(key);
+    return row ? (srv.servedLocale === 'zh' ? translated(row) : clone(row)) : null;
   }),
   layered: vi.fn(async (type: string, name: string, opts: { packageId?: string; member?: string } = {}) => {
     srv.reads.push({ op: 'layered', type, name, opts: clone(opts) });
@@ -761,14 +770,12 @@ describe('a read-only base’s dataset draft is edited as stored on a zh-CN cons
     at(srv.drafts, PAIR).set(slot('dataset', 'opportunity_metrics'), pendingDraft());
   });
 
-  it('the designer is handed the stored draft, not the translated read, and an edit saves source labels', async () => {
+  it('the designer shows the names as this language reads them, and an edit saves source labels', async () => {
     mount({ type: 'dataset', name: 'opportunity_metrics', listedPair: PAIR });
-    // Red on base: the buffer was the served draft, `商机指标 | 商机数 | 总金额`.
+    // objectstack#43802 — shown in the console's language, over a buffer that is the stored draft.
     await waitFor(
       () =>
-        expect(screen.getByTestId('designer-probe-labels')).toHaveTextContent(
-          'Opportunity Metrics | Opportunities | Total Amount',
-        ),
+        expect(screen.getByTestId('designer-probe-labels')).toHaveTextContent('商机指标 | 商机数 | 总金额'),
       { timeout: 8000 },
     );
     // The stored draft is read at the draft read's address: the pair.

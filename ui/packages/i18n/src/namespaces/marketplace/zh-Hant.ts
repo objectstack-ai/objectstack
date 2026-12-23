@@ -78,7 +78,7 @@ const zhHant = {
         reseedAgain: '重新載入示例資料',
         purgeSampleData: '清除示例資料',
         purgeConfirm: '刪除此應用預置的示例記錄？使用者新增的記錄不會被刪除，它們依賴的示例記錄會保留。如果新增的記錄只是關聯到被刪除的示例記錄，該關聯會被清空。',
-        purgeConfirmCloud: '刪除此應用預置的示例記錄？使用者在示例記錄下新增的記錄可能會隨之一起刪除。',
+        purgeConfirmCloud: '刪除此應用的示例資料？您新增的記錄會保留，它們所屬的示例記錄也會保留。',
         purgeSuccess: '已刪除 {{count}} 條示例記錄。',
         purgeSuccess_one: '已刪除 {{count}} 條示例記錄。',
         purgeSuccess_other: '已刪除 {{count}} 條示例記錄。',

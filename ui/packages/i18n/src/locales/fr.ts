@@ -325,6 +325,9 @@ const fr = {
       copy: 'Copier la valeur',
       show: 'Afficher le code QR',
       hide: 'Masquer le code QR',
+      alt: 'Code QR',
+      tooLong: 'Cette valeur est trop longue pour un code QR.',
+      failed: 'Le code QR n’a pas pu être dessiné. Masquez-le puis affichez-le à nouveau pour réessayer.',
     },
     // The scan button text and lookup fields show inside the mobile shell.
     scan: {
@@ -805,6 +808,11 @@ const fr = {
     yes: "Oui",
     no: "Non",
     systemFields: "Système",
+    // A column that shows a field of the related record.
+    relatedColumn: {
+      noAccess: "Accès refusé",
+      sortUnsupported: "Le tri par un champ associé n’est pas encore pris en charge",
+    },
     // objectui#10881 — the grouped grid's two refusals: over a data source
     // that cannot answer the group header query, and over rows a host
     // handed in while declaring them one page of more. `queryGroupHeaders`
@@ -1935,6 +1943,34 @@ const fr = {
         last_30_days: "30 derniers jours",
         last_90_days: "90 derniers jours",
         next_30_days: "30 prochains jours",
+      },
+      bound: {
+        tomorrow: "Demain",
+        now: "Maintenant",
+        week_start: "Début de cette semaine",
+        week_end: "Fin de cette semaine",
+        month_start: "Début de ce mois",
+        month_end: "Fin de ce mois",
+        quarter_start: "Début de ce trimestre",
+        quarter_end: "Fin de ce trimestre",
+        year_start: "Début de cette année",
+        year_end: "Fin de cette année",
+        last_week_start: "Début de la semaine dernière",
+        last_week_end: "Fin de la semaine dernière",
+        last_month_start: "Début du mois dernier",
+        last_month_end: "Fin du mois dernier",
+        last_quarter_start: "Début du trimestre dernier",
+        last_quarter_end: "Fin du trimestre dernier",
+        last_year_start: "Début de l'année dernière",
+        last_year_end: "Fin de l'année dernière",
+        next_week_start: "Début de la semaine prochaine",
+        next_week_end: "Fin de la semaine prochaine",
+        next_month_start: "Début du mois prochain",
+        next_month_end: "Fin du mois prochain",
+        next_quarter_start: "Début du trimestre prochain",
+        next_quarter_end: "Fin du trimestre prochain",
+        next_year_start: "Début de l'année prochaine",
+        next_year_end: "Fin de l'année prochaine",
       },
     },
     total: "Total",

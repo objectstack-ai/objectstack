@@ -83,7 +83,7 @@ const zh = {
         reseedAgain: '重新加载示例数据',
         purgeSampleData: '清除示例数据',
         purgeConfirm: '删除此应用预置的示例记录？用户添加的记录不会被删除，它们依赖的示例记录会保留。如果添加的记录只是关联到被删除的示例记录，该关联会被清空。',
-        purgeConfirmCloud: '删除此应用预置的示例记录？用户在示例记录下添加的记录可能会随之一起删除。',
+        purgeConfirmCloud: '删除此应用的示例数据？您添加的记录会保留，它们所属的示例记录也会保留。',
         purgeSuccess: '已删除 {{count}} 条示例记录。',
         purgeSuccess_one: '已删除 {{count}} 条示例记录。',
         purgeSuccess_other: '已删除 {{count}} 条示例记录。',

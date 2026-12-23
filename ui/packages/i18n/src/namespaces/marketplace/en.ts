@@ -81,7 +81,7 @@ const en = {
         reseedAgain: 'Re-seed sample data',
         purgeSampleData: 'Purge sample data',
         purgeConfirm: 'Delete the sample records this package seeded? Records people added are never deleted, and a sample record they depend on stays. A link from an added record to a deleted sample record is emptied.',
-        purgeConfirmCloud: 'Delete the sample records this package seeded? Records people added under a sample record can be deleted with it.',
+        purgeConfirmCloud: 'Remove this app\'s sample data? Records you added are kept, and so are the sample records they belong to.',
         purgeSuccess: 'Removed {{count}} sample record(s).',
         purgeSuccess_one: 'Removed {{count}} sample record.',
         purgeSuccess_other: 'Removed {{count}} sample records.',
