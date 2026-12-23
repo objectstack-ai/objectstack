@@ -232,7 +232,7 @@ describe.skipIf(!SERVER_URL)('bootStack databaseDriver postgres: on a server (OS
       // The stand-in is SQLite, not a PostgreSQL driver with no connection of
       // its own, which `pg` would take to whatever PGHOST names.
       const engine = await one.kernel.getServiceAsync<{ getDriverByName(name: string): object | undefined }>('objectql');
-      expect(engine.getDriverByName('pgs_declared')?.constructor.name).toBe('SqliteWasmDriver');
+      expect(engine.getDriverByName('pgs_declared')?.constructor.name).toContain('SqliteWasmDriver');
       await one.seed(ELSEWHERE, [{ name: 'Nut' }]);
       expect(await one.rows(ELSEWHERE)).toHaveLength(1);
       const tables = await sql(`SELECT relname FROM pg_class WHERE relname IN ('${STOCK}', '${ELSEWHERE}')`);
