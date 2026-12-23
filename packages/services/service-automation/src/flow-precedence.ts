@@ -63,7 +63,8 @@
 // shipped flow of it is hr's own item (the one verdict the reads and the
 // registry hydration ask, handed in as `ownItemOf`). hr then holds the name
 // beside crm, so each gets its own slot and both are armed; hr's is armed as
-// the environment-authored row it is (`runtime`). Before, the one-owner
+// the environment-authored row it is (`runtime`). [#42773] Two packages' own
+// stored flows of a name no package ships are two such slots. Before, the one-owner
 // precedence below met a name the resolver refuses and armed neither. A row
 // the verdict declines (a co-owner of crm's namespace, a dependent, a
 // package with no namespace, one declaring `overrides`) never reaches this
@@ -184,9 +185,10 @@ function slotOwners(
     if (candidates.size + ownHolders.size < 2) return [];
     const loaderOwners = [...candidates].filter((packageId) => packagedFlowOwner(name, packageId) === packageId);
     // [#34402 ruling A, #41306] A package's own stored item beside a package
-    // that ships the name is a holder of its own: one slot each. With no
-    // shipper armed beside it, the one-owner precedence answers, as before.
-    if (ownHolders.size === 0 || loaderOwners.length === 0) return loaderOwners.sort();
+    // that ships the name is a holder of its own: one slot each. [#42773] So
+    // are two packages' own stored items with no shipper armed beside them.
+    // A lone one keeps the one-owner precedence, as before.
+    if (ownHolders.size === 0 || (loaderOwners.length === 0 && ownHolders.size < 2)) return loaderOwners.sort();
     return [...new Set([...loaderOwners, ...ownHolders])].sort();
 }
 

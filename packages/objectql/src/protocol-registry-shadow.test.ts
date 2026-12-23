@@ -47,8 +47,7 @@ const sysMetadataObject = {
         // this minimal stub. Nothing noticed while an undeclared write key just
         // travelled on to the driver; the declared-field door judges the payload
         // against this map, so the omission now shows up as the fixture defect
-        // it always was. (`sys_metadata_history` genuinely carries none, so its
-        // sibling stub below is left alone.)
+        // it always was. The history stub below declares it too.
         package_id: { name: 'package_id', label: 'Package', type: 'text' as const },
         metadata: { name: 'metadata', label: 'Body', type: 'textarea' as const },
         checksum: { name: 'checksum', label: 'Checksum', type: 'text' as const, maxLength: 71 },
@@ -75,6 +74,8 @@ const sysMetadataHistoryObject = {
         change_note: { name: 'change_note', label: 'Note', type: 'textarea' as const },
         source: { name: 'source', label: 'Source', type: 'text' as const },
         organization_id: { name: 'organization_id', label: 'Org', type: 'text' as const },
+        // As the real object declares it: a version of an `app` records its package (#42948).
+        package_id: { name: 'package_id', label: 'Package', type: 'text' as const },
         recorded_by: { name: 'recorded_by', label: 'By', type: 'text' as const },
         recorded_at: { name: 'recorded_at', label: 'At', type: 'datetime' as const, required: true },
     },

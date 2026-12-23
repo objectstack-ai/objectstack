@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
+  deriveFilterColumns,
   deriveLookupColumns,
   LOOKUP_ROW_MAX_FIELDS,
   lookupRowFieldCandidates,
@@ -153,5 +154,26 @@ describe('lookup candidate row fields (objectstack#40008, ruling A)', () => {
       'verified',
       'a',
     ]);
+  });
+});
+
+describe('deriveFilterColumns', () => {
+  it('maps each typed column to its filter input and leaves out what cannot be filtered', () => {
+    expect(
+      deriveFilterColumns([
+        'name',
+        { field: 'stage', label: 'Stage', type: 'select' },
+        { field: 'amount', label: 'Amount', type: 'currency' },
+        { field: 'closed_at', type: 'datetime' },
+        { field: 'account', type: 'lookup' },
+        { field: 'odd', type: 'constructor' },
+        { field: 'untyped' },
+      ]),
+    ).toEqual([
+      { field: 'stage', label: 'Stage', type: 'select' },
+      { field: 'amount', label: 'Amount', type: 'number' },
+      { field: 'closed_at', label: undefined, type: 'date' },
+    ]);
+    expect(deriveFilterColumns(undefined)).toEqual([]);
   });
 });

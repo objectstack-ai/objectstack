@@ -197,16 +197,20 @@ type RollbackMetaItemRequest = {
     /**
      * [ADR-0150 D3/D4, #32905] The package whose row this rollback restores,
      * as the `/layers` read names its package (`?package=` on the REST door).
-     * Read for a type stored per `(package, name)` only (refused `400` on
-     * any other type): its own row, its `.custom` pair's declared override,
+     * Read for a type the history doors address by package only
+     * (`PACKAGE_ADDRESSED_HISTORY_META_TYPES`; refused `400` on any other
+     * type): its own row, its `.custom` pair's declared override,
      * or the package-less row its read falls back to; the version must be
      * that holder's — one attributed to no package, or to the environment,
      * only while it is the name's sole slot. Absent, a name two row slots
      * hold is refused `409` naming every holder, before anything is written,
      * except where the read naming no package serves the row-held base
      * ({@link packagelessRowHeldBaseAddress}): there the base's slot is
-     * restored, as naming the base restores it. A name the bare plain read
-     * refuses is refused `409` the same way. A name one holder holds, named
+     * restored, as naming the base restores it. For a type stored per
+     * `(package, name)`, a name the bare plain read refuses is refused `409`
+     * the same way. [#42948] So is a name an enabled
+     * package ships beside another package's own stored item of it
+     * ({@link refuseRollbackBesideOwnItemHolders}). A name one holder holds, named
      * bare, restores a version of that holder's slot (its own, the
      * environment's, or one attributed to no package); a version recorded as
      * another package's (a holder whose row was deleted) answers `404
@@ -263,6 +267,13 @@ type DeleteMetaItemRequest = {
      * removes the package-unbound draft where one is stored.
      */
     packageId?: string | null;
+    /**
+     * Server-stated: why the holders of the name are not judged
+     * (`protocol-held-name.ts`). `move-in`: the same step puts the same
+     * definition back in its package. `uninstall`: the package goes, and an
+     * app's uninstall is not judged. No request body reaches it.
+     */
+    heldNameExemption?: 'move-in' | 'uninstall';
 };
 
 // Shared with `protocol.ts` and the sibling preamble modules; module-private before the move.
