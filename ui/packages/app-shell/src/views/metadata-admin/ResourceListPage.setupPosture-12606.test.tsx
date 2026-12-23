@@ -15,6 +15,10 @@ import * as React from 'react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 // The activation column waits on `audienceAnchorsOf`'s dynamic import of this
 // exact specifier; loaded here so its cost lands in the import phase.
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
 import '@objectstack/spec/identity';
 
 const TYPE = 'position';
@@ -26,12 +30,7 @@ const ITEMS: Record<string, unknown>[] = [
 
 /** Stable singleton — the page's load effect keys on the client identity. */
 const CLIENT = {
-  list: async (type: string) =>
-    type === 'package'
-      ? [{ manifest: { id: 'com.example.showcase', scope: 'project', name: 'Showcase' } }]
-      : type === TYPE
-        ? ITEMS
-        : [],
+  list: async (type: string) => (type === TYPE ? ITEMS : []),
 };
 
 const ENTRY = { type: TYPE, label: 'Position', domain: 'security', allowEnvironmentOverlay: false, allowRuntimeCreate: true };
