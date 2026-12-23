@@ -243,10 +243,33 @@ export interface RowTableRowActionParam {
 
 /**
  * One `row-table` row action (objectstack#40180): an entry of the row's
- * trailing "⋮" menu, run through the page's action runner as the page
- * button's `url` or `api` action.
+ * trailing "⋮" menu, run through the page's action runner.
  */
-export interface RowTableRowAction {
+export type RowTableRowAction = RowTableRequestRowAction | RowTableObjectRowAction;
+
+/**
+ * A row action that runs an action an object declares (objectstack#41401), on the
+ * `object` record whose id the row holds at `recordId`. The declaration carries the
+ * rest: confirmation, inputs, result dialog, success message, permissions.
+ */
+export interface RowTableObjectRowAction {
+  /** A snake_case id, unique in the block. */
+  name: string;
+  type: 'object_action';
+  /** The object that declares the action. */
+  object: string;
+  /** The declared action's `name`. */
+  action: string;
+  /** A dotted path into the row: the id of the `object` record the action runs on. */
+  recordId: string;
+  /** The menu entry's text; the declared action's own label when omitted. */
+  label?: I18nLabel;
+  /** CEL over the row as `record`; every row that holds an id offers it when omitted. */
+  visible?: ExpressionWire;
+}
+
+/** A row action the page writes out itself: the page button's `url` or `api` action. */
+export interface RowTableRequestRowAction {
   /** A snake_case id, unique in the block. */
   name: string;
   label: I18nLabel;

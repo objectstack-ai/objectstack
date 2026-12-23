@@ -10,6 +10,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { KEYS_PER_FILTER, REFUSED_KEY_LIMIT, SyncDeleteMarker } from './sync-delete-mark.js';
+import { SyncSourceRows, syncSourceOf } from './sync-source-identity.js';
 import type { ConnectorPullProtocol } from './connector-pull.js';
 
 type Rec = Record<string, unknown>;
@@ -28,7 +29,7 @@ function recording(answer: (where: Rec) => Rec[] = () => [], deletedField?: stri
         async updateData(request: Rec) { updates.push(request); return {}; },
     } as unknown as ConnectorPullProtocol;
     const marker = new SyncDeleteMarker({
-        protocol, mapping: 'm', targetObject: 'copy', policy: { policy: 'mark', ...(deletedField ? { deletedField } : {}) },
+        protocol, rows: new SyncSourceRows(syncSourceOf('m')), targetObject: 'copy', policy: { policy: 'mark', ...(deletedField ? { deletedField } : {}) },
         readContext: { isSystem: true }, writeContext: { isSystem: true }, runStartedAt: '2026-01-01T00:00:00.000Z',
     });
     return { marker, finds, updates };
@@ -85,7 +86,7 @@ describe('[ADR-0153 D3] SyncDeleteMarker — a batch\'s keys go into a find a bo
 
 describe('[ADR-0153 D3] SyncDeleteMarker — a mark that fails part-way keeps its count', () => {
     it('counts each row as it is written, so the run is closed with the rows it stamped', async () => {
-        const at = recording((where) => (JSON.stringify(where).includes('"$lt"') ? [{ id: 'a' }, { id: 'b' }, { id: 'c' }] : []));
+        const at = recording((where) => (JSON.stringify(where).includes('"$lt"') ? ['a', 'b', 'c'].map((id) => ({ id, _sync_source_package: '_env' })) : []));
         let calls = 0;
         const update = at.marker['init'].protocol.updateData.bind(at.marker['init'].protocol);
         at.marker['init'].protocol.updateData = async (request: never) => {

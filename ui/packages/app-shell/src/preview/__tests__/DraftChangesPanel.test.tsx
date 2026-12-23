@@ -268,7 +268,7 @@ describe('DraftChangesPanel — /meta routes are addressed in the singular', () 
 /**
  * objectstack#29691 — reviewing a read-only base's `.custom` pair, the sheet
  * says where the changes are saved, in the one sentence the item header
- * shares: 保存到 BASE 的定制. Rendered through the real i18next hook and the
+ * shares: 保存到BASE的定制. Rendered through the real i18next hook and the
  * shipped packs.
  */
 describe('DraftChangesPanel — names the base whose customizations it saves (objectstack#29691)', () => {
@@ -283,9 +283,9 @@ describe('DraftChangesPanel — names the base whose customizations it saves (ob
     );
   }
 
-  it('says 保存到 HotCRM 的定制 under the title for a pair, in zh', async () => {
+  it('says 保存到HotCRM的定制 under the title for a pair, in zh', async () => {
     renderIn('zh', { customizationOf: 'HotCRM' });
-    await waitFor(() => expect(screen.getByTestId('draft-changes-saved-to')).toHaveTextContent(/^保存到 HotCRM 的定制$/));
+    await waitFor(() => expect(screen.getByTestId('draft-changes-saved-to')).toHaveTextContent(/^保存到HotCRM的定制$/));
   });
 
   it('says “Saved to HotCRM’s customizations” in en', async () => {
