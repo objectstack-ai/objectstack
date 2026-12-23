@@ -30,6 +30,9 @@ import { MemoryRouter } from 'react-router-dom';
 // The switch column waits on `audienceAnchorsOf`'s dynamic import of this exact
 // specifier. Loaded here, its cost lands in the import phase rather than inside
 // a `findBy` window (AGENTS.md, test discipline).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 import '@objectstack/spec/identity';
 // The page reaches `celAuthoring`'s dynamic `@objectstack/lint` import; its
 // first load is paid here, at collection, never inside a case's clock
@@ -60,21 +63,24 @@ const ITEMS: Record<string, unknown>[] = [
 /** Stable singleton — the page's load effect keys on the client identity. */
 const CLIENT = {
   list: async (type: string) =>
-    type === 'package'
-      ? [{ manifest: { id: PROJECT_PKG, scope: 'project', name: 'Showcase' } }]
-      : type === TYPE
-        ? ITEMS
-        : type === 'position'
-          ? POSITIONS
-          : type === 'capability'
-            ? CAPABILITIES
-            : [],
+    type === TYPE
+      ? ITEMS
+      : type === 'position'
+        ? POSITIONS
+        : type === 'capability'
+          ? CAPABILITIES
+          : [],
 };
 
 const ENTRY = { type: TYPE, label: 'Permission Set', allowEnvironmentOverlay: false, allowRuntimeCreate: true };
 const POSITION_ENTRY = { type: 'position', label: 'Position', allowEnvironmentOverlay: false, allowRuntimeCreate: true };
 // The served `capability` entry: no runtime write channel at all (code-only, ADR-0126 §3).
 const CAPABILITY_ENTRY = { type: 'capability', label: 'Capability', allowEnvironmentOverlay: false, allowRuntimeCreate: false };
+
+/** The package summary the page takes its scope from (objectstack#43259). */
+vi.mock('../studio-design/packageSummaryRead', () => ({
+  fetchPackageSummaries: async () => [{ id: PROJECT_PKG, name: 'Showcase', writable: true, namespace: null }],
+}));
 
 vi.mock('./useMetadata', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),

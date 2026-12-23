@@ -2875,7 +2875,7 @@ async function selfTest() {
     ]) {
       assert(artifactPatternMatches(pattern, name) === want, `#31914: download pattern ${pattern} ${want ? 'matches' : 'does not match'} ${name}, as minimatch reads it`);
     }
-    const EMIT_GUARD = `      - name: Attest this shard ran and passed\n        if: ${SEED_ONLY_CREDENTIAL_IF}\n        run: |\n          node scripts/check-shard-attestation.mjs --emit \\\n            --job test`;
+    const EMIT_GUARD = `      - name: Attest this shard ran and passed\n        if: ${SEED_ONLY_CREDENTIAL_IF}\n        run: |\n          node scripts/check-shard-attestation.mjs --emit \\\n            --job dogfood`;
     const UPLOAD_GUARD = `      - name: Publish this shard's attestation\n        if: ${SEED_ONLY_CREDENTIAL_IF}\n        uses: actions/upload-artifact@`;
     assert(
       (await fixture('if: on the credential step', (s) => s.replace(EMIT_GUARD, EMIT_GUARD.replace(SEED_ONLY_CREDENTIAL_IF, 'always()')))).problems.some((p) => p.includes('guards its attestation steps with an if:')),
@@ -2884,7 +2884,7 @@ async function selfTest() {
 
     // ── #31519: the borrowed push's two admitted spellings, and only those ──
     battery('#31519 a borrowed push: the gate skip and the seed-only credential guard');
-    assert(good.includes(EMIT_GUARD) && good.includes(UPLOAD_GUARD), "#31519: ci.yml's test pair carries the seed-only guard on both steps (the anchors below)");
+    assert(good.includes(EMIT_GUARD) && good.includes(UPLOAD_GUARD), "#31519: ci.yml's dogfood pair carries the seed-only guard on both steps (the anchors below)");
     assert(
       (await fixture('a seed-only guard on one step only', (s) => s.replace(UPLOAD_GUARD, UPLOAD_GUARD.replace(`        if: ${SEED_ONLY_CREDENTIAL_IF}\n`, '')))).problems.some((p) => p.includes('on BOTH steps')),
       '#31519: the seed-only guard on the credential step but not its upload ⇒ red',
@@ -2898,11 +2898,11 @@ async function selfTest() {
       "#31519: `== 'false'` (an empty output would withhold the credential) ⇒ red",
     );
     assert(
-      (await fixture('a seed-only guard without the probe in needs', (s) => s.replace('    needs: [filter, test-plan, queue-verdict]\n', '    needs: [filter, test-plan]\n'))).problems.some((p) => p.includes("guards its attestation pair on needs.queue-verdict without listing")),
+      (await fixture('a seed-only guard without the probe in needs', (s) => s.replace('    needs: [filter, queue-verdict]\n', '    needs: [filter]\n'))).problems.some((p) => p.includes("guards its attestation pair on needs.queue-verdict without listing")),
       '#31519: a credential guard on an output the job cannot read ⇒ red',
     );
     const GATE_IF = `    if: ${BORROWED_PUSH_GATE_IF}\n`;
-    assert(good.split(GATE_IF).length - 1 >= 2, "#31519: ci.yml's test-gate and dogfood-gate carry the borrowed-push if: (the anchors below)");
+    assert(good.includes(GATE_IF), "#31519: ci.yml's dogfood-gate carries the borrowed-push if: (the anchor below)");
     assert(
       (await fixture('a gate skipped on any push', (s) => s.replace(GATE_IF, "    if: always() && github.event_name != 'push'\n"))).problems.some((p) => p.includes('is an aggregate gate but its job-level if:')),
       '#31519: a gate skipped on every push, not only a covered one ⇒ red',
@@ -2912,7 +2912,7 @@ async function selfTest() {
       '#31519: the borrowed conjunct does not license dropping always() ⇒ red',
     );
     assert(
-      (await fixture('a borrowed gate without the probe in needs', (s) => s.replace('    needs: [test, filter, test-plan, queue-verdict]\n', '    needs: [test, filter, test-plan]\n'))).problems.some((p) => p.includes("reads needs.queue-verdict in its if: without listing")),
+      (await fixture('a borrowed gate without the probe in needs', (s) => s.replace('    needs: [dogfood, dogfood-verify, filter, queue-verdict]\n', '    needs: [dogfood, dogfood-verify, filter]\n'))).problems.some((p) => p.includes("reads needs.queue-verdict in its if: without listing")),
       '#31519: a gate reading an output it cannot see ⇒ red',
     );
 
@@ -2934,11 +2934,11 @@ async function selfTest() {
       '#26084: a gate that is not handed the plan result ⇒ red',
     );
     assert(
-      await planProblem('the gate loses the plan job from needs', (s) => s.replace('    needs: [test, filter, test-plan, queue-verdict]\n', '    needs: [test, filter, queue-verdict]\n'), "plan job 'test-plan'", '#26084'),
+      await planProblem('the gate loses the plan job from needs', (s) => s.replace('    needs: [test, filter, test-plan]\n', '    needs: [test, filter]\n'), "plan job 'test-plan'", '#26084'),
       '#26084: a gate that cannot read the plan job ⇒ red',
     );
     assert(
-      await planProblem('the test job loses the plan job from needs', (s) => s.replace('    needs: [filter, test-plan, queue-verdict]\n', '    needs: [filter, queue-verdict]\n'), "does not list 'test-plan'", '#26084'),
+      await planProblem('the test job loses the plan job from needs', (s) => s.replace('    needs: [filter, test-plan]\n', '    needs: filter\n'), "does not list 'test-plan'", '#26084'),
       '#26084: a matrix built from a job it does not need ⇒ red',
     );
     assert(

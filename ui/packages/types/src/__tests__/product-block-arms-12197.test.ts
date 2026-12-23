@@ -227,6 +227,26 @@ describe('product-page block arms (objectui#12197)', () => {
     });
   });
 
+  describe('row-table message from the answer (objectstack#41478)', () => {
+    const demote = (extra: Record<string, unknown>) =>
+      RowTableRowActionSchema.safeParse({ name: 'demote', label: 'Make member', type: 'api', target: '/api/v1/x', ...extra });
+
+    it('accepts a dotted path, alone or beside a success message', () => {
+      expect(demote({ resultMessage: 'adminAccessNote' }).success).toBe(true);
+      expect(demote({ resultMessage: 'access.note', successMessage: 'Now a member' }).success).toBe(true);
+    });
+
+    it.each([
+      ['a sentence', { resultMessage: 'Now a member' }],
+      ['a hole', { resultMessage: '{{ result.note }}' }],
+      ['blank', { resultMessage: '' }],
+      ['not a string', { resultMessage: { en: 'note' } }],
+      ['on a url action, which toasts nothing', { type: 'url', target: '/x', resultMessage: 'note' }],
+    ])('refuses %s, at the key', (_what, extra) => {
+      expect(demote(extra).error?.issues.map((issue) => issue.path.join('.'))).toEqual(['resultMessage']);
+    });
+  });
+
   describe('row-table constant body fields (objectstack#41479)', () => {
     const setRole = (extra: Record<string, unknown>) =>
       RowTableRowActionSchema.safeParse({

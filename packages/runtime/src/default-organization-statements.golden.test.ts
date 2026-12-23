@@ -242,6 +242,41 @@ describe('[#24523] statements per warm request: an organization-owned admin gran
   });
 });
 
+describe('[#43392] statements per warm request: a person who holds a position pays no statement more', () => {
+  it('⭐ a position held in the active organization: get-session 8 and the data read 10, each user row read as often as without it', async () => {
+    const userReads = async () => {
+      const out: Record<string, number> = {};
+      for (const path of [GET_SESSION, DATA_READ]) {
+        out[path] = (await request(path)).sql.filter((s) => /from `sys_user`/.test(s)).length;
+      }
+      return out;
+    };
+    await warm();
+    const withoutPosition = await userReads();
+
+    const [user] = await find('sys_user', { email: DEV_ADMIN.email });
+    const [organization] = await find('sys_organization');
+    const assignment = await engine.insert('sys_user_position', {
+      user_id: user.id, position: 'pin_position_43392', organization_id: organization.id,
+    }, { context: SYS });
+    try {
+      // PREMISE: the row applies to the request, and its title is the formula
+      // a read naming no column pays a `sys_user` statement for.
+      const session = await request(GET_SESSION);
+      expect(session.body?.user?.positions).toContain('pin_position_43392');
+      expect((await find('sys_user_position', { id: assignment.id }))[0]?.display_title).toMatch(/ → pin_position_43392$/);
+
+      expect(await warm()).toEqual({
+        [GET_SESSION]: { count: WARM[GET_SESSION], organization: 0 },
+        [DATA_READ]: { count: WARM[DATA_READ], organization: 0 },
+      });
+      expect(await userReads()).toEqual(withoutPosition);
+    } finally {
+      await engine.delete('sys_user_position', { where: { id: assignment.id }, context: SYS });
+    }
+  });
+});
+
 describe('[#24523 / #21868] a sys_organization write retires the memoised Default Organization', () => {
   it('⭐ the Default Organization deleted and recreated: the next request reads the new id', async () => {
     const [old] = await find('sys_organization', { slug: 'default' });

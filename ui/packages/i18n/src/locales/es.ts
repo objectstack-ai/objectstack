@@ -2492,6 +2492,17 @@ const es = {
         sms: "Invitación por SMS",
         temporary: "Contraseña de un solo uso",
       },
+      notSavedTitle: "Importado, pero parte de la fila no se guardó",
+      notSaved: {
+        fields: "Campos",
+        positions: "Puestos",
+        manager: "Responsable",
+        notAllowed: "no puede modificarlo",
+        duplicate: "el valor ya está en uso",
+        notFound: "no encontrado",
+        unreadable: "no se pudo leer la celda",
+      },
+      ignoredTitle: "Columnas que la importación no guardó y cuántas filas tenían un valor",
     },
     ai: {
       pendingDrafts: {
@@ -2755,6 +2766,7 @@ const es = {
       },
     },
     initializing: "Abriendo su consola…",
+    wakingEnvironment: "Activando su entorno… La primera apertura puede tardar alrededor de medio minuto.",
     skipToContent: "Saltar al contenido",
     breadcrumb: {
       system: "Sistema",
@@ -2914,6 +2926,10 @@ const es = {
     error: {
       connectionFailed: "No se puede conectar al servidor",
       checkServer: "Compruebe su conexión de red o que el backend esté en ejecución.",
+      notAnswering: "Tras {{seconds}} segundos de espera, el entorno sigue sin responder.",
+      notAnsweringStatus: "Tras {{seconds}} segundos de espera, el entorno sigue sin responder (HTTP {{status}}).",
+      refusedStatus: "El servidor rechazó la solicitud (HTTP {{status}}).",
+      unreadable: "No se pudo leer la respuesta del servidor.",
     },
     actions: {
       retry: "Reintentar",
@@ -5139,6 +5155,7 @@ const es = {
       dataset: 'Conjunto de datos',
       metrics: 'Métricas',
       noAddedFilter: 'Sin filtro añadido a la definición del conjunto de datos',
+      nonMetricReading: 'No es una métrica definida',
     },
     recordCitations: {
       title: 'Citado de registros',

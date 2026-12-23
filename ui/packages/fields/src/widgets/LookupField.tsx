@@ -189,6 +189,10 @@ const DEFAULT_DISPLAY_FIELD = 'name';
  * it does for that row. Nothing else moves: the value, the description and the record the
  * option carries (what `onSelectRecord` receives) are the row as served.
  *
+ * The option carries the row's fields beside its own `value` and `label`, and
+ * its own two win: a field of either name is read off the record
+ * (`optionRecord`), not off the option.
+ *
  * @param displayField the lookup field's DECLARED `displayField` (or
  *   `reference_field`), `undefined` when it declares none — never the
  *   {@link DEFAULT_DISPLAY_FIELD} fallback, which would rank a guess above the
@@ -229,11 +233,26 @@ function recordToOption(
     shown.externalId ??
     String(val);
   const description = descriptionField ? record[descriptionField] : undefined;
-  const option = { value: val, label: String(label), description, ...record };
-  // A row field literally named `label` wins the spread above. When a field was
-  // withheld, the label built from the shown row stands instead, so a denied
-  // `label` field cannot come back through the spread.
-  return shown === record ? option : { ...option, label: String(label) };
+  // The option's own `value` and `label` go on AFTER the row, so a row field of
+  // either name replaces neither (objectstack#43251): `value` is what the pick
+  // stores as the reference, and `label` is the title built above. The row
+  // itself, those fields included, stays readable through `optionRecord`.
+  const option: LookupOption = { description, ...record, value: val, label: String(label) };
+  if (record && typeof record === 'object') OPTION_RECORDS.set(option, record);
+  return option;
+}
+
+/** The row each option `recordToOption` built stands for. */
+const OPTION_RECORDS = new WeakMap<LookupOption, Record<string, unknown>>();
+
+/**
+ * The record behind `option`, every field under its own name, or `undefined`
+ * for an authored option, which stands for no record. A field named `value` or
+ * `label` is read here, never off the option: there those two keys are the
+ * option's own.
+ */
+function optionRecord(option: LookupOption): Record<string, unknown> | undefined {
+  return OPTION_RECORDS.get(option);
 }
 
 /**
@@ -1395,8 +1414,8 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
    * #2150). `selectedOptions` consults `pickedOptions` in `findOption`. The
    * row is kept, not `option`: an option built before the referenced object's
    * schema loaded carries a label frozen on the no-schema path, and it cannot
-   * be rebuilt from itself, because `recordToOption` spreads the row over the
-   * label it builds (objectui#10559).
+   * be rebuilt from itself, because its `value` and `label` stand where the
+   * row's fields of those names were (objectui#10559).
    *
    * An authored static option has no row and keeps nothing: `findOption` reads
    * the authored list first, on every render.
@@ -1422,7 +1441,9 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
         }
       } else {
         if (referenceTo) pushRecentLookupId(referenceTo, option.value, perms.userId);
-        if (onSelectRecord) onSelectRecord(option, { sourceFields: refObjectSchema?.fields ?? null });
+        if (onSelectRecord) {
+          onSelectRecord(option, { sourceFields: refObjectSchema?.fields ?? null, record: optionRecord(option) ?? null });
+        }
         else {
           onChange(option.value);
           fillDeclaredTargets(row);
@@ -1498,7 +1519,7 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
       rememberPickedRecords(referenceTo, records, idField, refObjectSchema ?? undefined);
       onSelectRecord(
         recordToOption(row, declaredDisplayField, idField, effectiveDescriptionField, refObjectSchema, perms, referenceTo),
-        { sourceFields: refObjectSchema?.fields ?? null },
+        { sourceFields: refObjectSchema?.fields ?? null, record: row },
       );
       if (commitsCell) onCommit?.();
     },
@@ -1847,7 +1868,7 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
       // The option with its relations as the server served them — every other
       // key reads exactly as it did before `$expand` (objectui#10223).
       const served = previewRows.get(String(option.value));
-      const row = served ? { ...option, ...served } : option;
+      const row = { ...option, ...(served ?? optionRecord(option)) };
       const byField = new Map(readablePreviewColumns.map((c) => [c.field, c]));
       const shown = pickLookupRowFields(
         row as Record<string, unknown>,

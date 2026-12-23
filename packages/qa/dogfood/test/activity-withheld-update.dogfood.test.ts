@@ -63,6 +63,14 @@ function changeKeys(row: Row | undefined): string[] {
   return [...new Set([...Object.keys(md?.old ?? {}), ...Object.keys(md?.new ?? {})])].sort();
 }
 
+/**
+ * The limit of the case that reads every withheld row by id over HTTP.
+ * Vitest's default is 5000 ms; in 10 green merge-queue builds of 2026-12-22
+ * it ran for 1308 to 3136 ms.
+ * It is a ceiling for a loaded machine, not a claim about how fast the doors are.
+ */
+const SLOW_CASE_LIMIT_MS = 60_000;
+
 describe('[#21388] an org peer is withheld the activity rows of a colleague’s withheld-only identity updates, on every face', () => {
   let stack: VerifyStack;
   let ql: any;
@@ -214,7 +222,7 @@ describe('[#21388] an org peer is withheld the activity rows of a colleague’s 
       expect((await stack.apiAs(token.member, 'GET', `/data/sys_activity/${id}`)).status, id).toBe(404);
     }
     expect((await stack.apiAs(token.member, 'GET', `/data/sys_activity/${mixedId}`)).status).toBe(200);
-  });
+  }, SLOW_CASE_LIMIT_MS);
 
   it('query: a filtered query and a grouped count agree with the served rows', async () => {
     const served = await list('member');

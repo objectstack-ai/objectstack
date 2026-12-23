@@ -2488,6 +2488,17 @@ const fr = {
         sms: "Invitation par SMS",
         temporary: "Mot de passe à usage unique",
       },
+      notSavedTitle: "Importé, mais une partie de la ligne n’a pas été enregistrée",
+      notSaved: {
+        fields: "Champs",
+        positions: "Postes",
+        manager: "Responsable",
+        notAllowed: "vous ne pouvez pas le modifier",
+        duplicate: "la valeur est déjà utilisée",
+        notFound: "introuvable",
+        unreadable: "la cellule n’a pas pu être lue",
+      },
+      ignoredTitle: "Colonnes que l’import n’a pas enregistrées, et nombre de lignes renseignées",
     },
     ai: {
       pendingDrafts: {
@@ -2751,6 +2762,7 @@ const fr = {
       },
     },
     initializing: "Ouverture de votre console…",
+    wakingEnvironment: "Réveil de votre environnement… La première ouverture peut prendre environ une demi-minute.",
     skipToContent: "Aller au contenu",
     breadcrumb: {
       system: "Système",
@@ -2910,6 +2922,10 @@ const fr = {
     error: {
       connectionFailed: "Impossible de se connecter au serveur",
       checkServer: "Veuillez vérifier votre connexion réseau ou que le backend est en cours d’exécution.",
+      notAnswering: "Après {{seconds}} secondes d’attente, l’environnement ne répond toujours pas.",
+      notAnsweringStatus: "Après {{seconds}} secondes d’attente, l’environnement ne répond toujours pas (HTTP {{status}}).",
+      refusedStatus: "Le serveur a refusé la requête (HTTP {{status}}).",
+      unreadable: "La réponse du serveur n’a pas pu être lue.",
     },
     actions: {
       retry: "Réessayer",
@@ -5135,6 +5151,7 @@ const fr = {
       dataset: 'Jeu de données',
       metrics: 'Indicateurs',
       noAddedFilter: 'Aucun filtre ajouté à la définition du jeu de données',
+      nonMetricReading: 'Hors métrique définie',
     },
     recordCitations: {
       title: 'Cité depuis les enregistrements',
