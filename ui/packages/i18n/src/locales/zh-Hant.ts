@@ -768,6 +768,11 @@ const zhHant = {
     yes: '是',
     no: '否',
     systemFields: '系統欄位',
+    // A column that shows a field of the related record.
+    relatedColumn: {
+      noAccess: '無權檢視',
+      sortUnsupported: '關聯欄位暫不支援',
+    },
     // objectui#10881 — the grouped grid's two refusals: over a data source
     // that cannot answer the group header query, and over rows a host
     // handed in while declaring them one page of more. `queryGroupHeaders`
