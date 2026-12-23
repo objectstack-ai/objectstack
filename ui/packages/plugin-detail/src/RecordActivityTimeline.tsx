@@ -964,8 +964,7 @@ export const RecordActivityTimeline: React.FC<RecordActivityTimelineProps> = ({
     // and when on one 30 px line, the comment, and the row's actions (react,
     // reply, the author's edit and delete) revealed on hover or focus.
     return (
-      <CommentMentionLabelsContext.Provider key={item.id} value={mentionLabels}>
-      <div className="group" data-stream-comment-row="">
+      <div key={item.id} className="group" data-stream-comment-row="">
         <div className="relative flex gap-2">
           {/* The author's 20 px avatar, or their initials (objectstack#36070),
               centred on the 30 px header line. */}
@@ -1067,7 +1066,6 @@ export const RecordActivityTimeline: React.FC<RecordActivityTimelineProps> = ({
           />
         )}
       </div>
-      </CommentMentionLabelsContext.Provider>
     );
   };
 
@@ -1200,18 +1198,20 @@ export const RecordActivityTimeline: React.FC<RecordActivityTimelineProps> = ({
       else days.push({ key, label: dayLabelOf(createdAt), entries: [entry] });
     }
     return (
-      <div data-stream-list="">
-        {days.map((day, index) => (
-          <div key={`${day.key}:${index}`} data-stream-day={day.key}>
-            {day.label && (
-              <div className="pb-0.5 pt-2 text-xs font-medium text-muted-foreground" data-stream-day-label="">
-                {day.label}
-              </div>
-            )}
-            {day.entries.map((entry) => (entry.kind === 'fold' ? renderFold(entry) : renderItem(entry.item)))}
-          </div>
-        ))}
-      </div>
+      <CommentMentionLabelsContext.Provider value={mentionLabels}>
+        <div data-stream-list="">
+          {days.map((day, index) => (
+            <div key={`${day.key}:${index}`} data-stream-day={day.key}>
+              {day.label && (
+                <div className="pb-0.5 pt-2 text-xs font-medium text-muted-foreground" data-stream-day-label="">
+                  {day.label}
+                </div>
+              )}
+              {day.entries.map((entry) => (entry.kind === 'fold' ? renderFold(entry) : renderItem(entry.item)))}
+            </div>
+          ))}
+        </div>
+      </CommentMentionLabelsContext.Provider>
     );
   };
 
