@@ -74,6 +74,8 @@
  *     ^ a field an `objectExtensions` entry adds too, keyed under the TARGET
  *       object, whether or not this stack defines it (#42420)
  *   objects.<name>._sections.<section>.label
+ *     ^ the heading a field group gives the child table it places
+ *       (`fieldGroups[].relatedList`) too (#43379)
  *   objects.<name>._sections.<section>.fields.<field>.{label,placeholder,helpText}
  *   objects.<name>._views.<view>.label
  *   objects.<name>._views.<view>.description
@@ -92,7 +94,8 @@
  *                                                that authors a `label`, as the
  *                                                `.custom` arrangement leaves
  *                                                it, or an arrangement entry
- *                                                that authors one)
+ *                                                that authors one, on an
+ *                                                object of another package too)
  *   objects.<name>._actions.<action>.label
  *   objects.<name>._actions.<action>.description
  *   objects.<name>._actions.<action>.confirmText
@@ -211,6 +214,7 @@ import { walkPageComponents } from './page-walk.js';
 import { objectExtensionsByTarget, recordsOf, servedFieldGroupsByObject, type VisibleObjectExtension } from './object-graph.js';
 import { addOwnerRelatedLists, emptyRelatedListTitles, foldRelatedListExtensions } from './related-list-titles.js';
 import { actionNoticeTranslationSlots } from './i18n-walk-action-notices.js';
+import { childTableHeadings } from './i18n-walk-child-table-headings.js';
 
 // ─── Public types ──────────────────────────────────────────────────────
 
@@ -1427,11 +1431,14 @@ function walkObjectSections(config: any, out: ExpectedEntry[]): void {
   const objects: any[] = Array.isArray(config?.objects) ? config.objects : [];
   const placementGroups = servedFieldGroupsByObject(config, { arrangement: false });
   const extensionsByTarget = objectExtensionsByTarget(config);
+  //     [#43379] A group that places a child table holds no fields, so the
+  //     derivation drops it; the pages that head the table with its label read
+  //     the same key. Which ones do: `i18n-walk-child-table-headings.ts`.
+  const tableHeadings = childTableHeadings(config);
   for (const obj of objects) {
     if (!obj?.name) continue;
     const served = sectionSourceAsServed(obj, placementGroups.get(obj.name), extensionsByTarget.get(obj.name) ?? []);
-    const derived = deriveFieldGroupLayout(served);
-    if (!derived) continue;
+    const derived = deriveFieldGroupLayout(served) ?? [];
     // The derivation substitutes the key for a missing label; read the
     // declared label back so `inline` stays honest about what was authored.
     const declaredLabels = new Map<string, unknown>();
@@ -1446,19 +1453,32 @@ function walkObjectSections(config: any, out: ExpectedEntry[]): void {
       if (section.key === undefined) continue;
       addSection(index, obj.name, section.key, declaredLabels.get(section.key));
     }
+    const headings = tableHeadings.drawnOn({
+      name: obj.name,
+      definition: obj,
+      fieldGroups: Array.isArray(served.fieldGroups) ? served.fieldGroups : [],
+      fieldSections: new Set(derived.flatMap((section) => (section.key === undefined ? [] : [section.key]))),
+    });
+    for (const [key, label] of headings) addSection(index, obj.name, key, label);
   }
   //     [#42361] An extension of an object this stack does not define: the
   //     groups it places are the stack's own text, as its added fields are
   //     (#42420), so each one that draws a heading over the extension's own
-  //     fields gets its key. Every other group belongs to the package that
-  //     defines the object. Whether that object declares groups at all is not
-  //     visible from here; an object with none serves no placed group.
+  //     fields, or over a child table ([#43379]), gets its key. No other group
+  //     gets one. A group no extension here places is either the target's own,
+  //     which the package that defines the object translates, or one a `.custom`
+  //     arrangement introduces, which is this stack's text: the arrangement
+  //     states every group whole and the target is not here to compare with, so
+  //     the two cannot be told apart and neither is asked for. Whether the
+  //     target declares groups at all is not visible either; an object with
+  //     none serves no placed group.
   const definedObjects = new Set(objects.map((obj) => obj?.name));
   for (const [target, exts] of extensionsByTarget) {
     if (definedObjects.has(target)) continue;
     const placed = new Map<string, Record<string, unknown>>();
     for (const ext of exts) {
       for (const group of ext.placedGroups) {
+        if (tableHeadings.placesForeignChild(group, ext.carrier)) continue;
         if (typeof group.key === 'string' && !placed.has(group.key)) placed.set(group.key, group);
       }
     }
@@ -1469,6 +1489,8 @@ function walkObjectSections(config: any, out: ExpectedEntry[]): void {
       const group = served.fieldGroups.find((g: any) => g?.key === section.key);
       addSection(index, target, section.key, group?.label);
     }
+    const headings = tableHeadings.drawnOn({ name: target, fieldGroups: served.fieldGroups, fieldSections: new Set() });
+    for (const [key, label] of headings) if (placed.has(key)) addSection(index, target, key, label);
   }
 
   // (b) authored sections of a `views[]` entry that is a bare form view. A
@@ -1848,13 +1870,17 @@ export function collectExpectedEntries(
 
   // [#42420] An extension of an object this stack does not define (a plugin
   // adding a field to another package's object): the stack ships the field, so
-  // it owns the field's text (ADR-0029 D8). Only the added fields are emitted:
+  // it owns the field's text (ADR-0029 D8). Only what the stack writes is emitted:
   // the object's own label, and everything else it declares, belongs to the
   // package that defines it.
   const definedObjects = new Set(objects.map((obj) => obj?.name));
   for (const [objectName, exts] of extensionsByTarget) {
     if (definedObjects.has(objectName)) continue;
     for (const [fieldName, field] of extensionFieldsOf(exts)) pushFieldEntries(out, objectName, fieldName, field);
+    // [#43379] …and the tab titles its `.custom` arrangement writes, which are
+    // this stack's text too. An entry that writes none keeps the owner's title,
+    // which is not visible from here and is the owner's to translate.
+    pushRelatedListLabels(out, objectName, undefined, exts);
   }
 
   // ── Top-level views ──────────────────────────────────────────────

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { appRouteSegment, matchAppBySegment, appAddressSegment, canonicalAppPathname, isSameApp, appIdentityKey, filterActiveApps, resolveHostAppSegment, resolveApprovalsHostSegment, isApprovalsInboxLink, appStudioDesignPath, appStudioSurfacePath, appStudioObjectPath, appStudioRoutePath } from '../appRoute';
+import { appRouteSegment, matchAppBySegment, appAddressSegment, canonicalAppPathname, isSameApp, appIdentityKey, sharesAppName, filterActiveApps, resolveHostAppSegment, resolveApprovalsHostSegment, isApprovalsInboxLink, appStudioDesignPath, appStudioSurfacePath, appStudioObjectPath, appStudioRoutePath } from '../appRoute';
 
 /**
  * ADR-0048 (option A) — package-id route segment.
@@ -107,6 +107,22 @@ describe('isSameApp / appIdentityKey', () => {
 
   it('answers undefined for no app', () => {
     expect(appIdentityKey([crm], undefined)).toBeUndefined();
+  });
+
+  // objectstack#43777 — asked before a request names an app: does the name say
+  // which one? The key is no answer to that: a package's second app keeps its
+  // name as its key even when another package's app has that name.
+  it('sharesAppName: only another app of the name shares it', () => {
+    expect(sharesAppName([vendorA, crm], vendorA)).toBe(false);
+    expect(sharesAppName([vendorA, crm], { ...vendorA })).toBe(false);
+    expect(sharesAppName([vendorA, vendorB], vendorA)).toBe(true);
+    expect(sharesAppName([vendorA, local], local)).toBe(true);
+    expect(sharesAppName(undefined, vendorA)).toBe(false);
+    expect(sharesAppName([vendorA], undefined)).toBe(false);
+    const second = { name: 'sales', _packageId: 'com.acme.crm' };
+    const apps = [crm, second, vendorB];
+    expect(appIdentityKey(apps, second)).toBe('sales');
+    expect(sharesAppName(apps, second)).toBe(true);
   });
 
   it.each([

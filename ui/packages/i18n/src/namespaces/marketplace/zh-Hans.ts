@@ -16,12 +16,12 @@ const zh = {
     // objectstack#39798 — the install's question about an earlier install's sample rows, and the not-loaded notice.
     earlierSampleData: {
       title: "之前安装留下的示例数据还在",
-      body: "{{name}} 之前的安装留下了 {{count}} 条示例记录。本次安装还没有载入自己的示例数据。要怎么处理？",
-      body_one: "{{name}} 之前的安装留下了 {{count}} 条示例记录。本次安装还没有载入自己的示例数据。要怎么处理？",
-      body_other: "{{name}} 之前的安装留下了 {{count}} 条示例记录。本次安装还没有载入自己的示例数据。要怎么处理？",
-      bodyInLanguages: "{{name}} 之前的安装留下了 {{count}} 条示例记录（{{languages}}）。本次安装还没有载入自己的示例数据。要怎么处理？",
-      bodyInLanguages_one: "{{name}} 之前的安装留下了 {{count}} 条示例记录（{{languages}}）。本次安装还没有载入自己的示例数据。要怎么处理？",
-      bodyInLanguages_other: "{{name}} 之前的安装留下了 {{count}} 条示例记录（{{languages}}）。本次安装还没有载入自己的示例数据。要怎么处理？",
+      body: "{{name}}之前的安装留下了 {{count}} 条示例记录。本次安装还没有载入自己的示例数据。要怎么处理？",
+      body_one: "{{name}}之前的安装留下了 {{count}} 条示例记录。本次安装还没有载入自己的示例数据。要怎么处理？",
+      body_other: "{{name}}之前的安装留下了 {{count}} 条示例记录。本次安装还没有载入自己的示例数据。要怎么处理？",
+      bodyInLanguages: "{{name}}之前的安装留下了 {{count}} 条示例记录（{{languages}}）。本次安装还没有载入自己的示例数据。要怎么处理？",
+      bodyInLanguages_one: "{{name}}之前的安装留下了 {{count}} 条示例记录（{{languages}}）。本次安装还没有载入自己的示例数据。要怎么处理？",
+      bodyInLanguages_other: "{{name}}之前的安装留下了 {{count}} 条示例记录（{{languages}}）。本次安装还没有载入自己的示例数据。要怎么处理？",
       keep: "保留它们，同时载入新的示例数据",
       clear: "删除这 {{count}} 条记录，再载入新的示例数据",
       clear_one: "删除这 {{count}} 条记录，再载入新的示例数据",
@@ -139,7 +139,7 @@ const zh = {
         updateTo: '更新',
       },
       install: {
-        dialogTitle: '安装 {{name}}',
+        dialogTitle: '安装{{name}}',
         dialogDescCurrent: '安装到当前环境（{{host}}）。',
         dialogDescPicker: '选择要将此应用安装到的环境。需要先登录 ObjectOS Cloud。',
         environment: '环境',
@@ -158,7 +158,7 @@ const zh = {
         installedVersion: '已安装 v{{version}}',
         deploying: '正在部署应用…',
         deployed: '应用已部署完成。',
-        openApp: '打开 {{name}}',
+        openApp: '打开{{name}}',
         deployTimeout: '安装已记录，但当前环境尚未提供该应用。它可能仍在部署中，请稍后再次检查。如果一直没有出现，可能是软件包未能加载、不包含应用，或其应用需要你尚未拥有的权限。',
         checkAgain: '再次检查',
         // objectstack#41380 — the open install's elapsed time, and another environment's served reading after it.
@@ -239,9 +239,9 @@ const zh = {
         // objectstack#30325 — the confirm in front of a local Install: what the
         // install adds, read from the manifest it installs (MarketplacePackagePage).
         preview: {
-          title: "安装 {{name}}？",
-          reinstallTitle: "重新安装 {{name}}？",
-          keepsCustomizations: "此环境对 {{name}} 的定制会保留：覆盖安装只替换软件包自身的元数据，保存在其定制包中的更改保持不变。",
+          title: "安装{{name}}？",
+          reinstallTitle: "重新安装{{name}}？",
+          keepsCustomizations: "此环境对{{name}}的定制会保留：覆盖安装只替换软件包自身的元数据，保存在其定制包中的更改保持不变。",
           intro: "安装会向此运行时加入以下内容：",
           reading: "正在读取此软件包将加入的内容…",
           unreadable: "安装前无法读取此软件包将加入的内容。安装结果会说明加载了什么。",
@@ -266,7 +266,7 @@ const zh = {
       // objectui#12146 — the install dialog opened as an UPDATE of the copy
       // this environment holds (MarketplacePackagePage).
       update: {
-        dialogTitle: '更新 {{name}}',
+        dialogTitle: '更新{{name}}',
         dialogDescCurrent: '更新当前环境（{{host}}）中已安装的应用。',
         dialogDescPicker: '选择要更新已安装应用的环境。需要先登录 ObjectOS Cloud。',
         majorNotice: '这是一次主版本更新（v{{fromMajor}} → v{{toMajor}}），可能包含不兼容的变更。',
@@ -278,10 +278,10 @@ const zh = {
       org: {
         heading: '你的组织',
         install: '安装',
-        installed: '已安装 {{name}}',
+        installed: '已安装{{name}}',
         installedBadge: '已安装',
         installing: '安装中…',
-        confirmTitle: "确认安装 {{name}}",
+        confirmTitle: "确认安装{{name}}",
       },
       // ADR-0025 PD4 §3.5/§3.11 — the pre-install consent panel
       // (PluginDisclosure.tsx). `runtime` is a CLOSED enum: spec
