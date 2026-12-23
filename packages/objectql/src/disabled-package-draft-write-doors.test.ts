@@ -17,8 +17,9 @@
  *
  * FROM (`main` a9696c4d): each wrote, promoted or removed the hidden draft.
  *
- * Open, and not pinned here (#43328): the per-item publish of the second and
- * the third state.
+ * [#43328] The per-item publish is refused `409` in the second and the third
+ * state too, and where it would promote a package-unbound draft into the
+ * disabled package's published row. FROM (`main` 9ff8a754): it promoted each.
  */
 
 import { randomUUID } from 'node:crypto';
@@ -122,6 +123,7 @@ const BODIES: Record<string, (label: string) => Row> = {
     skill: (label) => ({ name: NAME, label, description: label, instructions: label, tools: [] }),
     package: (label) => ({ name: NAME, label }),
     dashboard: (label) => ({ name: NAME, label, widgets: [] }),
+    page: (label) => ({ name: NAME, label, type: 'app', regions: [] }),
     form: (label) => ({ name: NAME, label, object: 'acmeoff_task', type: 'simple', sections: [{ label: 'S', fields: [{ field: 'name' }] }] }),
 };
 /** Types the registry does not read by package. */
@@ -157,9 +159,9 @@ async function arrange(type: string, seeds: readonly Seed[], shipper?: string) {
         .map((r) => `${r.state}:${JSON.parse(String(r.metadata)).label}@${r.package_id ?? 'null'}`).sort();
     const at = { type, name: NAME };
     return {
-        engine, stored,
+        engine, rows, stored,
         save: (packageId?: string) => protocol.saveMetaItem({ ...at, item: BODIES[type]('new'), mode: 'draft', ...(packageId ? { packageId } : {}) }),
-        publish: () => protocol.publishMetaItem(at),
+        publish: (packageId?: string) => protocol.publishMetaItem({ ...at, ...(packageId ? { packageId } : {}) }),
         discard: (packageId?: string) => protocol.deleteMetaItem({ ...at, state: 'draft', ...(packageId ? { packageId } : {}) }),
         readDraft: () => protocol.getMetaItem({ ...at, state: 'draft' }),
         preview: () => protocol.getMetaItem({ ...at, previewDrafts: true }),
@@ -317,5 +319,111 @@ describe('[#42826] beside another holder or row, a draft address that is still a
         const p = await arrange('package', [...beside, HIDDEN]);
         await p.publish();
         expect(p.stored()).toEqual([`active:hidden@${OFF}`, ...live]);
+    });
+});
+
+describe('[#43328] the per-item publish naming no package never promotes a draft into a disabled package', () => {
+    async function expectPublishRefusal(d: Awaited<ReturnType<typeof arrange>>): Promise<string> {
+        const before = d.stored();
+        const error = await refused(() => d.publish());
+        expect(error).toMatchObject({ status: 409, code: 'RESOURCE_CONFLICT' });
+        expect(error.message).not.toContain(OFF);
+        expect(d.stored()).toEqual(before);
+        return error.message;
+    }
+
+    const lone: ReadonlyArray<readonly [string, readonly Seed[]]> = [
+        ['no published row', []],
+        ['the package\'s own published row', [['liveOff', 'active', OFF]]],
+    ];
+    for (const [cell, beside] of lone) {
+        it.each(['app', ...NOT_BY_PACKAGE])(`%s, ${cell}: 409 with the ?package= remedy, nothing promoted; naming the package publishes the draft`, async (type) => {
+            const d = await arrange(type, [...beside, HIDDEN]);
+            expect(await refused(d.readDraft)).toMatchObject({ status: 404, code: 'NO_DRAFT' });
+            const message = await expectPublishRefusal(d);
+            expect(message).toContain('Name the package this publish is for');
+            expect(message).toContain('?package=');
+            // A publish naming the package judges this fixture's `view` and
+            // `action` drafts against its own objects, and it has none.
+            if (type === 'view' || type === 'action') return;
+            await d.publish(OFF);
+            expect(d.stored()).toEqual([`active:hidden@${OFF}`]);
+        });
+    }
+
+    it.each(['app', 'page', 'action'])('%s, an enabled package shipping the name in code: refused with the ?package= remedy, nothing promoted', async (type) => {
+        const d = await arrange(type, [HIDDEN], ON);
+        expect(await refused(d.readDraft)).toMatchObject({ status: 404, code: 'NO_DRAFT' });
+        const message = await expectPublishRefusal(d);
+        expect(message).toContain('?package=');
+        // An enabled package does hold the name here.
+        expect(message).not.toContain('held by no enabled package');
+    });
+
+    it.each(['position', 'form'])('%s, an enabled package shipping the name in code: the sealed item keeps its own refusal, nothing promoted', async (type) => {
+        const d = await arrange(type, [HIDDEN], ON);
+        expect(await refused(() => d.publish())).toMatchObject({ status: 403 });
+        expect(d.stored()).toEqual([`draft:hidden@${OFF}`]);
+    });
+
+    // The customization package of the enabled shipper is disabled: the store
+    // admits its declared override, so the door itself must refuse it.
+    it.each([true, false])('form, a declared override in the shipper\'s customization package (disabled: %s): promoted only while that package is enabled', async (disabled) => {
+        const pair = `${ON}.custom`;
+        const d = await arrange('form', [], ON);
+        d.engine.registry.installPackage({ id: pair, name: 'acmeon_custom', version: '1.0.0', type: 'app', dependencies: { [ON]: '^1.0.0' } } as any, 'authored');
+        d.rows.set('override', {
+            id: 'override', type: 'form', name: NAME, state: 'draft', package_id: pair, bundle_member: null, version: 1,
+            metadata: JSON.stringify({ ...BODIES.form('override'), overrides: { package: ON, basedOn: '1.0.0' } }),
+            checksum: 'sha-override', organization_id: null, environment_id: null,
+        });
+        if (disabled) {
+            d.engine.registry.disablePackage(pair);
+            const error = await refused(() => d.publish());
+            expect(error).toMatchObject({ status: 409, code: 'RESOURCE_CONFLICT' });
+            expect(error.message).not.toContain(pair);
+            expect(d.stored()).toEqual([`draft:override@${pair}`]);
+        } else {
+            await d.publish();
+            expect(d.stored()).toEqual([`active:override@${pair}`]);
+        }
+    });
+
+    it('dashboard (read by package), an enabled package holding the name with no stored row: refused, nothing promoted', async () => {
+        const d = await arrange('dashboard', [HIDDEN]);
+        d.engine.registry.registerItem('dashboard', BODIES.dashboard('registered'), 'name', ON);
+        expect(await expectPublishRefusal(d)).toContain('?package=');
+    });
+
+    it.each(['skill', ...NOT_BY_PACKAGE])('%s, the environment\'s own published row beside the package\'s: refused, nothing promoted', async (type) => {
+        const d = await arrange(type, [['live', 'active', null], ['liveOff', 'active', OFF], HIDDEN]);
+        expect(await expectPublishRefusal(d)).toContain('?package=');
+    });
+
+    // The reads serve this draft and it is no package's, so naming the
+    // package does not reach it: the remedy is the enable, and it works.
+    it.each(NOT_BY_PACKAGE)('%s, a package-unbound draft beside the package\'s own published row: refused with the enable as the remedy', async (type) => {
+        const d = await arrange(type, [['liveOff', 'active', OFF], ['orphan', 'draft', null]]);
+        const before = d.stored();
+        expect((await d.readDraft()).item).toMatchObject({ label: 'orphan' });
+        expect(await expectPublishRefusal(d)).toContain('Enable the package');
+        expect(await refused(() => d.publish(OFF))).toMatchObject({ status: 404, code: 'NO_DRAFT' });
+        expect(d.stored()).toEqual(before);
+
+        d.engine.registry.enablePackage(OFF);
+        await d.publish();
+        expect(d.stored()).toEqual([`active:orphan@${OFF}`]);
+    });
+
+    it.each(['app', ...NOT_BY_PACKAGE])('CONTROL: %s, enabled again, the publish naming no package promotes the package\'s draft as before', async (type) => {
+        const d = await arrange(type, [HIDDEN]);
+        d.engine.registry.enablePackage(OFF);
+        await d.publish();
+        expect(d.stored()).toEqual([`active:hidden@${OFF}`]);
+    });
+
+    it('CONTROL: a publish with no draft keeps its NO_DRAFT beside the disabled package\'s row', async () => {
+        const d = await arrange('view', [['liveOff', 'active', OFF]]);
+        expect(await refused(() => d.publish())).toMatchObject({ status: 404, code: 'NO_DRAFT' });
     });
 });
