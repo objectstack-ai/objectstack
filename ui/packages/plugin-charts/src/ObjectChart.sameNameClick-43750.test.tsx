@@ -117,7 +117,10 @@ const FAMILIES: Record<string, { mark: string; click: (root: HTMLElement, index:
   sankey: { mark: '.recharts-sankey-node', click: async (root, i) => { fireEvent.click(nth(root, '.recharts-sankey-node', i + 1)); } },
 };
 
-async function draw(chartType: string, type: string, groups = COUNTS.length) {
+/** Drawn and hovered only: a radar takes no click. */
+const RADAR = { mark: '.recharts-radar-polygon', click: async () => {} };
+
+async function draw(chartType: string, type: string, groups = COUNTS.length, extra: Record<string, unknown> = {}) {
   const openRecordList = vi.fn();
   const { container } = render(
     <DrillNavigationProvider value={{ openRecordList }}>
@@ -131,12 +134,13 @@ async function draw(chartType: string, type: string, groups = COUNTS.length) {
           series: [{ dataKey: 'count' }],
           isAnimationActive: false,
           drillDown: { enabled: true, target: 'navigate' },
+          ...extra,
         } as any}
         dataSource={dataSource(type, groups)}
       />
     </DrillNavigationProvider>,
   );
-  const family = FAMILIES[chartType];
+  const family = chartType === 'radar' ? RADAR : FAMILIES[chartType];
   await waitFor(() => expect(container.querySelector(family.mark)).toBeTruthy(), { timeout: 10_000 });
   await flushFrame();
   return { container, openRecordList, family };
@@ -172,29 +176,88 @@ describe('ObjectChart — a click on one of two groups of the same name', () => 
     expect(await openedBy(chartType, 'user', 1)).toEqual(['lead', { group: 'idB' }]);
   });
 
-  // recharts takes the positions of two repeated labels for a numeric range, so
-  // a chart of just these two had no active row to click or to hover.
   it.each(Object.keys(FAMILIES))('does so on a %s chart that has only those two groups', async (chartType) => {
     expect(await openedBy(chartType, 'user', 0, 2)).toEqual(['lead', { group: 'idA' }]);
     cleanup();
     expect(await openedBy(chartType, 'user', 1, 2)).toEqual(['lead', { group: 'idB' }]);
   });
 
-  it.each(['bar', 'horizontal-bar', 'combo'])('names both groups on the axis and in the tooltip of such a %s chart', async (chartType) => {
-    const { container } = await draw(chartType, 'user', 2);
-    const texts = [...container.querySelectorAll('svg text')].map((el) => el.querySelector('tspan')?.textContent ?? el.textContent);
-    expect(texts.filter((text) => text === 'Li Wei')).toHaveLength(2);
-
-    const rect = nth(container, '.recharts-bar .recharts-rectangle', 1);
-    const at = (from: string, size: string) => Number(rect.getAttribute(from)) + Number(rect.getAttribute(size)) / 2;
-    fireEvent.mouseMove(rect, { clientX: at('x', 'width'), clientY: at('y', 'height') });
-    await flushFrame();
-    const tooltip = container.querySelector('.recharts-tooltip-wrapper')?.textContent ?? '';
-    expect(tooltip).toContain('Li Wei');
-    expect(tooltip).toContain('4');
-  });
-
   it('CONTROL — a group whose name is its own is still found by that name', async () => {
     expect(await openedBy('bar', 'user', 2)).toEqual(['lead', { group: 'idC' }]);
+  });
+});
+
+/** The chart types whose tooltip follows the category axis. */
+const AXIS_FAMILIES = ['bar', 'horizontal-bar', 'combo', 'line', 'area'];
+
+const tooltipText = (root: HTMLElement) => root.querySelector('.recharts-tooltip-wrapper')?.textContent ?? '';
+
+/** The tooltip over each group, in order. */
+const THREE = [/^Li Wei\D*5$/, /^Li Wei\D*4$/, /^Ada\D*3$/];
+
+/** What the tooltip says over each group in turn: `<name><series><count>`. */
+async function hovered(chartType: string, type: string, groups: number) {
+  const { container, family } = await draw(chartType, type, groups);
+  const said: string[] = [];
+  for (let i = 0; i < groups; i++) {
+    await family.click(container, i);
+    said.push(tooltipText(container));
+  }
+  return said;
+}
+
+describe('ObjectChart — the tooltip over one of two groups of the same name', () => {
+  it.each(AXIS_FAMILIES)('shows the hovered group\'s own number on a %s chart', async (chartType) => {
+    const said = await hovered(chartType, 'user', 3);
+    THREE.forEach((pattern, i) => expect(said[i]).toMatch(pattern));
+  });
+
+  it.each(['tree', 'lookup', 'master_detail'])('does so for a %s field', async (type) => {
+    const said = await hovered('bar', type, 3);
+    THREE.forEach((pattern, i) => expect(said[i]).toMatch(pattern));
+  });
+
+  it.each(AXIS_FAMILIES)('does so on a %s chart that has only those two groups', async (chartType) => {
+    const said = await hovered(chartType, 'user', 2);
+    THREE.slice(0, 2).forEach((pattern, i) => expect(said[i]).toMatch(pattern));
+  });
+
+  it.each(AXIS_FAMILIES)('names every group on the axis of a %s chart', async (chartType) => {
+    const { container } = await draw(chartType, 'user');
+    const texts = [...container.querySelectorAll('svg text')].map((el) => el.textContent);
+    expect(texts.filter((text) => text === 'Li Wei')).toHaveLength(2);
+    expect(texts.filter((text) => text === 'Ada')).toHaveLength(1);
+  });
+
+  it('gives each of them a radar spoke, with its own number', async () => {
+    const { container } = await draw('radar', 'user');
+    const names = [...container.querySelectorAll('.recharts-polar-angle-axis-tick-value')].map((el) => el.textContent);
+    expect(names).toEqual(['Li Wei', 'Li Wei', 'Ada']);
+
+    const outline = container.querySelector('.recharts-radar-polygon path')!;
+    const points = outline.getAttribute('d')!.match(/-?\d+(\.\d+)?/g)!.map(Number);
+    for (const [i, pattern] of THREE.entries()) {
+      fireEvent.mouseMove(outline, { clientX: points[i * 2], clientY: points[i * 2 + 1] });
+      await flushFrame();
+      expect(tooltipText(container)).toMatch(pattern);
+    }
+  });
+});
+
+describe('ObjectChart — a click after the brush moved its start', () => {
+  it.each([
+    [0, 'idB'],
+    [1, 'idC'],
+  ])('opens the records of visible bar %i', async (index, id) => {
+    const { container, openRecordList, family } = await draw('bar', 'user', 3, { interaction: { brush: true } });
+    const start = container.querySelector('.recharts-brush-traveller')!;
+    fireEvent.focus(start);
+    fireEvent.keyDown(start, { key: 'ArrowRight' });
+    await flushFrame();
+    expect(container.querySelectorAll(family.mark)).toHaveLength(2);
+
+    await family.click(container, index);
+    expect(tooltipText(container)).toMatch(THREE[index + 1]);
+    expect(openRecordList.mock.calls).toEqual([['lead', { group: id }]]);
   });
 });

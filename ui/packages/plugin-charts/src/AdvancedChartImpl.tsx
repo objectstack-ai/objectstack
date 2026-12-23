@@ -572,22 +572,54 @@ function TitledCategoryTick(props: any) {
   return shown === full ? text : <g><title>{full}</title>{text}</g>;
 }
 
+interface CategoryKeys {
+  /** Whether two rows share a label. */
+  repeats: boolean;
+  /** The axis value of a row: its label, or a key of its own where another row has the same label. */
+  keyOf: (row: any) => unknown;
+  /** The row an axis value stands for. */
+  rowOf: (axisValue: unknown) => Record<string, any> | undefined;
+}
+
 /**
- * The label shared by both rows of a chart that has exactly two, else `undefined`.
+ * Gives every row a category-axis value of its own, and finds the row back by it.
  *
- * recharts swaps repeated category labels for row positions, and with two rows
- * that domain is `[0, 1]`, which its active-index check takes for a NUMERIC
- * range (`combineActiveTooltipIndex`, unchanged in 3.11.3). A name is not a
- * number inside it, so the chart had no active row: no tooltip, and a click
- * that named no category. An axis without a `dataKey` is laid out by row
- * position from the start and skips that check, so such a chart gets one, and
- * every position reads as this label.
+ * recharts (3.10.1 to 3.11.3) reads the active row back from the axis by its
+ * label, and that fails for a repeated one in three ways:
+ *  - the tooltip shows the FIRST row of that label (`combineTooltipPayload`);
+ *  - with exactly two rows there is no active row at all, so no tooltip and no
+ *    clicked category: it lays the axis out by position, and takes that
+ *    `[0, 1]` for a numeric range a name is not in (`combineActiveTooltipIndex`);
+ *  - a radar draws one spoke for all of them.
+ * A key per row avoids all three. Keys never show: every reader of an axis
+ * value goes through `rowOf` first.
+ *
+ * `rowOf` also answers for a label no other row has, because the active INDEX
+ * counts from the start of a brushed range and not of `data`.
  */
-function sharedLabelOfTwoRows(data: ReadonlyArray<Record<string, any>>, xAxisKey: string): string | number | undefined {
-  if (data.length !== 2) return undefined;
-  const label = data[0]?.[xAxisKey];
-  if (typeof label !== 'string' && typeof label !== 'number') return undefined;
-  return data[1]?.[xAxisKey] === label ? label : undefined;
+function categoryKeys(data: ReadonlyArray<Record<string, any>>, xAxisKey: string): CategoryKeys {
+  const seen = new Set<unknown>();
+  const repeated = new Set<unknown>();
+  for (const row of data) {
+    const label = row?.[xAxisKey];
+    if (label == null) continue;
+    if (seen.has(label)) repeated.add(label);
+    seen.add(label);
+  }
+  const keys = new Map<unknown, unknown>();
+  const rows = new Map<unknown, Record<string, any>>();
+  data.forEach((row, index) => {
+    const label = row?.[xAxisKey];
+    if (label == null) return;
+    const key = repeated.has(label) ? `${String(label)}\u0000${index}` : label;
+    keys.set(row, key);
+    rows.set(key, row);
+  });
+  return {
+    repeats: repeated.size > 0,
+    keyOf: (row) => keys.get(row) ?? row?.[xAxisKey],
+    rowOf: (axisValue) => rows.get(axisValue),
+  };
 }
 
 /** The line advance of a wrapped category label, in em. */
@@ -2190,8 +2222,16 @@ function AdvancedChartImplInner({
   const chartType = effectiveChartFamily(baseChartType, series);
   const comboSeriesBase = comboBaseFamily(baseChartType);
   const data = Array.isArray(rawData) ? rawData : [];
-  const twinLabel = sharedLabelOfTwoRows(data, xAxisKey);
-  const categoryAxisKey = twinLabel === undefined ? xAxisKey : undefined;
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `data` is `rawData`, or a fresh empty array
+  const categories = React.useMemo(() => categoryKeys(data, xAxisKey), [rawData, xAxisKey]);
+  const categoryAxisKey = categories.repeats ? categories.keyOf : xAxisKey;
+  const categoryLabelOf = React.useCallback(
+    (axisValue: any) => {
+      const row = categories.rowOf(axisValue);
+      return row ? row[xAxisKey] : axisValue;
+    },
+    [categories, xAxisKey],
+  );
   // The ONE locale every number and date this chart draws is formatted in —
   // axis ticks, the single-value face and spec `format` strings alike. Each of
   // them used to pass `Intl` nothing or an explicit `undefined`, i.e. the
@@ -2323,7 +2363,8 @@ function AdvancedChartImplInner({
     // selects a row.
     const rawIdx = payload.activeTooltipIndex ?? payload.activeIndex;
     const idx = rawIdx == null ? Number.NaN : Number(rawIdx);
-    const row = Number.isInteger(idx) && idx >= 0 ? data[idx] : undefined;
+    const row = categories.rowOf(payload.activeLabel)
+      ?? (Number.isInteger(idx) && idx >= 0 ? data[idx] : undefined);
     // The mark handler runs first and only for THIS gesture; anything left over
     // from a click that never reached here belongs to a different DOM event and
     // can never be adopted by this one.
@@ -2338,8 +2379,7 @@ function AdvancedChartImplInner({
       ? mark!.dataKey
       : resolveClickedSeriesKey(payload.activeDataKey, series);
     const cell = clickedKey != null && row ? (row as Record<string, any>)[clickedKey] : undefined;
-    // Two rows of one label sit on an axis of positions, so the label is ours.
-    const label = twinLabel !== undefined && row ? twinLabel : payload.activeLabel;
+    const label = categoryLabelOf(payload.activeLabel);
     onChartClick({
       category: label != null ? String(label) : undefined,
       categoryId: chartRowBucketId(row),
@@ -2349,7 +2389,7 @@ function AdvancedChartImplInner({
       seriesLabel: seriesLabelForKey(clickedKey, series),
       value: typeof cell === 'number' ? cell : undefined,
     });
-  }, [onChartClick, data, series, twinLabel]);
+  }, [onChartClick, data, series, categories, categoryLabelOf]);
 
   const handleCartesianClick = React.useCallback((payload: any, event?: any) => {
     emitCartesianClick(payload, event, false);
@@ -2920,7 +2960,7 @@ function AdvancedChartImplInner({
   // 180-point daily series at 800px still thinned to 11 ticks with zero
   // overlap, unchanged in kind from before this change.
   const xAxisCommonProps = React.useMemo(() => ({
-    tick: (tickProps: any) => <TitledCategoryTick {...tickProps} fullLabel={(value: any) => xTickFormatter(twinLabel ?? value)} />,
+    tick: (tickProps: any) => <TitledCategoryTick {...tickProps} fullLabel={(value: any) => xTickFormatter(categoryLabelOf(value))} />,
     tickLine: false as const,
     tickMargin: X_AXIS_TICK_MARGIN,
     axisLine: false as const,
@@ -2930,7 +2970,7 @@ function AdvancedChartImplInner({
     ...(labelEveryBucket
       ? { interval: 0 as const }
       : { interval: 'preserveStartEnd' as const, minTickGap: 0 }),
-    tickFormatter: (value: any) => xAxisTickFormatter(twinLabel ?? value),
+    tickFormatter: (value: any) => xAxisTickFormatter(categoryLabelOf(value)),
     // objectui#10587 — the declared side, emitted only when one was declared
     // and is open to this axis (see `placeXAxis`).
     ...(xAxisAcross ? { orientation: xAxisAcross } : {}),
@@ -2944,9 +2984,7 @@ function AdvancedChartImplInner({
       textAnchor: 'end' as const,
       height: rotatedXAxisBand,
     }),
-  }), [labelEveryBucket, rotateXLabels, xAxisTickFormatter, xTickFormatter, xAxisSpec?.title, xAxisAcross, rotatedXAxisBand, twinLabel]);
-  // The tooltip heads itself with the axis value, which is a position there.
-  const twinTooltipProps = twinLabel === undefined ? {} : { labelFormatter: () => xTickFormatter(twinLabel) };
+  }), [labelEveryBucket, rotateXLabels, xAxisTickFormatter, xTickFormatter, xAxisSpec?.title, xAxisAcross, rotatedXAxisBand, categoryLabelOf]);
 
   // #2942 — the non-series spec families used to fall through the component
   // map's `|| BarChart` into a bar shell whose series marks all returned
@@ -3463,9 +3501,9 @@ function AdvancedChartImplInner({
       <ChartContainer config={config} className={className} {...containerProps}>
         <RadarChart data={data}>
           <PolarGrid />
-          <PolarAngleAxis dataKey={xAxisKey} tick={AXIS_TICK_STYLE} />
+          <PolarAngleAxis dataKey={categoryAxisKey} tick={AXIS_TICK_STYLE} {...(categories.repeats ? { tickFormatter: categoryLabelOf } : {})} />
           <PolarRadiusAxis tick={AXIS_TICK_STYLE} />
-          <ChartTooltip content={<ChartTooltipContent />} />
+          <ChartTooltip content={<ChartTooltipContent labelOf={categoryLabelOf} />} />
           <ChartLegend
             content={<ChartLegendContent />}
             {...(isMobile && { verticalAlign: "bottom", wrapperStyle: { fontSize: '11px', paddingTop: '8px' } })}
@@ -3701,7 +3739,7 @@ function AdvancedChartImplInner({
               only, and its title is not drawn on both sides (objectui#10654). */}
           <YAxis yAxisId="left" tick={AXIS_TICK_STYLE} tickLine={false} axisLine={false} tickFormatter={leftYTickFormatter} width={leftYAxisWidth} {...yAxisSpecProps(leftY, 'left')} />
           <YAxis yAxisId="right" orientation="right" tick={AXIS_TICK_STYLE} tickLine={false} axisLine={false} tickFormatter={rightYTickFormatter} width={rightYAxisWidth} {...yAxisSpecProps(rightY, 'right')} />
-          {tooltipsEnabled ? <ChartTooltip content={<ChartTooltipContent {...twinTooltipProps} />} /> : null}
+          {tooltipsEnabled ? <ChartTooltip content={<ChartTooltipContent labelOf={categoryLabelOf} />} /> : null}
           {legendVisible ? (
             <ChartLegend
               content={<ChartLegendContent />}
@@ -3869,7 +3907,7 @@ function AdvancedChartImplInner({
               type="category"
               dataKey={categoryAxisKey}
               tick={(tickProps: any) => (
-                <WrappedCategoryTick {...tickProps} maxWidthPx={categoryAxisWidth - CATEGORY_TICK_INSET_PX} formatLabel={(value: any) => categoryTickFormatter(twinLabel ?? value)} />
+                <WrappedCategoryTick {...tickProps} maxWidthPx={categoryAxisWidth - CATEGORY_TICK_INSET_PX} formatLabel={(value: any) => categoryTickFormatter(categoryLabelOf(value))} />
               )}
               tickLine={false}
               axisLine={false}
@@ -3928,7 +3966,7 @@ function AdvancedChartImplInner({
             )}
           </>
         )}
-        {tooltipsEnabled ? <ChartTooltip content={<ChartTooltipContent {...twinTooltipProps} />} /> : null}
+        {tooltipsEnabled ? <ChartTooltip content={<ChartTooltipContent labelOf={categoryLabelOf} />} /> : null}
         {legendVisible ? (
           <ChartLegend
             content={<ChartLegendContent swatches={legendSwatches} />}
