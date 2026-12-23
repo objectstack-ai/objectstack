@@ -15,8 +15,9 @@
  * read per roll-up and per 500 parents, the filter and the empty-set value
  * included), and a parent that needs writing goes through the child-write
  * recompute itself, which reads it again and moves the parent's own parents.
- * This module only compares, in the form the enable refresh compares
- * ({@link sameSummaryValue}: a driver may hand a number back as a string).
+ * This module only compares ({@link summaryHolds}), and leaves a value alone
+ * that is what its column makes of the right one: writing it again would store
+ * the same rounded number, at every load.
  *
  * The caller may hand over the parent rows it has read (`stored`). A parent
  * whose handed value already matches costs no read of its own; one that
@@ -52,6 +53,37 @@ export interface SummaryRepairOutcome {
   unchecked: SummaryRecomputeFailure[];
 }
 
+/** The shortest decimal that names the single-precision number `single`, which is how PostgreSQL prints a `real`. */
+function shortestSingle(single: number): number {
+  for (let digits = 1; digits < 9; digits++) {
+    const decimal = Number(single.toPrecision(digits));
+    if (Math.fround(decimal) === single) return decimal;
+  }
+  return Number(single.toPrecision(9));
+}
+
+/**
+ * Is `stored` what a parent's column holds once `computed` is written to it?
+ * Equal as {@link sameSummaryValue} says, or different only by
+ *  - the last digits of a double: a sum over the same rows in another order;
+ *  - the rounding of a `summary` column made before #16318, which no upgrade
+ *    changed: `real` on PostgreSQL (1234567.89 reads back as 1234567.9), and a
+ *    column of two decimals (MySQL's `float(8,2)`, a generated migration's
+ *    `numeric(18,2)`). A wrong total that is exactly such a rounding of the
+ *    right one is taken for right: nothing here can tell the two apart.
+ */
+export function summaryHolds(stored: unknown, computed: unknown): boolean {
+  if (sameSummaryValue(stored, computed)) return true;
+  if (stored == null || computed == null || stored === '' || computed === '') return false;
+  const held = Number(stored);
+  const right = Number(computed);
+  if (!Number.isFinite(held) || !Number.isFinite(right)) return false;
+  if (Math.abs(held - right) <= 1e-13 * Math.max(Math.abs(held), Math.abs(right))) return true;
+  const single = Math.fround(right);
+  if (held === single || held === shortestSingle(single)) return true;
+  return held === Number(right.toFixed(2));
+}
+
 const parentIdOf = (row: Record<string, unknown>, field: string): string | undefined => {
   const value = row?.[field];
   return value == null || value === '' ? undefined : String(value);
@@ -84,7 +116,7 @@ export async function repairStaleSummaries(engine: ObjectQL, request: SummaryRep
     }
     const differing = ids.filter((id) => {
       const row = stored?.(desc.parentObject, id);
-      return !row || !sameSummaryValue(row[desc.summaryField], values.get(id));
+      return !row || !summaryHolds(row[desc.summaryField], values.get(id));
     });
     if (differing.length === 0) continue;
     suspects.set(desc.parentObject, [...(suspects.get(desc.parentObject) ?? []), { desc, values, ids: differing }]);
@@ -112,7 +144,7 @@ export async function repairStaleSummaries(engine: ObjectQL, request: SummaryRep
     for (const { desc, values, ids: suspected } of wrong) {
       for (const id of suspected) {
         const row = current.get(id);
-        if (!row || sameSummaryValue(row[desc.summaryField], values.get(id))) continue;
+        if (!row || summaryHolds(row[desc.summaryField], values.get(id))) continue;
         stale.set(JSON.stringify([desc.fkField, id]), { [desc.fkField]: id });
       }
     }

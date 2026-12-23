@@ -309,6 +309,34 @@ describe('loading the same sample data again repairs the totals of a cut-off loa
     expect(only(WRITES)).toEqual([]);
   });
 
+  it('a total an older column hands back rounded is the same total, and one that is really wrong is not', async () => {
+    const data = () => sampleData().map((d) => (d.object !== 'rt_line' ? d : {
+      ...d, records: d.records.map((r: Row, i: number) => (i === 0 ? { ...r, amount: 1234567.89 } : r)),
+    }));
+    await load(data());
+    reconnect();
+    // As a PostgreSQL `real` column prints it: the shortest number of the same single precision.
+    const real = (value: unknown) => (typeof value !== 'number' ? value
+      : [6, 7, 8, 9].map((digits) => Number(value.toPrecision(digits))).find((short) => Math.fround(short) === Math.fround(value)));
+    const find = (driver as any).find;
+    const totals = (await rows('rt_order')).map((r) => r.line_total).filter((t) => typeof t === 'number');
+    expect(totals.some((t) => t > 1234567 && real(t) !== t)).toBe(true);
+    (driver as any).find = async (object: string, ...rest: unknown[]) => {
+      const found = await find.call(driver, object, ...rest);
+      return object === 'rt_order' ? found.map((r: Row) => ({ ...r, line_total: real(r.line_total) })) : found;
+    };
+    calls.length = 0;
+    await load(data());
+    expect(only(WRITES)).toEqual([]);
+
+    // A total that is really wrong is no rounding, and it alone is written.
+    const wrong = (await rows('rt_order')).find((r) => r.name === 'O2')!;
+    await driver.update('rt_order', wrong.id as string, { line_total: 10 }, undefined as never);
+    calls.length = 0;
+    await load(data());
+    expect(only(WRITES).filter((c) => c.endsWith('rt_order'))).toHaveLength(1);
+  });
+
   it('only the parents that are wrong are written, each once', async () => {
     await load(sampleData());
     const o2 = (await rows('rt_order')).find((o) => o.name === 'O2')!;
