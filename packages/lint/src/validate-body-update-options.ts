@@ -68,7 +68,7 @@
  * `hook` doors, where the source parsers may never load
  * (`runtime-lazy-deps.test.ts`, tier 1). Which `.update(` is a `ctx.api` write
  * is that rule's own reading (`ctx.api` itself, a local bound once to it, a
- * handle bound once to `.object(…)`), asked through {@link isApiUpdate} rather
+ * handle bound once to `.object(…)`), asked through {@link isApiWrite} rather
  * than read a second way, so the two rules cannot disagree about a receiver;
  * its accepted remainders are this rule's too.
  */
@@ -127,7 +127,7 @@ const DECLARED_UPDATE_OPTIONS: Readonly<
 };
 
 /** `where` and the alias spellings the engine folds into it before it reads the bag. */
-const FILTER_KEYS: ReadonlySet<string> = new Set(
+export const FILTER_KEYS: ReadonlySet<string> = new Set(
   RPC_QUERY_ALIAS_SLOTS.filter((slot) => slot.canonical === 'where').flatMap((slot) => [slot.canonical, ...slot.aliases]),
 );
 
@@ -138,10 +138,10 @@ const TAKES_ANY_DATA: readonly string[] = [...FILTER_KEYS, 'multi'];
 export const UPDATE_OPTION_KEYS: ReadonlySet<string> = new Set([...Object.keys(DECLARED_UPDATE_OPTIONS), ...FILTER_KEYS]);
 
 /** One comma-separated part of a bracketed list, as `[start, end)` offsets with outer whitespace dropped. */
-type Span = readonly [start: number, end: number];
+export type Span = readonly [start: number, end: number];
 
 /** The top-level parts between the bracket at `open` and its closer, or `undefined` when it never closes. */
-function partsInside(masked: string, open: number): { parts: Span[]; close: number } | undefined {
+export function partsInside(masked: string, open: number): { parts: Span[]; close: number } | undefined {
   const parts: Span[] = [];
   let depth = 0;
   let start = open + 1;
@@ -170,7 +170,7 @@ function partsInside(masked: string, open: number): { parts: Span[]; close: numb
 }
 
 /** Whether `[start, end)` is one bracketed expression from its first character to its last. */
-function isWholeBracket(masked: string, [start, end]: Span): boolean {
+export function isWholeBracket(masked: string, [start, end]: Span): boolean {
   return /[[{]/.test(masked[start] ?? '') && partsInside(masked, start)?.close === end - 1;
 }
 
@@ -181,7 +181,7 @@ const NEVER_NULLISH =
   /^(?:!+\s*[\w$.]+|true|false|Date\.now\(\s*\)|new\s+Date\(\s*\)(?:\.toISOString\(\s*\)(?:\.(?:slice|substring)\([\d\s,]*\)|\.split\(\s*(['"])\s*\1\s*\)\[0\])?)?)$/;
 
 /** Whether the expression at `span` can be neither `null` nor `undefined`, whatever the run. */
-function isNeverNullish(masked: string, span: Span): boolean {
+export function isNeverNullish(masked: string, span: Span): boolean {
   const text = masked.slice(...span);
   return STRING_LITERAL.test(text) || NUMBER_LITERAL.test(text) || NEVER_NULLISH.test(text) || isWholeBracket(masked, span);
 }
@@ -190,17 +190,25 @@ function isNeverNullish(masked: string, span: Span): boolean {
 const ID_PATH = /^(?:[A-Za-z_$][\w$]*\s*\??\.\s*)*(?:id|_id|[A-Za-z_$][\w$]*(?:Id|ID|_id))$/;
 
 /** A masked body with what the second proof reads off it, each part read once however many calls ask. */
-interface BodyReading {
+export interface BodyReading {
   masked: string;
   /** For each offset, the innermost bracket open there (for a bracket, the one around it), or -1. */
   around: Int32Array;
   /** For each opening bracket, the offset of its closer; 0 when it never closes. */
   closers: Int32Array;
-  /** The answer of {@link holdsRecordId} for each name asked about, `false` while it is being read. */
+  /**
+   * The answer of {@link holdsRecordId} for each name asked about, `false` while
+   * it is being read, and of {@link membersHoldRecordIds} for each `.NAME`,
+   * `true` while it is.
+   */
   names: Map<string, boolean>;
+  /** The names being read now. */
+  reading: Set<string>;
+  /** Whether a path is also checked against what the body puts in a member of its last name ({@link membersHoldRecordIds}). */
+  checksMembers: boolean;
 }
 
-function readBody(masked: string): BodyReading {
+export function readBody(masked: string, checksMembers = false): BodyReading {
   const around = new Int32Array(masked.length);
   const closers = new Int32Array(masked.length);
   const open: number[] = [];
@@ -210,11 +218,15 @@ function readBody(masked: string): BodyReading {
     around[k] = open[open.length - 1] ?? -1;
     if (/[([{]/.test(masked[k])) open.push(k);
   }
-  return { masked, around, closers, names: new Map() };
+  return { masked, around, closers, names: new Map(), reading: new Set(), checksMembers };
 }
 
-/** Whether an expression is a record id: an id literal, an {@link ID_PATH}, or a fallback between those. */
-function isRecordId(body: BodyReading, expression: string): boolean {
+/**
+ * Whether an expression is a record id: an id literal, an {@link ID_PATH}, or a
+ * fallback between those. `inMember` says the expression is what the body puts
+ * in a member: a name still being read says nothing against itself there.
+ */
+export function isRecordId(body: BodyReading, expression: string, inMember = false): boolean {
   return expression
     .split(/\|\||\?\?/)
     .map((part) => part.trim())
@@ -222,7 +234,8 @@ function isRecordId(body: BodyReading, expression: string): boolean {
       (part) =>
         STRING_LITERAL.test(part) ||
         NUMBER_LITERAL.test(part) ||
-        (ID_PATH.test(part) && (part.includes('.') || holdsRecordId(body, part))),
+        (ID_PATH.test(part) &&
+          (part.includes('.') ? membersHoldRecordIds(body, part) : (inMember && body.reading.has(part)) || holdsRecordId(body, part))),
     );
 }
 
@@ -273,16 +286,73 @@ function holdsRecordId(body: BodyReading, name: string): boolean {
   const known = body.names.get(name);
   if (known !== undefined) return known;
   body.names.set(name, false); // two names bound to each other end here
+  body.reading.add(name);
   const answer = readsAsRecordId(body, name);
+  body.reading.delete(name);
   body.names.set(name, answer);
   return answer;
+}
+
+/** Every place a body spells `name`, as a bare name, a member or a key. */
+const spellingsOf = (masked: string, name: string): IterableIterator<RegExpMatchArray> =>
+  masked.matchAll(new RegExp(String.raw`(?<![\w$])${name.replace(/\$/g, '\\$')}(?![\w$])`, 'g'));
+
+/**
+ * The value written at `from` (after a `=` or a `:`): it ends at `,`, `;`, an
+ * outer closer, or a line break before a token that cannot continue it.
+ */
+function valueAt(masked: string, from: number): string | undefined {
+  const text = `(${masked.slice(from)})`;
+  const first = partsInside(text, 0)?.parts[0];
+  return first && text.slice(...first).split(/;|\n\s*(?!(?:in|instanceof)(?![\w$]))(?=[A-Za-z_$])/)[0];
+}
+
+/**
+ * Whether a path that reads as an id by its last name holds one as far as the
+ * body shows: every value the body itself puts in a member of that name (`NAME: …`
+ * or a shorthand in a literal, `.NAME = …`) reads as an id too. Asked only where
+ * {@link BodyReading.checksMembers} says so. A member named `id` or `_id` is
+ * taken as one, so a filter's `{ id: { $in: ids } }` says nothing about `row.id`.
+ */
+function membersHoldRecordIds(body: BodyReading, path: string): boolean {
+  const name = /[\w$]+$/.exec(path)?.[0] ?? '';
+  if (!body.checksMembers || /^_?id$/.test(name)) return true;
+  const known = body.names.get(`.${name}`);
+  if (known !== undefined) return known;
+  body.names.set(`.${name}`, true); // a member set from itself says nothing against itself
+  if (membersReadAsRecordIds(body, name)) return true;
+  for (const [asked, answer] of body.names) if (answer) body.names.delete(asked); // each may rest on the line above
+  body.names.set(`.${name}`, false);
+  return false;
+}
+
+/** {@link membersHoldRecordIds}, read off the body. */
+function membersReadAsRecordIds(body: BodyReading, name: string): boolean {
+  const { masked, around, closers } = body;
+  const holdsId = (from: number): boolean => isRecordId(body, valueAt(masked, from) ?? '', true);
+  for (const { index } of spellingsOf(masked, name)) {
+    const before = lastWord(masked, index);
+    const end = index + name.length;
+    const after = masked.slice(end).trimStart();
+    if (before.endsWith('.') && !before.endsWith('...')) {
+      if (/^(?:[-+*/%&|^]|\*\*|<<|>>>?|&&|\|\||\?\?)=(?!=)/.test(after) || mayBeBoundByBracket(body, index)) return false;
+      if (/^=(?![=>])/.test(after) && !holdsId(masked.indexOf('=', end) + 1)) return false;
+    } else if (after.startsWith(':')) {
+      if (!holdsId(masked.indexOf(':', end) + 1)) return false;
+    } else if (after.startsWith('(')) return false; // a method
+    else if (masked[around[index]] === '{' && /[{,]$/.test(before) && /^[,}]/.test(after)) {
+      const pattern = /^\s*=(?![=>])/.test(masked.slice(closers[around[index]] + 1));
+      if (!pattern && !isRecordId(body, name, true)) return false;
+    }
+  }
+  return true;
 }
 
 /** {@link holdsRecordId}, read off the body. */
 function readsAsRecordId(body: BodyReading, name: string): boolean {
   const { masked } = body;
   let value: number | undefined;
-  for (const { index } of masked.matchAll(new RegExp(String.raw`(?<![\w$])${name.replace(/\$/g, '\\$')}(?![\w$])`, 'g'))) {
+  for (const { index } of spellingsOf(masked, name)) {
     const before = lastWord(masked, index);
     let from = index;
     if (before.endsWith('.') && !before.endsWith('...')) {
@@ -303,21 +373,18 @@ function readsAsRecordId(body: BodyReading, name: string): boolean {
     if (mayBeBoundByBracket(body, index)) return false;
   }
   if (value === undefined) return true;
-  // The initializer ends at `,`, `;`, an outer closer, or a line break before a token that cannot continue it.
-  const text = `(${masked.slice(value)})`;
-  const first = partsInside(text, 0)?.parts[0];
-  if (!first) return false;
-  const [initializer] = text.slice(...first).split(/;|\n\s*(?!(?:in|instanceof)(?![\w$]))(?=[A-Za-z_$])/);
-  return isRecordId(body, initializer);
+  const initializer = valueAt(masked, value);
+  return initializer !== undefined && isRecordId(body, initializer);
 }
 
 /**
- * The keys an object literal sets, each with whether its value is never
- * nullish (the last one wins, as in the object). `undefined` when a spread, a
- * computed key, a method or an accessor makes the set unknown.
+ * The keys an object literal sets, each with where its value stands, or
+ * `undefined` for a shorthand key (the last one wins, as in the object). No
+ * answer when a spread, a computed key, a method or an accessor makes the set
+ * unknown.
  */
-function literalKeys(source: string, masked: string, open: number): Map<string, boolean> | undefined {
-  const keys = new Map<string, boolean>();
+export function literalKeys(source: string, masked: string, open: number): Map<string, Span | undefined> | undefined {
+  const keys = new Map<string, Span | undefined>();
   for (const [start, end] of partsInside(masked, open)?.parts ?? []) {
     if (start === end) continue; // a trailing comma
     if (masked[start] === '[' || masked.startsWith('...', start)) return undefined;
@@ -328,26 +395,26 @@ function literalKeys(source: string, masked: string, open: number): Map<string, 
     const key = quoted ? source.slice(start + 1, start + named[0].lastIndexOf(named[1])) : named[1];
     if (key === '__proto__') continue; // sets the prototype, not a key
     if (!named[0].endsWith(':')) {
-      keys.set(key, false);
+      keys.set(key, undefined);
       continue;
     }
     let from = start + named[0].length;
     while (from < end && /\s/.test(masked[from])) from++;
-    keys.set(key, isNeverNullish(masked, [from, end]));
+    keys.set(key, [from, end]);
   }
   return keys;
 }
 
 /**
- * Whether the `update` at `at` is called on a `ctx.api.object(…)` handle, by
+ * Whether the write `leaf` at `at` is called on a `ctx.api.object(…)` handle, by
  * the capability rule's own reading. That reading answers a body's write
  * leaves as a list of names, so the one call asked about is respelled as a
- * leaf nothing else in the text uses (`upsert`, the same length, any real one
- * blanked first) and looked for in the answer.
+ * leaf nothing else in the text uses (`upsert`, any real one blanked first) and
+ * looked for in the answer.
  */
-function isApiUpdate(masked: string, at: number): boolean {
+export function isApiWrite(masked: string, at: number, leaf: 'update' | 'delete'): boolean {
   const others = masked.replace(/(?<![\w$])upsert(?![\w$])/g, '______');
-  return bodyApiWriteCalls(`${others.slice(0, at)}upsert${others.slice(at + 'update'.length)}`).includes('upsert');
+  return bodyApiWriteCalls(`${others.slice(0, at)}upsert${others.slice(at + leaf.length)}`).includes('upsert');
 }
 
 /**
@@ -370,10 +437,13 @@ export function bodyUpdatesWithFieldsAsOptions(source: string): string[][] {
     if (!keys) continue;
     const fields = [...keys.keys()].filter((key) => !UPDATE_OPTION_KEYS.has(key));
     if (fields.length === 0) continue;
-    const namedByEngine = fields.some((key) => keys.get(key));
+    const namedByEngine = fields.some((key) => {
+      const value = keys.get(key);
+      return value !== undefined && isNeverNullish(masked, value);
+    });
     const bareId = (): boolean => !TAKES_ANY_DATA.some((key) => keys.has(key)) && isRecordId((body ??= readBody(masked)), masked.slice(...data));
     if (!namedByEngine && !bareId()) continue;
-    if (isApiUpdate(masked, masked.indexOf('update', m.index))) calls.push(fields);
+    if (isApiWrite(masked, masked.indexOf('update', m.index), 'update')) calls.push(fields);
   }
   return calls;
 }
@@ -402,18 +472,31 @@ function findingsFor(source: string, kind: 'action' | 'hook', name: string, path
   return [...messages.values()];
 }
 
+/** One L2 body of a stack: its source, what holds it, and where. */
+export interface BodySite {
+  source: string;
+  kind: 'action' | 'hook';
+  name: string;
+  path: string;
+}
+
+/** Every L2 action body (an object's inline ones included) and every L2 hook body of a stack. */
+export function actionAndHookBodies(stack: AnyRec): BodySite[] {
+  if (!stack || typeof stack !== 'object') return [];
+  const sites = collectActionBodies(stack).map(({ source, name, path }): BodySite => ({ source, kind: 'action', name, path }));
+  recordsOf(stack.hooks).forEach((hook, index) => {
+    const body = hook.body as AnyRec | null | undefined;
+    if (!body || body.language !== 'js' || typeof body.source !== 'string') return;
+    const name = typeof hook.name === 'string' && hook.name ? hook.name : `#${index}`;
+    sites.push({ source: body.source, kind: 'hook', name, path: `hooks[${index}].body.source` });
+  });
+  return sites;
+}
+
 /**
  * Every L2 action body and every L2 hook body whose `ctx.api` `update` carries
  * fields where the options belong and so can never write (see the header).
  */
 export function validateBodyUpdateOptions(stack: AnyRec): BodyUpdateOptionsFinding[] {
-  if (!stack || typeof stack !== 'object') return [];
-  const findings = collectActionBodies(stack).flatMap((site) => findingsFor(site.source, 'action', site.name, site.path));
-  recordsOf(stack.hooks).forEach((hook, index) => {
-    const body = hook.body as AnyRec | null | undefined;
-    if (!body || body.language !== 'js' || typeof body.source !== 'string') return;
-    const name = typeof hook.name === 'string' && hook.name ? hook.name : `#${index}`;
-    findings.push(...findingsFor(body.source, 'hook', name, `hooks[${index}].body.source`));
-  });
-  return findings;
+  return actionAndHookBodies(stack).flatMap(({ source, kind, name, path }) => findingsFor(source, kind, name, path));
 }

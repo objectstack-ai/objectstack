@@ -321,6 +321,29 @@ export const BODY_UPDATE_FIELDS_AS_OPTIONS_EXPLANATION: RuleExplanation = {
   ],
 };
 
+export const BODY_DELETE_OPTIONS_INVALID_EXPLANATION: RuleExplanation = {
+  rule: 'body-delete-options-invalid',
+  covers: 'what the argument of delete must be',
+  paragraphs: [
+    '`ctx.api.object(NAME).delete` takes one argument, its options, and the record is named inside `where`: ' +
+      '`delete({ where: { id } })`. A body that writes `delete(id)`, `delete(id, { … })` or `delete({ id })` gives ' +
+      'the engine no `where`, and options it does not know. The engine refuses the call, so it throws and nothing ' +
+      'is deleted: an action fails on every use, and a hook, under its default `onError: \'abort\'`, fails the ' +
+      'write that ran it.',
+    'A call is reported when it can never delete, which is why the finding is an error: the argument is missing, ' +
+      'is a record id or a list, is an object with neither `where` nor `multi`, holds a key that is not an option ' +
+      'with a value that cannot be null, or has a `where` with no `id` and no `multi` beside it. A plain name ' +
+      '(`id`, `leave_id`) is taken for a record id unless the body binds it to anything that does not read as one, ' +
+      'and a path is taken by its last name (`ctx.recordId`, `row.id`) unless the body puts something else in a ' +
+      'member of that name. An argument in any other variable, a loop variable included, and an object with a ' +
+      'spread, a computed key or a method are not judged.',
+    BODY_GATES_READING,
+    'To fix it, write `delete({ where: { id } })` for one record, or `delete({ where: { id: { $in: ids } }, multi: ' +
+      'true })` for a list of ids. `multi: true` with any other filter deletes every record the filter matches, ' +
+      'and with no filter every record in scope.',
+  ],
+};
+
 export const SEED_RECORD_UNKNOWN_FIELD_EXPLANATION: RuleExplanation = {
   rule: 'seed-record-unknown-field',
   covers: 'which keys a seed record may carry',

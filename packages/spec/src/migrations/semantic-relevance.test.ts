@@ -81,6 +81,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:app-skill-text-over-cap-refused': ['skills'],
   '19:approval-restore-prior-values-default-on': ['flows'],
   '19:before-insert-hook-stamped-column-ordering-by-priority': ['hooks'],
+  '19:body-delete-options-invalid-refused': ['hooks', 'actions', 'objects'],
   '19:body-regexp-pattern-refused': ['actions', 'objects', 'hooks', 'jobs'],
   '19:body-table-currency-total-needs-sum-roll-up': ['objects', 'objectExtensions'],
   '19:body-update-fields-as-options-refused': ['hooks', 'actions', 'objects'],
