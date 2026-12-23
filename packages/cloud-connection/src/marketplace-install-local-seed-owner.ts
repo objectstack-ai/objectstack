@@ -25,11 +25,11 @@
  * nothing is left for this module.
  *
  * {@link stampSeedOwner} writes the rows the loader names as still lacking one
- * (`insertsWithoutOwner`). The case that needs it: a row whose insert is
- * refused with the owner on it, by a validation rule that reads the owner or a
- * unique index that includes it. The loader inserts such a row without one, and
- * this write gives it what it can still take (`created_by`), and
- * reports what is refused. A row an `afterInsert` hook or a later reference
+ * (`insertsWithoutOwner`). Two cases need it: a row whose insert is refused
+ * with the owner on it, by a validation rule that reads the owner, which the
+ * loader inserts without one; and an object that declares one of the columns in
+ * a unique index, where the engine leaves that column empty. This write gives
+ * each row what it can still take, and reports what is refused. A row an `afterInsert` hook or a later reference
  * gave an owner is not written: the empty-field term is judged on the stored
  * row.
  *

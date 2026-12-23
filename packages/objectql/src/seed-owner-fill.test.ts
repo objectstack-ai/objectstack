@@ -159,6 +159,19 @@ describe('[#44126] the rows of an owned seed load', () => {
     }
   });
 
+  it('never a column the object declares unique, alone or with others; the other column is written', () => {
+    const fields = { owner_id: {}, created_by: {}, slot: {} };
+    const filled = (schema: Row) => { const row: Row = {}; fillSeedOwner('deal', schema, [row], FILL); return row; };
+    for (const unique of [true, 'global', 'organization']) {
+      expect(filled({ fields, indexes: [{ fields: ['slot', 'owner_id'], unique }] })).toEqual({ created_by: 'usr_installer' });
+      expect(filled({ fields, indexes: [{ fields: ['created_by'], unique }] })).toEqual({ owner_id: 'usr_installer' });
+      expect(filled({ fields: { ...fields, owner_id: { unique } } })).toEqual({ created_by: 'usr_installer' });
+    }
+    // An index that is not unique refuses nothing, and one over other columns is not about the owner.
+    expect(filled({ fields, indexes: [{ fields: ['owner_id'] }, { fields: ['owner_id'], unique: false }, { fields: ['slot'], unique: 'global' }] }))
+      .toEqual({ owner_id: 'usr_installer', created_by: 'usr_installer' });
+  });
+
   it('a rule that judges the owner refuses the row here: the loader inserts it without one', async () => {
     await expect(seed('ruled', { name: 'R' })).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
     expect(d.storeFor('ruled').size).toBe(0);
@@ -232,7 +245,7 @@ describe('[#44126] a sample row refused with its owner', () => {
 
   beforeEach(async () => {
     engine = new ObjectQL();
-    d = makeDriver({ pair: [['name', 'owner_id']], gauge: [['sku']], gauge_tree: [['sku']] });
+    d = makeDriver({ pair: [['name', 'owner_id']], slot: [['name', 'owner_id']], gauge: [['sku']], gauge_tree: [['sku']] });
     delete d.driver.beginTransaction;
     engine.registerDriver(d.driver, true);
     await engine.init();
@@ -247,6 +260,8 @@ describe('[#44126] a sample row refused with its owner', () => {
     register('gauge', {}, takesNoOwner);
     register('gauge_tree', { parent: { type: 'lookup', reference: 'gauge_tree', label: 'Parent' } }, takesNoOwner);
     register('pair');
+    engine.registry.registerObject({ name: 'slot', label: 'Slot', fields: { name: text('Name'), sku: text('SKU') },
+      indexes: [{ fields: ['name', 'owner_id'], unique: 'organization' }] } as any, 'pkg');
     register('reading', { gauge: { type: 'lookup', reference: 'gauge', label: 'Gauge' }, tree: { type: 'lookup', reference: 'gauge_tree', label: 'Tree' } });
   });
 
@@ -325,38 +340,28 @@ describe('[#44126] a sample row refused with its owner', () => {
     expect(reported).toEqual([expect.stringContaining('returned 0 record(s) for 1 input row(s)')]);
   });
 
-  describe('a batch of several rows on a driver that writes it row by row', () => {
-    beforeEach(() => {
-      d.driver.bulkCreate = async (o: string, batch: Row[]) => {
-        const stored: Row[] = [];
-        for (const row of batch) stored.push(await d.driver.create(o, row));
-        return stored;
-      };
-    });
+  it('an object that declares the owner in a unique index: every row lands once, its hooks run, and the owner is left to the second write', async () => {
+    // A driver that writes a batch row by row, and keeps the rows before a refused one.
+    d.driver.bulkCreate = async (o: string, batch: Row[]) => {
+      const stored: Row[] = [];
+      for (const row of batch) stored.push(await d.driver.create(o, row));
+      return stored;
+    };
+    const hook = vi.fn();
+    engine.registerHook('afterInsert', hook, { object: 'slot' });
 
-    it('refused for one row by an index that includes the owner: no row before it is stored twice', async () => {
-      const { result, withoutOwner } = await load([{
-        object: 'pair', externalId: 'sku', records: [{ name: 'P', sku: 'S-1' }, { name: 'P', sku: 'S-2' }, { name: 'Q', sku: 'S-3' }],
-      }]);
+    const { result, withoutOwner } = await load([{
+      object: 'slot', externalId: 'sku', records: [{ name: 'P', sku: 'S-1' }, { name: 'P', sku: 'S-2' }, { name: 'Q', sku: 'S-3' }],
+    }]);
 
-      expect(result.summary).toMatchObject({ totalInserted: 3, totalErrored: 0 });
-      const stored = rows('pair').sort((a, b) => a.sku.localeCompare(b.sku));
-      expect(stored.map((r) => [r.sku, r.owner_id ?? null])).toEqual([['S-1', 'usr_installer'], ['S-2', null], ['S-3', 'usr_installer']]);
-      expect(withoutOwner).toEqual([{ object: 'pair', insertedIds: [stored[1]!.id] }]);
-    });
-
-    it('a hook that throws a unique violation once every row is stored is still reported', async () => {
-      const message = 'UNIQUE constraint failed: log.code';
-      engine.registerHook('afterInsert', () => { throw Object.assign(new Error(message), { code: 'DUPLICATE_RECORD', cause: { code: 'SQLITE_CONSTRAINT_UNIQUE' } }); }, { object: 'plain' });
-
-      const { result, reported } = await load([{ object: 'plain', records: [{ name: 'A' }, { name: 'B' }] }]);
-
-      expect(result.errors).toHaveLength(2);
-      expect(reported).toEqual([message, message]);
-    });
+    expect(result.summary).toMatchObject({ totalInserted: 3, totalErrored: 0 });
+    expect(rows('slot').map((r) => [r.sku, r.owner_id ?? null, r.created_by])).toEqual(
+      ['S-1', 'S-2', 'S-3'].map((sku) => [sku, null, 'usr_installer']));
+    expect(hook).toHaveBeenCalledTimes(3);
+    expect(withoutOwner).toEqual([{ object: 'slot', insertedIds: rows('slot').map((r) => r.id) }]);
   });
 
-  it('a unique index that includes the owner costs the row its owner, never the row', async () => {
+  it('a unique index that only the database has, with the owner in it, costs the row its owner, never the row', async () => {
     d.storeFor('pair').set('old', { id: 'old', name: 'P', sku: 'S-1', owner_id: 'usr_installer' });
 
     const { result } = await load([{ object: 'pair', externalId: 'sku', records: [{ name: 'P', sku: 'S-2' }] }]);

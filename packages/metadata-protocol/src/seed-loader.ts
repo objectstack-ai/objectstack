@@ -964,8 +964,9 @@ export interface SeedLoaderServiceOptions {
    * its defaults, its hooks and its assignment rules left it empty. Never on a
    * platform (`sys_`), managed or federated object, never on a row the load
    * only matched or updated, and, when the load is pinned to an organization,
-   * only on that organization's rows. A row whose insert is refused with the
-   * owner on it is inserted without one; {@link
+   * only on that organization's rows. A column the object declares in a unique
+   * index is left empty, and a row whose insert is refused with the owner on it
+   * is inserted without one; {@link
    * SeedLoaderService.insertsWithoutOwner} names it.
    *
    * Set by the caller that knows the person (the marketplace install). Absent:
@@ -2151,11 +2152,6 @@ export class SeedLoaderService implements ISeedLoaderService {
     // (framework#3149). `lastBatchUncertain` carries the "prior batch outcome
     // unknown" signal into the per-row degradation writeOne calls.
     let lastBatchUncertain = false;
-    // [#44126] What a batch of several rows left when the database refused one
-    // of them: a driver that writes a batch row by row keeps the rows before it.
-    // Asked where a record of an existing key is never inserted, so a row found
-    // under a key of the batch is the batch's own.
-    let landedBeforeRefusal: Map<string, any> | undefined;
     const isUncertainOutcome = (e: unknown) =>
       defaultIsTransientError(e) || (e as { code?: unknown } | null)?.code === 'ERR_BULK_RESULT_MISMATCH';
     // Partial-success entry (framework#3172): when the engine offers
@@ -2226,13 +2222,6 @@ export class SeedLoaderService implements ISeedLoaderService {
               });
             } catch (e) {
               lastBatchUncertain = isUncertainOutcome(e);
-              landedBeforeRefusal = undefined;
-              if ((mode === 'upsert' || mode === 'ignore') && toInsert.length > 1 && isUniqueViolationError(e)) {
-                const landed = await this.loadExistingRecords(objectName, externalId, config.organizationId);
-                // All of them there: what threw ran after the batch was stored
-                // (an `afterInsert` hook), and its error is the one to report.
-                if (!toInsert.every((r) => landed.has(extIdOf(r)))) landedBeforeRefusal = landed;
-              }
               throw e;
             }
           },
@@ -2242,8 +2231,6 @@ export class SeedLoaderService implements ISeedLoaderService {
             throw new Error('seed-loader uses writeBatchPartial');
           },
           writeOne: async (row, { attempt }) => {
-            const landed = landedBeforeRefusal?.get(extIdOf(row));
-            if (landed) return landed;
             if (attempt > 1 || lastBatchUncertain) {
               const key = extIdOf(row);
               if (key) {

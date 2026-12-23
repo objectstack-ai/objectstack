@@ -204,7 +204,7 @@ describe('dogfood: the owner of a sample row is written with the row', () => {
     await expectOneWritePerRow(seen, reseed.body.data.inserted);
   }, 90_000);
 
-  it('a row its own rule or unique index takes no owner on still lands, and is the only one written again', async () => {
+  it('a row its own rule or unique index takes no owner on still lands; an object with such an index gets its owners by the second write', async () => {
     const seen = recordWrites(ql, 'sys_user', 'swr_');
     const install = await call('POST', BASE, { manifest: REFUSING }).finally(() => seen.stop());
 
@@ -215,8 +215,12 @@ describe('dogfood: the owner of a sample row is written with the row', () => {
       'With step': [admin, admin], 'No step': [null, admin],
       First: [admin, admin], Second: [null, admin], Other: [admin, admin],
     });
-    // The two rows inserted without an owner get their creator by a write of their own.
-    expect(seen.updates.filter((u) => 'created_by' in u.data && !('owner_id' in u.data))).toHaveLength(2);
+    // The unique index is declared: its rows go in without the owner, so none is refused, and with their creator.
+    expect(seen.inserted.map((r) => [r.name, r.owner_id ?? null, r.created_by ?? null])).toEqual([
+      ['With step', admin, admin], ['No step', null, null], ['First', null, admin], ['Second', null, admin], ['Other', null, admin],
+    ]);
+    // The rule is not: only the row it refused is written again, and only for its creator.
+    expect(seen.updates.filter((u) => u.object === 'swr_ruled').map((u) => Object.keys(u.data).filter((k) => k !== 'updated_at'))).toEqual([['created_by']]);
   }, 90_000);
 
   it('a cut-off load leaves no created row without its owner; the reseed adds the rest', async () => {

@@ -17,6 +17,13 @@
  * (the record's own value, the field default, the `beforeInsert` hooks, the
  * assignment rules).
  *
+ * A column the object declares in a unique index is not written here: the
+ * second write gives the row that column, as it did before. With it on the
+ * insert, two sample rows that are only apart while they have no owner would
+ * refuse their whole batch, and a driver that writes a batch row by row (a
+ * remote Turso database) would keep the rows before the refused one without
+ * their hooks and roll-ups having run.
+ *
  * ## Who can ask for it
  *
  * The seed loader, for a load that was given an owner
@@ -93,6 +100,14 @@ export function markSeedOwnerRefusal(error: unknown): void {
 /** `null` and absent, what the second write's `IS NULL` matched. */
 const empty = (value: unknown): boolean => value === null || value === undefined;
 
+/** Does the object declare `column` unique, by itself or in an index with others? Any spelling of the scope. */
+function inUniqueIndex(def: { fields?: Record<string, unknown>; indexes?: unknown }, column: string): boolean {
+  if ((def.fields?.[column] as { unique?: unknown } | null | undefined)?.unique) return true;
+  if (!Array.isArray(def.indexes)) return false;
+  return def.indexes.some((index: { fields?: unknown; unique?: unknown } | null) =>
+    !!index?.unique && Array.isArray(index.fields) && index.fields.includes(column));
+}
+
 /** Write `fill` into `rows`, in place. See the module header for the rule. */
 export function fillSeedOwner(
   object: string,
@@ -101,10 +116,10 @@ export function fillSeedOwner(
   fill: SeedOwnerFill | undefined,
 ): void {
   if (!fill || !schema || object.startsWith('sys_')) return;
-  const def = schema as { managedBy?: unknown; external?: unknown; fields?: Record<string, unknown> };
+  const def = schema as { managedBy?: unknown; external?: unknown; fields?: Record<string, unknown>; indexes?: unknown };
   if (def.managedBy || def.external || !def.fields) return;
-  const owner = 'owner_id' in def.fields;
-  const createdBy = 'created_by' in def.fields;
+  const owner = 'owner_id' in def.fields && !inUniqueIndex(def, 'owner_id');
+  const createdBy = 'created_by' in def.fields && !inUniqueIndex(def, 'created_by');
   if (!owner && !createdBy) return;
   const walled = fill.organizationId !== undefined && 'organization_id' in def.fields;
   for (const row of rows) {
