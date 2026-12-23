@@ -122,4 +122,17 @@ describe('CONTROL — plain text renders exactly as before', () => {
     expect(root.children).toHaveLength(0);
     expect(root.textContent).toBe(text);
   });
+
+  // objectstack#42846 — jsdom lays out no lines, so this reads the two halves:
+  // the typed break is still in the text, and the tag's class keeps it.
+  it.each(['body', 'h2'])('keeps the line breaks an author typed (%s)', (variant) => {
+    const { container } = render(
+      <SchemaRenderer
+        schema={{ type: 'element:text', properties: { content: 'Open **today**\nClosed Sunday', variant } } as never}
+      />,
+    );
+    const root = container.querySelector('p, h2') as HTMLElement;
+    expect(root.textContent).toBe('Open today\nClosed Sunday');
+    expect(root.classList.contains('whitespace-pre-line')).toBe(true);
+  });
 });
