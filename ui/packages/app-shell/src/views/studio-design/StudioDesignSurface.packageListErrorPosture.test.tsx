@@ -23,16 +23,20 @@ import '@object-ui/plugin-detail';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
+// First loads of the source's dynamic imports, paid here at collection (`check:test-source-alias`).
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/eval-permissions';
 
 const PACKAGE_ID = 'app.b2r4';
 
 // The package list is the system under test — every case installs its own
 // resolution/rejection before rendering.
 const fetchPackagesMock = vi.fn();
-vi.mock('./packages-io', async (importOriginal) => {
-  const actual = await importOriginal<Record<string, unknown>>();
-  return { ...actual, fetchPackages: (...args: unknown[]) => fetchPackagesMock(...args) };
-});
+vi.mock('./packageSummaryRead', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  fetchPackageSummaries: (...args: unknown[]) => fetchPackagesMock(...args),
+}));
 
 // The report channel. Captured rather than rendered so the pins can read both
 // the message and the sonner id that collapses one outage into one toast.

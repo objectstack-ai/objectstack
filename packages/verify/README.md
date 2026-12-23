@@ -37,7 +37,9 @@ derived from your own metadata:
   on the detail, and its edit of the master MEASURED by an empty update of the
   master. A detail that declares
   `sharing.controlledByParent.writeRequiresMasterRead: true` needs read on its
-  master instead of edit, measured by the persona's own read of it.
+  master instead of edit, measured by the persona's own read of it. On one that
+  declares `sharing.controlledByParent.ownerMayEdit: true`, the owner's edit of
+  a record is judged by read on the master, every other write by edit.
 - **Dashboard date windows** (opt-in) — *every widget a dashboard's `dateRange`
   binds counts, under each preset of the picker, the rows that window selects*:
   per bound widget and measure (a count, a sum, or a derived measure over
@@ -173,16 +175,20 @@ with the caller's context): there a refusal keeps the object and operation it
 names, while the REST envelope names the route's object whatever was refused.
 A detail that declares `writeRequiresMasterRead: true` is judged by read on its
 master, not edit, so the persona that reads the root and may not edit it is
-expected to be admitted. All three verifier personas read every root master, so
-an app with such a detail gets a fourth, `master-unreadable`: every verb on the
-details that declare the key, and nothing on the root. It runs only then, writes
-only those details, and every write that names a master is expected refused.
+expected to be admitted. On a detail that declares `ownerMayEdit: true`, the
+owner's edit of a record is judged by read on the master, every other write by
+edit. All three verifier personas read every root master, so an app with a
+detail that declares either key gets a fourth, `master-unreadable`: every verb
+on those details, and nothing on the root. It runs only then, writes only those
+details, and every write it is probed with that names a master is expected
+refused: every verb under `writeRequiresMasterRead`, the edit of a record it
+owns under `ownerMayEdit`.
 A refusal holds only as the platform's `403 PERMISSION_DENIED` naming the
-detail and the operation, or, for an edit or a delete under that key, as
-`404 RECORD_NOT_FOUND` where the persona's own read of the detail returned no row;
+detail and the operation, or, for an edit or a delete judged by read on the
+master, as `404 RECORD_NOT_FOUND` where the persona's own read of the detail returned no row;
 any other refusal (a rule, a hook's own code, a refusal on another object) is
 `unattributed`. The system door bypasses authorization and is not asked. A
-detail two levels below its root master, with the key declared nowhere in the
+detail two levels below its root master, with neither key declared anywhere in the
 chain, is answered the same way: its write is admitted exactly when the caller
 holds the verb on the detail and may update the middle master directly, which
 also needs edit access to the root, and refused otherwise, so the family
@@ -542,12 +548,13 @@ exactly when the persona's effective grant on the detail (`/auth/me/permissions`
 folded by `objectPermissionGrants`) holds the verb and the persona's empty
 update of the master was admitted — or, for a detail that declares
 `writeRequiresMasterRead: true`, the persona's own read of the master returned
-it:
+it. For a detail that declares `ownerMayEdit: true`, the edit of a record the
+persona owns is judged by that read, every other write by the edit:
 
 | status | meaning |
 | --- | --- |
-| `proven` | every write met that conjunction: admitted where both halves hold, refused with `403 PERMISSION_DENIED` naming the detail and the operation (or, under the key, the `404` of a detail record the persona cannot read) where either does not |
-| `contradicted` | a write met the other answer — refused where the persona holds the verb and edits the master (reads it, under the key), admitted where it does not, or refused while the record shows it landed **(failure)** |
+| `proven` | every write met that conjunction: admitted where both halves hold, refused with `403 PERMISSION_DENIED` naming the detail and the operation (or, where the write is judged by read on the master, the `404` of a detail record the persona cannot read) where either does not |
+| `contradicted` | a write met the other answer — refused where the persona holds the verb and edits the master (reads it, where the write is judged by read), admitted where it does not, or refused while the record shows it landed **(failure)** |
 | `failed` | a door faulted **(failure)** |
 | `inconclusive` | a refusal was not the platform's authorization refusal of this write (a rule, a hook's own code, a refusal on another object), a fixture could not be written, or the persona's edit or read of a master could not be measured (the reason is reported) |
 | `excluded` | the declaration names no one master: no `master_detail` field, two of them, a master the app does not declare, a cycle, or a chain at the write gate's depth bound |
@@ -557,7 +564,8 @@ A master chain a persona cannot read is outside its reach and is counted, not
 probed (a write to a record the caller cannot read is the RLS family's
 subject) — except for a detail that declares `writeRequiresMasterRead: true`,
 where an unreadable master is the refusal the rule makes, so every write is
-probed and expected refused. A persona whose `/auth/me/permissions` answer
+probed and expected refused, and for one that declares `ownerMayEdit: true`,
+where the owner's edit alone is. A persona whose `/auth/me/permissions` answer
 names no permission set is reported not run: that empty answer is also the
 endpoint's when it could not compute one, so it is not read as "no grant
 anywhere". `summary.hardFailures` is `contradicted + failed` objects plus

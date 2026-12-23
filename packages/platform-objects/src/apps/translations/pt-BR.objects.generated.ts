@@ -3101,7 +3101,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       display_title: {
         label: "Título",
-        help: "Título do registro: a função projetada e o usuário a quem ela é concedida (calculado na leitura)"
+        help: "Título do registro: o conjunto de permissões e o usuário a quem ele é concedido (calculado na leitura)"
       },
       connection_id: {
         label: "ID da conexão"
@@ -3130,8 +3130,8 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         help: "Valor do atributo de origem, quando o tipo de origem traz um"
       },
       role: {
-        label: "Função",
-        help: "A função/direito projetado no usuário"
+        label: "Conjunto de permissões",
+        help: "O conjunto de permissões que o mapeamento do grupo concede ao usuário, pelo nome"
       },
       grant_key: {
         label: "Chave da concessão",

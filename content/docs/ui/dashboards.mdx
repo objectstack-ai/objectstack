@@ -450,8 +450,10 @@ filter:
 | `date` | Preset / custom range | `{ field: { $gte: from, $lte: to } }` |
 
 An entry with no `type` takes the type of the field it is bound to: a numeric field gets the
-number input, a `date` or `datetime` field the date range, a yes/no field a Yes / No select, and
-any other field, a dotted path included, the text input. When widgets bind the entry to fields
+number input, a `date` or `datetime` field the date range, a yes/no field a Yes / No select, a
+choice field (`select`, `radio`, `multiselect`, `checkboxes`) a dropdown of the options it
+declares, and any other field, a dotted path included, the text input. A `select` entry with
+neither `options` nor `optionsFrom` offers the bound field's options too. When widgets bind the entry to fields
 of different kinds (`filterBindings`), it stays a text input, and each widget reads the typed
 text for its own field.
 

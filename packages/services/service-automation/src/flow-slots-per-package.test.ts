@@ -701,6 +701,25 @@ describe('#31696 R9 — the engine asks a credential source by package only for 
         }
     });
 
+    it('a flow registered in code uses only a credential that names no package', async () => {
+        const row = { flow_name: 'f', node_id: 'start', credential_key: 'secret', state: 'active' };
+        const reads = async (flowPackage: string | null) => {
+            const channel = new FlowCredentialChannel(
+                () => ({ find: async () => [{ ...row, id: '1', flow_package: flowPackage }], resolveSecretField: async () => 'held' }) as never,
+                { resolutionOf: (name) => engine.durableFlowHolder(name) },
+            );
+            await channel.loadIndex();
+            engine.setFlowCredentialSource(channel);
+            return [engine.holdsFlowCredential('f', 'start', 'secret'), await engine.resolveFlowCredential('f', 'start', 'secret')];
+        };
+        engine.registerFlow('f', leaf('f', 'code') as never);
+        expect(await reads(P1)).toEqual([false, undefined]);
+        expect(await reads(null)).toEqual([true, 'held']);
+        // CONTROL: P1 ships a flow of the name, so its own row answers.
+        ship(P1, leaf('f', 'alpha'));
+        expect(await reads(P1)).toEqual([true, 'held']);
+    });
+
     it('the engine asks the channel by package only for a slot of a name two packages hold', async () => {
         const asked: unknown[][] = [];
         engine.setFlowCredentialSource({

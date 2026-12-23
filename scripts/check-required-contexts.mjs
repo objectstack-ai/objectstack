@@ -41,7 +41,11 @@
  *
  *   1. the workflow file exists and parses;
  *   2. the job id still exists in it;
- *   3. its `name:` is EXACTLY the registered literal — the pin proper;
+ *   3. its `name:` is EXACTLY the registered literal — the pin proper. For a
+ *      row carrying `heldOffDraft` (#43281: `Test Core`, `Test UI`) it is
+ *      EXACTLY `draftHeldName(context)`: the bare literal on every event but a
+ *      draft pull request, and another name there. One spelling, so any other
+ *      expression is red;
  *   4. the job declares no `strategy.matrix`. A matrix job's check-run name is
  *      the name with the matrix values appended (`Test Core (1/N)`), so a bare
  *      registered name would never report. Worse, per #5617's audit a SKIPPED
@@ -65,11 +69,11 @@
  *      the three from a hand-written list produces NO check run on that
  *      activity — none of the three is a skip, all are an absence, which is
  *      permanent pending (the audit's `Spec property liveness` exclusion for
- *      the `paths:` half; #8304 for the `types:` half — no enrolled workflow
- *      names `types:` today, and this guard is what makes growing such a list
- *      safe; #16482 for the `branches:` half, where `branches: [main]` on both
+ *      the `paths:` half; #8304 for the `types:` half; #16482 for the `branches:` half, where `branches: [main]` on both
  *      enrolled workflows meant all six required contexts reported NOTHING on
- *      every PR based on a feature branch).
+ *      every PR based on a feature branch). A workflow with a `heldOffDraft`
+ *      row must also name `ready_for_review`: it is the event that publishes
+ *      that row's context at all (#43281);
  *
  * Plus two whole-registry properties:
  *
@@ -192,7 +196,7 @@ import { fileURLToPath } from 'node:url';
 // between these two files runs THIS way only, so a helper kept here could never
 // be reached from check-shard-attestation without a cycle — and that file needed
 // the same narrow reading for the same defect one flag over (#10889).
-import { invokes, shellCommands } from './check-shard-attestation.mjs';
+import { DRAFT_HELD_GATES, draftHeldName, invokes, shellCommands } from './check-shard-attestation.mjs';
 import { isEntrypoint } from './invoked-as.mjs';
 import { shardTotal } from './ci-shard-matrix.mjs';
 
@@ -221,6 +225,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   '(6) the merge_group trigger': 3,
   '(7) a path-filtered pull_request trigger': 4,
   '(7b) a `types:` list that drops a GitHub default': 6,
+  '(3b) a context held off a draft: one expression, and `ready_for_review` (#43281)': 31,
   '(7c) a `branches:` filter on the pull_request trigger': 5,
   '(9) the shadowing collision, on the live specimen': 3,
   '(8) a registry that lists one context twice': 1,
@@ -240,7 +245,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
 
 // DELETING an entry silences that battery's floor exactly as effectively as
 // zeroing it, so the roster's own size is pinned too.
-const SELF_TEST_BATTERY_FLOOR = 23;
+const SELF_TEST_BATTERY_FLOOR = 24;
 
 // The key an assertion is filed under when no battery is open. It is not a
 // declared battery, so it reds by the same set difference rather than silently
@@ -411,6 +416,7 @@ export const REQUIRED_CONTEXTS = [
     workflow: 'ci.yml',
     job: 'test-gate',
     context: 'Test Core',
+    heldOffDraft: true,
     authorized: '#5617 closing ruling 2026-08-09, confirmation item 2 (the bare aggregate name)',
     carries: 'the sharded Test Core matrix, counted via check:shard-attestation (#6082/#3622)',
   },
@@ -470,6 +476,7 @@ export const REQUIRED_CONTEXTS = [
     workflow: 'ci.yml',
     job: 'test-ui-gate',
     context: 'Test UI',
+    heldOffDraft: true,
     authorized:
       '#26460 ruling letter A (staged), maintainer 「批 #408  同意」 2026-10-27T06:24Z, recorded in comment 6435318516 — ' +
       'after the ui flake reading 6436579765 (0/50); the ruleset entry is the maintainer\'s, in the same sitting as the merge (#9325)',
@@ -1210,6 +1217,17 @@ export function judge({ registry, workflows }) {
           );
         }
       }
+      // (7d) `ready_for_review`, on a workflow that holds a context off a draft
+      // (#43281). It is not in GitHub's default set, so an absent `types:`
+      // misses it too.
+      const heldHere = registry.filter((e) => e.workflow === file && e.heldOffDraft).map((e) => `'${e.context}'`);
+      const named = pr && typeof pr === 'object' && Array.isArray(pr.types) ? pr.types : [];
+      if (heldHere.length > 0 && !named.includes('ready_for_review')) {
+        problems.push(
+          `.github/workflows/${file}'s \`pull_request:\` trigger does not name \`ready_for_review\`, but ${heldHere.join(', ')} publish nothing on a draft. ` +
+            `Marking the pull request ready would start no run, so both wait forever on that head (#43281).`,
+        );
+      }
     }
   }
 
@@ -1229,10 +1247,11 @@ export function judge({ registry, workflows }) {
 
     // (3) THE PIN.
     const name = job.name;
-    if (name !== entry.context) {
+    const pinnedName = entry.heldOffDraft ? draftHeldName(entry.context) : entry.context;
+    if (name !== pinnedName) {
       problems.push(
         `${entry.workflow}: job '${entry.job}' is named ${JSON.stringify(name ?? null)}, but branch protection requires the context ` +
-          `'${entry.context}'. The name IS the contract: GitHub matches a required check by its check-run name, so this rename ` +
+          `'${entry.context}'${entry.heldOffDraft ? `, held off a draft by exactly ${JSON.stringify(pinnedName)} (#43281)` : ''}. The name IS the contract: GitHub matches a required check by its check-run name, so this rename ` +
           `silently detaches the gate. Rename it back, or have a maintainer update the required set FIRST and this registry with it (#6865).`,
       );
     }
@@ -1266,10 +1285,13 @@ export function judge({ registry, workflows }) {
       const name = job && typeof job === 'object' ? job.name : undefined;
       if (typeof name !== 'string') continue;
       if (owner.get(`${file}:${id}`) === name) continue; // this job IS the registered owner
-      const claimed = byContext.get(name);
-      if (!claimed) continue;
+      // An expression that can evaluate to a registered name shadows it too:
+      // it must spell the name as a quoted literal to do so.
+      const quoted = name.includes('${{') ? registry.find((entry) => name.includes(`'${entry.context}'`)) : undefined;
+      const claimed = byContext.get(name) ?? quoted;
+      if (!claimed || owner.get(`${file}:${id}`) === claimed.context) continue; // the owner's own name is (3)'s to judge
       problems.push(
-        `${file}: job '${id}' is named '${name}', which is the required context published by ${claimed.workflow}:${claimed.job}. ` +
+        `${file}: job '${id}' is named '${name}', which is${name === claimed.context ? '' : ' an expression that can publish'} the required context published by ${claimed.workflow}:${claimed.job}. ` +
           `Two jobs with one name publish ONE context whose conclusion is whichever finished last, so an unrelated job could satisfy ` +
           `the required gate (#5617 audit, "同名 context 以最后一次结论为准").`,
       );
@@ -2010,8 +2032,9 @@ async function selfTest() {
   // must mutate a job the registry still REGISTERS. The aggregate `Test Core`
   // is the live specimen for the same property — a suffix grown onto a
   // registered name is a rename, and the bare name never reports again.
+  const heldLine = (context) => `    name: ${draftHeldName(context)}\n`;
   const renamedTestCore = fixture('rename Test Core', 'ci.yml', (s) =>
-    s.replace('    name: Test Core\n', '    name: Test Core (aggregate)\n'),
+    s.replace(heldLine('Test Core'), '    name: Test Core (aggregate)\n'),
   );
   assert(
     renamedTestCore.problems.some((p) => p.includes("job 'test-gate'") && p.includes("'Test Core'")),
@@ -2019,7 +2042,7 @@ async function selfTest() {
   );
   // The same property on the second matrix aggregate (#26460): `Test UI` is the
   // bare name of `test-ui-gate`, and its shards are `Test UI (k/16)`.
-  const renamedTestUi = fixture('rename Test UI', 'ci.yml', (s) => s.replace('    name: Test UI\n', '    name: Test UI (aggregate)\n'));
+  const renamedTestUi = fixture('rename Test UI', 'ci.yml', (s) => s.replace(heldLine('Test UI'), '    name: Test UI (aggregate)\n'));
   assert(
     renamedTestUi.problems.some((p) => p.includes("job 'test-ui-gate'") && p.includes("'Test UI'")),
     'growing a suffix on the bare `Test UI` name ⇒ red, naming the aggregate job and the required context',
@@ -2111,36 +2134,84 @@ async function selfTest() {
   assert(noPr.problems.some((p) => p.includes('no `pull_request:` trigger')), 'a required-context workflow with no pull_request trigger ⇒ red');
 
   // ── (7b) a `types:` list that drops a GitHub default ──────────────────────
-  // No enrolled workflow names `types:` today (the one that hand-restated the
-  // defaults retired with its check), so the guard is exercised by GROWING a
-  // list onto ci.yml's plain trigger — which is exactly the future edit this
-  // guard exists to catch: naming any `types:` REPLACES GitHub's default
-  // `[opened, synchronize, reopened]`, so a hand-written list that misses one
-  // is the same permanent-pending wedge as a `paths:` filter (#8304). The
-  // no-`types:`-at-all ⇒ green half is the checked-in baseline itself,
-  // asserted green at the top of this self-test.
+  // Naming any `types:` REPLACES GitHub's default `[opened, synchronize,
+  // reopened]`, so a hand-written list that misses one is the same
+  // permanent-pending wedge as a `paths:` filter (#8304). ci.yml names a list
+  // (#43281) and is mutated here; lint.yml names none, the green half.
+  const CI_TYPES = '    types: [opened, synchronize, reopened, ready_for_review]\n';
   battery('(7b) a `types:` list that drops a GitHub default');
-  const droppedReopened = fixture('grow a types: list that omits reopened onto ci.yml', 'ci.yml', (s) =>
-    s.replace('  pull_request:\n', '  pull_request:\n    types: [opened, synchronize]\n'),
+  const droppedReopened = fixture('drop reopened from the types: list of ci.yml', 'ci.yml', (s) =>
+    s.replace(CI_TYPES, '    types: [opened, synchronize, ready_for_review]\n'),
   );
   assert(
     droppedReopened.problems.some((p) => p.includes('ci.yml') && p.includes("omits GitHub's default activity type(s) 'reopened'")),
     "a hand-restated types: list missing 'reopened' ⇒ red, naming the dropped default (#8304)",
   );
-  const droppedTwo = fixture('grow a types: list that omits opened and synchronize onto ci.yml', 'ci.yml', (s) =>
-    s.replace('  pull_request:\n', '  pull_request:\n    types: [reopened]\n'),
+  const droppedTwo = fixture('drop opened and synchronize from the types: list of ci.yml', 'ci.yml', (s) =>
+    s.replace(CI_TYPES, '    types: [reopened, ready_for_review]\n'),
   );
   assert(
     droppedTwo.problems.some((p) => p.includes("'opened', 'synchronize'")),
     'dropping two defaults at once ⇒ red naming both, in default order',
   );
-  const supersetTypes = fixture('grow a strict-superset types: list onto ci.yml', 'ci.yml', (s) =>
+  const supersetTypes = fixture('grow a strict-superset types: list onto lint.yml', 'lint.yml', (s) =>
     s.replace('  pull_request:\n', '  pull_request:\n    types: [opened, synchronize, reopened, ready_for_review]\n'),
   );
   assert(
     supersetTypes.problems.length === 0,
     `a types: list that is a strict superset of the three defaults ⇒ green (got ${JSON.stringify(supersetTypes.problems)})`,
   );
+
+  // ── (3b) a context held off a draft (#43281) ─────────────────────────────
+  battery('(3b) a context held off a draft: one expression, and `ready_for_review` (#43281)');
+  const heldRows = REQUIRED_CONTEXTS.filter((e) => e.heldOffDraft);
+  assert(
+    JSON.stringify(Object.fromEntries(heldRows.map((e) => [e.job, e.context]))) === JSON.stringify(DRAFT_HELD_GATES),
+    'the registry and check:shard-attestation hold the same two contexts off a draft',
+  );
+  // GitHub's `a && b || c` for one context path and two quoted strings: the
+  // whole grammar of the pinned expression. Anything else throws.
+  const publishedName = (template, event) => {
+    const m = /^\$\{\{ github\.event\.([a-z_.]+) && '([^']+)' \|\| '([^']+)' \}\}$/.exec(template);
+    if (!m) throw new Error(`the pinned name is outside this reader's grammar: ${template}`);
+    const value = m[1].split('.').reduce((at, key) => at?.[key], event);
+    return value ? m[2] : m[3];
+  };
+  const pull = (draft) => ({ pull_request: { number: 7, draft } });
+  for (const { context, job } of heldRows) {
+    const template = parse(sources['ci.yml']).jobs[job].name;
+    for (const [label, event] of [
+      ['a ready pull request', pull(false)],
+      ['push', { after: 'a'.repeat(40) }],
+      ['merge_group', { merge_group: { head_sha: 'a'.repeat(40) } }],
+      ['schedule', { schedule: '0 */4 * * *' }],
+      ['workflow_dispatch', { inputs: null }],
+    ]) {
+      assert(publishedName(template, event) === context, `${job} publishes the bare '${context}' on ${label}`);
+    }
+    assert(publishedName(template, pull(true)) === `${context} (not run on a draft)`, `${job} never publishes '${context}' on a draft`);
+    // Every other spelling is red, the ones that read the same included.
+    for (const other of [
+      context,
+      draftHeldName(context).replace('.draft', '.draft == true'),
+      draftHeldName(context).replace('(not run on a draft)', '(draft)'),
+    ]) {
+      const respelled = fixture(`respell ${job}'s name as ${other}`, 'ci.yml', (s) => s.replace(heldLine(context), `    name: ${other}\n`));
+      assert(respelled.problems.length === 1 && respelled.problems[0].includes(`job '${job}' is named`), `${job} named ${other} ⇒ red (got ${JSON.stringify(respelled.problems)})`);
+    }
+  }
+  const shadowed = fixture('another job takes the held name', 'ci.yml', (s) => s.replace('    name: Build Docs\n', heldLine('Test Core')));
+  assert(
+    shadowed.problems.length === 1 && shadowed.problems[0].includes("job 'build-docs'") && shadowed.problems[0].includes('an expression that can publish'),
+    `an unregistered job whose name expression can publish a required name ⇒ red (got ${JSON.stringify(shadowed.problems)})`,
+  );
+  for (const [label, types] of [['the list without it', '    types: [opened, synchronize, reopened]\n'], ['no list at all', '']]) {
+    const unready = fixture(`ready_for_review missing: ${label}`, 'ci.yml', (s) => s.replace(CI_TYPES, types));
+    assert(
+      unready.problems.length === 1 && unready.problems[0].includes('does not name `ready_for_review`') && unready.problems[0].includes("'Test Core', 'Test UI'"),
+      `ready_for_review missing (${label}) ⇒ red, naming both contexts (got ${JSON.stringify(unready.problems)})`,
+    );
+  }
 
   // ── (7c) a `branches:` filter on the pull_request trigger ────────────────
   // The defect #16482 closed, pinned in BOTH directions. Until 2026-09-08 both

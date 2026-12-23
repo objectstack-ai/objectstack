@@ -1,0 +1,79 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * What a duplicate did, in the Duplicate dialog once the server has answered
+ * (objectstack#43598): the copy exists, what it does not carry over, what was
+ * not copied, and the way to the copy.
+ *
+ * Drawn for every answer, a partial one too: the server writes the copy's
+ * package before its items, so whatever failed, there is a package to open.
+ * A request the server refused wrote none, and is the form's to show.
+ */
+
+import * as React from 'react';
+import type { DuplicatePackageResponse } from '@objectstack/spec/api';
+import { Button } from '@object-ui/components';
+import { pickLocalized } from '@object-ui/i18n';
+import { t, tFormat } from '../metadata-admin/i18n.js';
+
+/** The copied forms whose public link stayed with the original, by the title a reader knows them by. */
+function formsWithoutLink(answer: DuplicatePackageResponse, locale: string): string[] {
+  return (answer.notes ?? [])
+    .filter((note) => note.code === 'form_public_link_removed')
+    .map((note) => pickLocalized(note.label, locale) || note.name);
+}
+
+export function DuplicatePackageOutcome({
+  answer,
+  name,
+  onOpen,
+  onClose,
+  locale,
+}: {
+  answer: DuplicatePackageResponse;
+  /** The name the person gave the copy. */
+  name: string;
+  onOpen: () => void;
+  onClose: () => void;
+  locale: string;
+}): React.ReactElement {
+  const forms = formsWithoutLink(answer, locale);
+  const headline =
+    answer.failedCount > 0
+      ? tFormat('engine.studio.packageMenu.duplicatePartial', locale, { name, count: answer.failedCount })
+      : answer.copiedCount === 0
+        ? tFormat('engine.studio.packageMenu.duplicateEmpty', locale, { name })
+        : tFormat('engine.studio.packageMenu.duplicateDone', locale, { name });
+  return (
+    <div className="flex flex-col gap-3 text-sm" data-testid="studio-package-menu-duplicate-outcome">
+      <p role="status" data-testid="studio-package-menu-duplicate-headline">
+        {headline}
+      </p>
+      {answer.failed.length > 0 && (
+        <ul className="max-h-40 space-y-1 overflow-y-auto rounded-md border p-2 text-xs" data-testid="studio-package-menu-duplicate-failed">
+          {answer.failed.map((item, i) => (
+            <li key={`${item.type}/${item.name}/${i}`} className="break-words">
+              <span className="font-mono">{`${item.type}/${item.name}`}</span>
+              <span className="block text-muted-foreground">{item.error}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {forms.length > 0 && (
+        <p className="text-muted-foreground" data-testid="studio-package-menu-duplicate-links">
+          {tFormat('engine.studio.packageMenu.duplicateLinksRemoved', locale, {
+            forms: forms.join(t('engine.studio.packageMenu.duplicateFormSeparator', locale)),
+          })}
+        </p>
+      )}
+      <div className="flex items-center gap-1.5">
+        <Button size="sm" autoFocus onClick={onOpen} data-testid="studio-package-menu-duplicate-open">
+          {t('engine.studio.packageMenu.duplicateOpen', locale)}
+        </Button>
+        <Button size="sm" variant="outline" onClick={onClose}>
+          {t('engine.studio.packageMenu.duplicateClose', locale)}
+        </Button>
+      </div>
+    </div>
+  );
+}

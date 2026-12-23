@@ -103,6 +103,7 @@ import { usePermissions } from '@object-ui/permissions';
 import { useObjectLabel, useObjectTranslation } from '@object-ui/i18n';
 import { useMetadata } from '../providers/MetadataProvider.js';
 import { metadataText, servedObjectLabel, servedObjectPluralLabel } from '../hooks/servedObjectLabel.js';
+import { isSameApp } from '../utils/appRoute.js';
 import { mayReadObject, type ObjectReadCheck } from '../utils/navObjectReadGate.js';
 import { navEntriesShownToMember, type NavMemberGates } from '../hooks/useNavMemberGates.js';
 import { defineWorkspacePreference, versionedPreferenceCodec } from '../utils/workspacePreference.js';
@@ -362,7 +363,7 @@ export function useAppReportEntries(
  * {@link useAppReportEntries}; each app's own index still applies that app's
  * navigation gates when it opens. Empty while either list is loading.
  */
-export function useOtherAppsWithReports<T extends { name?: unknown }>(apps: readonly T[], current: unknown): T[] {
+export function useOtherAppsWithReports<T extends { name?: unknown; _packageId?: unknown } & Record<string, unknown>>(apps: readonly T[], current: unknown): T[] {
   const metadata = useMetadata();
   const { can } = usePermissions();
   const reports = metadata.reports;
@@ -372,11 +373,11 @@ export function useOtherAppsWithReports<T extends { name?: unknown }>(apps: read
     return status === 'idle' || status === 'loading';
   };
   if (pending('report') || pending('dataset')) return [];
-  const currentName = current && typeof current === 'object' ? (current as { name?: unknown }).name : undefined;
+  const currentApp = current && typeof current === 'object' ? (current as Record<string, unknown>) : undefined;
   const datasetObjects = datasetObjectIndex(datasets);
   return apps.filter(
     (app) =>
-      app.name !== currentName &&
+      !isSameApp(app, currentApp) &&
       appShippedReports(reports, app).some((report) => mayOpenReport(report, datasetObjects, can)),
   );
 }

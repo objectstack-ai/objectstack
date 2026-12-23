@@ -100,6 +100,17 @@ export interface EditorTabProps {
 
 const SELECT_CLASS = 'h-8 rounded-md border border-input bg-background px-1.5 text-xs disabled:opacity-70';
 
+/**
+ * The Objects table in a box too narrow for its twelve columns at their full
+ * padding (objectstack#43387): the inner columns move closer and a heading may
+ * wrap between words, so the last column, Fields, is not cut off. It reads the
+ * box and not the window: menus and panels beside the table take room from it.
+ * Only this table's own cells (`>`), not the field list inside an expanded row.
+ * `break-keep`: Chinese wraps between words too, never one character to a line.
+ */
+const NARROW_OBJECTS_TABLE =
+  '@max-7xl:[&>*>tr>*]:px-1.5 @max-7xl:[&>*>tr>*:first-child]:ps-4 @max-7xl:[&>*>tr>*:last-child]:pe-4 @max-7xl:[&>thead>tr>th]:whitespace-normal [&>thead>tr>th]:break-keep';
+
 /** The fields of one object, by name, from the object registry. */
 function useObjectFields(object: string): Array<{ name: string; label: string }> {
   const { items } = useMetadataType('object');
@@ -390,8 +401,8 @@ export function ObjectPermissionsTab({
       {rows.length === 0 ? (
         <p className="py-2 text-sm text-muted-foreground">{c('obj.empty')}</p>
       ) : (
-        <div className="overflow-x-auto rounded-md border">
-          <Table className="text-xs">
+        <div className="@container overflow-x-auto rounded-md border">
+          <Table className={cn('text-xs', NARROW_OBJECTS_TABLE)}>
             <TableHeader>
               <TableRow>
                 <TableHead className="min-w-[8rem]">{c('obj.object')}</TableHead>
@@ -468,12 +479,12 @@ export function ObjectPermissionsTab({
                         ) : (
                           <button
                             type="button"
-                            className="inline-flex items-center gap-0.5 whitespace-nowrap text-primary hover:underline"
+                            className="inline-flex items-center gap-0.5 break-keep text-start text-primary hover:underline"
                             onClick={() => setOpen(expanded ? null : object)}
                             aria-expanded={expanded}
                             data-testid="permission-set-fields-toggle"
                           >
-                            {expanded ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
+                            {expanded ? <ChevronDown className="h-3 w-3 shrink-0" /> : <ChevronRight className="h-3 w-3 shrink-0" />}
                             {restricted > 0 ? c('obj.fieldsRestricted', { n: restricted }) : c('obj.fieldsAll')}
                           </button>
                         )}

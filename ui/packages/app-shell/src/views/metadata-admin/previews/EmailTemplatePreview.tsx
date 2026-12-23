@@ -4,8 +4,8 @@
  * EmailTemplatePreview — the email template as the mail renderer makes it.
  *
  * objectstack#39571 (ruling B on #39412: 「真实渲染加示例值预览」): the pane
- * renders nothing itself. It sends the template's name, its locale member and
- * the sample values typed into the variables rail to the server render door
+ * renders nothing itself. It sends the template's name, its package, its locale
+ * member and the sample values typed into the variables rail to the server render door
  * (`POST /api/v1/email/render`, `./email-template-render.ts`), and shows what
  * the door answers: the subject and body a send would produce from the SAVED
  * template (its pending draft included, labelled), or the refusal a send would
@@ -22,11 +22,13 @@ import * as React from 'react';
 import { Mail, RefreshCw } from 'lucide-react';
 import { EmptyDescription, cn } from '@object-ui/components';
 import type { MetadataPreviewProps } from '../preview-registry.js';
+import { useMetadataAreaHost } from '../metadataAreaHost.js';
 import { t as tr, tFormat } from '../i18n.js';
 import { PreviewShell, PreviewMessage, PreviewErrorBoundary } from './PreviewShell.js';
 import { withNodes } from './row-nodes.js';
 import {
   acceptedLocaleTag,
+  previewPackageOf,
   renderEmailTemplate,
   sampleData,
   sampleVariableNames,
@@ -44,6 +46,7 @@ export function EmailTemplatePreview({ name, draft, locale }: MetadataPreviewPro
   const bodyHtml = typeof draft.bodyHtml === 'string' ? draft.bodyHtml : '';
   const bodyText = typeof draft.bodyText === 'string' ? draft.bodyText : '';
   const templateLocale = typeof draft.locale === 'string' && draft.locale !== '' ? draft.locale : undefined;
+  const packageId = previewPackageOf(draft, useMetadataAreaHost()?.packageId);
   const declared = draft.variables;
 
   const variables = React.useMemo(
@@ -73,7 +76,12 @@ export function EmailTemplatePreview({ name, draft, locale }: MetadataPreviewPro
     const timer = setTimeout(() => {
       setState({ kind: 'loading' });
       renderEmailTemplate(
-        { template: name, data: JSON.parse(dataKey) as Record<string, unknown>, ...(templateLocale ? { locale: templateLocale } : {}) },
+        {
+          template: name,
+          data: JSON.parse(dataKey) as Record<string, unknown>,
+          ...(templateLocale ? { locale: templateLocale } : {}),
+          ...(packageId ? { packageId } : {}),
+        },
         controller.signal,
       ).then(
         (outcome) => { if (!controller.signal.aborted) setState(outcome); },
@@ -84,7 +92,7 @@ export function EmailTemplatePreview({ name, draft, locale }: MetadataPreviewPro
       clearTimeout(timer);
       controller.abort();
     };
-  }, [canRender, name, templateLocale, dataKey, refreshNonce]);
+  }, [canRender, name, packageId, templateLocale, dataKey, refreshNonce]);
 
   // Nothing is asked for a template the door cannot render; what was answered
   // for an earlier state of the draft is not shown for it.

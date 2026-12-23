@@ -70,6 +70,8 @@ const createMemoryEngine = () => {
         if ('$lte' in v) return actual <= v.$lte;
         if ('$regex' in v) return new RegExp(String(v.$regex)).test(String(actual ?? ''));
       }
+      // An absent column reads as NULL, as it does in SQL.
+      if (v === null) return actual === null || actual === undefined;
       return eq(actual, v);
     });
   /** `fields` projection — `id` always survives, as it does in ObjectQL. */

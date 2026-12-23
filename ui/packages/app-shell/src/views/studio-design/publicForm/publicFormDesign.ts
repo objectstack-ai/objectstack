@@ -144,6 +144,12 @@ export interface PublicFormModel {
   public: boolean;
   /** The address slug (`/f/<slug>`); `''` for a form with no public address. */
   slug: string;
+  /**
+   * The form admits anonymous visitors and has no public address, as the copy
+   * of a public form (objectstack#43598): the designer offers an address, and
+   * the form may be saved without one.
+   */
+  addressOptional: boolean;
   /** Whether the form takes submissions (`sharing.enabled`); switched in Setup, written back as read. */
   enabled: boolean;
   /** Whether it is open to visitors who do not sign in (`sharing.allowAnonymous`); written back as read. */
@@ -255,6 +261,7 @@ export function publicFormModelOf(item: FormDoc): PublicFormModel {
     description: text(item.description),
     public: slug !== '',
     slug,
+    addressOptional: slug === '' && sharing.allowAnonymous === true,
     enabled: sharing.enabled === true,
     allowAnonymous: sharing.allowAnonymous === true,
     sections,
@@ -408,6 +415,15 @@ export function addressProblem(slug: string, formName: string, taken: ReadonlyMa
 }
 
 /**
+ * The model at the address `slug`. A form that may go without one is public
+ * only while it is given one; any other keeps being public, so an address
+ * taken away is {@link addressProblem}'s to refuse.
+ */
+export function withAddress(model: PublicFormModel, slug: string): PublicFormModel {
+  return { ...model, slug, public: !model.addressOptional || slug !== '' };
+}
+
+/**
  * Every address the environment's forms use: slug → the form that holds it
  * (switched off included), with the name it is shown by and its package.
  */
@@ -454,6 +470,7 @@ export function newPublicFormModel(object: string, title: string, slug: string, 
     description: '',
     public: true,
     slug,
+    addressOptional: false,
     enabled: true,
     allowAnonymous: true,
     sections: [
