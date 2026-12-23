@@ -587,7 +587,7 @@ export function InboxPopover({
           if (!onInboxPage) leaveTo(inboxPagePath(hostAppSegment));
         }}
       >
-        {bellFace('-right-1.5 -top-1.5 h-3.5 min-w-3.5 px-[3px] text-[10px] leading-[14px]')}
+        {bellFace('-right-1.5 -top-1.5 h-3.5 min-w-3.5 px-[3px] text-3xs leading-[14px]')}
       </Button>
     );
   }
