@@ -82,25 +82,35 @@ export const AUTH_GATE_SCOPES: Readonly<Record<AuthGateCode, AuthGateScope>> = O
  * spelling of the pending-drafts read in `api/protocol.zod.ts`, tightened to
  * non-empty).
  *
- * `units` says WHERE the principal holds the set: the business unit of each
- * position assignment that brings it (`sys_user_position.business_unit_id`),
- * and `null` for a holding with no unit (an assignment that names none, a
- * direct grant, the `everyone` baseline, a membership role). A set held
- * through two posts carries both. Only an assignment that counts for the grant
- * itself counts here: inside its validity window, in the active organization.
- * A record depth the set brings (`readScope` / `writeScope` of `unit` or
- * `unit_and_below`) applies in those units; nothing else reads them, and the
- * set's permission bits never do.
+ * `posts` says WHERE the principal holds the set. A post is one held
+ * (position, unit) pair: each position assignment that brings the set, with its
+ * business unit (`sys_user_position.business_unit_id`) or `null` for an
+ * assignment that names none; the `everyone` baseline and a membership role
+ * under their position name, with `unit: null`; and a direct grant as
+ * `{ position: null, unit: null }`. A set two posts bring carries both. Only an
+ * assignment that counts for the grant itself counts here: inside its validity
+ * window, in the active organization.
+ *
+ * The list is canonical, so two resolutions of the same facts carry equal
+ * addresses: each post once, by position name and then by unit, `null` after
+ * the names and ids. A record depth (`readScope` / `writeScope`) is read post
+ * by post from the sets each post holds, and a post's `unit` /
+ * `unit_and_below` depth applies in the post's unit. Nothing else reads the
+ * posts, and the set's permission bits combine whatever the post.
  *
  * Optional: a producer that knows only which sets a principal holds omits the
- * key. Omitted means "not stated", never "held without a unit" (that is
- * `[null]`): a reader that needs the units reads the person's grants again.
+ * key. Omitted means "not stated", never "held without a unit" (that is a post
+ * with `unit: null`): a reader that needs the posts reads the person's grants
+ * again.
  */
 export const PermissionSetAddressSchema = lazySchema(() => z.object({
   packageId: z.string().min(1).nullable().describe('The package that holds the permission set, a non-empty package id; `null` for a set no package holds (environment-authored, or registered by the platform). Always present: an address names its holder.'),
   name: z.string().min(1).describe('The permission set\'s name, as its holder declares it (never rewritten or prefixed).'),
-  units: z.array(z.string().min(1).nullable()).optional().describe('The business units the principal holds the set at: the unit of each position assignment that brings it (inside its validity window, in the active organization), and `null` for a holding without a unit (an assignment that names none, a direct grant, the `everyone` baseline, a membership role). A record depth the set brings applies in these units. Omitted: not stated by this producer.'),
-}).describe('The address of one granted permission set (ADR-0150 D3): the package that holds it (`null` for the environment\'s own or the platform\'s), its name, and the business units it is held at.'));
+  posts: z.array(z.object({
+    position: z.string().min(1).nullable().describe('The position the set is held through, the `everyone` baseline and a membership role included; `null` for a direct grant.'),
+    unit: z.string().min(1).nullable().describe('The business unit the assignment is anchored to; `null` for a post without a unit.'),
+  })).optional().describe('The posts the principal holds the set through, each a (position, unit) pair: every position assignment that brings it (inside its validity window, in the active organization), the `everyone` baseline and a membership role with `unit: null`, a direct grant with both `null`. Each once, by position then unit, `null` last. A record depth is read post by post, and a unit depth applies in the post\'s unit. Omitted: not stated by this producer.'),
+}).describe('The address of one granted permission set (ADR-0150 D3): the package that holds it (`null` for the environment\'s own or the platform\'s), its name, and the posts it is held through.'));
 /** Caller-supplied form of {@link PermissionSetAddressSchema}. */
 export type PermissionSetAddress = z.input<typeof PermissionSetAddressSchema>;
 /** Post-parse form of {@link PermissionSetAddressSchema}. */
@@ -594,15 +604,15 @@ export const ExecutionContextSchema = lazySchema(() => z.object({
    * {@link permissions} stays the display and compatibility field, with the
    * same order and contents as before; this field sits beside it and changes
    * nothing about it. The security plugin reads each name at the holder its
-   * address names, and each address's `units` for where the set's record depth
-   * applies.
+   * address names, and each address's `posts` for the record depth the set
+   * brings.
    *
    * Optional with NO default: a context resolved without addresses parses
    * without the key. A name with no address then resolves as a caller with no
-   * package reads it, and the units are read from the person's grants. It is
+   * package reads it, and the posts are read from the person's grants. It is
    * not an access gate. Server-constructed only, never client-supplied.
    */
-  permissionSetAddresses: z.array(PermissionSetAddressSchema).optional().describe('The permission sets the principal was granted, each as its (packageId, name) address (ADR-0150 D3). Filled only from a resolved (package, name), never from a guessed holder; a name the resolution rule refuses never appears. `permissions` stays the display and compatibility field, same order and contents. Each address carries the business units the set is held at, where its record depth applies. Optional with no default: a context resolved without addresses parses without the key. Not an access gate. Server-constructed only, never client-supplied.'),
+  permissionSetAddresses: z.array(PermissionSetAddressSchema).optional().describe('The permission sets the principal was granted, each as its (packageId, name) address (ADR-0150 D3). Filled only from a resolved (package, name), never from a guessed holder; a name the resolution rule refuses never appears. `permissions` stays the display and compatibility field, same order and contents. Each address carries the posts the set is held through, which its record depth is read from. Optional with no default: a context resolved without addresses parses without the key. Not an access gate. Server-constructed only, never client-supplied.'),
 
   /**
    * Aggregated system permissions (union of `PermissionSet.systemPermissions`

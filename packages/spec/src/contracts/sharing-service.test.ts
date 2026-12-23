@@ -336,9 +336,11 @@ describe('HierarchyScopeContext tenancy authority — organizationId is authorit
     expect(ctx.get('tenantId')).toContain('Not the authority for hierarchy scoping');
 
     // [ADR-0090 Addendum] A resolver author reads where the depth applies here:
-    // what no legs mean, which units still count, and the cache they enter.
+    // what no legs mean, which units still count, what the leg that names no
+    // unit answers, and the cache they enter.
     expect(ctx.get('depthLegs')).toContain('**Absent**');
     expect(ctx.get('depthLegs')).toContain('LIVE anchor');
+    expect(ctx.get('depthLegs')).toContain('everyone below them on the manager chain');
     expect(ctx.get('depthLegs')).toContain('part of the key');
 
     // Anti-vacuity 2: the search DISCRIMINATES. `userId` is the honest negative

@@ -307,7 +307,12 @@ export interface PositionObjectAccessEntry {
    * own default record visibility decides.
    */
   readScope: ObjectAccessScope | null;
-  /** The same for writing (`org` on `modifyAllRecords`); `null` with no edit or delete. */
+  /**
+   * The same for writing (`org` on `modifyAllRecords`); `null` with no edit or
+   * delete. A write depth counts only beside a write grant of the same post:
+   * the position's own sets are one, the `everyone` anchor's and the member
+   * baseline each another.
+   */
   writeScope: ObjectAccessScope | null;
   /**
    * The sets in {@link PositionObjectAccess.permissionSets} that, each on its
@@ -1668,7 +1673,9 @@ export interface ISecurityService {
    * [ADR-0111 D1 DEPTH] The caller's effective WRITE scope on `object` —
    * `own` / `own_and_reports` / `unit` / `unit_and_below` / `org` — resolved
    * from their permission sets exactly as the CRUD middleware's write path
-   * resolves it (`getEffectiveScope('write', …)`).
+   * resolves it: the scope of {@link resolveWriteDepth}, which reads the depth
+   * post by post and counts a post's write depth only when the post's own sets
+   * grant a write on the object.
    *
    * The sharing layer's management gate (`ISharingService.canManageShares`)
    * uses this to let a HIERARCHY MANAGER manage shares on records within their
@@ -1689,10 +1696,9 @@ export interface ISecurityService {
   /**
    * [ADR-0111 D1 DEPTH, ADR-0057 D1] The whole write depth
    * {@link resolveWriteScope} names the scope of: the same scope, plus the
-   * units a `unit` / `unit_and_below` depth applies in
-   * ({@link RecordDepth.legs}), as the CRUD write path carries them. A caller
-   * that turns the depth into an owner set asks this one, so the set is the
-   * one the write path uses.
+   * legs of a `unit` / `unit_and_below` depth ({@link RecordDepth.legs}), as
+   * the CRUD write path carries them. A caller that turns the depth into an
+   * owner set asks this one, so the set is the one the write path uses.
    *
    * **Fails CLOSED** to `{ scope: 'own' }` where `resolveWriteScope` answers
    * `own`. A caller reads `org` here with the same care as there.
