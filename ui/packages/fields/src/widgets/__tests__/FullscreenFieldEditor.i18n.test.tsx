@@ -167,7 +167,7 @@ describe('fullscreen dialog copy — the field label is interpolated, not concat
     );
     const toggle = openFullscreen('textarea');
 
-    expect(toggle).toHaveAttribute('aria-label', '全屏编辑Notes');
+    expect(toggle).toHaveAttribute('aria-label', '全屏编辑 Notes');
     expect(screen.getByText('Notes')).toBeInTheDocument();
     expect(toggle.getAttribute('aria-label')).not.toMatch(/^Edit /);
   });

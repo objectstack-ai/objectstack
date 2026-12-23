@@ -1564,6 +1564,103 @@ user directly.
 | `INVALID_STATE` | 409 | The request is no longer pending, or its flow run does not wait on it. In the second case nothing is recorded and reloading does not help: recall the request to release the record. A send-back or a recall that meets a flow that cannot be read right now gets it too: nothing is recorded and it can be sent again |
 | `THROTTLED` | 429 | Rate limited |
 
+### A request that ended while its flow run stayed paused [#ended-request-paused-run]
+
+A deployment that ran an earlier release can hold requests that are already
+`approved`, `rejected`, `recalled` or `cancelled` while the flow run behind them
+still waits on them. Nobody has such a request in their inbox, no later step of
+the flow runs, and the record's status field often still reads `pending` or
+`returned`. An upgrade does not change the ones already there. An operator finds
+them and decides on each.
+
+**Find them.** This query only reads. It runs as written on SQLite, PostgreSQL
+and MySQL:
+
+```sql
+SELECT r.id AS request, r.status, r.object_name, r.record_id,
+       a.id AS run, a.flow_name, a.node_id
+FROM sys_automation_run a
+JOIN sys_approval_request r ON r.flow_run_id = a.id
+WHERE a.status = 'paused'
+  AND r.status IN ('approved', 'rejected', 'recalled', 'cancelled')
+  AND ( a.correlation = r.id
+     OR ( a.node_type = 'approval_revise'
+          AND NOT EXISTS (SELECT 1 FROM sys_approval_request o
+                          WHERE o.flow_run_id = a.id
+                            AND o.created_at > r.created_at) ) );
+```
+
+It leaves out a request that waits for a decision or in its revise window, and a
+run that went on to a later step. A decision being taken at that moment can show
+for an instant, so act on a row only when a second run of the query, a few
+minutes later, still lists it.
+
+On an object that declares `closedStates`, wait for the platform first. It acts by
+itself on an `approved` or `rejected` request that carries a mark
+(`unjudged_since`), about an hour after the mark was set
+([what an abandoned approval leaves](#what-an-abandoned-approval-leaves)):
+
+- **A later approval step could follow.** The platform abandons the approval and
+  cancels the run, and the submitter submits again. The row leaves the list.
+- **The decided step was the last one.** The platform writes the decision on the
+  record, tells the organization's administrators (`approval.flow_not_continued`)
+  and leaves the run paused. The row stays on the list with its status field
+  already right. Go on from the recorded decision, the second way below: to start
+  again would ask once more for what was decided.
+- **The request has no mark**, as when it was in flight while its object first
+  declared `closedStates`. The platform does not end it. It is the operator's, in
+  either way below.
+
+**End the run and start again.** This works for every row:
+
+1. A platform administrator cancels the run:
+   `POST /api/v1/automation/:name/runs/:runId/cancel`, with the row's `flow_name`
+   and `run`, and an optional `reason` in the body. The answer reads
+   `cancelled: true`. Any other caller gets `403`.
+2. The request keeps its outcome, and the record's status field keeps its value.
+   Set the field by hand to what it should show.
+3. Where the approval is still wanted, start the flow again on the record. That
+   opens a new request.
+
+**Or go on from the recorded decision.** Where an `approved` or `rejected`
+decision should stand and the rest of the flow should run, code in the server
+process, such as a plugin or a maintenance script, continues the run. There is
+no REST route and no command for it:
+
+```ts
+const approvals = ctx.getService<IApprovalService>('approvals');
+await approvals.continueRestoredRun?.(requestId, {
+  requestedBy: 'usr_ops',
+  reason: 'the approval stands, the run had stopped',
+});
+```
+
+The run takes the branch of the recorded decision and the flow's remaining steps
+run. A second call for the same request is refused. The call does not write the
+record's status field, so set it by hand here too. A `recalled` or `cancelled`
+request, and a run that waits in the revise window (`node_id` names the
+`approval_revise` node), are refused `INVALID_STATE`: end those runs instead.
+
+**A run that another run waits on.** When a `subflow` or a `map` started the run,
+the run that called it is paused as well, and the query does not list it: it is
+the paused `sys_automation_run` row whose `correlation` is `subflow:` or `map:`
+followed by the listed run's id. A cancel ends only the run it names. Once the
+listed run is cancelled, let the calling run go on by resuming it:
+`POST /api/v1/automation/:name/runs/:runId/resume`, with the calling run's own
+`flow_name` and id
+([who may resume](/docs/automation/flows#who-may-resume--the-caller-then-the-suspended-node)).
+
+- A `map` moves on to its next item, and the cancelled item's slot holds the
+  cancelled marker
+  ([a cancelled item keeps its slot](/docs/automation/flows#batch-approval--a-map-node-one-item-at-a-time)).
+- A run paused at a `subflow` goes on along the way its flow has for no result
+  ([a child that ended with no result gives none](/docs/automation/flows#nested-pause--pausing-inside-a-subflow)).
+
+Where the calling run should not go on, cancel it too, and any run that waits on
+that one. Cancelling the run of a `map` gives up the items it had not reached.
+Continuing the listed run from its recorded decision needs neither: the calling
+run goes on with it.
+
 ### Best practices
 
 ✅ **DO:**
