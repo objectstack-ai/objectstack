@@ -16,6 +16,7 @@ import {
   menuTargets,
   moveBy,
   moveEntry,
+  moveToNewGroup,
   newEntryId,
   patchEntry,
   placeOf,
@@ -309,5 +310,37 @@ describe('the labels that are translations (objectstack#36504)', () => {
     const out = rebaseMenuEdits([stored], [stored, { id: 'nav_item_1', type: 'url', url: 'https://h' }], storedNav, writtenAs);
     expect(out.map((e) => e.id)).toEqual(['leads', 'nav_item_2', 'nav_item_1']);
     expect([...writtenAs]).toEqual([['nav_item_1', 'nav_item_2']]);
+  });
+});
+
+describe('a new group for an entry (objectstack#43573)', () => {
+  it('takes the place of a top-level entry; for an entry in a group it follows that group', () => {
+    expect(ids(moveToNewGroup(MENU, 'home', 'g_new', 'Start'))).toEqual([
+      ['g_new', ['home']],
+      ['sales', ['leads', 'opps', 'mine']],
+      ['insights', ['pipeline']],
+    ]);
+    const out = moveToNewGroup(MENU, 'opps', 'g_new', 'Deals');
+    expect(ids(out)).toEqual(['home', ['sales', ['leads', 'mine']], ['g_new', ['opps']], ['insights', ['pipeline']]]);
+    expect(out[2]).toMatchObject({ id: 'g_new', type: 'group', label: 'Deals' });
+    expect(moveToNewGroup(MENU, 'gone', 'g_new', 'x')).toBe(MENU);
+  });
+
+  it('is saved holding the stored entry once, with its stored keys, and an entry added beside it', () => {
+    const served: Menu = [
+      { id: 'a', type: 'object', objectName: 'o_a', label: 'Translated' },
+      { id: 'b', type: 'object', objectName: 'o_b' },
+    ];
+    const stored: Menu = [
+      { id: 'a', type: 'object', objectName: 'o_a', label: 'Stored' },
+      { id: 'hidden', type: 'object', objectName: 'o_h' },
+      { id: 'b', type: 'object', objectName: 'o_b' },
+    ];
+    const grouped = insertEntry(moveToNewGroup(served, 'a', 'g_new', 'Team'), 'g_new', 1, { id: 'c', type: 'object', objectName: 'o_c' });
+    expect(rebaseMenuEdits(served, grouped, stored)).toEqual([
+      { id: 'g_new', type: 'group', label: 'Team', children: [stored[0], { id: 'c', type: 'object', objectName: 'o_c' }] },
+      stored[1],
+      stored[2],
+    ]);
   });
 });

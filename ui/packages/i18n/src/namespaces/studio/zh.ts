@@ -710,7 +710,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.inspector.appNav.docPage': '文档页',
   'engine.inspector.appNav.book': '文档集',
   'engine.inspector.appNav.docHint': '选择文档页、文档集,或两者都选。',
-  'engine.inspector.appNav.groupHint': '分组是菜单中带标题的分区。此编辑器不支持把导航项嵌套到分组下。',
+  'engine.inspector.appNav.groupHint': '分组是菜单中带标题的分区。要放入导航项,请选中该导航项,再在“分组”中选择此分组。更改此分组的类型时,其中的导航项仍保留在菜单中,排在它后面。',
   'engine.inspector.appNav.separatorHint': '分隔线只是一条分隔:没有名称,也不打开任何内容。',
   'engine.inspector.appNav.badge': '徽标',
   'engine.inspector.appNav.badgeHint': '显示在菜单项旁的文字或数字。留空则不显示。',
