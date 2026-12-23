@@ -4852,11 +4852,13 @@ export const AiConversationSchema = lazySchema(() => z.object({
   // the create, update and add-message routes and the row of the list; the
   // field is declared for the read by id only.
   conversationWindow: ConversationWindowSchema.optional().describe(
-    'From which message on the assistant sees this conversation directly (`ConversationWindowSchema`), as its '
-    + 'latest chat turn saw it: the same shape as the streamed `data-conversation-window` part, with the id of '
-    + 'the stored row in `messages`, so a reloaded conversation can still mark the start. Declared for the read '
-    + 'by id (`GET /api/v1/ai/conversations/:id`) only: the other conversation routes leave it out. Absent when '
-    + 'nothing was cut, and from a server that does not report the window. Never null.',
+    'From which message on the assistant sees this conversation directly (`ConversationWindowSchema`), as the '
+    + 'newest turn that ran left it: the same shape as the streamed `data-conversation-window` part, with the '
+    + 'id of the stored row in `messages`, so a reloaded conversation can still mark the start. A server that '
+    + 'sends it puts a string `id` on every row of `messages`. Absent when that turn cut nothing, and from a '
+    + 'server that does not report the window. Never null. A request that ran nothing does not change it. '
+    + 'Declared for the read by id (`GET /api/v1/ai/conversations/:id`) only: the other conversation routes '
+    + 'leave it out, and a missing key there says nothing about the window.',
   ),
 }));
 
