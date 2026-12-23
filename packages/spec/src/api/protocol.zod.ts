@@ -2872,7 +2872,8 @@ export const AuditMetaItemResponseSchema = lazySchema(() => z.object({
 const HISTORY_PACKAGE_SELECTOR_DESCRIPTION =
   'Optional package ID (`?package=` on the REST door, the `/layers` spelling) — '
   + 'for a type these doors address by package (every type stored per (package, name), and '
-  + 'dashboard, report, app, page, hook, book, analytics_cube and doc), the holder whose versions to address: '
+  + 'dashboard, report, app, page, hook, book, analytics_cube, doc, view, form, datasource, seed, translation, '
+  + 'position and external_catalog), the holder whose versions to address: '
   + 'the slot of the row a read naming the package serves (its own row, its `.custom` '
   + 'pair\'s declared override, or the package-less row that read falls back to), '
   + 'else the package\'s own empty slot when it ships the name; a package that neither '
@@ -2886,7 +2887,8 @@ const HISTORY_PACKAGE_SELECTOR_DESCRIPTION =
   + 'naming the base addresses it. Two '
   + 'packages neither of which declares the other are still refused. On dashboard, report, app, page, hook, '
   + 'book and analytics_cube a package holding the name only in code counts for the rollback alone, beside '
-  + 'another package\'s own stored item; the history and the diff count stored rows. On doc all three count '
+  + 'another package\'s own stored item; the history and the diff count stored rows. On doc, view, form, '
+  + 'datasource, seed, translation, position and external_catalog all three count '
   + 'stored rows alone. Refused with 400 `VALIDATION_ERROR` '
   + 'on any other type.';
 

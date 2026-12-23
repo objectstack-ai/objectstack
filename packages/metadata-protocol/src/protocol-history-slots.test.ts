@@ -182,13 +182,13 @@ describe('historySlotOf: naming no package', () => {
 
 describe('historySlotOf: a type these doors do not address by package', () => {
     it('?package= is refused 400 VALIDATION_ERROR on param "package"', async () => {
-        const refused = await historySlotOf(fakeHost({}), { type: 'view', name: 'n', packageId: 'com.a' })
+        const refused = await historySlotOf(fakeHost({}), { type: 'object', name: 'n', packageId: 'com.a' })
             .catch((error) => error);
         expect(refused).toMatchObject({ code: 'VALIDATION_ERROR', status: 400, param: 'package' });
     });
 
     it('CONTROL: named bare it answers nothing', async () => {
-        expect(await historySlotOf(fakeHost({}), { type: 'view', name: 'n' })).toBeUndefined();
+        expect(await historySlotOf(fakeHost({}), { type: 'object', name: 'n' })).toBeUndefined();
     });
 });
 
@@ -207,15 +207,18 @@ describe('the doors and the console read one list of types addressed by package'
     });
 
     it('every type the console reads bare is refused the selector by the doors', () => {
-        for (const type of ['object', 'view', 'position', 'object_extension', 'picklist_extension']) {
+        for (const type of ['object', 'capability', 'object_extension', 'picklist_extension']) {
             expect(isPackageAddressedHistoryMetaType(type), type).toBe(false);
             expect(() => refusePackageSelectorOutsideSlottedTypes(type, 'com.a'), type).toThrow(/not stored per package/);
         }
     });
 
-    it('[#42948, #43568] eight types are addressed by package here and still kept by name in the metadata service', () => {
+    it('[#42948, #43568, #43742] these types are addressed by package here and still kept by name in the metadata service', () => {
         const added = PACKAGE_ADDRESSED_HISTORY_META_TYPES.filter((type) => !isPackageSlottedMetaType(type));
-        expect([...added].sort()).toEqual(['analytics_cube', 'app', 'book', 'dashboard', 'doc', 'hook', 'page', 'report']);
+        expect([...added].sort()).toEqual([
+                'analytics_cube', 'app', 'book', 'dashboard', 'datasource', 'doc', 'external_catalog', 'form', 'hook', 'page',
+                'position', 'report', 'seed', 'translation', 'view',
+            ]);
         expect(PACKAGE_SLOTTED_METADATA_TYPES.filter((type) => !isPackageAddressedHistoryMetaType(type))).toEqual([]);
         // Any `/meta/:type` spelling folds, as the item doors fold it.
         expect(isPackageAddressedHistoryMetaType('dashboards')).toBe(true);

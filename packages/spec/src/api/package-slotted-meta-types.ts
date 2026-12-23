@@ -39,21 +39,24 @@ export function isPackageSlottedMetaType(type: string): boolean {
 }
 
 /**
- * [#42948 ruling 7951138762, #43568, ADR-0150 D1/D3] The metadata types whose history,
+ * [#42948 ruling 7951138762, #43568, #43742, ADR-0150 D1/D3] The metadata types whose history,
  * diff and rollback doors take `?package=` (see
  * `HistoryMetaItemRequestSchema.packageId`, `./protocol.zod.ts`); on every
  * other type the doors refuse it `400`. A client names a package on those
  * doors only for a type listed here ({@link isPackageAddressedHistoryMetaType}).
  *
  * Every type stored per `(package, name)`
- * ({@link PACKAGE_SLOTTED_METADATA_TYPES}), and eight the metadata service
+ * ({@link PACKAGE_SLOTTED_METADATA_TYPES}), and those the metadata service
  * still keeps by name alone while `sys_metadata` keeps one row per package for
  * a name: an item of theirs is one package's too, so a name two packages hold
- * needs the package named to say whose version is meant. [#43568] `doc` is the
- * eighth: duplicating a package copies its docs under their own names, so the
+ * needs the package named to say whose version is meant. [#43568] `doc` is one
+ * of them: duplicating a package copies its docs under their own names, so the
  * copy's versions stood in the original's history and could be restored into it.
+ * [#43742] So are `view`, `form`, `datasource`, `seed`, `translation`,
+ * `position` and `external_catalog`, which two packages can each save under one
+ * name. `object` and `capability` stay out: one package alone can hold a name.
  *
- * What a type needs before it joins the second line:
+ * What a type needs before it joins the types kept by name:
  *
  *  - `sys_metadata` stores one row per package for a name of it, and every
  *    door that writes it can name the package;
@@ -74,6 +77,8 @@ export const PACKAGE_ADDRESSED_HISTORY_META_TYPES: readonly string[] = Object.fr
   ...PACKAGE_SLOTTED_METADATA_TYPES,
   // Kept by name alone in the metadata service, one row per package in `sys_metadata`.
   'dashboard', 'report', 'app', 'page', 'hook', 'book', 'analytics_cube', 'doc',
+  // [#43742]
+  'view', 'form', 'datasource', 'seed', 'translation', 'position', 'external_catalog',
 ]);
 
 /**

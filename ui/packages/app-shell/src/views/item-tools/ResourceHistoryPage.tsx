@@ -196,9 +196,9 @@ export function HistoryPanel({
    * Omitted, a name two holders hold is refused 409 naming both, and the
    * refusal shows as the timeline's error; one holder reads as before.
    * Sent only for a type the doors address by package
-   * (`isPackageAddressedHistoryMetaType`, a page, dashboard, report or app
-   * included since objectstack#42948): they refuse `?package=` `400` on every
-   * other type, whose log is the name's alone, so an object or view opened
+   * (`isPackageAddressedHistoryMetaType`, a page, dashboard, report, app or
+   * view included): they refuse `?package=` `400` on every
+   * other type, whose log is the name's alone, so an object or capability opened
    * under a package reads and restores bare, as before.
    */
   packageId?: string;
