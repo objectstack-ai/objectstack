@@ -20,6 +20,10 @@
  * reported call throws and writes nothing. A body is reported once for each of
  * the four names it calls.
  *
+ * An inline hook `handler` is judged as the body the CLI lowers it to, so one
+ * that calls `deleteById` is reported although the call deletes where the
+ * handler runs in process, as under `os serve` on a config that was not built.
+ *
  * ## What is not judged
  *
  * A call the reading below does not find, `upsert?.(…)` and `tx.object(…)` on

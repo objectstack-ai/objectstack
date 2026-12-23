@@ -113,7 +113,9 @@ The script sees only what the surrounding `ctx` object exposes:
 
 ### Writes a body cannot run
 
-`upsert`, `updateMany`, `deleteMany` and `deleteById` are not methods a body can run on `ctx.api.object(name)`, whatever it is granted. A body that calls one is refused by `os validate`, `os build` and `os lint`, and when the action, hook or object is published (`body-unrunnable-write`). A draft still saves. At run time the call throws and does nothing.
+`upsert`, `updateMany`, `deleteMany` and `deleteById` are not methods a body can run on `ctx.api.object(name)`, whatever it is granted. An action or hook body that calls one is refused by `os validate`, `os build` and `os lint`, and when the action, hook or object is published (`body-unrunnable-write`). A draft still saves. A job body is not checked for these calls before it runs. At run time the call throws in any body, a job body included, and does nothing.
+
+An inline hook `handler` is checked as the body `os build` turns it into. So one that calls `deleteById` is refused too, although the call deletes where the handler runs in process, as under `os serve` on a config that was not built.
 
 | Instead of | Write |
 |---|---|

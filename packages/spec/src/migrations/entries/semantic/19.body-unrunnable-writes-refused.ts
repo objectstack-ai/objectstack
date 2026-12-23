@@ -14,7 +14,8 @@ export const entry: SemanticMigration = {
   surface:
     'actions[].body (an object\'s inline actions[] included) and hooks[].body whose body.language is js, on an '
     + 'action, object or hook published through the metadata doors or loaded by os validate / os build / os lint: a '
-    + 'source that calls upsert, updateMany, deleteMany or deleteById on ctx.api.object(…)',
+    + 'source that calls upsert, updateMany, deleteMany or deleteById on ctx.api.object(…). An inline hook handler or '
+    + 'action target function that calls one is read as the body the build lowers it to',
   replacement:
     'updateMany becomes update({ … }, { where, multi: true }); deleteMany becomes delete({ where, multi: true }); '
     + 'deleteById becomes delete({ where: { id } }); upsert becomes a findOne (which needs the api.read capability), '
