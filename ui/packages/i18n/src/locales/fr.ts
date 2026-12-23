@@ -3108,7 +3108,8 @@ const fr = {
     objectView: {
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {
-        inviteLine: "Géré depuis le cloud : invitez les personnes dans votre organisation cloud. Les utilisateurs marqués « Non autorisé » n'ont qu'un accès de base ; attribuez-leur un ensemble d'autorisations ou un poste.",
+        inviteLine: "Géré depuis le cloud : ajoutez les personnes ici, sur cette page. Les utilisateurs marqués « Non autorisé » n'ont qu'un accès de base ; attribuez-leur un ensemble d'autorisations ou un poste.",
+        inviteLineNoAdd: "Géré depuis le cloud : un administrateur de la plateforme ajoute les personnes sur cette page. Les utilisateurs marqués « Non autorisé » n'ont qu'un accès de base ; attribuez-leur un ensemble d'autorisations ou un poste.",
         unauthorized: "Non autorisé",
         unauthorizedHint: "Ne détient aucun ensemble d'autorisations au-delà de la base commune à tous les membres connectés. Attribuez-lui un ensemble d'autorisations ou un poste.",
         // objectstack#41302 — the roster state the hosting cloud reports for a row.
