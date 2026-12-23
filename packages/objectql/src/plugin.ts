@@ -497,6 +497,44 @@ export interface ObjectQLPluginOptions {
 const SKIP_SCHEMA_SYNC_ENGINE_KEY = 'skipSchemaSync';
 
 /**
+ * [#43841] The engine-instance property under which {@link ObjectQLPlugin}
+ * publishes `(objectName) => boolean`: whether this plugin's own schema sync
+ * already ran the DDL that `syncObjectSchema(objectName)` would run now.
+ *
+ * The readers are the two boot provisioning loops named above. Every table they
+ * provision is normally one this plugin's sync has just covered, in one batch
+ * where the driver has one; asking for each again costs a remote driver three
+ * sequential round trips per table, on every cold start.
+ *
+ * It answers `true` only for a sync that is still the current one: the last
+ * pass over the object succeeded, on the driver the object resolves to NOW, for
+ * the definition the registry holds NOW. So the loops still provision what they
+ * exist for: an object registered, extended or re-routed after the pass, and
+ * one whose DDL failed. A `skipSchemaSync` boot runs no pass and answers
+ * `false` throughout. It is a boot-time answer: a table dropped later in the
+ * process is not tracked.
+ *
+ * Published the way {@link SKIP_SCHEMA_SYNC_ENGINE_KEY} is, for the same
+ * reasons: an undeclared own property that readers probe. An engine nothing
+ * published it on reads as "nothing covered", and every table is synced.
+ */
+const SCHEMA_SYNC_COVERS_ENGINE_KEY = 'schemaSyncCovers';
+
+/**
+ * Whether two registry reads of one object declare the same storage.
+ *
+ * The registry rebuilds an object's merged definition whenever a related item
+ * registers, so an unchanged object is often a new instance and identity alone
+ * would call it changed. `_packageId` is stamped on by the listing reads only.
+ * A difference this over-reports (key order, say) costs one redundant sync.
+ */
+function sameStorageDefinition(a: ServiceObject, b: ServiceObject): boolean {
+  if (a === b) return true;
+  const text = (obj: ServiceObject) => JSON.stringify(obj, (key, value) => (key === '_packageId' ? undefined : value));
+  return text(a) === text(b);
+}
+
+/**
  * [#23649] The kernel-bus event {@link ObjectQLPlugin.start} triggers once per
  * boot, with the live engine as its one argument, at the last moment a routing
  * decision can still be made for free: every boot-registered driver has been
@@ -636,6 +674,11 @@ export class ObjectQLPlugin implements Plugin {
    */
   private runPlatformMigrations?: boolean;
   private skipSchemaSync = false;
+  /**
+   * [#43841] Per object name, the definition and driver of its last successful
+   * DDL in {@link syncRegisteredSchemas}. Read by {@link schemaSyncCovers}.
+   */
+  private readonly syncedSchemas = new Map<string, { definition: ServiceObject; driver: unknown }>();
   /** Serializes reload-time schema syncs so overlapping reloads can't race DDL. */
   private reloadSchemaSync: Promise<void> = Promise.resolve();
   private hydrateMetadataFromDb = false;
@@ -941,6 +984,9 @@ export class ObjectQLPlugin implements Plugin {
     // [#22984] Publish the resolved opt-out where boot-time provisioning
     // plugins read it — see SKIP_SCHEMA_SYNC_ENGINE_KEY.
     (this.ql as unknown as Record<string, unknown>)[SKIP_SCHEMA_SYNC_ENGINE_KEY] = this.skipSchemaSync;
+    // [#43841] …and which objects its own sync covered. See SCHEMA_SYNC_COVERS_ENGINE_KEY.
+    (this.ql as unknown as Record<string, unknown>)[SCHEMA_SYNC_COVERS_ENGINE_KEY] =
+      (objectName: string): boolean => this.schemaSyncCovers(objectName);
 
     // [#30237, ADR-0148 D3] The recycle bin's retention: the variable is read
     // now, so a defect in it stops the boot with the refusal instead of
@@ -2922,6 +2968,15 @@ export class ObjectQLPlugin implements Plugin {
     );
   }
 
+  /** [#43841] The answer published under {@link SCHEMA_SYNC_COVERS_ENGINE_KEY}; its docblock is the contract. */
+  private schemaSyncCovers(objectName: string): boolean {
+    const synced = this.syncedSchemas.get(objectName);
+    if (!synced || !this.ql) return false;
+    if (this.ql.getDriverForObject(objectName) !== synced.driver) return false;
+    const current = this.ql.registry.getStorageObject(objectName);
+    return current !== undefined && sameStorageDefinition(current, synced.definition);
+  }
+
   /**
    * Synchronize all registered object schemas to the database.
    *
@@ -3079,8 +3134,18 @@ export class ObjectQLPlugin implements Plugin {
       group.push({ obj, tableName });
     }
 
+    // [#43841] A driver holding its DDL back (`schemaDdlDeferred`) resolves
+    // without having created anything, so its objects are never recorded.
+    const noteSynced = (obj: any, driver: any): void => {
+      if (driver.schemaDdlDeferred === true) return;
+      this.syncedSchemas.set(obj.name, { definition: obj, driver });
+    };
+
     // Process each driver group
     for (const [driver, entries] of driverGroups) {
+      // Recorded again below as each one's DDL succeeds: a pass that fails must
+      // not leave an earlier pass's record standing.
+      for (const { obj } of entries) this.syncedSchemas.delete(obj.name);
       // Batch path: driver supports batch schema sync
       if (
         driver.supports?.batchSchemaSync &&
@@ -3093,6 +3158,7 @@ export class ObjectQLPlugin implements Plugin {
         try {
           await driver.syncSchemasBatch(batchPayload);
           synced += entries.length;
+          for (const { obj } of entries) noteSynced(obj, driver);
           ctx.logger.debug('Batch schema sync succeeded', {
             driver: driver.name,
             count: entries.length,
@@ -3109,6 +3175,7 @@ export class ObjectQLPlugin implements Plugin {
             try {
               await driver.syncSchema(tableName, obj);
               synced++;
+              noteSynced(obj, driver);
             } catch (seqErr: unknown) {
               reportSyncFailure(obj, tableName, driver.name, seqErr);
             }
@@ -3120,6 +3187,7 @@ export class ObjectQLPlugin implements Plugin {
           try {
             await driver.syncSchema(tableName, obj);
             synced++;
+            noteSynced(obj, driver);
           } catch (e: unknown) {
             reportSyncFailure(obj, tableName, driver.name, e);
           }

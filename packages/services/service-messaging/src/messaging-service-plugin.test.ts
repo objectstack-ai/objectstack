@@ -451,6 +451,24 @@ describe('MessagingServicePlugin — a failed provision is an error, once per ob
 });
 
 /**
+ * [#43841] A table the engine's own boot sync covered is not synced again: on a
+ * remote driver each repeat is three sequential round trips on every cold start.
+ * The producer of the answer is pinned in objectql's
+ * `schema-sync-covers.test.ts`, and the composed round-trip count in dogfood's
+ * `boot-provisioning-round-trips-43841.test.ts`.
+ */
+describe('MessagingServicePlugin — provisions only what the boot sync did not cover (#43841)', () => {
+    it('syncs the uncovered table alone', async () => {
+        const { ctx, engine, synced, fireReady } = provisionCtx();
+        Object.assign(engine, { schemaSyncCovers: (name: string) => name !== 'sys_user_device' });
+        await new MessagingServicePlugin({ reliableDelivery: false }).init(ctx);
+        await fireReady();
+
+        expect(synced).toEqual(['sys_user_device']);
+    });
+});
+
+/**
  * [ADR-0118 D1] `sys_notification_preference.user_id` is a `sys_user`
  * reference whose EMPTY value is the admin-global default. The plugin rewrites
  * rows the text column stored as `'*'` at `kernel:ready`, on every boot, so no

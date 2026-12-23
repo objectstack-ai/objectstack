@@ -89,6 +89,18 @@ function bootSchemaSyncSkipped(engine: IDataEngine): boolean {
 }
 
 /**
+ * [#43841] Whether the engine's own schema sync already ran the DDL that
+ * `syncObjectSchema(objectName)` would run now. `ObjectQLPlugin.init()`
+ * publishes the answer as an undeclared function on the engine instance, probed
+ * the way {@link bootSchemaSyncSkipped} probes its flag: an engine without it
+ * reads as "not covered", so every table is synced here.
+ */
+function schemaSyncCovers(engine: IDataEngine, objectName: string): boolean {
+    const covers = (engine as unknown as { schemaSyncCovers?: unknown }).schemaSyncCovers;
+    return typeof covers === 'function' && covers(objectName) === true;
+}
+
+/**
  * What an operator loses while `objectName`'s storage is missing, for
  * {@link provisionFailureLine}. The four pipeline objects are written as a SIDE
  * EFFECT of other actions — `emit()` writes the event, then the delivery outbox
@@ -1018,6 +1030,12 @@ export class MessagingServicePlugin implements Plugin {
      * tables (before `sys_user_device` joined them as the ninth, and the two
      * Slack link objects as the tenth and eleventh). `syncObjectSchema` itself stays ungated, because it is also how a
      * runtime publish gives a new object its table.
+     *
+     * [#43841] A table the engine's own boot sync already covered is not synced
+     * again (`schemaSyncCovers`): on a remote driver each repeat is three
+     * sequential round trips, paid by the first visitor of every cold start.
+     * What is left is what this method exists for: a table registered, extended
+     * or re-routed after that sync, and one whose DDL failed there.
      */
     private async provisionSystemTables(engine: IDataEngine, ctx: PluginContext): Promise<void> {
         const objects = [
@@ -1056,7 +1074,7 @@ export class MessagingServicePlugin implements Plugin {
         for (const obj of objects) {
             const name = (obj as { name: string }).name;
             try {
-                await sync.call(engine, name);
+                if (!schemaSyncCovers(engine, name)) await sync.call(engine, name);
             } catch (err) {
                 // A DURABILITY degradation, so `error` (AGENTS.md "Degradation
                 // log levels"): the boot completes and the deployment looks

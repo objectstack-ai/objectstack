@@ -501,6 +501,49 @@ describe('AuditPlugin — boot provisioning honours skipSchemaSync (#22984)', ()
 });
 
 /**
+ * [#43841] A table the engine's own boot sync covered is not synced again: on a
+ * remote driver each repeat is three sequential round trips on every cold start.
+ * The producer of the answer is pinned in objectql's
+ * `schema-sync-covers.test.ts`, and the composed round-trip count in dogfood's
+ * `boot-provisioning-round-trips-43841.test.ts`.
+ */
+describe('AuditPlugin — provisions only what the boot sync did not cover (#43841)', () => {
+  it('syncs the uncovered table alone, and still reports where all of them landed', async () => {
+    const synced: string[] = [];
+    const engine = {
+      schemaSyncCovers: (name: string) => name !== 'sys_comment',
+      async syncObjectSchema(name: string) { synced.push(name); },
+      getDriverForObject: () => ({ name: 'sqlite' }),
+      getDefaultDriverName: () => 'sqlite',
+    };
+    const { ctx, logs, fireReady } = makeCtx(engine);
+    const plugin = new AuditPlugin();
+    await plugin.init(ctx);
+    await plugin.start(ctx);
+    await fireReady();
+
+    expect(synced).toEqual(['sys_comment']);
+    const placement = logs.info.find((m) => m.includes('system tables provisioned'));
+    expect(placement).toContain('sys_audit_log→sqlite');
+    expect(placement).toContain('sys_comment→sqlite');
+  });
+
+  it('a table whose DDL failed in the boot sync is retried here and reported at error', async () => {
+    const engine = {
+      schemaSyncCovers: (name: string) => name !== 'sys_activity',
+      async syncObjectSchema() { throw new Error('disk I/O error'); },
+    };
+    const { ctx, logs, fireReady } = makeCtx(engine);
+    const plugin = new AuditPlugin();
+    await plugin.init(ctx);
+    await plugin.start(ctx);
+    await fireReady();
+
+    expect(logs.error.map((e) => e.meta)).toEqual([{ object: 'sys_activity', error: 'disk I/O error' }]);
+  });
+});
+
+/**
  * #4630 — the sys_comment record-level gates are only worth as much as their
  * MOUNTING: `comment-access-hooks.test.ts` proves what the hooks decide, this
  * proves the plugin actually installs them on a real kernel:ready, on the right

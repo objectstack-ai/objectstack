@@ -310,6 +310,18 @@ function bootSchemaSyncSkipped(engine: IDataEngine): boolean {
 }
 
 /**
+ * [#43841] Whether the engine's own schema sync already ran the DDL that
+ * `syncObjectSchema(objectName)` would run now. `ObjectQLPlugin.init()`
+ * publishes the answer as an undeclared function on the engine instance, probed
+ * the way {@link bootSchemaSyncSkipped} probes its flag: an engine without it
+ * reads as "not covered", so every table is synced here.
+ */
+function schemaSyncCovers(engine: IDataEngine, objectName: string): boolean {
+  const covers = (engine as unknown as { schemaSyncCovers?: unknown }).schemaSyncCovers;
+  return typeof covers === 'function' && covers(objectName) === true;
+}
+
+/**
  * [#22984] The ONE line `provisionSystemTables` prints when that flag is set —
  * at `info`, see "Why the flag skips this provisioning" on that method.
  */
@@ -1062,6 +1074,16 @@ export class AuditPlugin implements Plugin {
    * after that measurement and take the same path). `syncObjectSchema` itself stays ungated, because it is also how a
    * runtime publish gives a new object its table.
    *
+   * ## Why a table the boot sync covered is not synced again (#43841)
+   *
+   * `ObjectQLPlugin` normally syncs these tables moments earlier, in one batch
+   * on a driver that has one. `syncObjectSchema` is idempotent but not free: on
+   * a remote driver it is three sequential round trips per table, paid by the
+   * first visitor of every cold start. So only a table the engine does not
+   * report as covered (`schemaSyncCovers`) is synced here: one registered,
+   * extended or re-routed after that sync, or one whose DDL failed there. The
+   * placement report below covers both kinds.
+   *
    * ## Why this method reports where each table landed (#4887)
    *
    * `syncObjectSchema` returns `void` and exits SILENTLY on three conditions
@@ -1123,7 +1145,8 @@ export class AuditPlugin implements Plugin {
     const offDefault: string[] = [];
     for (const obj of objects) {
       try {
-        await sync.call(engine, obj.name);
+        // [#43841] See "Why a table the boot sync covered is not synced again".
+        if (!schemaSyncCovers(engine, obj.name)) await sync.call(engine, obj.name);
       } catch (err) {
         // A DURABILITY degradation, so `error` (AGENTS.md "Degradation log
         // levels"; see "Why a failed provision is an `error`" above). Once per
