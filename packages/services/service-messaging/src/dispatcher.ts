@@ -5,7 +5,7 @@ import type { AckResult, ClaimedDeliveryRecord, INotificationOutbox, Notificatio
 import { classifyDeliveryAttempt } from './backoff.js';
 import { digestHeading, renderDigest, type DigestRenderResult } from './digest-render.js';
 import { readNotificationTextKeys, type NotificationTextRenderer } from './notification-text.js';
-import { DispatchLoop } from '@objectstack/core';
+import { DispatchLoop, deepestRecordChangeChain, runInRecordChangeChain } from '@objectstack/core';
 
 /** Minimal channel-registry surface the dispatcher needs (MessagingService satisfies it). */
 export interface ChannelRegistry {
@@ -295,7 +295,8 @@ export class NotificationDispatcher {
                 await handle.renew?.(this.opts.lockTtlMs);
                 for (const row of claimed) {
                     if (handle.isHeld && !handle.isHeld()) break;
-                    await this.processRow(row);
+                    // Inside the row's own record-change chain: the send and the ack count on from it.
+                    await runInRecordChangeChain(row.recordChangeChain, () => this.processRow(row));
                 }
             }
 
@@ -313,7 +314,11 @@ export class NotificationDispatcher {
                 await handle.renew?.(this.opts.lockTtlMs);
                 for (const group of groupByDigestKey(digestRows)) {
                     if (handle.isHeld && !handle.isHeld()) break;
-                    await this.processDigestGroup(group);
+                    // One message for every row, so it is as deep as the deepest of them.
+                    await runInRecordChangeChain(
+                        deepestRecordChangeChain(group.map((row) => row.recordChangeChain)),
+                        () => this.processDigestGroup(group),
+                    );
                 }
             }
             return claimed.length + digestRows.length;
@@ -499,7 +504,8 @@ export class NotificationDispatcher {
             // claimedAt) pair is the claim credential the store stamped, and
             // the ack's compare-and-set binds it — this loop never needs to
             // know or repeat its own nodeId.
-            await this.opts.outbox.ack(row, result);
+            // In the row's own record-change chain, which a digest group's is not.
+            await runInRecordChangeChain(row.recordChangeChain, () => this.opts.outbox.ack(row, result));
         } catch (err) {
             if ((err as { code?: string })?.code !== 'DELIVERY_NOT_ELIGIBLE') throw err;
             this.opts.logger?.warn?.('notification-dispatcher: ack refused, claim no longer held', {

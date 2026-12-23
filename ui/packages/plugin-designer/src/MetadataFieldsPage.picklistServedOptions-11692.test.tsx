@@ -140,6 +140,12 @@ function realClient(): MetadataClient {
   });
 }
 
+// The page's first load makes this file's first `layered()` read, and the first
+// one in a file also loads the answer schemas, the `@objectstack/spec/api`
+// graph, through `import()`. Make it once here, at module scope, so no case
+// pays for that load inside `waitFor`'s 1 s (ui/AGENTS.md 测试纪律).
+await realClient().layered('object', 'acme_account');
+
 beforeEach(() => {
   puts = [];
   designerProps = null;

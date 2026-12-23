@@ -188,6 +188,10 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       error: {
         label: "Erreur"
       },
+      record_change_chain: {
+        label: "Chaîne de modifications d’enregistrement",
+        help: "Nombre d’exécutions de flux déclenchées par une modification d’enregistrement qui ont mené à cette livraison, et les plus récentes d’entre elles. Vide s’il n’y en a eu aucune."
+      },
       created_at: {
         label: "Créé le"
       },
@@ -431,6 +435,10 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       error: {
         label: "Erreur",
         help: "Pourquoi cette ligne n’est pas un appel livré : la dernière erreur de transport, ou — sur une ligne à 0 tentative — pourquoi la livraison n’a jamais pu être préparée."
+      },
+      record_change_chain: {
+        label: "Chaîne de modifications d’enregistrement",
+        help: "Nombre d’exécutions de flux déclenchées par une modification d’enregistrement qui ont mené à cette livraison, et les plus récentes d’entre elles. Vide s’il n’y en a eu aucune."
       },
       created_at: {
         label: "Créé le"

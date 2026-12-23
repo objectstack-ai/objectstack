@@ -149,9 +149,9 @@ describe('AiAgentBatchSchema', () => {
     expect(['failed', 'skipped', 'succeeded', 'running'].map(withProblem)).toEqual([true, true, false, false]);
   });
 
-  it('names a problem with every skip and failure word and not_configured, and refuses any other word', () => {
+  it('names a problem with every skip and failure word, and refuses any other word', () => {
     const withReason = (reason?: string) => AiAgentBatchSchema.safeParse({ ...running, problems: [{ ...problems[0], reason }] }).success;
-    const words = [...AiAgentRunSkipReasonSchema.options, ...AiAgentRunFailureReasonSchema.options, 'not_configured'];
+    const words = [...AiAgentRunSkipReasonSchema.options, ...AiAgentRunFailureReasonSchema.options];
     for (const word of words) expect(withReason(word), word).toBe(true);
     expect([...AiAgentBatchProblemReasonSchema.options].sort()).toEqual([...words].sort());
     expect(new Set(words).size, 'a word the two vocabularies share').toBe(words.length);
