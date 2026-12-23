@@ -119,6 +119,7 @@ import { METADATA_ITEM_NAME_PATTERN, PLURAL_TO_SINGULAR, applyProtection } from 
 import { ASSEMBLED_VIEW_ITEMS_KEY, expandViewContainer, isAggregatedViewContainer } from '@objectstack/spec/ui';
 import { postureEnforcesWall, type TenancyPosture } from '@objectstack/spec/security';
 import { resolveTenancyPosture } from '@objectstack/types';
+import { itemDiscriminator } from '@objectstack/metadata-core';
 import { deriveViewContainerObject } from '@objectstack/metadata/view-container';
 import {
     METADATA_ITEM_NAME_STORAGE_LIMIT,
@@ -1038,7 +1039,10 @@ function enumerateItems(
     });
     const seen = new Map<string, string>();
     for (const item of items) {
-        const slot = `${item.type}/${item.name}`;
+        // A type whose identity is a pair is one item per (name, member): two
+        // languages of one email template are two items, as the save door keys them.
+        const member = itemDiscriminator(item.type, item.body);
+        const slot = `${item.type}/${item.name}${member !== undefined ? ` (${member})` : ''}`;
         const first = seen.get(slot);
         if (first !== undefined) problems.push(`two items claim ${slot} (\`${first}\` and \`${item.key}\`)`);
         else seen.set(slot, item.key);

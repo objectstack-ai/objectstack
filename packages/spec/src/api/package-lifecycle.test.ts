@@ -206,7 +206,7 @@ describe('RollbackToPackageCommitResponseSchema declares the COMMIT-rollback bod
   });
 });
 
-describe('PackageExportManifestSchema declares the seven fixed keys and stays open', () => {
+describe('PackageExportManifestSchema declares the eight fixed keys and stays open', () => {
   /** A verbatim-shaped capture of a real `assemblePackageManifest` return. */
   const realResponse = {
     id: 'com.example.crm',
@@ -284,6 +284,33 @@ describe('PackageExportManifestSchema.withheldMaps names each map the export wit
     ['an entry with no item name', { type: 'connector', path: 'providerConfig.headers' }],
   ])('refuses %s', (_label, entry) => {
     expect(PackageExportManifestSchema.safeParse({ ...identity, withheldMaps: [entry] }).success).toBe(false);
+  });
+});
+
+describe('PackageExportManifestSchema.leftOut names what the package holds and the export does not carry', () => {
+  const identity = { id: 'com.example.crm', name: 'example-crm', version: '2.1.0' };
+  const entry = { type: 'datasource', names: ['crm_warehouse'], reason: 'A datasource holds connection details, so it is not exported.' };
+
+  it('parses an export that names what it left out, and PRESERVES it', () => {
+    const manifest = { ...identity, data: [{ object: 'crm_lead', records: [] }], translations: [{ en: {} }], leftOut: [entry] };
+    const result = PackageExportManifestSchema.safeParse(manifest);
+    expect(result.success).toBe(true);
+    if (result.success) expect(result.data).toEqual(manifest);
+  });
+
+  it('is optional: an export that left nothing out, or one from before the key, still parses', () => {
+    expect(PackageExportManifestSchema.safeParse(identity).success).toBe(true);
+  });
+
+  it.each([
+    ['an entry with no reason', { type: 'datasource', names: ['crm_warehouse'] }],
+    ['an entry with an empty reason', { ...entry, reason: '' }],
+    ['an entry that names nothing', { ...entry, names: [] }],
+    ['an entry that carries a setting beside the name', { ...entry, config: { host: 'db.example' } }],
+  ])('refuses %s', (_label, bad) => {
+    const result = PackageExportManifestSchema.safeParse({ ...identity, leftOut: [bad] });
+    expect(result.success).toBe(false);
+    if (!result.success) expect(result.error.issues.every((issue) => issue.path[0] === 'leftOut')).toBe(true);
   });
 });
 

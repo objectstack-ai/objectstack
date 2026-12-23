@@ -1654,6 +1654,7 @@
     "api/PackageExportManifest:dependencies",
     "api/PackageExportManifest:id",
     "api/PackageExportManifest:label",
+    "api/PackageExportManifest:leftOut",
     "api/PackageExportManifest:name",
     "api/PackageExportManifest:namespace",
     "api/PackageExportManifest:version",

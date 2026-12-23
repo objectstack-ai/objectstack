@@ -423,10 +423,10 @@ describe('install-local — a pair install refused before any write', () => {
 
     it('refuses a body with no item form, naming each key', async () => {
         const h = await mount(dir);
-        const res = await h.install(exportedPair({ translations: [{ en: {} }] }));
+        const res = await h.install(exportedPair({ navigationContributions: [{ app: 'showcase', items: [{ id: 'more' }] }] }));
         expect(res.status).toBe(422);
         expect(res.payload.error.details.problems).toEqual([
-            '`translations` is not part of a paired customization package: its items are written as stored items of the pair, and this key has no item form',
+            '`navigationContributions` is not part of a paired customization package: its items are written as stored items of the pair, and this key has no item form',
         ]);
         expect(h.ensureCustomizationPackage).not.toHaveBeenCalled();
         expectNoCodeInstall(h);

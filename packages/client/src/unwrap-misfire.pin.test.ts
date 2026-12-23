@@ -27,9 +27,9 @@
  *   surface; that exposure is inherent to the ruled opacity and is recorded
  *   here rather than hidden.
  * - `PackageExportManifestSchema`'s catch-all keys — registry-derived plural
- *   metadata type names. The companion assertion below pins that the plural
- *   vocabulary contains neither `success` nor `data`, so the open half cannot
- *   produce the combination either.
+ *   metadata type names, plus `data` for a package's seed data. The heuristic
+ *   needs BOTH keys, so the companion assertion below pins the other one: no
+ *   key of the open half is `success`, and the combination cannot arise.
  */
 
 import { describe, it, expect } from 'vitest';
@@ -115,11 +115,11 @@ describe('no bound payload can trip the unwrapResponse heuristic (#12038 §8.2)'
 
   it('the export manifest\'s OPEN half cannot produce the combination either', () => {
     // `PackageExportManifestSchema`'s catch-all keys come from the plural
-    // metadata-type vocabulary (`manifest[plural] = …` in the handler). Pin
-    // that the vocabulary can never contribute the heuristic's key pair.
-    const plurals = Object.keys(PLURAL_TO_SINGULAR);
-    expect(plurals.length).toBeGreaterThan(0);
-    expect(plurals).not.toContain('success');
-    expect(plurals).not.toContain('data');
+    // metadata-type vocabulary, plus the keys an install reads that are no
+    // type's plural: a package's seed data travels as `data`. So `data` can be
+    // there, and what must never be is `success` beside it.
+    const openKeys = [...Object.keys(PLURAL_TO_SINGULAR), 'data', 'translations'];
+    expect(openKeys).not.toContain('success');
+    expect(declaresTheEnvelopeShape([...declaredKeys(PackageExportManifestSchema), ...openKeys])).toBe(false);
   });
 });

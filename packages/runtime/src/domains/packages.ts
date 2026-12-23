@@ -32,12 +32,12 @@ import {
 // (`packages-capability-gate.test.ts`, beside this file), so it names
 // `OBJECT_SCHEMA_READ_ONLY_EXEMPT_CAPABILITIES` — same value it read before,
 // no re-ruling of the package cohort as a side effect of #7020.
-import { OBJECT_SCHEMA_READ_ONLY_EXEMPT_CAPABILITIES, isCodeArtifactBody } from '@objectstack/metadata-core';
+import { OBJECT_SCHEMA_READ_ONLY_EXEMPT_CAPABILITIES, isCodeArtifactBody, itemDiscriminator } from '@objectstack/metadata-core';
 // [#28411, ADR-0146 D8 item 4] The per-package customization read's three
 // sources, each read from its owner: the pair's id and a pair's base
 // (`@objectstack/spec/kernel`, the one spelling of the suffix), and the
 // activation ledger's one reader (`@objectstack/core`).
-import { customizationBasePackageId, ORGANIZATION_CUSTOMIZATION_METADATA_TYPES } from '@objectstack/spec/kernel';
+import { customizationBasePackageId, isCustomizationPackage, ORGANIZATION_CUSTOMIZATION_METADATA_TYPES } from '@objectstack/spec/kernel';
 // [#36626, ADR-0146 D10] The arrangement keys an extension writes, read through
 // the spec's one reading of the frozen list (`CUSTOM_ARRANGEMENT_KEYS`), the one
 // the registry fold and the doors' judge read.
@@ -54,6 +54,13 @@ import { resolveKnowledgeServiceForSave } from '../knowledge-service-lookup.js';
 import { canonicalMetaUrlType } from '@objectstack/spec/shared';
 import { isMissingTableError } from '@objectstack/types';
 import { readEffectiveTenancyPosture } from './activation-gate.js';
+import {
+    CUSTOMIZATION_SEED_LEFT_OUT_REASON, declaredListOf, declaredNamesOf, leftOutEntry, leftOutReasonOf, namesOf,
+    NAVIGATION_CONTRIBUTIONS_KEY, OBJECT_EXTENSIONS_KEY, PACKAGE_CODE_LEFT_OUT_REASON, PACKAGE_EXPORT_COLLECTIONS,
+    packageCodeNamesOf, packageExportLeftOutTypes, PICKLIST_EXTENSIONS_KEY, SEED_DATA_KEY, seedDatasetOf,
+    TRANSLATION_WITHOUT_LANGUAGE_REASON, TRANSLATIONS_KEY, translationBundlesOf,
+    type PackageExportLeftOut,
+} from './package-export-contents.js';
 import { packagePatchBodyKeyRefusal, packagePatchBodyTypeRefusal } from './package-patch-body-keys.js';
 // [#21727] ADR-0087 D1's protocol handshake and the brand predicate for its
 // refusal. The install branch asks the predicate ahead of its generic catch,
@@ -4993,11 +5000,12 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
  * where each category key is the PLURAL manifest name and its value is
  * an array of clean metadata bodies (provenance decorations stripped).
  *
- * Only the metadata categories that `registerApp` can actually consume
- * are exported. `datasources` and `emailTemplates` are intentionally
- * excluded (not registered by the import path). `tools` / `skills` ARE
- * round-tripped: they are registered by `registerApp` on import and
- * surfaced by `getMetaItems('tool' | 'skill')` on export.
+ * Every metadata type a package may hold is either exported under a key an
+ * install reads or named in `leftOut` with the reason
+ * (`package-export-contents.ts`, the two tables). Translations travel as the
+ * stack's `translations` bundles and seeds as its `data`, because those are
+ * the shapes an install loads. A datasource is never exported: it holds
+ * connection details, so only its name is answered.
  *
  * @returns the manifest object, or `null` if the package id is unknown
  *          AND has no overlay-authored metadata.
@@ -5278,9 +5286,13 @@ function declaresOverrideOf(item: unknown, packageId: string): boolean {
  * the package's own (`_packageId`) and declares no override itself.
  */
 function ownDocumentsOf(items: any[], type: string, packageId: string, registry: any): any[] {
-    const own = new Set(items
-        .filter((it) => !declaresOverrideOf(it, packageId))
-        .map((it) => (it as { name?: unknown } | null)?.name));
+    // One document per identity: the name, and for a type whose identity is a
+    // pair (an `email_template` is one item per name and language) the member
+    // too, so an override of one language never hides the package's other one.
+    const slotOf = (it: unknown): string => JSON.stringify([
+        (it as { name?: unknown } | null)?.name ?? null, itemDiscriminator(type, it) ?? null,
+    ]);
+    const own = new Set(items.filter((it) => !declaresOverrideOf(it, packageId)).map(slotOf));
     const out: any[] = [];
     for (const it of items) {
         if (!declaresOverrideOf(it, packageId)) {
@@ -5288,16 +5300,19 @@ function ownDocumentsOf(items: any[], type: string, packageId: string, registry:
             continue;
         }
         const name = (it as { name?: unknown } | null)?.name;
-        if (typeof name !== 'string' || own.has(name)) continue;
+        if (typeof name !== 'string' || own.has(slotOf(it))) continue;
         let artifact: unknown;
         try {
-            artifact = registry?.getArtifactItem?.(type, name, packageId);
+            const member = itemDiscriminator(type, it);
+            artifact = member === undefined
+                ? registry?.getArtifactItem?.(type, name, packageId)
+                : registry?.getArtifactItem?.(type, name, packageId, member);
         } catch {
             artifact = undefined;
         }
         if ((artifact as { _packageId?: unknown } | null | undefined)?._packageId !== packageId) continue;
         if (declaresOverrideOf(artifact, packageId)) continue;
-        own.add(name);
+        own.add(slotOf(it));
         out.push(artifact);
     }
     return out;
@@ -5418,32 +5433,24 @@ context: HttpProtocolContext,
         return out;
     };
 
-    // Categories the local-install register path understands. Excludes
-    // datasources / emailTemplates (not consumed by registerApp).
-    const exportPluralKeys = Object.keys(PLURAL_TO_SINGULAR).filter(
-        (k) => k !== 'datasources' && k !== 'emailTemplates',
-    );
-    // [#28574, ADR-0146 D2 / D10] A package's `object_extension` items travel
-    // as its `objectExtensions`, the collection the install door registers as
-    // `'extend'` contributors (`ObjectQL.registerApp`). `PLURAL_TO_SINGULAR`
-    // carries no such pair — an extension merges into its target rather than
-    // registering under a type of its own — so the pair is stated here, where
-    // the item is read back out as the collection entry it is.
-    const EXTENSIONS_KEY = 'objectExtensions';
-    // [#39536] …and its twin: a package's `picklist_extension` items travel as
-    // its `picklistExtensions`, the collection a pair install writes back as
-    // items and `registerApp` hands to the registry.
-    const PICKLIST_EXTENSIONS_KEY = 'picklistExtensions';
-    const singularOf = (plural: string): string =>
-        plural === EXTENSIONS_KEY ? 'object_extension'
-            : plural === PICKLIST_EXTENSIONS_KEY ? 'picklist_extension'
-                : PLURAL_TO_SINGULAR[plural];
+    const pkg = (() => {
+        try { return registry?.getPackage?.(packageId); } catch { return undefined; }
+    })();
+    // The install of a customization package writes items through the save door
+    // and loads no records, so its seeds are named rather than written.
+    const isCustomization = isCustomizationPackage(packageId);
 
     const manifest: Record<string, any> = {};
+    const leftOut: PackageExportLeftOut[] = [];
+    const nameLeftOut = (type: string, names: Iterable<string>, reason: string) => {
+        const entry = leftOutEntry(type, names, reason);
+        if (entry) leftOut.push(entry);
+    };
     let total = 0;
     const perPackageLayer = typeof protocol.getMetaItemsPerPackage === 'function';
-    for (const plural of [...exportPluralKeys, EXTENSIONS_KEY, PICKLIST_EXTENSIONS_KEY]) {
-        const singular = singularOf(plural);
+    // The items of one type the package itself owns, or `undefined` for a type
+    // this runtime does not serve.
+    const readOwnItems = async (singular: string): Promise<any[] | undefined> => {
         let items: any[] = [];
         try {
             // getMetaItems applies the packageId filter at the
@@ -5457,14 +5464,14 @@ context: HttpProtocolContext,
             // overriding item with its `overrides` block.
             const res = typeof protocol.getMetaItemsPerPackage === 'function'
                 ? await protocol.getMetaItemsPerPackage({ type: singular, packageId })
-                : await protocol.getMetaItems({ type: singular, packageId });
+                : await protocol.getMetaItems!({ type: singular, packageId });
             items = Array.isArray(res?.items) ? res.items : [];
         } catch (e) {
             // [#29760] Only a type this runtime does not serve is skipped. A
             // failed read of a type it serves refuses the export, naming the
             // package and the type: an export without that collection reads
             // complete and is not (see {@link packageExportTypeReadRefusal}).
-            if (!(await runtimeServesMetadataType(protocol, singular))) continue;
+            if (!(await runtimeServesMetadataType(protocol, singular))) return undefined;
             throw packageExportTypeReadRefusal(packageId, singular, e);
         }
         // [#29563, ADR-0146 D8 item 3] …and, from that layer, never an item
@@ -5493,7 +5500,12 @@ context: HttpProtocolContext,
         // (`getArtifactItem` with the package's id: the composite slot
         // `registerApp` filled, which the bare-slot copy never reaches), the
         // same body the layer serves for the name while no override is live.
-        if (perPackageLayer) items = ownDocumentsOf(items, singular, packageId, registry);
+        return perPackageLayer ? ownDocumentsOf(items, singular, packageId, registry) : items;
+    };
+    for (const { key: plural, type: singular } of PACKAGE_EXPORT_COLLECTIONS) {
+        const read = await readOwnItems(singular);
+        if (read === undefined) continue;
+        let items = read;
         // [#29872, ADR-0146 D8 item 3] …and a package's `objectExtensions` are
         // every extension it contributes, however it was installed. The layer
         // lists only the `object_extension` items (the stored rows the `/meta`
@@ -5503,7 +5515,36 @@ context: HttpProtocolContext,
         // from the registry ({@link registeredExtensionsOf}). An item of the
         // same target is the one exported: it is the stored body the registry's
         // contribution was registered from.
-        if (plural === EXTENSIONS_KEY) items = [...items, ...registeredExtensionsOf(items, packageId, registry)];
+        if (plural === OBJECT_EXTENSIONS_KEY) items = [...items, ...registeredExtensionsOf(items, packageId, registry)];
+        // …and its twin. An installed package's list extensions are filed as no
+        // item either; its registry row keeps the collection it was installed
+        // with, and an item of the same list is the one exported.
+        if (plural === PICKLIST_EXTENSIONS_KEY) {
+            const named = new Set(items.map((it) => (it as { extend?: unknown } | null)?.extend));
+            items = [...items, ...declaredListOf(pkg?.manifest, PICKLIST_EXTENSIONS_KEY)
+                .filter((ext) => !named.has((ext as { extend?: unknown } | null)?.extend))];
+        }
+        // Translations and seeds have two sources, and neither is the other's
+        // copy: an install loads the package's bundles and datasets into their
+        // services and files no item, so they are read back from the registry
+        // row it was installed with; what was written in the console is stored
+        // as items. Both are the package's.
+        if (plural === TRANSLATIONS_KEY) {
+            const { bundles, withoutLanguage } = translationBundlesOf(
+                declaredListOf(pkg?.manifest, TRANSLATIONS_KEY), items.map(clean),
+            );
+            if (bundles.length > 0) manifest[TRANSLATIONS_KEY] = bundles;
+            total += bundles.length;
+            nameLeftOut('translation', withoutLanguage, TRANSLATION_WITHOUT_LANGUAGE_REASON);
+            continue;
+        }
+        if (plural === SEED_DATA_KEY) {
+            if (isCustomization) {
+                nameLeftOut('seed', namesOf(items), CUSTOMIZATION_SEED_LEFT_OUT_REASON);
+                continue;
+            }
+            items = [...declaredListOf(pkg?.manifest, SEED_DATA_KEY), ...items.map((it) => seedDatasetOf(clean(it)))];
+        }
         if (items.length === 0) continue;
         // [#5320] `views` is partitioned rather than dumped: the registry's
         // ADR-0017 dual-read returns the container AND its expanded per-view
@@ -5536,12 +5577,21 @@ context: HttpProtocolContext,
         manifest[plural] = items.map(clean);
         total += items.length;
     }
+    // A menu entry the package adds to another app has no metadata type: the
+    // install registers it from this key, and the registry row keeps it.
+    const navigation = declaredListOf(pkg?.manifest, NAVIGATION_CONTRIBUTIONS_KEY);
+    if (navigation.length > 0) manifest[NAVIGATION_CONTRIBUTIONS_KEY] = navigation;
 
-    const pkg = (() => {
-        try { return registry?.getPackage?.(packageId); } catch { return undefined; }
-    })();
+    // Everything else the package holds is named with the reason, by name only:
+    // a datasource's settings are its connection details, and none leaves here.
+    for (const type of packageExportLeftOutTypes()) {
+        const held = namesOf(await readOwnItems(type) ?? []);
+        if (type === 'datasource') held.push(...declaredNamesOf(pkg?.manifest?.datasources));
+        nameLeftOut(type, held, leftOutReasonOf(type));
+    }
+    nameLeftOut('code', packageCodeNamesOf(pkg?.manifest), PACKAGE_CODE_LEFT_OUT_REASON);
 
-    if (total === 0 && !pkg) return null;
+    if (total === 0 && leftOut.length === 0 && !pkg) return null;
 
     manifest.id = packageId;
     manifest.name = pkg?.manifest?.name ?? pkg?.name ?? packageId;
@@ -5565,6 +5615,8 @@ context: HttpProtocolContext,
     // Omitted, not emptied, when nothing was withheld.
     const withheldMaps = await withheldConnectorMaps(protocol, packageId, manifest.connectors);
     if (withheldMaps.length > 0) manifest.withheldMaps = withheldMaps;
+    // Omitted, not emptied, when everything the package holds is in the export.
+    if (leftOut.length > 0) manifest.leftOut = leftOut;
     return manifest;
 }
 

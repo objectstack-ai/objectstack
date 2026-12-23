@@ -385,6 +385,14 @@ describe('PackageDetailSheet — the Delete dialog states what goes (objectstack
       flows: [{ name: 'acme_assign' }, { name: 'acme_notify' }],
       objectExtensions: [{ extend: 'sys_user' }],
       withheldMaps: [{ type: 'connector', name: 'acme_api', path: 'providerConfig.headers' }],
+      emailTemplates: [{ name: 'acme_welcome', locale: 'en-US' }, { name: 'acme_welcome', locale: 'fr-FR' }],
+      translations: [{ 'zh-CN': {}, 'ja-JP': {} }],
+      data: [{ object: 'acme_lead', records: [] }],
+      navigationContributions: [{ app: 'setup', items: [{ id: 'acme' }] }],
+      leftOut: [
+        { type: 'datasource', names: ['acme_erp', 'acme_dwh'], reason: 'It holds connection details.' },
+        { type: 'code', names: ['acme_sweep'], reason: 'Code is not exported.' },
+      ],
     },
   };
   const TOTALS: Record<string, number | undefined> = { acme_lead: 1234, acme_deal: 1 };
@@ -413,6 +421,15 @@ describe('PackageDetailSheet — the Delete dialog states what goes (objectstack
     expect(within(dialog).getByTestId('pkg-detail-delete-type-object_extension')).toHaveTextContent('1');
     // The withheld-map positions are not items of the package.
     expect(within(dialog).queryByTestId('pkg-detail-delete-type-withheldMaps')).toBeNull();
+    // Translations count one per language; seed data is counted under its type.
+    expect(within(dialog).getByTestId('pkg-detail-delete-type-email_template')).toHaveTextContent('2');
+    expect(within(dialog).getByTestId('pkg-detail-delete-type-translation')).toHaveTextContent('2');
+    expect(within(dialog).getByTestId('pkg-detail-delete-type-seed')).toHaveTextContent('1');
+    // What the export left out goes with the package too; the package's code is no item.
+    expect(within(dialog).getByTestId('pkg-detail-delete-type-datasource')).toHaveTextContent('2');
+    for (const key of ['data', 'translations', 'leftOut', 'navigationContributions', 'code']) {
+      expect(within(dialog).queryByTestId(`pkg-detail-delete-type-${key}`)).toBeNull();
+    }
     // The pending drafts the sheet read go too.
     expect(within(dialog).getByTestId('pkg-detail-delete-drafts')).toHaveTextContent('2 unpublished drafts');
     // Reading what goes writes nothing.

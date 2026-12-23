@@ -371,6 +371,21 @@ describe('planUnmanagedImport — what the body alone answers', () => {
         }
     });
 
+    it('copies two languages of one email template as two items, and refuses one language twice', () => {
+        const template = (locale: string | undefined, subject: string) => ({
+            name: 'crm_welcome', label: 'Welcome', subject, bodyHtml: '<p>Hi</p>', ...(locale ? { locale } : {}),
+        });
+        const p = plan(crmBody({ emailTemplates: [template('en-US', 'Hello'), template('zh-CN', 'Ni hao')] }));
+        expect(p.items.filter((i) => i.type === 'email_template').map((i) => [i.name, i.body.locale]))
+            .toEqual([['crm_welcome', 'en-US'], ['crm_welcome', 'zh-CN']]);
+        let err: any;
+        // A template that names no language is the `en-US` one.
+        try { plan(crmBody({ emailTemplates: [template('en-US', 'A'), template(undefined, 'B')] })); } catch (e) { err = e; }
+        const envelope = resolveThrownHttpError(err);
+        expect(envelope.status).toBe(400);
+        expect(envelope.code).toBe('INVALID_REQUEST');
+    });
+
     it('refuses two items claiming one name, and a name the save door\'s grammar refuses — INVALID_REQUEST / 400', () => {
         for (const objects of [
             [{ name: 'crm_lead', label: 'A' }, { name: 'crm_lead', label: 'B' }],

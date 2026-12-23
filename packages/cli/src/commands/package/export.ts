@@ -33,6 +33,12 @@
  * are removed from the file before it is installed, and the adjustments are
  * made again in Setup in the target environment.
  *
+ * The files carry each package's published items. What a package holds and its
+ * file does not carry (its datasources, which hold connection details, its
+ * code) the runtime names in the entry's `leftOut` with the reason, and the
+ * closing lines print each one. They also say what a package never holds:
+ * business records, users and position assignments.
+ *
  * Loud, never partial: the read is whole or absent (a package whose export
  * cannot be assembled fails it, and the runtime's refusal names that package),
  * and this command prints that refusal with its status and code and writes
@@ -129,6 +135,24 @@ export function carriedAdjustmentsWarning(file: string, adjustments: readonly Pa
     + `then make the same adjustments in the target environment in ${pages.join(', ')}.`;
 }
 
+/** What a package never holds, said on every export so the files are not taken for a backup. */
+export const NOT_PART_OF_A_PACKAGE =
+  'Business records, users and position assignments are not part of a package, so they are not in these files.';
+
+/**
+ * One line per thing a written package holds and its file does not carry, as
+ * the runtime names it (`leftOut` of `PackageExportManifestSchema`): the type,
+ * the names and the reason. Empty when nothing was left out.
+ */
+export function leftOutLines(entry: unknown): string[] {
+  const leftOut = (entry as { leftOut?: unknown } | null | undefined)?.leftOut;
+  if (!Array.isArray(leftOut)) return [];
+  return leftOut.map((left: { type?: unknown; names?: unknown; reason?: unknown } | null) => {
+    const names = Array.isArray(left?.names) ? left.names.map(String).join(', ') : '';
+    return `${String(left?.type ?? 'unknown')}${names ? ` ${names}` : ''}: ${String(left?.reason ?? 'no reason given')}`;
+  });
+}
+
 export default class PackageExport extends Command {
   static override description =
     "Export a running deployment's whole ontology as installable packages (one directory per package, in install order)";
@@ -221,12 +245,12 @@ export default class PackageExport extends Command {
         dir: exportedPackagePath(outDir, index, packages.length, (entry as { id: string }).id),
       }));
       await mkdir(outDir, { recursive: true });
-      const written: Array<{ file: string; adjustments: PairCarriedAccessAdjustment[] }> = [];
+      const written: Array<{ file: string; adjustments: PairCarriedAccessAdjustment[]; leftOut: string[] }> = [];
       for (const { entry, dir } of planned) {
         await mkdir(dir);
         const file = join(dir, EXPORTED_PACKAGE_FILE);
         await writeFile(file, `${JSON.stringify(entry, null, 2)}\n`, 'utf-8');
-        written.push({ file, adjustments: pairCarriedAccessAdjustments(entry as Record<string, unknown>) });
+        written.push({ file, adjustments: pairCarriedAccessAdjustments(entry as Record<string, unknown>), leftOut: leftOutLines(entry) });
       }
 
       console.log('');
@@ -243,6 +267,16 @@ export default class PackageExport extends Command {
       for (const { file, adjustments } of written) {
         if (adjustments.length > 0) printWarning(carriedAdjustmentsWarning(file, adjustments));
       }
+      const incomplete = written.filter(({ leftOut }) => leftOut.length > 0);
+      if (incomplete.length > 0) {
+        printWarning('These packages hold more than their files carry:');
+        for (const { file, leftOut } of incomplete) {
+          console.log(`    ${file}`);
+          for (const line of leftOut) console.log(`      ${line}`);
+        }
+        console.log('');
+      }
+      console.log(`  ${NOT_PART_OF_A_PACKAGE}`);
     } catch (error) {
       if (isExitSignal(error)) throw error;
       printError((error as Error).message);

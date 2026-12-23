@@ -51,14 +51,17 @@
  *    body carrying any is refused, naming the sets: an app's permission set
  *    is adjusted only through Setup (ADR-0168 D3.3), and the save door this
  *    install writes through refuses any change of the row;
+ *  - `translations`, the bundles the export writes a package's `translation`
+ *    items as: each language becomes one `translation` item, named after the
+ *    package's namespace and the language ({@link pairTranslationItemsOf}), as
+ *    the unmanaged copy names it;
  *  - the package's own keys, classified by `UNMANAGED_INSTALL_KEY_DISPOSITIONS`
  *    (`@objectstack/spec/kernel`), the one table of a package body's
  *    non-collection keys: `identity` / `base` keys describe the package, `door`
  *    keys are this door's (seed `data` is reported as not loaded), and
  *    `deployment` keys are read by a stack's boot and by no install.
  *
- * Every other key that carries content — code, a `translations` bundle, a
- * contribution the item rows cannot hold, an artifact envelope, a key the
+ * Every other key that carries content — code, a contribution the item rows cannot hold, an artifact envelope, a key the
  * table does not classify — is refused before anything is written, naming
  * each key: an export of a pair never writes one, and dropping it would be the
  * silent partial install this door exists to refuse.
@@ -162,6 +165,63 @@ const isPlainRecord = (value: unknown): value is Record<string, unknown> =>
 
 /** The keys of a pair body that are NOT items and whose content no pair install can write. */
 const REFUSED_DISPOSITIONS: ReadonlySet<string> = new Set(['code', 'uncopyable', 'envelope', 'converted']);
+
+/** The key an export writes a package's translations under, and the type each language is stored as. */
+const PAIR_TRANSLATIONS_KEY = 'translations';
+const PAIR_TRANSLATION_TYPE = 'translation';
+
+/** `extra` over `base`, member by member; a value that is not an object replaces. */
+function mergeStrings(base: Record<string, unknown>, extra: Record<string, unknown>): Record<string, unknown> {
+    const out = { ...base };
+    for (const [key, value] of Object.entries(extra)) {
+        if (key === '__proto__') continue;
+        const held = Object.prototype.hasOwnProperty.call(out, key) ? out[key] : undefined;
+        out[key] = isPlainRecord(held) && isPlainRecord(value) ? mergeStrings(held, value) : value;
+    }
+    return out;
+}
+
+/**
+ * The `translations` bundles of a body as `translation` items, one per
+ * language, the bundles that carry one language merged in order. The export
+ * writes no item name (a bundle has none), so each is named after the
+ * package's namespace and the language (`crm_custom` + `zh-CN` →
+ * `crm_custom_zh_cn`): a second install of a newer export replaces it. A
+ * bundle or a language of another shape is a problem, never skipped.
+ */
+function pairTranslationItemsOf(
+    value: unknown,
+    namespace: unknown,
+    problems: string[],
+): Array<{ name: string; item: Record<string, unknown>; path: string }> {
+    if (!Array.isArray(value)) {
+        problems.push(`\`${PAIR_TRANSLATIONS_KEY}\` is not an array of translation bundles`);
+        return [];
+    }
+    const byLocale = new Map<string, { strings: Record<string, unknown>; path: string }>();
+    value.forEach((bundle: unknown, index) => {
+        const path = `${PAIR_TRANSLATIONS_KEY}[${index}]`;
+        if (!isPlainRecord(bundle)) {
+            problems.push(`\`${path}\` is not a translation bundle (a language, then its translations)`);
+            return;
+        }
+        for (const [locale, strings] of Object.entries(bundle)) {
+            if (!isPlainRecord(strings)) {
+                problems.push(`\`${path}\` has no translations for the language '${locale}'`);
+                continue;
+            }
+            const held = byLocale.get(locale);
+            byLocale.set(locale, held
+                ? { strings: mergeStrings(held.strings, strings), path: held.path }
+                : { strings, path: `${path}['${locale}']` });
+        }
+    });
+    const prefix = typeof namespace === 'string' && namespace !== '' ? `${namespace}_` : '';
+    return [...byLocale].map(([locale, { strings, path }]) => {
+        const name = `${prefix}${locale.toLowerCase().replace(/-/g, '_')}`;
+        return { name, item: { ...strings, name, locale }, path };
+    });
+}
 
 function loadOrderOf(type: string): number {
     return DEFAULT_METADATA_TYPE_REGISTRY.find((entry) => entry.type === type)?.loadOrder ?? Number.MAX_SAFE_INTEGER;
@@ -290,6 +350,12 @@ export function planCustomizationPairInstall(
         const type = pairItemTypeOfKey(key);
         if (type === undefined) {
             if (!unmanagedInstallValueCarries(value)) return;
+            if (key === PAIR_TRANSLATIONS_KEY) {
+                pairTranslationItemsOf(value, body.namespace, problems).forEach((entry, index) => {
+                    ranked.push({ type: PAIR_TRANSLATION_TYPE, ...entry, rank: [loadOrderOf(PAIR_TRANSLATION_TYPE), keyIndex, index] });
+                });
+                return;
+            }
             const disposition = Object.prototype.hasOwnProperty.call(UNMANAGED_INSTALL_KEY_DISPOSITIONS, key)
                 ? UNMANAGED_INSTALL_KEY_DISPOSITIONS[key]
                 : undefined;

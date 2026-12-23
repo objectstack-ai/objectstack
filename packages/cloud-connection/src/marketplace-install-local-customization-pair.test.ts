@@ -79,6 +79,47 @@ describe('planCustomizationPairInstall — the items of an exported pair', () =>
         expect(plan.carriesSeedData).toBe(true);
     });
 
+    it('turns the `translations` the export writes into one `translation` item per language, named after the package and the language', () => {
+        const plan = planCustomizationPairInstall(exportedPair({
+            namespace: 'showcase_custom',
+            translations: [
+                { 'zh-CN': { objects: { showcase_task: { label: '任务' } } }, en: { messages: { hi: 'Hi' } } },
+                { 'zh-CN': { objects: { showcase_task: { fields: { title: { label: '标题' } } } } } },
+            ],
+        }));
+        expect(plan.ok).toBe(true);
+        if (!plan.ok) return;
+        expect(plan.items.filter((i) => i.type === 'translation').map((i) => i.item)).toEqual([
+            {
+                name: 'showcase_custom_zh_cn',
+                locale: 'zh-CN',
+                objects: { showcase_task: { label: '任务', fields: { title: { label: '标题' } } } },
+            },
+            { name: 'showcase_custom_en', locale: 'en', messages: { hi: 'Hi' } },
+        ]);
+    });
+
+    it('names a `translations` of another shape as a problem, and never skips it', () => {
+        const problemsOf = (translations: unknown) => {
+            const plan = planCustomizationPairInstall(exportedPair({ translations }));
+            return plan.ok ? [] : plan.problems;
+        };
+        expect(problemsOf({ en: {} })).toEqual(['`translations` is not an array of translation bundles']);
+        expect(problemsOf(['en', { fr: 'Bonjour' }])).toEqual([
+            '`translations[0]` is not a translation bundle (a language, then its translations)',
+            "`translations[1]` has no translations for the language 'fr'",
+        ]);
+    });
+
+    it('accepts the list of what an export left out, and writes nothing from it', () => {
+        const plan = planCustomizationPairInstall(exportedPair({
+            leftOut: [{ type: 'seed', names: ['showcase_seed'], reason: 'Not loaded.' }],
+        }));
+        expect(plan.ok).toBe(true);
+        if (!plan.ok) return;
+        expect(plan.items).toHaveLength(2);
+    });
+
     it('ignores an empty collection', () => {
         const plan = planCustomizationPairInstall(exportedPair({ reports: [] }));
         expect(plan.ok).toBe(true);
@@ -86,7 +127,7 @@ describe('planCustomizationPairInstall — the items of an exported pair', () =>
 
     it('refuses every key with no item form, every nameless item and every duplicate, at once', () => {
         const plan = planCustomizationPairInstall(exportedPair({
-            translations: [{ en: { showcase_task: { label: 'Task' } } }],
+            navigationContributions: [{ app: 'showcase', items: [{ id: 'more' }] }],
             unclassifiedKey: { anything: true },
             reports: { not: 'an array' },
             apps: [{ label: 'no name' }],
@@ -98,7 +139,7 @@ describe('planCustomizationPairInstall — the items of an exported pair', () =>
         expect(plan.ok).toBe(false);
         if (plan.ok) return;
         const text = plan.problems.join('\n');
-        expect(text).toContain('`translations` is not part of a paired customization package');
+        expect(text).toContain('`navigationContributions` is not part of a paired customization package');
         expect(text).toContain('`unclassifiedKey` is not part of a paired customization package');
         expect(text).toContain('`reports` is not an array of report definitions');
         expect(text).toContain('`apps[0]` has no name');

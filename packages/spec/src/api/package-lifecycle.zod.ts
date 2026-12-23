@@ -224,7 +224,7 @@ export const RollbackToPackageCommitResponseSchema = lazySchema(() => z.object({
  * (`runtime/src/domains/packages.ts`) builds the key set DYNAMICALLY from the
  * metadata type registry — one plural key per type present
  * (`manifest[plural] = items.map(clean)`), partitioning `views` per #5320 —
- * plus the seven fixed keys below. Only the fixed keys are pinnable;
+ * plus the eight fixed keys below. Only the fixed keys are pinnable;
  * enumerating the registry here would freeze this contract against future
  * metadata types, so everything else deliberately falls to the open
  * catch-all. Freezes nothing.
@@ -246,6 +246,17 @@ export const RollbackToPackageCommitResponseSchema = lazySchema(() => z.object({
  * the package and name each incomplete map in their answer. Its `door` row in
  * `UNMANAGED_INSTALL_KEY_DISPOSITIONS` keeps the unmanaged import from
  * refusing an export that carries the key.
+ *
+ * `leftOut` names each thing that belongs to the package and is NOT in the
+ * export, with the reason: a package's datasources, which hold connection
+ * details, above all. Every metadata type a package may hold is either
+ * exported under its key or named here, so an export never drops one without
+ * saying so. Three collections are spelled as an install reads them rather
+ * than as their type's plural: `translation` items as `translations` (one
+ * `{ locale: strings }` bundle each), `seed` items as `data`, and extensions
+ * as `objectExtensions` / `picklistExtensions`. The list describes the file,
+ * not the package: an install accepts it and applies nothing from it (its
+ * `door` row in the same table).
  */
 export const PackageExportManifestSchema = lazySchema(() => z.object({
   id: z.string().describe('The exported package\'s id.'),
@@ -279,9 +290,21 @@ export const PackageExportManifestSchema = lazySchema(() => z.object({
     + 'variable name is listed. Absence says nothing about what was withheld when the exporter predates '
     + 'this key; from an exporter that writes it, absence means nothing was withheld.',
   ),
+  leftOut: z.array(z.object({
+    type: z.string().min(1).describe('What was left out: a metadata type (singular, e.g. `datasource`), or `code` for the package\'s own code.'),
+    names: z.array(z.string()).min(1).describe('The name of each one that was left out. Names only: no setting and no connection detail.'),
+    reason: z.string().min(1).describe('Why it is not in the export, and what to do about it where the package is installed.'),
+  }).strict()).optional().describe(
+    'Everything that belongs to the package and is not in this export, with the reason: the package\'s datasources, '
+    + 'for example, because they hold connection details. An install accepts this list and applies nothing from it. '
+    + 'Absence says nothing about what was left out when the exporter predates this key; from an exporter that writes '
+    + 'it, absence means nothing was left out. Business records, users and position assignments are not part of a '
+    + 'package, so they are never listed.',
+  ),
 }).catchall(z.unknown().describe(
   'One key per metadata type present in the package (plural spelling, e.g. '
-  + '`objects`, `views`), each an array of cleaned item bodies. The key set '
+  + '`objects`, `views`; translations under `translations` and seed data under '
+  + '`data`, as an install reads them), each an array of cleaned item bodies. The key set '
   + 'is registry-derived at runtime and deliberately NOT enumerated here.',
 )));
 

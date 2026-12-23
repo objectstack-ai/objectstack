@@ -19,6 +19,9 @@
  *  - each written file is what `os package install FILE` sends as its inline
  *    `manifest` (the real install command, its POST captured), so the export
  *    round-trips through the command that consumes it;
+ *  - what a package holds and its file does not carry is printed with the
+ *    reason, under the package it belongs to, and every export says what a
+ *    package never holds;
  *  - a refusal is printed with its status and code, exits 1, and writes nothing;
  *  - an `--out` directory that already holds files is refused before the read;
  *  - an empty bundle writes nothing and says why;
@@ -34,7 +37,7 @@ import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { ObjectStackClient } from '@objectstack/client';
 // The command loads it inside `run()`; paid here, at collection, not inside a case's clocked window.
 import '@objectstack/cloud-connection';
-import PackageExport, { EXPORTED_PACKAGE_FILE, exportedPackageDirectory, exportedPackagePath } from '../src/commands/package/export.js';
+import PackageExport, { EXPORTED_PACKAGE_FILE, NOT_PART_OF_A_PACKAGE, exportedPackageDirectory, exportedPackagePath } from '../src/commands/package/export.js';
 import PackageInstall from '../src/commands/package/install.js';
 
 const stub = vi.hoisted(() => ({ client: undefined as any, calls: [] as string[] }));
@@ -123,6 +126,35 @@ describe('os package export', () => {
     const installs = r.out.split('\n').filter((l) => l.trim().startsWith('os package install '));
     expect(installs.map((l) => l.trim())).toEqual([BASE, PAIR, EXT].map((e, i) =>
       `os package install ${join(out, exportedPackageDirectory(i, 3, e.id), EXPORTED_PACKAGE_FILE)}`));
+  }, 60_000);
+
+  it('prints what each package left out with the reason, and that records, users and assignments are never in a package', async () => {
+    const REASON = 'A datasource holds connection details, so it is not exported.';
+    const PARTIAL = { ...BASE, leftOut: [{ type: 'datasource', names: ['crm_erp_db', 'crm_warehouse'], reason: REASON }] };
+    stub.client = clientAnswering(200, { success: true, data: { packages: [PARTIAL, PAIR] } });
+    const out = join(root, 'ontology');
+
+    const r = await run(PackageExport, ['--out', out]);
+
+    expect(r.exit, r.out).toBeUndefined();
+    const file = join(out, '01-com.acme.crm', EXPORTED_PACKAGE_FILE);
+    // Written as served: an install of the file is what accepts and ignores the list.
+    expect(JSON.parse(readFileSync(file, 'utf-8'))).toEqual(PARTIAL);
+    const lines = r.out.split('\n').map((l) => l.trim());
+    const at = lines.lastIndexOf(file);
+    expect(at).toBeGreaterThan(-1);
+    expect(lines[at + 1]).toBe(`datasource crm_erp_db, crm_warehouse: ${REASON}`);
+    // The package that left nothing out is not listed there.
+    expect(lines.filter((l) => l === join(out, '02-com.acme.crm.custom', EXPORTED_PACKAGE_FILE))).toEqual([]);
+    expect(lines).toContain(NOT_PART_OF_A_PACKAGE);
+  }, 60_000);
+
+  it('says what a package never holds on an export that left nothing out, and lists nothing as left out', async () => {
+    stub.client = clientAnswering(200, { success: true, data: { packages: [BASE] } });
+    const r = await run(PackageExport, ['--out', join(root, 'ontology')]);
+    expect(r.exit, r.out).toBeUndefined();
+    expect(r.out).toContain(NOT_PART_OF_A_PACKAGE);
+    expect(r.out).not.toContain('hold more than their files carry');
   }, 60_000);
 
   // [ADR-0168 D3] A package carrying access adjustments an install does not
