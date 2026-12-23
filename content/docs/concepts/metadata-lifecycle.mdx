@@ -236,7 +236,7 @@ An installed app's item of these types is changed beside the app's own item, not
 | `picklist` | A `picklist_extension` under the list's name in the same package: `PUT /api/v1/meta/picklist_extension/:name`. Each value it adds ends in `__c`. |
 | `page`, `app`, `dataset`, `doc`, `book`, `mapping`, `form` | A declared override in the same package: the whole item under its own name, with `overrides: {package, basedOn}` ([above](#customizing-an-installed-package-the-paired-custom-override-adr-0146)). |
 
-A kernel package (scope `system` or `cloud`) has no paired package, so none of these ways reaches its items. Their removal keeps the managed seal's sentence.
+A kernel package (scope `system` or `cloud`) has no paired package, so none of these ways reaches its items, and neither does a flow's or an action's declared override. A save of such an item that names no package is told so, and to save an item of one's own under a new name instead. The removal of any of these items keeps the managed seal's sentence.
 
 The switches are operator-only where one install serves several organizations. The refusal names the same path whichever layer answers it: `403 NOT_OVERRIDABLE` for a write that names no base, and `403 ITEM_LOCKED` for one that names the read-only package. Which writes are refused, and with which code, is unchanged.
 

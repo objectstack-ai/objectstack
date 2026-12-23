@@ -23,6 +23,7 @@
 
 import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
 import '@objectstack/metadata';
+import { InMemoryActionActivationStore } from '@objectstack/objectql';
 import { bootAdjustmentRig, useRigHome, dropRigHome, destroyRigs, ADMIN } from './__fixtures__/permission-set-adjustment-rig.js';
 
 beforeAll(useRigHome);
@@ -74,8 +75,17 @@ const SHIPPED: Readonly<Record<string, { collection: string; item: Record<string
     form: { collection: 'forms', item: { name: 'desk_ticket.quick', object: 'desk_ticket', label: 'Quick', type: 'simple', sections: [{ fields: ['title'] }] } },
 };
 
+const kernelFlow = (name: string) => ({
+    name, label: 'Probe', type: 'autolaunched', status: 'active',
+    nodes: [{ id: 'start', type: 'start', label: 'Start' }, { id: 'end', type: 'end', label: 'End' }],
+    edges: [{ id: 'e1', source: 'start', target: 'end' }],
+});
+const kernelAction = (name: string) => ({ name, label: 'Probe', objectName: 'sys_probe', type: 'url', target: '/probe' });
+
 /** The types a declared override replaces whole. */
 const REPLACED_WHOLE = ['page', 'app', 'dataset', 'doc', 'book', 'mapping', 'form'] as const;
+
+const answeredStatus = (result: any): number | undefined => result?.response?.status;
 
 interface Answer { status: number; code: string | undefined; message: string; data: any }
 
@@ -92,6 +102,9 @@ async function boot() {
         picklists: [{ name: 'sys_probe_list', label: 'Probe', options: [{ value: 'one', label: 'One' }] }],
         positions: [{ name: 'sys_probe_position', label: 'Probe', permissionSets: ['sys_probe_set'] }],
         permissions: [{ name: 'sys_probe_set', label: 'Probe', objects: {} }],
+        objects: [{ name: 'sys_probe', label: 'Probe', sharingModel: 'private', fields: { title: { name: 'title', label: 'Title', type: 'text' } } }],
+        flows: [kernelFlow('sys_probe_flow')],
+        actions: [kernelAction('sys_probe_action')],
     } as any);
     await rig.engine.syncSchemas();
     await rig.protocol.ensureCustomizationPackage({ basePackageId: DESK });
@@ -248,5 +261,46 @@ describe('[#43562] what each sentence says of a kernel or platform item is true'
         const permission = await rig.putMeta('permission', 'sys_probe_set', { name: 'sys_probe_set', label: 'Mine', objects: {} }, KERNEL);
         expect(permission.message).toContain('not a platform set');
         expect([...await rig.stored('position_extension'), ...await rig.stored('permission_extension')]).toEqual([]);
+    });
+
+    it('a kernel page, flow and action saved with no package: refused, then saved under a new name in a writable package', async () => {
+        const rig = await boot();
+        await rig.protocol.installPackage({
+            manifest: { id: 'com.example.ours', name: 'ours', version: '1.0.0', type: 'app', namespace: 'ours', dependencies: { [KERNEL]: '*' } },
+        } as any);
+        for (const [type, body] of [
+            ['page', (name: string) => ({ name, label: 'Mine', type: 'app', regions: [] })],
+            ['flow', kernelFlow],
+            ['action', kernelAction],
+        ] as const) {
+            const refused = await rig.putMeta(type, `sys_probe_${type}`, body(`sys_probe_${type}`));
+            expect(refused, refused.message).toMatchObject({ status: 403, code: 'NOT_OVERRIDABLE' });
+            expect(refused.message, type).toContain('ernel objects are not customizable in this version');
+            expect(refused.message, type).toContain('under a new name');
+            expect(refused.message, type).not.toContain(`${KERNEL}.custom`);
+            const saved = await rig.putMeta(type, `ours_${type}`, body(`ours_${type}`), 'com.example.ours');
+            expect(saved.status, saved.message).toBe(200);
+            expect(await rig.stored(type)).toEqual([{ name: `ours_${type}`, package_id: 'com.example.ours', state: 'active' }]);
+        }
+
+        // The switch the action's sentence also names takes a kernel action.
+        rig.engine.setActionActivationStore(new InMemoryActionActivationStore());
+        const off = answeredStatus(await rig.dispatcher.handleActions('/_activation/sys_probe/sys_probe_action', 'POST', { enabled: false }, ADMIN()));
+        expect(off).toBe(200);
+        expect(rig.engine.isActionEnabled('sys_probe_action')).toBe(false);
+    });
+
+    it('a kernel package with a pair an earlier version created: the declaration the sentence names is accepted', async () => {
+        const rig = await boot();
+        const pair = `${KERNEL}.custom`;
+        await rig.protocol.installPackage({
+            manifest: { id: pair, name: 'kernel-custom', version: '0.1.0', type: 'app', namespace: 'sys_custom', dependencies: { [KERNEL]: '*' } },
+        } as any);
+        const body = { name: 'sys_probe_page', label: 'Mine', type: 'app', regions: [] };
+        const refused = await rig.putMeta('page', 'sys_probe_page', body);
+        expect(refused, refused.message).toMatchObject({ status: 403, code: 'NOT_OVERRIDABLE' });
+        expect(refused.message).toContain(`declare an override from '${pair}'`);
+        const saved = await rig.putMeta('page', 'sys_probe_page', { ...body, overrides: { package: KERNEL, basedOn: '1.0.0' } }, pair);
+        expect(saved.status, saved.message).toBe(200);
     });
 });

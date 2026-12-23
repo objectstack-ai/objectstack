@@ -25,17 +25,22 @@ import { isOpenOverrideType, managedItemSealedSentence } from './packaged-base-r
 /** 60 characters: longer than any package id this repository ships. */
 const BASE = `com.example.${'x'.repeat(48)}`;
 const PAIR = `${BASE}.custom`;
+/** A writable package of the customer's, which depends on `BASE`. */
+const OTHER = 'com.example.other';
 const HELD = 'pkg_held';
 /** 88 characters, the bound every sealed sentence is held to. */
 const LONG = `pkg_${'x'.repeat(84)}`;
 /** `truncateClientMessage` keeps a message only while it is SHORTER than this. */
 const REST_BOUND = 500;
 
-/** One read-only package that ships `HELD` and `LONG` under every type, and its pair. */
-function protocolOn(environmentId: string | undefined): any {
+/** One read-only package that ships `HELD` and `LONG` under every type, its pair (unless `pair: false`), and `OTHER`. */
+function protocolOn(environmentId: string | undefined, options: { scope?: string; pair?: boolean } = {}): any {
     const manifests: Record<string, Record<string, unknown>> = {
-        [BASE]: { id: BASE, version: '3.2.0', namespace: 'pkg' },
-        [PAIR]: { id: PAIR, version: '0.1.0', namespace: 'pkg_custom', dependencies: { [BASE]: '^3' } },
+        [BASE]: { id: BASE, version: '3.2.0', namespace: 'pkg', ...(options.scope ? { scope: options.scope } : {}) },
+        ...(options.pair === false
+            ? {}
+            : { [PAIR]: { id: PAIR, version: '0.1.0', namespace: 'pkg_custom', dependencies: { [BASE]: '^3' } } }),
+        [OTHER]: { id: OTHER, version: '1.0.0', namespace: 'other', dependencies: { [BASE]: '^3' } },
     };
     const record = (id: string) => (manifests[id] ? { manifest: manifests[id] } : undefined);
     const registry = {
@@ -192,6 +197,70 @@ describe('[#43562] the types are read from the closed list, and nothing is promi
             for (const message of [lockedMessage(type), managedItemSealedSentence(type, HELD, 'save')]) {
                 expect(message, type).toBeDefined();
                 expect(message, type).not.toMatch(/position_extension|permission_extension/);
+            }
+        }
+    });
+});
+
+/**
+ * A kernel package (scope `system` / `cloud`) is given no paired package in
+ * this version: the ensure door answers `409`. So the save of one of its items
+ * may not be sent to one, whoever writes it.
+ */
+describe('[#43562] an item a kernel package ships: no sentence names a package it does not have', () => {
+    const KERNEL_OPEN = [...REPLACED_WHOLE, 'flow', 'action'] as const;
+
+    for (const scope of ['system', 'cloud']) {
+        for (const type of KERNEL_OPEN) {
+            it(`\`${type}\`, scope \`${scope}\`: naming no package or another package, the way is an item of one's own`, async () => {
+                const p = protocolOn('env_1', { scope, pair: false });
+                for (const packageId of [undefined, OTHER]) {
+                    for (const name of [HELD, LONG]) {
+                        const e = await save(p, type, name, packageId);
+                        const label = `${packageId ?? 'no package'}, ${name.length} characters`;
+                        expect(envelope(e), `${label}: ${e?.message}`).toEqual(SEALED);
+                        expect(e.message, label).toContain('ernel objects are not customizable in this version');
+                        expect(e.message, label).toContain('under a new name');
+                        expect(e.message, label).not.toMatch(/\.custom|[Dd]eclare an override|may declare/);
+                        expect(e.message.length, label).toBeLessThan(REST_BOUND);
+                        expectNoDeadEnd(e.message, label);
+                    }
+                }
+            });
+        }
+    }
+
+    it('`page` names the kernel package and where the new item is saved; `flow` and `action` keep their switch', async () => {
+        const p = protocolOn('env_1', { scope: 'system', pair: false });
+        expect((await save(p, 'page', HELD)).message).toBe(`${managedItemSealedSentence('page', HELD, 'save')} It ships in kernel `
+            + `package '${BASE}' (scope 'system'): kernel objects are not customizable in this version. `
+            + 'To have your own, save it under a new name in a writable package.');
+        for (const [type, route] of [['flow', '/api/v1/automation/:name/toggle'], ['action', '/api/v1/actions/_activation/']] as const) {
+            expect((await save(p, type, HELD)).message, type).toContain('Kernel objects are not customizable in this version: '
+                + `save your own under a new name, or switch it off (POST ${route}`);
+        }
+    });
+
+    it('a pair an earlier version created still takes the declaration, so it is still named', async () => {
+        const p = protocolOn('env_1', { scope: 'system' });
+        for (const packageId of [undefined, PAIR]) {
+            expect((await save(p, 'page', HELD, packageId)).message).toContain(`declare an override from '${PAIR}'`);
+            expect((await save(p, 'flow', HELD, packageId)).message).toContain(`Declare an override from '${PAIR}'`);
+        }
+    });
+
+    it('control: an installed app\'s item is told the pair, installed yet or not', async () => {
+        for (const pair of [true, false]) {
+            const p = protocolOn('env_1', { pair });
+            expect((await save(p, 'page', HELD)).message).toBe(`${managedItemSealedSentence('page', HELD, 'save')} To change it, declare `
+                + `an override from '${PAIR}' (overrides: { package: '${BASE}', basedOn }), or rename the item.`);
+            expect((await save(p, 'page', HELD, OTHER)).message).toBe(`${managedItemSealedSentence('page', HELD, 'save')} To change it, `
+                + `rename the item: only '${PAIR}' may declare an override of '${BASE}'.`);
+            for (const type of ['flow', 'action']) {
+                expect((await save(p, type, HELD)).message, type)
+                    .toContain(`Declare an override from '${PAIR}' or rename it to customize it, or switch it off (`);
+                expect((await save(p, type, HELD, OTHER)).message, type)
+                    .toContain(`Rename it to customize it (only '${PAIR}' may declare an override of '${BASE}'), or switch it off (`);
             }
         }
     });

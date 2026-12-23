@@ -50,7 +50,7 @@ import {
 import { SysMetadataRepository } from './sys-metadata-repository.js';
 import { OBJECT_EXTENSION_TYPE } from './protocol-object-extension-item.js';
 import { PICKLIST_EXTENSION_TYPE } from './protocol-picklist-extension-item.js';
-import { customizationPairEnsureRefusal, kernelPackageScope, type PairRegistry } from './protocol-customization-package.js';
+import { customizationPairEnsureRefusal, kernelPackageScope, kernelPackageScopeIn, type PairRegistry } from './protocol-customization-package.js';
 import { resolveOverlaySchema } from './protocol-meta-type-schema.js';
 import { resolvePackageClosure } from '@objectstack/lint/runtime';
 import { widenPairClosureToAppMembers } from './protocol-write-package-scope.js';
@@ -181,13 +181,15 @@ export function refusePackagedBaseOverride(
         // whole story.
         // [#28412] A Regime C type the declared override opens (`flow`) names
         // the declaration in place of its clone path, keeping its switch.
-        const owner = this.packagedArtifactOwner(request);
-        const installed = installedManifestsOfEngine(this.engine);
-        const declare = sealedDeclareOrRenameClause(request.type, owner, request.packageId, installed);
+        // [#43562] A kernel package has no pair: its item is told so instead.
+        const remedy = sealedRemedyOf(
+            request.type, this.packagedArtifactOwner(request), request.packageId, installedManifestsOfEngine(this.engine),
+        );
+        const declare = sealedDeclareOrRenameClause(remedy);
         const err = new Error(
             (declare === undefined ? undefined : regimeCDeclaredSaveSentence(request.type, request.name, declare))
             ?? managedItemSealedSentence(request.type, request.name, 'save')
-                + sealedDeclareOrRenameTail(request.type, owner, request.packageId, installed),
+                + sealedDeclareOrRenameTail(remedy),
         );
         (err as any).code = 'NOT_OVERRIDABLE';
         (err as any).status = 403;
@@ -195,8 +197,17 @@ export function refusePackagedBaseOverride(
     }
 }
 
+/** What a sealed write on a type whose override channel is open is told ({@link sealedRemedyOf}). */
+type SealedRemedy =
+    /** Declare the override from `pair`, or rename. */
+    | { readonly way: 'declare'; readonly base: string; readonly pair: string }
+    /** Rename: only `pair` declares an override. */
+    | { readonly way: 'rename'; readonly base: string; readonly pair: string }
+    /** [#43562] A kernel package with no pair installed: an item of one's own under a new name. */
+    | { readonly way: 'own'; readonly base: string; readonly kernelScope: string };
+
 /**
- * [ADR-0146 D2] The sealed write's second sentence on a type whose override
+ * [ADR-0146 D2] The way left to a sealed write on a type whose override
  * channel is open, chosen by who writes:
  * - the base's paired `.custom`, or a write that names no package (the
  *   administrator's package-less write, which may still move to the pair):
@@ -205,54 +216,69 @@ export function refusePackagedBaseOverride(
  *   (ruling A on #28390), so a dependent's one fix is a new name, and the
  *   declare advice would send it to a refusal (`declared_outside_pair`).
  *
- * Empty for a type with no open channel — an excluded type has none — and
- * when the shipping package has no pair id. [#28412] `flow` is open: its
- * sealed sentence names the declaration too, and so, [#30065], does `action`'s.
+ * [#43562, ruling record 6691217245] A kernel package is given no pair in this
+ * version (the ensure door answers `409`), so neither sentence may name one:
+ * whoever writes, the way is an item of their own under a new name. A pair an
+ * earlier version created and that is still installed does take the
+ * declaration, so an item with one is answered as an installed app's is.
+ *
+ * `undefined` for a type with no open channel (an excluded type has none) and
+ * when an app's package has no pair id. [#28412] `flow` is open: its sealed
+ * sentence names the declaration too, and so, [#30065], does `action`'s.
  */
-function sealedDeclareOrRenameTail(
+function sealedRemedyOf(
     type: string,
     basePackageId: unknown,
     writerPackageId: unknown,
     installed: InstalledManifestLookup,
-): string {
-    const singular = pluralToSingular(type);
-    if (!isOpenOverrideType(singular) || typeof basePackageId !== 'string') return '';
-    const pair = pairOf(basePackageId, installed);
-    if (!pair.ok) return '';
+): SealedRemedy | undefined {
+    if (!isOpenOverrideType(pluralToSingular(type)) || typeof basePackageId !== 'string') return undefined;
     const writer = typeof writerPackageId === 'string' && writerPackageId.length > 0 ? writerPackageId : undefined;
     // [#29594, merge question 12] A per-package pair an earlier version
     // created for the base still declares its overrides: it is told so.
     const writerIsPair = writer !== undefined && isPairOf(writer, basePackageId, installed);
-    if (writer !== undefined && !writerIsPair) {
-        return ` To change it, rename the item: only '${pair.value}' may declare an override of '${basePackageId}'.`;
+    const derived = pairOf(basePackageId, installed);
+    const pair = derived.ok ? (writerIsPair ? writer : derived.value) : undefined;
+    const kernelScope = kernelPackageScopeIn(installed, basePackageId);
+    if (kernelScope !== undefined && (pair === undefined || installed(pair) === undefined)) {
+        return { way: 'own', base: basePackageId, kernelScope };
     }
-    return ` To change it, declare an override from '${writerIsPair ? writer : pair.value}' `
-        + `(overrides: { package: '${basePackageId}', basedOn }), or rename the item.`;
+    if (pair === undefined) return undefined;
+    return { way: writer === undefined || writerIsPair ? 'declare' : 'rename', base: basePackageId, pair };
+}
+
+/** The second sentence of the sealed write ({@link sealedRemedyOf}); empty when there is no way to name. */
+function sealedDeclareOrRenameTail(remedy: SealedRemedy | undefined): string {
+    switch (remedy?.way) {
+        case undefined:
+            return '';
+        case 'own':
+            return ` It ships in kernel package '${remedy.base}' (scope '${remedy.kernelScope}'): kernel objects are not `
+                + 'customizable in this version. To have your own, save it under a new name in a writable package.';
+        case 'rename':
+            return ` To change it, rename the item: only '${remedy.pair}' may declare an override of '${remedy.base}'.`;
+        case 'declare':
+            return ` To change it, declare an override from '${remedy.pair}' `
+                + `(overrides: { package: '${remedy.base}', basedOn }), or rename the item.`;
+    }
 }
 
 /**
- * [#28412, ADR-0146 D2] {@link sealedDeclareOrRenameTail}'s choice, as the
- * clause a Regime C sentence carries in place of its clone path
- * (`regimeCDeclaredSaveSentence`): the pair (or a write naming no package)
- * may declare from the pair or rename; any other named package may only
- * rename. `undefined` exactly where the tail is empty.
+ * [#28412, ADR-0146 D2] The same choice, as the clause a Regime C sentence
+ * carries in place of its clone path (`regimeCDeclaredSaveSentence`), before
+ * the row's switch. `undefined` exactly where the tail is empty.
  */
-function sealedDeclareOrRenameClause(
-    type: string,
-    basePackageId: unknown,
-    writerPackageId: unknown,
-    installed: InstalledManifestLookup,
-): string | undefined {
-    const singular = pluralToSingular(type);
-    if (!isOpenOverrideType(singular) || typeof basePackageId !== 'string') return undefined;
-    const pair = pairOf(basePackageId, installed);
-    if (!pair.ok) return undefined;
-    const writer = typeof writerPackageId === 'string' && writerPackageId.length > 0 ? writerPackageId : undefined;
-    const writerIsPair = writer !== undefined && isPairOf(writer, basePackageId, installed);
-    if (writer !== undefined && !writerIsPair) {
-        return `Rename it to customize it (only '${pair.value}' may declare an override of '${basePackageId}')`;
+function sealedDeclareOrRenameClause(remedy: SealedRemedy | undefined): string | undefined {
+    switch (remedy?.way) {
+        case undefined:
+            return undefined;
+        case 'own':
+            return 'Kernel objects are not customizable in this version: save your own under a new name';
+        case 'rename':
+            return `Rename it to customize it (only '${remedy.pair}' may declare an override of '${remedy.base}')`;
+        case 'declare':
+            return `Declare an override from '${remedy.pair}' or rename it to customize it`;
     }
-    return `Declare an override from '${writerIsPair ? writer : pair.value}' or rename it to customize it`;
 }
 
 // ─────────────────────────────────────────────────────────────────────────

@@ -119,7 +119,8 @@
  *  - the sealed write ({@link managedItemSealedSentence}): a write naming no
  *    package, the pair, or any other package. {@link PACKAGED_BASE_EXTENSION}
  *    only: a declared override is offered there by the package door, which
- *    knows the base and the writer (`sealedDeclareOrRenameTail`).
+ *    knows the base and the writer, and so says of a kernel package's item
+ *    that no pair takes one (`sealedRemedyOf`).
  *
  * ## The one origin-gated row
  *
@@ -509,7 +510,8 @@ export function packagedBaseRegimeSentence(
  * item whose type the declared override opens (`flow`), or `undefined` for a
  * type with no Regime C row. The lock of {@link packagedBaseRegimeSentence},
  * then `declare` — the writer's own fix, the declaration from the base's
- * paired `.custom` or a rename, phrased by the override write gate's module —
+ * paired `.custom` or a rename (a kernel package's item: one of one's own under
+ * a new name), phrased by the override write gate's module —
  * in place of the row's clone path, then the row's switch, then the ADR-0126
  * citation. The clone is not named: a clone is a second flow beside the base,
  * and both run; the declared override is the one body that replaces it
