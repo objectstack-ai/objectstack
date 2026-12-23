@@ -12,6 +12,7 @@ Two installed apps can ship a doc of the same name, and the environment can have
 - The read that names no app still answers the stored doc.
 - An app that ships no item of the name gets the answer it got before.
 - A stored view that belongs to no app still answers for each app that ships the view: it is that app's customization.
-- The same by-name read of a `form` moves the same way, on a server whose kernel has an environment (`os dev`, `os start`). While one of the two apps is disabled, the form read that names no app is answered as the other app's read, so it moves with it. On a kernel with no environment, the app that was installed first can still answer the stored form.
+- The same by-name read of a `form` moves the same way on a kernel with an environment, which is what `os dev` boots. On a kernel with no environment, the app that was installed first can still answer the stored form.
+- While one of the two apps is disabled, the read that names no app is answered as the other app's read. For a stored form, and for a doc or form a plugin registers for no app, it moves with that read: it answers the enabled app's own item.
 
 No stored data changes and nothing has to be migrated.
