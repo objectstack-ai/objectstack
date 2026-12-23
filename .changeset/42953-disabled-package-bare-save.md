@@ -11,11 +11,11 @@ Metadata-protocol: none
 
 **BREAKING** narrowing of the publish-mode save (`saveMetaItem` with no `packageId`, REST `PUT /api/v1/meta/:type/:name` with no `?package=`). No switch restores the old behaviour.
 
-The reads and the lists show nothing for such a name, but the save rewrote the hidden row and answered success. It is now refused `409 RESOURCE_CONFLICT`, writes nothing and names no package:
+While every package holding the name is disabled, the read and the list naming no package do not show the row, but the save rewrote it and answered success. It is now refused `409 RESOURCE_CONFLICT`, writes nothing and names no package:
 
 - **The row belongs to the disabled package**, for a type the registry does not read by package (`view`, `action`, `position`, `translation`, `doc`, `form`, `capability`, `object` and others). The message asks for the package to be named. Types read by package (`app`, `dashboard`, `flow` and others) already refused this.
-- **A row of no package is stored beside the disabled package's own row**, for every type, `skill`, `flow` and `permission` included. The message asks for the package to be enabled first, because naming it does not reach that row. `app`, `page` and `dashboard` already refused this.
+- **A row of no package is stored beside the disabled package's own row, and no enabled package holds the name**, for every type, `skill`, `flow` and `permission` included. An `object` is refused where its read answers `OBJECT_PACKAGE_DISABLED`. The message asks for the package to be enabled first, because naming it does not reach that row. `app`, `page` and `dashboard` already refused this.
 
-Unchanged: `package` items, which a disable never hides; a save that names its package; a save beside an enabled package's row, which still writes that row; and the environment's own item with no disabled package's row beside it.
+Unchanged: `package` items, which a disable never hides; a save that names its package; a save beside an enabled package's row, which still writes that row; a save of a row of no package while an enabled package holds the name, which the read serves; and the environment's own item with no disabled package's row beside it.
 
 To write the disabled package's row, name the package (`?package=` on the REST door, `packageId` in process) or enable it.

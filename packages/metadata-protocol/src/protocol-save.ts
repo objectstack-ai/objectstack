@@ -64,6 +64,7 @@ import { withNullMasterRowCounts } from './protocol-destructive-null-master.js';
 import { withStillShownBy } from './destructive-still-shown-by.js';
 import { canonicalMetaType, canonicalizeMetaRequestType, resolveOverlaySchema } from './protocol-meta-type-schema.js';
 import {
+    isObjectOfDisabledPackage,
     permissionSetOwnerBindingRefusal,
     protectionBlockRefusal,
     runtimeHookWithoutBodyRefusal,
@@ -951,7 +952,7 @@ export class ProtocolSaveFacet {
             // hides ({@link disabledSaveAddressRefusal}).
             if (!environmentOwnAction) {
                 const disabledRefusal = disabledSaveAddressRefusal(
-                    host, request.type, request.name, request.packageId ?? null, address,
+                    host, request.type, writeType, request.name, request.packageId ?? null, address,
                 );
                 if (disabledRefusal) throw disabledRefusal;
             }
@@ -3998,6 +3999,32 @@ export async function besideOwnItemHoldersRefusal(
 }
 
 /**
+ * [ADR-0150 D3, ruling A] Whether packages hold `(type, name)` and every one
+ * of them is disabled: a registry holder, a code shipper or a stored row's
+ * binding (`candidates`); a row bound to a disabled holder's customization
+ * pair is that holder's. `false` for a name no package holds, and over a
+ * registry without the reads.
+ */
+function everyHolderDisabled(
+    host: Pick<ProtocolHost, 'engine' | 'shippedArtifactsOf'>,
+    type: string,
+    name: string,
+    candidates: readonly string[],
+): boolean {
+    const registry = host.engine?.registry as HolderRegistry | undefined;
+    if (typeof registry?.packageScopedHoldersOf !== 'function' || typeof registry.isPackageDisabled !== 'function') return false;
+    const disabled = (id: string): boolean => registry.isPackageDisabled?.(id) === true;
+    const known = [...new Set([
+        ...(registry.packageScopedHoldersOf(type, name, null, { includeDisabledPackages: true }) ?? []),
+        ...shippingPackageIds(host.shippedArtifactsOf(type, name)),
+    ])];
+    const installed = installedManifestsOfEngine(host.engine);
+    const disabledHoldersPair = (id: string): boolean => known.some((holder) => disabled(holder) && pairsOf(holder, installed).includes(id));
+    const every = [...new Set([...known, ...candidates])];
+    return every.length > 0 && every.every((id) => disabled(id) || disabledHoldersPair(id));
+}
+
+/**
  * [ADR-0150 D3/D5 and red line 2] THE HOLDERS a write naming no package
  * counts before it takes its address from the stored rows' bindings
  * ({@link packagelessAddress}): the holders the read naming no package
@@ -4091,16 +4118,7 @@ export function packagelessHolderRefusal(
         const enabledHolders = enabledHoldersRefusal(registry, verb, shownType, type, name, member);
         if (enabledHolders) return enabledHolders;
     }
-    if (typeof registry.packageScopedHoldersOf !== 'function' || typeof registry.isPackageDisabled !== 'function') return undefined;
-    const disabled = (id: string): boolean => registry.isPackageDisabled?.(id) === true;
-    const known = [...new Set([
-        ...(registry.packageScopedHoldersOf(type, name, null, { includeDisabledPackages: true }) ?? []),
-        ...shippingPackageIds(host.shippedArtifactsOf(type, name)),
-    ])];
-    const installed = installedManifestsOfEngine(host.engine);
-    const disabledHoldersPair = (id: string): boolean => known.some((holder) => disabled(holder) && pairsOf(holder, installed).includes(id));
-    const every = [...new Set([...known, ...address.candidates])];
-    if (every.length === 0 || every.some((id) => !disabled(id) && !disabledHoldersPair(id))) return undefined;
+    if (!everyHolderDisabled(host, type, name, address.candidates)) return undefined;
     // [ADR-0150 D3, the 2026-11-26 note] A package-unbound row of a name only
     // disabled packages hold is their customization, hidden with them: the
     // write is refused with the enable as its remedy, never `?package=`.
@@ -4171,25 +4189,32 @@ export function disabledDraftAddressRefusal(
  *
  *  - a DISABLED package's row (`packageId`): the `?package=` remedy, which
  *    reaches that row. FROM (`main` 9ff8a754): the save rewrote it;
- *  - the stored package-unbound row beside rows of disabled packages only
- *    (`address`): the by-name read and the list show neither row, so the
- *    remedy is the enable, as naming the package leaves the unbound row where
- *    it is. FROM: the save rewrote it and answered success.
+ *  - the stored package-unbound row beside a disabled package's row, while
+ *    every package holding the name is disabled ({@link everyHolderDisabled},
+ *    {@link packagelessHolderRefusal}'s own judgment): the by-name read and
+ *    the list show neither row, so the remedy is the enable, as naming the
+ *    package leaves the unbound row where it is. While an enabled package
+ *    holds the name, by code alone too, the read serves that row and the save
+ *    edits it. An `object` is judged as its read is, by the package its
+ *    registered name belongs to. FROM: the save rewrote the hidden row and
+ *    answered success.
  *
  * Neither names the disabled package.
  */
 function disabledSaveAddressRefusal(
-    host: Pick<ProtocolHost, 'engine'>,
+    host: Pick<ProtocolHost, 'engine' | 'shippedArtifactsOf'>,
     shownType: string,
+    type: string,
     name: string,
     packageId: string | null,
     address: { readonly candidates: readonly string[]; readonly unbound: boolean },
 ): (Error & { code: 'RESOURCE_CONFLICT'; status: 409 }) | undefined {
-    if (pluralToSingular(shownType) === 'package') return undefined;
+    if (type === 'package') return undefined;
     const registry = host.engine?.registry as HolderRegistry | undefined;
     if (packageId === null) {
-        return address.unbound && address.candidates.length > 0
-            && address.candidates.every((id) => registry?.isPackageDisabled?.(id) === true)
+        return address.unbound && address.candidates.some((id) => registry?.isPackageDisabled?.(id) === true)
+            && everyHolderDisabled(host, type, name, address.candidates)
+            && (type !== 'object' || isObjectOfDisabledPackage(registry, name))
             ? disabledHoldersCustomizationRefusal('save', shownType, name)
             : undefined;
     }

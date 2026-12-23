@@ -115,7 +115,8 @@ type Row = Record<string, unknown>;
 type Stores = Map<string, Map<string, Row>>;
 
 const BODIES: Record<string, (label: string) => Row> = {
-    translation: (label) => ({ name: NAME, label }),
+    translation: (label) => ({ name: NAME, label, locale: 'en', messages: {} }),
+    object: (label) => ({ name: NAME, label, fields: { name: { type: 'text', label: 'Name' } } }),
     capability: (label) => ({ name: NAME, label, scope: 'org' }),
     app: (label) => ({ name: NAME, label }),
     view: (label) => ({ name: NAME, label, object: 'acmeoff_task', viewKind: 'list', columns: [{ field: 'name', label: 'Name' }] }),
@@ -125,6 +126,8 @@ const BODIES: Record<string, (label: string) => Row> = {
     skill: (label) => ({ name: NAME, label, description: label, instructions: label, tools: [] }),
     package: (label) => ({ name: NAME, label }),
     dashboard: (label) => ({ name: NAME, label, widgets: [] }),
+    flow: (label) => ({ name: NAME, label, type: 'autolaunched', nodes: [], edges: [] }),
+    permission: (label) => ({ name: NAME, label, objects: {} }),
     page: (label) => ({ name: NAME, label, type: 'app', regions: [] }),
     form: (label) => ({ name: NAME, label, object: 'acmeoff_task', type: 'simple', sections: [{ label: 'S', fields: [{ field: 'name' }] }] }),
 };
@@ -133,8 +136,14 @@ const NOT_BY_PACKAGE = ['view', 'action', 'position', 'doc'];
 
 type Seed = readonly [label: string, state: 'active' | 'draft', packageId: string | null];
 
-/** Rows stored first, then a boot that hydrates them, then the disable. `shipper`: the package that ships the name in code. */
-async function arrange(type: string, seeds: readonly Seed[], shipper?: string) {
+/** The manifest key a package ships a type's items under. */
+const manifestKeyOf = (type: string) => (type === 'capability' ? 'capabilities' : `${type}s`);
+
+/**
+ * Rows stored first, then a boot that hydrates them, then the disable. `shipper`: the package that ships the name in
+ * code. `registeredBy`: an authored package holding the name in the registry, with no stored row.
+ */
+async function arrange(type: string, seeds: readonly Seed[], shipper?: string, registeredBy?: string) {
     const rows = new Map<string, Row>();
     for (const [label, state, packageId] of seeds) {
         rows.set(label, {
@@ -151,9 +160,10 @@ async function arrange(type: string, seeds: readonly Seed[], shipper?: string) {
     }
     engine.registry.registerObject({ name: 'acmeoff_task', label: 'Task', fields: { name: { type: 'text', label: 'Name' } } } as any, 'test-package');
     for (const [id, namespace] of [[OFF, 'acmeoff'], [ON, 'acmeon']]) {
-        if (id === shipper) engine.registerApp({ id, name: namespace, version: '1.0.0', namespace, [`${type}s`]: [BODIES[type]('shipped')] });
+        if (id === shipper) engine.registerApp({ id, name: namespace, version: '1.0.0', namespace, [manifestKeyOf(type)]: [BODIES[type]('shipped')] });
         else engine.registry.installPackage({ id, name: namespace, version: '1.0.0', namespace, type: 'app' } as any, 'authored');
     }
+    if (registeredBy) engine.registry.registerItem(type, { ...BODIES[type]('registered'), _packageId: registeredBy } as any, 'name' as any, registeredBy);
     const protocol = new ObjectStackProtocolImplementation(engine, () => new Map(), 'env_prod') as any;
     await protocol.loadMetaFromDb();
     engine.registry.disablePackage(OFF);
@@ -478,7 +488,7 @@ describe('[#43328] the per-item publish naming no package never promotes a draft
 describe('[#42953] the publish-mode save naming no package never writes a published row a disable hides', () => {
     const live: Seed = ['liveOff', 'active', OFF];
     const own: Seed = ['live', 'active', null];
-    const ALSO_BY_NAME = ['translation', 'capability', 'form'];
+    const ALSO_BY_NAME = ['translation', 'capability', 'form', 'object'];
 
     async function expectSaveRefusal(d: Awaited<ReturnType<typeof arrange>>, remedy: string) {
         const before = d.stored();
@@ -499,21 +509,46 @@ describe('[#42953] the publish-mode save naming no package never writes a publis
         expect(d.stored()).toEqual([`active:new@${OFF}`]);
     });
 
-    it('capability, an enabled package shipping the name in code beside the disabled package\'s row: refused, the row unchanged', async () => {
-        await expectSaveRefusal(await arrange('capability', [live], ON), 'Name the package this save is for');
+    it('CONTROL: capability, an enabled package shipping the name in code beside the disabled package\'s row: the sealed item\'s own 403', async () => {
+        const d = await arrange('capability', [live], ON);
+        const before = d.stored();
+        expect(await refused(() => d.put())).toMatchObject({ status: 403, code: 'NOT_OVERRIDABLE' });
+        expect(d.stored()).toEqual(before);
     });
 
     // The read and the list show neither row, so a save that answered success changed what nobody sees.
-    it.each(['app', 'skill', ...NOT_BY_PACKAGE, 'capability'])('%s, a row of no package beside it: 409 with the enable as the remedy, both rows unchanged', async (type) => {
+    it.each(['app', 'skill', ...NOT_BY_PACKAGE, 'capability', 'translation', 'flow', 'permission'])('%s, a row of no package beside it: 409 with the enable as the remedy, both rows unchanged', async (type) => {
         for (const seeds of [[own, live], [live, own]]) {
             const d = await arrange(type, seeds);
             expect((await d.read())?.item).toBeUndefined();
             await expectSaveRefusal(d, 'Enable the package');
             // The remedy it states: the same save is no longer refused as hidden.
             d.engine.registry.enablePackage(OFF);
-            // This fixture's `view` and `action` then fail their own content check, as in the publish above.
+            // This fixture's `view`, `action` and `flow` then fail their own content check, as in the publish above.
             const again = await d.put().then(() => 'saved', (error: any) => error.code);
-            expect(again).toBe(type === 'view' || type === 'action' ? 'INVALID_METADATA' : 'saved');
+            expect(again).toBe(['view', 'action', 'flow'].includes(type) ? 'INVALID_METADATA' : 'saved');
+        }
+    });
+
+    // The read of an object asks which package its registered name belongs to: the first row hydrated.
+    it('object, a row of no package beside it: refused with the enable where the read answers the disabled package, never where it does not', async () => {
+        const hidden = await arrange('object', [live, own]);
+        expect(await refused(hidden.read)).toMatchObject({ code: 'OBJECT_PACKAGE_DISABLED' });
+        await expectSaveRefusal(hidden, 'Enable the package');
+        const served = await arrange('object', [own, live]);
+        expect((await served.read())?.item).toBeDefined();
+        // This fixture's object then fails its own content check.
+        expect(await refused(() => served.put())).toMatchObject({ code: 'INVALID_METADATA' });
+    });
+
+    // One type read by package, two that are not.
+    it.each(['dashboard', 'view', 'translation'])('CONTROL: %s, a row of no package beside it while an enabled package with no row holds the name: the save edits the row the read serves', async (type) => {
+        for (const seeds of [[own, live], [live, own]]) {
+            const d = await arrange(type, seeds, undefined, ON);
+            expect((await d.read())?.item).toMatchObject({ label: 'live' });
+            await d.put();
+            expect(d.stored()).toEqual([`active:liveOff@${OFF}`, 'active:new@null']);
+            expect((await d.read())?.item).toMatchObject({ label: 'new' });
         }
     });
 
