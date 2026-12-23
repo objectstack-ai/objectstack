@@ -187,6 +187,13 @@ const SECOND = 'com.example.suite.sales';
 const SUITE_PAIR = 'com.example.suite.custom';
 const SUITE_OBJECT = 'suite_ticket';
 const SUITE_NAME = `${SUITE_OBJECT}.contact`;
+// A stored form whose view `data` names the view-level provider retired in
+// @objectstack/spec 18 (ADR-0049): a legacy row the census must flag as
+// schema-refused, not an authored view. The value is spelled through this
+// const, never inline on the `data` block, so the spec tree-walk pin
+// (`view-data-api-provider-retirement`) does not read this fixture as an
+// authored retired-provider block and fail.
+const RETIRED_VIEW_PROVIDER = 'api';
 
 async function bootSuite({ second = false, moduleAs = 'view', appShipsForm = false, appOwnsObject = false, moduleForm = sharing(true), appForm = sharing(true) }: {
     second?: boolean; moduleAs?: 'view' | 'form'; appShipsForm?: boolean; appOwnsObject?: boolean; moduleForm?: Record<string, unknown>; appForm?: Record<string, unknown>;
@@ -959,7 +966,7 @@ describe('[#42852] the repair of an unreadable form whose name an installed pack
 
     it('a form that reads and that the `form` schema refuses: the census names the same package for its corrected save', async () => {
         const { engine, protocol } = await bootSuite({ moduleAs: 'form' });
-        await storeRow(engine, SUITE_NAME, { name: SUITE_NAME, object: SUITE_OBJECT, viewKind: 'form', config: { ...content, data: { provider: 'api', object: SUITE_OBJECT } } });
+        await storeRow(engine, SUITE_NAME, { name: SUITE_NAME, object: SUITE_OBJECT, viewKind: 'form', config: { ...content, data: { provider: RETIRED_VIEW_PROVIDER, object: SUITE_OBJECT } } });
         const { bodyRefusals } = await census(protocol);
         expect(bodyRefusals).toHaveLength(1);
         const [on19] = bodyRefusals[0].action.split('If it still runs 18.x');
