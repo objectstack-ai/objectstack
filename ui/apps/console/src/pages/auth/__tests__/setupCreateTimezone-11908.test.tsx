@@ -180,3 +180,22 @@ describe('SetupPage — the served password length rule (objectstack#40443)', ()
     expect(field).not.toHaveAttribute('aria-describedby');
   });
 });
+
+// objectstack#43177 — the first administrator's password goes through sign-up,
+// which refuses a default password by `details.cause`.
+describe('SetupPage — a default password is refused with its own sentence (objectstack#43177)', () => {
+  it.each([
+    ['the cause', { cause: 'dev_seed_password' }, /^This is a default password meant for development only/],
+    ['CONTROL: no cause', undefined, /^server text$/],
+  ])('with %s', async (_label, details, shown) => {
+    vi.mocked(toast.error).mockClear();
+    authState.signUp = vi.fn().mockRejectedValue(
+      Object.assign(new Error('server text'), { code: 'PASSWORD_POLICY_VIOLATION', details }),
+    );
+    await createThroughTheWizard();
+    expect(toast.error).toHaveBeenCalledTimes(1);
+    const options = vi.mocked(toast.error).mock.calls[0][1] as { description?: unknown };
+    expect(String(options.description)).toMatch(shown);
+    expect(createOrganization).not.toHaveBeenCalled();
+  });
+});
