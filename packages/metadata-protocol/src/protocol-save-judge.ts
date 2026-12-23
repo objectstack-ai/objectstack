@@ -26,7 +26,11 @@
  *
  * ## What it leaves behind
  *
- * Nothing in `sys_metadata`, its history or the registry. A refusal leaves
+ * No item: no row in `sys_metadata` or its history, and nothing in the
+ * registry. Like any save, the run first makes sure of the table's indexes
+ * (`ensureOverlayIndex`), and on a host that has not hydrated that fills the
+ * bundle-member column of rows stored before it existed; both run once per
+ * protocol, on the protocol itself. A refusal leaves
  * the one `denied` row in the audit trail a refused save leaves
  * (`protocol-refusal-audit.ts`): the attempt was made, and was refused.
  */
@@ -108,8 +112,8 @@ export async function judgeMetaItemSave(
             + 'cannot be judged without writing.');
     }
 
-    // The same protocol, its state and its overrides included, with one
-    // member replaced: whatever the save reaches through the instance reads
+    // The same protocol, its state and its overrides included, with its
+    // repository replaced: whatever the save reaches through the instance reads
     // the real repository, and no path from it reaches the real `put`.
     const judging = Object.create(protocol, {
         getOverlayRepo: {
@@ -124,6 +128,9 @@ export async function judgeMetaItemSave(
                 });
             },
         },
+        // On the real one, so that its run-once state is set there and the
+        // next judged item does not repeat it.
+        ensureOverlayIndex: { value: () => host.ensureOverlayIndex() },
     }) as ObjectStackProtocolImplementation;
     const judged = { ...request, item: structuredClone(request.item) };
 

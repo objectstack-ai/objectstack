@@ -142,6 +142,14 @@ describe('judgeMetaItemSave answers what the save door answers', () => {
         expect(table('sys_metadata').map((r) => [r.type, r.name])).toEqual([['permission', 'sales_read']]);
     });
 
+    it('makes sure of the table\'s indexes once for all judged items, on the protocol itself', async () => {
+        const { protocol } = makeProtocol();
+        const state = protocol as unknown as { overlayIndexEnsured: boolean };
+        expect(state.overlayIndexEnsured).toBe(false);
+        await judgeMetaItemSave(protocol, permission('sales_read'));
+        expect(state.overlayIndexEnsured).toBe(true);
+    });
+
     it('leaves the one denied audit row a refused save leaves', async () => {
         const { protocol, table } = makeProtocol();
         await judgeMetaItemSave(protocol, permission('sales_read', grants('crm_gone')));

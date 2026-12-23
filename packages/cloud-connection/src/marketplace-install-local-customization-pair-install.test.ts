@@ -649,8 +649,14 @@ describe('install-local — the organization customization package is installed 
 
     describe('[#42515] is checked whole before anything is written', () => {
         const refusal = (message: string, status = 422, code = 'INVALID_METADATA') => Object.assign(new Error(message), { status, code });
+        const grantFinding = (set: string, object: string) => `Permission '${set}' grants on object '${object}' which is not defined in objects`;
         const unknownGrant = (set: string, objects: string[]) => ({
-            error: refusal(`permission/${set} failed spec validation: ${objects.map((o) => `Permission '${set}' grants on object '${o}' which is not defined in objects`).join('; ')}`),
+            // As the save words it: one finding per object, the sentence quoting the first three.
+            error: Object.assign(
+                refusal(`permission/${set} failed spec validation: ${objects.slice(0, 3).map((o) => grantFinding(set, o)).join('; ')}`
+                    + (objects.length > 3 ? ` (+${objects.length - 3} more)` : '')),
+                { issues: objects.map((o) => ({ path: `objects.${o}`, message: grantFinding(set, o), code: 'custom' })) },
+            ),
             missingGrantObjects: objects,
         });
         const threeSets = () => exportedOrg({
@@ -714,7 +720,7 @@ describe('install-local — the organization customization package is installed 
                 ['sales_rep', 'RESOURCE_CONFLICT', undefined],
             ]);
             expect(res.payload.error.message).toContain("position 'sales_rep': Cannot create position 'sales_rep': assignments already name it.");
-            expect(res.payload.error.message).toContain('Correct the other named items in the file');
+            expect(res.payload.error.message).toContain('Correct the other named problems in the file');
             expect(h.saveMetaItem).not.toHaveBeenCalled();
         });
 
@@ -726,6 +732,18 @@ describe('install-local — the organization customization package is installed 
             const res = await h.install(exportedOrg());
             expect(res.payload.error.message).toContain(
                 "permission 'sales_read': Its name is not its address. Also, permission 'sales_read' grants on an object this environment does not have: app_task.");
+            // Both problems have their way out: installing the app alone would meet the other one.
+            expect(res.payload.error.message).toMatch(/Install the app .* out of the file\. Correct the other named problems in the file/);
+        });
+
+        it('a set refused for its missing objects alone names them once, however many, and offers no other correction', async () => {
+            const objects = ['app_a', 'app_b', 'app_c', 'app_d', 'app_e'];
+            const h = await mount(dir, { judge: (request) => (request.type === 'permission' ? unknownGrant('sales_read', objects) : undefined) });
+            const { message, details } = (await h.install(exportedOrg())).payload.error;
+            expect(message).toContain("permission 'sales_read' grants on objects this environment does not have: app_a, app_b, app_c, app_d, app_e.");
+            expect(message.split('app_a')).toHaveLength(2);
+            expect(message).not.toContain('Correct the');
+            expect(details.refused[0].missingObjects).toEqual(objects);
         });
 
         it('a package the ensure door had to create stays, empty, and the answer says so', async () => {

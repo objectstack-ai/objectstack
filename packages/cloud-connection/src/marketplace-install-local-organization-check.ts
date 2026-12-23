@@ -42,10 +42,16 @@ export interface OrganizationItemRefusal {
     missingObjects?: string[];
 }
 
+/** A refused item, and whether its missing objects are all that is wrong with it as far as the save says. */
+export interface RefusedOrganizationItem {
+    refusal: OrganizationItemRefusal;
+    missingObjectsAlone: boolean;
+}
+
 export type OrganizationCustomizationCheck =
     /** Every item would be saved; the saves state `inheritedGrantObjects`, as the check did. */
     | { outcome: 'clean'; inheritedGrantObjects: readonly string[] }
-    | { outcome: 'refused'; refused: OrganizationItemRefusal[] }
+    | { outcome: 'refused'; refused: RefusedOrganizationItem[] }
     /** The check itself failed (a store that cannot be read): nothing is known about the file. */
     | { outcome: 'failed'; error: unknown };
 
@@ -90,6 +96,18 @@ export async function platformGrantObjects(engine: unknown): Promise<string[]> {
 }
 
 /**
+ * Is `error` the save's refusal of a set's grants on `missing` objects, and
+ * nothing else? Read off its findings, one per object at `objects.<name>`:
+ * its sentence quotes the first few only.
+ */
+function refusesMissingObjectsAlone(error: unknown, missing: readonly string[]): boolean {
+    const issues = (error as { issues?: unknown } | null | undefined)?.issues;
+    const paths = new Set(missing.map((object) => `objects.${object}`));
+    return Array.isArray(issues) && issues.length > 0
+        && issues.every((issue) => isRecord(issue) && typeof issue.path === 'string' && paths.has(issue.path));
+}
+
+/**
  * Ask the save door about every item, in the order the install writes them,
  * and write none. `refusalText` is the door's own reading of a refusal's
  * sentence, so an item is told here what its save would be told.
@@ -105,7 +123,7 @@ export async function checkOrganizationCustomizationItems(args: {
     const { protocol, engine, packageId, items, actor, refusalText } = args;
     try {
         const inheritedGrantObjects = await platformGrantObjects(engine);
-        const refused: OrganizationItemRefusal[] = [];
+        const refused: RefusedOrganizationItem[] = [];
         for (const { type, name, path, item } of items) {
             const verdict = await judgeMetaItemSave(protocol, {
                 type, name, item, mode: 'publish', packageId, inheritedGrantObjects,
@@ -115,13 +133,17 @@ export async function checkOrganizationCustomizationItems(args: {
             const resolved = resolveThrownHttpError(verdict.error, 500);
             // No verdict on the item: the file is not judged by halves.
             if (resolved.status >= 500) return { outcome: 'failed', error: verdict.error };
+            const missing = verdict.missingGrantObjects;
             refused.push({
-                type,
-                name,
-                path,
-                code: resolved.code,
-                message: refusalText(verdict.error, resolved, `${type} '${name}' cannot be saved here`),
-                ...(verdict.missingGrantObjects.length > 0 ? { missingObjects: [...verdict.missingGrantObjects] } : {}),
+                missingObjectsAlone: refusesMissingObjectsAlone(verdict.error, missing),
+                refusal: {
+                    type,
+                    name,
+                    path,
+                    code: resolved.code,
+                    message: refusalText(verdict.error, resolved, `${type} '${name}' cannot be saved here`),
+                    ...(missing.length > 0 ? { missingObjects: [...missing] } : {}),
+                },
             });
         }
         return refused.length > 0 ? { outcome: 'refused', refused } : { outcome: 'clean', inheritedGrantObjects };
@@ -147,13 +169,10 @@ const missingSentence = (refusal: OrganizationItemRefusal): string =>
     + `${refusal.missingObjects!.join(', ')}`;
 
 /** One refused item in the answer's sentence: its missing objects, its own refusal, or both. */
-function itemSentence(refusal: OrganizationItemRefusal): string {
+function itemSentence({ refusal, missingObjectsAlone }: RefusedOrganizationItem): string {
+    if (missingObjectsAlone) return missingSentence(refusal);
     const own = `${refusal.type} '${refusal.name}': ${refusal.message.replace(/[.\s]+$/, '')}`;
-    if (refusal.missingObjects === undefined) return own;
-    // The grant refusal says of every object what `missingSentence` says once.
-    return refusal.missingObjects.every((object) => refusal.message.includes(`grants on object '${object}'`))
-        ? missingSentence(refusal)
-        : `${own}. Also, ${missingSentence(refusal)}`;
+    return refusal.missingObjects === undefined ? own : `${own}. Also, ${missingSentence(refusal)}`;
 }
 
 /**
@@ -164,19 +183,19 @@ function itemSentence(refusal: OrganizationItemRefusal): string {
 export function organizationCheckRefusalBody(args: {
     packageId: string;
     itemCount: number;
-    refused: readonly OrganizationItemRefusal[];
+    refused: readonly RefusedOrganizationItem[];
     packageCreated: boolean;
 }) {
     const { packageId, itemCount, refused, packageCreated } = args;
-    const lacksObjects = refused.some((refusal) => refusal.missingObjects !== undefined);
-    const otherwise = refused.some((refusal) => refusal.missingObjects === undefined);
+    const lacksObjects = refused.some(({ refusal }) => refusal.missingObjects !== undefined);
+    const otherwise = refused.some(({ missingObjectsAlone }) => !missingObjectsAlone);
     const waysOut = [
         ...(lacksObjects
             ? ['Install the app the missing objects belong to and install this package again, or take the named permission sets, '
                 + 'or their grants on those objects, out of the file.']
             : []),
         ...(otherwise
-            ? [`Correct ${lacksObjects ? 'the other named items' : 'the named items'} in the file, or take them out of it, and install again.`]
+            ? [`Correct ${lacksObjects ? 'the other named problems' : 'the named items'} in the file, or take those items out of it, and install again.`]
             : []),
     ].join(' ');
     return {
@@ -185,7 +204,7 @@ export function organizationCheckRefusalBody(args: {
             code: 'INVALID_METADATA',
             message: `Package '${packageId}' was not installed: ${refused.length} of its ${itemCount} item${itemCount > 1 ? 's' : ''} `
                 + `cannot be saved here. ${refused.map(itemSentence).join('. ')}. ${nothingWrittenSentence(packageCreated)} ${waysOut}`,
-            details: { refused: [...refused] },
+            details: { refused: refused.map(({ refusal }) => refusal) },
         },
     };
 }

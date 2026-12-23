@@ -100,7 +100,8 @@ the same rule for their direct grants; a position that names a set does not
 count, so you can declare a position before its sets. Editing an existing
 position or set is never refused for having holders. Installing an app, managed
 or as an editable copy, is not judged. Importing the organization customization
-package is: it stops at the item whose name is still held.
+package is: when a name is still held, nothing in the file is written, and the
+answer (`422`) lists every such item.
 
 ## Built-in identity positions (ADR-0068)
 
