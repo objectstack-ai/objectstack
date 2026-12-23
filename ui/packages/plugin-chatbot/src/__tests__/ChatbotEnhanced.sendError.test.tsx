@@ -263,7 +263,8 @@ describe('ChatbotEnhanced composer — a file over maxFileSize is named to the u
 });
 
 describe('ChatbotEnhanced composer — the accept list reads the HTML accept grammar, and a refused type is named to the user (objectstack#35276)', () => {
-  const DEFAULT_ACCEPT_SHOWN = 'image/*, .txt, .csv, .tsv, .xlsx, .xlsm';
+  // Pictures by the pack's word, never the pattern (objectstack#43653).
+  const DEFAULT_ACCEPT_SHOWN = `(${en.fields.file.acceptImages}, .txt, .csv, .tsv, .xlsx, .xlsm)`;
   const file = (name: string, type: string, bytes = 10) => new File([new Uint8Array(bytes)], name, { type });
 
   beforeEach(() => {
@@ -330,6 +331,8 @@ describe('ChatbotEnhanced composer — the accept list reads the HTML accept gra
     expect(notice).toHaveTextContent('clip.mp4');
     expect(notice).toHaveTextContent('scan.pdf');
     expect(notice).not.toHaveTextContent('photo.png');
+    // Only the picture wildcard has a word; the host's other tokens show as declared.
+    expect(notice).toHaveTextContent(`(${en.fields.file.acceptImages}, .CSV, application/pdf)`);
   });
 
   it('a refused type shows a notice naming the file and the accepted list, and is not attached', () => {
@@ -386,5 +389,7 @@ describe('ChatbotEnhanced composer — the accept list reads the HTML accept gra
     expect(notice).toHaveTextContent(zhLead.trim());
     expect(notice).toHaveTextContent('setup.exe');
     expect(notice).not.toHaveTextContent(enLead.trim());
+    expect(notice).toHaveTextContent(`${zh.fields.file.acceptImages}, .txt`);
+    expect(notice).not.toHaveTextContent('image/*');
   });
 });

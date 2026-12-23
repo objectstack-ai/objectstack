@@ -62,8 +62,11 @@ vi.mock('../hooks/useStudioDesignGate', () => ({
 vi.mock('./metadata-admin/useMetadata', () => ({ useMetadataClient: () => client.value }));
 vi.mock('./studio-design/packages-io', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  fetchListedPackageManifests: () => doors.list(),
   ensureCustomizationPackage: (base: string) => doors.ensure(base),
+}));
+vi.mock('./studio-design/packageSummaryRead', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  fetchListedPackageSummaries: () => doors.list(),
 }));
 vi.mock('./studio-design/customizeOverride', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),

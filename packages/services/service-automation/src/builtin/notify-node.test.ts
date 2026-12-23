@@ -1,7 +1,9 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { describe, it, expect, beforeEach } from 'vitest';
+import { SchemaRegistry } from '@objectstack/objectql';
 import { AutomationEngine } from '../engine.js';
+import { flowNameResolver } from '../plugin.js';
 import { registerNotifyNode } from './notify-node.js';
 import type { MessagingServiceSurface } from './notify-node.js';
 
@@ -562,5 +564,107 @@ describe('notify records the package its email template resolves from (ADR-0150 
         const result = await engine.execute('notify_flow');
         expect(result.success, String(result.error)).toBe(true);
         expect(messaging.emitted[0].payload).not.toHaveProperty('templateCallerPackageId');
+    });
+});
+
+/**
+ * [ADR-0150 D3] A flow a Studio package STORES (armed `runtime`, no loader
+ * ships it): the template reference takes the rule a `subflow` call takes. The
+ * package is recorded where a send without it would be refused, or would mean
+ * the same item; every other name keeps resolving as it did.
+ */
+describe('notify in a stored flow: which package its email template resolves from (ADR-0150 D3)', () => {
+    const OWN = 'app.own';
+    const COPY = 'app.copy';
+    const BASE = 'app.base';
+    const BASE_COPY = 'app.base_copy';
+    const FAR = 'app.far';
+    const FLOW = 'notify_flow';
+
+    /** Run `notify_flow`, a flow `flowPackage` stores (`null`: of no package), beside the holders of `welcome`. */
+    async function recorded(
+        holders: ReadonlyArray<string | null>,
+        opts: { flowPackage?: string | null; config?: Record<string, unknown>; disabled?: string; shippedBy?: string } = {},
+    ): Promise<unknown> {
+        const registry = new SchemaRegistry();
+        registry.logLevel = 'silent';
+        for (const id of [OWN, COPY, BASE, BASE_COPY, FAR]) {
+            registry.installPackage({
+                id, name: id, version: '1.0.0', type: 'app', namespace: id.split('.')[1],
+                ...(id === OWN ? { dependencies: { [BASE]: '^1.0.0', [BASE_COPY]: '^1.0.0' } } : {}),
+            } as never, 'authored');
+        }
+        for (const id of holders) {
+            const body = { name: 'welcome', label: 'Welcome', subject: 'Hi', bodyHtml: '<p>Hi</p>' };
+            if (id === null) registry.registerItem('email_template', body, 'name' as never);
+            else registry.registerItem('email_template', body, 'name' as never, id);
+        }
+        const flowPackage = opts.flowPackage === undefined ? OWN : opts.flowPackage;
+        const definition = notifyFlow(opts.config ?? { recipients: ['user_1'], channels: ['email'], template: 'welcome' });
+        const holder = opts.shippedBy ?? flowPackage;
+        if (holder === null) registry.registerItem('flow', { ...definition }, 'name' as never);
+        else registry.registerItem('flow', { ...definition }, 'name' as never, holder);
+        if (opts.disabled) registry.disablePackage(opts.disabled);
+
+        const messaging = fakeMessaging();
+        const ctx = createCtx(messaging.service);
+        const service = ctx.getService;
+        ctx.getService = (name: string) => (name === 'objectql' ? { registry } : service(name));
+        const engine = new AutomationEngine(createTestLogger());
+        registerNotifyNode(engine, ctx);
+        engine.setFlowNameResolver(flowNameResolver(ctx));
+        if (opts.shippedBy) engine.setPackagedFlowSource((name) => (name === FLOW ? opts.shippedBy : undefined));
+        engine.registerFlow(FLOW, definition, { source: 'runtime', ...(flowPackage === null ? {} : { packageId: flowPackage }) } as never);
+        const result = await engine.execute(FLOW);
+        expect(result.success, String(result.error)).toBe(true);
+        expect(messaging.emitted).toHaveLength(1);
+        return messaging.emitted[0].payload.templateCallerPackageId;
+    }
+
+    it('two packages hold the name (a copy was made): its own package', async () => {
+        expect(await recorded([OWN, COPY])).toBe(OWN);
+    });
+
+    it('only its own package holds the name: its own package, so a copy made before the delivery changes nothing', async () => {
+        expect(await recorded([OWN])).toBe(OWN);
+    });
+
+    it('one package it depends on holds the name: its own package, which reaches the same template', async () => {
+        expect(await recorded([BASE])).toBe(OWN);
+    });
+
+    it('two packages outside it hold the name: its own package, whose refusal the send then answers', async () => {
+        expect(await recorded([COPY, FAR])).toBe(OWN);
+        expect(await recorded([BASE, BASE_COPY])).toBe(OWN);
+    });
+
+    it('CONTROL: a name only a package it does not depend on holds names no package, so the send goes out as before', async () => {
+        expect(await recorded([FAR])).toBeUndefined();
+    });
+
+    it('CONTROL: a name the environment authored, or none holds, names no package', async () => {
+        expect(await recorded([null])).toBeUndefined();
+        expect(await recorded([])).toBeUndefined();
+    });
+
+    it('CONTROL: its own package is disabled and another serves the name: no package, as before', async () => {
+        expect(await recorded([OWN, FAR], { disabled: OWN })).toBeUndefined();
+    });
+
+    it('CONTROL: a flow of no package names none, beside two holders too', async () => {
+        expect(await recorded([OWN, COPY], { flowPackage: null })).toBeUndefined();
+    });
+
+    it('CONTROL: an environment override of a packaged flow names none, beside two holders too', async () => {
+        expect(await recorded([OWN, COPY], { shippedBy: OWN })).toBeUndefined();
+    });
+
+    it('a template named in the literal payload is read alike, and an authored caller key is dropped', async () => {
+        const config = {
+            recipients: ['user_1'], channels: ['email'], title: 'Hi',
+            payload: { template: ' welcome ', templateCallerPackageId: COPY },
+        };
+        expect(await recorded([OWN, COPY], { config })).toBe(OWN);
+        expect(await recorded([FAR], { config })).toBeUndefined();
     });
 });

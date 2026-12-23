@@ -36,7 +36,8 @@
  * (`resolvePackageScopedName`, `@objectstack/objectql`) over the ObjectQL
  * registry, from the package the send is made from
  * (`SendTemplateInput.callerPackageId`; a flow's `notify` node passes the
- * package whose own flow body is armed): that package's own template, else
+ * package whose own flow body is armed, or the Studio package that stores the
+ * flow where the name is its package's): that package's own template, else
  * the one holder in its declared dependency closure, else a refusal naming
  * every candidate. A send that names no package keeps the bare-name meaning:
  * the environment's own item, else the unique package holder (the built-ins
@@ -302,6 +303,42 @@ function withoutCallerHolding(
  */
 const PENDING_DRAFT = Symbol('pending draft');
 
+/** The items of `name` in a list. */
+function namedItems(items: readonly unknown[], name: string): Record<string, unknown>[] {
+  return items.filter(
+    (item): item is Record<string, unknown> =>
+      !!item && typeof item === 'object' && (item as Record<string, unknown>).name === name,
+  );
+}
+
+/**
+ * The items of `name` in the protocol's execution list, scoped to `address`
+ * when one is given.
+ *
+ * [#39566] With `previewDrafts`, the protocol's draft overlay (ADR-0033): a
+ * member's pending draft wins its slot and a draft-only name is listed. Its
+ * `_draft` tag is a read decoration, so it is kept aside under a
+ * module-private key before the decorations are stripped.
+ */
+async function readListed(
+  protocol: NonNullable<EmailTemplateRegistrySources['protocol']>,
+  name: string,
+  address: string | undefined,
+  previewDrafts: boolean,
+): Promise<Record<string, unknown>[]> {
+  const listed = await protocol.getMetaItemsForExecution({
+    type: EMAIL_TEMPLATE_TYPE,
+    ...(address !== undefined ? { packageId: address } : {}),
+    ...(previewDrafts ? { previewDrafts: true } : {}),
+  });
+  return namedItems((listed?.items ?? []).map((item) => {
+    const stripped = stripReadDecorations(item);
+    return (item as { _draft?: unknown } | null)?._draft === true && stripped && typeof stripped === 'object'
+      ? { ...(stripped as Record<string, unknown>), [PENDING_DRAFT]: true }
+      : stripped;
+  }), name);
+}
+
 /** An item's locale as the bundle key reads it: the schema default when it declares none. */
 function itemLocale(item: Record<string, unknown>): string {
   return typeof item.locale === 'string' ? item.locale : DEFAULT_TEMPLATE_LOCALE;
@@ -383,36 +420,30 @@ export function createRegistryEmailTemplateLoader(
     // bundle to the environment-wide read below, as before.
     const scoped = packageScopedRegistryOf(registry);
     const viaProtocol = typeof protocol?.getMetaItemsForExecution === 'function';
-    const address = scoped ? bundleAddressOf(scoped, name, options?.callerPackageId ?? null, viaProtocol) : undefined;
+    const caller = options?.callerPackageId ?? null;
+    let address: BundleAddress;
+    try {
+      address = scoped ? bundleAddressOf(scoped, name, caller, viaProtocol) : undefined;
+    } catch (refusal) {
+      // A template the caller's package holds only as a pending draft is on no
+      // holder list yet, so the name is refused as another package's. A draft
+      // preview of it reads the package's own drafts first.
+      const own = refusal instanceof EmailTemplateAmbiguousError && options?.previewDrafts === true && caller !== null && viaProtocol
+        ? await readListed(protocol, name, caller, true)
+        : [];
+      if (!own.some((item) => (item as { [PENDING_DRAFT]?: true })[PENDING_DRAFT] === true)) throw refusal;
+      return own;
+    }
     if (address === NO_BUNDLE) return [];
-    let items: unknown[];
-    if (viaProtocol) {
-      // [#39566] With `previewDrafts`, the protocol's draft overlay (ADR-0033):
-      // a member's pending draft wins its slot and a draft-only name is
-      // listed. Its `_draft` tag is a read decoration, so it is kept aside
-      // under a module-private key before the decorations are stripped.
-      const drafts = options?.previewDrafts === true ? { previewDrafts: true } : {};
-      const listed = await protocol.getMetaItemsForExecution(
-        address === undefined ? { type: EMAIL_TEMPLATE_TYPE, ...drafts } : { type: EMAIL_TEMPLATE_TYPE, packageId: address, ...drafts },
-      );
-      items = (listed?.items ?? []).map((item) => {
-        const stripped = stripReadDecorations(item);
-        return (item as { _draft?: unknown } | null)?._draft === true && stripped && typeof stripped === 'object'
-          ? { ...(stripped as Record<string, unknown>), [PENDING_DRAFT]: true }
-          : stripped;
-      });
-    } else if (typeof registry?.listItems === 'function') {
+    if (viaProtocol) return readListed(protocol, name, address, options?.previewDrafts === true);
+    let items: unknown[] = [];
+    if (typeof registry?.listItems === 'function') {
       items = registry.listItems(EMAIL_TEMPLATE_TYPE) ?? [];
       if (address !== undefined) {
         items = items.filter((item) => (item as { _packageId?: unknown } | null)?._packageId === address);
       }
-    } else {
-      items = [];
     }
-    return items.filter(
-      (item): item is Record<string, unknown> =>
-        !!item && typeof item === 'object' && (item as Record<string, unknown>).name === name,
-    );
+    return namedItems(items, name);
   };
 
   /** One `(name, locale)` slot: any other package's item before the built-in. */

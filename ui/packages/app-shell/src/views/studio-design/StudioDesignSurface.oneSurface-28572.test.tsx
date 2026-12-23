@@ -32,6 +32,10 @@ import * as React from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+// First loads of the source's dynamic imports, paid here at collection (`check:test-source-alias`).
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/eval-permissions';
 
 const BASE = 'com.example.hotcrm';
 const PAIR = 'com.example.hotcrm.custom';
@@ -276,7 +280,7 @@ beforeEach(() => {
       const path = url.pathname;
       const method = init?.method ?? 'GET';
       if (method === 'GET') srv.reads.push(`${path}${url.search}`);
-      if (path === '/api/v1/packages') return json({ success: true, data: packageRows() });
+      if (path === '/api/v1/packages/summary') return json({ success: true, data: packageRows() });
       if (path === `/api/v1/packages/${BASE}/customizations`) {
         if (srv.ownerReadFails) return json({ success: false, error: { code: 'INTERNAL_ERROR', message: 'down' } }, 500);
         return json({ success: true, data: readWith(srv.pairListed ? READ : EMPTY_READ) });

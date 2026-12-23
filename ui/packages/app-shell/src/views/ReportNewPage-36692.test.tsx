@@ -25,6 +25,10 @@ import * as React from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+// First loads of the source's dynamic imports, paid here at collection (`check:test-source-alias`).
+import '@objectstack/metadata-core';
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
 
 const DRAFT = vi.hoisted(() => ({
   name: '',
@@ -91,13 +95,15 @@ const doors = vi.hoisted(() => ({
 }));
 vi.mock('./studio-design/packages-io.js', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  fetchListedPackageManifests: async () => {
+  ensureCustomizationPackage: (base: string) => doors.ensure(base),
+}));
+vi.mock('./studio-design/packageSummaryRead.js', () => ({
+  fetchListedPackageSummaries: async () => {
     doors.listCalls += 1;
     return doors.listed;
   },
-  ensureCustomizationPackage: (base: string) => doors.ensure(base),
   // objectstack#38149 — the list the create ask offers.
-  fetchPackages: async () => [{ id: 'app.alpha', name: 'Alpha', writable: true, namespace: 'alpha' }],
+  fetchPackageSummaries: async () => [{ id: 'app.alpha', name: 'Alpha', writable: true, namespace: 'alpha' }],
 }));
 
 vi.mock('@object-ui/auth', async (importOriginal) => ({

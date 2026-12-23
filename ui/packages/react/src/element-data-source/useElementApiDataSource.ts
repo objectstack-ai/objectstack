@@ -409,6 +409,18 @@ export function ElementApiRereadScope({ reread, children }: { reread: ElementApi
   return createElement(ElementApiRereadContext.Provider, { value: reread }, children);
 }
 
+/**
+ * The re-read signal of the page this component is on, or `null` outside an
+ * {@link ElementApiRereadScope}. For a block that runs a write itself and must
+ * have the page's bound elements read again when the host's own action runtime
+ * did not ask them to: compare `generation()` before and after the run, so the
+ * page reads again once, not twice (`row-table`'s object row actions,
+ * objectstack#41401).
+ */
+export function useElementApiReread(): ElementApiReread | null {
+  return useContext(ElementApiRereadContext);
+}
+
 const NO_REREAD_SUBSCRIBE = (): (() => void) => () => {};
 const NO_REREAD_GENERATION = (): number => 0;
 

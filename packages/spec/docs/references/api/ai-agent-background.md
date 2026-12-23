@@ -40,6 +40,17 @@ is refused 403 PERMISSION_DENIED. `GET` answers `canChange`, the host's own
 answer to whether this caller may `PUT`, so a client draws a read-only face
 from it and derives no administrator predicate of its own.
 
+**By name alone.** The host keeps one binding and one switch for the agent's
+NAME, and neither route takes a `?package=`. When two packages hold an agent
+of the name, both agents share that one state: `GET` reads it and `PUT`
+writes it, for both. Unlike the run routes (ADR-0150 D4), neither refuses the
+shared name with 409. The answer names no package, so a client that shows one
+of the two agents says that a change applies to both. The agent itself is
+read from the one holder the host serves for the name, which need not be the
+agent the client shows: `notRunningReason` describes the agent the host
+serves, and reads that agent's own activation switch where its package is
+known.
+
 **A binding grants nothing.** Binding an account adds no grant to it: a
 background run reads and writes with the account's own grants (D4, "The
 platform adds no grant").

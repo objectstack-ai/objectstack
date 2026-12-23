@@ -29,6 +29,7 @@
 import { mailHolePattern, parseMailHole } from '@objectstack/formula';
 import { createAuthenticatedFetch } from '@object-ui/auth';
 import { apiBase } from '../../../utils/apiBase.js';
+import { holderPackageOf } from '../permission-set-holder.js';
 
 /** The template faces the renderer substitutes holes in. */
 export interface EmailTemplateFaces {
@@ -115,6 +116,19 @@ export function acceptedLocaleTag(tag: string): boolean {
   }
 }
 
+/**
+ * The package whose template the pane asks for: the one the page is open on
+ * (Studio's area host), else the one the draft is served under (`_packageId`).
+ * Two packages may hold one template name (ADR-0150 D3), and the door refuses
+ * a name two hold unless it is told which. `undefined` for an item of no
+ * package, and where the page knows none.
+ */
+export function previewPackageOf(draft: Readonly<Record<string, unknown>>, openPackageId: string | null | undefined): string | undefined {
+  const served = draft._packageId;
+  if (typeof served === 'string' && served !== '' && holderPackageOf(served) === null) return undefined;
+  return holderPackageOf(openPackageId) ?? holderPackageOf(served) ?? undefined;
+}
+
 /** One entry of a publish verdict (`MetadataValidationResult`). */
 export interface PublishVerdictIssue {
   path?: string;
@@ -150,6 +164,8 @@ export interface EmailRenderRequest {
   data: Record<string, unknown>;
   /** The template's locale member; absent when the template declares none. */
   locale?: string;
+  /** The package holding the template ({@link previewPackageOf}); absent when none does. */
+  packageId?: string;
 }
 
 /**
@@ -168,6 +184,7 @@ export async function renderEmailTemplate(request: EmailRenderRequest, signal?: 
         template: request.template,
         data: request.data,
         ...(request.locale !== undefined ? { locale: request.locale } : {}),
+        ...(request.packageId !== undefined ? { package: request.packageId } : {}),
         previewDrafts: true,
       }),
       signal,

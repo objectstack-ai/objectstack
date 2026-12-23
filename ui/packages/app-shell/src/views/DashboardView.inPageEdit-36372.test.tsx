@@ -99,13 +99,15 @@ vi.mock('../hooks/useStudioDesignGate', () => ({
 vi.mock('./metadata-admin/useMetadata', () => ({ useMetadataClient: () => client.value }));
 vi.mock('./studio-design/packages-io', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  fetchListedPackageManifests: async () => {
-    if (packages.listError) throw packages.listError;
-    return packages.listed;
-  },
   ensureCustomizationPackage: (base: string) => {
     packages.ensured.push(base);
     return packages.ensure!(base);
+  },
+}));
+vi.mock('./studio-design/packageSummaryRead', () => ({
+  fetchListedPackageSummaries: async () => {
+    if (packages.listError) throw packages.listError;
+    return packages.listed;
   },
 }));
 vi.mock('./runtime-metadata-persistence', async (importOriginal) => {
