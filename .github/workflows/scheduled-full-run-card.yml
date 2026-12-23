@@ -72,6 +72,15 @@ name: Scheduled Full Run Card
 # ⛔ A CLOSED card is never reopened. Red again after it was answered is a
 # regression, filed fresh.
 #
+# ## THE SECOND JOB: a red `Test Core` or `Test UI` on a PUSH to `main` (#43502)
+#
+# The merge queue does not run those two suites, so a push run is the first run
+# that tests a merge, and nobody watches a push run. The job `push-red` runs the
+# failed jobs once more, and files one card when they are red again. A red that
+# passes the second time files nothing. One open card, one row per red push,
+# with the pull requests of that push and the failing files. The rule, the body
+# and the self-test live in `scripts/ci/main-push-red.mjs`.
+#
 # ## What this file cannot prove about itself, and what covers that
 #
 # A `workflow_run` workflow only ever runs from the default branch, so nothing
@@ -111,8 +120,12 @@ concurrency:
   # not race, while two reds of the SAME workflow are the same card and the
   # later one carries the newer facts. ⛔ `cancel-in-progress: false` — a filer
   # cancelled between its de-dup scan and its create is how a duplicate is born.
+  # `queue: max` because every push run of `CI` on `main` joins this group too:
+  # by default only ONE run may wait, and the next arrival cancels it, so a green
+  # push could cancel the waiting reader of a red one (#43502).
   group: scheduled-full-run-card-${{ github.event.workflow_run.name }}
   cancel-in-progress: false
+  queue: max
 
 jobs:
   file:
@@ -197,4 +210,105 @@ jobs:
               echo "  a bounded issue scan that could not complete REFUSES to file rather than risk a"
               echo "  duplicate, and that refusal looks exactly like this."
             fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  push-red:
+    name: Re-run a red push once, then file the card
+    # `CI` only: the two suites this job reads live there. The conclusions are
+    # the job above's, for the same reason: a cancelled run measured nothing.
+    if: >-
+      github.event.workflow_run.name == 'CI' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      (github.event.workflow_run.conclusion == 'failure' ||
+       github.event.workflow_run.conclusion == 'timed_out')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read # the run, its jobs and their logs
+      contents: read # checkout, the push's before...after, and the compare API
+      issues: write # the card
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Read which suite is red, and whether it was run twice
+        id: judge
+        uses: actions/github-script@v9
+        with:
+          retries: 3
+          retry-exempt-status-codes: 400,401,404,422
+          script: |
+            const { judgeStep } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/ci/main-push-red.mjs`);
+            await judgeStep({ github, context, core });
+
+      # ⛔ The re-run is asked for as the fleet App, never with GITHUB_TOKEN:
+      # GitHub starts no workflow run for an event that token raises, so the
+      # `completed` event of attempt 2 might never start this workflow and a
+      # second red would go unread. Same pair and action as
+      # shard-timings-refresh.yml (#25936) and fleet-write.yml, whose
+      # `run_rerun_failed` spends the same `actions: write` on ci.yml's pull
+      # request runs. Narrowed to this repository and that one permission.
+      #
+      # `continue-on-error` on both steps, because neither may lose a red: with
+      # no token or no re-run, the card is filed at once and says so.
+      - name: Mint the fleet App token, for the re-run only
+        id: fleet
+        if: steps.judge.outputs.act == 'rerun'
+        continue-on-error: true
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ vars.OS_FLEET_APP_ID }}
+          private-key: ${{ secrets.OS_FLEET_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-actions: write # POST .../runs/{id}/rerun-failed-jobs
+
+      - name: Run the failed jobs once more
+        id: rerun
+        if: steps.judge.outputs.act == 'rerun' && steps.fleet.outcome == 'success'
+        continue-on-error: true
+        uses: actions/github-script@v9
+        with:
+          github-token: ${{ steps.fleet.outputs.token }}
+          retries: 3
+          retry-exempt-status-codes: 400,401,403,404,422
+          script: |
+            const { rerunStep } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/ci/main-push-red.mjs`);
+            await rerunStep({ github, context, core });
+
+      - name: File the card, or add this push to the open one
+        id: card
+        if: >-
+          steps.judge.outputs.act == 'file' ||
+          (steps.judge.outputs.act == 'rerun' && steps.rerun.outputs.started != 'true')
+        uses: actions/github-script@v9
+        env:
+          PUSH_RED_NOT_RERUN: >-
+            ${{ steps.fleet.outcome != 'success' && 'the fleet App token could not be minted'
+            || steps.rerun.outputs.error || 'the re-run step failed' }}
+        with:
+          retries: 3
+          retry-exempt-status-codes: 400,401,404,422
+          script: |
+            const { fileStep } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/ci/main-push-red.mjs`);
+            await fileStep({ github, context, core });
+
+      - name: Publish the verdict to the run summary
+        if: always()
+        env:
+          JUDGED: ${{ steps.judge.outputs.act }}
+          WHY: ${{ steps.judge.outputs.why }}
+          RERUN_STARTED: ${{ steps.rerun.outputs.started }}
+          CARD_ACTION: ${{ steps.card.outputs.action }}
+          CARD_NUMBER: ${{ steps.card.outputs.number }}
+          WATCHED_URL: ${{ github.event.workflow_run.html_url }}
+        run: |
+          {
+            echo "### Red push run of \`CI\` on \`main\`"
+            echo
+            echo "- Run: $WATCHED_URL"
+            echo "- Judged: ${JUDGED:-NOT READ, the first step failed; read this run's log} (${WHY:-no reason recorded})"
+            echo "- Failed jobs run once more: ${RERUN_STARTED:-no}"
+            echo "- Card: ${CARD_ACTION:-none written}${CARD_NUMBER:+ #$CARD_NUMBER}"
           } >> "$GITHUB_STEP_SUMMARY"

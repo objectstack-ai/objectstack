@@ -35,10 +35,25 @@
 //      `showcase_manager` into the package, and copies that package set into
 //      the package again, both naming it as `package` — each 200, served from
 //      the package (each answered 409 outside the closure before);
-//   4. a second export carries those sets, and a third boot, the CRM example,
-//      where the showcase app is absent, installs it through install-local:
-//      422 at the first set granting on a showcase object, pinned as
-//      observed, not as a ruling on what it should be (see the last case).
+//   4. a second export carries those sets, and a copy of the platform's own
+//      `member_default`, whose grants include objects of optional services
+//      that neither target runs.
+//
+// [#42515, ruling record 7968260606] Installing that export is all or
+// nothing. The numbers are the rows measured before the ruling (analysis on
+// the card), when the install stopped at the first refused set and left the
+// ones before it written:
+//
+//   5. app absent, a CRM example with no such package yet (row 1): one 422
+//      lists every set granting on a showcase object with every object the
+//      environment lacks, and no item is written; the same file again
+//      (row 2) answers the same;
+//   6. app absent, the named sets taken out of the file (row 4): 200, the
+//      copy of the platform's set included;
+//   7. app absent, a position name that people already hold, beside a grant
+//      no platform set carries: both are listed, nothing is written;
+//   8. app present, the export without the platform copy (row 7) and as
+//      written (row 8): 200, every item served.
 //
 // Boots fixture stacks of its own (the install-local plugin mounted on each
 // target), so it stays out of `SHARED_SHOWCASE`.
@@ -51,6 +66,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import crmStack from '@objectstack/example-crm';
 import { bootStack, type VerifyStack } from '@objectstack/verify';
 import { MarketplaceInstallLocalPlugin } from '@objectstack/cloud-connection';
+import type { IObjectQLEngine } from '@objectstack/spec/contracts';
 import { bootShowcase } from './showcase-boot.js';
 
 const ORG = 'com.objectstack.organization-customization';
@@ -64,6 +80,11 @@ const APP_GRANT_SET = 'org_probe_app_grant';
 const APP_SHIPPED_SET = 'showcase_manager';
 const COPY_OF_APP_SHIPPED = 'org_probe_copy_of_manager';
 const COPY_OF_PACKAGE_SET = 'org_probe_copy_of_app_grant';
+/** [#42515] The platform's own set; its copy grants on objects no plugin registers in either target. */
+const PLATFORM_SET = 'member_default';
+const COPY_OF_PLATFORM_SET = 'org_probe_copy_of_member';
+/** [#42515] A position name an assignment already carries on the target. */
+const HELD_POSITION = 'org_probe_held';
 
 type Answer = { status: number; body: any };
 
@@ -85,6 +106,26 @@ async function createInOrg(stack: VerifyStack, token: string, type: string, name
 const servedPackageOf = (answer: Answer): unknown =>
   answer.body?.data?._packageId ?? answer.body?.data?.packageId ?? answer.body?._packageId;
 
+/** The file without the named items, as an administrator edits it by hand. */
+function without(manifest: any, names: readonly string[]): any {
+  const keep = (items: any[] | undefined) => (items ?? []).filter((item) => !names.includes(item.name));
+  return { ...manifest, permissions: keep(manifest?.permissions), positions: keep(manifest?.positions) };
+}
+
+/** What the item read answers for each name. */
+async function readStatuses(stack: VerifyStack, token: string, items: ReadonlyArray<readonly [string, string]>): Promise<Record<string, number>> {
+  const statuses: Record<string, number> = {};
+  for (const [type, name] of items) statuses[name] = (await call(stack, token, 'GET', `/meta/${type}/${name}`)).status;
+  return statuses;
+}
+
+/** Every item of the second export. */
+const ALL_ITEMS = [
+  ['permission', SET], ['permission', APP_GRANT_SET], ['permission', COPY_OF_APP_SHIPPED],
+  ['permission', COPY_OF_PACKAGE_SET], ['permission', COPY_OF_PLATFORM_SET], ['position', POSITION],
+] as const;
+const APP_GRANTING_SETS = [APP_GRANT_SET, COPY_OF_APP_SHIPPED, COPY_OF_PACKAGE_SET];
+
 describe('dogfood: the organization customization package\'s export installs into the target\'s own package', () => {
   let storageDir: string;
   let ensured: Answer;
@@ -101,10 +142,18 @@ describe('dogfood: the organization customization package\'s export installs int
   let servedCopyOfAppShipped: Answer;
   let servedCopyOfPackageSet: Answer;
   let exportedWithAppGrants: Answer;
-  let appAbsentEnsured: Answer;
-  let appAbsentInstalled: Answer;
-  let appAbsentSet: Answer;
-  let appAbsentCopy: Answer;
+  let copyOfPlatformSet: Answer;
+  let appPresentWithoutPlatformCopy: Answer;
+  let appPresentAsWritten: Answer;
+  let appPresentReads: Record<string, number>;
+  let appAbsentFirst: Answer;
+  let appAbsentPackage: Answer;
+  let appAbsentAgain: Answer;
+  let appAbsentReads: Record<string, number>;
+  let appAbsentHeld: Answer;
+  let appAbsentHeldReads: Record<string, number>;
+  let appAbsentCorrected: Answer;
+  let appAbsentCorrectedReads: Record<string, number>;
   let appAbsentDir: string;
 
   beforeAll(async () => {
@@ -126,6 +175,8 @@ describe('dogfood: the organization customization package\'s export installs int
         { name: COPY_OF_APP_SHIPPED, label: 'Org probe copy of manager', package: ORG });
       copyOfPackageSet = await call(source, token, 'POST', `/security/permission-sets/${APP_GRANT_SET}/clone`,
         { name: COPY_OF_PACKAGE_SET, label: 'Org probe copy of app grant', package: ORG });
+      copyOfPlatformSet = await call(source, token, 'POST', `/security/permission-sets/${PLATFORM_SET}/clone`,
+        { name: COPY_OF_PLATFORM_SET, label: 'Org probe copy of member', package: ORG });
       servedCopyOfAppShipped = await call(source, token, 'GET', `/meta/permission/${COPY_OF_APP_SHIPPED}`);
       servedCopyOfPackageSet = await call(source, token, 'GET', `/meta/permission/${COPY_OF_PACKAGE_SET}`);
       exportedWithAppGrants = await call(source, token, 'GET', `/packages/${ORG}/export`);
@@ -146,6 +197,12 @@ describe('dogfood: the organization customization package\'s export installs int
       targetSet = await call(target, token, 'GET', `/meta/permission/${SET}`);
       targetPosition = await call(target, token, 'GET', `/meta/position/${POSITION}`);
       targetOwn = await call(target, token, 'GET', `/meta/position/${TARGET_OWN}`);
+
+      // [#42515] Rows 7 and 8, after the reads above.
+      const manifest = exportedWithAppGrants.body?.data;
+      appPresentWithoutPlatformCopy = await call(target, token, 'POST', ROUTE, { manifest: without(manifest, [COPY_OF_PLATFORM_SET]) });
+      appPresentAsWritten = await call(target, token, 'POST', ROUTE, { manifest });
+      appPresentReads = await readStatuses(target, token, ALL_ITEMS);
     } finally {
       await target.stop();
     }
@@ -157,10 +214,30 @@ describe('dogfood: the organization customization package\'s export installs int
     });
     try {
       const token = await appAbsent.signIn();
-      appAbsentEnsured = await call(appAbsent, token, 'POST', '/packages/ensure-organization-customization', {});
-      appAbsentInstalled = await call(appAbsent, token, 'POST', ROUTE, { manifest: exportedWithAppGrants.body?.data });
-      appAbsentSet = await call(appAbsent, token, 'GET', `/meta/permission/${APP_GRANT_SET}`);
-      appAbsentCopy = await call(appAbsent, token, 'GET', `/meta/permission/${COPY_OF_APP_SHIPPED}`);
+      const manifest = exportedWithAppGrants.body?.data;
+      // No ensure first: the package does not exist here yet.
+      appAbsentFirst = await call(appAbsent, token, 'POST', ROUTE, { manifest });
+      appAbsentPackage = await call(appAbsent, token, 'GET', `/packages/${ORG}`);
+      appAbsentAgain = await call(appAbsent, token, 'POST', ROUTE, { manifest });
+      appAbsentReads = await readStatuses(appAbsent, token, ALL_ITEMS);
+
+      const ql = appAbsent.kernel.getService<IObjectQLEngine>('objectql');
+      const system = { context: { isSystem: true } };
+      const [user] = await ql.find('sys_user', { limit: 1, ...system });
+      await ql.insert('sys_user_position', { user_id: user.id, position: HELD_POSITION }, system);
+      const corrected = without(manifest, APP_GRANTING_SETS);
+      appAbsentHeld = await call(appAbsent, token, 'POST', ROUTE, {
+        manifest: {
+          ...corrected,
+          permissions: corrected.permissions.map((set: any) => (set.name === COPY_OF_PLATFORM_SET
+            ? { ...set, objects: { ...set.objects, org_probe_gone: { allowRead: true } } } : set)),
+          positions: [...corrected.positions, { name: HELD_POSITION, label: 'Org probe held' }],
+        },
+      });
+      appAbsentHeldReads = await readStatuses(appAbsent, token, [...ALL_ITEMS, ['position', HELD_POSITION]]);
+
+      appAbsentCorrected = await call(appAbsent, token, 'POST', ROUTE, { manifest: corrected });
+      appAbsentCorrectedReads = await readStatuses(appAbsent, token, ALL_ITEMS);
     } finally {
       await appAbsent.stop();
     }
@@ -231,26 +308,69 @@ describe('dogfood: the organization customization package\'s export installs int
       expect.arrayContaining([APP_GRANT_SET, COPY_OF_APP_SHIPPED, COPY_OF_PACKAGE_SET]));
   });
 
-  // Observed, and pinned as observed (not a ruling on what it should be):
-  // the install door judges each set as a save does, and a grant on an object
-  // no package registers there is refused. So the install stops at the first
-  // set granting on the showcase's object, 422 INVALID_METADATA; the items
-  // written before it stay published, and the rest, the position among them,
-  // are not written. The copies' own save is told their grants are inherited
-  // (`inheritedGrantObjects`); an install of their export is not.
-  it('[#40333] app absent: the export holding sets that grant on the showcase\'s objects stops at the first such set, 422', () => {
-    expect(appAbsentEnsured.status, JSON.stringify(appAbsentEnsured.body)).toBe(201);
-    expect(appAbsentInstalled.status, JSON.stringify(appAbsentInstalled.body)).toBe(422);
-    expect(appAbsentInstalled.body?.error?.code).toBe('INVALID_METADATA');
-    const details = appAbsentInstalled.body?.error?.details;
-    expect(details?.failed).toMatchObject({ type: 'permission', name: APP_GRANT_SET });
-    expect(details?.written).toEqual(expect.arrayContaining([{ type: 'permission', name: SET }]));
-    expect(details?.notWritten).toEqual(expect.arrayContaining([
-      { type: 'permission', name: COPY_OF_APP_SHIPPED },
-      { type: 'permission', name: COPY_OF_PACKAGE_SET },
-      { type: 'position', name: POSITION },
-    ]));
-    expect(appAbsentSet.status, JSON.stringify(appAbsentSet.body)).toBe(404);
-    expect(appAbsentCopy.status, JSON.stringify(appAbsentCopy.body)).toBe(404);
+  const refusedOf = (answer: Answer): any[] => answer.body?.error?.details?.refused ?? [];
+  const everyRead = (status: number, items: ReadonlyArray<readonly [string, string]> = ALL_ITEMS) =>
+    Object.fromEntries(items.map(([, name]) => [name, status]));
+
+  it('[#42515] source: a copy of the platform\'s own set lands in the package, and grants on objects nothing registers here', () => {
+    expect(copyOfPlatformSet.status, JSON.stringify(copyOfPlatformSet.body)).toBe(200);
+    expect(copyOfPlatformSet.body?.data?.permissionSet?.objects).toHaveProperty('sys_comment');
+    expect((exportedWithAppGrants.body?.data?.permissions ?? []).map((p: any) => p.name)).toContain(COPY_OF_PLATFORM_SET);
+  });
+
+  it('[#42515] app absent, row 1: one 422 lists every such set with every object missing here, and no item is written', () => {
+    expect(appAbsentFirst.status, JSON.stringify(appAbsentFirst.body)).toBe(422);
+    const { code, message, details } = appAbsentFirst.body?.error ?? {};
+    expect(code).toBe('INVALID_METADATA');
+    expect(Object.keys(details)).toEqual(['refused']);
+    // Every one of them, and not the copy of the platform's set.
+    expect(refusedOf(appAbsentFirst).map((r) => r.name).sort()).toEqual([...APP_GRANTING_SETS].sort());
+    const sent = new Map<string, any>((exportedWithAppGrants.body?.data?.permissions ?? []).map((p: any) => [p.name, p]));
+    for (const refused of refusedOf(appAbsentFirst)) {
+      expect(refused, refused.name).toMatchObject({ type: 'permission', code: 'INVALID_METADATA' });
+      const showcaseObjects = Object.keys(sent.get(refused.name).objects).filter((o) => o.startsWith('showcase_'));
+      expect(showcaseObjects.length, refused.name).toBeGreaterThan(0);
+      expect(refused.missingObjects, refused.name).toEqual(expect.arrayContaining(showcaseObjects));
+      for (const text of [refused.name, ...refused.missingObjects]) expect(message).toContain(text);
+    }
+    expect(message).toMatch(/Install the app .*, or take the named permission sets, or their grants on those objects, out of the file/);
+    // The missing objects are all the save door refuses in these sets.
+    expect(message).not.toContain('Correct the');
+    expect(appAbsentReads).toEqual(everyRead(404));
+  });
+
+  it('[#42515] app absent, rows 1 and 2: the package the first try created is empty and said so; the second try answers the same list', () => {
+    expect(appAbsentFirst.body?.error?.message).toContain('No position and no permission set was written.');
+    expect(appAbsentFirst.body?.error?.message).toContain('created and is empty');
+    expect(appAbsentPackage.status, JSON.stringify(appAbsentPackage.body)).toBe(200);
+    expect(appAbsentAgain.status, JSON.stringify(appAbsentAgain.body)).toBe(422);
+    expect(refusedOf(appAbsentAgain)).toEqual(refusedOf(appAbsentFirst));
+    expect(appAbsentAgain.body?.error?.message).toContain('Nothing was installed or written.');
+  });
+
+  it('[#42515] app absent: a held position name and a grant no platform set carries are listed together, and nothing is written', () => {
+    expect(appAbsentHeld.status, JSON.stringify(appAbsentHeld.body)).toBe(422);
+    expect(refusedOf(appAbsentHeld).map((r) => [r.type, r.name, r.code, r.missingObjects])).toEqual([
+      // The platform's own missing objects are accepted; the one added by hand is not.
+      ['permission', COPY_OF_PLATFORM_SET, 'INVALID_METADATA', ['org_probe_gone']],
+      ['position', HELD_POSITION, 'RESOURCE_CONFLICT', undefined],
+    ]);
+    expect(appAbsentHeldReads).toEqual(everyRead(404, [...ALL_ITEMS, ['position', HELD_POSITION]]));
+  });
+
+  it('[#42515] app absent, row 4: the named sets taken out of the file, the rest installs, the platform copy included', () => {
+    expect(appAbsentCorrected.status, JSON.stringify(appAbsentCorrected.body)).toBe(200);
+    expect(appAbsentCorrected.body?.data?.writtenCount).toBe(3);
+    expect(appAbsentCorrectedReads).toEqual({
+      ...everyRead(200), ...Object.fromEntries(APP_GRANTING_SETS.map((name) => [name, 404])),
+    });
+  });
+
+  it('[#42515] app present, rows 7 and 8: the export installs without the platform copy, and as written', () => {
+    expect(appPresentWithoutPlatformCopy.status, JSON.stringify(appPresentWithoutPlatformCopy.body)).toBe(200);
+    expect(appPresentWithoutPlatformCopy.body?.data?.writtenCount).toBe(5);
+    expect(appPresentAsWritten.status, JSON.stringify(appPresentAsWritten.body)).toBe(200);
+    expect(appPresentAsWritten.body?.data?.writtenCount).toBe(6);
+    expect(appPresentReads).toEqual(everyRead(200));
   });
 });

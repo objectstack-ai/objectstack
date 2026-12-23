@@ -81,9 +81,11 @@ may be inline markdown or a path to a `.md` file next to the manifest; HotCRM's
 `README.zh-CN.md` is a path, read at publish time. Add one entry per locale you
 list in.
 
-The Console picks the entry for the viewer's language — the exact locale, then
-the bare language (`zh` reaches `zh-CN`), then `en` — and falls back to the base
-columns for a missing key. The per-locale shape is the
+The Console picks the entry for the viewer's language: the exact locale, then an
+entry in the same Chinese script (a `zh-HK` viewer reads `zh-TW` before `zh-CN`),
+then the bare language, then the language's other entries, then `en`. A key that
+entry leaves out comes from the next one, and last from the base columns. The
+per-locale shape is the
 [`translations` entry of CreatePackageRequest](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/marketplace/package.md).
 
 <Callout type="warn">
