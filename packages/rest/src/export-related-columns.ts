@@ -41,7 +41,6 @@
 
 import {
   buildFieldMetaMap,
-  headerLabel,
   referenceFieldNames,
   type ExportCellMeta,
 } from './export-format.js';
@@ -130,7 +129,7 @@ export async function planRelatedColumns(
     out.set(name, {
       ...tail,
       name,
-      label: `${headerLabel(lookup, metaMap)}${LABEL_SEPARATOR}${headerLabel(field, target)}`,
+      label: `${listLabel(lookup, head)}${LABEL_SEPARATOR}${listLabel(field, tail)}`,
     });
   }
 
@@ -226,6 +225,15 @@ async function readableFieldTest(
   } catch {
     return () => true;
   }
+}
+
+/**
+ * A field's label as the list's header writes it: a field that declares none by
+ * its name read as words (`dock_no` as `Dock no`), as `relatedColumns.tsx` in
+ * `@object-ui/plugin-grid` does.
+ */
+function listLabel(name: string, meta: ExportCellMeta): string {
+  return meta.label || name.charAt(0).toUpperCase() + name.slice(1).replace(/_/g, ' ');
 }
 
 function isRelatedHead(meta: ExportCellMeta | undefined): meta is ExportCellMeta & { reference: string } {

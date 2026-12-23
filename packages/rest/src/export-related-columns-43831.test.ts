@@ -81,6 +81,7 @@ const OBJECTS = [
     fields: {
       title: { name: 'title', type: 'text', label: 'Title' },
       city: { name: 'city', type: 'text', label: 'City' },
+      dock_no: { name: 'dock_no', type: 'text' },
       door_code: { name: 'door_code', type: 'text', label: 'Door code' },
     },
   },
@@ -92,6 +93,7 @@ const OBJECTS = [
       partner: { name: 'partner', type: 'lookup', label: 'Partner', reference: 'erc_account', referenceNameVisible: true },
       vault: { name: 'vault', type: 'lookup', label: 'Vault', reference: 'erc_vault' },
       site: { name: 'site', type: 'lookup', label: 'Site', reference: 'erc_site' },
+      ship_to: { name: 'ship_to', type: 'lookup', reference: 'erc_account' },
       members: { name: 'members', type: 'lookup', label: 'Members', reference: 'erc_account', multiple: true },
       owner_user: { name: 'owner_user', type: 'user', label: 'Owner' },
       approver: { name: 'approver', type: 'lookup', label: 'Approver', reference: 'sys_user' },
@@ -272,6 +274,11 @@ describe('[#43831] a related column is written as the related field is', () => {
 
   it('beside its own lookup, which is still named by its title; a formula field too', async () => {
     expect((await csv('account,account.headline')).slice(1, 4)).toEqual([['Acme', 'Acme / NA'], ['Bare', 'Bare / NA'], ['', '']]);
+  });
+
+  it('a field with no label is headed as the list heads it, by its name read as words', async () => {
+    caller = SYS_CTX; // exports the sites
+    expect((await csv('ship_to.industry,site.dock_no'))[0]).toEqual(['Ship to › Industry', 'Site › Dock no']);
   });
 
   it('zero rows: the header row stands', async () => {
@@ -496,7 +503,7 @@ describe('[#43831] the read', () => {
   });
 
   it('without a related column asks what it always asked, columns named or not', async () => {
-    const whole = Object.fromEntries(['account', 'partner', 'vault', 'site', 'members', 'owner_user', 'approver'].map((r) => [r, { object: r }]));
+    const whole = Object.fromEntries(['account', 'partner', 'vault', 'site', 'ship_to', 'members', 'owner_user', 'approver'].map((r) => [r, { object: r }]));
     for (const query of [{}, { fields: 'name,account' }]) {
       findData.mockClear();
       await ask(query);
