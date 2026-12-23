@@ -1765,12 +1765,12 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_calendar_feed: {
-    label: "日曆訂閱",
-    pluralLabel: "日曆訂閱",
+    label: "行事曆訂閱",
+    pluralLabel: "行事曆訂閱",
     description: "Private calendar subscription links. Each link shows one calendar view in a calendar app, with its owner's access.",
     fields: {
       id: {
-        label: "日曆訂閱 ID"
+        label: "行事曆訂閱 ID"
       },
       created_at: {
         label: "建立時間"
@@ -1821,30 +1821,30 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       mine: {
-        label: "我的日曆訂閱",
+        label: "我的行事曆訂閱",
         emptyState: {
-          title: "你還沒有日曆訂閱",
-          message: "開啟一個日曆檢視，選擇「訂閱到日曆」，即可取得供日曆應用程式使用的私人連結。"
+          title: "你還沒有行事曆訂閱",
+          message: "開啟一個日曆檢視，選擇「訂閱到日曆」，即可取得供行事曆應用程式使用的私人連結。"
         }
       }
     },
     _actions: {
       reset_calendar_feed: {
         label: "重置連結",
-        confirmText: "重置這個日曆連結？舊連結會立即失效，用它訂閱的日曆應用程式將停止更新，直到你用新連結重新訂閱。",
+        confirmText: "重置這個行事曆連結？舊連結會立即失效，用它訂閱的行事曆應用程式將停止更新，直到你用新連結重新訂閱。",
         resultDialog: {
-          title: "新的日曆連結",
+          title: "新的行事曆連結",
           description: "請立即複製新連結，它只顯示這一次。任何取得連結的人都能看到這些日程，請勿轉寄。",
           acknowledge: "我已複製連結",
           fields: {
-            url: "日曆連結"
+            url: "行事曆連結"
           }
         }
       },
       delete_calendar_feed: {
         label: "刪除連結",
-        confirmText: "刪除這個日曆連結？用它訂閱的日曆應用程式會立即停止更新。",
-        successMessage: "日曆連結已刪除"
+        confirmText: "刪除這個行事曆連結？用它訂閱的行事曆應用程式會立即停止更新。",
+        successMessage: "行事曆連結已刪除"
       }
     }
   },
