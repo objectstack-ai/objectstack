@@ -2090,6 +2090,14 @@ describe('[ADR-0131 D2] declared sharing rules are read from the registry, never
       expect(listed.map((r) => [r.id, r.organization_id])).toEqual([['srule_a', 'org_a'], [DECLARED.name, 'org_b']]);
     });
 
+    it('a row of the declared name answers for its organization however many others hold the name', async () => {
+      // One row per organization, org_a's after more than one bounded read returns (#39764).
+      const held = (i: number, organization_id: string) => ({ id: `srule_${String(i).padStart(6, '0')}`, organization_id, name: DECLARED.name, active: false });
+      h.engine._tables.sys_sharing_rule = [...Array.from({ length: 100_000 }, (_, i) => held(i, `org_${i}`)), held(100_000, 'org_a')];
+      const served = await h.rules.listEveryRule({ activeOnly: true }, BOOT);
+      expect(served.map((r) => [r.id, r.organization_id])).toEqual([[DECLARED.name, 'org_b']]);
+    });
+
     it('the sweep keeps each organization’s served grants and revokes a grant in an organization no projection serves', async () => {
       await h.rules.evaluateRule(DECLARED.name, BOOT);
       h.rules.setDeclaredRuleScopes(['org_a']);
