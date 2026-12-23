@@ -5,9 +5,9 @@
  * runs after a record change reach, through a `subflow` / `map` node, an
  * inline outbound call that is retried?
  *
- * The record-change trigger awaits an after-trigger run inside the save's hook
- * handler, and a `subflow` / `map` node awaits its child, so the child's work
- * is on the save's path too. Ruling 6810500711, letter D: the record save
+ * The save waits for an after-trigger run, which starts once the save's unit of
+ * work has committed (#42804), and a `subflow` / `map` node awaits its child, so
+ * the child's work is on the save's path too. Ruling 6810500711, letter D: the record save
  * never waits on an external system. The after-save judge
  * (`validateAfterSaveInlineRetry` in `flow-registration-checks.ts`) refuses an
  * inline call retried in the flow's OWN graph at registration. It cannot see

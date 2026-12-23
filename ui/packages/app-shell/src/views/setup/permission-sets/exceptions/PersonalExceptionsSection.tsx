@@ -24,7 +24,8 @@
  *    has ended gets a fresh row in its place, in one atomic batch
  *    (`planException`, `planReAdd`).
  *  - 补填到期, on a row an administrator wrote with no end, updates its
- *    `valid_until` (and its reason, when one is typed).
+ *    `valid_until` (and its reason, when one is typed). A set the account was
+ *    created with has no end by design and is not asked for one.
  *  - 提前结束 asks, then sets `valid_until` to now: the row ends, it is not
  *    deleted, the meaning an ended member row has.
  *  - A row the platform maintains (`isSystemPermissionSetGrant`) is listed as
@@ -58,6 +59,7 @@ import {
   cn,
 } from '@object-ui/components';
 import { useAuth } from '@object-ui/auth';
+import { AdministratorCapabilityNotice } from '@object-ui/fields';
 import { resolveAffordance, type SchemaLike } from '@object-ui/core';
 import { useLocalization } from '@object-ui/i18n';
 import { usePermissions } from '@object-ui/permissions';
@@ -114,6 +116,8 @@ export interface PersonalExceptionsSectionProps {
   packageId: string | null;
   /** The words for what makes the set high privilege, or `null` when it is not. */
   highPrivilege: string | null;
+  /** The set carries the capability whose holder counts as an administrator: the add dialog says so. */
+  administrator?: boolean;
   /** Re-read the page's served sets after a write, so the served counts follow. */
   onChanged?: () => void | Promise<void>;
 }
@@ -131,6 +135,7 @@ export function PersonalExceptionsSection({
   setLabel,
   packageId,
   highPrivilege,
+  administrator = false,
   onChanged,
 }: PersonalExceptionsSectionProps): React.ReactElement {
   const adapter = useAdapter() as unknown as DataSource | null;
@@ -436,6 +441,7 @@ export function PersonalExceptionsSection({
         <AddExceptionDialog
           setLabel={setLabel}
           highPrivilege={highPrivilege}
+          administrator={administrator}
           zone={zone}
           nowMs={nowMs}
           loadCandidates={() => readCandidates(adapter, { organizationId: memberOrganization, holding, unitsRegistered })}
@@ -465,7 +471,7 @@ export function PersonalExceptionsSection({
   );
 }
 
-/** The end column: system grants, legacy rows with no end (marked), an end soon (marked), a start later. */
+/** The end column: system grants, legacy rows with no end (marked), sets the account was created with (not marked), an end soon (marked), a start later. */
 function Until({ row, nowMs, zone, c }: { row: ExceptionRow; nowMs: number; zone: string; c: PermissionSetsC }): React.ReactElement {
   const soon = 'text-amber-700 dark:text-amber-400';
   if (row.system) return <span className="text-muted-foreground">{c('ex.system')}</span>;
@@ -473,6 +479,14 @@ function Until({ row, nowMs, zone, c }: { row: ExceptionRow; nowMs: number; zone
     statusOf(row, nowMs) === 'scheduled' && row.validFrom !== null ? (
       <span className="mr-1 text-muted-foreground">{c('ex.from', { date: dayOf(row.validFrom, zone) })}</span>
     ) : null;
+  if (row.validUntil === null && !isLegacyOpenEnded(row)) {
+    return (
+      <span className="text-muted-foreground" data-testid="permission-set-exception-account-creation">
+        {from}
+        {c('ex.atCreation')}
+      </span>
+    );
+  }
   if (row.validUntil === null) {
     return (
       <span className={cn('whitespace-nowrap', soon)} data-testid="permission-set-exception-no-end">
@@ -581,6 +595,7 @@ function EndDayInput({
 function AddExceptionDialog({
   setLabel,
   highPrivilege,
+  administrator,
   zone,
   nowMs,
   loadCandidates,
@@ -589,6 +604,7 @@ function AddExceptionDialog({
 }: {
   setLabel: string;
   highPrivilege: string | null;
+  administrator: boolean;
   zone: string;
   nowMs: number;
   loadCandidates: () => Promise<MemberCandidates>;
@@ -725,6 +741,7 @@ function AddExceptionDialog({
               {c('ex.addHigh', { what: highPrivilege })}
             </p>
           )}
+          {administrator && <AdministratorCapabilityNotice />}
           <p className="text-xs text-muted-foreground">{c('ex.addWhere')}</p>
 
           {tried && missingText && (

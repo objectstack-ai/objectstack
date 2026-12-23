@@ -43,12 +43,16 @@ export function databaseSessionLockPgKey(name: string): string {
  * The MySQL `GET_LOCK` name of the lock `name` on one database: `name`, a colon
  * and the first 32 hex digits of SHA-256 of the database's name. A `GET_LOCK`
  * name is server-wide, so a lock that guards one database has to name it
- * ({@link DatabaseSessionLockWait.perDatabase}).
+ * ({@link DatabaseSessionLockRunOptions.perDatabase}).
  *
  * A digest, not the name itself: MySQL refuses a lock name past 64 characters
  * and a database name alone may be 64, and it compares lock names without
  * case while a server on a case-sensitive file system keeps `App` and `app`
  * apart. `name` may be up to 31 characters.
+ *
+ * `database` is the name as the server folds it: in lower case where
+ * `lower_case_table_names` is not 0, as `scopeToDatabase` asks for it. A tool
+ * that passes another spelling there computes a name no session holds.
  *
  * ⛔ Never derived from anything else: every process on one database must
  * arrive at the same name.
@@ -90,7 +94,7 @@ export interface DatabaseSessionLock {
  * — the liveness probe ({@link DatabaseSessionLock.isHeld}), the unlock
  * statement, and the close of the raw connection — and on the ACQUIRE side
  * each statement sent to take the lock — the question which database the
- * session is on ({@link DatabaseSessionLockWait.perDatabase}), the run's marker, the try, the check
+ * session is on ({@link DatabaseSessionLockRunOptions.perDatabase}), the run's marker, the try, the check
  * that the run already holds the lock there, and Postgres's `lock_timeout`
  * setting. The blocking wait gets the caller's wait on top of it
  * ({@link acquireDatabaseSessionLock}).
@@ -138,21 +142,31 @@ async function withinAnswerTime<T>(step: Promise<T>, ms: number = DATABASE_SESSI
   }
 }
 
-/**
- * The options of a lock that one run takes on several datasources under one
- * name ({@link tryDatabaseSessionLock}, {@link acquireDatabaseSessionLock}).
- */
+/** What a lock guards and what its run already holds, for {@link tryDatabaseSessionLock} and {@link acquireDatabaseSessionLock} alike. */
 export interface DatabaseSessionLockRunOptions {
+  /**
+   * The lock guards ONE database, not every database that shares its server.
+   * It changes MySQL only, where a `GET_LOCK` name is server-wide: the lock is
+   * taken under {@link databaseSessionLockMysqlName}, so sessions on two
+   * databases never exclude each other, for one more statement (the session
+   * asks which database it is on). A Postgres advisory lock is database-wide
+   * already, and its key does not change.
+   *
+   * ⛔ Every taker of one lock passes the same answer, the one that tries and
+   * the one that waits alike: with and without it are two names on MySQL, and
+   * two names exclude nothing.
+   */
+  readonly perDatabase?: boolean;
   /**
    * The locks of the same name this run already holds on other datasources,
    * each taken with this option too. Passing it — empty for the run's first —
    * marks the new session as the run's, so that a later lock of the run can
    * tell it from another holder.
    *
-   * Two datasources can reach one lock namespace: a Postgres advisory lock is
+   * Two datasources can reach one lock: a Postgres advisory lock is
    * database-wide and a MySQL `GET_LOCK` name server-wide, so two datasources
-   * on one Postgres database, or on two schemas of one MySQL server, share the
-   * lock while each opens its own session. Without this, the run's second
+   * on one database, or, without {@link perDatabase}, on two databases of one
+   * MySQL server, share the lock while each opens its own session. Without this, the run's second
    * session finds the lock held — by the run's first — and the run contends
    * with itself for good. With it, a lock found held is first checked against
    * these: when one of them holds it in the same namespace, the new session is
@@ -408,6 +422,7 @@ export async function tryDatabaseSessionLock(
   let own: DatabaseSessionLock | undefined;
   let locked: boolean;
   try {
+    if (options.perDatabase) await session.scopeToDatabase();
     if (options.ownLocks) marker = await session.mark();
     locked = await session.tryLock();
     if (!locked && options.ownLocks) own = await session.heldAmong(options.ownLocks);
@@ -424,7 +439,7 @@ export async function tryDatabaseSessionLock(
 
 /** How a waiting lock speaks: its one wait line and its refusal are the caller's words. */
 export interface DatabaseSessionLockWait extends DatabaseSessionLockRunOptions {
-  /** The lock's name: MySQL's `GET_LOCK` name (see {@link perDatabase}), and the source of its Postgres key. */
+  /** The lock's name: MySQL's `GET_LOCK` name (see {@link DatabaseSessionLockRunOptions.perDatabase}), and the source of its Postgres key. */
   readonly name: string;
   /** How long to wait for another session to let go before refusing. */
   readonly waitMs: number;
@@ -433,18 +448,9 @@ export interface DatabaseSessionLockWait extends DatabaseSessionLockRunOptions {
   /**
    * The error thrown when the wait runs out; this run then did nothing under
    * the lock. `lockName` is the name the lock was asked for by: `name`, or on
-   * MySQL with {@link perDatabase} the name of this database's own lock.
+   * MySQL with `perDatabase` the name of this database's own lock.
    */
   refuse(lockName: string): Error;
-  /**
-   * The lock guards ONE database, not every database that shares its server.
-   * It changes MySQL only, where a `GET_LOCK` name is server-wide: the lock is
-   * taken under {@link databaseSessionLockMysqlName}, so sessions on two
-   * databases never wait for each other, for one more statement (the session
-   * asks which database it is on). A Postgres advisory lock is database-wide
-   * already, and its key does not change.
-   */
-  readonly perDatabase?: boolean;
 }
 
 /**

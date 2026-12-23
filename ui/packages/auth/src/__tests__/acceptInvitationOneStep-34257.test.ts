@@ -50,6 +50,19 @@ describe('acceptInvitationOneStep (#34257)', () => {
     });
   });
 
+  it('a refusal keeps its details, which name the cause (objectstack#43177)', async () => {
+    const { client } = clientAnswering(400, {
+      code: 'PASSWORD_POLICY_VIOLATION',
+      message: 'no',
+      details: { cause: 'dev_seed_password' },
+    });
+    await expect(client.acceptInvitationOneStep({ invitationId: 'inv_1', proof: 'p' })).rejects.toMatchObject({
+      code: 'PASSWORD_POLICY_VIOLATION',
+      status: 400,
+      details: { cause: 'dev_seed_password' },
+    });
+  });
+
   it('an answer outside the outcome vocabulary rejects', async () => {
     const { client } = clientAnswering(200, { success: true, data: { outcome: 'something_else' } });
     await expect(client.acceptInvitationOneStep({ invitationId: 'inv_1', proof: 'p' })).rejects.toThrow(

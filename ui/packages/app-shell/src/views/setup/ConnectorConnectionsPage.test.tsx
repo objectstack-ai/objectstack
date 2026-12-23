@@ -35,6 +35,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import React from 'react';
 import { MemoryRouter } from 'react-router-dom';
+import { LocalizationProvider } from '@object-ui/i18n';
 import type { ConnectorConnectionState } from '@objectstack/spec/contracts';
 
 import { ConnectorConnectionsPage } from './ConnectorConnectionsPage';
@@ -457,5 +458,30 @@ describe('an installer-supplied OAuth client', () => {
     fireEvent.click(within(row('hubspot')).getByRole('button', { name: 'Reconnect' }));
     expect(screen.queryByTestId('connector-client-form')).toBeNull();
     expect(screen.queryByTestId('connection-client-hubspot')).toBeNull();
+  });
+});
+
+// The browser is in UTC, the zone the suite runs in; the workspace is in Shanghai.
+describe('times in the workspace zone (objectstack#43098)', () => {
+  it('the connect and token-renewal times; one that is not a time is shown as it came', async () => {
+    answer('GET', door('hubspot'), {
+      status: 200,
+      body: envelope(state('hubspot', { status: 'connected', connectedAt: '2026-12-21T21:04:05.000Z', expiresAt: '2026-12-31T16:30:00.000Z' })),
+    });
+    answer('GET', door('notion'), { status: 200, body: envelope(state('notion', { status: 'connected', connectedAt: 'some day' })) });
+    const page = (timezone: string | undefined) => (
+      <LocalizationProvider value={{ locale: 'en-US', timezone }}>
+        <MemoryRouter>
+          <ConnectorConnectionsPage pollMs={10} />
+        </MemoryRouter>
+      </LocalizationProvider>
+    );
+    const view = render(page(undefined));
+    await screen.findByTestId('connection-row-hubspot');
+    expect(row('hubspot')).toHaveTextContent('Connected 12/21/2026, 9:04:05 PM');
+    view.rerender(page('Asia/Shanghai'));
+    expect(row('hubspot')).toHaveTextContent('Connected 12/22/2026, 5:04:05 AM');
+    expect(row('hubspot')).toHaveTextContent('Access token renews by 1/1/2027, 12:30:00 AM');
+    expect(row('notion')).toHaveTextContent('Connected some day');
   });
 });

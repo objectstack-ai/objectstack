@@ -1386,7 +1386,7 @@ describe('Send back for revision (ADR-0044)', () => {
 
         expect(await offered(req.id)).toEqual([false, false]);
         await expect(service.sendBack(req.id, { actorId: 'u1', comment: 'rework' }, asUser('u1')))
-          .rejects.toThrow(/no 'revise' out-edge.* serves requests opened after it\./);
+          .rejects.toThrow(/no 'revise' out-edge.* as long as that version can still be found, and in the registered flow otherwise\./);
         await expectUntouched(req.id, runId);
 
         expect((await service.decide(req.id, { decision: 'approve', actorId: 'u1' }, asUser('u1'))).resumed).toBe(true);

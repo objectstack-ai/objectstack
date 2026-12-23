@@ -99,14 +99,13 @@
 - 带 `outcome_branch`(认领分支)、显式 `model`、`title`(`⚡ <车道> #<单号> <短语>`,⛔ 不叫 os-dev)。
 - 二、派发词必带自驱条款:云会话回合一完即停摆,合法终点仅推送加终报、硬阻塞详报。
 - 取舍自记 `open_questions`,产品行为/契约报 fork;姊妹仓未 attach 够不着,跨仓跟进卡 PM 代立。
-- 三、交付通道:dev 自开 draft PR(`Fixes #<n>` 只写正文,`partof-closing-keyword` RULE 2,含验证记录)。
+- 三、交付通道:dev 照 `os-dev.md` 资源纪律 5 自开 draft PR(`Fixes #<n>` 只写正文,`partof-closing-keyword` RULE 2,含验证记录)。
 - trigger 定时会话维持降级通道:推送 outcome branch,终报走最后一条会话消息,PM 代开 draft PR。
-- 四、draft PR 一存在即 `subscribe_pr_activity`(硬步骤);`get_session` 读状态,IDLE 且未推送即停摆。
+- 四、draft PR 一存在即 `subscribe_pr_activity`(硬步骤);`get_session` 读状态,IDLE 且无 PR 无报告即停摆。
 - poke 用绑会话触发器:`create_trigger` 带 `persistent_session_id` 加 `fire_trigger`,用后删。
 - 巡检退为兜底心跳,只补订阅盲区:会话停摆、未开 PR 的分支、姊妹仓动静。
 - roster 不可达与 `SendMessage` 同裁,`ListAgents` 同列不到,⛔ 不复测。
-- 会话句柄按账号作用域:三个会话工具对另一账号建的会话一律答 `not found`。
-- 该答案与不存在不可区分,⛔ 不读作死亡信号;活性只认 GitHub 产出,draft-PR 即交报为此。
+- 会话句柄按账号作用域:三个会话工具对另一账号建的会话一律答 `not found`。该答案与不存在不可区分,⛔ 不读作死亡信号;活性只认 GitHub 产出:未开 PR 读分支末推,开后读 PR。
 - 五、桌面 `start_session`(`target: cloud`)实测六异。① 克隆发起会话所记分支,已删即开局死:
 - 先推同名指针分支(= `origin/main`),⛔ 不提交其上;复核 `get_session`→`branch`、`ls-remote --heads`。
 - ② `model`/`effort` 同 trigger 流不可指:继承发起席位档,认领写明;低于定档节给卡值 ⇒ 从达值会话发起或不走此流。
@@ -133,7 +132,7 @@
 - worktree 照建;线程读 `os-dev.md`、派发令、卡与全部评论,⛔ 不读 `SKILL.md`;references 按需读。
 - 平台分支收不下的提交推 `-wip` 备份分支:照 `os-dev.md` 资源纪律 5。
 - 交回:PR 与报告落地后给席位线程发一条消息(PR、head、报告要点);L1/L2 期线程不关,接 FAIL。
-- 线程每推后 10 分钟核 Actions 已起、非 `dirty`(冲突 PR 不起 CI),否则合 main 重推;等 CI 必留 `send_later` ≤30分钟兜底。
+- 线程 PR 开后每推后 10 分钟核 Actions 已起、非 `dirty`(冲突 PR 不起 CI),否则合 main 重推;等 CI 必留 `send_later` ≤30分钟兜底。
 - 席每轮读在飞卡 PR `pr-state.mjs`:推后 30 分钟零 Actions、`dirty`、2h 无推无报 ⇒ 当轮叫醒线程,⛔ 互等。
 - PR 正文由线程自改(中继 `issue_patch`)再报要点,⛔ 不请席或区代发;线程已关才代改。
 
@@ -155,13 +154,12 @@
 
 ## 接手中断的 dev(worktree 接手协议)
 
-- 派第二个 dev 上别人的分支前先读三处:远程分支头(`git ls-remote`)、该分支最后推送时刻。
-- 第三处是卡上最新 `os-dev-report` 的时刻;任一落在云端收集边界内 ⇒ ⛔ 不派第二个 dev。
-- 改在该 PR 上留言唤醒它自己的 dev(云端 dev 订阅自己的 PR),满一个边界的静默才走接手。
+- 派第二个 dev 上别人的分支前先读三处:远程分支头(`git ls-remote`)、该分支最后推送时刻、卡上最新 `os-dev-report` 的时刻;任一落在云端收集边界内 ⇒ ⛔ 不派第二个 dev。
+- 改在该 PR 上留言唤醒它自己的 dev(云端 dev 订阅自己的 PR;无 PR 则探活),满一个边界的静默才走接手。
 - PM 会话已死 ⛔ 不推导其 dev 已死;死后恢复查三态:远程 `ls-remote`、仅容器磁盘、真没了。
 - 账号封禁即死会话:接手者重认领,消失的记录(认领/L1/L2/裁决)按正文行在当前 head 重出。
 - 只查远程会令下一个 dev 从零开始;捡到的工作一律标 UNVERIFIED 交接,不丢弃也不继承。
-- worktree 已存在 ⇒ ⛔ 不要新建,`cd` 进去接着做,第二个 worktree 会劈开工作。
+- worktree 已存在 ⇒ ⛔ 不要新建,`cd` 进去接着做。
 - 先读全部既有提交与未提交改动,逐 hunk 决定保留或修正:既不推倒重来也不盲信。
 - 把死 agent 没跑完的验证完整重跑并报真实输出。
 - assignee、认领评论与分支全部不动:这是既有认领的延续,不是新认领。
@@ -189,7 +187,7 @@
 ## 直接验收兜底
 
 - 验收动作:逐文件核对 diff 与认领申报的文件面。
-- 对照 `origin/main` 复核 PR 正文的前提声明与验证叙述,L1 清单其余判据不减。
+- 对照 `origin/main` 复核 PR 正文的前提声明与验证叙述。
 
 ## 派发词构造细则
 

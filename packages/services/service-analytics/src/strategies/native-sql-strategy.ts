@@ -78,7 +78,7 @@ import {
 } from '../dataset-group-count.js';
 // [#20889] What each aggregate function ANSWERS, and the `'number'` presenter —
 // the rule `driver-sql`'s own `aggregate()` applies, defined once in core.
-import { AGGREGATE_ANSWER_KIND, presentAsNumber } from '@objectstack/core';
+import { AGGREGATE_ANSWER_KIND, presentAsNumber, presentRecordKey } from '@objectstack/core';
 // [#21042] What each aggregate's operand accumulates in, the PostgreSQL
 // boolean-aggregand cast, and the one column-class predicate both read — the
 // operand rule `driver-sql`'s own `aggregate()` applies, defined once in core.
@@ -1459,6 +1459,7 @@ export class NativeSQLStrategy implements AnalyticsStrategy {
     // place, as the driver presents its own.
     const declaredType = (ctx as DatasetScopedStrategyContext).declaredFieldType;
     const referenceOf = relationshipReferenceOf(ctx);
+    const recordKeyMeasures = new Set<string>();
     const numberMeasures = (query.measures ?? []).filter((member) => {
       if (durationOf(member)) return true;
       const measure = this.lookupMember(cube, member, 'measure');
@@ -1468,30 +1469,43 @@ export class NativeSQLStrategy implements AnalyticsStrategy {
       const sourceType = target && typeof declaredType === 'function'
         ? declaredType.call(ctx, target.object, target.field)
         : undefined;
-      return sourceType !== undefined && NUMERIC_VALUE_TYPES.has(sourceType);
+      if (sourceType === undefined || !NUMERIC_VALUE_TYPES.has(sourceType)) return false;
+      // The least or greatest record key is a key: see the group keys below.
+      if (target?.field === 'id') recordKeyMeasures.add(member);
+      return true;
     });
     // A group key is a raw column VALUE and takes its column's presentation, as
     // `driver-sql`'s `aggregate()` gives its own group keys: over an
     // exact-decimal column mysql2 and node-postgres hand it back as
     // `"90000.000000000000000000000000000000"`. Keyed on the column's
     // declaration ({@link aggregandColumnClass}), so a text column under a
-    // dimension declared `number` keeps `'007'` on every dialect. Where the
-    // host cannot name the column (no declaration, an expression `sql`), the
-    // dimension's own declared `number`, which `fields[]` publishes, decides.
-    const numberDimensions = (query.dimensions ?? []).filter((member) => {
+    // dimension declared `number` keeps `'007'` on every dialect. A named
+    // column the host has no declaration for is answered as stored, as the read
+    // door answers it: `id` is such a column, and the key `'0010'` read as 10
+    // names no record. Only an expression `sql`, which no column declares,
+    // takes the dimension's own declared `number`, which `fields[]` publishes.
+    //
+    // A numeric `id`, the base object's or a joined one's, is a record key: past
+    // 2^53 the nearest double is another record's key, so it takes the read
+    // door's rule ({@link presentRecordKey}) and its drill-down reaches the row.
+    const presenters = new Map<string, (value: unknown) => unknown>();
+    for (const member of numberMeasures) presenters.set(member, recordKeyMeasures.has(member) ? presentRecordKey : presentAsNumber);
+    for (const member of query.dimensions ?? []) {
       const dim = this.lookupMember(cube, member, 'dimension');
       const target = measureColumnOf(cube, objectName, dim?.sql ?? member, referenceOf);
-      const shape = target && declaredValueShapeResolver(ctx, target.object)?.(target.field);
-      if (!shape) return dim?.type === 'number';
-      const columnClass = aggregandColumnClass(shape);
-      return columnClass === 'fractional' || columnClass === 'integral';
-    });
-    const numberColumns = [...numberMeasures, ...numberDimensions];
-    if (numberColumns.length > 0 && Array.isArray(rows)) {
+      if (!target) {
+        if (dim?.type === 'number') presenters.set(member, presentAsNumber);
+        continue;
+      }
+      const columnClass = aggregandColumnClass(declaredValueShapeResolver(ctx, target.object)?.(target.field));
+      if (columnClass !== 'fractional' && columnClass !== 'integral') continue;
+      presenters.set(member, target.field === 'id' ? presentRecordKey : presentAsNumber);
+    }
+    if (presenters.size > 0 && Array.isArray(rows)) {
       for (const row of rows) {
         if (!row || typeof row !== 'object') continue;
-        for (const member of numberColumns) {
-          if (row[member] !== undefined) row[member] = presentAsNumber(row[member]);
+        for (const [member, present] of presenters) {
+          if (row[member] !== undefined) row[member] = present(row[member]);
         }
       }
     }

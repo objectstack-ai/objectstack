@@ -235,6 +235,50 @@ its seed loads when the server starts, and those three addresses answer
 seed again, start the server on an empty database (`os dev --fresh` starts on a
 throwaway one), or call the `seed-replayer` service from host code as above.
 
+### What a Purge Keeps
+
+A sample-data purge
+(`POST /api/v1/marketplace/install-local/:manifestId/purge-sample-data`) never
+deletes a record the seed did not create. Users work in sample data: they add a
+line item to a sample order, or a contact to a sample account. What happens to
+the sample record then depends on how the added record points at it:
+
+| The added record points at the sample record by | What the purge does |
+|:---|:---|
+| `master_detail`, or a relation with `deleteBehavior: 'cascade'` | Keeps the sample record: deleting it would delete the added one |
+| a relation with `deleteBehavior: 'restrict'`, or a `required` lookup | Keeps the sample record: the delete is refused |
+| an optional lookup | Deletes the sample record and empties the link; the added record stays |
+
+The rule reaches further than one level: a sample account stays when the
+opportunity under it stays, whether the seed or a person created that
+opportunity. Added records count in every organization and from every package,
+and so do records an app's own hook or flow created under a sample record.
+
+The purge answers how many it left and why, and
+`GET /api/v1/marketplace/install-local/:manifestId/sample-data` answers the same
+before anything is deleted. Its `count` is the number the purge would delete:
+
+```json
+{
+  "manifestId": "com.example.crm",
+  "count": 26,
+  "unidentified": 0,
+  "kept": { "count": 2, "holdingRecords": 1, "needed": 1 }
+}
+```
+
+`holdingRecords` are the sample records an added record depends on, and `needed`
+are the ones those require. `kept` is absent when nothing stays. Once the added
+records are gone, purge again to delete the rest.
+
+Two things do not keep a sample record:
+
+- **Comments and attachments** name their record in a text, not in a relation.
+  They are not deleted, but the record they were shown on is gone.
+- **The platform's own bookkeeping**: rows of an object declared
+  `managedBy: 'append-only'` or `'engine-owned'` go with the sample record when
+  their relation cascades, as in any other delete.
+
 ---
 
 ## Seeds and State Machines

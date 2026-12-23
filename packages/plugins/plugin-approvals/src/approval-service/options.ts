@@ -170,6 +170,8 @@ export interface ApprovalResumeSurface {
    * flow is read by its bare name.
    */
   getFlowSlots?(name: string): ReadonlyArray<{ packageId: string | null }>;
+  /** Every flow the engine holds, by name, a shared name once per slot: what the look at the registered flows walks (`noticeRegisteredFlows`). */
+  listFlows?(): Promise<string[]>;
   flowSlotKey?(packageId: string | null, name: string): string | undefined;
   getFlowSlot?(packageId: string | null, name: string): any | null;
   getRunFlow?(run: { flowName: string }): any | null;

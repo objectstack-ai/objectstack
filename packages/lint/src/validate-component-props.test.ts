@@ -1407,6 +1407,40 @@ describe('validateComponentProps — mcp:connect-agent is dispatched (#12344)', 
   });
 });
 
+describe('validateComponentProps — action:menu / action:group take an inline locale map for their texts (#41390)', () => {
+  const LEAVE = { en: 'Leave organization', zh: '离开此组织' };
+  const member = {
+    name: 'leave_organization',
+    type: 'api',
+    target: '/api/v1/cloud/organizations/leave',
+    label: LEAVE,
+    description: { en: 'You lose access at once.', 'zh-CN': '离开后立即失去访问权限。' },
+    confirmText: { en: 'Leave {{ record.name }}?', 'zh-CN': '确定离开 {{ record.name }}？' },
+    successMessage: { en: 'You left', 'zh-CN': '已离开' },
+    errorMessage: { en: 'Could not leave', 'zh-CN': '离开失败' },
+    disabled: true,
+    disabledReason: { en: 'Transfer ownership first', 'zh-CN': '需先转交所有权' },
+  };
+
+  it.each(['action:menu', 'action:group'])('%s: the maps on the trigger and on every member text, and a member disabledReason, draw no finding', (type) => {
+    const findings = validateComponentProps(
+      stackWith([{ type, properties: { label: { en: 'More', 'zh-CN': '更多' }, actions: [member] } }]),
+    );
+    expect(findings).toEqual([]);
+  });
+
+  it.each(['action:menu', 'action:group'])('%s: a non-string, non-map label is still refused at its own path (CONTROL)', (type) => {
+    const findings = validateComponentProps(
+      stackWith([{ type, properties: { label: 7, actions: [{ ...member, label: ['Leave'] }] } }]),
+    );
+    expect(invalid(findings).map((f) => f.path).sort()).toEqual([
+      'pages[0].regions[0].components[0].properties.actions.0.label',
+      'pages[0].regions[0].components[0].properties.label',
+    ]);
+    expect(findings.every((f) => f.severity === 'error')).toBe(true);
+  });
+});
+
 /**
  * #21142 — `record:line_items` gets its row, so the gate's dispatch reaches it.
  *

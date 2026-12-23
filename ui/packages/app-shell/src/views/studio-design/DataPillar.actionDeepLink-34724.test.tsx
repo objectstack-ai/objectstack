@@ -16,6 +16,11 @@
  *    (Another object is another address, so the param never follows it.)
  */
 
+// The source under test reaches these through a dynamic `import()`: pay their load at
+// collection, never inside a case's clocked window (`check:test-source-alias`).
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/eval-permissions';
 import '@testing-library/jest-dom/vitest';
 // The source under test reaches `import('@objectstack/lint')`: paid here, at collection, never inside a test's clock.
 import '@objectstack/lint';
@@ -96,6 +101,7 @@ vi.mock('../metadata-admin/useMetadata', async (importOriginal) => {
   return { ...mod, useMetadataClient: () => client, useMetadataTypes: () => ({ entries: [] }) };
 });
 
+vi.mock('./packageSummaryRead', () => ({ fetchPackageSummaries: vi.fn(async () => []) }));
 vi.mock('./packages-io', async (importOriginal) => {
   const mod = await importOriginal<typeof import('./packages-io')>();
   return { ...mod, fetchPackages: vi.fn(async () => []) };

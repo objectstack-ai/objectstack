@@ -810,6 +810,9 @@ export class ApprovalsServicePlugin implements Plugin {
       (ctx as any).hook('kernel:ready', backfillApproverIndex);
       (ctx as any).hook('kernel:ready', backfillSlots);
       (ctx as any).hook('kernel:ready', backfillDisplayLabels);
+      // Flows are registered up to and during `kernel:ready`; one registered
+      // later is told of when its approval step opens.
+      (ctx as any).hook('kernel:bootstrapped', async () => { await this.service?.noticeRegisteredFlows(); });
       // [ADR-0150 D8 row R7] Open requests gain the package that holds their
       // flow, once the registry's bare-name holders are sealed
       // (`kernel:bootstrapped`): before that, a package of this boot could

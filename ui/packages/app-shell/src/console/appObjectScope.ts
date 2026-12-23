@@ -48,7 +48,8 @@
  *
  * A record route (`:objectName/record/:recordId`, and its named-page sibling)
  * whose record page is declared as a full page reads the objects that page
- * binds, by name, the way a page route does (objectui#13046), once the page
+ * binds, by name, the way a page route does (objectui#13046), and the audit
+ * log when the record's object tracks its history, once the page
  * list has answered; the page it picks is the page `RecordDetailView` renders
  * (`usePageAssignment`'s choice). objectstack#36150 — that page is drawn on
  * the desktop full page only: on a phone (below `PHONE_BELOW_WIDTH`, read as
@@ -365,10 +366,13 @@ export function readPageObjectScope(
   app: Record<string, any> | undefined,
   page: unknown,
   extraNames: readonly string[] = [],
-  /** objectstack#41809 — a record route's declared page: its names by name, never beside the package list. */
-  namesOnly = false,
+  /**
+   * A record route's declared page: the record's object. Its names are read by
+   * name, never beside the package list (objectstack#41809).
+   */
+  recordObjectName?: string,
 ): { scope: AppObjectScope; ready: boolean; failedNames: readonly string[]; failedAnswer: AnsweredLoadFailure | null } {
-  const packageId = !namesOnly && typeof app?._packageId === 'string' && app._packageId ? app._packageId : undefined;
+  const packageId = !recordObjectName && typeof app?._packageId === 'string' && app._packageId ? app._packageId : undefined;
   const read = (names: readonly string[]): AppObjectScope =>
     packageId ? readObjectScope({ packageId, names }) : names.length > 0 ? readObjectScope({ names }) : NO_OBJECT_SCOPE;
   const bound = pageObjectNames(page);
@@ -376,13 +380,18 @@ export function readPageObjectScope(
   const ready = routeReadDone(boundRead);
   const names = [...new Set([...bound, ...extraNames])];
   const first = read(names);
-  const lookups = servedByName(
-    readObjectScope,
-    packageId,
-    names,
-    bound.flatMap((name) => lookupTargetNames(first.objects.find((o: any) => o?.name === name))),
-  );
-  if (namesOnly) {
+  // The object whose field-change history the page's feed blocks draw
+  // (`record:discussion`, `record:chatter`, `record:activity`): the record
+  // view offers it only when the objects it is handed hold the audit log. It
+  // rides the lookup targets' one presence read, which leaves it out for a
+  // caller who may not read it. The route does not wait for it: a feed block
+  // offers its Field Changes filter once the object lands.
+  const recordDef = recordObjectName ? first.objects.find((o: any) => o?.name === recordObjectName) : undefined;
+  const lookups = servedByName(readObjectScope, packageId, names, [
+    ...bound.flatMap((name) => lookupTargetNames(first.objects.find((o: any) => o?.name === name))),
+    ...(recordDef ? recordStreamObjectNames(recordDef) : []),
+  ]);
+  if (recordObjectName) {
     // objectstack#42128 — a record route's lookup targets are asked without
     // views, as an object's route asks them (objectstack#29551,
     // `readObjectRouteNames`): a lookup cell links and names its target and
@@ -390,7 +399,7 @@ export function readPageObjectScope(
     // (`sys_user`) asked with views read the whole `/meta/view` list, which
     // went out ahead of the record's own request on every open. They join
     // the names-only scope's objects as they land.
-    const targets = lookups.filter((name) => !names.includes(name));
+    const targets = [...new Set(lookups)].filter((name) => !names.includes(name));
     if (targets.length > 0) (readObjectScope as ReadNamesWithoutViews)({ names: targets, views: false });
     return { scope: first, ready, failedNames: failedNamesOf(boundRead), failedAnswer: failedAnswerOf(boundRead) };
   }
@@ -836,7 +845,7 @@ export function readAppObjectScope(
     if (new URLSearchParams(search).has(COMMAND_PALETTE_PARAM)) {
       extra.push(...paletteObjectNames(readObjectScope, app));
     }
-    return { candidate, ...readPageObjectScope(readObjectScope, app, page, extra, true), routeObjectRefusal: null };
+    return { candidate, ...readPageObjectScope(readObjectScope, app, page, extra, route.objectName), routeObjectRefusal: null };
   }
   if (candidate && readObjectScope && route && route.pageName !== undefined) {
     // objectui#12980 — a page route: the app list first (it names the
@@ -980,11 +989,12 @@ function groupPlacedChildNames(def: { fieldGroups?: unknown }): string[] {
 }
 
 /**
- * objectstack#29878 — the objects a synthesized record page's streams read
- * off the route's object list, beyond the record's own object and its
- * related ones: the audit log, whose field-change lines the record's timeline
- * draws when the object declares `enable.trackHistory` (`RecordDetailView`'s
- * `historyEnabled` asks the list whether it holds `sys_audit_log`). The
+ * objectstack#29878 — the objects a record page's streams read off the
+ * route's object list, beyond the record's own object and the ones its page
+ * draws: the audit log, whose field-change lines a synthesized page's timeline
+ * and a declared page's feed blocks draw when the object declares
+ * `enable.trackHistory` (`RecordDetailView`'s `historyEnabled` asks the list
+ * whether it holds `sys_audit_log`). The
  * registry held it; the route's scoped read holds only what is asked.
  */
 const RECORD_HISTORY_OBJECT = 'sys_audit_log';
