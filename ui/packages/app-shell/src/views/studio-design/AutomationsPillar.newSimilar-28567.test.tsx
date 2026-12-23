@@ -66,6 +66,8 @@ const server = vi.hoisted(() => ({
   canAuthor: true as boolean | 'entry',
   /** The engine's `_status` rows; `null` answers 404 (the pillar's documented fallback). */
   status: null as null | Array<{ name: string; enabled: boolean; bound: boolean }>,
+  /** Each package's served namespace; empty answers the package list with 404. */
+  namespaces: {} as Record<string, string>,
 }));
 
 const mockClient = vi.hoisted(() => ({
@@ -146,6 +148,13 @@ const fetchMock = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) =>
       headers: { 'content-type': 'application/json' },
     });
   }
+  if (url.endsWith('/packages/summary') && Object.keys(server.namespaces).length > 0) {
+    const packages = Object.entries(server.namespaces).map(([id, namespace]) => ({ manifest: { id, namespace }, writable: id === WRITABLE }));
+    return new Response(JSON.stringify({ success: true, data: { packages } }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  }
   // `/automation/_status` unset: "absent", the pillar's documented fallback.
   return new Response('null', { status: 404, headers: { 'content-type': 'application/json' } });
 });
@@ -176,6 +185,7 @@ beforeEach(() => {
   server.clone = null;
   server.canAuthor = true;
   server.status = null;
+  server.namespaces = {};
   fetchMock.mockClear();
   for (const fn of Object.values(mockClient)) (fn as unknown as { mockClear: () => void }).mockClear();
 });
@@ -287,6 +297,17 @@ describe('Automations — New similar on a flow (#28567)', () => {
       `Saved the copy approval_escalation in package ${WRITABLE}.`,
     );
     expect(screen.getByTestId('auto-new-similar-notice').textContent).toBe(NOTICE);
+  });
+
+  // objectstack#42773: the bare name of a flow two packages hold is refused.
+  it.each([[BASE, [BASE], 'base'], [WRITABLE, [], 'mine']] as const)('copies the flow of the open package, %s, by its address', async (pkg, readOnlyIds, namespace) => {
+    server.namespaces = { [BASE]: 'base', [WRITABLE]: 'mine' };
+    server.clone = landedIn(pkg === BASE ? PAIR : WRITABLE);
+    mount(pkg, readOnlyIds);
+    const dialog = await openNewSimilar();
+    fireEvent.click(within(dialog).getByTestId('auto-new-similar-submit'));
+    await waitFor(() => expect(cloneCalls()).toHaveLength(1));
+    expect(String(cloneCalls()[0][0]).endsWith(`/automation/${namespace}/approval/clone`)).toBe(true);
   });
 
   it('shows a 409 verbatim, keeps the dialog open on the names typed, and opens nothing', async () => {

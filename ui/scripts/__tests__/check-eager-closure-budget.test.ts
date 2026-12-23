@@ -547,11 +547,14 @@ describe('chunk attribution (objectui#7399)', () => {
     });
 
     it('refuses a verdict on a group whose test it could not read', () => {
-      // Exactly one group takes a computed test today. A second one appearing
-      // reds this case, because such a group could claim the probe ids below
-      // without this parse ever seeing it.
+      // Exactly two groups take a computed test today, and it is one test: the
+      // lazy tail (objectstack#42813) takes what the `$initial` group's own test
+      // matches and that group left. Another one appearing reds this case,
+      // because such a group could claim the probe ids below without this
+      // parse ever seeing it.
       expect(groups.filter((g) => g.test === null).map((g) => g.name)).toEqual([
         'vendor-objectstack',
+        'vendor-objectstack-lazy',
       ]);
     });
   });

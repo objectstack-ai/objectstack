@@ -51,6 +51,7 @@
  */
 
 import type { ApiError, ErrorCode } from '@objectstack/spec/api';
+import { applyRetryAfter } from './not-ready-answer.js';
 import { answerVariesByLanguage, LOCALIZED_ANSWER_VARY } from './localized-answer-vary.js';
 import { logServerFault, type ServerFaultRequest } from './server-fault-log.js';
 
@@ -120,7 +121,8 @@ export function sendOk(res: EnvelopeResponse, data: unknown, status = 200): void
  *
  * Merged into `error`, and typed as exactly what `ApiErrorSchema` declares
  * beside `code` and `message` — `details`, `category`, `requestId`,
- * `httpStatus`, `declaredCode`, `userMessage`.
+ * `httpStatus`, `declaredCode`, `userMessage`, and the three retry fields of a
+ * not-ready answer (`not-ready-answer.ts`), which the write repeats in `Retry-After`.
  * `details` is the slot for structured context: `package-routes` puts a partial
  * delete's per-item failures there, `settings-routes` the whole
  * `SettingsActionResult`.
@@ -205,7 +207,7 @@ export function sendOk(res: EnvelopeResponse, data: unknown, status = 200): void
  * cross this door or what obligation it hands the caller — and the two fields
  * above needed opposite answers to exactly that question. Recorded for the next
  * reader, because it is the honest cost: with `userMessage` admitted the `Pick`
- * now names ALL SIX of `ApiError`'s optional fields, so this gate has to date
+ * now names every one of `ApiError`'s optional fields, so this gate has to date
  * rejected none. What it has produced is a different caller obligation per
  * field, which a derivation cannot produce at all.
  */
@@ -214,7 +216,7 @@ export function sendError(
   status: number,
   code: ErrorCode,
   message: string,
-  extra?: Pick<ApiError, 'category' | 'httpStatus' | 'details' | 'requestId' | 'declaredCode' | 'userMessage'>,
+  extra?: Pick<ApiError, 'category' | 'httpStatus' | 'details' | 'requestId' | 'declaredCode' | 'userMessage' | 'retryable' | 'retryStrategy' | 'retryAfterSeconds'>,
 ): void {
   // [#14310] A 5xx is never silent. This writer and {@link sendServerFault}
   // are the two exits for every nested-envelope error in the repo, and each
@@ -303,7 +305,7 @@ function writeErrorEnvelope(
   status: number,
   code: ErrorCode,
   message: string,
-  extra?: Pick<ApiError, 'category' | 'httpStatus' | 'details' | 'requestId' | 'declaredCode' | 'userMessage'>,
+  extra?: Pick<ApiError, 'category' | 'httpStatus' | 'details' | 'requestId' | 'declaredCode' | 'userMessage' | 'retryable' | 'retryStrategy' | 'retryAfterSeconds'>,
 ): void {
   const body = { success: false, error: { code, message, ...extra } };
   // [#38567] A body carrying a `userMessage` says it varies by
@@ -311,5 +313,7 @@ function writeErrorEnvelope(
   // classified answer can forget it; appended, so other `Vary` tokens stay.
   // The rule and its reasons are `answerVariesByLanguage`'s.
   if (answerVariesByLanguage(body)) res.header?.('Vary', [LOCALIZED_ANSWER_VARY]);
+  // The same one write says how long to wait when the body does.
+  applyRetryAfter(res, body);
   res.status(status).json(body);
 }

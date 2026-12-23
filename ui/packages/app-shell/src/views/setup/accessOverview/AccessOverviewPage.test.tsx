@@ -37,7 +37,7 @@ const held = vi.hoisted(() => {
     status: 200,
     json: async () => ({ success: true, data: { objects: [] } }),
   }));
-  return { describe, adapter, door, canWrite: true, permissions: ['studio.access', 'setup.access'] as string[], extraPositions: [] as Array<Record<string, unknown>> };
+  return { describe, adapter, door, locale: 'zh-CN', canWrite: true, permissions: ['studio.access', 'setup.access'] as string[], extraPositions: [] as Array<Record<string, unknown>> };
 });
 
 vi.mock('@object-ui/auth', async (importOriginal) => ({
@@ -47,7 +47,7 @@ vi.mock('@object-ui/auth', async (importOriginal) => ({
 
 vi.mock('../../metadata-admin/i18n.js', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  useMetadataLocale: () => 'zh-CN',
+  useMetadataLocale: () => held.locale,
 }));
 const OBJECT_ITEMS = vi.hoisted(() => [
   { name: 'crm_account', label: '客户', sharingModel: 'private', _packageId: 'com.hotcrm' },
@@ -157,6 +157,7 @@ beforeEach(() => {
   held.extraPositions = [];
   held.describe.mockReset();
   held.canWrite = true;
+  held.locale = 'zh-CN';
   held.permissions = ['studio.access', 'setup.access'];
 });
 afterEach(cleanup);
@@ -602,6 +603,29 @@ describe('[#41795] who sees records by default, set through the default visibili
     const restore = within(cell('showcase_contact')).getByTestId('access-overview-owd-restore');
     expect(restore.getAttribute('data-widens')).toBe('false');
     expect(restore).toHaveTextContent(/^恢复应用默认$/);
+  });
+
+  it.each([
+    [
+      'en',
+      'This is a widening. After the widening, every member who can view "商机" sees all of its records, and those who can edit it edit all of them; today only their owners and the people they are shared with see them.',
+      '商机明细 follow "商机" and widen with it.',
+      'External members and guests are not affected by this widening.',
+    ],
+    [
+      'zh-CN',
+      '这是放宽。放宽后，所有有「商机」查看权限的成员都能看到全部商机，有修改权限的还能修改全部，现在只有负责人和被共享的人能看到。',
+      '商机明细跟随商机，一起放宽。',
+      '外部成员和访客不受这次放宽影响。',
+    ],
+  ])('[objectstack#43480] a widening in %s: its sentences stand apart as the language writes them', async (locale, ...paragraphs) => {
+    held.locale = locale;
+    fakeDoor([{ ...SEED[0]!, effective: 'private', adjusted: true }, ...SEED.slice(1)]);
+    await openPage();
+    const dialog = await change('crm_opportunity', 'public_read_write');
+    // `textContent`, not `toHaveTextContent`: the matcher folds white space.
+    const said = [...within(dialog).getByTestId('owd-consequence').querySelectorAll('p')].map((p) => p.textContent);
+    expect(said).toEqual(paragraphs);
   });
 
   it('the door\'s "confirmation required" answer becomes the confirm step; its sentence is never shown', async () => {

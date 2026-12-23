@@ -630,6 +630,24 @@ export function readPackageSummaryPayload(): Promise<unknown> {
 }
 
 /**
+ * [objectstack#42773, ADR-0150 D5] The `/automation` path of package
+ * `packageId`'s flow `name`: `<namespace>/<name>`. Two packages may each hold a
+ * flow of one name, and the bare name is then refused (409, naming both), so a
+ * surface that knows whose flow it shows names that package. The namespace is
+ * the one the package's row serves, ⛔ never derived from its id: the server
+ * reads the segment as a namespace only where one is installed under it. No
+ * package, no served namespace or an unread list: the bare name, as before.
+ */
+export async function flowDoorPath(name: string, packageId: string | undefined): Promise<string> {
+  const bare = encodeURIComponent(name);
+  // A flow named like one of its own sub-routes has no namespaced address.
+  if (!packageId || ['clone', 'runs', 'toggle', 'trigger'].includes(name)) return bare;
+  const listed = await readPackageSummaryPayload().then(parseListedPackageManifests, () => undefined);
+  const namespace = listed?.get(packageId)?.manifest.namespace;
+  return typeof namespace === 'string' && namespace ? `${encodeURIComponent(namespace)}/${bare}` : bare;
+}
+
+/**
  * [objectstack#29119] The package list the app → Studio entries read
  * (`useStudioEntryGate`), held for the rest of the session once read, per
  * `fetch` like {@link pendingPackageReads}.

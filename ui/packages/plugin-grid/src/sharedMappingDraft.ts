@@ -5,12 +5,12 @@
 // name. The wizard builds the draft; the host saves it through its own
 // metadata door (`ImportWizardProps.onSaveSharedMapping`).
 
-import { SnakeCaseIdentifierSchema } from '@objectstack/spec/shared';
+import { isSnakeCaseIdentifier } from '@objectstack/spec/browser-safe';
 import type { ImportWriteMode } from '@object-ui/types';
 
 /** The body of a new shared `mapping` item, in the spec's own key names. */
 export interface SharedMappingDraft {
-  /** The item's name: lowercase snake_case (`SnakeCaseIdentifierSchema`). */
+  /** The item's name: lowercase snake_case (`isSnakeCaseIdentifier`). */
   name: string;
   /** The name people pick it by in the wizard's Saved mapping list. */
   label: string;
@@ -98,9 +98,9 @@ export function buildSharedMappingDraft(input: {
   };
 }
 
-/** Is `name` a name a `mapping` item may carry (`SnakeCaseIdentifierSchema`)? */
+/** Is `name` a name a `mapping` item may carry (`SnakeCaseIdentifierSchema`'s verdict)? */
 export function isSharedMappingName(name: string): boolean {
-  return SnakeCaseIdentifierSchema.safeParse(name).success;
+  return isSnakeCaseIdentifier(name);
 }
 
 /**
