@@ -8,6 +8,7 @@ fix(runtime)!: an AI service account runs a script or body action only where its
 
 Clause-②: no (narrowing)
 Metadata-protocol: none
+Skills-docs: none — `skills/objectstack-ai/SKILL.md` already teaches that an action reaches AI only when it declares `ai: { exposed: true, description }`; no published skill says an account may run one without it
 
 <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted value or public export changes, and no stored row is rewritten; what narrows is the action door's answer to one kind of caller, and `ai.exposed` keeps the meaning it has -->
 
