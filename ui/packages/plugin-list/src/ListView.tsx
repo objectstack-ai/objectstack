@@ -37,7 +37,7 @@ import {
   PHONE_CHIP_ACTIVE,
   type ListPhonePanels,
 } from './phone/PhoneListPanels';
-import { UserFilters, countedFilterFields, type UserFiltersHandle } from './UserFilters';
+import { UserFilters, countedFilterFields, defaultUserFilterConditions, type UserFiltersHandle } from './UserFilters';
 import { useUserFilterCounts } from './userFilterCounts';
 import { ConditionChipRow, SortPanel } from './conditions/ListConditionControls';
 import {
@@ -692,8 +692,9 @@ export interface ListViewProps {
    * Every part is judged against the VIEW: `sort`, `hiddenFields`, the table
    * density and the grouping against `viewDefaults` when the host passes it
    * (else against `schema`); `filters` is the reader's query apart from the
-   * search (the Filter panel's finished conditions, the user-filter chips, the
-   * "In a queue" toggle; the view's declared `filter` is never one); `search`
+   * search (the Filter panel's finished conditions, the user-filter chips where
+   * they differ from the ones the view turns on by default, the "In a queue"
+   * toggle; the view's declared `filter` is never one); `search`
    * is a term the list applies. The Display-only settings (`layout`,
    * `rowColor`) are those the Display control counts. The gallery card size
    * is not a part: it is kept per object, not per view. `columns` is never
@@ -708,6 +709,22 @@ export interface ListViewProps {
    * keeps its reset, exactly as before.
    */
   onPersonalizationChange?: (parts: ReadonlyArray<ListPersonalizationPart>) => void;
+  /**
+   * The conditions the toolbar's quick filters add that the view itself does
+   * not (objectstack#43728): the user-filter chips once they differ from the
+   * ones the view turns on by default, and the "In a queue" toggle. They are
+   * the part of `filters` above that `onFilterChange` never reports, so a host
+   * that saves the list as a view keeps them. Called on mount and each time
+   * the answer changes by content.
+   *
+   * - `conditions`: ANDed, in the query's own form (`[field, operator, value]`,
+   *   or an `and` / `or` node over them), values as the chip holds them;
+   * - `chipsChanged`: the chips are no longer the view's defaults, so a view
+   *   saved from this list must not turn those defaults on again.
+   *
+   * A HOST prop, never a schema key.
+   */
+  onToolbarFiltersChange?: (report: { conditions: ReadonlyArray<unknown>; chipsChanged: boolean }) => void;
   /**
    * The reader's pick in the toolbar's row colour panel (objectstack#35955):
    * the colour rule now in force, or `null` for "none" (Clear, or the None
@@ -1357,6 +1374,22 @@ function requiresOwnerValue([field, operator, value]: unknown[]): boolean {
  */
 const WITHHELD_FILTER_GROUP: FilterBuilderRowGroup = { id: 'root', logic: 'and', conditions: [] };
 const WITHHELD_USER_FILTER_CONDITIONS: unknown[] = [];
+/** The chips' conditions before the bar has reported any: told apart by identity from a bar the reader emptied. */
+const UNREPORTED_USER_FILTERS: any[] = [];
+
+/**
+ * What a set of chip conditions selects, for comparing two of them: values by
+ * their text (a restored value is a string until its field's type is known)
+ * and an `in` set in any order.
+ */
+function chipConditionsKey(conditions: ReadonlyArray<unknown>): string {
+  const keys = conditions.map((c) => {
+    if (!Array.isArray(c) || c.length !== 3) return JSON.stringify(c);
+    const [field, operator, value] = c;
+    return JSON.stringify([field, operator, Array.isArray(value) ? value.map(String).sort() : value === null ? null : String(value)]);
+  });
+  return JSON.stringify(keys.sort());
+}
 
 /**
  * Whether a filter-panel row is FINISHED: it applies to the query. The same
@@ -2500,6 +2533,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   viewDefaults,
   onRestoreViewDefaults,
   onPersonalizationChange,
+  onToolbarFiltersChange,
   onRowColorChange,
   onRenameView,
   onSaveView,
@@ -3263,6 +3297,12 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
 
   // Row color state (initialized from schema, user can configure via popover)
   const [rowColorConfig, setRowColorConfig] = React.useState(schema.rowColor);
+  // The one door a USER's row colour goes through, from every control that
+  // offers it, so the host hears of it (objectstack#43728).
+  const changeRowColor = (next: ListViewSchema['rowColor'] | undefined) => {
+    setRowColorConfig(next);
+    onRowColorChange?.(next ?? null);
+  };
   const [showColorPopover, setShowColorPopover] = React.useState(false);
 
   // Bulk action state
@@ -3273,7 +3313,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
 
 
   // User Filters State (Airtable Interfaces-style)
-  const [userFilterConditions, setUserFilterConditions] = React.useState<any[]>([]);
+  const [userFilterConditions, setUserFilterConditions] = React.useState<any[]>(UNREPORTED_USER_FILTERS);
   // The mounted chip bar's handle: the empty state's "Clear filters" clears
   // the chips through it (objectstack#29052). The selection stays the bar's.
   const userFiltersRef = React.useRef<UserFiltersHandle>(null);
@@ -7112,78 +7152,6 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   const displayChangedCount = Object.values(displayDeviation).filter(Boolean).length;
 
   /**
-   * objectstack#28950 — what of this list differs from its view, reported to a
-   * host that marks a personalized list (`onPersonalizationChange`). Judged
-   * against the view's own wherever the host composes the reader's state into
-   * `schema`: the sort and the grouping against `viewDefaults`, as the Display
-   * deviations above already are for hidden fields and density. The gallery
-   * card size is kept per object, so it is no part of this view's list.
-   * Reported by its joined key, so an equal set re-renders nothing upstream
-   * (AGENTS.md #10: no memo identity is named).
-   */
-  const viewGroupingFields = viewDefaults && 'grouping' in viewDefaults
-    ? viewDefaults.grouping?.fields
-    : initialGroupingConfig?.fields;
-  const groupingKey = (fields: ReadonlyArray<{ field: string; order?: string }> | undefined) =>
-    JSON.stringify((fields ?? []).map((f) => [f.field, f.order ?? 'asc']));
-  const personalizationParts: ListPersonalizationPart[] = [];
-  if (sortDiffersFromDeclared) personalizationParts.push('sort');
-  const viewPanelFilters = viewDefaults?.filters;
-  if (
-    (viewPanelFilters
-      ? filterRowsKey(appliedPanelFilters) !== filterRowsKey(appliedFilterGroup(viewPanelFilters))
-      : appliedPanelFilters.conditions.length > 0)
-    || userFilterConditions.length > 0
-    || appliedQueueSittingConditions.length > 0
-  ) personalizationParts.push('filters');
-  if (searchTerm.trim()) personalizationParts.push('search');
-  if (groupingKey(chosenGroupingConfig?.fields) !== groupingKey(viewGroupingFields)) personalizationParts.push('grouping');
-  if (displayDeviation.hiddenFields) personalizationParts.push('hiddenFields');
-  if (displayDeviation.density && currentView !== 'gallery') personalizationParts.push('density');
-  if (displayDeviation.layout) personalizationParts.push('layout');
-  if (displayDeviation.color) personalizationParts.push('rowColor');
-  const personalizationKey = personalizationParts.join(',');
-  const onPersonalizationChangeRef = React.useRef(onPersonalizationChange);
-  React.useEffect(() => {
-    onPersonalizationChangeRef.current = onPersonalizationChange;
-  });
-  React.useEffect(() => {
-    onPersonalizationChangeRef.current?.(personalizationKey ? (personalizationKey.split(',') as ListPersonalizationPart[]) : []);
-  }, [personalizationKey]);
-  /**
-   * Every setting back to the view's own, each through the door its control
-   * writes through. objectstack#28948 — except, under `onRestoreViewDefaults`,
-   * the two the host stores as the user's preference: hidden fields and the
-   * table density. Those are named to the host as a reset in one call, which
-   * clears them, so the user follows the view afterwards.
-   */
-  const resetDisplayToViewDefault = () => {
-    const restoredParts: Array<'hiddenFields' | 'rowHeight'> = [];
-    if (displayDeviation.layout) handleViewChange(viewDefaultViewType as ListViewVisualization);
-    if (displayDeviation.group) changeGrouping(initialGroupingConfig);
-    if (displayDeviation.color) setRowColorConfig(viewDefaultRowColor);
-    if (displayDeviation.hiddenFields) {
-      if (onRestoreViewDefaults) {
-        setHiddenFields(new Set(viewDefaultHiddenFields || []));
-        restoredParts.push('hiddenFields');
-      } else {
-        updateHiddenFields(new Set(viewDefaultHiddenFields || []));
-      }
-    }
-    if (displayDeviation.density) {
-      if (currentView === 'gallery') {
-        setGalleryCardSize(authoredGalleryCardSize);
-        try { window.localStorage.setItem(galleryDensityKey, authoredGalleryCardSize); } catch { /* private mode */ }
-      } else if (onRestoreViewDefaults) {
-        restoredParts.push('rowHeight');
-      } else {
-        density.setMode(viewDefaultDensity);
-      }
-    }
-    if (onRestoreViewDefaults && restoredParts.length > 0) onRestoreViewDefaults(restoredParts);
-  };
-
-  /**
    * The user-filter chips the toolbar renders (ADR-0053: `userFilters`, dropdown
    * or tabs, is the sole page filter control).
    *
@@ -7206,6 +7174,93 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       fields: resolvedUserFilters.fields.filter((f) => held.has(f.field) || canReadField(perms, schema.objectName, f.field)),
     };
   }, [resolvedUserFilters, userFilterConditions, userFilterSelections, perms, schema.objectName]);
+
+  /**
+   * objectstack#28950 — what of this list differs from its view, reported to a
+   * host that marks a personalized list (`onPersonalizationChange`). Judged
+   * against the view's own wherever the host composes the reader's state into
+   * `schema`: the sort and the grouping against `viewDefaults`, as the Display
+   * deviations above already are for hidden fields and density. The gallery
+   * card size is kept per object, so it is no part of this view's list.
+   * Reported by its joined key, so an equal set re-renders nothing upstream
+   * (AGENTS.md #10: no memo identity is named).
+   */
+  const viewGroupingFields = viewDefaults && 'grouping' in viewDefaults
+    ? viewDefaults.grouping?.fields
+    : initialGroupingConfig?.fields;
+  const groupingKey = (fields: ReadonlyArray<{ field: string; order?: string }> | undefined) =>
+    JSON.stringify((fields ?? []).map((f) => [f.field, f.order ?? 'asc']));
+  const personalizationParts: ListPersonalizationPart[] = [];
+  if (sortDiffersFromDeclared) personalizationParts.push('sort');
+  const viewPanelFilters = viewDefaults?.filters;
+  // objectstack#43728 — chips are a change once they differ from the ones the
+  // view turns on: its defaults alone are the view, and a default the reader
+  // cleared is a change that holds no condition.
+  const chipsChanged = userFilterConditions !== UNREPORTED_USER_FILTERS
+    && chipConditionsKey(userFilterConditions) !== chipConditionsKey(defaultUserFilterConditions(filterElements));
+  if (
+    (viewPanelFilters
+      ? filterRowsKey(appliedPanelFilters) !== filterRowsKey(appliedFilterGroup(viewPanelFilters))
+      : appliedPanelFilters.conditions.length > 0)
+    || chipsChanged
+    || appliedQueueSittingConditions.length > 0
+  ) personalizationParts.push('filters');
+  if (searchTerm.trim()) personalizationParts.push('search');
+  if (groupingKey(chosenGroupingConfig?.fields) !== groupingKey(viewGroupingFields)) personalizationParts.push('grouping');
+  if (displayDeviation.hiddenFields) personalizationParts.push('hiddenFields');
+  if (displayDeviation.density && currentView !== 'gallery') personalizationParts.push('density');
+  if (displayDeviation.layout) personalizationParts.push('layout');
+  if (displayDeviation.color) personalizationParts.push('rowColor');
+  const personalizationKey = personalizationParts.join(',');
+  const onPersonalizationChangeRef = React.useRef(onPersonalizationChange);
+  React.useEffect(() => {
+    onPersonalizationChangeRef.current = onPersonalizationChange;
+  });
+  React.useEffect(() => {
+    onPersonalizationChangeRef.current?.(personalizationKey ? (personalizationKey.split(',') as ListPersonalizationPart[]) : []);
+  }, [personalizationKey]);
+  const toolbarFiltersKey = onToolbarFiltersChange
+    ? JSON.stringify({ conditions: [...(chipsChanged ? userFilterConditions : []), ...appliedQueueSittingConditions], chipsChanged })
+    : null;
+  const onToolbarFiltersChangeRef = React.useRef(onToolbarFiltersChange);
+  React.useEffect(() => {
+    onToolbarFiltersChangeRef.current = onToolbarFiltersChange;
+  });
+  React.useEffect(() => {
+    if (toolbarFiltersKey !== null) onToolbarFiltersChangeRef.current?.(JSON.parse(toolbarFiltersKey));
+  }, [toolbarFiltersKey]);
+  /**
+   * Every setting back to the view's own, each through the door its control
+   * writes through. objectstack#28948 — except, under `onRestoreViewDefaults`,
+   * the two the host stores as the user's preference: hidden fields and the
+   * table density. Those are named to the host as a reset in one call, which
+   * clears them, so the user follows the view afterwards.
+   */
+  const resetDisplayToViewDefault = () => {
+    const restoredParts: Array<'hiddenFields' | 'rowHeight'> = [];
+    if (displayDeviation.layout) handleViewChange(viewDefaultViewType as ListViewVisualization);
+    if (displayDeviation.group) changeGrouping(initialGroupingConfig);
+    if (displayDeviation.color) changeRowColor(viewDefaultRowColor);
+    if (displayDeviation.hiddenFields) {
+      if (onRestoreViewDefaults) {
+        setHiddenFields(new Set(viewDefaultHiddenFields || []));
+        restoredParts.push('hiddenFields');
+      } else {
+        updateHiddenFields(new Set(viewDefaultHiddenFields || []));
+      }
+    }
+    if (displayDeviation.density) {
+      if (currentView === 'gallery') {
+        setGalleryCardSize(authoredGalleryCardSize);
+        try { window.localStorage.setItem(galleryDensityKey, authoredGalleryCardSize); } catch { /* private mode */ }
+      } else if (onRestoreViewDefaults) {
+        restoredParts.push('rowHeight');
+      } else {
+        density.setMode(viewDefaultDensity);
+      }
+    }
+    if (onRestoreViewDefaults && restoredParts.length > 0) onRestoreViewDefaults(restoredParts);
+  };
 
   /**
    * The list region's ARIA attributes, read through the ONE reader of the
@@ -7937,7 +7992,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       groupFieldLabel={groupFieldLabel}
       showColor={toolbarFlags.showColor}
       rowColorConfig={offeredRowColorConfig}
-      setRowColorConfig={setRowColorConfig}
+      setRowColorConfig={changeRowColor}
       showDensity={toolbarFlags.showDensity}
       density={currentView === 'gallery'
         ? {
@@ -8377,7 +8432,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
                 <div className="flex items-center justify-between border-b pb-2">
                   <h4 className="font-medium text-sm">{t('list.rowColor')}</h4>
                   {offeredRowColorConfig && (
-                    <Button variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={() => { setRowColorConfig(undefined); onRowColorChange?.(null); }} data-testid="clear-row-color">
+                    <Button variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={() => changeRowColor(undefined)} data-testid="clear-row-color">
                       {t('list.clear')}
                     </Button>
                   )}
@@ -8398,12 +8453,9 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
                     ]}
                     onPick={(field) => {
                       if (!field) {
-                        setRowColorConfig(undefined);
-                        onRowColorChange?.(null);
+                        changeRowColor(undefined);
                       } else {
-                        const picked = { field, colors: offeredRowColorConfig?.colors || {} };
-                        setRowColorConfig(picked);
-                        onRowColorChange?.(picked);
+                        changeRowColor({ field, colors: offeredRowColorConfig?.colors || {} });
                       }
                     }}
                   />
