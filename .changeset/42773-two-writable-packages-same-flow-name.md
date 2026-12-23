@@ -25,7 +25,8 @@ FROM → TO, for such a name:
 What to do:
 
 - Check that both flows are wanted. The one that never ran now starts. Delete it, or set its `status` to `obsolete`, if it is not.
-- Call the API by the package: `/api/v1/automation/NAMESPACE/NAME/trigger`.
+- Look for a flow left by a package that is no longer installed: it holds the name too, so beside another package's flow both run and the bare name is refused. It takes no save, so its `status` cannot be changed; `DELETE /api/v1/meta/flow/NAME?package=PACKAGE_ID` removes it.
+- Call the API by the package: `/api/v1/automation/NAMESPACE/NAME/trigger`. Two packages that declare no namespace have no such address, so rename one of the two flows.
 - Declare a dependency on the package whose flow is meant, where the calling package has none. Where it depends on both, rename one of the two flows.
 
 Also fixed for a stored flow whose name a second package takes later:

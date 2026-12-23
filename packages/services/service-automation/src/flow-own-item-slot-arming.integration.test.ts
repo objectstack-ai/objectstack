@@ -883,6 +883,35 @@ describe('[#42773] two writable packages each store a flow of one name, and no p
         expect(await second.ranOnInsert()).toEqual([MEMOS, NOTES, SHIPPER]);
     }, 60_000);
 
+    it("[#43714] a flow left by a package that is not installed runs in its own slot, and the delete door removes it", async () => {
+        const app = await live();
+        await app.first.ql.insert('sys_metadata', {
+            ...row('meta_left_behind', UNLISTED, 'LEFT-BEHIND'), name: NAME, metadata: JSON.stringify(noteFlow('LEFT-BEHIND')),
+        }, { context: SYS } as never);
+
+        const second = await app.restart();
+        expect(slotsOf(second.engine), 'control: the one flow of the name, in the bare slot').toEqual({ [LONE]: 'LEFT-BEHIND' });
+        expect(await second.ranOnInsert()).toEqual([LONE]);
+
+        await second.save(NOTES, noteFlow('NOTES'));
+        const LEFT = { [NOTES]: 'NOTES', [UNLISTED]: 'LEFT-BEHIND' };
+        await second.slotsBecome(LEFT);
+        const third = await app.restart();
+        expect(slotsOf(third.engine)).toEqual(LEFT);
+        expect(await third.ranOnInsert()).toEqual([NOTES, UNLISTED]);
+        const refused = String((await third.engine.execute(NAME)).error);
+        expect(refused).toContain(NOTES);
+        expect(refused).toContain(UNLISTED);
+
+        // It takes no save, so `status: obsolete` cannot stop it; its delete can.
+        await expect(third.save(UNLISTED, { ...noteFlow('LEFT-BEHIND'), status: 'obsolete' })).rejects.toMatchObject({ status: 422 });
+        await third.remove(UNLISTED);
+        await third.slotsBecome({ [NOTES]: 'NOTES' });
+        expect(await third.engine.execute(NAME)).toMatchObject({ success: true });
+        const fourth = await app.restart();
+        expect(slotsOf(fourth.engine)).toEqual({ [LONE]: 'NOTES' });
+    }, 60_000);
+
     it('a bare address is refused naming both; each package address answers its own', async () => {
         const { first } = await live();
         await first.save(NOTES, noteFlow('NOTES'));
