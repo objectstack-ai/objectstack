@@ -83,7 +83,12 @@ export class ApproverHolders {
    * were expanded. Whoever decides on a request is a member of its
    * organization, and the rows a group is read from (a position assignment, a
    * team or business-unit membership, a queue's member list) are not that
-   * membership, so every expansion here answers through this screen.
+   * membership, so every expansion here answers through this screen. An
+   * expansion's `memberOf` is the organization asked: the directory it reads,
+   * unless the slate is built for ANOTHER organization's request (ADR-0105 D9),
+   * where the resolver passes `null` and screens the people it gets back
+   * against the request's own (`filterApproversWhoCanRead`): a group's officer
+   * is a member of the plant whose request they decide.
    * `group` names what was expanded, for the one warning the drop is logged at.
    * {@link peopleOutsideOrganization} says who is dropped and when nobody is.
    */
@@ -135,7 +140,11 @@ export class ApproverHolders {
    *      column at all, so passing (1) says nothing whatever about the people
    *      it lists.
    */
-  async expandTeamUsers(teamId: string, organizationId?: string | null): Promise<string[]> {
+  async expandTeamUsers(
+    teamId: string,
+    organizationId?: string | null,
+    memberOf: string | null | undefined = organizationId,
+  ): Promise<string[]> {
     if (!teamId) return [];
     if (await this.teamIsProvablyOutsideOrg(teamId, organizationId)) return [];
     // [#29503] Every member, read to completion — or a refusal that
@@ -146,7 +155,7 @@ export class ApproverHolders {
     );
     // #10547: the TEAM proved its tenancy above; its members have not proved
     // theirs, and `sys_team_member` holds no fact that could. One read.
-    return this.currentMembersAmong(users, organizationId, `team '${teamId}'`);
+    return this.currentMembersAmong(users, memberOf, `team '${teamId}'`);
   }
 
   /**
@@ -302,7 +311,11 @@ export class ApproverHolders {
    * {@link ApproverHolders.businessUnitMemberScope}. `organizationId` is the DIRECTORY
    * organization the approver resolves in (ADR-0105 D9), for both.
    */
-  async expandBusinessUnitUsers(businessUnitId: string, organizationId?: string | null): Promise<string[]> {
+  async expandBusinessUnitUsers(
+    businessUnitId: string,
+    organizationId?: string | null,
+    memberOf: string | null | undefined = organizationId,
+  ): Promise<string[]> {
     if (!businessUnitId) return [];
     const inOrg = organizationId ? ` in organization '${organizationId}'` : '';
     // Seed sanity check: skip if dept doesn't exist or is inactive within tenant.
@@ -353,7 +366,7 @@ export class ApproverHolders {
       this.businessUnitMemberScope({ business_unit_id: { $in: Array.from(seen) } }, organizationId),
       `the members of business unit '${businessUnitId}' and its descendant units${inOrg}`,
     );
-    return this.currentMembersAmong(users, organizationId, `business unit '${businessUnitId}'`);
+    return this.currentMembersAmong(users, memberOf, `business unit '${businessUnitId}'`);
   }
 
   /**
@@ -409,14 +422,19 @@ export class ApproverHolders {
    * failed read: the slate is never opened on a guess. No package: the
    * environment-wide read, as before.
    */
-  async expandQueueUsers(queueName: string, organizationId?: string | null, callerPackageId?: string | null): Promise<string[]> {
+  async expandQueueUsers(
+    queueName: string,
+    organizationId?: string | null,
+    callerPackageId?: string | null,
+    memberOf: string | null | undefined = organizationId,
+  ): Promise<string[]> {
     if (!queueName) return [];
     const queues = this.queueSource();
     if (!queues) return [];
     const users = await queues.expandMembers(queueName, organizationId ?? null, {
       purpose: 'addressing', onFailedRead: 'refuse', ...(callerPackageId ? { callerPackageId } : {}),
     });
-    return this.currentMembersAmong(users, organizationId, `queue '${queueName}'`);
+    return this.currentMembersAmong(users, memberOf, `queue '${queueName}'`);
   }
 
   /**
@@ -470,7 +488,11 @@ export class ApproverHolders {
    * `ApproverResolver.lookupActiveDelegation`. ⛔ So do not "fix" this by adding the window
    * filter here — that is the option the ruling (commit 04d03c3a0) rejected, on the reasoning above.
    */
-  async expandPositionUsers(positionName: string, organizationId?: string | null): Promise<string[]> {
+  async expandPositionUsers(
+    positionName: string,
+    organizationId?: string | null,
+    memberOf: string | null | undefined = organizationId,
+  ): Promise<string[]> {
     if (!positionName) return [];
     const filter: Record<string, unknown> = { position: positionName };
     if (organizationId) filter.organization_id = organizationId;
@@ -484,7 +506,7 @@ export class ApproverHolders {
     );
     // An assignment is not a membership and may outlive one. The tier limb
     // below needs no screen: its rows ARE memberships of this organization.
-    const users = new Set<string>(await this.currentMembersAmong(assigned, organizationId, `position '${positionName}'`));
+    const users = new Set<string>(await this.currentMembersAmong(assigned, memberOf, `position '${positionName}'`));
     // ADR-0057 D4 transition source: pre-migration stacks still carry the
     // position name in better-auth's `sys_member.role` column, so the same
     // lookup serves a position name here and a membership tier for

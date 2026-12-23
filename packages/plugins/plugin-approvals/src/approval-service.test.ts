@@ -22,6 +22,7 @@ import { ApproverResolver } from './approval-service/approver-resolver.js';
 import { ApprovalRuns } from './approval-service/approval-runs.js';
 import { ApprovalDisplay } from './approval-service/approval-display.js';
 import { ApprovalNotifier } from './approval-service/approval-notifier.js';
+import { approvalOrgScope } from './approval-service/organization-scope.js';
 import { approvalNotice } from './approval-service/notice.js';
 import { approvalNotificationText } from './approval-notification-text.js';
 import { PLATFORM_ADMIN_ADDRESS } from './approver-address.js';
@@ -2141,12 +2142,17 @@ describe('ApprovalService (node era)', () => {
       expect(targetLookups(reads)).toEqual([]);
     });
 
-    it('moves the slot to a user id of a member here, and to one with no membership rows at all (no tenancy fact, as the sibling screens read it)', async () => {
+    it('moves the slot to a user id of a member here, and where the organization keeps no memberships to any account', async () => {
       putAccounts(engine, { id: 'u7' }, { id: 'u8' });
-      engine._tables['sys_member'] = [{ id: 'm1', user_id: 'u7', organization_id: 't1' }, { id: 'm2', user_id: 'u7', organization_id: 't2' }];
       const id = await openOn(['u9', 'u2']);
+      engine._tables['sys_member'] = [{ id: 'm1', user_id: 'u7', organization_id: 't1' }, { id: 'm2', user_id: 'u7', organization_id: 't2' }];
+      await expectRefusedUnchanged(
+        id, svc.reassign(id, { actorId: 'u2', to: 'u8' }, asUser('u2')),
+        /^VALIDATION_FAILED: cannot reassign to 'u8' — it names no user in this request's organization\./, ['u9', 'u2'],
+      );
       const first = await svc.reassign(id, { actorId: 'u9', to: 'u7' }, asUser('u9'));
       expect(first.request.pending_approvers).toEqual(['u7', 'u2']);
+      engine._tables['sys_member'] = [];
       const second = await svc.reassign(id, { actorId: 'u2', to: 'u8' }, asUser('u2'));
       expect(second.request.pending_approvers).toEqual(['u7', 'u8']);
       expect(emitted.filter(e => e.topic === 'approval.reassigned').map(e => e.audience)).toEqual([['u7'], ['u8']]);
@@ -2801,7 +2807,9 @@ describe('ApprovalService (node era)', () => {
 
     it('still reassigns to an account\'s user id, its email, and a position:<p> someone holds here', async () => {
       putAccounts(engine, { id: 'boss', email: 'boss@example.com' });
-      engine._tables['sys_member'] = [{ id: 'm1', user_id: 'boss', organization_id: 't1' }];
+      engine._tables['sys_member'] = [
+        { id: 'm1', user_id: 'boss', organization_id: 't1' }, { id: 'm2', user_id: 'u5', organization_id: 't1' },
+      ];
       engine._tables['sys_user_position'] = [
         { id: 'up1', user_id: 'u5', position: 'finance', organization_id: 't1' },
       ];
@@ -5745,12 +5753,12 @@ describe('ApprovalService — authorizeSchemaRead delegate (ADR-0106, decision 6
     const svc = await seed();
     // The door and the delegate read ONE rule, `participantProbes`.
     const probes = vi.spyOn(svc as any, 'participantProbes');
-    await (svc as any).visibleRequestIds(as('u9'), 't1');
+    await (svc as any).visibleRequestIds(as('u9'), approvalOrgScope(as('u9')));
     expect(probes).toHaveBeenCalledTimes(1);
     probes.mockReturnValueOnce([]);
     expect(await svc.authorizeSchemaRead('sys_approval_request', as('u9'))).toBe(false);
     expect(probes).toHaveBeenCalledTimes(2);
-    expect(probes.mock.calls[1][1]).toBe('t1');
+    expect(probes.mock.calls[1][1]).toMatchObject({ tenantOrg: 't1' });
     // The override holder's unrestricted view (the door's `null`) needs no probe.
     // The gate lives on the service's one `ApprovalActors`; u5 is party to
     // nothing, so the `true` below is the spy's answer and proves the door asks
@@ -7874,7 +7882,9 @@ describe('ApproverHolders — the service\'s one holders module', () => {
     const { engine, svc, holders } = build();
     engine._tables['sys_team'] = [{ id: 'tm1', organization_id: 't1' }];
     engine._tables['sys_team_member'] = [{ id: 'm1', team_id: 'tm1', user_id: 'alice' }];
-    engine._tables['sys_member'] = [{ id: 's1', user_id: 'alice', organization_id: 't1' }];
+    engine._tables['sys_member'] = [
+      { id: 's1', user_id: 'alice', organization_id: 't1' }, { id: 's2', user_id: 'bob', organization_id: 't1' },
+    ];
     engine._tables['sys_business_unit'] = [{ id: 'bu1', organization_id: 't1', active: true }];
     engine._tables['sys_business_unit_member'] = [{ id: 'bm1', business_unit_id: 'bu1', user_id: 'bob', organization_id: 't1' }];
     expect(await holders.expandTeamUsers('tm1', 't1')).toEqual(['alice']);
@@ -7915,7 +7925,7 @@ describe('ApproverHolders — the service\'s one holders module', () => {
     ];
     expect(moved.map((f) => f.object)).toEqual([
       'sys_user', 'sys_member',
-      'sys_user_position', 'sys_member',
+      'sys_user_position', 'sys_member', 'sys_member',
       'sys_member',
       'sys_user', 'sys_member',
       'sys_member',

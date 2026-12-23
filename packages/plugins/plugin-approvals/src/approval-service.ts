@@ -8680,7 +8680,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
   private approverIndexWhere(targets: string[], scope: ApprovalOrgScope): Record<string, unknown> | null {
     if (!targets.length) return null;
     const addresses = [...new Set(targets.flatMap(equivalentApproverAddresses))];
-    return { approver: addresses.length === 1 ? addresses[0] : { $in: addresses }, ...scope.where };
+    const where: any = addresses.length === 1
+      ? { approver: addresses[0] }
+      : { approver: { $in: addresses } };
+    return Object.assign(where, scope.where);
   }
 
   /**

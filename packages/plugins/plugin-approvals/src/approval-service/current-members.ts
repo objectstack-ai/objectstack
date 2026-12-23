@@ -62,7 +62,8 @@ export async function peopleOutsideOrganization(
 ): Promise<ReadonlyMap<string, readonly string[]>> {
   const nobody: ReadonlyMap<string, readonly string[]> = new Map();
   const org = organizationId ? String(organizationId) : '';
-  const people = [...new Set([...userIds].map(String).filter(Boolean))];
+  // An address (`kind:value`) is no person's id, so there is no one to judge.
+  const people = [...new Set([...userIds].map(String).filter((id) => id && !id.includes(':')))];
   if (!org || !people.length) return nobody;
 
   const outside = new Map<string, readonly string[]>();

@@ -284,12 +284,15 @@ export class ApproverResolver {
     // the declaration is a property of the spec, not of what the CEL returned.
     const directoryOrg = await this.directoryOrgFor(a, organizationId);
     const crossOrg = directoryOrg !== organizationId;
+    // Whose members the expansion screens to; a cross-organization slate is
+    // screened to the request's below.
+    const memberOf = crossOrg ? null : directoryOrg;
     const slots: Array<{ id: string; subGroup: string }> = [];
     for (const key of raw) {
       let users: string[] = [];
       try {
-        if (resolveAs === 'department') users = await this.holders.expandBusinessUnitUsers(key, directoryOrg);
-        else if (resolveAs === 'position') users = await this.holders.expandPositionUsers(key, directoryOrg);
+        if (resolveAs === 'department') users = await this.holders.expandBusinessUnitUsers(key, directoryOrg, memberOf);
+        else if (resolveAs === 'position') users = await this.holders.expandPositionUsers(key, directoryOrg, memberOf);
         // #10230: `directoryOrg` and NOT the request org, the opposite of the
         // static `team` branch — and deliberately so. `expression` IS org-scoped
         // (APPROVER_ORG_SCOPED), so a declaration here resolves to a legitimately
@@ -297,7 +300,7 @@ export class ApproverResolver {
         // directory actually being consulted. `filterApproversWhoCanRead` below
         // then applies the D2 read screen to what comes back, exactly as it
         // already does for the other `resolveAs` kinds.
-        else if (resolveAs === 'team') users = await this.holders.expandTeamUsers(key, directoryOrg);
+        else if (resolveAs === 'team') users = await this.holders.expandTeamUsers(key, directoryOrg, memberOf);
         else {
           throw new Error(
             `VALIDATION_FAILED: expression approver has unknown resolveAs '${resolveAs}' — `
@@ -382,7 +385,7 @@ export class ApproverResolver {
     if (!start) return [];
     if (await this.isOutsideSlateOrganization(start, membership)) {
       this.logger?.warn?.(
-        `[approvals] approver '${start}' expanded to nobody — they hold no current membership in the request's `
+        `[approvals] '${start}' takes no approver slot — they hold no current membership in the request's `
         + `organization '${organizationId}', and whoever decides on a request is a member of its organization. `
         + `Grant them a membership in it, or re-point the approver; a slate left naming no one is decided by the `
         + `node's onEmptyApprovers.`,
@@ -781,6 +784,9 @@ export class ApproverResolver {
     // declared, the resolver returns the request org without reading anything.
     const directoryOrg = await this.directoryOrgFor(a, organizationId);
     const crossOrg = directoryOrg !== organizationId;
+    // Whose members the expansions below screen to; a cross-organization slate
+    // is screened to the request's by `bounded`.
+    const memberOf = crossOrg ? null : directoryOrg;
 
     // The platform administrators: ONE address slot, never the people in it.
     // Who may name this type is judged once, at node entry, before any slate
@@ -815,8 +821,12 @@ export class ApproverResolver {
       const delegator = (await this.accountIdForEmail(value)) ?? value;
       const routed = (await this.applyOooDelegation(delegator, now, organizationId, substitutions))
         .map((id) => (id === delegator ? value : id));
-      if (routed.length !== 1 || routed[0] !== value || value.includes(':')) return routed;
-      if (!await this.namesNoAccount(value)) return routed;
+      // No route: the person is not a member here, so the value names no one
+      // who could decide, as one no account carries.
+      if (routed.length) {
+        if (routed.length !== 1 || routed[0] !== value || value.includes(':')) return routed;
+        if (!await this.namesNoAccount(value)) return routed;
+      }
     }
     if (type === 'field' && record) {
       // #3447: a record field can name MANY approvers — a multi-select user
@@ -885,10 +895,10 @@ export class ApproverResolver {
         const users = await this.holders.expandTeamUsers(String(a.value), organizationId);
         if (users.length) return users;
       } else if (type === 'department' || type === 'business_unit' || type === 'bu') {
-        const users = await bounded(await this.holders.expandBusinessUnitUsers(String(a.value), directoryOrg));
+        const users = await bounded(await this.holders.expandBusinessUnitUsers(String(a.value), directoryOrg, memberOf));
         if (users.length) return users;
       } else if (type === 'position') {
-        const users = await bounded(await this.holders.expandPositionUsers(String(a.value), directoryOrg));
+        const users = await bounded(await this.holders.expandPositionUsers(String(a.value), directoryOrg, memberOf));
         if (users.length) return users;
       } else if (type === 'org_membership_level') {
         const users = await bounded(await this.holders.expandMembershipTierUsers(String(a.value), directoryOrg));
@@ -898,7 +908,7 @@ export class ApproverResolver {
         // organization (a queue is an organization's: APPROVER_ORG_SCOPED), on
         // the ADDRESSING purpose — the slate routes work, so the holders of a
         // switched-off position stay on it (D2).
-        const users = await bounded(await this.holders.expandQueueUsers(String(a.value), directoryOrg, callerPackageId));
+        const users = await bounded(await this.holders.expandQueueUsers(String(a.value), directoryOrg, callerPackageId, memberOf));
         if (users.length) return users;
       } else if (type === 'manager' && record) {
         const subject = (record as any)[a.value] ?? (record as any).owner_id;
