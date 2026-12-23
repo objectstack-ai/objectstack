@@ -1,0 +1,139 @@
+name: Fleet-write service
+
+# Deploys `scripts/pm/fleet-write-service/` to Cloudflare, and compares its
+# records with the relay's runs. The service only RECORDS the fleet's write
+# requests; `fleet-write.yml` still does every write. Its README.md says what it
+# keeps, what each setting can do and how to turn it off. The work is
+# `cloudflare.mjs`; this file gives it a checkout and the settings.
+#
+# ## The settings, and why only `main` can reach them
+#
+# The environment `fleet-write-service` holds two secrets
+# (`CLOUDFLARE_API_TOKEN`, `OS_FLEET_WEBHOOK_SECRET`) and one variable
+# (`CLOUDFLARE_ACCOUNT_ID`). Its deployment branches must be limited to `main`:
+# that rule, not this file, is what keeps a branch's own copy of a workflow away
+# from the token. ⛔ No `pull_request` trigger, here or later.
+#
+# A missing setting is a RED run that names it, never a skip: a service that
+# quietly stops being deployed answers with old rules.
+#
+# ## When it deploys
+#
+# On a change to the service or to the relay's own rules, which are in the
+# bundle, and by hand. The bundle also holds files the relay imports from
+# elsewhere in `scripts/`; a change there alone is seen as a lag by
+# `build.mjs --check-live` and is deployed by the next run.
+#
+# ## The comparison
+#
+# By hand, with a window. Its report (request ids, logins, counts) goes to the
+# run's summary. ⛔ The records themselves are never uploaded: they name target
+# repositories, and this repository's artifacts are public. The run is red when
+# the comparison finds a difference (exit 1) or the window is too small to decide
+# on (exit 4).
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - scripts/pm/fleet-write-service/**
+      - scripts/pm/fleet-write/**
+      - .github/workflows/fleet-write-service-deploy.yml
+  workflow_dispatch:
+    inputs:
+      task:
+        description: 'deploy the service, or compare its records with the relay'
+        type: choice
+        options: [deploy, compare]
+        default: deploy
+      from:
+        description: 'compare: start of the window, UTC, e.g. 2027-01-05T00:00:00Z'
+        type: string
+        default: ''
+      to:
+        description: 'compare: end of the window, UTC, at least 10 minutes ago'
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+# One at a time and never cancelled: a deploy cut off between the table and the
+# upload is a state nobody asked for.
+concurrency:
+  group: fleet-write-service
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy the recording service
+    if: github.event_name == 'push' || inputs.task == 'deploy'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: fleet-write-service
+    steps:
+      - name: Refuse any ref but main
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::This workflow deploys from main only; this run is on ${GITHUB_REF}."
+          exit 1
+
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup workspace
+        uses: ./.github/actions/setup-workspace
+
+      - name: Deploy, and check that the live service runs this source
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          OS_FLEET_WEBHOOK_SECRET: ${{ secrets.OS_FLEET_WEBHOOK_SECRET }}
+          WRANGLER_SEND_METRICS: 'false'
+        run: node scripts/pm/fleet-write-service/cloudflare.mjs deploy
+
+  compare:
+    name: Compare the records with the relay's runs
+    if: github.event_name == 'workflow_dispatch' && inputs.task == 'compare'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: fleet-write-service
+    permissions:
+      contents: read
+      actions: read # the relay's run list
+    steps:
+      - name: Refuse any ref but main
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::This workflow reads the records from main only; this run is on ${GITHUB_REF}."
+          exit 1
+
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup workspace
+        uses: ./.github/actions/setup-workspace
+
+      # Ten minutes wider than the window on both sides, as compare.mjs asks.
+      - name: Read the records
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_SEND_METRICS: 'false'
+          FROM: ${{ inputs.from }}
+          TO: ${{ inputs.to }}
+        run: |
+          set -euo pipefail
+          : "${FROM:?compare needs a start}" "${TO:?compare needs an end}"
+          from="$(date -u -d "$FROM - 10 minutes" +%Y-%m-%dT%H:%M:%SZ)"
+          to="$(date -u -d "$TO + 10 minutes" +%Y-%m-%dT%H:%M:%SZ)"
+          node scripts/pm/fleet-write-service/cloudflare.mjs records --from "$from" --to "$to" --out "$RUNNER_TEMP/records.json"
+
+      - name: Compare
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FROM: ${{ inputs.from }}
+          TO: ${{ inputs.to }}
+        run: |
+          set -euo pipefail
+          node scripts/pm/fleet-write-service/compare.mjs --records "$RUNNER_TEMP/records.json" --from "$FROM" --to "$TO" | tee -a "$GITHUB_STEP_SUMMARY"
