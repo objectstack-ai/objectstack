@@ -392,16 +392,18 @@ describe('sealing goes on at any rate of writes, on every supported store', () =
 
   it('seals a busy hour in full: each part within what a column of the store holds, the chain unbroken into the next hour', async () => {
     const s = boundedStore();
-    s.hot.table('ledger_probe').push(...busy(1_000, 8), ...busy(3, 9));
-    expect(await s.sealer.runPass()).toBe(3);
+    // The first part fills its id list, the middle one its list of leaf hashes: a middle part takes 978 rows, not 1,956.
+    s.hot.table('ledger_probe').push(...busy(1_129, 8, 'org_a', (i) => (i < 129 ? wideId(i) : `r${i}`)), ...busy(3, 9));
+    expect(await s.sealer.runPass()).toBe(4);
     expect(listed(s)).toEqual([
-      ['org_a', 'window', at(8, 0), 0, 0, false, 978],
-      ['org_a', 'window', at(8, 0), 1, 1, true, 22],
-      ['org_a', 'window', at(9, 0), 2, 0, true, 3],
+      ['org_a', 'window', at(8, 0), 0, 0, false, 129],
+      ['org_a', 'window', at(8, 0), 1, 1, false, 978],
+      ['org_a', 'window', at(8, 0), 2, 2, true, 22],
+      ['org_a', 'window', at(9, 0), 3, 0, true, 3],
     ]);
     expect(errors(s)).toEqual([]);
     const report = await verify(s);
-    expect(report).toMatchObject({ ok: true, faults: [], uncovered: [], totals: { unmodified: 1_003, late: 0, unsealed: 0 } });
+    expect(report).toMatchObject({ ok: true, faults: [], uncovered: [], totals: { unmodified: 1_132, late: 0, unsealed: 0 } });
     expect(await s.sealer.runPass()).toBe(0);
   });
 
