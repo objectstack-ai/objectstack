@@ -1457,7 +1457,7 @@ function walkObjectSections(config: any, out: ExpectedEntry[]): void {
       name: obj.name,
       definition: obj,
       fieldGroups: Array.isArray(served.fieldGroups) ? served.fieldGroups : [],
-      fieldSections: new Set(derived.flatMap((section) => (section.key === undefined ? [] : [section.key]))),
+      fieldSections: new Map(derived.flatMap((section) => (section.key === undefined ? [] : [[section.key, section.fields] as const]))),
     });
     for (const [key, label] of headings) addSection(index, obj.name, key, label);
   }
@@ -1489,7 +1489,7 @@ function walkObjectSections(config: any, out: ExpectedEntry[]): void {
       const group = served.fieldGroups.find((g: any) => g?.key === section.key);
       addSection(index, target, section.key, group?.label);
     }
-    const headings = tableHeadings.drawnOn({ name: target, fieldGroups: served.fieldGroups, fieldSections: new Set() });
+    const headings = tableHeadings.drawnOn({ name: target, fieldGroups: served.fieldGroups, fieldSections: new Map() });
     for (const [key, label] of headings) if (placed.has(key)) addSection(index, target, key, label);
   }
 
