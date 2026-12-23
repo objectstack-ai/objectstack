@@ -1753,4 +1753,32 @@ describe('useChatConversation — agentId rides the first-send create', () => {
     });
     expect(createBodies()).toEqual([{ agentId: 'sales_coach' }]);
   });
+
+  // The whole request, byte for byte: the body is typed from the published create request
+  // (`CreateAiConversationRequest`), and typing it moves nothing on the wire.
+  it('sends exactly the metadata, the app and the agent, in one JSON POST', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ id: 'conv-exact', messages: [] }));
+    const { result } = renderHook(() =>
+      useChatConversation({
+        userId: 'u1',
+        scope: 'app:com.acme.policy:ask',
+        apiBase: API_BASE,
+        forceNew: true,
+        createMetadata: { surface: 'dock' },
+        createPackageId: 'com.acme.policy',
+        agentId: 'data_chat',
+      }),
+    );
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    await act(async () => {
+      await result.current.ensureConversation();
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe(`${API_BASE}/conversations`);
+    expect(init.method).toBe('POST');
+    expect(init.credentials).toBe('include');
+    expect(new Headers(init.headers).get('Content-Type')).toBe('application/json');
+    expect(init.body).toBe('{"metadata":{"surface":"dock"},"packageId":"com.acme.policy","agentId":"data_chat"}');
+  });
 });

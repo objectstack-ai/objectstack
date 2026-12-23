@@ -102,9 +102,10 @@ export function StudioSurfacePage({
   onPackageChanged,
   overviewRefresh,
 }: StudioSurfacePageProps): React.ReactElement {
-  /* objectui#11272 — every pillar is keyed by package: a package
-     switch keeps this route mounted, and every piece of a pillar's
-     state is the package's (objectui#11203). Unkeyed,
+  /* objectui#11272 — every pillar is keyed by package: every piece of
+     a pillar's state is the package's (objectui#11203), and a move
+     between a base and its `.custom` pair keeps the surface mounted
+     (objectstack#43258; any other package mounts a new one). Unkeyed,
      each list effect kept the open item (it keeps the current one
      on a re-read of the same package, a publish or a copilot
      pulse, as it must), its load did not re-run, and an edit saved
