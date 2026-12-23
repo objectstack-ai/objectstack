@@ -4763,7 +4763,7 @@ const zh = {
     title: '操作参数',
     description: '请填写以下信息以继续操作。',
     selectPlaceholder: '请选择 {{label}}',
-    requiredError: '{{label}} 为必填项',
+    requiredError: '{{label}}为必填项',
     placementIncomplete: '还需选择{{label}}：安置需要同时选业务单元和至少一个岗位，或者都不选。',
     lookupPlaceholder: '{{label}} 的记录 ID',
     lookupHelpText: '该参数未配置引用对象，无法使用记录选择器。请直接填写记录 ID，或联系管理员修正该动作参数。',

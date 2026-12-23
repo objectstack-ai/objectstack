@@ -157,7 +157,7 @@ describe('objectstack#28289 — Create User marks a required field the server na
     const { email, settled } = await confirmEmpty([EMAIL, NAME]);
 
     expect(String(authFetchSpy.mock.calls[0][0]).endsWith('/api/v1/actions/sys_user/create_user')).toBe(true);
-    expect(await screen.findByText('邮箱 为必填项')).toBeInTheDocument();
+    expect(await screen.findByText('邮箱为必填项')).toBeInTheDocument();
     expect(email).toHaveAttribute('aria-invalid', 'true');
     expect(screen.getByLabelText('姓名')).not.toHaveAttribute('aria-invalid', 'true');
     // Every entry is marked, so the English sentence is not drawn beside it.
@@ -171,8 +171,8 @@ describe('objectstack#28289 — Create User marks a required field the server na
     answer(400, requiredRefusal(['email', 'phoneNumber'], 'Email or phone number is required'));
     const { email } = await confirmEmpty([EMAIL, PHONE, NAME]);
 
-    expect(await screen.findByText('邮箱 为必填项')).toBeInTheDocument();
-    expect(screen.getByText('手机号 为必填项')).toBeInTheDocument();
+    expect(await screen.findByText('邮箱为必填项')).toBeInTheDocument();
+    expect(screen.getByText('手机号为必填项')).toBeInTheDocument();
     expect(email).toHaveAttribute('aria-invalid', 'true');
     expect(screen.getByLabelText('手机号')).toHaveAttribute('aria-invalid', 'true');
     expect(screen.queryByTestId('action-param-refusal')).toBeNull();
@@ -181,11 +181,11 @@ describe('objectstack#28289 — Create User marks a required field the server na
   it('typing into the marked input clears its mark', async () => {
     answer(400, requiredRefusal(['email'], 'Email is required'));
     const { email } = await confirmEmpty([EMAIL, NAME]);
-    await screen.findByText('邮箱 为必填项');
+    await screen.findByText('邮箱为必填项');
 
     fireEvent.change(email, { target: { value: 'ada@example.com' } });
 
-    expect(screen.queryByText('邮箱 为必填项')).toBeNull();
+    expect(screen.queryByText('邮箱为必填项')).toBeNull();
     expect(email).toHaveAttribute('aria-invalid', 'false');
   });
 
@@ -195,7 +195,7 @@ describe('objectstack#28289 — Create User marks a required field the server na
 
     const box = await screen.findByTestId('action-param-refusal');
     expect(box).toHaveTextContent('A valid email is required');
-    expect(screen.queryByText('邮箱 为必填项')).toBeNull();
+    expect(screen.queryByText('邮箱为必填项')).toBeNull();
     expect(email).not.toHaveAttribute('aria-invalid', 'true');
   });
 
@@ -205,7 +205,7 @@ describe('objectstack#28289 — Create User marks a required field the server na
     answer(400, body);
     await confirmEmpty([EMAIL, NAME]);
 
-    expect(await screen.findByText('邮箱 为必填项')).toBeInTheDocument();
+    expect(await screen.findByText('邮箱为必填项')).toBeInTheDocument();
     expect(screen.getByTestId('action-param-refusal')).toHaveTextContent('Email is required');
   });
 

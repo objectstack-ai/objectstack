@@ -353,7 +353,7 @@ describe('row-table row action inputs through the console runtime (objectstack#4
     renderActors('zh');
     const dialog = await pick('停用');
     fireEvent.click(within(dialog).getByRole('button', { name: '确认' }));
-    expect(await within(dialog).findByText('原因 为必填项')).toBeInTheDocument();
+    expect(await within(dialog).findByText('原因为必填项')).toBeInTheDocument();
     const text = dialog.textContent ?? '';
     expect(text).toContain('停用');
     expect(text).toContain('在本组织停用这个 AI 吗?');
