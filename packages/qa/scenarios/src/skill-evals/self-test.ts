@@ -38,6 +38,10 @@ export const SELF_TEST_BATTERIES = Object.freeze({
   'reader: a must_contain_any that is not a list of non-empty string lists → REFUSED; groups alone are an assertion': 1,
   'hash: a case with no must_contain_any hashes as before the form; a group added or edited → a new hash': 1,
   'summary: an unmet must_contain_any group is named whole in the with-skill missed column': 1,
+  'grader: a must_not_contain_in_code token in a fenced block → FAIL, naming it; the same token in prose or an inline span → PASS': 1,
+  'reader: a must_not_contain_in_code that is not a list of non-empty strings, or a misspelt assertion key → REFUSED; the form alone is an assertion': 1,
+  'hash: a case with no must_not_contain_in_code hashes as before the form; a token added or edited → a new hash': 1,
+  'summary: a must_not_contain_in_code token is named in the carried-forbidden column with its scope': 1,
   'reader: a case asserting nothing → REFUSED, never graded': 1,
   'reader: a non-string assertion token → REFUSED': 1,
   'reader: the catalog under test loads cases with no refusal': 1,
@@ -75,7 +79,7 @@ export const SELF_TEST_BATTERIES = Object.freeze({
 });
 
 /** The roster's own size, pinned: a deleted row takes its floor with it otherwise. */
-export const SELF_TEST_BATTERY_FLOOR = 45;
+export const SELF_TEST_BATTERY_FLOOR = 49;
 
 let selfTestReachedVerdict = false;
 /** Whether the last {@link runSelfTest} reached its verdict line. */
@@ -122,6 +126,9 @@ const exited = (stdout: string) => ({ stdout, process: { elapsedMs: 1, exit: 0, 
 
 /** The fixture case with one any-of group beside its two lists: either operator spelling meets it. */
 const anyOfCase = (over: Partial<SkillEvalCase> = {}): SkillEvalCase => fixtureCase({ mustContain: ["engine.find('account'"], mustContainAny: [['$icontains', '$endsWith']], ...over });
+
+/** The fixture case with `orderBy:` refused in fenced code only. */
+const inCodeCase = (over: Partial<SkillEvalCase> = {}): SkillEvalCase => fixtureCase({ mustNotContainInCode: ['orderBy:'], ...over });
 
 const GOOD = "engine.find('account', { where: { email: { $icontains: '@company.com' } } })";
 
@@ -246,6 +253,63 @@ export function runSelfTest(deps: SelfTestDeps): SelfTestResult {
         return recs[0]!.verdict === 'fail' && JSON.stringify(recs[0]!.unmetAny) === '[["$icontains","$endsWith"]]' && recs[2]!.unmetAny === undefined && JSON.stringify(s.cases[0]!.withSkillUnmetAny) === '[["$icontains","$endsWith"]]' && md.includes('(none of: `$icontains` / `$endsWith`)')
           ? true
           : `got verdict ${recs[0]!.verdict}, record unmetAny ${JSON.stringify(recs[0]!.unmetAny)}, summary ${JSON.stringify(s.cases[0]!.withSkillUnmetAny)}, rendered: ${md.split('\n').find((l) => l.includes(c.key)) ?? 'no row'}`;
+      },
+    },
+    {
+      label: 'grader: a must_not_contain_in_code token in a fenced block → FAIL, naming it; the same token in prose or an inline span → PASS',
+      run: () => {
+        const inFence = grade(`${GOOD}\n\n\`\`\`ts\nengine.aggregate('account', { orderBy: [] });\n\`\`\``, inCodeCase());
+        const outside = grade(`Drop orderBy: from the call; \`orderBy: []\` is refused.\n\n\`\`\`ts\n${GOOD}\n\`\`\``, inCodeCase());
+        return !inFence.pass && JSON.stringify(inFence.forbiddenInCode) === '["orderBy:"]' && inFence.forbidden.length === 0 && outside.pass && outside.forbiddenInCode === undefined
+          ? true
+          : `got in a fence pass=${inFence.pass} forbiddenInCode=${JSON.stringify(inFence.forbiddenInCode)}; outside one pass=${outside.pass} forbiddenInCode=${JSON.stringify(outside.forbiddenInCode)}`;
+      },
+    },
+    {
+      label: 'reader: a must_not_contain_in_code that is not a list of non-empty strings, or a misspelt assertion key → REFUSED; the form alone is an assertion',
+      run: () => {
+        const read = (assertions: unknown) => parseEvalFile('demo-skill', 'x.json', JSON.stringify({ evals: [{ id: 1, prompt: 'p', assertions }] }));
+        const bad = [
+          { must_not_contain_in_code: 'x' },
+          { must_not_contain_in_code: [1] },
+          { must_not_contain_in_code: [['x']] },
+          { must_not_contain_in_code: ['x', ''] },
+          { must_not_contain_in_code: null, must_contain: ['x'] },
+          { must_not_contain_in_code: [] },
+          { must_contain: ['x'], must_not_contain_in_codes: ['y'] },
+          { must_contain: ['x'], must_not_contian: ['y'] },
+        ].map(read);
+        const notRefused = bad.findIndex((r) => r.cases.length !== 0 || r.refusals.length !== 1);
+        if (notRefused !== -1) return `malformed assertions #${notRefused} were read as ${bad[notRefused]!.cases.length} case(s), ${bad[notRefused]!.refusals.length} refusal(s)`;
+        const good = read({ must_not_contain_in_code: ['a'] });
+        return good.refusals.length === 0 && JSON.stringify(good.cases[0]?.mustNotContainInCode) === '["a"]'
+          ? true
+          : `a case asserting only the form was read as ${good.cases.length} case(s), ${good.refusals.length} refusal(s), tokens ${JSON.stringify(good.cases[0]?.mustNotContainInCode)}`;
+      },
+    },
+    {
+      label: 'hash: a case with no must_not_contain_in_code hashes as before the form; a token added or edited → a new hash',
+      run: () => {
+        const c = fixtureCase();
+        const before = `sha256:${createHash('sha256').update(JSON.stringify([c.prompt, c.mustContain, c.mustNotContain])).digest('hex')}`;
+        const added = hashCase({ ...c, mustNotContainInCode: ['a'] });
+        const edited = hashCase({ ...c, mustNotContainInCode: ['b'] });
+        return hashCase(c) === before && hashCase({ ...c, mustNotContainInCode: [] }) === before && added !== before && edited !== added
+          ? true
+          : `expected the form-less hash unchanged (${hashCase(c) === before}), a token to re-key (${added !== before}) and an edit to re-key (${edited !== added})`;
+      },
+    },
+    {
+      label: 'summary: a must_not_contain_in_code token is named in the carried-forbidden column with its scope',
+      run: () => {
+        const c = inCodeCase();
+        const failing = stream({ skills: ['demo-skill'], answer: `${GOOD}\n\`\`\`ts\n{ orderBy: [] }\n\`\`\`` });
+        const recs = [judge(c, 'with-skill', failing), judge(c, 'with-skill', failing), judge(c, 'with-skill', stream({ skills: ['demo-skill'], answer: GOOD }))];
+        const s = summariseRound([c], recs, []);
+        const md = renderSummaryMarkdown(s, { title: 't', lines: [] });
+        return recs[0]!.verdict === 'fail' && JSON.stringify(recs[0]!.forbiddenInCode) === '["orderBy:"]' && !('forbiddenInCode' in recs[2]!) && JSON.stringify(s.cases[0]!.withSkillForbiddenInCode) === '["orderBy:"]' && md.includes('| (in code: `orderBy:`) |')
+          ? true
+          : `got verdict ${recs[0]!.verdict}, record ${JSON.stringify(recs[0]!.forbiddenInCode)}, summary ${JSON.stringify(s.cases[0]!.withSkillForbiddenInCode)}, rendered: ${md.split('\n').find((l) => l.includes(c.key)) ?? 'no row'}`;
       },
     },
     {

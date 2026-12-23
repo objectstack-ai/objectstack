@@ -283,7 +283,11 @@ describe('on the real provider: production keeps the vendor refusal', () => {
     const location = await authorize(prod.auth, cookie, reg.body.client_id, ENV_LOCALHOST);
     expect(location, 'production never reaches consent for it').not.toContain('/oauth/consent');
     expect(location, 'no authorization code is issued').not.toMatch(/[?&]code=/);
-    expect(new URL(location, BASE_URL).searchParams.get('error'), location).toBe('invalid_request');
+    const refusal = new URL(location, BASE_URL).searchParams;
+    expect(refusal.get('error'), location).toBe('invalid_request');
+    // The Console's login page tells this refusal from any other `invalid_request`
+    // by how its description begins (`isRefusedAddress`, ssoCallbackRefusal.ts).
+    expect(refusal.get('error_description'), location).toMatch(/^Redirect URI must use HTTPS/);
 
     // Differential: the same stored client through a development boot reaches consent.
     const devCookie = await signUp(dev.auth);

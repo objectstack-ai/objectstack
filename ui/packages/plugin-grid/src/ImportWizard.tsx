@@ -5,7 +5,7 @@
 
 import React, { useState, useCallback, useMemo, useEffect } from 'react';
 import {
-  cn, Button, Badge, Progress, Input, Checkbox, Label, EmptyValue,
+  cn, Button, Badge, Progress, Input, Checkbox, Label, EmptyValue, Skeleton,
   Dialog, DialogContent, DialogHeader, DialogFooter, DialogTitle, DialogDescription, DIALOG_VIEWPORT_GUTTER,
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
@@ -15,6 +15,7 @@ import { Upload, FileSpreadsheet, CheckCircle2, AlertCircle, XCircle, X, ArrowRi
 import { useObjectTranslation, notifyDataChanged } from '@object-ui/react';
 import { resolveAffordance, sanitizeFileNameBase } from '@object-ui/core';
 import { useDisplayLocale } from '@object-ui/i18n';
+import { useGridImportNamespace } from '@object-ui/i18n/namespaces/grid-import';
 import { usePermissions } from '@object-ui/permissions';
 import {
   BOOLEAN_VALUE_TYPES,
@@ -48,6 +49,7 @@ import {
 } from './importParsers';
 import {
   asSavedMapping, buildSourceRows, summarizeSavedMapping, savedMappingToDisplayIndexMap,
+  savedMappingCoverage, savedMappingEntrySources, savedMappingRequestHeaders,
   type SavedMapping,
 } from './savedMapping';
 import {
@@ -1118,13 +1120,12 @@ function mergeRowFindings(
 function transformedSourceColumns(m: SavedMapping | null, headers: string[]): Set<number> {
   const out = new Set<number>();
   if (!m) return out;
-  const headerIndex = new Map<string, number>();
-  headers.forEach((h, idx) => { if (h) headerIndex.set(h.trim().toLowerCase(), idx); });
+  const requestHeaders = savedMappingRequestHeaders(m, headers);
   for (const e of m.fieldMapping ?? []) {
     if (!e.transform || e.transform === 'none') continue;
-    for (const source of Array.isArray(e.source) ? e.source : [e.source]) {
-      const idx = headerIndex.get(String(source).trim().toLowerCase());
-      if (idx !== undefined) out.add(idx);
+    for (const source of savedMappingEntrySources(e)) {
+      const idx = requestHeaders.lastIndexOf(source);
+      if (idx !== -1) out.add(idx);
     }
   }
   return out;
@@ -1824,8 +1825,13 @@ const SavedMappingBar: React.FC<{
 };
 
 /** Read-only summary of the chosen server mapping — source → target (transform)
- *  per fieldMapping entry. Names the transforms without re-running them. */
-const SavedMappingSummary: React.FC<{ mapping: SavedMapping; fields: ImportWizardProps['fields'] }> = ({ mapping, fields }) => {
+ *  per fieldMapping entry. Names the transforms without re-running them, and
+ *  under a source each column the file lacks (`savedMappingCoverage`). */
+const SavedMappingSummary: React.FC<{
+  mapping: SavedMapping;
+  fields: ImportWizardProps['fields'];
+  missingSources?: readonly string[];
+}> = ({ mapping, fields, missingSources = [] }) => {
   const { t } = useImportTranslation();
   const rows = useMemo(() => {
     const labels = new Map(fields.map((f) => [f.name, f.label]));
@@ -1847,9 +1853,18 @@ const SavedMappingSummary: React.FC<{ mapping: SavedMapping; fields: ImportWizar
             </TableRow>
           </TableHeader>
           <TableBody>
-            {rows.map((r, i) => (
+            {rows.map((r, i) => {
+              const missing = savedMappingEntrySources(mapping.fieldMapping[i]).filter((source) => missingSources.includes(source));
+              return (
               <TableRow key={i}>
-                <TableCell className="font-medium">{r.source}</TableCell>
+                <TableCell className="font-medium">
+                  {r.source}
+                  {missing.length > 0 && (
+                    <p className="mt-1 flex items-center gap-1 text-xs font-normal text-warning-subtle-foreground" data-testid={`import-source-missing-${i}`}>
+                      <AlertCircle className="h-3 w-3 shrink-0" /> {t('grid.import.savedMappingNotCarried', { fields: missing.join(', ') })}
+                    </p>
+                  )}
+                </TableCell>
                 <TableCell>{r.target}</TableCell>
                 <TableCell className="text-center">
                   {r.transform
@@ -1857,7 +1872,8 @@ const SavedMappingSummary: React.FC<{ mapping: SavedMapping; fields: ImportWizar
                     : <EmptyValue />}
                 </TableCell>
               </TableRow>
-            ))}
+              );
+            })}
           </TableBody>
         </Table>
       </div>
@@ -1884,7 +1900,9 @@ const StepMapping: React.FC<{
   onClearSavedMapping: () => void;
   onManageMappings?: () => void;
   writeModes: readonly ImportWriteMode[];
-  /** Required fields with no column mapped — surfaced as an inline hint so the
+  /** The source columns of `activeMapping` the file lacks. */
+  missingSources: readonly string[];
+  /** Fields that need a column and have none — surfaced as an inline hint so the
    *  disabled Next button always explains itself. */
   missingRequired: ImportWizardProps['fields'];
   /** The id the hint's text carries: the disabled Next names it as its
@@ -1893,7 +1911,7 @@ const StepMapping: React.FC<{
   missingRequiredHintId: string;
   /** See `SavedMappingBar`. */
   notCarried: (m: SavedMapping) => string[];
-}> = ({ headers, fields, mapping, onMappingChange, inferredTypes, suggestions, templates, selectedTemplateId, onSelectTemplate, onSaveTemplate, onDeleteTemplate, savedMappings, activeMapping, onSelectSavedMapping, onClearSavedMapping, onManageMappings, writeModes, missingRequired, missingRequiredHintId, notCarried }) => {
+}> = ({ headers, fields, mapping, onMappingChange, inferredTypes, suggestions, templates, selectedTemplateId, onSelectTemplate, onSaveTemplate, onDeleteTemplate, savedMappings, activeMapping, onSelectSavedMapping, onClearSavedMapping, onManageMappings, writeModes, missingSources, missingRequired, missingRequiredHintId, notCarried }) => {
   const { t } = useImportTranslation();
   const usedFields = useMemo(() => new Set(Object.values(mapping)), [mapping]);
   const suggestionByCol = useMemo(() => {
@@ -1925,7 +1943,7 @@ const StepMapping: React.FC<{
         notCarried={notCarried}
       />
       {activeMapping ? (
-        <SavedMappingSummary mapping={activeMapping} fields={fields} />
+        <SavedMappingSummary mapping={activeMapping} fields={fields} missingSources={missingSources} />
       ) : (
       <>
       <TemplateBar
@@ -2007,6 +2025,8 @@ const StepMapping: React.FC<{
         </TableBody>
       </Table>
       </div>
+      </>
+      )}
       {missingRequired.length > 0 && (
         <div
           className="mt-3 flex items-start gap-2 rounded-md border border-amber-400/40 bg-amber-50 p-3 text-xs text-amber-900 dark:bg-amber-950/30 dark:text-amber-200"
@@ -2021,8 +2041,6 @@ const StepMapping: React.FC<{
             })}
           </span>
         </div>
-      )}
-      </>
       )}
     </div>
   );
@@ -2636,8 +2654,85 @@ const ImportHistoryPanel: React.FC<{
   );
 };
 
+/**
+ * The import wizard, under its namespace frame: `grid.import.*` is a lazy
+ * namespace (`@object-ui/i18n/namespaces/grid-import`), so nothing that reads
+ * one of its keys renders before its catalogue is resident in the page's
+ * language. Until then the dialog is open with the object's own label and a
+ * copy-free skeleton; a catalogue that cannot be fetched is said once, in
+ * resident words, with a Retry.
+ *
+ * Once drawn, the wizard stays mounted: it holds the person's file, mapping and
+ * running job, which a language switch must not drop.
+ *
+ * Exported as `ImportWizard`, the name of the wizard inside it. The write
+ * census (`plugin-form/src/affordanceGrantMap-12082.test.tsx`) matches a host's
+ * `<ImportWizard>` to the component the write is written in by that name, and
+ * holds each host to reading the import grant; under another name a new host
+ * that skips the grant would go unseen.
+ */
+const ImportWizardFrame: React.FC<ImportWizardProps> = (props) => {
+  const namespace = useGridImportNamespace();
+  const [drawn, setDrawn] = useState(false);
+  if (namespace.status === 'ready' && !drawn) setDrawn(true);
+  if (drawn || namespace.status === 'ready') return <ImportWizard {...props} />;
+  return (
+    <ImportWizardWaiting
+      label={props.objectLabel ?? props.objectName}
+      open={props.open}
+      failed={namespace.status === 'failed'}
+      onRetry={namespace.retry}
+      onClose={() => { props.onOpenChange?.(false); props.onCancel?.(); }}
+    />
+  );
+};
+
+/** The dialog while the wizard's strings load, or could not. Reads resident keys only. */
+const ImportWizardWaiting: React.FC<{
+  label: string;
+  open?: boolean;
+  failed: boolean;
+  onRetry: () => void;
+  onClose: () => void;
+}> = ({ label, open, failed, onRetry, onClose }) => {
+  const { t } = useObjectTranslation();
+  return (
+    <Dialog open={open} onOpenChange={(v) => { if (!v) onClose(); }}>
+      <DialogContent
+        className={`flex max-h-[85vh] flex-col gap-4 overflow-hidden sm:max-w-4xl ${DIALOG_VIEWPORT_GUTTER}`}
+        {...(failed ? {} : { 'aria-describedby': undefined })}
+      >
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2 pr-6">
+            <FileSpreadsheet className="h-5 w-5" /> {label}
+          </DialogTitle>
+          {failed && (
+            <DialogDescription>
+              {t('console.errors.somethingWentWrong', { defaultValue: 'Something went wrong' })}
+            </DialogDescription>
+          )}
+        </DialogHeader>
+        {failed ? (
+          <div className="flex justify-center py-8" data-testid="import-namespace-failed">
+            <Button variant="outline" size="sm" onClick={onRetry}>
+              {t('common.retry', { defaultValue: 'Retry' })}
+            </Button>
+          </div>
+        ) : (
+          <div className="flex flex-col gap-3" data-testid="import-namespace-loading" aria-busy="true">
+            <Skeleton className="h-8 w-56" />
+            <Skeleton className="h-48 w-full" />
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+};
+
+export { ImportWizardFrame as ImportWizard };
+
 // Main wizard component
-export const ImportWizard: React.FC<ImportWizardProps> = ({
+const ImportWizard: React.FC<ImportWizardProps> = ({
   objectName, objectLabel, fields, dataSource, onComplete, onCancel, open, onOpenChange, onErrorMode = 'skip',
   templateStorageKey, templateStorage, savedMappings, initialFile, extraOptionsContent, renderResultExtra,
   writeModes = ALL_WRITE_MODES, onSaveSharedMapping, onManageMappings, fixedValues = NO_FIXED_VALUES,
@@ -2814,6 +2909,23 @@ export const ImportWizard: React.FC<ImportWizardProps> = ({
     [availableMappings, mappingName],
   );
 
+  // What a saved mapping finds in a file, and the fields that then hold Next: a
+  // required one an insert would create empty, or the match key of an update or
+  // upsert, without which no row matches and an upsert creates every one. A
+  // field the mapping never names is the server's to judge, as before.
+  const coverageOf = useCallback((m: SavedMapping, fileHeaders: string[]) => {
+    const coverage = savedMappingCoverage(m, fileHeaders, new Set(fixedByField.keys()));
+    const matches = m.mode === 'update' || m.mode === 'upsert';
+    const needed = matches
+      ? mappingMatchKey(m).map((name) => fields.find((f) => f.name === name) ?? { name, label: name, type: 'text' })
+      : fields.filter(importRequiresValue);
+    return { ...coverage, unfilled: needed.filter((f) => coverage.lostTargets.has(f.name)) };
+  }, [fields, fixedByField]);
+  const activeCoverage = useMemo(
+    () => (activeMapping ? coverageOf(activeMapping, headers) : null),
+    [activeMapping, coverageOf, headers],
+  );
+
   // Select a registered mapping: the server owns rename + transforms, so we
   // set a read-only display mapping (for the preview grid) and reflect the
   // artifact's write semantics; submit sends source rows + mappingName, as CSV
@@ -2842,19 +2954,26 @@ export const ImportWizard: React.FC<ImportWizardProps> = ({
   // import without its rename and transforms. With none or several there is
   // nothing to choose for the user, so nothing changes; a mapping listed
   // disabled (its mode refused, objectui#12697) does not count.
-  // Decided ONCE per opening, the first time the mapping step has a non-empty
+  // Nor is one applied by itself to a file it cannot read: one with none of its
+  // source columns, or without one it needs (`coverageOf`). Every row would then
+  // fail, where the automatic matching may map the file (objectstack#43731).
+  // Decided ONCE per file, the first time the mapping step has a non-empty
   // list: the ref, not any callback identity, holds that, so a re-fetched list
   // or a re-render never re-applies it over a user's switch to manual mapping.
-  // `reset` re-arms it for the next opening.
+  // `handleFileLoaded` re-arms it for the next file until the user has chosen
+  // by hand, and `reset` for the next opening.
   const preselectDecidedRef = React.useRef(false);
+  const chosenByHandRef = React.useRef(false);
   useEffect(() => {
     if (preselectDecidedRef.current) return;
     if (step !== 'mapping' || headers.length === 0 || availableMappings.length === 0) return;
     preselectDecidedRef.current = true;
     if (mappingName !== null) return;
     const applicable = availableMappings.filter((m) => savedMappingAccepted(m, writeModes) && notCarried(m).length === 0);
-    if (applicable.length === 1) handleSelectSavedMapping(applicable[0].name);
-  }, [step, headers, availableMappings, mappingName, writeModes, notCarried, handleSelectSavedMapping]);
+    if (applicable.length !== 1) return;
+    const { readsFile, unfilled } = coverageOf(applicable[0], headers);
+    if (readsFile && unfilled.length === 0) handleSelectSavedMapping(applicable[0].name);
+  }, [step, headers, availableMappings, mappingName, writeModes, notCarried, coverageOf, handleSelectSavedMapping]);
 
   // Return to hand-mapping: clear the named mapping and re-run auto-mapping.
   const handleClearSavedMapping = useCallback(() => {
@@ -2915,20 +3034,26 @@ export const ImportWizard: React.FC<ImportWizardProps> = ({
   }, [fields, mapping, fixedByField]);
   // objectui#12303 — the "Can't continue" hint's id, so the Next it disables
   // is described by it. A saved mapping lets the server own the columns, so
-  // Next is not held back by the missing fields then, and the hint is not shown.
+  // only a field it reads from a column the file lacks holds Next then.
   const missingRequiredHintId = React.useId();
-  const nextHeldByRequired = !mappingName && missingRequired.length > 0;
+  const fieldsHoldingNext = mappingName ? activeCoverage?.unfilled ?? [] : missingRequired;
+  const nextHeldByRequired = fieldsHoldingNext.length > 0;
 
-  // A file loaded while a named mapping is active (Back, then a new file)
-  // keeps that mapping: the summary still shows it and the import still names
-  // it, so the preview grid is re-derived from it for the new headers, never
-  // auto-mapped — an auto-map the server will not apply left the preview
-  // blank whenever the source headers do not resemble the field names.
+  // A file loaded while a named mapping the user picked is active (Back, then a
+  // new file) keeps that mapping; one applied by itself is dropped, with the
+  // write mode it set, and decided again for the new file. A kept mapping is
+  // still shown by the summary and named by the import, so the preview grid is
+  // re-derived from it for the new headers, never auto-mapped — an auto-map
+  // the server will not apply left the preview blank whenever the source
+  // headers do not resemble the field names.
   const handleFileLoaded = useCallback((h: string[], r: string[][], fromCsvFile: boolean) => {
     setHeaders(h); setRows(r); setCsvFile(fromCsvFile);
-    setMapping(activeMapping ? savedMappingToDisplayIndexMap(activeMapping, h) : autoMapColumns(h, fields, r));
+    const kept = chosenByHandRef.current ? activeMapping : null;
+    if (activeMapping && !kept) { setMappingName(null); setWriteMode(defaultWriteMode); setMatchFields([]); }
+    if (!chosenByHandRef.current) preselectDecidedRef.current = false;
+    setMapping(kept ? savedMappingToDisplayIndexMap(kept, h) : autoMapColumns(h, fields, r));
     setCorrections({}); setStep('mapping');
-  }, [fields, activeMapping]);
+  }, [fields, activeMapping, defaultWriteMode]);
 
   // cloud#797 Excel→App: when opened with a pre-loaded file (from the AI build
   // panel's attachment), parse it once and jump straight to mapping — no
@@ -3255,7 +3380,9 @@ export const ImportWizard: React.FC<ImportWizardProps> = ({
     // A named mapping is applied server-side over SOURCE-header rows; the
     // hand-mapped, field-keyed rows are for the manual path only. Either
     // travels as CSV text for a CSV file (assembleImportRequest).
-    const fileRows = mappingName ? buildSourceRows(headers, rows, corrections) : buildRawRows();
+    const fileRows = mappingName
+      ? buildSourceRows(activeMapping ? savedMappingRequestHeaders(activeMapping, headers) : headers, rows, corrections)
+      : buildRawRows();
     // Each fixed value under the key the door reads its field from.
     const fixedCells = Object.fromEntries(fixedValues.map((f) => [
       (activeMapping && savedMappingSourceOf(activeMapping, f.field)) ?? f.field, f.value,
@@ -3475,7 +3602,7 @@ export const ImportWizard: React.FC<ImportWizardProps> = ({
 
   const reset = useCallback(() => {
     cancelPollRef.current = false;
-    preselectDecidedRef.current = false;
+    preselectDecidedRef.current = false; chosenByHandRef.current = false;
     setFinishedJob(null); setUndoOutcome(null);
     setStep('upload'); setHeaders([]); setRows([]); setCsvFile(false); setMapping({}); setProgress(0); setResult(null);
     setCorrections({}); setSelectedTemplateId(null); setMappingName(null);
@@ -3615,11 +3742,12 @@ export const ImportWizard: React.FC<ImportWizardProps> = ({
                 onDeleteTemplate={handleDeleteTemplate}
                 savedMappings={availableMappings}
                 activeMapping={activeMapping}
-                onSelectSavedMapping={handleSelectSavedMapping}
-                onClearSavedMapping={handleClearSavedMapping}
+                onSelectSavedMapping={(name) => { chosenByHandRef.current = true; handleSelectSavedMapping(name); }}
+                onClearSavedMapping={() => { chosenByHandRef.current = true; handleClearSavedMapping(); }}
                 onManageMappings={onManageMappings}
                 writeModes={writeModes}
-                missingRequired={missingRequired}
+                missingSources={activeCoverage?.missing ?? []}
+                missingRequired={fieldsHoldingNext}
                 missingRequiredHintId={missingRequiredHintId}
                 notCarried={notCarried}
               />
@@ -3869,7 +3997,7 @@ export const ImportWizard: React.FC<ImportWizardProps> = ({
                 const next = (
                   <Button
                     onClick={() => setStep('preview')}
-                    disabled={mappingName ? false : (Object.keys(mapping).length === 0 || missingRequired.length > 0)}
+                    disabled={nextHeldByRequired || (!mappingName && Object.keys(mapping).length === 0)}
                     aria-describedby={nextHeldByRequired ? missingRequiredHintId : undefined}
                     data-testid="import-next-btn"
                   >
