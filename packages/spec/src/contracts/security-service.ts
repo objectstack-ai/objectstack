@@ -1728,8 +1728,8 @@ export interface ISecurityService {
    *
    * `narrowed: true` iff the delegated principal's OWN sets declare a record
    * DEPTH narrower than the delegator's for a read on `object` — the axis the
-   * ruling widened and the only axis this reports. It is resolved from the same
-   * evaluator calls the CRUD middleware stashes as `__readScope`, so it cannot
+   * ruling widened and the only axis this reports. It is resolved as the CRUD
+   * middleware resolves the depths it stashes for a read, so it cannot
    * claim a narrowing the query did not have, nor miss one it did.
    *
    * ⛔ What it deliberately does NOT report, because these are refusals rather

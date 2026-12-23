@@ -958,6 +958,16 @@ export interface HierarchyScopeContext {
    * caller plus the union of what each leg answers, and `scope` decides nothing
    * further.
    *
+   * **An assignment that has ended brings no leg.** Which posts the caller
+   * holds is the PLATFORM's to say, position and unit together: the legs come
+   * from the posts read when the caller was resolved, and, for a flow run that
+   * goes on after a wait, from the posts read again then, never from the ones
+   * the run was stored with. A run stored with the names of its permission sets
+   * and no addresses does not say which of them an assignment brought: such a
+   * set stays a post without a unit. A resolver is not asked to judge it, and could
+   * not: another post may be anchored to the same unit. What the RESOLVER owes
+   * is the anchor at the moment of its own call, as the first item below states.
+   *
    *  - A `unit` / `unit_and_below` leg with `units` answers the members
    *    (`sys_business_unit_member`) of those units (`unit`), or of those units
    *    and every unit below them (`unit_and_below`), but only for the units
@@ -1012,7 +1022,7 @@ export interface IHierarchyScopeResolver {
    * `true` when this resolver applies {@link HierarchyScopeContext.depthLegs}
    * as that field describes. Optional: a resolver that omits it is still asked,
    * with the same one call per resolution, and the platform says once per boot
-   * that the capability is not provided. It changes no request.
+   * that the capability is not provided.
    */
   readonly appliesDepthLegs?: boolean;
   /**

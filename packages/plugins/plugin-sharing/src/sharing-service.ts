@@ -49,7 +49,7 @@ import { WRITE_ACCESS_LEVELS, normalizeAccessLevel } from './access-level.js';
 import { keptRowFirst, shareGrantKey, type ShareGrantParts } from './share-grant-row.js';
 import { primaryRecordReadArms, type PrimaryRecordArmEngine } from './primary-record-read-arm.js';
 import { hasPhantomOwnerAnchor, isFederatedObject } from './federated-phantom-anchors.js';
-import { HIERARCHY_RESOLVER_DEPTH_LEGS_NOTICE, stampedReadDepth, stampedWriteDepth } from './record-depth-stamp.js';
+import { depthSupportOf, HIERARCHY_RESOLVER_DEPTH_LEGS_NOTICE, stampedReadDepth, stampedWriteDepth, type HierarchyDepthSupport } from './record-depth-stamp.js';
 import { DEFAULT_BYPASS_OBJECTS, ownedObjectBypassDisregardedNotice } from './bypass-objects.js';
 import {
   deleteRowsForDeletedRecords,
@@ -3133,6 +3133,15 @@ export class SharingService implements ISharingService {
   // ── helpers ──────────────────────────────────────────────────────
 
   /**
+   * [ADR-0090 Addendum] How {@link resolveOwnerScopeIds} applies a hierarchy
+   * depth with the resolver registered now. The access explanation asks it, so
+   * it names units only where they are applied.
+   */
+  hierarchyDepthSupport(): HierarchyDepthSupport {
+    return depthSupportOf(this.hierarchyResolver?.());
+  }
+
+  /**
    * [ADR-0057] Resolve the owner-id set for a DEPTH scope. `own`/unset/`org`
    * resolve locally to the caller. HIERARCHY scopes (`unit` / `unit_and_below`
    * / `own_and_reports`) are an ENTERPRISE capability resolved by a pluggable
@@ -3200,7 +3209,7 @@ export class SharingService implements ISharingService {
       return [me];
     }
 
-    if (legs && resolver.appliesDepthLegs !== true && !this.hierarchyResolverDepthLegsNoted) {
+    if (legs && depthSupportOf(resolver) !== 'legs' && !this.hierarchyResolverDepthLegsNoted) {
       // Latched before the log, as the absence notice above is.
       this.hierarchyResolverDepthLegsNoted = true;
       try {

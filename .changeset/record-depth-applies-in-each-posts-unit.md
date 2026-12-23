@@ -3,6 +3,7 @@
 '@objectstack/core': patch
 '@objectstack/plugin-security': minor
 '@objectstack/plugin-sharing': patch
+'@objectstack/service-automation': patch
 '@objectstack/runtime': patch
 ---
 
@@ -15,7 +16,9 @@ Metadata-protocol: semantic
 
 **BREAKING** the meaning of `readScope` and `writeScope` changes: both are read post by post. What a `writeScope` reaches narrows: it counts where the post's own permission sets, a direct grant or the `everyone` baseline grant a write on the object, and nowhere else.
 
-**The rule.** A post is one position held in one business unit, or held without one: an assignment (`sys_user_position`) with its `business_unit_id`. A person's direct permission set grants, the `everyone` baseline and each organization membership role are posts without a unit; a permission set no assignment or grant explains (one a caller names) counts as one too. The exception is a set that came from the person's grants and that they no longer bring: its assignment ended while a flow run, stored without the posts of its sets, waited. It is held through no post, so it brings no unit depth and adds no write grant to another post.
+**The rule.** A post is one position held in one business unit, or held without one: an assignment (`sys_user_position`) with its `business_unit_id`. A person's direct permission set grants, the `everyone` baseline and each organization membership role are posts without a unit; a permission set no assignment or grant explains (one a caller names) counts as one too.
+
+**An assignment that has ended brings no depth.** A flow run that waits keeps the permission sets it started with, and the posts they are held through are read again when it goes on, whether or not the run was stored with them. A set whose assignment has ended is then held through no post: it brings no depth, of any width, and adds no write grant to another post. The run's permission bits are not read again. One stored form is not covered: a run stored with the names of its sets and no addresses for them. It does not say which sets the person's grants brought, so a set those grants do not explain counts as one a caller named, a post without a unit, also after its assignment ended.
 
 - Each post brings the widest `readScope` / `writeScope` its own permission sets declare on the object. What the posts bring adds up.
 - A `unit` / `unit_and_below` depth applies in the post's unit, and for a post without a unit in every unit the person belongs to. It reaches the people of the unit: someone who belongs to two units brings the records they own to both managers.
@@ -30,7 +33,7 @@ Metadata-protocol: semantic
 
 **Unaffected**: a deployment where no assignment names a unit and nobody holds the sets that name one object through more than one post, counting the direct grants, the `everyone` baseline and a membership role as posts. Nothing changes there.
 
-The hierarchy depths are resolved by the `hierarchy-scope-resolver` service. The platform hands it the legs of a depth in the same single call. A resolver that does not declare that it applies them is asked all the same, and the server log says so once per boot, naming what to install; which write depths count holds with every resolver.
+The hierarchy depths are resolved by the `hierarchy-scope-resolver` service. The platform hands it the legs of a depth in the same single call. A resolver that does not declare that it applies them is asked all the same, and the server log says so once per boot, naming what to install; which write depths count holds with every resolver, and so does which assignments have ended: the platform reads both before it asks.
 
 Published surface, all optional or additive:
 
@@ -39,4 +42,4 @@ Published surface, all optional or additive:
 
 **If you wrote your own `hierarchy-scope-resolver`**: it keeps working unchanged. To apply the rule, answer the union of the `depthLegs` as `HierarchyScopeContext.depthLegs` describes (the `own_and_reports` leg names no unit), make them part of any cache key, and set `appliesDepthLegs: true`.
 
-The access explanation names each leg of a depth and the units it applies in, a flow started from a request carries the posts the caller's permission sets are held through, and the help text of the assignment's Business Unit field and the permissions guides state the rule.
+The access explanation names each leg of a depth and the units it applies in where the registered resolver applies the legs, and otherwise says what applies instead: the scope as a whole, or the person's own records where no resolver is registered. A flow started from a request carries the posts the caller's permission sets are held through, and the help text of the assignment's Business Unit field and the permissions guides state the rule.

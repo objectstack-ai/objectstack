@@ -70,7 +70,7 @@
 import { resolveUserAuthzGrants, vetOrganizationClaim, withoutOperationPrivateKeys } from '@objectstack/core';
 import { fixedInnerReadOf } from '@objectstack/spec/data';
 import { OWNERSHIP_QUEUE_SERVICE, type AuthoredRowWriteOperation, type IOwnershipQueueService, type RecordDepth } from '@objectstack/spec/contracts';
-import { resolveRecordDepth } from './record-depth.js';
+import { resolveRecordDepth, type HierarchyDepthSupport } from './record-depth.js';
 import type { ExplainDecision, ExplainOperation, PermissionSet } from '@objectstack/spec/security';
 import type { SecurityPlugin } from './security-plugin.js';
 import { absentUnderCallerRead, readUnlessRefused, requiredCapsForOperation, unreadableUnderCallerRead } from './security-plugin.js';
@@ -624,6 +624,10 @@ async function explainForCallerSettledOnce(
       ...(this.resolveKernelService
         ? { hierarchyResolverMounted: () => this.resolveKernelService?.('hierarchy-scope-resolver') != null }
         : {}),
+      // [ADR-0090 Addendum] How a hierarchy depth is applied: asked of the
+      // service that applies it, never read off the resolver a second time here.
+      hierarchyDepthSupport: () => (this.resolveKernelService?.('sharing') as
+        { hierarchyDepthSupport?: () => HierarchyDepthSupport } | null | undefined)?.hierarchyDepthSupport?.(),
       ...(sharing && typeof sharing.listShares === 'function'
         // [ADR-0111 D5] listShares is now management-gated in the sharing
         // service, but explain's own caller authorization already ran

@@ -14,7 +14,7 @@
 
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { PLATFORM_CAPABILITY_PROVIDERS } from '@objectstack/spec/kernel';
-import type { RecordDepth } from '@objectstack/spec/contracts';
+import type { IHierarchyScopeResolver, RecordDepth } from '@objectstack/spec/contracts';
 
 const DEPTH_SCOPES: ReadonlySet<unknown> = new Set(['own', 'own_and_reports', 'unit', 'unit_and_below', 'org']);
 const OWN: RecordDepth = Object.freeze({ scope: 'own' });
@@ -29,6 +29,19 @@ export const stampedReadDepth = (context: ExecutionContext): RecordDepth => stam
 
 /** The write depth stamped on `context`, `own` where there is none. */
 export const stampedWriteDepth = (context: ExecutionContext): RecordDepth => stamped(context, '__writeScope');
+
+/**
+ * How a hierarchy depth is applied: `none` (no resolver, so as `own`), `scope`
+ * (a resolver that answers the scope alone) or `legs` (one that applies
+ * `HierarchyScopeContext.depthLegs`).
+ */
+export type HierarchyDepthSupport = 'none' | 'scope' | 'legs';
+
+/** The one reading of what `resolver` applies: enforcement and the access explanation both take it. */
+export function depthSupportOf(resolver: IHierarchyScopeResolver | null | undefined): HierarchyDepthSupport {
+  if (!resolver) return 'none';
+  return resolver.appliesDepthLegs === true ? 'legs' : 'scope';
+}
 
 /** The provider of the `hierarchy-security` capability, as the capability registry names it. */
 const PROVIDER = PLATFORM_CAPABILITY_PROVIDERS['hierarchy-security'].package;

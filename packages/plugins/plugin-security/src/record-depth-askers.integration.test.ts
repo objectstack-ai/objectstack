@@ -88,7 +88,7 @@ const scopeResolver: IHierarchyScopeResolver = {
     return ownersOver(ctx.userId, [legOver(scope, anchors.length > 0 ? anchors : null)]);
   },
 };
-let resolver = legResolver;
+let resolver: IHierarchyScopeResolver | null = legResolver;
 
 const crud = { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: true };
 const SETS = [
@@ -308,6 +308,41 @@ describe.each(Object.keys(EXPECTED))('%s: a depth is read post by post', (who) =
       expect(await allowed(async (recordId) =>
         (await security.explain({ object: ACCOUNT, operation: 'update', recordId }, agentFor(who))).record?.visible)).toEqual(expected.writes);
     });
+  });
+});
+
+describe('the explainer says of the units what enforcement does with them', () => {
+  // `gil` leads the east unit, and heads people (`own_and_reports`) from a post in the west one.
+  const depthOf = async (operation: string) => {
+    const context = await requestOf('gil');
+    const decision = await security.explain({ object: ACCOUNT, operation }, context);
+    return { detail: decision.layers.find((l) => l.layer === 'depth')!.detail, reads: await reads(context) };
+  };
+  const NAMED = /Unit bu_/;
+
+  it('a resolver that applies the legs: each leg and its units', async () => {
+    const { detail, reads: reached } = await depthOf('read');
+    expect(detail).toContain("'own_and_reports' down the manager chain; 'unit_and_below' in Unit bu_east.");
+    expect(reached).toEqual(['ed', 'eve', 'gil', 'rita']);
+  });
+
+  it('a resolver that applies the scope alone: the whole depth over the assignments together, and no leg', async () => {
+    resolver = scopeResolver;
+    const { detail, reads: reached } = await depthOf('read');
+    expect(detail).toContain("'unit_and_below' applies as a whole");
+    expect(detail).not.toMatch(NAMED);
+    expect(reached).toEqual(['ed', 'eve', 'gil', 'wes']);
+  });
+
+  it('no resolver: the depth is applied as own', async () => {
+    resolver = null;
+    for (const operation of ['read', 'update']) {
+      const { detail, reads: reached } = await depthOf(operation);
+      expect(detail).toContain("is applied as 'own'");
+      expect(detail).not.toContain('assignment BU anchors');
+      expect(detail).not.toMatch(NAMED);
+      expect(reached).toEqual(['gil']);
+    }
   });
 });
 

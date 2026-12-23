@@ -10,6 +10,7 @@
 
 import { describe, it, expect, vi } from 'vitest';
 import { assertEngineFindOnePredicate, type EngineFindOneQueryInput } from '@objectstack/metadata-core';
+import type { RecordDepth } from '@objectstack/spec/contracts';
 import type { ObjectAccessScope, PermissionSet } from '@objectstack/spec/security';
 import { PermissionEvaluator } from './permission-evaluator.js';
 import { depthByPost, describeDepthUnits, holdingsAt, recordDepthOver, resolveRecordDepth, type HeldPost, type RecordDepthHost } from './record-depth.js';
@@ -274,15 +275,16 @@ describe('the depth of a context', () => {
     ['no addresses', {}],
     ['an empty list', { permissionSetAddresses: [] }],
     ['addresses with no posts', { permissionSetAddresses: [{ packageId: null, name: 'lead' }] }],
-  ])('%s: the grants are read again, once per operation context', async (_, addresses) => {
+  ])('%s: the grants are read again, once per operation context', async (_, stated) => {
+    const addresses = () => structuredClone(stated);
     const ql = store([{ position: 'lead', business_unit_id: 'east' }]);
     const h = host(ql);
-    const ctx = context(addresses);
+    const ctx = context(addresses());
     const expected = { scope: 'unit_and_below', legs: [{ scope: 'unit_and_below', units: ['east'] }] };
     expect(await resolveRecordDepth(h, 'read', OBJ, ctx, [LEAD])).toEqual(expected);
     expect(await resolveRecordDepth(h, 'write', OBJ, ctx, [LEAD])).toEqual(expected);
     expect(positionReads(ql)).toBe(1);
-    await resolveRecordDepth(h, 'read', OBJ, context(addresses), [LEAD]);
+    await resolveRecordDepth(h, 'read', OBJ, context(addresses()), [LEAD]);
     expect(positionReads(ql)).toBe(2);
   });
 
@@ -291,6 +293,15 @@ describe('the depth of a context', () => {
     expect(await resolveRecordDepth(host(ql), 'read', OBJ, context(), [LEAD, set('seeded', 'unit')])).toEqual({
       scope: 'unit_and_below', legs: [{ scope: 'unit', units: null }, { scope: 'unit_and_below', units: ['east'] }],
     });
+  });
+
+  it('two operations of one run segment, which carry one address list, share one read; another person\'s do not', async () => {
+    const ql = store([{ position: 'lead', business_unit_id: 'east' }]);
+    const permissionSetAddresses = [{ packageId: null, name: 'lead' }];
+    for (let i = 0; i < 3; i += 1) await resolveRecordDepth(host(ql), 'read', OBJ, context({ permissionSetAddresses }), [LEAD]);
+    expect(positionReads(ql)).toBe(1);
+    expect(await resolveRecordDepth(host(ql), 'read', OBJ, context({ userId: 'u2', permissionSetAddresses }), [LEAD])).toEqual({ scope: 'own' });
+    expect(positionReads(ql)).toBe(2);
   });
 
   describe('a context older than the read: a set it addresses without posts, which the person no longer holds', () => {
@@ -303,6 +314,33 @@ describe('the depth of a context', () => {
       expect(await resolveRecordDepth(host(store([])), 'write', OBJ, context(older('lead')), [LEAD])).toEqual({ scope: 'own' });
       const h = host(store([{ position: 'lead', business_unit_id: 'east' }]));
       expect(await resolveRecordDepth(h, 'read', OBJ, context(older('lead', 'ended')), [LEAD, ended])).toEqual(EAST);
+    });
+
+    it.each(['own_and_reports', 'unit', 'unit_and_below', 'org'] as const)('brings no %s depth, alone or beside a post still held', async (scope) => {
+      const ended = set('ended', scope);
+      expect(await resolveRecordDepth(host(store([])), 'read', OBJ, context(older('ended')), [ended])).toEqual({ scope: 'own' });
+      const h = host(store([{ position: 'lead', business_unit_id: 'east' }]));
+      expect(await resolveRecordDepth(h, 'read', OBJ, context(older('lead', 'ended')), [LEAD, ended])).toEqual(EAST);
+    });
+
+    it('is the same set where another holder carries its name now', async () => {
+      const moved = set('ended', 'unit', {}, 'com.example.pack');
+      expect(await resolveRecordDepth(host(store([])), 'read', OBJ, context(older('ended')), [moved])).toEqual({ scope: 'own' });
+    });
+
+    it('CONTROL: a set still held brings its depth, whatever its width', async () => {
+      const h = host(store([{ position: 'lead', business_unit_id: null }]));
+      for (const scope of ['own_and_reports', 'org'] as const) {
+        expect(await resolveRecordDepth(h, 'read', OBJ, context(older('lead')), [set('lead', scope)])).toEqual({ scope });
+      }
+    });
+
+    it('a context that carries names and no addresses: a set the read does not explain counts as given by name', async () => {
+      for (const addresses of [{}, { permissionSetAddresses: [] }]) {
+        expect(await resolveRecordDepth(host(store([])), 'read', OBJ, context(addresses), [LEAD]))
+          .toEqual({ scope: 'unit_and_below', legs: [{ scope: 'unit_and_below', units: null }] });
+        expect(await resolveRecordDepth(host(store([])), 'read', OBJ, context(addresses), [set('lead', 'org')])).toEqual({ scope: 'org' });
+      }
     });
 
     it('adds no write grant to the write depth of another post', async () => {
@@ -384,7 +422,7 @@ describe('the legs of a depth, in words', () => {
     const words = await describeDepthUnits(store([]), {
       scope: 'unit_and_below',
       legs: [{ scope: 'own_and_reports' }, { scope: 'unit', units: ['east', 'gone'] }, { scope: 'unit_and_below', units: null }],
-    });
+    }, 'legs');
     expect(words).toContain("'own_and_reports' down the manager chain");
     expect(words).toContain("'unit' in East, gone");
     expect(words).toContain("'unit_and_below' in the person's own units");
@@ -392,9 +430,21 @@ describe('the legs of a depth, in words', () => {
 
   it('says nothing for a depth with no legs, and shows ids when the names cannot be read', async () => {
     const ql = store([]);
-    expect(await describeDepthUnits(ql, { scope: 'org' })).toBe('');
+    expect(await describeDepthUnits(ql, { scope: 'org' }, 'legs')).toBe('');
     expect(ql.find).not.toHaveBeenCalled();
     ql.find.mockRejectedValue(new Error('store down'));
-    expect(await describeDepthUnits(ql, { scope: 'unit', legs: [{ scope: 'unit', units: ['east'] }] })).toContain("'unit' in east");
+    expect(await describeDepthUnits(ql, { scope: 'unit', legs: [{ scope: 'unit', units: ['east'] }] }, 'legs')).toContain("'unit' in east");
+  });
+
+  it('names no unit where enforcement applies none: no resolver, one that applies the scope alone, or no service to say', async () => {
+    const ql = store([]);
+    const depth: RecordDepth = { scope: 'unit', legs: [{ scope: 'unit', units: ['east'] }] };
+    expect(await describeDepthUnits(ql, depth, 'none')).toContain("'unit' is applied as 'own'");
+    expect(await describeDepthUnits(ql, { scope: 'own_and_reports' }, 'none')).toContain("'own_and_reports' is applied as 'own'");
+    expect(await describeDepthUnits(ql, depth, 'scope')).toContain("'unit' applies as a whole");
+    expect(await describeDepthUnits(ql, { scope: 'own_and_reports' }, 'scope')).toBe('');
+    expect(await describeDepthUnits(ql, depth, undefined)).toBe('');
+    for (const scope of ['own', 'org'] as const) expect(await describeDepthUnits(ql, { scope }, 'none')).toBe('');
+    expect(ql.find).not.toHaveBeenCalled();
   });
 });

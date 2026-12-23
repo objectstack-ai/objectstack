@@ -281,7 +281,7 @@ export function registerSecurityService(
           const meta = await this.getObjectSecurityMeta(object);
           const sets = await this.resolvePermissionSetsForContext(context);
           const delegatorSets = await this.resolvePermissionSetsForContext(del.context);
-          const delegatorScope = this.permissionEvaluator.getEffectiveScope('read', object, delegatorSets, { isPrivate: meta.isPrivate });
+          const delegatorScope = (await resolveRecordDepth(this, 'read', object, del.context, delegatorSets, { isPrivate: meta.isPrivate })).scope;
           const declared = this.permissionEvaluator.getDeclaredScope('read', object, sets, { isPrivate: meta.isPrivate });
           const folded = intersectDelegatedScope(declared, delegatorScope);
           if (!folded.narrowedByCeiling) return none;

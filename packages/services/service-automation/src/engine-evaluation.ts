@@ -274,6 +274,10 @@ export class FlowEvaluation {
      * {@link AutomationContext.currency} — a run parked before run setup
      * seeded one — is seeded here the way {@link resolveRunContext} seeds a
      * new run, on a copy: the persisted `run.context` is left as it parked.
+     *
+     * [ADR-0090 Addendum] Nor does a segment state the posts its permission
+     * sets were held through when the run parked (`resumed-run-posts.ts`): on
+     * a copy too, so the ones held now are read when a record depth needs them.
      */
     resolveDecisionSegmentContext(
         run: SuspendedRun,

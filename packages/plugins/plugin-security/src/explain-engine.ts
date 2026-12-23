@@ -51,7 +51,7 @@ import type {
 import type { FieldMaskingRule } from '@objectstack/spec/data';
 import { controlledByParentMasterOf, controlledByParentWriteRequiresMasterRead, isOwnerAnchorUnprovable } from '@objectstack/spec/data';
 import type { ObjectAccessScope, PermissionSet } from '@objectstack/spec/security';
-import { describeDepthUnits, resolveRecordDepth } from './record-depth.js';
+import { describeDepthUnits, resolveRecordDepth, type HierarchyDepthSupport } from './record-depth.js';
 import type {
   AuthzPosture,
   ExplainDecision,
@@ -583,6 +583,13 @@ export interface ExplainEngineDeps {
    * before.
    */
   hierarchyResolverMounted?: () => boolean;
+  /**
+   * [ADR-0090 Addendum] How enforcement applies a hierarchy depth: the sharing
+   * service's own answer, the one its owner match reads. The depth layer names
+   * the units of a depth only as far as it applies them. Absent → not known,
+   * and the layer says nothing about units.
+   */
+  hierarchyDepthSupport?: () => HierarchyDepthSupport | undefined;
   /**
    * The concrete `sys_record_share` rows attached to the record (for `rules[]`
    * attribution).
@@ -3793,6 +3800,7 @@ async function explainObjectPass(deps: ExplainEngineDeps, input: ExplainInput, a
   // The scope as the `depth` layer's structured `scope` (ruling 「允许加只读字段」):
   // the same value `detail` names, published only as one of the canonical depths.
   const reportedScope = SCOPE_ORDER.find((s) => s === scope);
+  const depthSupport = deps.hierarchyDepthSupport?.();
   layers.push({
     layer: 'depth',
     verdict: !depthApplies ? 'not_applicable' : scope === 'own' ? 'neutral' : 'widens',
@@ -3804,10 +3812,11 @@ async function explainObjectPass(deps: ExplainEngineDeps, input: ExplainInput, a
             ? `narrowed from the delegator's '${delegatorScope}' to the agent ceiling's '${delegated.agentLegScope}' by the D10 intersection; `
             : `the agent ceiling declares no depth, so the delegator's '${delegatorScope}' stands under the D10 intersection; `
           : '') +
-        `assignment BU anchors narrow which unit 'unit*' means, ADR-0090 Addendum).` +
+        // With no resolver no unit is read at all, so nothing narrows one.
+        `${depthSupport === 'none' ? '' : "assignment BU anchors narrow which unit 'unit*' means, "}ADR-0090 Addendum).` +
         // The units of the person whose posts the depth comes from: the
         // delegator's on an on-behalf-of ask, whose own leg is a ceiling.
-        await describeDepthUnits(deps.ql, delegatorDepth ?? agentDepth),
+        await describeDepthUnits(deps.ql, delegatorDepth ?? agentDepth, depthSupport),
     contributors: [],
     ...(depthApplies && reportedScope ? { scope: reportedScope } : {}),
   });

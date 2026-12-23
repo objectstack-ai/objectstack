@@ -29,6 +29,19 @@
  * Permission bits are otherwise not read here: they combine across every set
  * the person holds, whatever the post.
  *
+ * ## An assignment that has ended
+ *
+ * A flow run that waited keeps the permission sets its context was stored with.
+ * A set the context ADDRESSES came from the person's grants, and it brings a
+ * depth through the posts the person holds when the run goes on: the run's
+ * stored posts are dropped then (`resumed-run-posts.ts`,
+ * `@objectstack/service-automation`) and read again here. A set whose
+ * assignment has ended is held through no post: it brings no depth, of any
+ * width, and no write grant to another post. The permission bits of the run's
+ * sets are not read again. A context that carries set NAMES
+ * and no addresses does not say which of them the person's grants brought, so a
+ * set the read does not explain counts as given by name, a post without a unit.
+ *
  * ## One value, every asker
  *
  * Every place that hands plugin-sharing a depth (the CRUD middleware's step
@@ -217,7 +230,9 @@ function statedPosts(addresses: unknown): Map<string, readonly HeldPost[]> | und
  * `granted` are the addresses of sets known to come from the person's own
  * grants, where `addresses` was read later than the sets. A set only `granted`
  * names is one the person's grants no longer bring: it is held through no
- * post, so it brings no depth, and no write grant at another post.
+ * post, so it brings no depth, and no write grant at another post. An address
+ * with no package names the set its name resolves to, whichever package holds
+ * it by now.
  */
 export function holdingsAt(
   sets: readonly PermissionSet[],
@@ -228,7 +243,7 @@ export function holdingsAt(
   const fromGrants = new Set((Array.isArray(granted) ? (granted as HeldAddress[]) : []).map(addressKey));
   return sets.map((set) => {
     const key = addressKey(catalogEntryAddress({ name: set.name, packageId: (set as { _packageId?: string })._packageId }));
-    return { set, posts: stated.get(key) ?? (fromGrants.has(key) ? [] : [UNSTATED_POST]) };
+    return { set, posts: stated.get(key) ?? (fromGrants.has(key) || fromGrants.has(addressKey({ packageId: null, name: set.name })) ? [] : [UNSTATED_POST]) };
   });
 }
 
@@ -241,14 +256,19 @@ export interface RecordDepthHost {
 
 /**
  * The person's grants, read again for a context whose producer did not state
- * the posts its sets are held through: once per context object, the failure
- * included. `null` when they could not be read.
+ * the posts its sets are held through: once per address list the context
+ * carries, which every operation of one resumed run segment shares, and once
+ * per context object where it carries none. The failure is kept too. `null`
+ * when they could not be read.
  */
-const rereadHoldings = new WeakMap<object, Promise<readonly HeldAddress[] | null>>();
+const rereadHoldings = new WeakMap<object, { readonly of: string; readonly read: Promise<readonly HeldAddress[] | null> }>();
 
 function readHeldAddresses(host: RecordDepthHost, context: any): Promise<readonly HeldAddress[] | null> {
-  const known = rereadHoldings.get(context);
-  if (known) return known;
+  const addresses: unknown = context.permissionSetAddresses;
+  const key: object = Array.isArray(addresses) && addresses.length > 0 ? addresses : context;
+  const of = JSON.stringify([String(context.userId), context.tenantId ? String(context.tenantId) : null]);
+  const known = rereadHoldings.get(key);
+  if (known?.of === of) return known.read;
   const read = (async (): Promise<readonly HeldAddress[] | null> => {
     try {
       if (typeof (host.ql as { find?: unknown } | null | undefined)?.find !== 'function') throw new Error('no data engine is wired');
@@ -265,7 +285,7 @@ function readHeldAddresses(host: RecordDepthHost, context: any): Promise<readonl
       return null;
     }
   })();
-  rereadHoldings.set(context, read);
+  rereadHoldings.set(key, { of, read });
   return read;
 }
 
@@ -284,12 +304,10 @@ function readHeldAddresses(host: RecordDepthHost, context: any): Promise<readonl
  * without legs, that is it. If the read fails the principal reaches their own
  * records.
  *
- * The posts read are the ones held now, and the context may be older: a flow
- * run stored without them keeps the sets it started with. A set the context
- * addresses came from the person's grants, so when the read does not explain
- * it, its assignment has ended ({@link holdingsAt}, `granted`). A name the
- * context does not address was given to it by name. A scope answered without
- * the read needs no unit, and stands as it does for a run stored with its posts.
+ * The posts read are the ones held now, and the context may be older (module
+ * doc, "An assignment that has ended"). So where the context addresses its sets
+ * only `own` is answered without the read: any wider scope may be one a set
+ * brought whose assignment has ended ({@link holdingsAt}, `granted`).
  *
  * A context acting on behalf of a person answers the scope alone: its own depth
  * is a ceiling, held at no post, and the person's depth is resolved from the
@@ -308,13 +326,15 @@ export async function resolveRecordDepth(
   let addresses: unknown = context?.permissionSetAddresses;
   let granted: unknown;
   if (context?.userId && statedPosts(addresses) === undefined) {
+    granted = addresses;
+    const mayHaveEnded = Array.isArray(granted) && granted.length > 0;
     const depthOver = (postOf: (index: number) => HeldPost) =>
       recordDepthOver(evaluator, opClass, object, sets.map((set, i) => ({ set, posts: [postOf(i)] })), opts);
     const together = depthOver(() => UNSTATED_POST);
-    if (!together.legs && depthOver((i) => ({ position: String(i), unit: null })).scope === together.scope) return together;
+    if (together.scope === 'own') return together;
+    if (!mayHaveEnded && !together.legs && depthOver((i) => ({ position: String(i), unit: null })).scope === together.scope) return together;
     const read = await readHeldAddresses(host, context);
     if (read === null) return OWN_RECORDS;
-    granted = addresses;
     addresses = read;
   }
   return recordDepthOver(evaluator, opClass, object, holdingsAt(sets, addresses, granted), opts);
@@ -341,12 +361,27 @@ export async function readUnitNames(ql: unknown, ids: Iterable<string>): Promise
 }
 
 /**
- * The legs of `depth` in words, for the explainer's depth layer: the units each
- * unit depth applies in, and the manager chain; `''` for a depth that has no
- * legs. One read of the unit names.
+ * How enforcement applies a hierarchy depth, as the sharing service answers it
+ * (`SharingService.hierarchyDepthSupport`, `@objectstack/plugin-sharing`): not
+ * at all without a hierarchy resolver, by its scope alone, or leg by leg.
  */
-export async function describeDepthUnits(ql: unknown, depth: RecordDepth): Promise<string> {
+export type HierarchyDepthSupport = 'none' | 'scope' | 'legs';
+
+/**
+ * Where `depth` applies, in words, for the explainer's depth layer: what
+ * enforcement does with it under `support`, so units are named only where they
+ * are applied. `''` for a depth that has nothing to say about units, and where
+ * no sharing service says how the depth is applied. One read of the unit names.
+ */
+export async function describeDepthUnits(ql: unknown, depth: RecordDepth, support: HierarchyDepthSupport | undefined): Promise<string> {
+  const { scope } = depth;
+  if (support === undefined || scope === 'own' || scope === 'org') return '';
+  if (support === 'none') return ` No hierarchy resolver is registered, so '${scope}' is applied as 'own': the person's own records.`;
   if (!depth.legs || depth.legs.length === 0) return '';
+  if (support === 'scope') {
+    return ` The registered hierarchy resolver does not apply a depth post by post: '${scope}' applies as a whole, in the units ` +
+      "the person's assignments name taken together, or, where none names one, in the person's own units.";
+  }
   const names = await readUnitNames(ql, depth.legs.flatMap((leg) => ('units' in leg ? leg.units ?? [] : [])));
   const legs = depth.legs.map((leg) => `'${leg.scope}' ${
     !('units' in leg) ? 'down the manager chain'
