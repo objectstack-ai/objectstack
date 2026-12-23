@@ -36,7 +36,7 @@ import { t } from './i18n';
 const NEVER_FIRES = t('engine.validation.webhookWithoutTriggers', 'en-US');
 
 type Body = Record<string, unknown>;
-const server = { puts: [] as Array<{ name: string; body: Body }>, stored: undefined as Body | undefined, finding: undefined as Body | undefined };
+const server = { puts: [] as Array<{ name: string; body: Body }>, stored: undefined as Body | undefined, draft: undefined as Body | undefined, finding: undefined as Body | undefined };
 
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
@@ -47,7 +47,7 @@ async function serve(input: RequestInfo | URL, init?: RequestInit): Promise<Resp
   const meta = url.pathname.match(/^\/api\/v1\/meta\/(.+)$/);
   if (!meta) return json(200, []);
   const seg = meta[1]!.split('/').map(decodeURIComponent);
-  if (seg[0] === '_drafts') return json(200, { drafts: [] });
+  if (seg[0] === '_drafts') return json(200, { drafts: server.draft ? [{ type: 'webhook', name: server.draft.name, packageId: 'app.test' }] : [] });
   if (seg.length === 1) return json(200, { items: [] });
   if (method === 'POST' && seg[2] === 'publish') {
     return json(200, { success: true, version: 'hmac-sha256:v1', seq: 2, state: 'active', message: 'Published' });
@@ -55,6 +55,10 @@ async function serve(input: RequestInfo | URL, init?: RequestInit): Promise<Resp
   if (method === 'PUT') {
     server.puts.push({ name: seg[1]!, body: JSON.parse(String(init?.body ?? '{}')) as Body });
     return json(200, { success: true, version: 'hmac-sha256:v1', seq: 1, state: 'draft', message: 'Saved' });
+  }
+  if (server.draft && seg[0] === 'webhook' && seg[1] === server.draft.name && url.searchParams.get('state') === 'draft') {
+    return json(200, { type: 'webhook', name: seg[1], version: 'hmac-sha256:d1',
+      item: { ...server.draft, _diagnostics: { valid: true, warnings: [server.finding] } } });
   }
   if (server.stored && seg[0] === 'webhook' && seg[1] === server.stored.name && url.searchParams.get('state') !== 'draft') {
     if (url.searchParams.has('layers') || seg[2] === 'layers') {
@@ -104,6 +108,7 @@ beforeEach(() => {
   window.history.replaceState(null, '', '/?package=app.test');
   server.puts = [];
   server.stored = undefined;
+  server.draft = undefined;
   server.finding = undefined;
 });
 afterEach(() => {
@@ -190,6 +195,16 @@ describe('the webhook create form (objectstack#43588)', () => {
     save();
     await waitFor(() => expect(server.puts).toHaveLength(1), { timeout: 8000 });
     expect(server.puts[0]!.body.triggers).toEqual(['update']);
+  });
+
+  it('a pending draft with no trigger event gives the reason once, not again as the served warning', async () => {
+    server.stored = { name: 'order_sync', label: 'Order sync', url: 'https://hooks.test/orders', method: 'POST' };
+    server.draft = { ...server.stored, label: 'Drafted label' };
+    server.finding = { path: 'triggers', message: 'the served rule text', code: 'webhook/without-triggers' };
+    openPage('order_sync');
+    await screen.findAllByText('Drafted label', {}, { timeout: 8000 });
+    await waitFor(() => expect(screen.getAllByText(NEVER_FIRES).length).toBeGreaterThan(0));
+    expect(screen.queryByText(/the served rule text/)).toBeNull();
   });
 
   it('one that is switched off is not said to never fire, and saves as it is', async () => {

@@ -18,9 +18,14 @@
  * A READ verdict only: no write, publish or delete door consults it. The boot
  * load does not either: its line says a stored row fails the spec schema,
  * which such a webhook does not, and the dispatcher logs that row itself.
+ *
+ * On a DRAFT the finding is a warning. A draft's `_diagnostics` state what
+ * publishing it would refuse, and publishing this webhook is not refused, so
+ * `valid` stays as the schema and the publish answer it
+ * ({@link webhookFindingsAsDraftWarnings}).
  */
 
-import { checkWebhookCompleteness } from '@objectstack/spec/kernel';
+import { WEBHOOK_WITHOUT_TRIGGERS, checkWebhookCompleteness } from '@objectstack/spec/kernel';
 import type { MetadataValidationResult } from '@objectstack/spec/kernel';
 import { pluralToSingular } from '@objectstack/spec/shared';
 
@@ -47,5 +52,25 @@ export function withWebhookCompletenessFindings(
             ...(diagnostics.errors ?? []),
             ...findings.map(({ path, message, rule }) => ({ path, message, code: rule })),
         ],
+    };
+}
+
+/**
+ * The same verdict as a draft states it: the predicate's findings moved from
+ * `errors[]` to `warnings[]`, and `valid` false only for what else is there.
+ * A verdict that carries none of them is handed back as it is.
+ */
+export function webhookFindingsAsDraftWarnings(
+    diagnostics: MetadataValidationResult | undefined,
+): MetadataValidationResult | undefined {
+    const findings = diagnostics?.errors?.filter(({ code }) => code === WEBHOOK_WITHOUT_TRIGGERS) ?? [];
+    if (!diagnostics || findings.length === 0) return diagnostics;
+    const { errors = [], warnings = [], ...rest } = diagnostics;
+    const refusals = errors.filter(({ code }) => code !== WEBHOOK_WITHOUT_TRIGGERS);
+    return {
+        ...rest,
+        valid: refusals.length === 0,
+        ...(refusals.length > 0 ? { errors: refusals } : {}),
+        warnings: [...warnings, ...findings],
     };
 }

@@ -530,15 +530,20 @@ export interface MetadataResourceEditPageProps {
  * A served verdict without its load-time findings on the fields the type's
  * `requiredRows` names (objectstack#43588): the page judges those from the
  * draft on screen (`requiredRowIssues`), so the served finding would repeat
- * the reason and outlive the edit that answers it.
+ * the reason and outlive the edit that answers it. It is an error on the
+ * published item and a warning on a pending draft, so both lists are read.
  */
-function withoutRequiredRowErrors<D extends { errors?: ReadonlyArray<{ path: string }> }>(
-  type: string,
-  diagnostics: D | undefined,
-): D | undefined {
+function withoutRequiredRowFindings<
+  D extends { errors?: ReadonlyArray<{ path: string }>; warnings?: ReadonlyArray<{ path: string }> },
+>(type: string, diagnostics: D | undefined): D | undefined {
   const judgedHere = getMetadataResource(type)?.requiredRows?.({});
-  if (!judgedHere || !diagnostics?.errors?.length) return diagnostics;
-  return { ...diagnostics, errors: diagnostics.errors.filter((e) => !(e.path in judgedHere)) };
+  if (!judgedHere || !diagnostics) return diagnostics;
+  const others = (entries: ReadonlyArray<{ path: string }>) => entries.filter((e) => !(e.path in judgedHere));
+  return {
+    ...diagnostics,
+    ...(diagnostics.errors ? { errors: others(diagnostics.errors) } : {}),
+    ...(diagnostics.warnings ? { warnings: others(diagnostics.warnings) } : {}),
+  };
 }
 
 export function MetadataResourceEditPage({
@@ -1107,7 +1112,7 @@ function MetadataResourceEditPageImpl({
   const [draftDiagnostics, setDraftDiagnostics] = React.useState<ServerDiagnostics | undefined>(undefined);
   // The server verdict on the body on screen (see `draftVerdict.ts`).
   const serverDiagnostics = React.useMemo(
-    () => withoutRequiredRowErrors(type, editedItemDiagnostics({ hasDraft, draftDiagnostics, layered })),
+    () => withoutRequiredRowFindings(type, editedItemDiagnostics({ hasDraft, draftDiagnostics, layered })),
     [type, hasDraft, draftDiagnostics, layered],
   );
   // Server-computed diagnostics handed to a canvas Preview (e.g. the flow
@@ -1712,7 +1717,7 @@ function MetadataResourceEditPageImpl({
         // Surface server-computed load-time validation errors as inline
         // SchemaForm issues — operators see what's wrong with the
         // saved metadata immediately, not just on the next Save round-trip.
-        const loadDiag = withoutRequiredRowErrors(type, loadDraftDiagnostics ?? (lay as any)?._diagnostics as
+        const loadDiag = withoutRequiredRowFindings(type, loadDraftDiagnostics ?? (lay as any)?._diagnostics as
           | { valid: boolean; errors?: Array<{ path: string; message: string }> }
           | undefined);
         if (loadDiag && loadDiag.valid === false && Array.isArray(loadDiag.errors)) {

@@ -18,7 +18,7 @@ import { assertEngineDeleteDispatch, assertEngineFindOnePredicate, assertEngineU
 import { WEBHOOK_WITHOUT_TRIGGERS } from '@objectstack/spec/kernel';
 import { NO_PACKAGE_SCOPED_READS } from './no-package-scoped-reads.testkit.js';
 import { ObjectStackProtocolImplementation } from './protocol.js';
-import { withWebhookCompletenessFindings } from './webhook-completeness-diagnostics.js';
+import { webhookFindingsAsDraftWarnings, withWebhookCompletenessFindings } from './webhook-completeness-diagnostics.js';
 
 type Rec = Record<string, any>;
 
@@ -141,6 +141,52 @@ describe('#43588 — an active webhook with no triggers is served as invalid', (
     });
 });
 
+describe('#43588 — a draft states what its publish refuses, so there the finding is a warning', () => {
+    const WARNED = { valid: true, warnings: [finding] };
+    /** A published webhook and a pending draft of it, both without triggers. */
+    async function publishedWithDraft() {
+        const over = protocolOver(NEVER_FIRES, FIRES);
+        await over.protocol.saveMetaItem({ ...at('never_fires'), item: { ...NEVER_FIRES, label: 'Edited' }, mode: 'draft' });
+        return over;
+    }
+
+    it('getMetaItem: the draft is valid with the warning, and publishes; the published item stays invalid', async () => {
+        const { protocol, stored } = await publishedWithDraft();
+        for (const how of [{ state: 'draft' }, { previewDrafts: true }]) {
+            const draft = await protocol.getMetaItem({ ...at('never_fires'), ...how });
+            expect(draft.item.label, JSON.stringify(how)).toBe('Edited');
+            expect(draft.item._diagnostics, JSON.stringify(how)).toEqual(WARNED);
+            expect(JSON.stringify(draft)).not.toContain(SECRET);
+        }
+        expect((await protocol.getMetaItem(at('never_fires'))).item._diagnostics).toEqual(NEVER);
+
+        await protocol.publishMetaItem(at('never_fires'));
+        expect(stored('active').find((b: Rec) => b.name === 'never_fires')?.label).toBe('Edited');
+        expect((await protocol.getMetaItem(at('never_fires'))).item._diagnostics).toEqual(NEVER);
+    });
+
+    it('getMetaItems: the preview list warns on the draft, the published list says invalid', async () => {
+        const { protocol } = await publishedWithDraft();
+        const verdicts = async (request: Rec) => Object.fromEntries((await protocol.getMetaItems({ type: 'webhook', ...request }))
+            .items.map((i: Rec) => [`${i.name}:${i.label}`, i._diagnostics]));
+        expect(await verdicts({ previewDrafts: true })).toEqual({ 'never_fires:Edited': WARNED, 'fires:Fires': { valid: true } });
+        expect(await verdicts({})).toEqual({ 'never_fires:Never fires': NEVER, 'fires:Fires': { valid: true } });
+    });
+
+    it('getMetaItemLayered and getMetaDiagnostics judge the published item, whatever draft is pending', async () => {
+        const { protocol } = await publishedWithDraft();
+        const layered = await protocol.getMetaItemLayered(at('never_fires'));
+        expect(layered.effective.label).toBe('Never fires');
+        expect(layered._diagnostics).toEqual(NEVER);
+        const sweep = async (p: Rec) => (await p.getMetaDiagnostics({ type: 'webhook' })).entries.map((e: Rec) => e.name);
+        expect(await sweep(protocol)).toEqual(['never_fires']);
+
+        const draftOnly = protocolOver();
+        await draftOnly.protocol.saveMetaItem({ ...at('never_fires'), item: NEVER_FIRES, mode: 'draft' });
+        expect(await sweep(draftOnly.protocol)).toEqual([]);
+    });
+});
+
 describe('#43588 — the finding is a reading, not a refusal', () => {
     it('a stored one is still edited live, still without triggers', async () => {
         const { protocol, stored } = protocolOver(NEVER_FIRES);
@@ -184,5 +230,14 @@ describe('#43588 — withWebhookCompletenessFindings', () => {
         expect(withWebhookCompletenessFindings('webhook', SWITCHED_OFF, verdict)).toBe(verdict);
         expect(withWebhookCompletenessFindings('object', { name: 'account' }, verdict)).toBe(verdict);
         expect(withWebhookCompletenessFindings('webhook', NEVER_FIRES, undefined)).toBeUndefined();
+    });
+
+    it('webhookFindingsAsDraftWarnings: moves the finding only, and leaves a schema error an error', () => {
+        const schemaError = { path: 'url', message: 'Invalid URL', code: 'invalid_format' };
+        const served = withWebhookCompletenessFindings('webhook', { triggers: [] }, { valid: false, errors: [schemaError] });
+        expect(webhookFindingsAsDraftWarnings(served)).toEqual({ valid: false, errors: [schemaError], warnings: [finding] });
+        const refused = { valid: false, errors: [schemaError] };
+        expect(webhookFindingsAsDraftWarnings(refused)).toBe(refused);
+        expect(webhookFindingsAsDraftWarnings(undefined)).toBeUndefined();
     });
 });
