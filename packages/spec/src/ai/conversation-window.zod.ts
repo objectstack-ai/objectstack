@@ -51,8 +51,9 @@ import { strictObject } from '../shared/strict-object';
  *
  * - no later than that turn's end is sent on the stream;
  * - for a stopped turn, no later than its stopped end is stored;
- * - so in every case no later than the read's `messages` hold that turn's end
- *   (`AiConversationMessageSchema.turnEnd`).
+ * - for any turn, one whose stream broke off too, no later than the read's
+ *   `messages` hold that turn's end (`AiConversationMessageSchema.turnEnd`; for
+ *   a resume, the end the resume gave it).
  *
  * Before that the read may still say what held before the turn: the store can
  * be behind the stream, most of all right after a stop. So a reader may keep
