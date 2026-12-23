@@ -478,7 +478,11 @@ export interface ListViewProps {
   initialFilters?: FilterBuilderRowGroup;
   /** Initial search term to restore at mount (same one-shot semantics as `initialFilters`). */
   initialSearchTerm?: string;
-  /** Called when the user asks for a new record (toolbar "+ New" and the empty-state CTA). */
+  /**
+   * Called when the user asks for a new record (the Add record button and the
+   * empty state's). Without it the list draws neither, whatever the view's
+   * `addRecord` says (objectstack#43732): a button with nothing behind it.
+   */
   onAddRecord?: () => void;
   /**
    * objectstack#36370 — the board's settings, changed in 视图设置 or in a
@@ -2724,6 +2728,9 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     [objectDef],
   );
 
+  // A boolean, so the memo below does not follow the handler's identity.
+  const hostAddsRecord = !!props.onAddRecord;
+
   // Resolve toolbar visibility flags: userActions overrides showX flags
   const toolbarFlags = React.useMemo(() => {
     // Every toolbar toggle reads from `userActions` (#2890). The legacy bare
@@ -2750,7 +2757,8 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     // predicate harvest below was fixed for (objectui#5398, the sibling of
     // objectui#5240). Pinned by `__tests__/ListView.userActionsCollision.test.tsx`.
     const ua = schema.userActions as Record<string, boolean | undefined> | undefined;
-    const addRecordEnabled = schema.addRecord?.enabled === true && ua?.addRecordForm !== false;
+    // objectstack#43732 — no host handler, no button: see `onAddRecord`.
+    const addRecordEnabled = hostAddsRecord && schema.addRecord?.enabled === true && ua?.addRecordForm !== false;
     const addRecordPlacement = resolveAddRecordPlacement(schema.addRecord?.position);
     return {
       // Not offered on `tree` or `chart`: see `searchlessViewOnScreen`.
@@ -2769,17 +2777,16 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       // keeps Filter, Sort, Display and Search. `compactToolbar: false` is the
       // way back to one toolbar button per control.
       compactToolbar: schema.compactToolbar !== false,
-      // Position-independent switch (empty-state CTA) + the two placement
-      // slots. `position: 'both'` renders both buttons — it used to collapse
-      // to `top` through a binary ternary (#2941).
-      showAddRecord: addRecordEnabled,
       // objectstack#27520 row 17 — the empty-state Create, read apart from
-      // the inline add-record slots: withheld only by an explicit opt-out.
-      emptyStateAddRecord: schema.addRecord?.enabled !== false && ua?.addRecordForm !== false,
+      // the inline add-record slots: offered with a host create path unless
+      // the author opts out.
+      emptyStateAddRecord: hostAddsRecord && schema.addRecord?.enabled !== false && ua?.addRecordForm !== false,
+      // The two placement slots. `position: 'both'` renders both buttons — it
+      // used to collapse to `top` through a binary ternary (#2941).
       showAddRecordTop: addRecordEnabled && addRecordPlacement.top,
       showAddRecordBottom: addRecordEnabled && addRecordPlacement.bottom,
     };
-  }, [schema.userActions, schema.compactToolbar, schema.addRecord, datasetChartOnScreen, searchlessViewOnScreen, searchlessObject]);
+  }, [schema.userActions, schema.compactToolbar, schema.addRecord, hostAddsRecord, datasetChartOnScreen, searchlessViewOnScreen, searchlessObject]);
 
   // What the user typed, or what the host restored at mount.
   const [searchInput, setSearchInput] = React.useState(() => initialSearchTerm ?? '');
@@ -5372,12 +5379,6 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     setSittingInQueueOnly(false);
     if (searchInput) handleSearchChange('');
   }, [currentFilters, onFilterChange, searchInput, handleSearchChange]);
-
-  // objectstack#27520 row 17 — see `toolbarFlags.emptyStateAddRecord`.
-  // A view that declares the inline block keeps its empty-state Create as
-  // before; a host-supplied create path now offers it too.
-  const emptyStateOffersCreate =
-    toolbarFlags.showAddRecord || (toolbarFlags.emptyStateAddRecord && !!props.onAddRecord);
 
   // --- NavigationConfig support ---
   // No assertion, deliberately. `schema.navigation` is the spec-derived
@@ -8043,7 +8044,25 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
             filterCount={toolbarFlags.showFilters ? (appliedPanelFilters.conditions ?? []).length : null}
             onOpenSort={() => setPhonePanel('sort')}
             onOpenFilter={() => setPhonePanel('filter')}
-            trailing={toolbarTrailing ? toolbarTrailing(phoneSearch, {}) : phoneSearch}
+            trailing={(
+              <>
+                {toolbarTrailing ? toolbarTrailing(phoneSearch, {}) : phoneSearch}
+                {/* objectstack#43732 — Add record (top position), as a chip. */}
+                {toolbarFlags.showAddRecordTop && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className={cn(PHONE_CHIP, 'text-muted-foreground')}
+                    data-testid="add-record-button"
+                    aria-label={t('list.addRecord')}
+                    title={t('list.addRecord')}
+                    onClick={() => props.onAddRecord?.()}
+                  >
+                    <Plus className="h-4 w-4" aria-hidden="true" />
+                  </Button>
+                )}
+              </>
+            )}
             end={conditionRowEnd}
           />
           {((filterElements && userFilterBarShown) || (queueFilterOffered && !datasetChartOnScreen)) && (
@@ -8993,7 +9012,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
             // an inline `addRecord` block for an empty list to say how to
             // start; an author's explicit `addRecord: { enabled: false }`, or
             // `userActions.addRecordForm: false`, still withholds it.
-            onAddRecord={emptyStateOffersCreate ? () => props.onAddRecord?.() : undefined}
+            onAddRecord={toolbarFlags.emptyStateAddRecord ? () => props.onAddRecord?.() : undefined}
             // objectstack#27520 row 7 — the search persists across
             // navigation, so a user can come back to a list their own search
             // emptied: the empty state offers the way out.

@@ -88,6 +88,7 @@ import {
 import { RecordDetailView } from './RecordDetailView.js';
 import { useChatDockControl } from '../layout/chatDockControl.js';
 import { OpenInSidePanelButton } from './objectViewOpenAsPage.js';
+import { useRecordFormOpener } from './useRecordFormOpener.js';
 import { listOriginOf, listShownRowsOf, type ListShownRows } from './objectViewRecordNavigation.js';
 import { usePhoneViewport } from '../hooks/usePhoneViewport.js';
 import { RECORD_PAGE_PUSHED_STATE } from './recordPagePush.js';
@@ -111,6 +112,7 @@ import { mayManageViews } from './objectViewViewSharing.js';
 import { servedObjectLabel, servedObjectPluralLabel } from '../hooks/servedObjectLabel.js';
 import type { RowCrudPredicates } from '../utils/crudAffordances.js';
 import { servesRecordRead } from '../utils/recordReadServed.js';
+import type { RecordFormOpenOptions } from '../utils/recordFormNavigation.js';
 import { RECORD_PREVIEW_DEFAULT_WIDTH, RECORD_PREVIEW_WIDTH_KEY } from './recordDrawerContext.js';
 import {
   RECORD_FORM_LINK_PARAM,
@@ -631,6 +633,7 @@ export function ObjectDataPage({ dataSource, objects }: any) {
   // the server does not read one record of (`servesRecordRead`, a list-only
   // object) has no record surface: its rows open nothing.
   const recordServed = servesRecordRead(objectName, perms);
+  const openRecordForm = useRecordFormOpener();
   const phone = usePhoneViewport();
   const recordUrl = React.useCallback(
     (id: string | number) =>
@@ -1280,7 +1283,15 @@ export function ObjectDataPage({ dataSource, objects }: any) {
               embedded
               dataSource={dataSource}
               objects={objects}
-              onEdit={() => {}}
+              // objectstack#43732 — the drawer's Edit opens the record form
+              // over the drawer. A record opened inside it may be another
+              // object's.
+              onEdit={(rec: any, recordObject?: string, options?: RecordFormOpenOptions) => {
+                const target = !recordObject || recordObject === objectDef.name
+                  ? objectDef
+                  : (objects || []).find((o: any) => o?.name === recordObject);
+                if (target && rec?.id != null) openRecordForm?.(target, rec.id, options);
+              }}
             />
           )}
         </NavigationOverlay>
