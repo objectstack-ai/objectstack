@@ -258,7 +258,7 @@ describe('CommentThread per-comment actions (objectstack#5506)', () => {
 
     fireEvent.click(screen.getAllByText('回复')[0]);
 
-    expect(screen.getByText('正在回复 Alice Chen…')).toBeTruthy();
+    expect(screen.getByText('正在回复Alice Chen…')).toBeTruthy();
     expect(screen.queryByText('Replying to Alice Chen…')).toBeNull();
   });
 

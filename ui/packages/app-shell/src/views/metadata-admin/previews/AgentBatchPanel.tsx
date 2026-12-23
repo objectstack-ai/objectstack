@@ -55,9 +55,7 @@ import {
 } from '@objectstack/spec/api';
 import { formatCredits } from '../../../layout/aiUsageReading.js';
 import { t as tr, tFormat } from '../i18n.js';
-import { holdersOfName } from '../permission-set-holder.js';
 import { isZhLocale } from '../schema-field-label.js';
-import { useMetadataClient } from '../useMetadata.js';
 import {
   AGENT_BATCH_MAX_RECORDS,
   AGENT_BATCH_POLL_MS,
@@ -73,6 +71,7 @@ import {
 import type { AgentBackgroundState } from './agent-run-state.js';
 import { batchSkipReasonText, failureReasonText, formatRunStart, skipReasonText } from './AgentRunsPanel.js';
 import { quotedFieldList, writeBackFieldNames, type AgentWriteBack } from './agent-write-back-fields.js';
+import { useAgentNameShared } from './useAgentNameShared.js';
 
 type PickerDataSource = React.ComponentProps<typeof RecordPickerDialog>['dataSource'];
 
@@ -231,37 +230,6 @@ function useRecordNames(
   return names;
 }
 
-/**
- * Whether more than one package holds an agent of this name. The batch routes
- * take the name alone and run the holder the host serves, which need not be the
- * one this page shows, so nothing is started then. `undefined` until read; a
- * list that cannot be read holds nothing back. A row no package holds is a
- * customization of the package's agent, not a second one.
- */
-function useNameShared(agentName: string): boolean | undefined {
-  const client = useMetadataClient();
-  // The read follows the name, never the client's identity.
-  const clientRef = React.useRef(client);
-  React.useEffect(() => {
-    clientRef.current = client;
-  });
-  const [read, setRead] = React.useState<{ name: string; shared: boolean }>();
-  React.useEffect(() => {
-    let alive = true;
-    const done = (shared: boolean) => {
-      if (alive) setRead({ name: agentName, shared });
-    };
-    clientRef.current.list<unknown>('agent').then(
-      (agents) => done(holdersOfName(agents, agentName).filter((holder) => holder !== null).length > 1),
-      () => done(false),
-    );
-    return () => {
-      alive = false;
-    };
-  }, [agentName]);
-  return read?.name === agentName ? read.shared : undefined;
-}
-
 type Confirm =
   | { step: 'checking' }
   | { step: 'ready' | 'starting'; preview: AiAgentBatchPreview }
@@ -295,7 +263,9 @@ export function AgentBatchPanel({ agentName, writeBack, published, background, o
   const current = state.status === 'ready' ? state.current : null;
   const object = writeBack?.object ?? '';
   const schema = useObjectSchema(adapter, object);
-  const nameShared = useNameShared(agentName);
+  // The batch routes take the name alone and run the holder the host serves,
+  // which need not be the one this page shows, so nothing is started then.
+  const nameShared = useAgentNameShared(agentName);
   const objectName = object ? objectLabel({ name: object, label: schema?.label || object }) : '';
   const fieldNames = (fields: readonly string[]) =>
     quotedFieldList(fields.map((f) => fieldLabel(object, f, schema?.fields?.[f]?.label || f)), locale);

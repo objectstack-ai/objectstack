@@ -41,6 +41,10 @@ import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+// First loads of the source's dynamic imports, paid here at collection (`check:test-source-alias`).
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/eval-permissions';
 
 const PACKAGE_ID = 'app.b2r4';
 
@@ -56,15 +60,12 @@ vi.mock('sonner', () => ({
   Toaster: () => null,
 }));
 
-vi.mock('./packages-io', async (importOriginal) => {
-  const actual = await importOriginal<Record<string, unknown>>();
-  return {
-    ...actual,
-    fetchPackages: vi.fn(async () => [
-      { id: PACKAGE_ID, name: PACKAGE_ID, writable: true, namespace: 'b2r4' },
-    ]),
-  };
-});
+vi.mock('./packageSummaryRead', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  fetchPackageSummaries: vi.fn(async () => [
+    { id: PACKAGE_ID, name: PACKAGE_ID, writable: true, namespace: 'b2r4' },
+  ]),
+}));
 
 vi.mock('@object-ui/react', async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>();
