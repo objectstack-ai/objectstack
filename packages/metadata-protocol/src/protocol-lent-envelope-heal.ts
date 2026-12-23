@@ -53,7 +53,7 @@
  * ({@link relayStoredViews}), which only a read of the store can tell.
  */
 
-import { metaOverlayCacheTtlMs, readOverlayCacheGeneration } from './meta-overlay-cache.js';
+import { metaOverlayCacheTtlMs, readOverlayCacheGeneration, retireMetaOverlayCache } from './meta-overlay-cache.js';
 import { boundPackageOf, BORROWED_ENVELOPE_DECLINED_TYPES, stateTenantAuthorship, stripDerivedProvenance, withRowBinding } from './protocol-package-bindings.js';
 import type { HydrationOptions } from './protocol-package-bindings.js';
 import { canonicalMetaType } from './protocol-meta-type-schema.js';
@@ -68,6 +68,7 @@ export interface LentEnvelopeRegistry {
     getItem?(type: string, name: string, currentPackageId?: string, member?: string): unknown;
     packageScopedHoldersOf?(type: string, name: string, callerPackageId?: string | null, options?: { includeDisabledPackages?: boolean }): readonly string[] | undefined;
     removeRuntimeShadow?(type: string, name: string, member?: string): boolean;
+    removeOverlayEntry?(type: string, name: string, member?: string): boolean;
     onPackageUninstalled?(listener: (packageId: string) => void): () => void;
     onPackageInstalled?(listener: (packageId: string) => void): () => void;
     onPackageEnabled?(listener: (packageId: string) => void): () => void;
@@ -147,9 +148,54 @@ interface Records {
     due?: { readonly hosts: Set<LentEnvelopeHost>; readonly handBacks: Promise<unknown>[] };
     /** [#42183] Whether a relay is running: it takes up what is due before it ends. */
     relaying?: true;
-    /** [#42183] What the last relay failed at: the same failure is said once, until a relay succeeds. */
-    relayFailed?: string;
+    /** [#43329] What the stored-row doors said while a relay is asked for or runs; `undefined` for none. */
+    notes?: ViewNotes;
+    /** [#42183, #43329] Each failure the relays said since one last succeeded: every one of them is said once. */
+    relayFailed?: Set<string>;
+    /** [#43329] Set once a relay said it used every read it may take, until one settles with fewer. */
+    relayCapSaid?: true;
 }
+
+/** A stored view row as a door or the relay lays it. */
+type ViewRow = Pick<LentEnvelopeRow, 'data' | 'options'>;
+
+/**
+ * [#43329] The removals and registrations of stored view rows the hydrator
+ * reports here ({@link forgetLentEnvelope}, {@link keepLentEnvelope}) from an
+ * event until its relay ends. The overlay cache's generation says that a write
+ * reached the store, not when it became readable: a delete inside an open
+ * transaction moves it before the commit, and the relay's read in between
+ * still returns the row. The delete's own heal reports it here after the
+ * commit, before it takes the entry out.
+ */
+interface ViewNotes {
+    /** The names whose row was removed since the event. */
+    readonly removed: Set<string>;
+    /** The entry the last registration of a stored row left under each name since the event. */
+    readonly laid: Map<string, unknown>;
+    /** What came since the running pass began to read, and the rows that read returned. */
+    since: {
+        readonly removed: Set<string>;
+        /** By {@link viewRowKey}. */
+        readonly laid: Map<string, ViewRow>;
+        readonly read: Map<string, ViewRow>;
+    };
+}
+
+const notesSinceRead = (): ViewNotes['since'] => ({ removed: new Set(), laid: new Map(), read: new Map() });
+
+/** The store keeps one view row per package for a name. */
+const viewRowKey = (name: string, packageId: unknown) => `${name}\u0000${boundPackageOf(packageId) ?? ''}`;
+
+/** Whether two rows of one key state the same view, so laying either lays the other. */
+function sameViewRow(one: ViewRow, other: ViewRow | undefined): boolean {
+    if (other === undefined) return false;
+    const bodyOf = (row: ViewRow) => JSON.stringify(withRowBinding(row.data, row.options.packageId));
+    return one.data === other.data || bodyOf(one) === bodyOf(other);
+}
+
+/** The reads one event's relay may take: the first, and four more when a write lands meanwhile. */
+const VIEW_RELAY_READS = 5;
 
 /** Per registry, the {@link LentEnvelopeRow} of each bare-slot key (`type`, `name`, member). */
 const lentEnvelopes = new WeakMap<object, Records>();
@@ -224,6 +270,7 @@ function keepLentEnvelope(registry: LentEnvelopeRegistry, key: string, name: str
         records?.rows.delete(key);
         return;
     }
+    if (records?.notes !== undefined && row.canonicalType === 'view') noteViewRowLaid(records.notes, row);
     if (row.lender === undefined && !records?.rows.has(key)
         && (boundPackageOf(row.options.packageId) !== undefined || !holdsName(registry, row.canonicalType, name))) return;
     if (records === undefined) {
@@ -246,6 +293,14 @@ function keepLentEnvelope(registry: LentEnvelopeRegistry, key: string, name: str
     const beneath = sitting === undefined || sitting.declined === true ? row.beneath
         : boundPackageOf(sitting.options.packageId) === undefined ? sitting : sitting.beneath;
     records.rows.set(key, { ...row, expanded: expansionNamesOf(row), ...(beneath === undefined ? {} : { beneath }) });
+}
+
+/** [#43329] {@link ViewNotes}: a stored view row was registered, or (`declined`) left to another package's artifact. */
+function noteViewRowLaid(notes: ViewNotes, row: LentEnvelopeRow): void {
+    if (row.declined !== true) notes.laid.set(row.name, row.registered);
+    const key = viewRowKey(row.name, row.options.packageId);
+    // The running pass's own registration is no news to it.
+    if (notes.since.read.get(key)?.data !== row.data) notes.since.laid.set(key, row);
 }
 
 /**
@@ -321,6 +376,14 @@ export function followLentEnvelope(registry: unknown, type: string, name: string
 export function forgetLentEnvelope(registry: unknown, canonicalType: string, name: string, member?: string): void {
     const records = registry && typeof registry === 'object' ? lentEnvelopes.get(registry) : undefined;
     if (records === undefined) return;
+    // [#43329] …and a relay that read the row does not lay it.
+    if (records.notes !== undefined && canonicalType === 'view') {
+        records.notes.removed.add(name);
+        records.notes.since.removed.add(name);
+        for (const [key, row] of records.notes.since.laid) {
+            if ((row.data as { name?: unknown }).name === name) records.notes.since.laid.delete(key);
+        }
+    }
     for (const [key, row] of [...records.rows]) {
         if (row.canonicalType === canonicalType && row.name === name && (member === undefined || row.member === member)) records.rows.delete(key);
     }
@@ -503,7 +566,7 @@ function healLentEnvelopes(registry: LentEnvelopeRegistry, records: Records, lef
     }
     if (viewHosts.size === 0) return;
     layWithheldExpansions(registry, records, left !== undefined);
-    requestViewRelay(records, viewHosts, handBacks);
+    requestViewRelay(registry, records, viewHosts, handBacks);
 }
 
 /**
@@ -549,12 +612,13 @@ function layWithheldExpansions(registry: LentEnvelopeRegistry, records: Records,
  * Events of one turn (an artifact's packages, a boot's) share it, and an event
  * that lands while one runs is served by another pass after it.
  */
-function requestViewRelay(records: Records, hosts: ReadonlySet<LentEnvelopeHost>, handBacks: readonly Promise<unknown>[]): void {
+function requestViewRelay(registry: LentEnvelopeRegistry, records: Records, hosts: ReadonlySet<LentEnvelopeHost>, handBacks: readonly Promise<unknown>[]): void {
     const due = records.due ??= { hosts: new Set(), handBacks: [] };
     for (const host of hosts) due.hosts.add(host);
     due.handBacks.push(...handBacks);
     if (records.relaying) return;
     records.relaying = true;
+    records.notes = { removed: new Set(), laid: new Map(), since: notesSinceRead() };
     void (async () => {
         try {
             // The rest of the event's turn first: what else it installs or
@@ -565,10 +629,11 @@ function requestViewRelay(records: Records, hosts: ReadonlySet<LentEnvelopeHost>
                 // The hand-backs' own walks first: one still to retire a name
                 // must not take away the entry the relay lays there.
                 await Promise.all(next.handBacks);
-                for (const host of next.hosts) await relayStoredViews(records, host);
+                for (const host of next.hosts) await relayStoredViews(registry, records, host);
             }
         } finally {
             records.relaying = undefined;
+            records.notes = undefined;
         }
     })();
 }
@@ -597,51 +662,147 @@ async function storedViewsInRestartOrder(host: LentEnvelopeHost): Promise<any[]>
  * name could answer another of them. On a kernel with an environment no list
  * read hydrates the registry, so that stood until the next restart.
  *
- * At most one `sys_metadata` read per event, and none where no view is on
- * record. ⛔ A row read before a write is not laid after it: a view deleted
- * meanwhile would stand again, on a kernel with an environment until the next
- * restart. A write that settles during the pass moves the overlay cache's
- * generation, and the pass then stops and another reads again. (With that
- * cache off there is no generation to ask.) A pass that fails leaves what the
- * event's own turn laid and is said once, not again at each event until a
- * relay succeeds.
+ * One `sys_metadata` read per event while no view is written meanwhile, and
+ * none where no view is on record. ⛔ A row read before a write is not laid
+ * after it: on a kernel with an environment a deleted view would stand again,
+ * and a saved one give way to its old body, until the next restart. So a pass
+ * ({@link layStoredViews}) that a write overtakes stops and another reads
+ * again, {@link VIEW_RELAY_READS} reads at most for one event.
+ *
+ * [#43329] The last of them lays every row it read, each as the doors reported
+ * it since: a row removed is left out, a row saved is laid with its new body.
+ * So a deleted view does not stand at the cap either. What can differ from a
+ * restart there is which of several stored views holds a name they share, and
+ * a row written to the store past the metadata doors, which report nothing.
+ * It is said once, until a relay settles with fewer reads.
+ *
+ * A read that fails ends the relay and leaves what the event's own turn laid.
  */
-async function relayStoredViews(records: Records, host: LentEnvelopeHost): Promise<void> {
+async function relayStoredViews(registry: LentEnvelopeRegistry, records: Records, host: LentEnvelopeHost): Promise<void> {
+    for (let read = 1; !await layStoredViews(registry, records, host, read === VIEW_RELAY_READS); read += 1) {
+        // An event that landed meanwhile asked for a relay of its own.
+        if (records.due !== undefined) {
+            records.due.hosts.add(host);
+            return;
+        }
+        if (read === VIEW_RELAY_READS) {
+            if (records.relayCapSaid !== true) {
+                console.error(
+                    `[Metadata] after a package was installed, enabled or uninstalled, the stored views were read ${VIEW_RELAY_READS} times and `
+                        + 'metadata was written during every read, so they are not read again. A view name that several stored views share '
+                        + 'may answer another of them while everything looks healthy. Restart the server once the metadata writes have ended.',
+                );
+            }
+            records.relayCapSaid = true;
+            return;
+        }
+        // The rows the overlay cache holds were read ahead of the commit that
+        // stopped the pass, under the generation its write had already moved.
+        retireMetaOverlayCache(host.engine);
+    }
+    records.relayCapSaid = undefined;
+}
+
+/**
+ * [#42183, #43329] One pass of {@link relayStoredViews}: read the stored views
+ * and lay them. `false` when a view was written since the read began, asked
+ * before each row and after the last one: the overlay cache's generation moved
+ * (with that cache off there is none to ask), or a door reported a removal or
+ * another body ({@link ViewNotes}). The pass stops there unless it is the
+ * `last` one.
+ *
+ * A pass that fails is no reason to read again. Each failure is said once,
+ * however they alternate, until a pass succeeds.
+ */
+async function layStoredViews(registry: LentEnvelopeRegistry, records: Records, host: LentEnvelopeHost, last: boolean): Promise<boolean> {
     let failure: { readonly at: string; readonly fix: string; readonly error: unknown } | undefined;
+    let settled = true;
     try {
-        if (!host.registryTakesStoredRows?.() || host.storedOverlayEntries === undefined) return;
+        if (!host.registryTakesStoredRows?.() || host.storedOverlayEntries === undefined) return true;
         const generation = () => (metaOverlayCacheTtlMs() > 0 ? readOverlayCacheGeneration(host.engine) : undefined);
         const readAt = generation();
+        const notes = records.notes!;
+        const since = notes.since = notesSinceRead();
+        const overtaken = () => {
+            for (const [key, row] of since.laid) if (sameViewRow(row, since.read.get(key))) since.laid.delete(key);
+            return generation() !== readAt || since.removed.size > 0 || since.laid.size > 0;
+        };
+        const lay = ({ data, options }: ViewRow) => host.hydrateOverlayIntoRegistry('view', data, options);
+        const rows: ViewRow[] = [];
+        const unreadable = (stored: any, error: unknown) => {
+            failure ??= {
+                at: `the stored view '${String(stored?.name)}' could not be laid`,
+                fix: 'Repair or delete that stored view, then restart the server.',
+                error,
+            };
+        };
+        // Row by row, as the boot reads them: one unreadable row does not
+        // keep the others from their order.
         for (const stored of await storedViewsInRestartOrder(host)) {
-            if (generation() !== readAt) {
-                (records.due ??= { hosts: new Set(), handBacks: [] }).hosts.add(host);
-                return;
-            }
-            // Row by row, as the boot reads them: one unreadable row does not
-            // keep the others from their order.
             try {
                 for (const { data, packageId, organizationId } of host.storedOverlayEntries({ type: 'view' }, [stored])) {
-                    await host.hydrateOverlayIntoRegistry('view', data, { packageId, organizationId });
+                    rows.push({ data, options: { packageId, organizationId } });
                 }
             } catch (error) {
-                failure ??= {
-                    at: `the stored view '${String(stored?.name)}' could not be laid`,
-                    fix: 'Repair or delete that stored view, then restart the server.',
-                    error,
-                };
+                unreadable(stored, error);
             }
         }
+        const nameOf = (row: ViewRow) => String((row.data as { name?: unknown } | undefined)?.name);
+        for (const row of rows) since.read.set(viewRowKey(nameOf(row), row.options.packageId), row);
+        for (const row of rows) {
+            if (!last && overtaken()) return false;
+            const name = nameOf(row);
+            // Only the last pass gets here with something reported.
+            const now = since.laid.get(viewRowKey(name, row.options.packageId)) ?? (since.removed.has(name) ? undefined : row);
+            if (now === undefined) continue;
+            try {
+                await lay(now);
+            } catch (error) {
+                unreadable({ name }, error);
+            }
+        }
+        settled = !overtaken();
+        if (!settled && !last) return false;
+        // A view first saved since the read: a row laid after it can share its name.
+        for (const [key, row] of [...since.laid]) if (!since.read.has(key) && since.laid.get(key) === row) await lay(row);
+        retireRemovedViews(registry, records, notes);
     } catch (error) {
         failure = { at: 'the stored views could not be read', fix: 'Check that the metadata store answers, then restart the server.', error };
     }
-    if (failure !== undefined && records.relayFailed !== failure.at) {
+    if (failure === undefined) {
+        records.relayFailed = undefined;
+        return settled;
+    }
+    const said = records.relayFailed ??= new Set();
+    if (!said.has(failure.at)) {
         console.error(
             `[Metadata] after a package was installed, enabled or uninstalled, ${failure.at} into the registry again `
                 + `(${(failure.error as Error)?.message ?? failure.error}). A view name that several stored views share, or that a package shipped, `
                 + `may answer another of them while everything looks healthy. ${failure.fix}`,
         );
     }
-    records.relayFailed = failure?.at;
+    said.add(failure.at);
+    return settled;
+}
+
+/**
+ * [#43329] The names removed since the event of which the pass that ends the
+ * relay read no row. A container that no longer lays one of its names has that
+ * name healed from the store (the reconcile's walk), and a delete that commits
+ * while the walk reads is overtaken by it: the walk registers the row it read
+ * after the delete took the entry out. ⛔ Only an entry a stored row's
+ * registration left there since the event, and that no later one replaced: a
+ * container's list, a package's artifact and a baseline are none.
+ */
+function retireRemovedViews(registry: LentEnvelopeRegistry, records: Records, notes: ViewNotes): void {
+    const stored = new Set([...notes.since.read.values(), ...notes.since.laid.values()].map((row) => (row.data as { name?: unknown }).name));
+    for (const name of notes.removed) {
+        if (stored.has(name)) continue;
+        for (const [key, row] of [...records.rows]) if (row.canonicalType === 'view' && row.name === name) records.rows.delete(key);
+        const sitting = registry.getItem?.('view', name);
+        if (sitting === undefined || sitting !== notes.laid.get(name)) continue;
+        if (!registry.removeRuntimeShadow?.('view', name)) registry.removeOverlayEntry?.('view', name);
+    }
 }
 
 /**
