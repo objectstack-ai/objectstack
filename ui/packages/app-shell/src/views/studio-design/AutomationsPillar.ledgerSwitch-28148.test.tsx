@@ -23,6 +23,9 @@
  *    (objectstack#29139), and announced again when the next flip is refused;
  *  - a writable package's flow (CONTROL) keeps its definition switch and its
  *    Delete, with no ledger switch;
+ *  - of two packages' flows of one name, the switch reads and posts to the open
+ *    package's own (objectstack#42774); with one holder and no namespace served
+ *    (CONTROL, every other case here) it posts to the bare name;
  *  - a keyboard flip keeps focus on the switch while the request is in flight
  *    and after its answer lands, accepted or refused, and a second Space in
  *    flight sends nothing (objectstack#29228).
@@ -123,11 +126,36 @@ const doors = {
   toggle: null as null | { status: number; body: unknown },
   // Held until released: the toggle request is in flight meanwhile.
   toggleGate: null as null | Promise<void>,
+  // Another package holds `approval` too: the flag of each, by namespace.
+  shared: null as null | { crm: boolean; dup: boolean },
 };
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = String(input);
+  if (doors.shared) {
+    const held = doors.shared;
+    if (url.endsWith('/packages/summary')) {
+      return json(200, { data: { packages: [
+        { manifest: { id: PKG, namespace: 'crm' }, writable: false },
+        { manifest: { id: 'com.acme.dup', namespace: 'dup' }, writable: true },
+      ] } });
+    }
+    if (url.endsWith('/automation/_status')) {
+      return json(200, { success: true, data: { flows: [
+        { name: 'approval', packageId: PKG, enabled: held.crm, bound: true },
+        { name: 'approval', packageId: 'com.acme.dup', enabled: held.dup, bound: true },
+      ] } });
+    }
+    const ns = /\/automation\/(crm|dup)\/approval\/toggle$/.exec(url)?.[1] as 'crm' | 'dup' | undefined;
+    if (ns) {
+      held[ns] = (JSON.parse(String(init?.body)) as { enabled: boolean }).enabled;
+      return json(200, { success: true, data: { name: 'approval', enabled: held[ns] } });
+    }
+    if (url.endsWith('/toggle')) {
+      return json(409, { success: false, error: { code: 'RESOURCE_CONFLICT', message: 'held by 2 packages' } });
+    }
+  }
   if (url.endsWith('/automation/_status')) {
     const row = doors.unbound
       ? { name: 'approval', enabled: doors.enabled, bound: false, triggerType: 'schedule', ...doors.unbound }
@@ -154,6 +182,7 @@ beforeEach(() => {
   doors.unbound = null;
   doors.toggle = null;
   doors.toggleGate = null;
+  doors.shared = null;
   fetchMock.mockClear();
   for (const fn of Object.values(mockClient)) (fn as unknown as { mockClear: () => void }).mockClear();
   vi.mocked(toast.success).mockClear();
@@ -192,6 +221,16 @@ describe('Automations — the ledger switch on a read-only package (ADR-0146 D4)
     await waitFor(() => expect(calls('/automation/_status').length).toBeGreaterThan(statusReads));
     expect(mockClient.save).not.toHaveBeenCalled();
     expect(toast.success).toHaveBeenCalledWith('"Approval" is switched off for this deployment.');
+  });
+
+  it("switches the open package's flow off, and not the other package's flow of the same name (objectstack#42774)", async () => {
+    doors.shared = { crm: true, dup: true };
+    mount();
+    fireEvent.click(await ledgerSwitch());
+    await waitFor(() => expect(screen.getByTestId('auto-ledger-switch')).toHaveAttribute('aria-checked', 'false'));
+    expect(calls('/toggle').map(([u]) => String(u).replace(/^.*\/automation\//, ''))).toEqual(['crm/approval/toggle']);
+    expect(doors.shared).toEqual({ crm: false, dup: true });
+    expect(screen.queryByTestId('studio-refusal')).toBeNull();
   });
 
   it('reads the measured disagreement as off: the definition is on, the ledger is off', async () => {

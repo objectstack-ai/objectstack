@@ -1048,7 +1048,7 @@ export function AutomationsPillar({
     setError(null);
     setLedgerBusy(true);
     // Never throws: a failed request comes back as an outcome.
-    const outcome = await requestFlowToggle(flow.name, !ledgerOn, {
+    const outcome = await requestFlowToggle({ name: flow.name, packageId }, !ledgerOn, {
       http: (status) => tFormat('engine.studio.auto.ledger.toggleFailedHttp', locale, { status }),
       network: t('engine.studio.auto.ledger.toggleFailed', locale),
     });
@@ -1067,7 +1067,7 @@ export function AutomationsPillar({
         label: flow.label || flow.name,
       }),
     );
-  }, [current, ledgerOn, ledgerWalled, locale]);
+  }, [current, packageId, ledgerOn, ledgerWalled, locale]);
   // objectui#12725 — the surface's right slot hosts the Configuration
   // (`useStudioRightSlot`); `null` under an injected `aiSlot`, where the
   // aside beside the canvas (or, on a folded
