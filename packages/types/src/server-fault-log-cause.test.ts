@@ -80,6 +80,42 @@ describe('logServerFault — the console fallback prints the cause chain', () =>
     });
 });
 
+describe('logServerFault — an error\'s message and stack are redacted as text', () => {
+    const TEXT = 'connect postgres://app:hunter2@db.internal/crm failed\npassword=hunter2 host=db.internal';
+    const WITHHELD = 'connect postgres://***REDACTED***@db.internal/crm failed\npassword=***REDACTED*** host=db.internal';
+
+    it('the line, the stack and every cause withhold URL userinfo and labelled values, and keep the rest', () => {
+        const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            logServerFault({ status: 500, error: withCause(TEXT, withCause(TEXT, TEXT)) });
+            const [line, meta] = faultLines(spy)[0] as [string, { stack?: string; causes?: Array<{ message: string }> }];
+            expect(JSON.stringify([line, meta])).not.toContain('hunter2');
+            expect(line).toBe(`${SERVER_FAULT_LOG_PREFIX} 500 — ${WITHHELD}`);
+            expect(meta.stack?.startsWith(`Error: ${WITHHELD}\n`)).toBe(true);
+            expect(meta.stack).toMatch(/server-fault-log-cause\.test\.ts:\d+:\d+/);
+            expect(meta.causes?.map((c) => c.message)).toEqual([`Error: ${WITHHELD}`, WITHHELD]);
+        } finally {
+            spy.mockRestore();
+        }
+    });
+
+    it('a thrown string or object, and a door\'s own message, take the same rule', () => {
+        const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            logServerFault({ status: 500, error: TEXT });
+            logServerFault({ status: 500, error: { detail: 'refused', password: 'hunter2' } });
+            logServerFault({ status: 500, message: TEXT });
+            expect(faultLines(spy).map(([line]) => line)).toEqual([
+                `${SERVER_FAULT_LOG_PREFIX} 500 — ${WITHHELD}`,
+                `${SERVER_FAULT_LOG_PREFIX} 500 — {"detail":"refused","password":"***REDACTED***"}`,
+                `${SERVER_FAULT_LOG_PREFIX} 500 — ${WITHHELD}`,
+            ]);
+        } finally {
+            spy.mockRestore();
+        }
+    });
+});
+
 describe('faultCauseChain — bounded both ways', () => {
     it('stops a cycle at its first repeat, and says so', () => {
         const a = new Error('a');
