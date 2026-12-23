@@ -766,6 +766,42 @@ describe('[#42617] the set page says its cells in the served catalog\'s words', 
   });
 });
 
+describe('turning on the capability whose holder counts as an administrator', () => {
+  const CAPS = [
+    { name: 'manage_metadata', label: 'Manage Metadata' },
+    { name: 'manage_users', label: 'Manage Users' },
+  ] as SetupPermissionSetsData['capabilities'];
+  const flip = (name: string) =>
+    fireEvent.click(
+      within(document.querySelector<HTMLElement>(`[data-capability="${name}"]`)!).getByTestId('permission-set-capability-switch'),
+    );
+
+  it('says so in the save bar, and the save stays offered', () => {
+    data = served({ capabilities: CAPS });
+    mount('/south_export/system');
+    expect(screen.queryByTestId('administrator-capability-notice')).toBeNull();
+    flip('manage_metadata');
+    expect(within(screen.getByTestId('permission-set-save-bar')).getByTestId('administrator-capability-notice')).toBeInTheDocument();
+    expect(screen.getByTestId('permission-set-save')).toBeEnabled();
+    flip('manage_metadata');
+    expect(screen.queryByTestId('administrator-capability-notice')).toBeNull();
+  });
+
+  it('CONTROL: another system function says nothing, and neither does an edit of a set that already carries it', () => {
+    data = served({ capabilities: CAPS });
+    mount('/south_export/system');
+    flip('manage_users');
+    expect(screen.getByTestId('permission-set-save-bar')).toBeInTheDocument();
+    expect(screen.queryByTestId('administrator-capability-notice')).toBeNull();
+    cleanup();
+    data = served({ capabilities: CAPS, sets: [{ ...SETS[0], systemPermissions: ['manage_metadata'] }, ...SETS.slice(1)] });
+    mount('/south_export/system');
+    flip('manage_users');
+    expect(screen.getByTestId('permission-set-save-bar')).toBeInTheDocument();
+    expect(screen.queryByTestId('administrator-capability-notice')).toBeNull();
+  });
+});
+
 describe('[#42386] the delete confirmation', () => {
   async function confirmText(locale: string, over: Partial<ServedPermissionSetUsage> = {}) {
     held.locale = locale;
@@ -784,6 +820,11 @@ describe('[#42386] the delete confirmation', () => {
     expect(await confirmText('en', { _usedByPositions: [], _holderCount: 0 })).toContain(
       'No position or person uses it. This cannot be undone.',
     );
+  });
+
+  it('en: one position and one person read in the singular', async () => {
+    expect(await confirmText('en', { _holderCount: 1 })).toContain('It is used by “华东区域经理”, 1 person in all.');
+    expect(screen.getByTestId('permission-set-page-intro')).toHaveTextContent('Used by 1 position, 1 person');
   });
 
   it('zh-CN: reads as before, nothing between the sentences', async () => {

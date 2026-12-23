@@ -105,12 +105,15 @@ export function FirstRunChecklistPill({ where }: { where: SidebarFooterSlotPlace
             </span>
           </button>
         </PopoverTrigger>
+        {/* No taller than the space on the side it opens to: on a phone it opens
+            above the pill, which leaves less than the screen
+            (objectstack#43333). The checklist scrolls its rows inside. */}
         <PopoverContent
           side={phone ? 'top' : 'right'}
           align={phone ? 'center' : 'end'}
           sideOffset={8}
           collisionPadding={8}
-          className="max-h-[min(36rem,calc(100dvh-2rem))] w-[min(28rem,calc(100vw-1rem))] overflow-y-auto p-0"
+          className="flex max-h-[min(36rem,var(--radix-popover-content-available-height))] w-[min(28rem,calc(100vw-1rem))] flex-col p-0"
           data-testid="first-run-checklist-popover"
         >
           <FirstRunChecklist placement="popover" onClose={() => setOpen(false)} />
