@@ -777,9 +777,8 @@ authorization kernel — its own code path, always first, AND-composed ahead of 
 independently of business RLS, so no permissive policy, sharing rule or
 `viewAllRecords` / `modifyAllRecords` superuser bit can widen it (ADR-0095 D1). What it
 filters is decided by the deployment's tenancy posture, selected with
-`OS_TENANCY_POSTURE` (ADR-0105 D1): `single` leaves the layer inert, `group` scopes to
-`organization_id IN accessible_org_ids`, `isolated` to
-`organization_id = <active organization>` — so under either walled posture a user in
+`OS_TENANCY_POSTURE` (ADR-0105 D1): `single` leaves the layer inert, `isolated` scopes to
+`organization_id = <active organization>` — so under `isolated` a user in
 organization A cannot see organization B's records. See
 [Tenancy Postures & Membership](/docs/deployment/tenancy-modes).
 
