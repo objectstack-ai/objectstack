@@ -1,0 +1,15 @@
+{
+  // The bundle is build.mjs's output: wrangler uploads it as it is, so the stamp it carries is the one that runs.
+  "name": "fleet-write-service",
+  "main": "dist/worker.mjs",
+  "no_bundle": true,
+  "compatibility_date": "2026-01-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  // Off on purpose: the record table is the only thing this service keeps.
+  "observability": { "enabled": false },
+  "d1_databases": [
+    // database_id is written by the deploy (README.md, step 2). It is an identifier, not a secret.
+    { "binding": "DB", "database_name": "fleet-write-records", "database_id": "SET_BY_THE_DEPLOY" }
+  ]
+}
