@@ -1765,12 +1765,12 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_calendar_feed: {
-    label: "Abonnement de calendrier",
-    pluralLabel: "Abonnements de calendrier",
+    label: "Abonnement d’agenda",
+    pluralLabel: "Abonnements d’agenda",
     description: "Private calendar subscription links. Each link shows one calendar view in a calendar app, with its owner's access.",
     fields: {
       id: {
-        label: "ID de l’abonnement de calendrier"
+        label: "ID de l’abonnement d’agenda"
       },
       created_at: {
         label: "Créé le"
@@ -1821,30 +1821,30 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       mine: {
-        label: "Mes abonnements de calendrier",
+        label: "Mes abonnements d’agenda",
         emptyState: {
-          title: "Vous n’avez aucun abonnement de calendrier",
-          message: "Ouvrez une vue calendrier et choisissez « S’abonner au calendrier » pour obtenir un lien privé destiné à votre application de calendrier."
+          title: "Vous n’avez aucun abonnement d’agenda",
+          message: "Ouvrez une vue calendrier et choisissez « S’abonner au calendrier » pour obtenir un lien privé destiné à votre application d’agenda."
         }
       }
     },
     _actions: {
       reset_calendar_feed: {
         label: "Réinitialiser le lien",
-        confirmText: "Réinitialiser ce lien de calendrier ? L’ancien lien cesse immédiatement de fonctionner, et toutes les applications de calendrier qui l’utilisent cessent de se mettre à jour jusqu’à ce que vous vous abonniez de nouveau avec le nouveau lien.",
+        confirmText: "Réinitialiser ce lien d’agenda ? L’ancien lien cesse immédiatement de fonctionner, et toutes les applications d’agenda qui l’utilisent cessent de se mettre à jour jusqu’à ce que vous vous abonniez de nouveau avec le nouveau lien.",
         resultDialog: {
-          title: "Nouveau lien de calendrier",
+          title: "Nouveau lien d’agenda",
           description: "Copiez le nouveau lien maintenant : il n’est affiché qu’une seule fois. Toute personne qui possède le lien peut voir ces événements, ne le transférez donc pas.",
           acknowledge: "J’ai copié le lien",
           fields: {
-            url: "Lien de calendrier"
+            url: "Lien d’agenda"
           }
         }
       },
       delete_calendar_feed: {
         label: "Supprimer le lien",
-        confirmText: "Supprimer ce lien de calendrier ? Les applications de calendrier qui l’utilisent cessent immédiatement de se mettre à jour.",
-        successMessage: "Lien de calendrier supprimé"
+        confirmText: "Supprimer ce lien d’agenda ? Les applications d’agenda qui l’utilisent cessent immédiatement de se mettre à jour.",
+        successMessage: "Lien d’agenda supprimé"
       }
     }
   },

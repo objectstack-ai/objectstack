@@ -1765,12 +1765,12 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_calendar_feed: {
-    label: "カレンダー登録",
-    pluralLabel: "カレンダー登録",
+    label: "カレンダー購読",
+    pluralLabel: "カレンダー購読",
     description: "Private calendar subscription links. Each link shows one calendar view in a calendar app, with its owner's access.",
     fields: {
       id: {
-        label: "カレンダー登録 ID"
+        label: "カレンダー購読 ID"
       },
       created_at: {
         label: "作成日時"
@@ -1821,9 +1821,9 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       mine: {
-        label: "自分のカレンダー登録",
+        label: "自分のカレンダー購読",
         emptyState: {
-          title: "カレンダー登録はありません",
+          title: "カレンダー購読はありません",
           message: "カレンダービューを開いて「カレンダーに登録」を選ぶと、カレンダーアプリ用の個人リンクを取得できます。"
         }
       }
@@ -1831,7 +1831,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
     _actions: {
       reset_calendar_feed: {
         label: "リンクをリセット",
-        confirmText: "このカレンダーリンクをリセットしますか？古いリンクはすぐに使えなくなり、そのリンクで登録したカレンダーアプリは、新しいリンクで登録し直すまで更新されなくなります。",
+        confirmText: "このカレンダーリンクをリセットしますか？古いリンクはすぐに使えなくなり、そのリンクで購読したカレンダーアプリは、新しいリンクで購読し直すまで更新されなくなります。",
         resultDialog: {
           title: "新しいカレンダーリンク",
           description: "今すぐ新しいリンクをコピーしてください。リンクは一度しか表示されません。リンクを知っている人は誰でもこれらの予定を見られるため、転送しないでください。",
@@ -1843,7 +1843,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       delete_calendar_feed: {
         label: "リンクを削除",
-        confirmText: "このカレンダーリンクを削除しますか？このリンクで登録したカレンダーアプリはすぐに更新されなくなります。",
+        confirmText: "このカレンダーリンクを削除しますか？このリンクで購読したカレンダーアプリはすぐに更新されなくなります。",
         successMessage: "カレンダーリンクを削除しました"
       }
     }
