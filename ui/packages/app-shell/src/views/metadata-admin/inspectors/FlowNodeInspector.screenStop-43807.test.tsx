@@ -79,10 +79,10 @@ function renderInspector(draft: Record<string, unknown>) {
 }
 
 /** The screen's config the last commit wrote. */
-const written = (onPatch: { mock: { calls: unknown[][] } }) =>
-  ((onPatch.mock.calls.at(-1)?.[0] as { nodes: Array<{ id: string; config: Record<string, unknown> }> }).nodes.find(
-    (n) => n.id === 'n1',
-  ) ?? { config: {} }).config;
+const written = (onPatch: { mock: { calls: unknown[][] } }): Record<string, unknown> => {
+  const draft = onPatch.mock.calls.at(-1)?.[0] as { nodes: Array<{ id: string; config?: Record<string, unknown> }> };
+  return draft.nodes.find((n) => n.id === 'n1')?.config ?? {};
+};
 
 describe('readScreenStop: the unset reading follows the runtime rule', () => {
   it.each([
