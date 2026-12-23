@@ -78,6 +78,12 @@ export type {
     InstallRelaxEntry,
     InstallRelaxReport,
 } from './marketplace-install-declared-relaxations.js';
+// [#43574] The one delete loop of a sample-data purge, with the rule that a
+// record the seed did not create is never deleted along with a sample row. A
+// host whose own purge already holds the sample rows' ids calls it with them.
+export { deleteSampleRows } from './marketplace-install-local-purge.js';
+export type { DeleteSampleRowsInput, KeptSampleRows, SamplePurgeOutcome } from './marketplace-install-local-purge.js';
+export type { RowRef, SeedRowGuardEngine } from './marketplace-install-local-purge-guard.js';
 // cloud ADR-0007 step ⑤ — the local desired-state ledger, exported as a first-class
 // seam so hosts/reconcilers can read the same ledger without going through HTTP.
 export {

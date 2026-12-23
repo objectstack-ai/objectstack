@@ -804,6 +804,91 @@ describe('[#42922] RestServer: the draft doors naming no package of an object a 
 });
 
 /**
+ * [#43550] The same doors for a type other than `object` that the registry
+ * does not read by package: a draft in the enabled customization pair of a
+ * disabled base is withheld while every package the REGISTRY counts as a
+ * holder of the name (`packageScopedHoldersOf`) is disabled, though that
+ * pair's draft still counts beside an enabled package's (ADR-0048, the #42670
+ * amendment). A package that holds only a draft of the name is no such holder.
+ *
+ * `job` and not `doc` stands beside `view`: a read naming no package of a
+ * `doc` two enabled packages ship is refused naming them before it reaches a
+ * draft (#34069).
+ */
+describe('[#43550] RestServer: the draft doors naming no package, a draft in the pair of a disabled base, types other than object', () => {
+    const BASE = 'com.qa.pair-base';
+    const PAIR = `${BASE}.custom`;
+    const OTHER = 'com.qa.other';
+    const THIRD = 'com.qa.third';
+    const BODIES = {
+        view: { name: 'qa_thing.pair_list', object: 'qa_thing', viewKind: 'list', config: { type: 'grid', columns: ['name'] } },
+        job: { name: 'pair_job' },
+    } as const;
+    const TYPES = ['view', 'job'] as const;
+    /** `ships` ship the item in code and `drafted` hold a draft each, all enabled; no active row is stored. */
+    const arrange = async (type: typeof TYPES[number], ships: readonly string[], drafted: readonly string[]) => {
+        const host = setup();
+        for (const id of [BASE, OTHER, THIRD]) host.registry.installPackage({ id, name: id, version: '1.0.0' } as any, 'code');
+        host.registry.installPackage({ id: PAIR, name: PAIR, version: '1.0.0', dependencies: { [BASE]: '^1' } } as any, 'authored');
+        const body = BODIES[type];
+        for (const id of ships) host.registry.registerItem(type, { ...body, label: `code ${id}` } as any, 'name', id);
+        const protocol = host.protocol as any;
+        for (const packageId of drafted) {
+            await protocol.engine.insert('sys_metadata', {
+                type, name: body.name, package_id: packageId, organization_id: null, state: 'draft', version: 1, checksum: `sha-${packageId}`,
+                metadata: JSON.stringify({ ...body, label: `draft ${packageId}` }),
+            });
+        }
+        // The premises: the type's class, and who the registry says holds the name.
+        expect(host.registry.readsByPackage(type)).toBe(false);
+        expect(host.registry.packageScopedHoldersOf(type, body.name, null, { includeDisabledPackages: true })).toEqual(ships);
+        const at = { type, name: body.name };
+        const strict = () => protocol.getMetaItem({ ...at, state: 'draft' });
+        const preview = () => protocol.getMetaItem({ ...at, previewDrafts: true });
+        const layered = () => protocol.getMetaItemLayered(at, { withDraft: true });
+        return {
+            registry: host.registry, strict, preview, layered,
+            labels: async () => [(await strict()).item?.label, (await preview()).item?.label, (await layered()).draft?.label],
+        };
+    };
+    const pairDraftOnEveryDoor = Array(3).fill(`draft ${PAIR}`);
+
+    it.each(TYPES)('%s, the pair\'s lone draft where the disabled base is the name\'s only holder: no pending draft on every door; re-enabled, served', async (type) => {
+        const doors = await arrange(type, [BASE], [PAIR]);
+        expect(await doors.labels()).toEqual(pairDraftOnEveryDoor);
+
+        doors.registry.disablePackage(BASE);
+        await expect(doors.strict()).rejects.toMatchObject({ code: 'NO_DRAFT', status: 404 });
+        // The preview answers the published read, which withholds the base's item; the layer is empty.
+        expect((await doors.preview()).item).toBeUndefined();
+        expect((await doors.layered()).draft).toBeNull();
+
+        doors.registry.enablePackage(BASE);
+        expect(await doors.labels()).toEqual(pairDraftOnEveryDoor);
+    }, 60_000);
+
+    it.each(TYPES)('%s, the pair\'s draft beside an enabled package\'s: every door refuses 409 naming both', async (type) => {
+        const doors = await arrange(type, [BASE], [PAIR, OTHER]);
+        doors.registry.disablePackage(BASE);
+        for (const door of [doors.strict, doors.preview, doors.layered]) {
+            await expect(door()).rejects.toMatchObject({
+                code: 'RESOURCE_CONFLICT',
+                refusal: { candidates: [OTHER, PAIR].sort().map((packageId) => ({ kind: 'package', packageId })) },
+            });
+        }
+    }, 60_000);
+
+    it.each([
+        ['two enabled packages also ship the name', [BASE, OTHER, THIRD], [PAIR]],
+        ['the disabled base holds only a draft of the name, so the registry counts no holder', [], [BASE, PAIR]],
+    ].flatMap(([label, ships, drafted]) => TYPES.map((type) => [type, label, ships, drafted] as [typeof type, string, string[], string[]])))('%s, %s: the pair\'s draft is served on every door', async (type, _label, ships, drafted) => {
+        const doors = await arrange(type, ships, drafted);
+        doors.registry.disablePackage(BASE);
+        expect(await doors.labels()).toEqual(pairDraftOnEveryDoor);
+    }, 60_000);
+});
+
+/**
  * [#32354, ADR-0150 D3, epic note 6820147040] `GET /meta/:type` beside a
  * disabled holder, and the send naming no package that reads its execution
  * face. ALPHA ships `welcome` in `en-US`; its pair stores a `fr-FR` row of it

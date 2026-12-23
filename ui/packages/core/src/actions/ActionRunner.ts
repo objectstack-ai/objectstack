@@ -29,6 +29,7 @@ import { hasDeclaredPredicate } from '../evaluator/declaredPredicate.js';
 import { globalUndoManager } from './UndoManager.js';
 import { warnOnDeprecatedObjectParams, warnOnUnknownActionKeys } from './actionKeys.js';
 import { readActionPayload } from './actionResponse.js';
+import { answerMessage } from './answerMessage.js';
 import { declaredOutcomeSeverity } from './outcomeSeverity.js';
 import { classifyNavigationTarget, isServerPath } from './navigationTarget.js';
 import { readBrowserTimeZone } from './serverActionHandler.js';
@@ -319,8 +320,9 @@ export interface ActionDef {
   close?: boolean;
   /** Redirect URL expression */
   redirect?: string;
-  /** Toast configuration */
-  toast?: { showOnSuccess?: boolean; showOnError?: boolean; duration?: number };
+  /** Toast configuration. `answerPath` (objectstack#41478) is a dotted path into the payload
+   *  `{{ result.* }}` reads: a string there is the success toast's text, shown as it came. */
+  toast?: { showOnSuccess?: boolean; showOnError?: boolean; duration?: number; answerPath?: string };
   /** Success message (from UIActionSchema). The success toast's second rung,
    *  after {@link outcomeMessages}. A string or the `template` envelope
    *  (objectui#13367): `{{ }}` holes over `result` and `record`; a sentence
@@ -2254,6 +2256,10 @@ export class ActionRunner {
    * reading it kept is gone (objectui#13476), and objectstack's publish gate
    * refuses a `${…}` token in this copy.
    *
+   * Ahead of the rungs, an action whose `toast.answerPath` names a string in
+   * the payload shows that string as it came (objectstack#41478): the author
+   * asked for the server's sentence by name.
+   *
    * ⛔ `result.data.message` is not a rung. It used to outrank both rungs of
    * author copy, which put whatever language the server happened to write in
    * front of the user's locale; the contract names no server-message rung, and
@@ -2268,6 +2274,8 @@ export class ActionRunner {
    */
   private composeSuccessMessage(action: ActionDef, result: ActionResult): string {
     const payload = readActionPayload(result.data);
+    const answered = answerMessage(payload, action.toast?.answerPath);
+    if (answered !== undefined) return answered;
     const outcome = payload && typeof payload === 'object'
       ? (payload as { outcome?: unknown }).outcome
       : undefined;

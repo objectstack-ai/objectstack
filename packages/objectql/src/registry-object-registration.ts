@@ -46,6 +46,7 @@
  */
 
 import { withPackagedClosedStates, withoutClosedStateFieldBreaches } from './registry-closed-state-fold.js';
+import { withOwnerFieldProtections } from './registry-owner-field-protection.js';
 import { BASE_FIELD_DISPLAY_WHITELIST, isInjectedColumnDefinition, materializeTreeSelfReferences, provisionPrimary, resolveInjectedSystemColumns } from '@objectstack/spec/data';
 import type { ObjectOwnership, RelatedListsArrangement, ServiceObject } from '@objectstack/spec/data';
 import { QUEUE_FIELD_DEF, applyAuditFieldGovernance, fieldPatchTargetMisses, installedManifestsOf, isCodeArtifactBody, isTenantAuthored, pairsOf } from '@objectstack/metadata-core';
@@ -965,7 +966,9 @@ export class ObjectRegistrationFacet {
         // [ADR-0162 D1] An extension's redeclaration of a field the served
         // `closedStates` names is refused where it would break the declaration.
         const customerLayer = isCustomizationPackage(contrib.packageId) && packaged.size > 0;
-        merged = mergeObjectDefinitions(merged, withoutClosedStateFieldBreaches(merged, admitted, contrib.packageId), tenantAuthored, tenantRules, tenantPatched, ownFields, customerLayer ? new Set(packaged.keys()) : undefined);
+        // [ADR-0146 D10] …and what protects an owner's field stays the owner's.
+        const guarded = withOwnerFieldProtections(baseDefinition, owner, withoutClosedStateFieldBreaches(merged, admitted, contrib.packageId), ownFields);
+        merged = mergeObjectDefinitions(merged, guarded.extension, tenantAuthored, tenantRules, tenantPatched, ownFields, customerLayer ? new Set(packaged.keys()) : undefined);
         if (customerLayer) reportHeldPairRules.call(this, String(baseDefinition.name ?? extension.name ?? ''), contrib, packaged);
         noteFoldedRules(ruleLedger, contrib, customerLayer ? packaged : undefined);
         // [#28809] …and the same judge once more, over the admitted patches
@@ -983,7 +986,7 @@ export class ObjectRegistrationFacet {
           )
           : [];
         this.reportFieldPatchMisses([...misses, ...residual], contrib.packageId);
-        folded.push({ packageId: contrib.packageId, fields: extension.fields });
+        folded.push({ packageId: contrib.packageId, fields: extension.fields, kept: guarded.kept });
       }
     }
     this.reportRedeclaredFields(String(merged.name ?? baseDefinition.name ?? ''), contributors, ownFields, folded);
@@ -1065,6 +1068,9 @@ export class ObjectRegistrationFacet {
    * ({@link reportFieldPatchMisses} names a patch that misses). A `.custom`
    * pair's `__c` field and a dependent's plain one never share a name.
    *
+   * [ADR-0146 D10] It also names the keys the served definition kept from the
+   * owner (`folded[].kept`, {@link withOwnerFieldProtections}).
+   *
    * ⛔ Never a refusal, and the served definition is unchanged: the same
    * reasons as {@link reportFieldPatchMisses} (the fold runs on every read
    * while a boot is still registering packages). At `warn`: one package's
@@ -1074,9 +1080,11 @@ export class ObjectRegistrationFacet {
     if (folded.length === 0) return;
     const owner = contributors.find((c) => c.ownership === 'own');
     const declarers = new Map<string, Array<{ packageId: string | undefined; owner: boolean }>>();
-    for (const { packageId, fields } of folded) {
+    const keptKeys = new Map<string, readonly string[]>();
+    for (const { packageId, fields, kept } of folded) {
       if (!isPlainRecord(fields)) continue;
       for (const name of Object.keys(fields)) {
+        keptKeys.set(name, kept.get(name) ?? []);
         let list = declarers.get(name);
         if (!list) {
           list = owner && ownFields?.has(name) ? [{ packageId: owner.packageId, owner: true }] : [];
@@ -1088,7 +1096,8 @@ export class ObjectRegistrationFacet {
     const named = (packageId: string | undefined) => (packageId ? `"${packageId}"` : '(no package)');
     for (const [field, list] of declarers) {
       if (list.length < 2) continue;
-      const key = `${object}|${field}|${list.map((d) => d.packageId ?? '').join(',')}`;
+      const kept = [...(keptKeys.get(field) ?? [])].sort();
+      const key = `${object}|${field}|${list.map((d) => d.packageId ?? '').join(',')}|${kept.join(',')}`;
       if (this.redeclaredFieldsWarned.has(key)) continue;
       this.redeclaredFieldsWarned.add(key);
       const extenders = list.filter((d) => !d.owner).map((d) => named(d.packageId));
@@ -1098,7 +1107,9 @@ export class ObjectRegistrationFacet {
       console.warn(
         `[Registry] Field "${field}" of object "${object}" is declared in \`fields\` by ${declaredBy}; ` +
           `the definition served is the one from ${named(list[list.length - 1]!.packageId)}, the last the fold applies ` +
-          '(ascending `priority`; at equal priority, the one registered last). Rename the field in one extension, ' +
+          '(ascending `priority`; at equal priority, the one registered last)' +
+          (kept.length > 0 ? `, with the owner's ${kept.map((k) => `\`${k}\``).join(', ')} kept: what protects the field is the owner's` : '') +
+          '. Rename the field in one extension, ' +
           'or patch an owner field\'s display properties instead of redeclaring it.',
       );
     }

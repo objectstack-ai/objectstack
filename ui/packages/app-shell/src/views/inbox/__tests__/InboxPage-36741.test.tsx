@@ -61,6 +61,13 @@ vi.mock('@object-ui/auth', async (importOriginal) => {
   return { ...actual, useAuth: () => ({ user: { id: 'u1', email: 'u1@example.com' } }) };
 });
 
+const started = vi.hoisted(() => ({ embedded: vi.fn(), referencing: vi.fn() }));
+vi.mock('../../../console/appObjectScope', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  useStartEmbeddedRecordReads: started.embedded,
+  useStartObjectsReferencing: started.referencing,
+}));
+
 vi.mock('../../RecordDetailView', () => ({
   RecordDetailView: (props: { objectNameOverride: string; recordIdOverride: string; embedded?: boolean }) => (
     <div data-testid="record-stub" data-embedded={String(!!props.embedded)}>
@@ -101,7 +108,7 @@ function LocationProbe() {
 }
 
 function page(path: string) {
-  const el = <InboxPage dataSource={null} objects={[]} />;
+  const el = <InboxPage dataSource={null} />;
   return (
     <MemoryRouter initialEntries={[path]}>
       <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }} persistLanguage={false}>
@@ -165,6 +172,30 @@ describe('InboxPage — the full-page inbox (objectstack#36741)', () => {
     expect(screen.getByTestId('inbox-page-tab-activity')).toBeTruthy();
     fireEvent.click(screen.getByTestId('inbox-page-needs-you'));
     expect(location()).toMatch(/^\/apps\/crm\/inbox\/approvals/);
+  });
+
+  it('on the approvals tab, starts the request page’s reads beside the list, then those of the submitted record’s object', () => {
+    started.embedded.mockClear();
+    started.referencing.mockClear();
+    bellState.approvals = { requests: [], total: 0, status: 'loading' };
+    const view = render(page('/apps/crm/inbox/approvals?item=r2'));
+    expect(started.embedded).toHaveBeenLastCalledWith('sys_approval_request');
+    expect(started.referencing).toHaveBeenLastCalledWith(null);
+    expect(screen.queryByTestId('record-stub')).toBeNull();
+    bellState.approvals = { requests: [request('r2')], total: 1, status: 'ready' };
+    view.rerender(page('/apps/crm/inbox/approvals?item=r2'));
+    expect(started.referencing).toHaveBeenLastCalledWith('contract');
+  });
+
+  it('CONTROL: another tab, or a phone with no row picked, starts none', () => {
+    started.embedded.mockClear();
+    render(page('/apps/crm/inbox/notifications'));
+    expect(started.embedded).toHaveBeenLastCalledWith(null);
+    cleanup();
+    setViewport(375);
+    render(page('/apps/crm/inbox/approvals'));
+    expect(started.embedded).toHaveBeenLastCalledWith(null);
+    expect(started.referencing).toHaveBeenLastCalledWith(null);
   });
 
   it('shows the first row on arrival without reading it', () => {

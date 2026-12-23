@@ -28,6 +28,10 @@ export function actionPageResponse(html: string, status = 200): Response {
 export type ActionTokenOutcome =
   | { ok: true; action: 'approve' | 'reject'; request: ApprovalRequestRow; approverId: string }
   | { ok: false; reason: 'invalid' | 'expired' | 'consumed' | 'not_pending' | 'not_approver'; request?: ApprovalRequestRow }
+  // Nothing was decided and the link is not spent. `outputs_required`: an
+  // approve the step takes only with information this page cannot collect.
+  // `refused`: the decision was refused for any other reason.
+  | { ok: false; reason: 'outputs_required' | 'refused'; request: ApprovalRequestRow }
   // A reject link's form came back with no reason. The link is still live —
   // nothing was consumed or decided — so the page asks again.
   | { ok: false; reason: 'reason_required'; action: 'reject'; request: ApprovalRequestRow; approverId: string };
@@ -42,6 +46,21 @@ export type ActionTokenOutcome =
  */
 export function rejectReasonIssues(comment: unknown) {
   return validateActionParams([{ name: 'comment', required: true, type: 'textarea' }], { comment });
+}
+
+/**
+ * Can this link's decision never be taken here, because the step takes an
+ * approve only with decision outputs filled in? The page has no field for
+ * them, so it is told before the link is spent, on the confirm page already.
+ * {@link ApprovalService.decideNode} holds the rule; a reject needs none.
+ */
+export function approveNeedsOutputs(action: string, request: ApprovalRequestRow): boolean {
+  return action === 'approve' && (request.decision_output_defs ?? []).some((d) => d.required === true);
+}
+
+/** A decision refused before anything was written, by the prefix the REST door reads it by too. */
+export function isDecisionRefusal(err: unknown): boolean {
+  return /^(VALIDATION_FAILED|INVALID_STATE|FORBIDDEN|RESUME_TARGET_LOST)\b/.test(String((err as Error)?.message ?? ''));
 }
 
 /**

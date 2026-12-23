@@ -49,6 +49,10 @@
  *     `successMessage`: the runner fills its `{{ record.… }}` holes from the
  *     row stash and its `{{ result.… }}` holes from the answer. Without one
  *     the toast names the action's label; a refusal's toast never reads it.
+ *   - An `api` action's `resultMessage` (objectstack#41478) is a dotted path
+ *     into the answer, handed to the runner as `toast.answerPath`: a string
+ *     there is the success toast's text, shown as it came, ahead of
+ *     `successMessage`. It is data, so it is never localized or filled here.
  *   - Every copy slot (`label`, `confirmText`, `successMessage`, an input's
  *     `label`, `placeholder` and `helpText`) is a string or an inline locale map,
  *     resolved to the viewer's language here, before the runner sees it.
@@ -90,7 +94,7 @@ const isRecord = (v: unknown): v is Record<string, unknown> =>
   !!v && typeof v === 'object' && !Array.isArray(v);
 
 /** The keys one row action reads, in the order its refusal names them. */
-export const ROW_TABLE_ACTION_KEYS = ['name', 'label', 'visible', 'type', 'target', 'values', 'bodyExtra', 'confirmText', 'successMessage', 'variant', 'params'] as const;
+export const ROW_TABLE_ACTION_KEYS = ['name', 'label', 'visible', 'type', 'target', 'values', 'bodyExtra', 'confirmText', 'successMessage', 'resultMessage', 'variant', 'params'] as const;
 
 /**
  * The values of the object action's `variant` (`@objectstack/spec`
@@ -129,7 +133,7 @@ const API_TARGET_RE = /^(?:\/(?![/\\])|https?:\/\/)/i;
 /** The request keys (`values`, `bodyExtra`, an input's `name`) the action runner keeps for itself: `_…` (the row stash among them) and `recordId`. */
 const isReservedBodyKey = (key: string): boolean => key.startsWith('_') || key === 'recordId';
 
-/** A dotted path into one row: the grammar of a column's `path`. */
+/** A dotted path into one row, or into an answer (`resultMessage`): the grammar of a column's `path`. */
 const ROW_PATH_RE = /^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*$/;
 
 /** One input of a row action, read from the props bag. Copy slots stay as authored (string or locale map). */
@@ -157,6 +161,8 @@ export interface RowTableAction {
   confirmText?: unknown;
   /** For `api`: the success toast's text, its `{{ }}` holes filled by the runner from the row and the answer. */
   successMessage?: unknown;
+  /** For `api`: a dotted path into the answer; a string there is the success toast's text, shown as it came. */
+  resultMessage?: string;
   /** `danger`: a destructive menu entry, confirmed with a destructive confirm button. */
   variant?: (typeof ROW_TABLE_ACTION_VARIANTS)[number];
   params?: RowTableActionParam[];
@@ -273,6 +279,14 @@ export function readRowTableActions(
         };
       }
     }
+    if (action.resultMessage !== undefined) {
+      if (action.type !== 'api') {
+        return { ok: false, message: `${at}.resultMessage is read only by an action of type api.` };
+      }
+      if (typeof action.resultMessage !== 'string' || !ROW_PATH_RE.test(action.resultMessage)) {
+        return { ok: false, message: `${at}.resultMessage is not a dotted path into the answer.` };
+      }
+    }
     if (
       action.variant !== undefined
       && !(ROW_TABLE_ACTION_VARIANTS as readonly unknown[]).includes(action.variant)
@@ -303,6 +317,7 @@ export function readRowTableActions(
       ...(action.bodyExtra !== undefined ? { bodyExtra: action.bodyExtra as Record<string, unknown> } : {}),
       confirmText: action.confirmText,
       ...(action.successMessage !== undefined ? { successMessage: action.successMessage } : {}),
+      ...(action.resultMessage !== undefined ? { resultMessage: action.resultMessage as string } : {}),
       ...(action.variant !== undefined ? { variant: action.variant as RowTableAction['variant'] } : {}),
       ...(params ? { params } : {}),
     });
@@ -555,6 +570,7 @@ export function RowTableActionsCell({
       params: { ...rowActionValues(action, row), _rowRecord: row },
       ...(action.bodyExtra ? { bodyExtra: action.bodyExtra } : {}),
       ...(successMessage ? { successMessage } : {}),
+      ...(action.resultMessage ? { toast: { answerPath: action.resultMessage } } : {}),
       // The runner's confirmation reads the object action's `variant`: a
       // `danger` one asks with a destructive confirm button (`confirmOptions`).
       ...(action.variant ? { variant: action.variant } : {}),

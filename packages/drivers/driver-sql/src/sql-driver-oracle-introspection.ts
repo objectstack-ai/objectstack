@@ -49,6 +49,7 @@ import type {
   IntrospectedSchema,
   IntrospectedTable,
 } from './sql-driver.js';
+import { dottedOwnName } from './sql-driver-introspection-table.js';
 
 /** The current-schema expression every read below is scoped to. */
 const CURRENT_SCHEMA = `SYS_CONTEXT('USERENV', 'CURRENT_SCHEMA')`;
@@ -107,8 +108,8 @@ async function rowsOf<T>(knex: Knex, sql: string): Promise<T[]> {
 export async function introspectOracleSchema(knex: Knex, dialect: string): Promise<IntrospectedSchema> {
   const introspectedAt = new Date().toISOString();
 
-  const tableRows = await rowsOf<{ TABLE_NAME: string }>(knex, `
-    SELECT TABLE_NAME
+  const tableRows = await rowsOf<{ TABLE_NAME: string; OWNER?: string }>(knex, `
+    SELECT TABLE_NAME, OWNER
       FROM ALL_TABLES
      WHERE OWNER = ${CURRENT_SCHEMA}
        AND NESTED = 'NO'
@@ -158,8 +159,11 @@ export async function introspectOracleSchema(knex: Knex, dialect: string): Promi
      ORDER BY c.TABLE_NAME, c.CONSTRAINT_NAME, cc.POSITION`);
 
   const tables: Record<string, IntrospectedTable> = {};
-  for (const { TABLE_NAME } of tableRows) {
-    tables[TABLE_NAME] = { name: TABLE_NAME, columns: [], foreignKeys: [], primaryKeys: [] };
+  for (const { TABLE_NAME, OWNER } of tableRows) {
+    tables[TABLE_NAME] = {
+      name: TABLE_NAME, columns: [], foreignKeys: [], primaryKeys: [], ...dottedOwnName(TABLE_NAME),
+      ...(OWNER ? { ownSchema: OWNER } : {}),
+    };
   }
 
   for (const row of columnRows) {

@@ -1092,8 +1092,9 @@ on changed code. When the run's flow cannot be read, send-back answers
 of its object's [closed states](/docs/data-modeling/closed-states) through
 another field stays closed in the revise window, and the submitter cannot rework
 it ([An approval that does not mirror onto the closing field](#an-approval-that-does-not-mirror-onto-the-closing-field)). A recall from the revise
-window cancels the run; when that run is an item of a batch sign-off (a `map`
-over approval items), the recall also wakes the batch, which records the item's
+window cancels the run, with the `subflow` runs waiting on it. When the topmost
+of them is an item of a batch sign-off (a `map` over approval items), the
+recall also wakes the batch, which records the item's
 slot as the cancelled marker `{ $status: 'cancelled', $itemRunId }` and moves on
 to its next item or its end.
 
