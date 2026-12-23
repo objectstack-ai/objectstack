@@ -142,16 +142,15 @@ describe('switchedOffFlow', () => {
         const body = flow('desk_remind', type, start);
         const before = structuredClone(body);
         const out = switchedOffFlow({ type: 'flow', name: 'desk2_remind', body });
-        expect(out).toEqual({
-            body: { ...body, status: 'obsolete' },
-            note: { type: 'flow', name: 'desk2_remind', label: 'Flow desk_remind', code: 'flow_switched_off' },
-        });
+        expect(out?.body).toEqual({ ...body, status: 'obsolete' });
+        expect(out?.note).toEqual({ type: 'flow', name: 'desk2_remind', label: 'Flow desk_remind', code: 'flow_switched_off' });
         expect(body, 'the body handed in is left as it was').toEqual(before);
     });
 
     it.each([['draft', { status: 'draft' }], ['no status', { status: undefined }]])('switches a flow off that says %s: the engine runs it', (_says, more) => {
         const out = switchedOffFlow({ type: 'flow', name: 'desk2_remind', body: flow('desk_remind', 'record_change', ON_RECORD, more) });
-        expect(out).toMatchObject({ body: { status: 'obsolete' }, note: { code: 'flow_switched_off' } });
+        expect(out?.body.status).toBe('obsolete');
+        expect(out?.note).toEqual({ type: 'flow', name: 'desk2_remind', label: 'Flow desk_remind', code: 'flow_switched_off' });
     });
 
     it.each(['obsolete', 'invalid'])('has nothing to say of a flow that is off already (%s)', (status) => {
