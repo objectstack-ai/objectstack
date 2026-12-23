@@ -140,9 +140,29 @@
  *   - The gates keep `if: always()` and their `name:`. Both are contracts:
  *     branch protection requires the bare `Test Core` / `Dogfood Regression
  *     Gate` contexts, and a gate that skips publishes no context at all, which
- *     is the #3622 repo-wide merge deadlock. The one admitted variant is
+ *     is the #3622 repo-wide merge deadlock. Two variants are admitted:
  *     BORROWED_PUSH_GATE_IF (#31519), which skips only on a push run that
- *     borrowed the queue's verdict: a push gates no merge.
+ *     borrowed the queue's verdict (a push gates no merge), and
+ *     DRAFT_HELD_GATE_IF (#43281), which skips on a draft pull request, where
+ *     a waiting merge is the point. The second is admitted, and required, only
+ *     on the gates of DRAFT_HELD_GATES and only beside the name that leaves
+ *     the required context unpublished there: a job that skips UNDER the
+ *     required name counts as passed.
+ *
+ * ## A pull request that owes its tests: a cancelled run is never a pass (#43281)
+ *
+ * The two passes above, `cancelled` with no killed shard and `skipped` with a
+ * healthy filter, rest on #3668's premise that a superseded run's SHA is dead.
+ * On a pull request that stopped being true with ci.yml's `ready_for_review`:
+ * two runs can carry the SAME head (ready, draft, ready; a re-run of an old
+ * run), the newer one cancels the older, and the older one's gate then
+ * published `Test Core: success` over zero tests on the live head. Measured on
+ * the 40 newest cancelled pull-request runs of 2026-12-23: 39 read `success`,
+ * two of them with the plan and one with the filter itself cancelled.
+ * So `--tests-owed true` (ci.yml's `OS_TESTS_OWED`: a pull request whose diff
+ * the `test` job's own filter term runs) withdraws both: a cancelled leg passes
+ * only when every planned shard attested, a skipped one only on an empty plan.
+ * `false`, or no flag, is every other event, and nothing changes there.
  *
  * ## Why a declared negative is still a veto
  *
@@ -273,6 +293,24 @@ const REQUIRED_GATE_JOBS = ['test-gate', 'dogfood-gate', 'test-ui-gate'];
 export const QUEUE_VERDICT_JOB = 'queue-verdict';
 export const SEED_ONLY_CREDENTIAL_IF = `needs.${QUEUE_VERDICT_JOB}.outputs.covered != 'true'`;
 export const BORROWED_PUSH_GATE_IF = `always() && ${SEED_ONLY_CREDENTIAL_IF}`;
+
+/**
+ * The aggregates that stay out of a DRAFT pull request (#43281, ci.yml's "A
+ * DRAFT DOES NOT RUN TEST CORE OR TEST UI"), by the required context each one
+ * publishes on every other run. The `if:` skips the job; the `name:` keeps the
+ * skipped check run off the required name, whether GitHub expands it (the
+ * parenthesised name) or, as it does for a skipped job, publishes it raw.
+ * Neither half is admitted without the other: `scanWorkflow` holds the pair,
+ * and check:required-contexts holds the name to the same spelling.
+ */
+export const DRAFT_HELD_GATES = Object.freeze({ 'test-gate': 'Test Core', 'test-ui-gate': 'Test UI' });
+export const DRAFT_HELD_GATE_IF = 'always() && !github.event.pull_request.draft';
+export const draftHeldName = (context) => `\${{ github.event.pull_request.draft && '${context} (not run on a draft)' || '${context}' }}`;
+
+/** The gate that must be told whether its tests are owed (#43281), and the one expression that says so. */
+export const TESTS_OWED_GATE = 'test-gate';
+export const TESTS_OWED_FILTER_TERM = "(needs.filter.outputs.core != 'false' || needs.filter.outputs.crosspkg != 'false')";
+export const TESTS_OWED_EXPRESSION = `\${{ github.event_name == 'pull_request' && ${TESTS_OWED_FILTER_TERM} }}`;
 
 const SCRIPT_BASENAME = 'check-shard-attestation.mjs';
 
@@ -472,15 +510,17 @@ export function classifyCancelAnnotations(annotations) {
  *   runId: string,
  *   runAttempt?: string,
  *   downloadOutcome?: string,
+ *   testsOwed?: boolean,
  *   cancelCauses?: Map<string, { kind: 'timeout' | 'superseded' | 'other' | 'unreadable', detail: string }>,
  * }} input `cancelCauses` answers `shardsNeedingCancelCause()` per attestation
  *   id (#22606, #22653); a qualifying shard with no entry is judged as an
  *   unreadable cause. A leg's `shards` is its PLANNED roster (#26084) and
  *   `planResult` the planning job's result; without `shards` the roster is
- *   1..total, exactly as before.
+ *   1..total, exactly as before. `testsOwed` (#43281) withdraws the two passes
+ *   that rest on a dead SHA; absent, every verdict is as before.
  * @returns {{ ok: boolean, log: string[], errors: string[] }}
  */
-export function judge({ gate, legs, filterResult, present, runId, runAttempt, downloadOutcome, cancelCauses }) {
+export function judge({ gate, legs, filterResult, present, runId, runAttempt, downloadOutcome, testsOwed = false, cancelCauses }) {
   const log = [];
   const errors = [];
   const allowed = new Set();
@@ -520,6 +560,7 @@ export function judge({ gate, legs, filterResult, present, runId, runAttempt, do
   // Printed so that an unreadable attempt — which silently restores the strict
   // pre-#11998 scope — is diagnosable instead of invisible.
   log.push(`  run ${runId || '(unreadable)'}, attempt ${thisAttempt ?? '(unreadable)'}`);
+  if (testsOwed) log.push('  this pull request owes these tests: a cancelled run, or a skip no plan explains, is not a pass (#43281).');
   if (downloadOutcome && downloadOutcome !== 'success') {
     log.push(`  NOTE: the attestation download step itself did not succeed (outcome: ${downloadOutcome}).`);
   }
@@ -546,7 +587,21 @@ export function judge({ gate, legs, filterResult, present, runId, runAttempt, do
 
     log.push(`  leg ${label} — aggregate result: ${leg.result}`);
 
-    if (leg.result === 'cancelled') {
+    if (testsOwed && leg.result === 'cancelled') {
+      // #43281: a newer run of this pull request may carry this very head, so
+      // no supersession is a pass here. A full roster still is: it was tested.
+      for (const id of roster) allowed.add(id);
+      const missing = roster.filter((id) => !present.has(id));
+      if (missing.length > 0) {
+        const recorded = missing.filter((id) => needsCause.has(id)).map((id) => `${id}: ${causeWords(causeOf(id))}`);
+        errors.push(
+          `${gate}: leg ${leg.job} was cancelled with ${missing.length} of ${roster.length} shard(s) unattested (${missing.join(', ')}), and this pull request owes ` +
+            `these tests. The run that cancelled this one can carry the same head, so nothing here says the head was tested (#43281). ` +
+            `Read the newest run of this pull request; if this is it, re-run it.${recorded.length > 0 ? ` Recorded causes: ${recorded.join('; ')}.` : ''}`,
+        );
+        continue;
+      }
+    } else if (leg.result === 'cancelled') {
       // A run-lifecycle state, not a shard verdict — and it arrives in shapes
       // the count alone cannot all tell apart:
       //
@@ -623,6 +678,13 @@ export function judge({ gate, legs, filterResult, present, runId, runAttempt, do
       // reads so; every other plan state falls through to the #4928 guard.
       if (Array.isArray(leg.shards) && leg.shards.length === 0 && leg.planResult === 'success') {
         log.push(`    satisfied (skipped on an empty plan — the planning job found no package to test, #26084; expected attestations: 0)`);
+        continue;
+      }
+      if (testsOwed) {
+        errors.push(
+          `${gate}: leg ${leg.job} was skipped on a pull request that owes these tests (filter result: ${filterResult || '(unreadable)'}, plan result: ` +
+            `${leg.planResult || '(unreadable)'}). The run was cancelled before the shards started, or its plan went unread: refusing to report a pass over zero runs (#43281).`,
+        );
         continue;
       }
       if (filterResult === 'cancelled') {
@@ -1123,13 +1185,42 @@ export async function scanWorkflow(root) {
     const legs = [...text.matchAll(LEG_TOKEN)].map((m) => ({ job: m[1], total: Number(m[2]) }));
     gates.set(id, legs);
     const needs = Array.isArray(job.needs) ? job.needs : job.needs ? [job.needs] : [];
-    if (job.if !== 'always()' && job.if !== BORROWED_PUSH_GATE_IF) {
+    // #43281: a gate held off a draft carries BOTH halves, and no other gate carries either.
+    const held = Object.hasOwn(DRAFT_HELD_GATES, id) ? DRAFT_HELD_GATES[id] : null;
+    if (held !== null) {
+      if (job.if !== DRAFT_HELD_GATE_IF) {
+        problems.push(
+          `gate '${id}' must carry the job-level if: ${JSON.stringify(DRAFT_HELD_GATE_IF)}, and carries ${JSON.stringify(job.if)}. ` +
+            `Without always() a failed dependency publishes no '${held}' (#3622); without the draft term it takes a runner on every draft push (#43281).`,
+        );
+      }
+      if (job.name !== draftHeldName(held)) {
+        problems.push(
+          `gate '${id}' must be named ${JSON.stringify(draftHeldName(held))}, and is named ${JSON.stringify(job.name)}. A draft skips this job, and a skipped ` +
+            `job under the required name '${held}' counts as PASSED: an untested change could land (#43281).`,
+        );
+      }
+    } else if (job.if !== 'always()' && job.if !== BORROWED_PUSH_GATE_IF) {
       problems.push(
         `job '${id}' is an aggregate gate but its job-level if: is ${JSON.stringify(job.if)}, not always() ` +
           `(or ${JSON.stringify(BORROWED_PUSH_GATE_IF)}, #31519) — a gate that skips publishes no required context (#3622).`,
       );
     } else if (job.if === BORROWED_PUSH_GATE_IF && !needs.includes(QUEUE_VERDICT_JOB)) {
       problems.push(`gate '${id}' reads needs.${QUEUE_VERDICT_JOB} in its if: without listing '${QUEUE_VERDICT_JOB}' in needs:, so the output is always empty (#31519).`);
+    }
+    if (id === TESTS_OWED_GATE) {
+      const step = stepsOf(job).find((candidate) => invokesScript(candidate?.run, '--verify'));
+      const token = /--tests-owed\s+['"]?\$\{?([A-Za-z_][A-Za-z0-9_]*)/.exec(String(step?.run ?? ''));
+      if (!token || step?.env?.[token[1]] !== TESTS_OWED_EXPRESSION) {
+        problems.push(
+          `gate '${id}' must pass --tests-owed "$VAR" with VAR set to \`${TESTS_OWED_EXPRESSION}\`, or a cancelled pull-request run reads as a pass on a head ` +
+            `nobody tested (#43281).`,
+        );
+      }
+      const unread = legs.filter((leg) => jobs[leg.job] && !String(jobs[leg.job].if ?? '').includes(TESTS_OWED_FILTER_TERM));
+      if (unread.length > 0) {
+        problems.push(`gate '${id}' says the tests are owed on ${TESTS_OWED_FILTER_TERM}, which job '${unread[0].job}' does not read in its if: any more (#43281).`);
+      }
     }
     if (!needs.includes('filter')) {
       problems.push(`gate '${id}' does not list 'filter' in needs:, so it cannot apply the #4928 skipped-only-when-filter-succeeded guard.`);
@@ -1717,9 +1808,14 @@ async function verify() {
       workflowText,
     });
   }
+  // #43281: 'true' or 'false' and nothing else. An expression that did not
+  // interpolate must not read as "not owed", the arm that passes a cancelled run.
+  const owed = argValue('--tests-owed', 'false');
+  if (owed !== 'true' && owed !== 'false') problems.push(`--tests-owed must be 'true' or 'false', got ${JSON.stringify(owed)} (#43281)`);
   const verdict = judge({
     gate,
     legs,
+    testsOwed: owed !== 'false',
     filterResult: argValue('--filter-result', ''),
     present,
     runId,
@@ -1802,11 +1898,13 @@ const SELF_TEST_BATTERIES = Object.freeze({
   '#26084 the static guard holds the planned matrix and the gate to one expression': 10,
   '#31519 a borrowed push: the gate skip and the seed-only credential guard': 8,
   '#31517 merge-queue fail-fast: one shard red, the rest cancelled by the strategy': 8,
+  '#43281 a pull request that owes its tests: no cancelled or unexplained skip passes': 14,
+  '#43281 the static guard holds a draft-held gate to its if:, its name and the owed flag': 16,
 });
 
 // DELETING an entry silences that battery's floor exactly as effectively as
 // zeroing it, so the roster's own size is pinned too.
-const SELF_TEST_BATTERY_FLOOR = 26;
+const SELF_TEST_BATTERY_FLOOR = 28;
 
 // The key an assertion is filed under when no battery is open. It is not a
 // declared battery, so it reds by the same set difference rather than silently
@@ -2540,6 +2638,33 @@ async function selfTest() {
   const refusals = ['', 'not json', '{"a":1}', '[0]', '[9]', '[2,2]', '[5,2]', '[1.5]', '["1"]'].filter((t) => !('error' in parsePlannedRoster(t, 8)));
   assert(refusals.length === 0, `#26084 parsePlannedRoster: every unreadable roster is refused — accepted ${JSON.stringify(refusals)}`);
 
+  // ── #43281: a pull request that owes its tests ───────────────────────────
+  // Each shape is read twice: owed it is red, and unowed (every other event)
+  // it is what the batteries above pin.
+  battery('#43281 a pull request that owes its tests: no cancelled or unexplained skip passes');
+  const FULL8 = [1, 2, 3, 4, 5, 6, 7, 8];
+  const owedLeg = (result, ids, { shards = [2, 5], planResult = 'success', filterResult = 'success', testsOwed = true, cancelCauses } = {}) =>
+    judge({ gate: 'Test Core', legs: [{ job: 'test', total: 8, result, shards, planResult }], filterResult, present: new Map(ids), runId: '99', testsOwed, cancelCauses });
+  const supersededFive = new Map([['test-5-of-8', { kind: 'superseded', detail: 'Canceling since a higher priority waiting request for x exists' }]]);
+  for (const [label, result, ids, options] of [
+    ['cancelled with no shard attested (run 51245439874)', 'cancelled', [], {}],
+    ['cancelled after one shard attested, the rest superseded', 'cancelled', [attest('test', 2, 8)], { cancelCauses: supersededFive }],
+    ['skipped because the plan was cancelled (run 51237748870)', 'skipped', [], { shards: FULL8, planResult: 'cancelled' }],
+    ['skipped because the run was cancelled before the plan started', 'skipped', [], { shards: FULL8, planResult: 'skipped' }],
+    ['skipped because the filter was cancelled (run 51245427895)', 'skipped', [], { shards: FULL8, planResult: 'cancelled', filterResult: 'cancelled' }],
+  ]) {
+    const red = owedLeg(result, ids, options);
+    assert(!red.ok && red.errors.some((e) => e.includes('#43281')), `#43281: owed, ${label} ⇒ red`);
+    assert(owedLeg(result, ids, { ...options, testsOwed: false }).ok, `#43281: the same shape on any other event is the pass it was: ${label}`);
+  }
+  assert(owedLeg('success', [attest('test', 2, 8), attest('test', 5, 8)]).ok, '#43281: owed and every planned shard attested ⇒ green');
+  assert(owedLeg('cancelled', [attest('test', 2, 8), attest('test', 5, 8)]).ok, '#43281: owed and cancelled after EVERY planned shard attested ⇒ green, the head was tested');
+  assert(owedLeg('skipped', [], { shards: [] }).ok, '#43281: owed and an empty plan from a plan job that succeeded ⇒ green, there is nothing to test');
+  assert(
+    owedLeg('cancelled', [attest('test', 2, 8)], { cancelCauses: supersededFive }).errors.some((e) => e.includes('test-5-of-8: superseded')),
+    '#43281: the red names the unattested shard and its recorded cause',
+  );
+
   // ── foreign / stale credentials ───────────────────────────────────────────
   battery('foreign / stale credentials');
   assert(!testGate('success', [attest('test', 1, 3), attest('test', 2, 3), attest('test', 3, 3), attest('test', 4, 4)]).ok, 'a credential no declared leg accounts for ⇒ red');
@@ -2915,6 +3040,23 @@ async function selfTest() {
       (await fixture('a borrowed gate without the probe in needs', (s) => s.replace('    needs: [dogfood, dogfood-verify, filter, queue-verdict]\n', '    needs: [dogfood, dogfood-verify, filter]\n'))).problems.some((p) => p.includes("reads needs.queue-verdict in its if: without listing")),
       '#31519: a gate reading an output it cannot see ⇒ red',
     );
+
+    // ── #43281: the draft-held gates ─────────────────────────────────────────
+    battery('#43281 the static guard holds a draft-held gate to its if:, its name and the owed flag');
+    const heldRed = async (label, from, to, ...needles) => {
+      const { problems } = await fixture(label, (s) => s.replace(from, to));
+      assert(problems.length === 1 && needles.every((needle) => problems[0].includes(needle)), `#43281: ${label} ⇒ exactly one red naming ${needles.join(' + ')} (got ${JSON.stringify(problems)})`);
+    };
+    const gateIf = (id) => new RegExp(`(\\n  ${id}:\\n(?:.*\\n)*?    if: ).*\\n`);
+    for (const [id, context] of Object.entries(DRAFT_HELD_GATES)) {
+      const NAME = `    name: ${draftHeldName(context)}\n`;
+      await heldRed(`${id} skips on a draft under the required name`, NAME, `    name: ${context}\n`, `gate '${id}' must be named`, 'counts as PASSED');
+      await heldRed(`${id} runs on a draft`, gateIf(id), '$1always()\n', `gate '${id}' must carry the job-level if:`);
+    }
+    await heldRed('test-gate drops always()', gateIf('test-gate'), '$1${{ !github.event.pull_request.draft }}\n', "gate 'test-gate' must carry the job-level if:");
+    await heldRed('another gate takes the draft skip', GATE_IF, `    if: ${DRAFT_HELD_GATE_IF}\n`, "job 'dogfood-gate' is an aggregate gate but its job-level if:");
+    await heldRed('test-gate loses --tests-owed', ' \\\n            --tests-owed "$OS_TESTS_OWED"', '', '--tests-owed');
+    await heldRed('the owed flag stops reading crosspkg', "          OS_TESTS_OWED: ${{ github.event_name == 'pull_request' && (needs.filter.outputs.core != 'false' || needs.filter.outputs.crosspkg != 'false') }}", "          OS_TESTS_OWED: ${{ github.event_name == 'pull_request' && needs.filter.outputs.core != 'false' }}", '--tests-owed');
 
     // ── #26084: the planned matrix and the gate read one expression ─────────
     battery('#26084 the static guard holds the planned matrix and the gate to one expression');
