@@ -39,6 +39,9 @@ vi.mock('../useMetadata', () => ({ useMetadataClient: () => client, useMetadataT
 import { PageBlockInspector } from './PageBlockInspector';
 import { blockFieldRows } from './blockObjectRebind';
 import { BLOCK_CONFIG } from '../previews/block-config';
+// The zh studio catalogue is fetched on demand: resident before any case.
+import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
+await loadStudioCatalogue('zh');
 
 beforeEach(() => {
   get.mockImplementation(async (_type: string, name: string) => ({ task: TASK, project: PROJECT } as Row)[name] ?? null);
