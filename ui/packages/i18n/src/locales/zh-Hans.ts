@@ -4400,7 +4400,7 @@ const zh = {
     reportNotFound: '未找到报表',
     reportNotFoundDescription: '未找到报表 “{{name}}”，可能已被删除或重命名。',
     noAppsConfigured: '尚未配置应用',
-    noAppsConfiguredDescription: '当前没有任何已注册的应用。请创建您的第一个应用，或前往系统设置配置您的系统。',
+    noAppsConfiguredDescription: '当前没有任何已注册的应用。请创建您的第一个应用，或在系统设置中进行配置。',
     appNotAvailable: '应用不可用',
     appNotAvailableDescription: '此应用不可用 —— 请稍后重试。',
     appNotFound: '无法打开此应用',

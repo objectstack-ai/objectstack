@@ -4400,7 +4400,7 @@ const zhHant = {
     reportNotFound: '未找到報表',
     reportNotFoundDescription: '未找到報表 “{{name}}”，可能已被刪除或重新命名。',
     noAppsConfigured: '尚未配置應用',
-    noAppsConfiguredDescription: '當前沒有任何已註冊的應用。請建立您的第一個應用，或前往系統設定配置您的系統。',
+    noAppsConfiguredDescription: '當前沒有任何已註冊的應用。請建立您的第一個應用，或在系統設定中進行配置。',
     appNotAvailable: '應用不可用',
     appNotAvailableDescription: '此應用不可用 —— 請稍後重試。',
     appNotFound: '無法開啟此應用',
