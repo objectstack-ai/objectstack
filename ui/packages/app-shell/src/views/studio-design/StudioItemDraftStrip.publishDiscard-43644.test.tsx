@@ -182,8 +182,9 @@ describe('an item’s draft, published and discarded on its own page (objectstac
     await waitFor(() => expect(ofOp('save')).toHaveLength(1), { timeout: 5000 });
     fireEvent.change(await field('Subject'), { target: { value: 'Last' } });
     fireEvent.click(screen.getByTestId('studio-item-draft-publish'));
-    await new Promise((r) => setTimeout(r, 100));
-    expect(ofOp('publish')).toEqual([]);
+    // Busy: the publish has started and the held save is all the server has seen.
+    await waitFor(() => expect(screen.getByTestId('studio-item-draft-publish')).toBeDisabled());
+    expect(srv.calls.map((c) => c.op)).toEqual(['save']);
     release();
     srv.gate = null;
     await waitFor(() => expect(srv.live.get(EN_KEY)).toMatchObject({ subject: 'Last' }), { timeout: 5000 });
@@ -196,7 +197,9 @@ describe('an item’s draft, published and discarded on its own page (objectstac
     mount({ member: 'en-US' });
     await strip();
     fireEvent.click(screen.getByTestId('studio-item-draft-publish'));
-    expect(await screen.findByTestId('studio-refusal-message')).toHaveTextContent('The locale "en-US" is not enabled.');
+    await waitFor(() =>
+      expect(screen.getByTestId('studio-refusal-message')).toHaveTextContent('The locale "en-US" is not enabled.'),
+    );
     expect(screen.getByTestId('studio-item-draft-publish')).toBeEnabled();
     expect(srv.live.get(EN_KEY)).toEqual(EN);
     expect(srv.drafts.has(EN_KEY)).toBe(true);

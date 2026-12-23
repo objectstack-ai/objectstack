@@ -201,7 +201,17 @@ describe('email template create with untouched texts (objectstack#43644)', () =>
     fireEvent.click(saveButton());
     const alert = await screen.findByText(/before saving: a new item is never saved with the placeholder/, {}, { timeout: 8000 });
     expect(alert.textContent).toMatch(/“subject”, “bodyHtml”/);
-    await new Promise((r) => setTimeout(r, 50));
+    await waitFor(() => expect(saveButton()).toBeEnabled());
     expect(server.puts).toEqual([]);
+
+    // The next Save does send: a write the refused one let slip stands before it in the log.
+    fireEvent.change(screen.getByRole('textbox', { name: 'Subject' }), { target: { value: 'On its way' } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Body Html' }), { target: { value: '<p>Shipped</p>' } });
+    fireEvent.click(saveButton());
+    await waitFor(() =>
+      expect(server.puts.map((put) => put.body)).toEqual([
+        expect.objectContaining({ subject: 'On its way', bodyHtml: '<p>Shipped</p>' }),
+      ]),
+    );
   });
 });
