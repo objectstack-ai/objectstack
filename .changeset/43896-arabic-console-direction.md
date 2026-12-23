@@ -1,7 +1,7 @@
 ---
-'@object-ui/components': minor
-'@object-ui/core': minor
-'@object-ui/i18n': minor
+'@object-ui/components': patch
+'@object-ui/core': patch
+'@object-ui/i18n': patch
 '@object-ui/console': patch
 '@object-ui/app-shell': patch
 '@object-ui/fields': patch
