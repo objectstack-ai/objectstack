@@ -1232,6 +1232,8 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.refusal.policy': 'the policy “{policy}”',
   'engine.studio.refusal.policyClause': '{clause} on the policy “{policy}”',
   'engine.studio.held.celInvalidSet': 'an expression in this permission set has an error to fix',
+  // objectstack#43487 — a flow's start condition or a connection's condition.
+  'engine.studio.held.celInvalidFlow': 'an expression in this flow has an error to fix',
   // objectstack#26730 — the Interfaces pillar's refusal strip, for a dashboard
   // widget and a report's properties; a refused publish kept on its Pending
   // changes entry, and the toast that announces it.

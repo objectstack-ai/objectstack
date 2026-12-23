@@ -1078,6 +1078,8 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.refusal.policy': '策略「{policy}」',
   'engine.studio.refusal.policyClause': '策略「{policy}」的「{clause}」',
   'engine.studio.held.celInvalidSet': '此权限集的表达式有错误需要修正',
+  // objectstack#43487 — a flow's start condition or a connection's condition.
+  'engine.studio.held.celInvalidFlow': '此流程的表达式有错误需要修正',
   // objectstack#26730 — the Interfaces pillar's refusal strip, a refused publish
   // kept on its Pending changes entry, and the toast that announces it.
   'engine.studio.refusal.widget': '组件「{widget}」',
