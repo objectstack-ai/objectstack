@@ -2997,6 +2997,14 @@ const de = {
       transferRefused: 'Die Übergabe wurde abgelehnt: {{message}}',
       report: 'Übergeben: {{updated}}, nicht verschiebbar: {{failed}}, noch gehalten: {{remaining}}.',
       failure: '{{object}} {{id}}: {{message}}',
+      agent: {
+        title: 'Datensätze dieses KI-Dienstkontos',
+        loading: 'Datensätze dieses KI-Dienstkontos werden gezählt…',
+        countFailed: 'Die Datensätze dieses KI-Dienstkontos konnten nicht gezählt werden: {{message}}',
+        noClient: 'Die Datensätze dieses KI-Dienstkontos können hier nicht gezählt werden.',
+        none: 'Dieses KI-Dienstkonto hat keine Datensätze, die Sie lesen können.',
+        truncated: 'Nicht alle Benutzerfelder wurden gezählt; dieses KI-Dienstkonto kann weitere halten.',
+      },
     },
     // objectstack#35403 — the Change Owner action, its dialog and its bulk report.
     changeOwner: {

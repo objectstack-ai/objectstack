@@ -1076,7 +1076,7 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
           {hostChrome && (
             // Keyed by the user: another user is another subject, never a
             // stale count carried over.
-            <UserAssignedWorkPanel key={hostChrome.userId} userId={hostChrome.userId} />
+            <UserAssignedWorkPanel key={hostChrome.userId} userId={hostChrome.userId} agentRow={hostChrome.agentRow} />
           )}
           {dialogParams.map((rawParam) => {
             const param = {
