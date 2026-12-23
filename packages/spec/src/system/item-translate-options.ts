@@ -6,8 +6,9 @@
  * or refusal text asks, so no two of them can answer one label differently.
  *
  * - The package that owns the item DECLARES `i18n`: the requested language,
- *   then the deployment's declared fallback, then the authored text, with the
- *   fallback skipped for a request in the authored language (#14882, #15711).
+ *   then the deployment's declared fallback, then the authored text. A reader of
+ *   the authored language, or of the same language in another script or region,
+ *   gets the authored text before another language's (#14882, #15711, #43803).
  * - It declares none: the requested language, then the authored text. Nobody
  *   said which language that text is written in, so no other language's
  *   translation may stand in front of it. Another app's declaration, or the
@@ -24,6 +25,7 @@
  */
 
 import type { ResolveOptions } from './i18n-resolver';
+import { localeChain, readsAuthoredText } from './locale-chain';
 
 /** The slice of `II18nService` the rule reads; every member is feature-detected. */
 export interface ItemTranslationI18n {
@@ -118,6 +120,16 @@ export function itemTranslateOptions(
   return readsOwnLanguageOnly(i18n, ownerPackageId) ? { locale } : deploymentTranslateOptions(i18n, locale);
 }
 
+/** The text at a dotted `key` of one language's translations; never an inherited member. */
+function textAt(translations: unknown, key: string): string | undefined {
+  let node: unknown = translations;
+  for (const part of key.split('.')) {
+    if (!node || typeof node !== 'object' || !Object.prototype.hasOwnProperty.call(node, part)) return undefined;
+    node = (node as Record<string, unknown>)[part];
+  }
+  return named(node);
+}
+
 /**
  * The translation at a dotted message `key` for an item of `ownerPackageId`,
  * or `undefined` when none is picked and the authored text stands: the same
@@ -125,8 +137,11 @@ export function itemTranslateOptions(
  * flow's sentences, a hook's or an action's refusals and texts).
  *
  * A package that declares `i18n` is read through `t()`, whose second language
- * is the deployment's fallback. One that declares none is read out of
- * `locale`'s own bundle, because `t()` has no way to be asked for one language.
+ * is the deployment's fallback. A reader who gets no other language's text
+ * before the authored one (the package declares none, or they can read the
+ * language it is authored in, #43803) is read out of the bundles of the
+ * languages a document would be, because `t()` cannot be told to leave its
+ * fallback out.
  * `locale` is the one the service can answer in; negotiating is the caller's.
  */
 export function readItemTranslation(
@@ -135,13 +150,14 @@ export function readItemTranslation(
   locale: string,
   ownerPackageId: string | null | undefined,
 ): string | undefined {
-  if (readsOwnLanguageOnly(i18n, ownerPackageId) && typeof i18n?.getTranslations === 'function') {
-    let node: unknown = i18n.getTranslations(locale);
-    for (const part of key.split('.')) {
-      if (!node || typeof node !== 'object' || !Object.prototype.hasOwnProperty.call(node, part)) return undefined;
-      node = (node as Record<string, unknown>)[part];
+  const options = itemTranslateOptions(i18n, locale, ownerPackageId);
+  const authoredFirst = readsOwnLanguageOnly(i18n, ownerPackageId) || readsAuthoredText(locale, options.defaultLocale);
+  if (authoredFirst && typeof i18n?.getTranslations === 'function') {
+    for (const code of localeChain(options)) {
+      const text = textAt(i18n.getTranslations(code), key);
+      if (text !== undefined) return text;
     }
-    return named(node);
+    return undefined;
   }
   if (typeof i18n?.t !== 'function') return undefined;
   const text = i18n.t(key, locale);

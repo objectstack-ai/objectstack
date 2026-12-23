@@ -1,11 +1,21 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * [#42515, ruling 7968260606, E2] Which missing objects a grant of an
- * organization customization package may name: those a permission set the
- * platform SHIPS here grants on, and nothing made in this environment. The
- * check around it is pinned at the install door
+ * [#42515, ruling 7968260606, E2] Which missing objects the install's check
+ * states to the save door as the platform's (`platformGrantObjects`): those a
+ * permission set the platform SHIPS here grants on, and nothing made in this
+ * environment. The check around it is pinned at the install door
  * (`marketplace-install-local-customization-pair-install.test.ts`).
+ *
+ * [#43814] That list is not every missing object a grant of an organization
+ * customization package may name. The save door accepts one more by its own
+ * rule, with nothing from this list: an object that the published permission
+ * set of the same name, in this environment's organization customization
+ * package, already grants on (`unknownGrantObjectSaveRefusal`,
+ * `packages/metadata-protocol/src/protocol-save-door-refusals.ts`). That rule
+ * is pinned at the save door (`protocol.unknown-grant-object-refusal.test.ts`)
+ * and run through the install in
+ * `packages/qa/dogfood/test/organization-customization-held-grant-43814.dogfood.test.ts`.
  */
 
 import { describe, it, expect } from 'vitest';

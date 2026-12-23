@@ -1332,6 +1332,12 @@ describe('shadcn local patches — title lines and menu rows follow the page dir
     expect(src).not.toMatch(/sm:text-(left|right)\b/);
   });
 
+  it('alert-dialog: a confirmation\'s title starts at the start of its line (objectstack#44066)', () => {
+    const src = shipped('alert-dialog');
+    expect(src).toContain('text-center sm:text-start"');
+    expect(src).not.toMatch(/\btext-(left|right)\b/);
+  });
+
   // `menubar` has no registry fixture, so its edit is made by hand and recorded
   // in `shadcn-components.json`; this is what holds it.
   it.each(['dropdown-menu', 'context-menu', 'menubar'])(

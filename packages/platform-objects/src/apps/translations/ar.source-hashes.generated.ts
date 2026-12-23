@@ -142,6 +142,7 @@ export const arGeneratedSourceHashes: Readonly<Record<string, string>> = {
   "metadataForms.view.fields.requiredPermissions.helpText": "824ea3479e2e607a",
   "metadataForms.view.fields.requiredPermissions.label": "a47b2168b71f5e68",
   "objects.sys_email.fields.message_id.label": "14cd089a4062f4b1",
+  "objects.sys_identity_email.fields.message_id.label": "14cd089a4062f4b1",
   "objects.sys_job.fields.schedule_type.options.cron": "fd48d0e2cd59cab2",
   "objects.sys_oauth_application.fields.jwks.label": "b2cf79f9d66c0dbc",
   "objects.sys_oauth_application.fields.jwks_uri.label": "2a4339df734ab269",

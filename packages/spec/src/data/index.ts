@@ -471,6 +471,11 @@ export * from './injected-system-columns';
 // (#35403) will read; neither exists yet.
 export * from './user-action-transfer';
 
+// [ADR-0117 D1] A private object needs an owner the platform can read: the one
+// test the author-time refusal (`@objectstack/lint`) and the load finding
+// (`@objectstack/plugin-sharing`) both ask.
+export * from './private-object-owner';
+
 // injected-system-column DEFINITIONS + the #7865 provenance marker (#8116) —
 // WHAT each injected column looks like, and whether storage actually backs it
 // on a given object (`external` objects register anchors the platform never

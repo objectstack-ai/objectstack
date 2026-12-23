@@ -28,7 +28,7 @@
  * the subtree, and use `resolveModalTarget` to ask — without opening anything —
  * whether a target names something this hook can render.
  */
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import {
   Button,
   Dialog,
@@ -182,6 +182,9 @@ export function useActionModal(dataSource?: any) {
   // The object form's title when the descriptor names none (below).
   const { t } = useObjectTranslation();
   const { objectLabel } = useObjectLabel();
+
+  // What had the focus when the bottom drawer opened (below).
+  const drawerOpener = useRef<Element | null>(null);
 
   const close = useCallback((r: ActionResult) => {
     setState((s) => {
@@ -381,7 +384,20 @@ export function useActionModal(dataSource?: any) {
       } else if (placement === 'bottom') {
         modalElement = (
           <Drawer open onOpenChange={onOpenChange}>
-            <DrawerContent>
+            {/* As in the authored `drawer` (objectstack#44072): vaul lets a drawer
+                take no focus, so its own element takes it, not a field that would
+                raise a phone's keyboard, and it goes back on close to where it was. */}
+            <DrawerContent
+              className="outline-none"
+              onOpenAutoFocus={(event) => {
+                drawerOpener.current = document.activeElement;
+                (event.currentTarget as HTMLElement).focus({ preventScroll: true });
+              }}
+              onCloseAutoFocus={(event) => {
+                event.preventDefault();
+                (drawerOpener.current as HTMLElement | null)?.focus({ preventScroll: true });
+              }}
+            >
               {d.title && (
                 <DrawerHeader>
                   <DrawerTitle>{d.title}</DrawerTitle>

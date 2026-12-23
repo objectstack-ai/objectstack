@@ -19,6 +19,7 @@ import {
   validateSecurityRoleWord,
   SECURITY_OWD_UNSET,
   SECURITY_OWD_ALIAS,
+  SECURITY_PRIVATE_NO_READABLE_OWNER,
   SECURITY_WILDCARD_VAMA,
   SECURITY_ANCHOR_HIGH_PRIVILEGE,
   SECURITY_ROLE_WORD,
@@ -174,6 +175,57 @@ describe('validateSecurityPosture (ADR-0090 D7)', () => {
     expect(plain.hint).toContain("'private' (owner + shares; recommended)");
     // and a synced object that declares its model is not flagged
     expect(rulesOf({ objects: [{ name: 'erp_order_copy', managedBy: 'synced', sharingModel: 'public_read' }] })).toEqual([]);
+  });
+
+  // ── Rule: security-private-no-readable-owner (ADR-0117 D1) ───────────
+  // A private object needs an owner the platform can read.
+  const unitOwned = (extra: Record<string, unknown> = {}) => ({ name: 'crm_asset', label: 'Asset', ownership: 'business_unit', ...extra });
+
+  it('errors on a private object owned by a business unit, and names what to choose instead', () => {
+    const [finding, ...rest] = validateSecurityPosture({ objects: [unitOwned({ sharingModel: 'private' })] });
+    expect(rest).toEqual([]);
+    expect(finding).toMatchObject({
+      severity: 'error',
+      rule: SECURITY_PRIVATE_NO_READABLE_OWNER,
+      where: 'object "crm_asset"',
+      path: 'objects[0].sharingModel',
+    });
+    expect(finding.message).toContain('a private object needs an owner the platform can read');
+    for (const choice of ["ownership: 'user'", "'public_read'", "'public_read_write'", "'controlled_by_parent'"]) {
+      expect(finding.hint).toContain(choice);
+    }
+    for (const line of [finding.message, finding.hint]) expect(line).not.toContain('\n');
+    expect(explainRule(SECURITY_PRIVATE_NO_READABLE_OWNER)?.rule).toBe(SECURITY_PRIVATE_NO_READABLE_OWNER);
+  });
+
+  it('the pair is judged on every object that declares it, a system one and one with an owner_id field included', () => {
+    const owner = { owner_id: { type: 'lookup', label: 'Owner', reference: 'sys_user' } };
+    for (const object of [unitOwned({ name: 'sys_asset', isSystem: true, sharingModel: 'private' }), unitOwned({ sharingModel: 'private', fields: owner })]) {
+      expect(rulesOf({ objects: [object] })).toEqual([SECURITY_PRIVATE_NO_READABLE_OWNER]);
+    }
+  });
+
+  it.each([
+    ['public_read, owned by a unit', unitOwned({ sharingModel: 'public_read' })],
+    ['public_read_write, owned by a unit', unitOwned({ sharingModel: 'public_read_write' })],
+    ['private, owned by a user', unitOwned({ sharingModel: 'private', ownership: 'user' })],
+    ['private, ownership not declared', { name: 'crm_asset', label: 'Asset', sharingModel: 'private' }],
+    ['private, ownership org', unitOwned({ sharingModel: 'private', ownership: 'org' })],
+    ['private, ownership none', unitOwned({ sharingModel: 'private', ownership: 'none' })],
+  ])('says nothing for %s', (_label, object) => {
+    expect(rulesOf({ objects: [object] })).toEqual([]);
+  });
+
+  it("a unit-owned object with no sharingModel is one finding, whose fix-it offers 'private' only with ownership 'user'", () => {
+    const [finding, ...rest] = validateSecurityPosture({ objects: [unitOwned()] });
+    expect(rest).toEqual([]);
+    expect(finding.rule).toBe(SECURITY_OWD_UNSET);
+    expect(finding.hint).toContain("sharingModel: 'private' together with ownership: 'user'");
+    expect(finding.hint).not.toContain('recommended');
+    // each model the fix-it offers beside this ownership is clean when taken
+    for (const sharingModel of ['public_read', 'public_read_write']) {
+      expect(rulesOf({ objects: [unitOwned({ sharingModel })] })).toEqual([]);
+    }
   });
 
   it('does not flag system objects for unset OWD', () => {
@@ -2489,6 +2541,7 @@ function pushedRuleIds(): string[] {
 const RULE_IDS: Record<string, string> = {
   SECURITY_OWD_UNSET,
   SECURITY_OWD_ALIAS,
+  SECURITY_PRIVATE_NO_READABLE_OWNER,
   SECURITY_WILDCARD_VAMA,
   SECURITY_ANCHOR_HIGH_PRIVILEGE,
   SECURITY_ROLE_WORD,
@@ -2520,6 +2573,7 @@ const REACHABILITY_CORPUS: Array<{ label: string; stack: Record<string, unknown>
   { label: 'owd-unset', stack: { objects: [objectFixture({ name: 'leave_request' })] } },
   { label: 'owd-alias (retired value)', stack: { objects: [objectFixture({ name: 'leave_request', sharingModel: 'read' })] } },
   { label: 'owd-alias (non-canonical value)', stack: { objects: [objectFixture({ name: 'leave_request', sharingModel: 'nonsense' })] } },
+  { label: 'private-no-readable-owner', stack: { objects: [objectFixture({ name: 'crm_asset', sharingModel: 'private', ownership: 'business_unit' })] } },
   { label: 'fls-unqualified-key', stack: { permissions: [{ name: 'ps', label: 'PS', objects: {}, fields: { budget: { readable: true } } }] } },
   {
     label: 'fls-unknown-field',
@@ -2706,7 +2760,8 @@ describe('validateSecurityPosture — every branch is reachable without an undec
     // 22: a set's readable: false on a controlled_by_parent detail's master reference.
     // 23: a field one set hides, re-opened by another set's viewAllFields (ruling 6912661484, steps 2 and 3).
     // 22 since #36055: the inert-mask site retired.
-    expect(pushedRuleIds()).toHaveLength(22);
+    // 23: a private object owned by a business unit (ADR-0117 D1).
+    expect(pushedRuleIds()).toHaveLength(23);
   });
 
   it('reaches every `findings.push` site from that corpus', () => {
