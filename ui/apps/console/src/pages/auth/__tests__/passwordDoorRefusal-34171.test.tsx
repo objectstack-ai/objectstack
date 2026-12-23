@@ -289,3 +289,32 @@ describe('Reset and set-password pages — a server length refusal names no numb
     await userEvent.click(screen.getByRole('button', { name: zh.setPassword.submit }));
   }
 });
+
+// objectstack#43177 — a default password shares its code with the
+// password-class rule; only `details.cause` picks the localized sentence.
+describe('Reset and set-password pages — a default password is refused in the reader\'s language (objectstack#43177)', () => {
+  const byDefaultPassword = Object.assign(coded('PASSWORD_POLICY_VIOLATION', 'server text'), {
+    details: { cause: 'dev_seed_password' },
+  });
+
+  it.each([
+    ['the cause', byDefaultPassword, zh.login.errors.defaultPasswordChoice],
+    ['CONTROL: no cause', coded('PASSWORD_POLICY_VIOLATION', 'use three classes'), 'use three classes'],
+  ])('reset, with %s', async (_label, err, shown) => {
+    authState = { resetPassword: vi.fn().mockRejectedValue(err) };
+    renderAt('/reset-password?token=tok', <ResetPasswordPage />);
+    await fillAndSubmit(zh.resetPassword);
+    expect(await toastDescription()).toBe(shown);
+  });
+
+  it('set-password', async () => {
+    authState = {
+      user: { id: 'u1', name: 'Dana', email: 'dana@example.com' },
+      isLoading: false,
+      setInitialPassword: vi.fn().mockRejectedValue(byDefaultPassword),
+    };
+    renderAt('/set-password', <SetPasswordPage />);
+    await fillAndSubmit(zh.setPassword);
+    expect(await toastDescription()).toBe(zh.login.errors.defaultPasswordChoice);
+  });
+});

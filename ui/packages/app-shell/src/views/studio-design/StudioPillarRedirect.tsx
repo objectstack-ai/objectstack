@@ -7,6 +7,12 @@
  * any other segment renders `children`, the page that answers to it (the
  * builder, which draws the sharing overview or the not-found state).
  *
+ * objectstack#43258 — also the element of the "All metadata" area's route
+ * (`/studio/:packageId/metadata/*`), said with `area`: that route has no
+ * `:tab`, which here would read as the bare package address, and the area is
+ * no retired pillar, so its children are drawn. One element on every route of
+ * a package lets React keep the builder mounted between them.
+ *
  * The router state the address arrived with travels with it, except where
  * the redirect writes its own (the retired Interfaces landing's notice).
  */
@@ -15,11 +21,19 @@ import * as React from 'react';
 import { Navigate, useLocation, useParams } from 'react-router-dom';
 import { AccessPillarLanding } from './accessPillarLanding.js';
 import { studioPillarRedirect } from './studioPillarRedirectModel.js';
+import type { STUDIO_METADATA_AREA } from './metadataArea.js';
 
-export function StudioPillarRedirect({ children }: { children?: React.ReactNode }): React.ReactElement | null {
+export function StudioPillarRedirect({
+  area,
+  children,
+}: {
+  /** The route is the "All metadata" area's, as on `StudioDesignSurface`: nothing redirects. */
+  area?: typeof STUDIO_METADATA_AREA;
+  children?: React.ReactNode;
+}): React.ReactElement | null {
   const { packageId, tab } = useParams<{ packageId?: string; tab?: string }>();
   const location = useLocation();
-  const target = studioPillarRedirect(packageId, tab, location.search);
+  const target = area ? null : studioPillarRedirect(packageId, tab, location.search);
   if (target === null) return <>{children}</>;
   if (target.kind === 'access') {
     return (

@@ -24,8 +24,11 @@ import { uiRoot } from '../scripts/ui-root.mjs';
  * the switch keep their drawing and take the tap on an `::after`, which no
  * bounding box reads, so theirs is measured by hit-testing the page.
  *
- * REAL, read out of the source at run time: the two tokens, the `Input` and
- * icon-`Button` base heights, and the calendar's cell-size classes (the
+ * objectstack#42965 added the button that removes a tag, which takes its tap the
+ * same way, and the form renderer's own Cancel, Reset and Submit buttons.
+ *
+ * REAL, read out of the source at run time: the two tokens, the primitives'
+ * base classes, each control's own, and the calendar's cell-size classes (the
  * primitive's default and the date picker's override) — plus real Tailwind
  * compiled from the installed `tailwindcss` for exactly those candidates.
  * FIXTURE: the element tree.
@@ -47,6 +50,7 @@ function grab(file: string, re: RegExp, mustContain: string[]): string {
 
 const WIDGETS = 'packages/fields/src/widgets';
 const TOUCH = `${WIDGETS}/touchTarget.ts`;
+const FORM = 'packages/components/src/renderers/form/form.tsx';
 const CLS = {
   height: grab(TOUCH, /PHONE_TOUCH_HEIGHT = '([^']+)'/, ['min-h-[44px]', 'sm:min-h-0']),
   square: grab(TOUCH, /PHONE_TOUCH_SQUARE = '([^']+)'/, ['min-w-[44px]', 'sm:min-w-0']),
@@ -64,8 +68,15 @@ const CLS = {
   toggleRow: grab(`${WIDGETS}/BooleanField.tsx`, /const ROW_CLASS = '([^']+)'/, ['max-sm:relative']),
   tapArea: grab(`${WIDGETS}/BooleanField.tsx`, /const TAP_AREA_CLASS =\s*"([^"]+)"/, ['max-sm:after:absolute', 'max-sm:after:size-11']),
   locationRow: grab(`${WIDGETS}/LocationField.tsx`, /<div className="(flex flex-wrap items-center gap-2)"/, ['gap-2']),
-  tagsBox: grab(`${WIDGETS}/TagsField.tsx`, /<div className=\{cn\('([^']+)', className\)/, ['flex-wrap', 'p-1.5']),
-  tagsInput: grab(`${WIDGETS}/TagsField.tsx`, /const DRAFT_INPUT_CLASS =\s*'([^']+)'/, ['h-7', 'max-sm:-my-1.5']),
+  badge: grab('packages/components/src/ui/badge.tsx', /"(inline-flex items-center whitespace-nowrap [^"]+)"/, ['px-2.5', 'py-0.5', 'text-xs']),
+  tagsBox: grab(`${WIDGETS}/TagsField.tsx`, /const BOX_CLASS =\s*'([^']+)'/, ['flex-wrap', 'p-1.5']),
+  tagsInput: grab(`${WIDGETS}/TagsField.tsx`, /const DRAFT_INPUT_CLASS =\s*'([^']+)'/, ['h-7']),
+  tag: grab(`${WIDGETS}/TagsField.tsx`, /const TAG_CLASS =\s*'([^']+)'/, ['gap-1']),
+  tagRemove: grab(`${WIDGETS}/TagsField.tsx`, /const REMOVE_CLASS =\s*"([^"]+)"/, ['ml-0.5']),
+  formActions: grab(FORM, /`(flex flex-col sm:flex-row gap-2) \$\{/, ['flex-col', 'sm:flex-row']),
+  formCancel: grab(FORM, /onClick=\{handleCancel\}[^>]*?className="([^"]+)"/, ['w-full', 'sm:w-auto']),
+  formReset: grab(FORM, /type="reset"[^>]*?className="([^"]+)"/, ['w-full', 'sm:w-auto']),
+  formSubmit: grab(FORM, /type="submit"[^>]*?className="([^"]+)"/, ['w-full', 'sm:w-auto']),
 };
 
 /**
@@ -79,6 +90,9 @@ grab(`${WIDGETS}/LocationField.tsx`, /(cn\('w-32', PHONE_TOUCH_HEIGHT)/, ['PHONE
 grab(`${WIDGETS}/LocationField.tsx`, /(cn\('h-8 w-8 shrink-0', PHONE_TOUCH_SQUARE\))/, ['PHONE_TOUCH_SQUARE)']);
 grab(`${WIDGETS}/ImageField.tsx`, /(cn\('w-full', PHONE_TOUCH_HEIGHT\))/, ['PHONE_TOUCH_HEIGHT)']);
 grab(`${WIDGETS}/TagsField.tsx`, /(cn\(DRAFT_INPUT_CLASS, PHONE_TOUCH_HEIGHT\))/, ['PHONE_TOUCH_HEIGHT)']);
+grab(`${WIDGETS}/TagsField.tsx`, /(cn\(BOX_CLASS, className\))/, ['className)']);
+grab(`${WIDGETS}/TagsField.tsx`, /<Badge key=\{t\} variant="secondary" className=\{(TAG_CLASS)\}/, ['TAG_CLASS']);
+grab(`${WIDGETS}/TagsField.tsx`, /<button[^<]*className=\{(REMOVE_CLASS)\}/, ['REMOVE_CLASS']);
 
 /** Tailwind-merge's effect on an `Input` whose className names its own sizes. */
 const without = (cls: string, re: RegExp) => cls.split(/\s+/).filter((t) => !re.test(t)).join(' ');
@@ -87,6 +101,12 @@ const mergedCalendarRoot = CLS.calendarRoot
   .split(/\s+/)
   .filter((t) => !t.startsWith('[--cell-size:'))
   .join(' ');
+
+/** The tag field's own tree: the box, one chip with its remove button per tag, the draft input. */
+const tagField = (tags: string[], inputId: string) =>
+  `<div class="${CLS.tagsBox}">` +
+  tags.map((t) => `<div data-tag class="${CLS.badge} ${CLS.tag}">${t}<button type="button" aria-label="Remove ${t}" class="${CLS.tagRemove}">×</button></div>`).join('') +
+  `<input id="${inputId}" class="${without(CLS.input, /^(h-|p[xy]?-|border|bg-|w-|focus-visible:ring-2)/)} w-full ${CLS.tagsInput} ${CLS.height}" /></div>`;
 
 /** A form column at phone width (the dialog body's 16 px gutters) holding the controls. */
 const fixture = () =>
@@ -111,9 +131,25 @@ const fixture = () =>
   `<input id="latitude" class="${without(CLS.input, /^w-/)} w-32 ${CLS.height}" />` +
   `<input id="longitude" class="${without(CLS.input, /^w-/)} w-32 ${CLS.height}" />` +
   `<button id="locate" class="${CLS.buttonBase} h-8 w-8 shrink-0 ${CLS.square}"></button></div>` +
-  `<div class="${CLS.tagsBox}"><span id="tag">Renewal</span>` +
-  `<input id="tagInput" class="${without(CLS.input, /^(h-|p[xy]?-|border|bg-|w-|focus-visible:ring-2)/)} w-full ${CLS.tagsInput} ${CLS.height}" /></div>` +
+  tagField(['Renewal'], 'tagInput') +
   '</div>';
+
+const LONG_TAG = 'Renewal at risk because the customer moved its budget review to next spring';
+const TAG_SETS: Record<string, string[]> = {
+  one: ['Renewal'],
+  several: ['Renewal', 'Enterprise', 'EMEA', 'Needs legal review', 'Q1', 'Partner led'],
+  long: ['Renewal', LONG_TAG, 'EMEA'],
+};
+
+/** A form that ends in the tag field, with the form renderer's action bar under it. */
+const tagForm = (tags: string[]) =>
+  '<form style="padding:0 16px">' +
+  tagField(tags, 'draft') +
+  `<div class="${CLS.formActions} mt-6">` +
+  `<button id="cancel" type="button" class="${CLS.buttonBase} h-10 px-4 py-2 ${CLS.formCancel}">Cancel</button>` +
+  `<button id="reset" type="reset" class="${CLS.buttonBase} h-10 px-4 py-2 ${CLS.formReset}">Reset</button>` +
+  `<button id="submit" type="submit" class="${CLS.buttonBase} h-10 px-4 py-2 ${CLS.formSubmit}">Update</button>` +
+  '</div></form>';
 
 let css = '';
 test.beforeAll(async () => {
@@ -126,7 +162,7 @@ test.beforeAll(async () => {
     },
   });
   css = compiler.build(
-    [...Object.values(CLS), 'h-7 w-7 size-(--cell-size) h-10 px-4 w-full w-32 h-8 w-8 shrink-0'].join(' ').split(/\s+/).filter(Boolean),
+    [...Object.values(CLS), 'h-7 w-7 size-(--cell-size) h-10 px-4 py-2 w-full w-32 h-8 w-8 shrink-0 mt-6'].join(' ').split(/\s+/).filter(Boolean),
   );
   if (!css.includes('@media')) throw new Error('Tailwind produced no media queries — `sm:` would be inert.');
 });
@@ -177,6 +213,52 @@ async function measure(page: Page, width: number) {
   }>;
 }
 
+/** The tag form, hit-tested: every point is asked of the page, so an area another control covers does not count. */
+async function measureTagForm(page: Page, width: number, tags: string[], dir: 'ltr' | 'rtl' = 'ltr') {
+  await page.setViewportSize({ width, height: 812 });
+  await page.setContent(`<html dir="${dir}"><style>html,body{margin:0}${css}</style>${tagForm(tags)}</html>`, { waitUntil: 'load' });
+  return page.evaluate(() => {
+    const hit = (el: Element, x: number, y: number) => document.elementFromPoint(x, y) === el;
+    const corners = (el: Element, l: number, t: number, w: number, h: number) =>
+      [hit(el, l + 1, t + 1), hit(el, l + w - 1, t + 1), hit(el, l + 1, t + h - 1), hit(el, l + w - 1, t + h - 1)];
+    // A control's own box, probed at the middle of each edge: its corners are
+    // rounded, and a point outside the curve is not on the control.
+    const own = (el: Element) => {
+      const r = el.getBoundingClientRect();
+      const [cx, cy] = [r.left + r.width / 2, r.top + r.height / 2];
+      return { id: el.id, w: r.width, h: r.height, edges: [hit(el, r.left + 1, cy), hit(el, r.right - 1, cy), hit(el, cx, r.top + 1), hit(el, cx, r.bottom - 1)] };
+    };
+    return {
+      docScroll: document.documentElement.scrollWidth,
+      boxHeight: document.querySelector('form > div')!.getBoundingClientRect().height,
+      // The 44 px square centred on each remove button: probed one pixel inside
+      // each corner, and one pixel outside each edge.
+      removes: Array.from(document.querySelectorAll('[data-tag] > button')).map((el) => {
+        const r = el.getBoundingClientRect();
+        const tag = el.parentElement!.getBoundingClientRect();
+        const [l, t] = [r.left + r.width / 2 - 22, r.top + r.height / 2 - 22];
+        const rtl = document.documentElement.dir === 'rtl';
+        const range = document.createRange();
+        range.selectNodeContents(el.previousSibling!);
+        const text = range.getBoundingClientRect();
+        return {
+          name: el.getAttribute('aria-label')!,
+          drawn: [Math.round(r.width * 10) / 10, r.height],
+          tagHeight: tag.height,
+          inside: corners(el, l, t, 44, 44),
+          outside: [hit(el, l - 1, t + 22), hit(el, l + 45, t + 22), hit(el, l + 22, t - 1), hit(el, l + 22, t + 45)],
+          label: hit(el.parentElement!, rtl ? tag.right - 12 : tag.left + 12, tag.top + tag.height / 2),
+          // Read from the side the page starts on: the text's distance from the
+          // tag's edge, and the button's from the opposite edge.
+          textGap: Math.round((rtl ? tag.right - text.right : text.left - tag.left) * 10) / 10,
+          buttonGap: Math.round((rtl ? r.left - tag.left : tag.right - r.right) * 10) / 10,
+        };
+      }),
+      controls: ['draft', 'cancel', 'reset', 'submit'].map((id) => own(document.getElementById(id)!)),
+    };
+  });
+}
+
 test.describe('form field controls at phone width (objectstack#29072)', () => {
   for (const width of [375, 390]) {
     test(`every control is at least 44 px at ${width}px, and the calendar fits the form`, async ({ page }) => {
@@ -212,6 +294,59 @@ test.describe('form field controls at phone width (objectstack#29072)', () => {
       }
     });
   }
+
+  for (const width of [375, 390]) {
+    for (const [name, tags] of Object.entries(TAG_SETS)) {
+      test(`${name}: a tag's remove button and the form's own buttons take a 44 px tap at ${width}px (objectstack#42965)`, async ({ page }) => {
+        const r = await measureTagForm(page, width, tags);
+        expect(r.removes.map((x) => x.name)).toEqual(tags.map((t) => `Remove ${t}`));
+        for (const x of r.removes) {
+          expect(x.inside, `${x.name}: a corner of the 44 px square does not hit it`).toEqual([true, true, true, true]);
+          expect(x.outside, `${x.name}: the tap area reaches past its 44 px`).toEqual([false, false, false, false]);
+          expect(x.label, `${x.name}: the tap area covers the tag's own text`).toBe(true);
+          expect({ text: x.textGap, button: x.buttonGap }, `${x.name}: px from the text and from the button to the tag's edge`).toEqual({ text: 11, button: 1 });
+        }
+        for (const c of r.controls) {
+          expect(c.h, `${c.id} height`).toBeGreaterThanOrEqual(44);
+          expect(c.w, `${c.id} width`).toBeGreaterThanOrEqual(44);
+          expect(c.edges, `${c.id}: another control covers an edge of it`).toEqual([true, true, true, true]);
+        }
+        // A tag longer than the line wraps; it does not push its button off the screen.
+        expect(r.docScroll, 'the page scrolls sideways').toBeLessThanOrEqual(width);
+        if (name === 'one') expect(r.boxHeight, 'one line of tags is as tall as before').toBe(46);
+      });
+    }
+  }
+
+  // The console sets `dir="rtl"` on the page for Arabic. The tag then mirrors:
+  // its text keeps the padding on the right, and its button reaches the left edge.
+  test('in a right-to-left page a tag mirrors and its remove button keeps its 44 px tap (objectstack#42965)', async ({ page }) => {
+    for (const [name, tags] of Object.entries(TAG_SETS)) {
+      const r = await measureTagForm(page, 390, tags, 'rtl');
+      expect(r.removes.map((x) => x.name)).toEqual(tags.map((t) => `Remove ${t}`));
+      for (const x of r.removes) {
+        const at = `${name}, ${x.name}`;
+        expect.soft({ text: x.textGap, button: x.buttonGap }, `${at}: px from the text and from the button to the tag's edge`).toEqual({ text: 11, button: 1 });
+        expect.soft(x.inside, `${at}: a corner of the 44 px square does not hit it`).toEqual([true, true, true, true]);
+        expect.soft(x.outside, `${at}: the tap area reaches past its 44 px`).toEqual([false, false, false, false]);
+        expect.soft(x.label, `${at}: the tap area covers the tag's own text`).toBe(true);
+      }
+      expect.soft(r.docScroll, `${name}: the page scrolls sideways`).toBeLessThanOrEqual(390);
+    }
+  });
+
+  test('from sm up a tag and the form\'s own buttons keep their sizes (objectstack#42965)', async ({ page }) => {
+    const r = await measureTagForm(page, 1280, TAG_SETS.several);
+    expect(r.boxHeight).toBe(42);
+    for (const x of r.removes) {
+      expect(x.tagHeight, x.name).toBe(22);
+      expect(x.drawn[1], x.name).toBe(16);
+      expect(x.drawn[0], x.name).toBeLessThan(12);
+      // No tap area beyond the drawing.
+      expect(x.inside, x.name).toEqual([false, false, false, false]);
+    }
+    expect(Object.fromEntries(r.controls.map((c) => [c.id, c.h]))).toEqual({ draft: 28, cancel: 40, reset: 40, submit: 40 });
+  });
 
   test('from sm up the primitives keep their own heights', async ({ page }) => {
     const r = await measure(page, 1024);

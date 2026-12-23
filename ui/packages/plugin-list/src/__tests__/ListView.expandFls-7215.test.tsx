@@ -91,8 +91,8 @@ const makeDataSource = () =>
     find: vi.fn(async () => ({ data: [], total: 0 })),
     // objectui#10881: over a data source that declares no `queryGroupHeaders`
     // a grouped grid view is refused before this component fetches anything.
-    // Declaring it keeps the window fetch the grouping pins read the
-    // projection from: what the filter chip counts and the client export read.
+    // Declared, a denied grouping is dropped and the grid is flat, so this
+    // component fetches the window the grouping pins read the projection from.
     queryGroupHeaders: vi.fn(async () => []),
     findOne: vi.fn(),
     create: vi.fn(),

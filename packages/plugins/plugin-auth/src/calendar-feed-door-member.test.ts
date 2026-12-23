@@ -27,14 +27,14 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-async function compose() {
+async function compose(services: Record<string, unknown> = {}) {
   const engine = createMemoryEngine();
   const ctx = {
     registerService: vi.fn(),
     getService: vi.fn((name: string) => {
       if (name === 'data') return engine;
       if (name === 'manifest') return { register: vi.fn() };
-      return undefined;
+      return services[name];
     }),
     getServices: vi.fn(() => new Map()),
     hook: vi.fn(),
@@ -109,6 +109,64 @@ describe('[#39920] AuthPlugin serves the calendar subscription doors on its cale
       expect(Number(res.headers.get('retry-after')), face).toBeGreaterThan(0);
       expect(res.headers.get('cache-control'), face).toBe('no-store');
     }
+  });
+
+  /**
+   * [#43337] Which service answers a link's view, on both faces: the
+   * `protocol` service wherever the kernel has one, whatever the metadata
+   * service holds. The judgements themselves are driven on the real services in
+   * `calendar-feed.integration.test.ts`.
+   */
+  describe('a link\'s package view is read from the protocol service', () => {
+    const view = (label: string, extra: Record<string, unknown> = {}) => ({
+      name: 'task.plan', object: 'task', viewKind: 'list', label,
+      config: { type: 'calendar', label, data: { provider: 'object', object: 'task' }, columns: ['name'], calendar: { startDateField: 'due' }, ...extra },
+    });
+    const holding = (item: unknown) => ({ getMetaItem: async (ref: { type: string }) => ({ item: ref.type === 'view' ? item : undefined }) });
+    const metadataHolding = (item: unknown) => ({ get: async (type: string) => (type === 'view' ? item : undefined) });
+
+    /** What a link of a signed-up owner answers on each face, with `services` in the kernel. */
+    async function read(services: Record<string, unknown>) {
+      const { plugin, ctx, slot, engine } = await compose(services);
+      await engine.insert('sys_user', { id: 'u_1', email: 'u1@example.com' });
+      await engine.insert('sys_member', { user_id: 'u_1', organization_id: 'org_1', role: 'member' });
+      const token = generateCalendarFeedToken();
+      await engine.insert(CALENDAR_FEED_OBJECT, {
+        user_id: 'u_1', organization_id: 'org_1', object_name: 'task', view_source: 'package', view_name: 'plan', token_hash: token.hash,
+      });
+      const server = new HonoHttpServer(0);
+      registerCalendarFeedRoutes(server, (plugin as unknown as { calendarFeedDoorDeps(c: PluginContext): CalendarFeedRoutesDeps }).calendarFeedDoorDeps(ctx));
+      const path = `/api/v1/calendar-feeds/${token.raw}/calendar.ics`;
+      const answers = [await slot!.handleCalendarFeedDoor!(request(path, 'GET')), await server.getRawApp().fetch(request(path, 'GET'))];
+      const [member, mount] = await Promise.all(answers.map(async (res) => ({ status: res.status, name: /X-WR-CALNAME:([^\r\n]*)/.exec(await res.text())?.[1] })));
+      expect(member).toEqual(mount);
+      return member;
+    }
+
+    it('its item is served, and the metadata service\'s copy is not', async () => {
+      expect(await read({ protocol: holding(view('Installed')), metadata: metadataHolding(view('Booted')) })).toEqual({ status: 200, name: 'Installed' });
+    });
+
+    it('it serves no such view: 404, though the metadata service still holds one', async () => {
+      expect((await read({ protocol: holding(undefined), metadata: metadataHolding(view('Booted')) })).status).toBe(404);
+    });
+
+    it.each([
+      ['the name is ambiguous', { status: 409, code: 'RESOURCE_CONFLICT' }],
+      ['the store could not be read', { status: 503, code: 'SERVICE_UNAVAILABLE' }],
+    ])('its read rejects (%s): 404, never the metadata service\'s view', async (_name, error) => {
+      const protocol = { getMetaItem: async () => { throw Object.assign(new Error('refused'), error); } };
+      expect((await read({ protocol, metadata: metadataHolding(view('Booted')) })).status).toBe(404);
+    });
+
+    it('the owner does not hold the audience it states: 404', async () => {
+      expect((await read({ protocol: holding(view('Installed', { requiredPermissions: ['managers'] })) })).status).toBe(404);
+      expect((await read({ protocol: holding({ ...view('Installed'), requiredPermissions: ['managers'] }) })).status).toBe(404);
+    });
+
+    it('CONTROL: a kernel with no protocol service reads the metadata service', async () => {
+      expect(await read({ metadata: metadataHolding(view('Booted')) })).toEqual({ status: 200, name: 'Booted' });
+    });
   });
 
   it('a method or path that is not a door: 404 ENDPOINT_NOT_FOUND', async () => {

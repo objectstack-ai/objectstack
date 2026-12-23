@@ -30,7 +30,7 @@ import type { FlowParsed } from '@objectstack/spec/automation';
 import { resolvePackageScopedName } from '@objectstack/objectql';
 import { describeThrownForLog, thrownMessageText } from './thrown-cause-diagnostics.js';
 import { defaultEnvCredentialResolver, type CredentialResolver } from './credential-resolver.js';
-import { registerFlowCredentialRedactor } from './flow-credential-projection.js';
+import { flowCredentialClassList, flowCredentialPositions, registerFlowCredentialRedactor } from './flow-credential-projection.js';
 import { resolveFlowPrecedence, renderFlowContender, type FlowPrecedenceWinner } from './flow-precedence.js';
 import { flowOwnItemReader } from './flow-own-item-holder.js';
 import { installBuiltinNodes, rearmSuspendedWaitTimers } from './builtin/index.js';
@@ -120,9 +120,10 @@ import {
 import { CONNECTOR_CREDENTIALS_UI_BUNDLE } from './connector-credentials-ui.js';
 import {
     FlowCredentialChannel,
+    SAVE_FLOW_CREDENTIAL_AGAIN,
+    storedFlowPackages,
     storedFlowStates,
     type FlowCredentialEngine,
-    type FlowCredentialState,
 } from './flow-credential-channel.js';
 import {
     migrateFlowCredentialsIntoChannel,
@@ -679,12 +680,16 @@ const DISPATCH_REKEY_HOLD_MS = 120_000;
  * that dispatches no boot-phase hook runs neither pass and holds nothing:
  * the triggers' transition read still treats a bare-shape claim as the same
  * window's. Never fails the boot.
+ *
+ * `settleFlowCredentials` runs first: it settles whose each stored flow
+ * credential is, and the backfill binds no row whose owner cannot be told.
  */
 function registerStoredReferenceBackfill(
     ctx: PluginContext,
     engine: AutomationEngine,
     dataEngine: unknown,
     dispatchStore: ObjectStoreFlowDispatchStore,
+    settleFlowCredentials: () => Promise<void>,
 ): void {
     if (!kernelDispatchesBootPhaseHooks(ctx)) return;
     let release: () => void = () => {};
@@ -711,6 +716,7 @@ function registerStoredReferenceBackfill(
                     return false; // a registry that cannot answer is not an answer
                 }
             };
+            if (carries('sys_flow_credential')) await settleFlowCredentials();
             await backfillStoredReferencePackagesAtBoot(dataEngine as StoredReferenceBackfillEngine, carries, holderOf, ctx.logger);
             if (carries('sys_flow_dispatch')) {
                 try {
@@ -2186,8 +2192,8 @@ export class AutomationServicePlugin implements Plugin {
         if (!channel) return;
         let protocol: {
             registerCredentialChannel?(type: string, channel: unknown): void;
-            registerPublishMaterializer?(type: string, materializer: (args: { body: unknown }) => Promise<unknown>): void;
-            registerMutationProjector?(type: string, projector: (evt: { name?: unknown; state?: unknown }) => Promise<void>): void;
+            registerPublishMaterializer?(type: string, materializer: (args: { body: unknown; packageId?: string | null }) => Promise<unknown>): void;
+            registerMutationProjector?(type: string, projector: (evt: { name?: unknown; state?: unknown; packageId?: string | null; deletedState?: 'draft' }) => Promise<void>): void;
         } | undefined;
         try {
             protocol = ctx.getService('protocol');
@@ -2207,17 +2213,17 @@ export class AutomationServicePlugin implements Plugin {
             return;
         }
         protocol.registerCredentialChannel('flow', {
-            store: (args: { name: string; state: FlowCredentialState; body: unknown }) => channel.store(args),
-            heldPaths: (args: { name: string; state: FlowCredentialState; item: unknown }) => channel.heldPaths(args),
+            store: (args: Parameters<typeof channel.store>[0]) => channel.store(args),
+            heldPaths: (args: Parameters<typeof channel.heldPaths>[0]) => channel.heldPaths(args),
             strip: (body: unknown) => channel.strip(body),
         });
         // Publishing a draft promotes the draft's credentials into the live ones.
-        protocol.registerPublishMaterializer?.('flow', async ({ body }) => {
+        protocol.registerPublishMaterializer?.('flow', async ({ body, packageId }) => {
             const name = (body as { name?: unknown } | null)?.name;
             if (typeof name !== 'string' || name === '') {
                 return { success: false, inserted: 0, updated: 0, error: 'the published flow body names no flow' };
             }
-            const { promoted } = await channel.promote({ name, body });
+            const { promoted } = await channel.promote({ name, body, packageId });
             return { success: true, inserted: 0, updated: promoted };
         });
         // Deleting a stored row drops the credentials of every state whose row is gone.
@@ -2225,7 +2231,12 @@ export class AutomationServicePlugin implements Plugin {
             if (evt?.state !== 'deleted' || typeof evt.name !== 'string') return;
             const engine = this.resolveDataEngine(ctx);
             if (!engine) return;
-            await channel.prune({ name: evt.name, liveStates: await storedFlowStates(engine, evt.name) });
+            await channel.prune({
+                name: evt.name,
+                packageId: evt.packageId,
+                deletedState: evt.deletedState,
+                liveStates: await storedFlowStates(engine, evt.name, evt.packageId),
+            });
         });
     }
 
@@ -2243,6 +2254,53 @@ export class AutomationServicePlugin implements Plugin {
             ctx.logger.warn(
                 `[Automation] the flow credential store could not be read at ${moment} — an inbound flow whose secret it ` +
                     'holds is refused at registration until it can be.',
+                describeThrownForLog(err),
+            );
+        }
+    }
+
+    /**
+     * Settle whose each stored flow credential is, now that every package of
+     * this boot has registered, and say once per flow whose credential has to
+     * be saved again. See {@link FlowCredentialChannel.settleStoredRows}.
+     */
+    private async settleStoredFlowCredentials(ctx: PluginContext, engine: AutomationEngine): Promise<void> {
+        if (!this.credentialChannel) return;
+        const asksFor = (name: string, flowPackage: string, nodeId: string, key: string): boolean => {
+            const flow = engine.getFlowSlot(flowPackage || null, name);
+            // A flow that is not armed may be refused for this very credential.
+            if (!flow) return true;
+            // Read as the doors read it: a stored credential stands before a literal of the body, so it stops that too.
+            return flowCredentialPositions(flow).some((p) => p.nodeId === nodeId && p.key === key && (p.form === 'absent' || p.form === 'value'));
+        };
+        try {
+            const { unplaced, unheld, undecided } = await this.credentialChannel.settleStoredRows(asksFor);
+            for (const { name, packages, keys } of unplaced) {
+                ctx.logger.warn(
+                    `[Automation] flow '${name}' of ${packages.map((id) => (id ? `package '${id}'` : 'no package')).join(' and ')}: `
+                        + `${flowCredentialClassList(keys)} cannot be used. More than one package holds, or has held, a flow of this name, and it was `
+                        + `saved before a flow credential belonged to one flow of one package. ${SAVE_FLOW_CREDENTIAL_AGAIN}`,
+                    { flow: name, packages },
+                );
+            }
+            for (const name of unheld) {
+                ctx.logger.warn(
+                    `[Automation] flow '${name}': a credential is stored for it, but no package holds a flow of this name, so it is not `
+                        + 'used. If a package takes the name, set the credential on that flow and save.',
+                    { flow: name },
+                );
+            }
+            for (const name of undecided) {
+                ctx.logger.warn(
+                    `[Automation] flow '${name}': its stored credential was left as it was, because its package was not loaded at this boot or another `
+                        + 'package has a draft of a flow of this name. It works while one package holds the name. Save the flow with its credential once to keep it when another takes the name.',
+                    { flow: name },
+                );
+            }
+        } catch (err) {
+            ctx.logger.warn(
+                '[Automation] the stored flow credentials were not all checked against the packages that hold their flows\' names; '
+                    + 'the next boot tries again.',
                 describeThrownForLog(err),
             );
         }
@@ -2286,18 +2344,18 @@ export class AutomationServicePlugin implements Plugin {
         // [#20790] The write-only flow credential channel — the engine reads a
         // flow's credentials from it at verification and execution, and the
         // metadata save door stores them in it (registered at `start()`).
-        // [ADR-0150 D8 row R9, #31696] Each row it writes names the flow's one package holder, and a
-        // read for a slot of a shared name answers by that package (a row naming none is refused). Under a
-        // shared name a save writes no row: one that would set, clear or remove a stored credential is refused.
+        // [ADR-0150 D8 row R9, #31696] A flow credential belongs to one flow of one package: each write
+        // names the package whose flow it saves, and each read answers for the package whose flow runs.
         const engine = this.engine;
-        this.credentialChannel = new FlowCredentialChannel(
-            () => this.resolveDataEngine(ctx),
-            (name) => {
-                const answer = engine.flowHolder(name);
-                return answer?.status === 'refused' ? answer : undefined;
+        this.credentialChannel = new FlowCredentialChannel(() => this.resolveDataEngine(ctx), {
+            resolutionOf: (name) => engine.durableFlowHolder(name),
+            storedPackagesOf: async (name, states) => {
+                const dataEngine = this.resolveDataEngine(ctx);
+                const rows = dataEngine ? await storedFlowPackages(dataEngine, name) : [];
+                return rows.filter((row) => states.includes(row.state)).map((row) => row.packageId ?? '');
             },
-            (name) => engine.flowHolderPackage(name),
-        );
+            isComplete: () => (objectqlRegistryOf(ctx) as { bareNameHoldersAreSealed?: boolean } | undefined)?.bareNameHoldersAreSealed === true,
+        });
         this.engine.setFlowCredentialSource(this.credentialChannel);
 
         // [#27237] The connector credential store, and the door the
@@ -2574,7 +2632,10 @@ export class AutomationServicePlugin implements Plugin {
                     // [ADR-0150 D8 rows R8–R11] The stored references gain their
                     // package at `kernel:bootstrapped`; the ledger is held until
                     // its keys are re-keyed. See {@link registerStoredReferenceBackfill}.
-                    registerStoredReferenceBackfill(ctx, this.engine, dataEngine, dispatchStore);
+                    {
+                        const engine = this.engine;
+                        registerStoredReferenceBackfill(ctx, engine, dataEngine, dispatchStore, () => this.settleStoredFlowCredentials(ctx, engine));
+                    }
                     this.engine.setFlowDispatchStore(dispatchStore);
                     ctx.logger.info('[Automation] Flow-dispatch idempotency ledger enabled (sys_flow_dispatch)');
                     // [ADR-0126 §4/§7.2] The packaged-flow activation ledger.

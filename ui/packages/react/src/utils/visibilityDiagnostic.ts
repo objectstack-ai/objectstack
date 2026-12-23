@@ -523,6 +523,11 @@ export type AdapterOnlyPredicateGateKind = Extract<PredicateGateKind, 'visibilit
  * same stroke.
  */
 const ADAPTER_ONLY_GATE_COPY: Record<AdapterOnlyPredicateGateKind, { prefix: string; consequence: string }> = {
+  // One entry serves every key of the visibility chain, `hidden` included, and
+  // `hidden` is the one leg the renderer does NOT negate: there a constant
+  // `false` SHOWS the node. So the sentence states the outcome per key rather
+  // than one outcome for all of them, and it is a fixed sentence, not a lookup
+  // on `key` - an unrecognised key spelling cannot be handed the wrong half.
   visibility: {
     prefix: ADAPTER_ONLY_DATA_PREDICATE_PREFIX,
     consequence:
@@ -531,8 +536,11 @@ const ADAPTER_ONLY_GATE_COPY: Record<AdapterOnlyPredicateGateKind, { prefix: str
       'objectui#9308 it is not the data-source adapter either - the renderer\n' +
       'binds no `data` of its own. The reads above are undefined on it, so\n' +
       'this predicate is a CONSTANT: it does not\n' +
-      'depend on the row at all, and on this surface a constant `false` hides the\n' +
-      'node on every row while looking exactly like a gate that said no.\n' +
+      'depend on the row at all, and what the constant does depends on the key\n' +
+      'above. On `visibleWhen` or `visible` a constant `false` hides the node on\n' +
+      'every row. On `hidden` a constant `false` SHOWS the node on every row, and\n' +
+      'a constant `true` hides it. Either way it looks exactly like a gate that\n' +
+      'answered on purpose.\n' +
       'Write the row as `record.*` (e.g. `record.status`), which page-component\n' +
       'predicates bind alongside `current_user` and page state as `page.<var>`.\n' +
       '`data.*` as a spelling for the row is deprecated (objectui#5330) and was\n' +

@@ -20,8 +20,9 @@
  * What is pinned:
  * - with the widget registered, a date row (scalar and both `between` bounds)
  *   draws it, and no `input[type=date]`;
- * - the row's value keeps its shape: `YYYY-MM-DD` for date, the zoneless
- *   local `YYYY-MM-DDTHH:mm` for datetime (what `datetime-local` wrote);
+ * - the row's value is the widget's: `YYYY-MM-DD` for date, the ISO instant
+ *   for datetime (objectstack#43017; it was a clock with no zone, which the
+ *   server reads as UTC);
  * - a typed day reaches the row on blur, on Enter, and on a pointer press
  *   outside the row while the box holds focus (the press blurs it first, so a
  *   popover that closes on that press cannot drop the text);
@@ -171,15 +172,16 @@ describe('FilterBuilder date rows draw the host-registered date widget (objectui
     expect(onChange).not.toHaveBeenCalled();
   });
 
-  it('a datetime row keeps the zoneless local shape datetime-local wrote', async () => {
+  it('a datetime row hands the widget an instant and stores the instant it writes', async () => {
     registerStandIns();
     const { onChange } = mount(group('remind_at', 'equals', '2026-10-01T09:15'));
     const [picker] = await findPickers();
-    expect((picker as HTMLInputElement).value).toBe('2026-10-01T09:15');
-    // The stand-in writes the ISO instant of this local wall clock.
+    // Saved with no zone: shown as the moment the server compares with.
+    expect((picker as HTMLInputElement).value).toBe('2026-10-01T09:15:00.000Z');
+    expect(onChange).not.toHaveBeenCalled();
     typeInto(picker, '2026-10-20T14:30');
     fireEvent.blur(picker);
-    expect(lastValue(onChange)).toBe('2026-10-20T14:30');
+    expect(lastValue(onChange)).toBe(new Date('2026-10-20T14:30').toISOString());
   });
 
   it('`between` on a date column draws the widget for BOTH bounds, each named', async () => {

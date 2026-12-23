@@ -35,8 +35,10 @@ import {
   Input,
   Label,
 } from '@object-ui/components';
+import { AdministratorCapabilityNotice } from '@object-ui/fields';
 import { toast } from 'sonner';
 import { useMetadataClient } from '../../metadata-admin/useMetadata.js';
+import { setCarriesAdministratorCapability } from '../permission-sets/permissionSetAdjustment.js';
 import { organizationCustomizationLanding } from '../../studio-design/packages-io.js';
 import { fill, positionsCopy, usePositionsCopy, type PositionsCopyKey } from './positionsCopy.js';
 import {
@@ -251,6 +253,9 @@ export function PositionFormDialog(props: PositionFormDialogProps): React.ReactE
                   </label>
                 ))}
               </div>
+              {candidates.some((s) => sets.includes(s.name) && setCarriesAdministratorCapability(s)) && (
+                <AdministratorCapabilityNotice />
+              )}
             </div>
           )}
           <label className="flex items-start gap-2 text-sm">

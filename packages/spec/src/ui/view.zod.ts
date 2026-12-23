@@ -1570,8 +1570,8 @@ const groupByFieldCheck = (view: GroupByFieldView) => (raw: string, ctx: z.Refin
  * that defaults to the field label. `nullLabel` names the empty group; it
  * follows `DatasetDimensionSchema.nullLabel`, the display name of a dimension's
  * null bucket. Neither enters the group header query: the groups, their keys
- * and their counts are the same with or without them. Only the grid draws
- * either today; a kanban or gallery view ignores both.
+ * and their counts are the same with or without them. The grid's group headers,
+ * the gallery's section headers and the kanban's swimlanes draw both.
  */
 export const GroupingFieldSchema = lazySchema(() => strictObject({
   surface: 'this grouping field',
@@ -1609,14 +1609,16 @@ export const GroupingFieldSchema = lazySchema(() => strictObject({
   label: I18nLabelSchema.optional().describe(
     'Heading for this grouping level, shown beside each group\'s value (presentation only) — for when '
     + 'the field means something narrower in this view than its own label says. Default: the field\'s '
-    + 'label. A string, or an inline locale map resolved in the reader\'s language. Drawn by the grid '
-    + 'only: a kanban or gallery view ignores it',
+    + 'label in the grid, no heading in a kanban or gallery view. A string, or an inline locale map '
+    + 'resolved in the reader\'s language. Drawn by the grid, the gallery and the kanban, where only '
+    + 'the entry that names the swimlane field is drawn, beside each swimlane\'s title',
   ),
   nullLabel: I18nLabelSchema.optional().describe(
     'Heading of this level\'s empty group — the rows with no value in the grouping field (presentation '
     + 'only: which rows fall in the group is unchanged). Default: the consumer\'s own empty word. A string, '
-    + 'or an inline locale map resolved in the reader\'s language. Drawn by the grid only: a kanban or '
-    + 'gallery view ignores it',
+    + 'or an inline locale map resolved in the reader\'s language. Drawn by the grid, the gallery and '
+    + 'the kanban, where the entry that names the swimlane field titles the swimlane of cards with no '
+    + 'value',
   ),
 }));
 
