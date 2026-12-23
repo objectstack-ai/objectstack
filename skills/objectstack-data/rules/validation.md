@@ -5,12 +5,14 @@
 - [Format](#format-validation) · [Cross-Field](#cross-field-validation) · [JSON Schema](#json-schema-validation) · [Conditional](#conditional-validation)
 - [External / Custom Validation → Lifecycle Hooks](#external--custom-validation--lifecycle-hooks) · [Messages](#messages--record-values-in-holes) · [Validation Properties](#validation-properties) · [Closing a Record](#closing-a-record)
 
+`check:skill-examples` skips the bare rule fragments: their keys are open to the type checker.
+
 ## Available Rule Types
 
 The **complete** set of `type` discriminators accepted by `ValidationRuleSchema`:
 
 | Type | Purpose | When Validation Fails | Judged against |
-|:--|:--|:--|:--|
+|:-|:-|:-|:-|
 | `script` | CEL predicate over the record | When predicate evaluates to `true` | Merged record — prior row plus this write |
 | `state_machine` | Legal state transitions | When transition not allowed | Written value vs the prior row's, only when the write sets the field (insert: `initialStates`) |
 | `format` | Regex or built-in format | When format doesn't match | Write payload only — an omitted field is never judged |
@@ -18,8 +20,8 @@ The **complete** set of `type` discriminators accepted by `ValidationRuleSchema`
 | `json_schema` | Validate JSON field | When JSON doesn't match schema | As `format` |
 | `conditional` | Apply nested rule when a predicate holds | When nested rule fails | Its `when` on the merged record; the nested rule as its own type |
 
-- **No `unique` type** — enforce uniqueness with a **unique index**
-  ([see below](#uniqueness--use-unique-indexes)).
+- **No `unique` type** — use a **unique index**
+  ([below](#uniqueness--use-unique-indexes)).
 - **No `async` / `custom` type** — see [External / Custom Validation](#external--custom-validation--lifecycle-hooks).
 
 ## Expression Syntax
@@ -84,7 +86,7 @@ which judge the write, not the stored row (`SKILL.md` § Conditional Field
 Rules).
 
 <!-- os:check -->
-```typescript
+```ts
 import { P } from '@objectstack/spec';
 
 const validations = [
@@ -99,7 +101,7 @@ const validations = [
 
 ### Common Script Patterns
 
-```typescript
+```ts
 condition: P`record.status == 'approved' && isBlank(record.approver_id)`
 ```
 
@@ -108,15 +110,10 @@ condition: P`record.status == 'approved' && isBlank(record.approver_id)`
 
 ## Uniqueness — Use Unique Indexes
 
-A unique **index** on the object, composite included:
-
-```typescript
-indexes: [
-  { fields: ['email'], unique: 'organization' },              // one per organization
-  { fields: ['department', 'email'], unique: 'organization' }, // composite
-  { fields: ['hostname'], unique: 'global' },                 // one across the installation
-]
-```
+A unique **index** on the object:
+`indexes: [{ fields: ['email'], unique: 'organization' }]` (one per
+organization; composite: `fields: ['department', 'email']`) or
+`unique: 'global'` (one across the installation).
 
 The database rejects duplicates. Index options: [indexing.md](./indexing.md).
 
@@ -146,13 +143,13 @@ values are option `value`s, never labels:
 
 ## Format Validation
 
-```typescript
+```ts
 validations: [
   {
     name: 'email_format',
     type: 'format',
     field: 'email',
-    format: 'email',  // Built-in: email, url, phone, json
+    format: 'email', // Built-in: email, url, phone, json
     message: 'Invalid email format',
   },
 
@@ -171,7 +168,7 @@ validations: [
 
 `fields` names the fields the error targets.
 
-```typescript
+```ts
 validations: [
   {
     name: 'date_range',
@@ -185,19 +182,13 @@ validations: [
 
 ## JSON Schema Validation
 
-```typescript
+```ts
 validations: [
   {
     name: 'config_schema',
     type: 'json_schema',
     field: 'config',
-    schema: {
-      type: 'object',
-      properties: {
-        timeout: { type: 'number', minimum: 0 },
-      },
-      required: ['timeout'],
-    },
+    schema: { type: 'object', properties: { timeout: { type: 'number', minimum: 0 } }, required: ['timeout'] },
     message: 'Invalid configuration format',
   },
 ]
@@ -210,7 +201,7 @@ holds, `otherwise` (optional) one applied when it doesn't. No
 `validations: []` array: compose several checks as top-level rules or nested
 conditionals.
 
-```typescript
+```ts
 {
   name: 'payment_validation',
   type: 'conditional',
@@ -240,7 +231,7 @@ A `body` has no outbound HTTP: an external-API check goes through a Connector
 recipe ([data-hooks.md](../references/data-hooks.md#capabilities--the-complete-list)).
 
 <!-- os:check -->
-```typescript
+```ts
 import { defineHook } from '@objectstack/spec/data';
 
 const taxIdCheck = defineHook({
@@ -266,7 +257,7 @@ const taxIdCheck = defineHook({
 one segment deep, under `record` (the record the rule judged) or `previous`
 (the stored row before an update; empty on insert), with at most one formatter.
 
-```typescript
+```ts
 message: 'Total {{ record.total_price | currency }} is below what was received ({{ record.received_amount | currency }}).'
 ```
 
@@ -290,11 +281,8 @@ message: 'Total {{ record.total_price | currency }} is below what was received (
 
 ### Severity Levels
 
-```typescript
-severity: 'error'    // Blocks save (default)
-severity: 'warning'  // Allows save, shows warning
-severity: 'info'     // Informational only
-```
+`severity: 'error'` blocks the save (default); `'warning'` allows the save and
+shows a warning; `'info'` is informational only.
 
 **Blocking rests on a human judgement.** A machine-inferred signal — a score, a
 duplicate guess, anything the system decided — may `warning`, never `error`.
@@ -329,7 +317,7 @@ the field is edited: New and Edit, named and public forms, inline
 master-detail grids, API writes.
 
 <!-- os:check -->
-```typescript
+```ts
 import { P } from '@objectstack/spec';
 import { ObjectSchema, Field } from '@objectstack/spec/data';
 
@@ -380,12 +368,12 @@ editable and the save succeeds without its change (logged); a formula reads
 Two questions pick the key: who is kept out, and when.
 
 | | Every write | Only a person at the console |
-|:--|:--|:--|
+|:-|:-|:-|
 | Always | `readonly: true` (system writes pass) | `uiReadonly: true` |
 | While a `record.*` predicate is TRUE | `readonlyWhen` | `uiReadonlyWhen` |
 
 <!-- os:check -->
-```typescript
+```ts
 import { P } from '@objectstack/spec';
 import { ObjectSchema, Field } from '@objectstack/spec/data';
 
@@ -433,9 +421,17 @@ export const SalesOrder = ObjectSchema.create({
 A finished document (a paid invoice, an approved order) is closed by
 `closedStates` on its object, never by hooks guarding it and its lines:
 
-```typescript
-// on `invoice`; `invoice_line`, its `master_detail` line, declares nothing
-closedStates: { status: ['paid'] },   // state field → the values that close
+<!-- os:check -->
+```ts
+import { ObjectSchema, Field } from '@objectstack/spec/data';
+
+// `invoice_line`, its `master_detail` line, declares nothing
+export const Invoice = ObjectSchema.create({
+  name: 'invoice',
+  sharingModel: 'private',
+  closedStates: { status: ['paid'] }, // state field → the values that close
+  fields: { status: Field.select(['draft', 'paid']) },
+});
 ```
 
 Every caller's update or delete of a closed record, the state field included,

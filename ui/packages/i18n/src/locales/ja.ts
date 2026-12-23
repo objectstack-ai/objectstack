@@ -16,6 +16,7 @@ const ja = {
   },
   // objectui#2600 B5 — capability picker scope group headers (labels come from the capability registry).
   capability: {
+    administratorNotice: "「{{capability}}」が含まれます。保有者はすべての権限セットとポジションが付与する権限を変更できます。管理者に任命できる人にだけ付与してください。",
     label: {
       manage_users: "ユーザー管理",
       manage_org_users: "組織ユーザーの管理",
@@ -33,7 +34,7 @@ const ja = {
     description: {
       manage_users: "プラットフォーム全体でユーザーを作成、編集、無効化します。",
       manage_org_users: "呼び出し元の組織内のメンバーを管理します。",
-      manage_metadata: "オブジェクト、ビュー、フローなどのメタデータを作成して公開します。",
+      manage_metadata: "オブジェクト、ビュー、フローなどのメタデータを作成して公開します。保有者はすべての権限セットとポジションが付与する権限を変更できるため、管理者に任命できる人にだけ付与してください。",
       manage_platform_settings: "プラットフォーム全体の設定(メール、ストレージ、AI、ライセンスなど)と、プラットフォーム専用の設定ページを構成します。",
       setup_access: "設定アプリに入ります。",
       setup_write: "テナントおよび設定ページの変更を保存します。",
@@ -2427,6 +2428,17 @@ const ja = {
         sms: "SMS 招待",
         temporary: "ワンタイムパスワード",
       },
+      notSavedTitle: "取り込みましたが、行の一部は保存されませんでした",
+      notSaved: {
+        fields: "項目",
+        positions: "役職",
+        manager: "上司",
+        notAllowed: "変更する権限がありません",
+        duplicate: "この値はすでに使用されています",
+        notFound: "見つかりません",
+        unreadable: "セルを読み取れませんでした",
+      },
+      ignoredTitle: "保存されなかった列と、値があった行数",
     },
     ai: {
       pendingDrafts: {
@@ -3358,6 +3370,8 @@ const ja = {
         serviceUnavailable: "サーバーの問題により、現在サインインできません。しばらくしてからもう一度お試しください。問題が続く場合は、管理者に連絡してください。",
         passwordTooShort: "このパスワードは、このシステムの最小文字数より短いです。より長いパスワードを設定するか、最小文字数を管理者に確認してください。",
         passwordTooLong: "このパスワードは、このシステムで使用できる長さを超えています。より短いパスワードを設定してください。",
+        defaultPasswordChoice: "これは開発専用の既定のパスワードのため、このシステムでは使用できません。別のパスワードを設定してください。",
+        defaultPasswordSignIn: "これは開発専用の既定のパスワードのため、このシステムへのサインインには使用できません。サーバーの管理担当者がコマンド「os user set-password」で新しいパスワードを設定できます。",
         invalidCredentials: "メールアドレスまたはパスワードが正しくありません。失敗が続くと、サインインはしばらく一時停止されます。パスワードをお忘れの場合は、リセットするとすぐにサインインできます。",
         invalidCredentialsNoMail: 'メールアドレスまたはパスワードが正しくありません。失敗が続くと、サインインはしばらく一時停止されます。パスワードをお忘れの場合は、管理者にリセットを依頼してください。',
         emailNotVerified: "サインインする前にメールアドレスを確認してください。",
@@ -5036,6 +5050,7 @@ const ja = {
       dataset: 'データセット',
       metrics: '指標',
       noAddedFilter: 'データセットの定義に追加されたフィルターなし',
+      nonMetricReading: '指標定義外の集計',
     },
     recordCitations: {
       title: 'レコードからの引用',

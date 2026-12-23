@@ -76,7 +76,11 @@
  * `--pr <n>` and `--branch <ref>` ask `--test`'s question about a list they
  * DERIVE themselves, so they answer on `--test`'s codes byte-for-byte — 0 NOT
  * governed, 3 GOVERNED — and give the derivation's own failure the code that
- * already means "could not answer":
+ * already means "could not answer". `--pr` alone also answers 3 when the queue
+ * guard's narrowed leg would refuse the pull request, or could not be read
+ * ("The NARROWED leg, asked before the enqueue" below): the same question ("may
+ * a seat arm this on green alone?") and the same answer, so no caller learns a
+ * new code; `--json` carries which in `narrowed`.
  *   1  could not DERIVE the list — an unresolvable ref, a merge-base that
  *      cannot be computed, an unreachable API, a page walk that came back
  *      short, a PR object missing its `additions`/`deletions` pair, a
@@ -326,6 +330,45 @@
  * `--branch` and `--test` read no reviews: they answer the SIZE question the way
  * they answer the PATH question — over the line is exit 3, and the words name
  * the two landings the queue leg then holds the pull request to.
+ *
+ * ## The NARROWED leg, asked before the enqueue (`--pr` only)
+ *
+ * The queue guard refuses a pull request that DECLARES a narrowing without its
+ * approval and its record, whatever its paths and size, and this predicate had
+ * no word on it: PR #42735 (no governed path, 841 lines, the narrowing in its
+ * changesets) read "ordinary queue landing applies" here, was refused in two
+ * merge groups, and eleven groups behind it were rebuilt. So `--pr` asks that
+ * leg itself, once, after the path, size and fork reading.
+ *
+ * ⭐ ONE leg, and it is NOT here: `runNarrowedGuard` and `renderNarrowedVerdict`
+ * are the guard's, loaded lazily (`loadGuardExports`) and handed what a merge
+ * group holding this pull request alone would hand them: one row carrying the
+ * head and the post-lift paths, the pull object already read (through the
+ * guard's own `makePullReader`), and the guard's own review, timeline, comment,
+ * label and commit readers. ⛔ No declaration, record or approval is judged in
+ * this file, so a change to the leg reaches `--pr` with nothing to change here.
+ *
+ * What it costs: the changeset texts, from this checkout when it holds the head,
+ * else one contents read per changeset the head still holds. Nothing past that
+ * is read unless a narrowing is declared.
+ *
+ * What it answers: `narrowed` in `--json`, and one of
+ *   not-declared  the words and the exit are what they were without the leg;
+ *   cleared       the guard's rendering is printed, and the exit is the other limbs';
+ *   refused       exit 3, the guard's rendering naming what is missing, and the
+ *                 "ordinary queue landing applies" line is not printed;
+ *   not measured  exit 3 too: a body, a changeset, a thread or the guard itself
+ *                 that was not read is no clearance.
+ *
+ * Two limits. The enqueue a seat is about to make does not exist yet, and would
+ * not count: the human half is read off what is on record now, so an authorized
+ * approval or the ruled-narrowing arm is what the words say is owed. And a
+ * changeset is read at the pull request's HEAD, while the queue reads the merged
+ * text: they differ only when `main` changed that same changeset since the
+ * branch point. The leg is asked for this repository's own pull requests; any
+ * other repository's queue is not this file's to answer for, and one line says
+ * so. `--test` and `--branch` have no pull request body and say on stderr that
+ * they did not ask.
  *
  * ## The FORK predicate (maintainer ruling, 2026-09-21)
  *
@@ -1192,8 +1235,10 @@
  * and one `git diff`, all local. `--pr` is the one mode that must reach the
  * API to answer at all, and it costs `1 + ceil(files / 100)` reads: one
  * `GET /pulls/{n}` for the `changed_files` count the page walk proves itself
- * against, then the pages. It reuses the sweep's channel chain and its proxy
- * re-arm; it opens no second client and wants no second token.
+ * against, then the pages — plus the narrowed leg's changeset reads (its header
+ * section), none on a pull request that touches no changeset. It reuses the
+ * sweep's channel chain and its proxy re-arm; it opens no second client and
+ * wants no second token.
  */
 
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
@@ -1289,6 +1334,8 @@ const SELF_TEST_BATTERIES = Object.freeze({
   // The register a merge landed under (maintainer ruling 2026-11-21, option A): the sweep judges each of this
   // repository's merges with its first parent's register as well as the running one.
   '⚖️ the sweep judges each merge with the register its parent carried': 14,
+  // The queue guard's narrowed leg, asked by `--pr` before the enqueue: fourteen rows end to end, six on the pure pieces.
+  '⭐ the NARROWED leg: `--pr` gives the queue guard\'s own answer before the enqueue': 20,
 });
 
 // DELETING an entry silences that battery's floor exactly as effectively as
@@ -1298,8 +1345,8 @@ const SELF_TEST_BATTERIES = Object.freeze({
 // 38 → 39 with the weekly audit card's battery (#33814), 39 → 40 with the arm's ADR leg (#33539),
 // 40 → 41 with the guard-instrument rows and the `.claude/**` declaration split (#35321), 41 → 42 with the
 // stdin-carrying git reader, 42 → 43 with the sweep's `.claude/**` split leg (#35612), 43 → 44 with the parent
-// register battery (maintainer ruling 2026-11-21): one battery, one row.
-const SELF_TEST_BATTERY_FLOOR = 44;
+// register battery (maintainer ruling 2026-11-21), 44 → 45 with the narrowed leg asked by `--pr`: one battery, one row.
+const SELF_TEST_BATTERY_FLOOR = 45;
 
 // The key an assertion is filed under when no battery is open. It is not a
 // declared battery, so it reds by the same set difference rather than silently
@@ -3647,6 +3694,8 @@ export function testVerdict(paths, { repo, size = null, fork = null, checks = nu
 export const SIZE_LIFT_RULING = 'maintainer ruling 2026-09-27, objectstack#20153';
 /** The enqueue lift's citation: the maintainer's own enqueue from an authorized account (2026-10-26). */
 export const SIZE_ENQUEUE_LIFT_RULING = 'maintainer ruling 2026-10-26, the enqueue from an authorized account';
+/** The STANDING enqueue lift's citation: an earlier authorized enqueue stands on any head (2026-12-22, ruling record 7950930396). */
+export const SIZE_STANDING_LIFT_RULING = 'maintainer ruling 2026-12-22 (ruling record 7950930396), the standing enqueue from an authorized account';
 
 /**
  * The lift an authorized-approval verdict grants the SIZE limb (maintainer
@@ -3665,6 +3714,12 @@ export const SIZE_ENQUEUE_LIFT_RULING = 'maintainer ruling 2026-10-26, the enque
  * READER: it asks for the guard's `authorized` state and a login, and decides
  * nothing about who is authorized. The approval lift is read FIRST; an
  * `unauthorized` or `undetermined` enqueue lifts nothing.
+ *
+ * ⭐ The guard's `basis` rides the lift (maintainer ruling 2026-12-22, ruling
+ * record 7950930396): `entry` when this entry's own enqueuer is authorized,
+ * `standing` when an EARLIER authorized click stands for it — then `entry` names
+ * who made THIS entry and the ruling is `SIZE_STANDING_LIFT_RULING`, so the log
+ * never presents an earlier click as this entry's own enqueue.
  */
 export function sizeLiftFrom(approval = null) {
   if (approval?.state === 'approved' && Array.isArray(approval.approvals) && approval.approvals.length > 0) {
@@ -3675,11 +3730,15 @@ export function sizeLiftFrom(approval = null) {
   }
   const enqueue = approval?.enqueue;
   if (enqueue?.state === 'authorized' && typeof enqueue.login === 'string' && enqueue.login !== '') {
+    const standing = enqueue.basis === 'standing';
+    const entry = standing
+      ? { login: typeof enqueue.entry?.login === 'string' && enqueue.entry.login !== '' ? enqueue.entry.login : null, reason: typeof enqueue.entry?.reason === 'string' ? enqueue.entry.reason : null }
+      : null;
     return {
       approvers: [],
       approvals: [],
-      enqueuedBy: { login: enqueue.login, at: typeof enqueue.at === 'string' ? enqueue.at : null },
-      ruling: SIZE_ENQUEUE_LIFT_RULING,
+      enqueuedBy: { login: enqueue.login, at: typeof enqueue.at === 'string' ? enqueue.at : null, basis: standing ? 'standing' : 'entry', entry },
+      ruling: standing ? SIZE_STANDING_LIFT_RULING : SIZE_ENQUEUE_LIFT_RULING,
     };
   }
   return null;
@@ -3784,12 +3843,14 @@ export function renderTestVerdict(verdict) {
   const size = verdict.size ?? sizeVerdict(null);
   const intake = renderForkLines(verdict.fork, verdict.checks);
   if (!verdict.governed) {
-    if (sizeLimbFires(size) || verdict.fork?.isFork === true) {
-      // The PATH limb is clear and the SIZE or FORK limb is not: the "ordinary
+    const narrowing = verdict.narrowed?.refuses === true; // the queue guard's narrowed leg, `--pr` only
+    if (sizeLimbFires(size) || verdict.fork?.isFork === true || narrowing) {
+      // The PATH limb is clear and the SIZE, the FORK or the NARROWED limb is not: the "ordinary
       // queue landing applies" sentence would be false here, so it is not printed.
+      const decides = verdict.fork?.isFork === true ? 'HEAD REPO' : sizeLimbFires(size) ? 'SIZE' : verdict.narrowed.measured ? 'DECLARED NARROWING' : 'NARROWING READING (not measured)';
       return (
         `${head}\n` +
-        `  paths: none on the register — the ${verdict.fork?.isFork === true ? 'HEAD REPO' : 'SIZE'} decides this PR:\n` +
+        `  paths: none on the register — the ${decides} decides this PR:\n` +
         `${intake}${renderSizeLines(size)}` +
         renderExceptionLines(verdict)
       );
@@ -3886,7 +3947,12 @@ export function renderSizeLines(size) {
 
 /** The approver(s) and the commit each approval was given on — or the authorized enqueuer and when — as one clause. Pure; `--self-test` pins it. */
 export function renderLiftApprovals(lifted) {
-  if (lifted?.enqueuedBy?.login) return `${lifted.enqueuedBy.login} (enqueued it${lifted.enqueuedBy.at ? ` at ${lifted.enqueuedBy.at}` : ''})`;
+  const by = lifted?.enqueuedBy;
+  if (by?.login && by.basis === 'standing') {
+    const made = by.entry?.login ? `this entry was made by ${by.entry.login}` : `this entry's enqueuer is UNDETERMINED (${by.entry?.reason ?? 'no reading'})`;
+    return `${by.login} (a STANDING enqueue${by.at ? ` at ${by.at}` : ''}, an EARLIER entry; ${made})`;
+  }
+  if (by?.login) return `${by.login} (enqueued it${by.at ? ` at ${by.at}` : ''})`;
   return (lifted?.approvals ?? [])
     .map((a) => `${a.login} (on ${a.commitId ? a.commitId.slice(0, 12) : 'a commit the review did not name'})`)
     .join(', ');
@@ -3930,6 +3996,11 @@ export const CALLER_DERIVED_NOTE =
   "    carries main's OWN newer files, so it answers GOVERNED for paths this PR never touched\n" +
   '    (#17003 — measured 7 paths two-dot vs 2 three-dot on PR #16997).\n' +
   '    Better: let this script derive it — `--pr <n>` or `--branch <ref>`.';
+
+/** What `--test` and `--branch` say about the leg they cannot ask. On STDERR, like the notes above: STDOUT is unchanged. */
+export const NARROWING_NOT_ASKED_NOTE =
+  'ℹ️  a declared narrowing is NOT read here (no pull request body in this mode): the merge queue refuses one without an\n' +
+  '    authorized approval and a PASS contract review, whatever its paths and size. `--pr <n>` asks the queue guard.';
 
 /**
  * `--pr`'s argument, as data. `16997` means this checkout's own repo; the
@@ -5236,7 +5307,11 @@ export async function fetchPullFiles({ apiUrl, slug, pull, channels, fetchImpl =
     };
   }
   const { paths, renames, entries } = pullPathsFrom(files);
+  const heldAtHead = new Set(files.filter((f) => f?.status !== 'removed').map((f) => f?.filename));
   return {
+    // The narrowed leg's inputs, off the reads above: the pull object as read, and the listed paths its head no longer holds.
+    pullObject: head,
+    goneAtHead: paths.filter((p) => !heldAtHead.has(p)),
     // Each file's status (#33501's arm: only a MODIFIED catalog file is wording); `--pr` adds the modes.
     catalogStatuses: pullCatalogStatuses(files),
     ok: true,
@@ -5472,18 +5547,144 @@ export function pullSizeFrom(head) {
 export const ARM_READER_SOURCE = './check-governed-queue-guard.mjs';
 
 /** The guard exports the arm leg reads with. A missing one is NOT MEASURED, never a second parser here. */
-export const ARM_READER_EXPORTS = Object.freeze(['decomposeGovernedWork', 'readLowRiskTier', 'landsOnLowRiskArm', 'recordAuthorTrusted', 'ignoredAuthorLines', 'authorizedApprovalVerdict', 'enqueuerFromTimeline', 'authorizedEnqueueVerdict', 'loadRecordRecognisers', 'recordVerdict', 'lowRiskRecordVerdict', 'ruleChangeRecordVerdict', 'lowRiskRecordStagePending', 'lowRiskRecordStage', 'readCardLabels', 'namedCardsOf', 'readLowRiskRecordStage', 'makePullReader', 'makeReviewReader', 'makeCommentReader', 'makeTimelineReader', 'makeLabelReader']);
+export const ARM_READER_EXPORTS = Object.freeze(['decomposeGovernedWork', 'readLowRiskTier', 'landsOnLowRiskArm', 'recordAuthorTrusted', 'ignoredAuthorLines', 'authorizedApprovalVerdict', 'enqueueVerdictFromTimeline', 'loadRecordRecognisers', 'recordVerdict', 'lowRiskRecordVerdict', 'ruleChangeRecordVerdict', 'lowRiskRecordStagePending', 'lowRiskRecordStage', 'readCardLabels', 'namedCardsOf', 'readLowRiskRecordStage', 'makePullReader', 'makeReviewReader', 'makeCommentReader', 'makeTimelineReader', 'makeLabelReader']);
 
-/** Load the guard's readers and the record recognisers once per run. Never throws: a failed load is the reason. */
-export async function loadArmReaders(load = (specifier) => import(specifier)) {
+/** Load the guard and check it still exports `names`. Never throws: `{ available, guard }`, or the reason it is not. */
+export async function loadGuardExports(names, load = (specifier) => import(specifier)) {
   try {
     const guard = await load(ARM_READER_SOURCE);
-    const missing = ARM_READER_EXPORTS.filter((name) => typeof guard?.[name] !== 'function');
+    const missing = names.filter((name) => typeof guard?.[name] !== 'function');
     if (missing.length > 0) return { available: false, reason: `${ARM_READER_SOURCE} loaded without ${missing.join(', ')} — follow the rename, never restate the reader here` };
-    return { available: true, guard, recognisers: await guard.loadRecordRecognisers() };
+    return { available: true, guard };
   } catch (error) {
     return { available: false, reason: `${ARM_READER_SOURCE} would not load: ${String(error?.message ?? error).split('\n')[0]}` };
   }
+}
+
+/** Load the guard's readers and the record recognisers once per run. Never throws: a failed load is the reason. */
+export async function loadArmReaders(load = (specifier) => import(specifier)) {
+  const loaded = await loadGuardExports(ARM_READER_EXPORTS, load);
+  if (!loaded.available) return loaded;
+  try {
+    return { ...loaded, recognisers: await loaded.guard.loadRecordRecognisers() };
+  } catch (error) {
+    return { available: false, reason: `${ARM_READER_SOURCE} would not load: ${String(error?.message ?? error).split('\n')[0]}` };
+  }
+}
+
+// ── the NARROWED leg, asked before the enqueue (header section of that name) ─
+
+/** The guard exports `--pr` asks the narrowed leg through. A missing one is NOT MEASURED, never a second reading here. */
+export const NARROWED_READER_EXPORTS = Object.freeze(['runNarrowedGuard', 'renderNarrowedVerdict', 'makePullReader', 'makeReviewReader', 'makeTimelineReader', 'makeCommentReader', 'makeLabelReader', 'makePullCommitsReader']);
+
+/**
+ * The git reader the leg is handed, answering a changeset at the head without the head in this checkout: `texts` is
+ * `Map(path → { text } | { gone: true } | { unread: reason })`. The guard's `readChangesetTexts` asks `git show SHA:PATH`,
+ * and `git ls-tree` when that fails, to tell a deleted changeset from a failed read; both are answered off the map.
+ * Everything else is `runGit`'s, or a throw when there is none, which the guard reads as a gap. Pure given `runGit`.
+ */
+export function headChangesetGit({ texts, headSha, runGit = null }) {
+  return (argv, input) => {
+    if (argv[0] === 'show' && argv.length === 2 && argv[1].startsWith(`${headSha}:`)) {
+      const held = texts.get(argv[1].slice(headSha.length + 1));
+      if (typeof held?.text === 'string') return held.text;
+      if (held) throw new Error(held.unread ?? 'the head no longer holds it');
+    }
+    if (argv[0] === 'ls-tree' && argv[1] === headSha && texts.has(argv.at(-1))) return texts.get(argv.at(-1)).gone ? '' : argv.at(-1);
+    if (runGit === null) throw new Error(`git ${argv[0]} was not run: the pull request is not in this checkout`);
+    return runGit(argv, input);
+  };
+}
+
+/**
+ * The changeset texts the leg reads at the head, for `headChangesetGit`. A path the head no longer holds (`gone`, off
+ * the file walk) costs no read. `readContents(path)` is the contents read; null when this checkout holds the head, and
+ * git answers. ⛔ Any answer without a text is `unread`, a 404 included: the file walk said the head holds it.
+ */
+export async function headChangesetTexts({ paths, gone = [], readContents = null }) {
+  const texts = new Map();
+  for (const path of (Array.isArray(paths) ? paths : []).filter((p) => LOW_RISK_CHANGESET_PATH.test(p))) {
+    if (gone.includes(path)) texts.set(path, { gone: true });
+    else if (readContents !== null) {
+      const read = await readContents(path);
+      const text = read.ok && read.body?.encoding === 'base64' && typeof read.body.content === 'string' ? Buffer.from(read.body.content, 'base64').toString('utf8') : null;
+      texts.set(path, text === null ? { unread: read.ok ? 'the contents answer carries no text' : read.reason } : { text });
+    }
+  }
+  return texts;
+}
+
+/**
+ * The narrowed leg's answer about ONE open pull request, as the `narrowed` field of `--pr`'s verdict. `leg` is
+ * `loadGuardExports(NARROWED_READER_EXPORTS)`; `object` the pull object already read; `paths` the changed paths AFTER
+ * the generated lifts, as the queue hands the leg its rows; `api` is `{ apiUrl, slug, token }` for the guard's own
+ * readers, read only on a declared narrowing; `runGit` is `headChangesetGit`'s. `refuses` is what the exit and the
+ * words read: true for a refusal AND for every reading that did not answer. Never throws.
+ */
+export async function pullNarrowedReading({ repo, leg, object, pull, paths, headSha, baseSha = null, api, runGit }) {
+  const unmeasured = (reason, refuses = true) => ({ measured: false, refuses, state: refuses ? 'unreadable' : 'not-asked', declarations: [], reasons: [reason], by: null, guardExit: null, report: '' });
+  if (repo !== SELF_REPO_ID) return unmeasured(`the narrowed leg is the queue guard of ${GOVERNED_REPOS.find((r) => r.id === SELF_REPO_ID).slug}, and this pull request is in ${api?.slug ?? repo}: whether that repository's queue holds a declared narrowing is not read here`, false);
+  if (leg?.available !== true) return unmeasured(leg?.reason ?? 'the queue guard was not loaded');
+  const { guard } = leg;
+  try {
+    const verdict = await guard.runNarrowedGuard({
+      event: guard.EVENT_MERGE_GROUP,
+      repo,
+      rows: [{ pr: pull, sha: headSha, subject: '', paths }],
+      fetchPull: guard.makePullReader({ ...api, fetchImpl: async () => ({ ok: true, status: 200, json: async () => object }) }),
+      fetchReviews: guard.makeReviewReader(api),
+      fetchTimeline: guard.makeTimelineReader(api),
+      fetchComments: guard.makeCommentReader(api),
+      fetchLabels: guard.makeLabelReader(api),
+      fetchCommits: guard.makePullCommitsReader(api),
+      runGit,
+      baseRef: baseSha,
+    });
+    const entry = verdict?.entries?.[0];
+    if (!entry) return unmeasured(`the narrowed leg answered \`${verdict?.conclusion ?? 'nothing'}\` and judged no pull request`);
+    const clear = verdict.conclusion === 'clear' && (entry.state === 'cleared' || entry.state === 'not-declared');
+    return {
+      measured: clear || verdict.refusalKind === 'narrowed',
+      refuses: !clear,
+      state: entry.state,
+      declarations: entry.declarations,
+      reasons: entry.reasons,
+      by: entry.by ?? null,
+      guardExit: verdict.exitCode,
+      report: entry.state === 'not-declared' ? '' : guard.renderNarrowedVerdict(verdict),
+    };
+  } catch (error) {
+    return unmeasured(`the narrowed leg threw: ${String(error?.message ?? error).split('\n')[0]}`);
+  }
+}
+
+/** The changed paths less each certified regeneration: what the queue's own lift leaves on the rows it hands the leg. Pure. */
+export function pathsAfterLift(paths, verdict) {
+  const certified = new Set((verdict?.exceptions ?? []).filter((e) => e.pureRegeneration).map((e) => e.path));
+  return paths.filter((p) => !certified.has(p));
+}
+
+/** The leg's words under `--pr`'s verdict: '' when it was not asked for or nothing is declared. Pure; `--self-test` pins every branch. */
+export function renderNarrowedLines(narrowed = null) {
+  if (!narrowed || narrowed.state === 'not-declared') return '';
+  const report = narrowed.report ? `\n${narrowed.report.split('\n').map((l) => (l === '' ? '' : `      ${l}`)).join('\n')}` : '';
+  if (narrowed.state === 'not-asked') return `\n  ⚠️  narrowing: NOT MEASURED — ${narrowed.reasons.join('; ')}.`;
+  if (!narrowed.refuses) return `\n  narrowing: DECLARED, and the queue guard's narrowed leg clears it as the pull request stands now:${report}`;
+  if (!narrowed.measured) {
+    return (
+      '\n  ⚠️  narrowing: NOT MEASURED — the queue guard\'s narrowed leg could not read what it decides on, so this is no clearance.\n' +
+      '      The queue refuses an unread reading too: read it again before any enqueue.' +
+      (report === '' ? `\n        ⛔ ${narrowed.reasons.join('; ')}` : report)
+    );
+  }
+  // `by` is the human half the guard found on record; none ⇒ the enqueue a seat is about to make is not one either.
+  const owed = narrowed.by === null
+    ? '      Still owed before any enqueue: an authorized APPROVED review, or the ruled-narrowing arm in its place. ⛔ A seat\'s own\n      enqueue is neither.'
+    : '      The human half is on record; what is still owed is the contract review.';
+  return (
+    '\n  ⛔  DO NOT ENQUEUE — it declares a narrowing, and the merge queue would refuse it as it stands. This is the queue guard\'s\n' +
+    `      own answer, asked before the enqueue of a merge group holding this pull request alone.\n${owed}${report}`
+  );
 }
 
 /**
@@ -5639,9 +5840,18 @@ export const MERGE_QUEUE_REMOVAL_WINDOW_MS = 1000;
  * read as it was: a removal by any other actor, one further out (an ejection the queue made first), or an earlier
  * removal a re-add follows (the newest queue event is then the add). Names that are not strings drop nothing, so a
  * guard rename leaves the leg undetermined, never cleared. Pure.
+ * ⭐ A `reviewedEvent` (the guard's `REVIEWED_EVENT`) carries no `created_at` — only `submitted_at` (measured on
+ * #38404 and #34812) — so it is cut by `submitted_at`: the standing enqueue (maintainer ruling 7950930396) is voided
+ * by the approver's later request for changes, and a cut that dropped every review would hide that void. Without the
+ * name, reviews drop as every undated event does, and `readLandingClearance` then refuses a standing clearance.
+ * With it, a review whose `submitted_at` does not parse is kept, never dropped (fail closed).
  */
-export function timelineAsQueued(events, landed, { enqueueEvent, dequeueEvent } = {}) {
-  const kept = (Array.isArray(events) ? events : []).filter((e) => Date.parse(e?.created_at ?? '') < landed);
+export function timelineAsQueued(events, landed, { enqueueEvent, dequeueEvent, reviewedEvent } = {}) {
+  // A review whose `submitted_at` does not parse is KEPT: it cannot be shown to follow the landing, and the guard
+  // reads an undated voiding review as later than the click (`voidFollowsClick`), so dropping it would clear what
+  // the queue refused. Fail closed.
+  const isReview = (e) => typeof reviewedEvent === 'string' && e?.event === reviewedEvent;
+  const kept = (Array.isArray(events) ? events : []).filter((e) => (isReview(e) ? !(Date.parse(e?.submitted_at ?? '') >= landed) : Date.parse(e?.created_at ?? '') < landed));
   if (typeof enqueueEvent !== 'string' || typeof dequeueEvent !== 'string') return kept;
   const last = kept.findLastIndex((e) => e?.event === enqueueEvent || e?.event === dequeueEvent);
   const removal = kept[last];
@@ -5680,10 +5890,17 @@ async function readLandingClearance({ entry, headSha, events, guard, fetchers, a
   const approval = guard.authorizedApprovalVerdict(reviewsAsLanded(reviews.filter((r) => before(r?.submitted_at)), events, landed), headSha);
   if (approval.state === 'approved') return { settled: { state: 'cleared', by: 'review', who: approval.approvers, headSha } };
   // The merge's own terminal removal, up to `MERGE_QUEUE_REMOVAL_WINDOW_MS` before `merged_at`, is not the newest
-  // queue event the queue read (`timelineAsQueued`).
-  const queued = timelineAsQueued(events, landed, { enqueueEvent: guard.ENQUEUE_EVENT, dequeueEvent: guard.DEQUEUE_EVENT });
-  const enqueue = guard.authorizedEnqueueVerdict(guard.enqueuerFromTimeline(queued));
-  if (enqueue.state === 'authorized') return { settled: { state: 'cleared', by: 'enqueue', who: [enqueue.login], headSha } };
+  // queue event the queue read (`timelineAsQueued`); reviews are cut by `submitted_at`, so a void is seen.
+  const queued = timelineAsQueued(events, landed, { enqueueEvent: guard.ENQUEUE_EVENT, dequeueEvent: guard.DEQUEUE_EVENT, reviewedEvent: guard.REVIEWED_EVENT });
+  // ⭐ The guard's own verdict (maintainer ruling 7950930396): this entry's enqueuer, else an earlier authorized
+  // enqueue that stands on any head (`basis: 'standing'`), so a landing the queue cleared on a standing click is the
+  // maintainer's merge, never a seat's BREACH. ⛔ A standing basis read without the reviewed-event name could not
+  // see a void, so it clears nothing and the record decides.
+  const enqueue = guard.enqueueVerdictFromTimeline(queued);
+  const voidReadable = enqueue.basis !== 'standing' || typeof guard.REVIEWED_EVENT === 'string';
+  if (enqueue.state === 'authorized' && voidReadable) {
+    return { settled: { state: 'cleared', by: 'enqueue', who: [enqueue.login], basis: enqueue.basis ?? 'entry', headSha } };
+  }
   return { landed };
 }
 
@@ -6052,7 +6269,7 @@ export function armCell(entry) {
   if (a.state === 'pass') return `\n      ✅ low-risk arm landing${head}: same-head at-tier PASS record ${a.record?.where ?? ''} comment ${a.record?.id ?? '(no id)'}${unbound}${ignored}`;
   if (a.state === 'breach' && a.stage === true) return `\n      ⛔ BREACH — low-risk arm landing${head} on a record stage that reads Tier H: ${a.reason}${ignored}`;
   if (a.state === 'breach') return `\n      ⛔ BREACH — low-risk arm landing${head} WITHOUT a same-head at-tier PASS record: ${a.reason}${ignored}`;
-  if (a.state === 'cleared') return `\n      low-risk arm: its pull-read conditions held${head}, cleared by an authorized ${a.by === 'review' ? 'approval' : 'enqueue'} (${(a.who ?? []).join(', ')}) before the record was read — the maintainer's merge`;
+  if (a.state === 'cleared') return `\n      low-risk arm: its pull-read conditions held${head}, cleared by an authorized ${a.by === 'review' ? 'approval' : a.basis === 'standing' ? 'standing enqueue' : 'enqueue'} (${(a.who ?? []).join(', ')}) before the record was read — the maintainer's merge`;
   if (a.state === 'not-measured') return `\n      ⚠️  low-risk arm NOT MEASURED${head} — ${a.reason}; listed here, unjudged`;
   const reasons = a.reasons ?? [];
   const unread = (a.unread ?? []).length > 0 ? `; settled without the unread ${a.unread.join('; ')}` : '';
@@ -6069,7 +6286,7 @@ export function ruleChangeCell(entry) {
   const lead = '`.claude/**` declaration split';
   if (r.state === 'pass') return `\n      ✅ ${lead} landing${head}${said}: verified by the same-head at-tier PASS record ${r.record?.where ?? ''} comment ${r.record?.id ?? '(no id)'}${ignored}`;
   if (r.state === 'breach') return `\n      ⛔ BREACH — ${lead} landing${head}${said} WITHOUT a same-head at-tier PASS record that verifies it: ${r.reason}${ignored}`;
-  if (r.state === 'cleared') return `\n      ${lead}${said}${head}: cleared by an authorized ${r.by === 'review' ? 'approval' : 'enqueue'} (${(r.who ?? []).join(', ')}) before the record was read — the maintainer's merge`;
+  if (r.state === 'cleared') return `\n      ${lead}${said}${head}: cleared by an authorized ${r.by === 'review' ? 'approval' : r.basis === 'standing' ? 'standing enqueue' : 'enqueue'} (${(r.who ?? []).join(', ')}) before the record was read — the maintainer's merge`;
   if (r.state === 'not-measured') return `\n      ⚠️  ${lead} NOT MEASURED${head} — ${r.reason}; listed here, unjudged`;
   if (r.state === 'unbound') return `\n      ${lead}${said}${head}: its landed tree predates the split, so its queue read the row's raw Tier S — unjudged here, listed with the maintainer's merges`;
   const reasons = r.reasons ?? [];
@@ -6906,7 +7123,7 @@ function rootFromArgs(args) {
  * leave two readings of the same register in circulation, which is the shape
  * the card is about. `--self-test` pins the identity end to end.
  */
-async function emitVerdict(paths, args, derivation = null, size = null, intake = null, repo = undefined, workflowDiff = null, lowRisk = null) {
+async function emitVerdict(paths, args, derivation = null, size = null, intake = null, repo = undefined, workflowDiff = null, lowRisk = null, readNarrowed = null) {
   let verdict = testVerdict(paths, { repo, size, ...(intake ?? {}), workflowDiff, lowRisk });
   // The provenance-aware exceptions (#9866 + #11705): recompute only when a
   // registered path is actually among the hits, so every other run stays the
@@ -6920,11 +7137,13 @@ async function emitVerdict(paths, args, derivation = null, size = null, intake =
       await recomputeProvenanceFor(rootFromArgs(args), hitsByEntry, { allPaths: paths }),
     );
   }
+  // The narrowed leg: `--pr` alone hands a reader.
+  if (readNarrowed !== null) verdict = { ...verdict, narrowed: await readNarrowed(pathsAfterLift(paths, verdict)) };
   if (args.includes('--json')) console.log(JSON.stringify(derivation ? { ...verdict, derivation } : verdict, null, 2));
-  else console.log(renderTestVerdict(verdict));
-  // Either limb exits on the GOVERNED code (header: the SIZE predicate) — one
-  // code, so every caller that routes 3 to the human terminal routes both.
-  return landsByHumanMerge(verdict) ? EXIT_TEST_GOVERNED : EXIT_TEST_NOT_GOVERNED;
+  else console.log(renderTestVerdict(verdict) + renderNarrowedLines(verdict.narrowed));
+  // Any limb exits on the GOVERNED code (header: the SIZE predicate, the NARROWED leg) — one
+  // code, so every caller that routes 3 to the human terminal routes them all.
+  return landsByHumanMerge(verdict) || verdict.narrowed?.refuses === true ? EXIT_TEST_GOVERNED : EXIT_TEST_NOT_GOVERNED;
 }
 
 /** The two flags the SIZE limb takes from a caller, and the words for a half pair. */
@@ -7048,6 +7267,7 @@ async function runTestMode(args) {
   console.error(CALLER_DERIVED_NOTE);
   if (flags.size) console.error(CALLER_SIZED_NOTE);
   console.error(checkoutRepoNote(where));
+  console.error(NARROWING_NOT_ASKED_NOTE);
   return await emitVerdict(paths, args, null, flags.size, null, where.repo);
 }
 
@@ -7082,6 +7302,7 @@ async function runBranchMode(args) {
   }
   if (!args.includes('--json')) console.log(renderDerivation(derived.derivation));
   console.error(checkoutRepoNote(where));
+  console.error(NARROWING_NOT_ASKED_NOTE);
   // The `workflows` split reads the same merge-base range the path list came from.
   const workflowDiff = derived.paths.some((p) => p.startsWith(WORKFLOWS_PREFIX))
     ? readWorkflowDiff({ paths: derived.paths, base: derived.derivation.mergeBase, head: derived.derivation.refSha, git: (argv) => git(root, argv) })
@@ -7174,6 +7395,8 @@ async function runPullMode(args) {
   // ⭐ The arm's record stage: the readers load and the threads are read only when the stage is pending, over the
   // channel that read the PR (a token rides only on the env-token channel, as the sweep's arm leg sends it).
   const sameCheckout = target.slug === selfSlug;
+  const token = derived.derivation.channel === 'env-token' ? process.env.GITHUB_TOKEN || process.env.GH_TOKEN || null : null;
+  const api = { ...apiContext(process.env), slug: target.slug, token };
   const staged = await pullRecordStage({
     lowRisk,
     paths: derived.paths,
@@ -7182,14 +7405,31 @@ async function runPullMode(args) {
     pullHead: derived.pullHead,
     derivation: derived.derivation,
     readers: () => loadArmReaders(),
-    fetchers: (guard) => {
-      const token = derived.derivation.channel === 'env-token' ? process.env.GITHUB_TOKEN || process.env.GH_TOKEN || null : null;
-      const api = { ...apiContext(process.env), slug: target.slug, token };
-      return { fetchComments: guard.makeCommentReader(api), fetchLabels: guard.makeLabelReader(api), fetchTimeline: guard.makeTimelineReader(api) };
-    },
+    fetchers: (guard) => ({ fetchComments: guard.makeCommentReader(api), fetchLabels: guard.makeLabelReader(api), fetchTimeline: guard.makeTimelineReader(api) }),
     runGit: sameCheckout ? checkoutGitReader(root) : null,
   });
-  return await emitVerdict(derived.paths, args, derived.derivation, derived.size, { fork: derived.fork, checks: derived.checks }, repo, workflowDiff, staged);
+  return await emitVerdict(derived.paths, args, derived.derivation, derived.size, { fork: derived.fork, checks: derived.checks }, repo, workflowDiff, staged, (landed) => readPullNarrowed(derived, landed, { repo, root, sameCheckout, api }));
+}
+
+/** `--pr`'s wiring of the narrowed leg: the guard, the changeset texts at the head, and the readers of the channel that read the PR. */
+async function readPullNarrowed(derived, paths, { repo, root, sameCheckout, api }) {
+  const { headSha, baseSha, pull, channel: channelId } = derived.derivation;
+  const asked = repo === SELF_REPO_ID; // any other repository spends nothing: `pullNarrowedReading` says why
+  const holdsHead = sameCheckout && tryGit(root, ['cat-file', '-e', `${headSha}^{commit}`]).ok;
+  const channel = attributionChannels(process.env).find((c) => c.id === channelId);
+  const contentsUrl = (path) => `${api.apiUrl}/repos/${api.slug}/contents/${path.split('/').map(encodeURIComponent).join('/')}?ref=${headSha}`;
+  const texts = asked ? await headChangesetTexts({ paths, gone: derived.goneAtHead, readContents: holdsHead ? null : (path) => fetchJsonOver(fetch, contentsUrl(path), channel) }) : new Map();
+  return pullNarrowedReading({
+    repo,
+    leg: asked ? await loadGuardExports(NARROWED_READER_EXPORTS) : null,
+    object: derived.pullObject,
+    pull,
+    paths,
+    headSha,
+    baseSha,
+    api,
+    runGit: headChangesetGit({ texts, headSha, runGit: sameCheckout ? checkoutGitReader(root) : null }),
+  });
 }
 
 /**
@@ -10699,6 +10939,17 @@ async function selfTest() {
     sizeLimbFires(sizeVerdict(overSize, enqueued('unauthorized', 'objectstack-fleet[bot]'))) === true &&
       sizeLimbFires(sizeVerdict(overSize, enqueued('undetermined', null))) === true &&
       sizeLiftFrom({ state: 'unapproved', approvals: [], enqueue: { state: 'authorized', login: '' } }) === null);
+  // The STANDING basis rides the lift (maintainer ruling 2026-12-22, ruling record 7950930396; the L2 review's S1):
+  // its own ruling, the account that made THIS entry, and words that never present the earlier click as this entry's.
+  const standingLift = sizeVerdict(overSize, authorizedVerdict([], { enqueue: { state: 'authorized', basis: 'standing', login: 'os-zhuang', at: '2026-12-21T21:56:46Z', entry: { state: 'unauthorized', login: 'objectstack-fleet[bot]', reason: null } } })).lifted;
+  const undeterminedEntryLift = sizeLiftFrom(authorizedVerdict([], { enqueue: { state: 'authorized', basis: 'standing', login: 'os-zhuang', at: null, entry: { state: 'undetermined', login: null, reason: 'the newest queue event is a removal' } } }));
+  assert('⭐ a-STANDING-enqueue-lift-carries-its-basis-THIS-entrys-enqueuer-and-the-2026-12-22-ruling-and-says-so',
+    standingLift?.enqueuedBy?.basis === 'standing' && standingLift.enqueuedBy.entry?.login === 'objectstack-fleet[bot]' && standingLift.ruling === SIZE_STANDING_LIFT_RULING &&
+      /ruling record 7950930396/.test(SIZE_STANDING_LIFT_RULING) &&
+      renderLiftApprovals(standingLift) === 'os-zhuang (a STANDING enqueue at 2026-12-21T21:56:46Z, an EARLIER entry; this entry was made by objectstack-fleet[bot])' &&
+      renderLiftApprovals(undeterminedEntryLift) === 'os-zhuang (a STANDING enqueue, an EARLIER entry; this entry\'s enqueuer is UNDETERMINED (the newest queue event is a removal))' &&
+      liftedByEnqueue.lifted.enqueuedBy.basis === 'entry' && liftedByEnqueue.lifted.enqueuedBy.entry === null,
+    JSON.stringify(standingLift));
   assert('an-authorized-APPROVAL-is-the-lift-read-first-even-with-an-authorized-enqueue-beside-it',
     sizeLiftFrom(authorizedVerdict([{ login: 'os-zhuang', commitId: LIFT_SHA }], { enqueue: { state: 'authorized', login: 'os-zhuang' } })).ruling === SIZE_LIFT_RULING);
   assert('an-approval-under-the-line-lifts-nothing-because-there-is-nothing-to-lift',
@@ -11720,7 +11971,8 @@ async function selfTest() {
     assert('⛔ a-pull-closed-UNMERGED-is-never-PASS', await breach({ attribution: { ...LANDING, mergedAt: null } }, /is not merged/) === true);
     // #33711 S1: the guard's order — an authorized approval, then an authorized enqueue, then the record.
     const APPROVED = (login, at = '2026-11-15T04:10:00Z') => ({ id: 1, state: 'APPROVED', user: { login }, commit_id: HEAD, submitted_at: at });
-    const cleared = async (over, by) => { const v = await run(over); return v?.state === 'cleared' && v.by === by ? true : JSON.stringify(v); };
+    // `basis` (enqueue only): `entry` when this entry's own enqueuer cleared it, `standing` when an earlier authorized click did.
+    const cleared = async (over, by, basis = null) => { const v = await run(over); return v?.state === 'cleared' && v.by === by && (basis === null || v.basis === basis) ? true : JSON.stringify(v); };
     assert('⭐ an-authorized-APPROVAL-before-the-landing-clears-it-the-maintainers-merge-not-a-BREACH', await cleared({ prRows: [], reviews: [APPROVED('os-zhuang')] }, 'review') === true);
     // The timeline a queue merge leaves: the removal shares the merge's instant (measured on #33555, #33632 and
     // #33616) or sits `MERGE_QUEUE_REMOVAL_WINDOW_MS` (1 s) before it (all twelve BREACH rows of #34178; `QUEUED_EARLY`).
@@ -11740,26 +11992,54 @@ async function selfTest() {
       { event: 'removed_from_merge_queue', actor: { login: by }, created_at: new Date(Date.parse(MERGED_AT) - gap * 1000).toISOString().replace('.000Z', 'Z') },
       { event: 'merged', actor: { login }, created_at: MERGED_AT },
     ];
-    assert('⭐ WINDOW the-queues-own-removal-ONE-SECOND-before-merged_at-is-not-the-newest-queue-event-an-authorized-ENQUEUE-clears-it',
-      MERGE_QUEUE_REMOVAL_WINDOW_MS === 1000 && await cleared({ prRows: [], events: QUEUED_EARLY('os-zhuang') }, 'enqueue') === true);
+    assert('⭐ WINDOW the-queues-own-removal-ONE-SECOND-before-merged_at-is-not-the-newest-queue-event-an-authorized-ENQUEUE-clears-it-as-THIS-entry',
+      MERGE_QUEUE_REMOVAL_WINDOW_MS === 1000 && await cleared({ prRows: [], events: QUEUED_EARLY('os-zhuang') }, 'enqueue', 'entry') === true);
     assert('control-WINDOW the-equal-instant-removal-still-clears-and-a-seat-enqueue-on-the-one-second-shape-clears-nothing',
       await cleared({ prRows: [], events: QUEUED('os-zhuang') }, 'enqueue') === true &&
       await breach({ prRows: [], events: QUEUED_EARLY('objectstack-fleet[bot]') }, /no `## Contract review` record/) === true &&
       (await run({ events: QUEUED_EARLY('objectstack-fleet[bot]') }))?.state === 'pass');
-    assert('⛔ WINDOW a-queue-removal-OUTSIDE-the-window-stays-undetermined-the-record-decides',
-      await breach({ prRows: [], events: QUEUED_EARLY('os-zhuang', { gap: 2 }) }, /no `## Contract review` record/) === true &&
-      await breach({ prRows: [], events: QUEUED_EARLY('os-zhuang', { gap: 60 }) }, /no `## Contract review` record/) === true);
-    assert('⛔ WINDOW a-removal-inside-the-window-by-ANOTHER-actor-stays-undetermined-the-record-decides',
-      await breach({ prRows: [], events: QUEUED_EARLY('os-zhuang', { by: 'os-zhuang' }) }, /no `## Contract review` record/) === true &&
-      await breach({ prRows: [], events: QUEUED_EARLY('os-zhuang', { by: 'objectstack-fleet[bot]' }) }, /no `## Contract review` record/) === true);
+    // ⚖️ Ruling 7950930396: the entry reading an out-of-window or foreign removal leaves undetermined is no longer the
+    // whole enqueue leg — the authorized click before that removal STANDS (`basis: 'standing'`), as the guard reads it.
+    // A seat's add on the same shapes stands for nothing, so the record decides.
+    assert('⛔ WINDOW a-queue-removal-OUTSIDE-the-window-leaves-THIS-entry-undetermined-only-a-STANDING-authorized-click-clears-it',
+      await cleared({ prRows: [], events: QUEUED_EARLY('os-zhuang', { gap: 2 }) }, 'enqueue', 'standing') === true &&
+      await cleared({ prRows: [], events: QUEUED_EARLY('os-zhuang', { gap: 60 }) }, 'enqueue', 'standing') === true &&
+      await breach({ prRows: [], events: QUEUED_EARLY('objectstack-fleet[bot]', { gap: 2 }) }, /no `## Contract review` record/) === true);
+    assert('⛔ WINDOW a-removal-inside-the-window-by-ANOTHER-actor-leaves-THIS-entry-undetermined-only-a-STANDING-authorized-click-clears-it',
+      await cleared({ prRows: [], events: QUEUED_EARLY('os-zhuang', { by: 'os-zhuang' }) }, 'enqueue', 'standing') === true &&
+      await cleared({ prRows: [], events: QUEUED_EARLY('os-zhuang', { by: 'objectstack-fleet[bot]' }) }, 'enqueue', 'standing') === true &&
+      await breach({ prRows: [], events: QUEUED_EARLY('objectstack-fleet[bot]', { by: 'os-zhuang' }) }, /no `## Contract review` record/) === true);
     // The #33355 and #33394 shape: an earlier entry the queue ejected, then a re-add, then the merge's own removal.
     const EJECTED = (login) => [
       { event: 'added_to_merge_queue', actor: { login }, created_at: '2026-11-15T03:00:00Z' },
       { event: 'removed_from_merge_queue', actor: { login: MERGE_QUEUE_BOT }, created_at: '2026-11-15T03:30:00Z' },
     ];
-    assert('⭐ WINDOW after-an-earlier-ejection-the-RE-ADD-is-read-its-enqueuer-decides-never-the-first-add',
-      await cleared({ prRows: [], events: QUEUED_EARLY('os-zhuang', { before: EJECTED('objectstack-fleet[bot]') }) }, 'enqueue') === true &&
-      await breach({ prRows: [], events: QUEUED_EARLY('objectstack-fleet[bot]', { before: EJECTED('os-zhuang') }) }, /no `## Contract review` record/) === true);
+    // ⚖️ FLIPPED ON PURPOSE by maintainer ruling 7950930396 (「算,任何提交都算」): this case pinned that a seat's re-add
+    // after the maintainer's ejected entry was a BREACH. The maintainer's earlier click now STANDS on any head, so the
+    // queue cleared that landing on it and the audit reads the maintainer's merge (`basis: 'standing'`).
+    assert('⭐ WINDOW after-an-earlier-ejection-the-RE-ADD-is-read-first-and-a-seat-re-add-rides-the-maintainers-STANDING-click',
+      await cleared({ prRows: [], events: QUEUED_EARLY('os-zhuang', { before: EJECTED('objectstack-fleet[bot]') }) }, 'enqueue', 'entry') === true &&
+      await cleared({ prRows: [], events: QUEUED_EARLY('objectstack-fleet[bot]', { before: EJECTED('os-zhuang') }) }, 'enqueue', 'standing') === true &&
+      (await run({ prRows: [], events: QUEUED_EARLY('objectstack-fleet[bot]', { before: EJECTED('os-zhuang') }) }))?.who?.[0] === 'os-zhuang');
+    // The void (ruling 7950930396, as for an APPROVED review): the approver's LATER request for changes. A `reviewed`
+    // timeline event carries `submitted_at` and no `created_at` (measured on #38404 and #34812), so the cut keeps it by
+    // `submitted_at` — without that, every review would drop and a voided click would still clear.
+    const REVIEWED = (login, state, at) => ({ event: 'reviewed', id: 9, state, user: { login }, submitted_at: at });
+    const RE_QUEUED = (...between) => QUEUED_EARLY('objectstack-fleet[bot]', { before: [...EJECTED('os-zhuang'), ...between] });
+    assert('⛔ STANDING a-standing-click-the-approver-VOIDED-with-a-later-request-for-changes-is-still-a-BREACH',
+      await breach({ prRows: [], events: RE_QUEUED(REVIEWED('os-zhuang', 'changes_requested', '2026-11-15T03:45:00Z')) }, /no `## Contract review` record/) === true &&
+      await breach({ prRows: [], events: RE_QUEUED(REVIEWED('os-zhuang', 'dismissed', '2026-11-15T03:45:00Z')) }, /no `## Contract review` record/) === true &&
+      (await run({ events: RE_QUEUED(REVIEWED('os-zhuang', 'changes_requested', '2026-11-15T03:45:00Z')) }))?.state === 'pass');
+    assert('control-STANDING the-void-must-be-the-approvers-own-and-submitted-BEFORE-the-landing',
+      await cleared({ prRows: [], events: RE_QUEUED(REVIEWED('os-someone', 'changes_requested', '2026-11-15T03:45:00Z')) }, 'enqueue', 'standing') === true &&
+      await cleared({ prRows: [], events: [...RE_QUEUED(), REVIEWED('os-zhuang', 'changes_requested', '2026-11-15T06:00:00Z')] }, 'enqueue', 'standing') === true &&
+      await cleared({ prRows: [], events: RE_QUEUED(REVIEWED('os-zhuang', 'commented', '2026-11-15T03:45:00Z')) }, 'enqueue', 'standing') === true);
+    assert('⛔ STANDING a-guard-that-names-no-reviewed-event-clears-no-STANDING-click-the-record-decides-and-THIS-entry-still-clears', await (async () => {
+      const blind = { ...readers, guard: { ...readers.guard, REVIEWED_EVENT: undefined } };
+      return typeof readers.guard.REVIEWED_EVENT === 'string' &&
+        await breach({ prRows: [], rd: blind, events: RE_QUEUED() }, /no `## Contract review` record/) === true &&
+        await cleared({ prRows: [], rd: blind, events: QUEUED_EARLY('os-zhuang') }, 'enqueue', 'entry') === true;
+    })());
     assert('⛔ WINDOW timelineAsQueued-drops-only-the-terminal-queue-bot-removal-in-the-window-and-names-that-are-not-strings-drop-nothing', (() => {
       const names = { enqueueEvent: readers.guard.ENQUEUE_EVENT, dequeueEvent: readers.guard.DEQUEUE_EVENT };
       const landed = Date.parse(MERGED_AT);
@@ -11778,6 +12058,27 @@ async function selfTest() {
         timelineAsQueued(null, landed, names).length === 0
         ? true : JSON.stringify({ names, early: kinds(early), unnamed: kinds(unnamed) });
     })() === true);
+    assert('⭐ WINDOW timelineAsQueued-cuts-a-reviewed-event-by-submitted_at-and-without-the-name-drops-it-as-undated', (() => {
+      const named = { enqueueEvent: readers.guard.ENQUEUE_EVENT, dequeueEvent: readers.guard.DEQUEUE_EVENT, reviewedEvent: readers.guard.REVIEWED_EVENT };
+      const landed = Date.parse(MERGED_AT);
+      const kinds = (evs) => evs.map((e) => e.event).join(',');
+      const early = { event: 'reviewed', state: 'changes_requested', user: { login: 'os-zhuang' }, submitted_at: '2026-11-15T03:45:00Z' };
+      const late = { ...early, submitted_at: '2026-11-15T06:00:00Z' };
+      const evs = [...EJECTED('os-zhuang'), early, late];
+      return named.reviewedEvent === 'reviewed' &&
+        kinds(timelineAsQueued(evs, landed, named)) === 'added_to_merge_queue,removed_from_merge_queue,reviewed' &&
+        timelineAsQueued(evs, landed, named)[2] === early &&
+        kinds(timelineAsQueued(evs, landed, { ...named, reviewedEvent: undefined })) === 'added_to_merge_queue,removed_from_merge_queue' &&
+        timelineAsQueued([{ ...early, submitted_at: null }, { ...early, submitted_at: 'not a date' }], landed, named).length === 2
+        ? true : JSON.stringify({ named: kinds(timelineAsQueued(evs, landed, named)) });
+    })() === true);
+    // The L2 review's S2, read by the audit: the void is decided by TIME, so a request for changes the list places
+    // BEFORE the maintainer's click but submitted after it still voids the click; one submitted before it does not;
+    // and an UNDATED one before the click is kept by the cut and voids it (fail closed).
+    assert('⛔ STANDING a-void-SUBMITTED-after-the-click-but-PLACED-before-it-still-voids-it-and-an-UNDATED-one-is-kept-and-voids-it',
+      await breach({ prRows: [], events: [REVIEWED('os-zhuang', 'changes_requested', '2026-11-15T03:10:00Z'), ...RE_QUEUED()] }, /no `## Contract review` record/) === true &&
+      await breach({ prRows: [], events: [REVIEWED('os-zhuang', 'changes_requested', null), ...RE_QUEUED()] }, /no `## Contract review` record/) === true &&
+      await cleared({ prRows: [], events: [REVIEWED('os-zhuang', 'changes_requested', '2026-11-15T02:00:00Z'), ...RE_QUEUED()] }, 'enqueue', 'standing') === true);
     assert('⛔ an-approval-AFTER-the-landing-or-by-an-unauthorized-account-clears-nothing',
       await breach({ prRows: [], reviews: [APPROVED('os-zhuang', '2026-11-15T06:00:00Z')] }, /no `## Contract review` record/) === true &&
       await breach({ prRows: [], reviews: [APPROVED('os-someone')] }, /no `## Contract review` record/) === true);
@@ -12156,9 +12457,12 @@ async function selfTest() {
       await state({ prRows: [], reviews: [APPROVED('os-zhuang', '2026-11-25T06:00:00Z')] }, 'breach', /no `## Contract review` record/) === true);
     // The split leg reads the same landing half: the queue's own removal one second before `merged_at` (#34178).
     const QUEUED_EARLY = (login, by = MERGE_QUEUE_BOT) => [QUEUED(login)[0], { event: 'removed_from_merge_queue', actor: { login: by }, created_at: '2026-11-25T04:59:59Z' }, QUEUED(login)[1]];
-    assert('⭐ WINDOW the-queues-own-removal-one-second-before-the-merge-leaves-an-authorized-enqueue-CLEARING-the-split-and-another-actors-does-not',
-      (await run({ prRows: [], events: QUEUED_EARLY('os-zhuang') }))?.by === 'enqueue' &&
-      await state({ prRows: [], events: QUEUED_EARLY('os-zhuang', 'os-zhuang') }, 'breach', /no `## Contract review` record/) === true &&
+    // ⚖️ Ruling 7950930396: another actor's removal leaves THIS entry undetermined, and the authorized click before it
+    // STANDS — cleared on `basis: 'standing'`; a seat's own add stands for nothing.
+    assert('⭐ WINDOW the-queues-own-removal-one-second-before-the-merge-leaves-an-authorized-enqueue-CLEARING-the-split-and-another-actors-leaves-only-the-STANDING-click',
+      (await run({ prRows: [], events: QUEUED_EARLY('os-zhuang') }))?.basis === 'entry' &&
+      (await run({ prRows: [], events: QUEUED_EARLY('os-zhuang', 'os-zhuang') }))?.basis === 'standing' &&
+      await state({ prRows: [], events: QUEUED_EARLY('os-zhuang', 'os-zhuang') }, 'cleared') === true &&
       await state({ prRows: [], events: QUEUED_EARLY('objectstack-fleet[bot]') }, 'breach', /no `## Contract review` record/) === true);
     // Tier H on what the pull shows: the maintainer's merge, with the split's own reasons.
     assert('⭐ a-body-declaring-yes-no-line-or-a-doubled-line-stays-on-the-maintainers-list-Tier-H',
@@ -12524,6 +12828,165 @@ async function selfTest() {
     }
   }
 
+  // ── the NARROWED leg, asked before the enqueue ───────────────────────────
+  //
+  // End to end: the real CLI, the REAL guard and its real recognisers, over a fake API. PR #42735's shape is the first
+  // row: no governed path, under the size line, a narrowing only a changeset declares. Then the halves on record, the
+  // pull that declares nothing, each reading that did not answer, and the pure pieces with a guard that is a stand-in.
+  battery('⭐ the NARROWED leg: `--pr` gives the queue guard\'s own answer before the enqueue');
+  {
+    const fxDir = mkdtempSync(join(tmpdir(), 'cgm-narrowed-'));
+    const root = join(fxDir, 'objectstack');
+    const g = (...rest) => execFileSync('git', ['-c', 'user.email=t@t.invalid', '-c', 'user.name=t', '-c', 'init.defaultBranch=main', '-c', 'commit.gpgsign=false', ...rest],
+      { cwd: existsSync(root) ? root : fxDir, encoding: 'utf8', env: gitFreeEnv(), stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+    const SLUG = 'objectstack-ai/objectstack';
+    const HEAD = 'e'.repeat(40);
+    const CS = '.changeset/lookup-filters.md';
+    const GONE = '.changeset/withdrawn.md';
+    const CODE = 'packages/lint/src/fixture.ts';
+    const changeset = (clause, kind) => `---\n'@objectstack/lint': minor\n---\n\nfix(lint): a fixture\n\nClause-②: ${clause}\nMetadata-protocol: ${kind}\n`;
+    const NARROW = changeset('no (narrowing)', 'narrowed');
+    const PLAIN = changeset('no', 'none');
+    const { CONTRACT_REVIEW_TIER_NAME: AT_TIER } = await import('./record-recognisers.mjs');
+    const armed = await loadArmReaders();
+    const RELAY = armed.recognisers?.trustedAuthors?.[0] ?? '(relay unread)';
+    const APPROVER = armed.guard?.GOVERNED_APPROVERS?.[0] ?? '(approver unread)';
+    const APPROVED = [{ user: { login: APPROVER }, state: 'APPROVED', commit_id: HEAD, submitted_at: '2026-12-22T09:00:00Z' }];
+    const PASS = [{ id: 900, created_at: '2026-12-22T08:00:00Z', user: { login: RELAY }, body: ['## Contract review', '', `Served-tier: \`${AT_TIER}\``, `Head-sha: \`${HEAD}\``, 'Reviewed-by: `session_01SEAT`', '', '**VERDICT: PASS**'].join('\n') }];
+    // One pull per run. `contents` answers a changeset's text (a string), or a status (a number); a thread is a list or a status.
+    let pr = {};
+    const reads = [];
+    const api = createServer((req, res) => {
+      const { pathname } = new URL(req.url, 'http://127.0.0.1');
+      reads.push(pathname);
+      const at = pathname.replace(/^\/repos\/[^/]+\/[^/]+/, '');
+      const slug = pathname.split('/').slice(2, 4).join('/');
+      let body = 404;
+      if (at === '/pulls/7') body = { number: 7, body: pr.body ?? 'A fixture.\n\nClause-②: no\nMetadata-protocol: none\n', user: { login: 'dev' }, labels: [], changed_files: pr.files.length, additions: 643, deletions: 198, head: { sha: pr.head ?? HEAD, ref: 'claude/fixture', repo: { full_name: slug } }, base: { ref: 'main', repo: { full_name: slug } } };
+      else if (at === '/pulls/7/files') body = pr.files;
+      else if (at.endsWith('/check-runs')) body = { total_count: 1 };
+      else if (at === '/pulls/7/reviews') body = pr.reviews ?? [];
+      else if (at === '/issues/7/timeline') body = pr.timeline ?? [];
+      else if (at === '/issues/7/comments') body = pr.comments ?? [];
+      else if (at.startsWith('/contents/')) {
+        const held = pr.contents?.[decodeURIComponent(at.slice('/contents/'.length))] ?? 404;
+        body = typeof held === 'string' ? { encoding: 'base64', content: Buffer.from(held).toString('base64') } : held;
+      }
+      res.writeHead(typeof body === 'number' ? body : 200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(typeof body === 'number' ? { message: 'no' } : body));
+    });
+    const file = (filename, status = 'added') => ({ filename, status });
+    try {
+      await new Promise((ok, fail) => {
+        api.once('error', fail);
+        api.listen(0, '127.0.0.1', ok);
+      });
+      api.unref();
+      g('init', '-q', root);
+      g('remote', 'add', 'origin', `https://github.com/${SLUG}.git`);
+      const ask = (over, argv = ['--pr', '7']) => new Promise((done) => {
+        pr = { files: [file(CODE, 'modified'), file(CS)], contents: { [CS]: NARROW }, ...over };
+        reads.length = 0;
+        const child = spawn(process.execPath, [scriptPath, ...argv, '--root', root], {
+          env: { ...process.env, [PROXY_REARM_GUARD]: '1', GITHUB_API_URL: `http://127.0.0.1:${api.address().port}`, GITHUB_TOKEN: '', GH_TOKEN: '', PM_SWEEP_REPO: '', NO_PROXY: '127.0.0.1,localhost', no_proxy: '127.0.0.1,localhost' },
+          stdio: ['ignore', 'pipe', 'pipe'],
+          timeout: 60_000,
+        });
+        let out = '';
+        let err = '';
+        child.stdout.on('data', (c) => { out += c; });
+        child.stderr.on('data', (c) => { err += c; });
+        child.on('error', (e) => done({ status: null, out, err: `${err}${e?.message ?? e}`, reads: [...reads] }));
+        child.on('close', (status) => done({ status, out, err, reads: [...reads] }));
+      });
+      const said = (r) => `status=${r.status} reads=${JSON.stringify(r.reads)} out=${r.out.slice(0, 1500)} err=${r.err.slice(-300)}`;
+      const ORDINARY = 'ordinary queue landing applies';
+      const contentsRead = (r) => r.reads.filter((u) => u.includes('/contents/')).length;
+
+      const refused = await ask({});
+      assert('⭐ the-shape-of-PR-42735-no-governed-path-841-lines-a-narrowing-only-in-a-changeset-exits-3-and-is-never-told-ordinary-queue-landing-applies',
+        refused.status === EXIT_TEST_GOVERNED && !refused.out.includes(ORDINARY) && refused.out.includes('the DECLARED NARROWING decides this PR') && refused.out.includes('DO NOT ENQUEUE') && refused.out.includes(`\`${CS}\`: Metadata-protocol: narrowed`), said(refused));
+      assert('⭐ and-what-is-missing-is-named-both-halves-in-the-guards-words-with-the-approval-or-the-ruled-arm-still-owed',
+        refused.out.includes('no authorized APPROVED review is on record') && refused.out.includes('no `## Contract review` record names its current head') && refused.out.includes('an authorized APPROVED review, or the ruled-narrowing arm in its place'), said(refused));
+      const refusedJson = JSON.parse((await ask({}, ['--pr', '7', '--json'])).out);
+      assert('--json-carries-the-same-answer-in-narrowed-with-the-guards-own-exit-code-while-the-path-tier-and-size-answers-stay-as-they-read',
+        refusedJson.narrowed?.refuses === true && refusedJson.narrowed.measured === true && refusedJson.narrowed.state === 'refused' && refusedJson.narrowed.guardExit === armed.guard.EXIT_REFUSED_NARROWED && refusedJson.governed === false && refusedJson.tier === null && refusedJson.size.exceeds === false, JSON.stringify(refusedJson.narrowed ?? null).slice(0, 600));
+      const edited = await ask({ files: [file(CODE, 'modified'), file(CS, 'modified')] });
+      assert('⭐ an-EDITED-changeset-another-pull-wrote-is-read-too-the-shape-of-PR-42455', edited.status === EXIT_TEST_GOVERNED && edited.out.includes('DO NOT ENQUEUE'), said(edited));
+
+      const cleared = await ask({ reviews: APPROVED, comments: PASS });
+      assert('⭐ the-same-pull-with-an-authorized-approval-and-a-PASS-record-on-its-head-reads-clear-on-exit-0',
+        cleared.status === EXIT_TEST_NOT_GOVERNED && cleared.out.includes(ORDINARY) && cleared.out.includes('both halves are on record') && !cleared.out.includes('DO NOT ENQUEUE'), said(cleared));
+      const half = await ask({ reviews: APPROVED });
+      assert('⛔ and-with-the-approval-alone-it-is-refused-for-the-record-and-the-words-say-the-human-half-is-on-record',
+        half.status === EXIT_TEST_GOVERNED && half.out.includes('The human half is on record; what is still owed is the contract review') && half.out.includes('no `## Contract review` record names its current head'), said(half));
+
+      const plain = await ask({ contents: { [CS]: PLAIN } });
+      const today = renderTestVerdict(testVerdict([CODE, CS], { repo: SELF_REPO_ID, size: { additions: 643, deletions: 198 }, fork: { measured: true, isFork: false, headRepo: SLUG, baseRepo: SLUG }, checks: { sha: HEAD, total: 1, reason: null } }));
+      assert('⭐ a-pull-that-declares-nothing-keeps-todays-words-to-the-byte-and-exit-0-for-one-extra-read-its-changeset',
+        plain.status === EXIT_TEST_NOT_GOVERNED && plain.out.endsWith(`${today}\n`) && today.includes(ORDINARY) && plain.reads.length === 4 && contentsRead(plain) === 1, said(plain));
+      const gone = await ask({ files: [file(CODE, 'modified'), file(GONE, 'removed')] });
+      assert('a-changeset-the-head-no-longer-holds-declares-nothing-and-costs-no-read', gone.status === EXIT_TEST_NOT_GOVERNED && gone.out.includes(ORDINARY) && gone.reads.length === 3, said(gone));
+
+      const unread = await ask({ contents: { [CS]: 502 } });
+      assert('⛔ an-UNREAD-changeset-is-NOT-MEASURED-and-never-a-pass-exit-3-the-path-named',
+        unread.status === EXIT_TEST_GOVERNED && !unread.out.includes(ORDINARY) && unread.out.includes('narrowing: NOT MEASURED') && unread.out.includes(`\`${CS}\` could not be read at`) && !unread.out.includes('DO NOT ENQUEUE'), said(unread));
+      const missing = await ask({ contents: {} });
+      assert('⛔ a-404-on-a-changeset-the-file-walk-says-the-head-holds-is-unread-too-never-a-deletion', missing.status === EXIT_TEST_GOVERNED && missing.out.includes('narrowing: NOT MEASURED'), said(missing));
+      const noThread = await ask({ reviews: APPROVED, comments: 502 });
+      assert('⛔ an-unread-record-thread-is-NOT-MEASURED-exit-3', noThread.status === EXIT_TEST_GOVERNED && noThread.out.includes('narrowing: NOT MEASURED') && noThread.out.includes('its contract-review record could not be read'), said(noThread));
+
+      const sibling = await ask({}, ['--pr', 'objectstack-ai/objectui#7']);
+      assert('another-repositorys-pull-is-not-asked-one-line-says-so-its-exit-stands-and-no-changeset-is-read',
+        sibling.status === EXIT_TEST_NOT_GOVERNED && sibling.out.includes('narrowing: NOT MEASURED — the narrowed leg is the queue guard of objectstack-ai/objectstack') && contentsRead(sibling) === 0, said(sibling));
+
+      // The head in this checkout: its text comes from git, on a real commit, and the API answers no contents read.
+      mkdirSync(join(root, '.changeset'));
+      writeFileSync(join(root, CS), NARROW, 'utf8');
+      g('add', '-A');
+      g('commit', '-qm', 'fix(lint): a fixture');
+      const local = await ask({ head: g('rev-parse', 'HEAD'), contents: {} });
+      assert('⭐ a-head-this-checkout-holds-is-read-with-git-and-costs-no-contents-read', local.status === EXIT_TEST_GOVERNED && local.out.includes('DO NOT ENQUEUE') && contentsRead(local) === 0, said(local));
+
+      const byList = await ask({}, ['--test', CODE, CS]);
+      assert('--test-has-no-body-to-read-and-says-so-on-stderr-its-stdout-says-nothing-of-it', byList.status === EXIT_TEST_NOT_GOVERNED && byList.err.includes(NARROWING_NOT_ASKED_NOTE) && !/narrow/i.test(byList.out) && byList.reads.length === 0, said(byList));
+    } catch (error) {
+      assert('the-narrowed-leg-fixture-could-be-built-and-run', false, String(error?.message ?? error).split('\n')[0]);
+    } finally {
+      api.closeAllConnections?.();
+      api.close();
+      rmSync(fxDir, { recursive: true, force: true });
+    }
+
+    // The pure pieces, the guard a stand-in: the answer is the guard's and nothing here can turn a non-answer into a pass.
+    const asked = [];
+    const standIn = (verdict) => ({ available: true, guard: { ...armed.guard, runNarrowedGuard: async (a) => { asked.push({ ...a, object: await a.fetchPull(7) }); return verdict; }, renderNarrowedVerdict: () => 'THE GUARD SAID SO' } });
+    const read = (leg, over = {}) => pullNarrowedReading({ repo: SELF_REPO_ID, leg, object: { body: 'b', user: { login: 'dev' }, head: { sha: HEAD, ref: 'claude/x' } }, pull: 7, paths: [CODE], headSha: HEAD, baseSha: 'b'.repeat(40), api: { apiUrl: 'http://127.0.0.1:1', slug: SLUG, token: null }, runGit: null, ...over });
+    const said7 = { conclusion: 'refused', refusalKind: 'narrowed', exitCode: 10, entries: [{ pr: 7, state: 'refused', declarations: [], reasons: ['r'], by: null }] };
+    const relayed = await read(standIn(said7));
+    assert('⭐ the-answer-is-the-guards-own-function-asked-the-merge_group-question-about-one-row-and-its-own-rendering',
+      relayed.refuses && relayed.measured && relayed.guardExit === 10 && relayed.report === 'THE GUARD SAID SO' && asked[0].event === 'merge_group' && JSON.stringify(asked[0].rows) === JSON.stringify([{ pr: 7, sha: HEAD, subject: '', paths: [CODE] }]) && asked[0].object.author === 'dev' && asked[0].baseRef === 'b'.repeat(40), JSON.stringify(relayed));
+    const nonAnswers = [
+      await read(standIn({ conclusion: 'not-applicable', entries: [] })),
+      await read(standIn({ conclusion: 'clear', entries: [{ pr: 7, state: 'something-new', declarations: [], reasons: [] }] })),
+      await read({ available: true, guard: { ...armed.guard, runNarrowedGuard: async () => { throw new Error('boom'); } } }),
+      await read(await loadGuardExports(NARROWED_READER_EXPORTS, async () => ({}))),
+      await read(null),
+    ];
+    assert('⛔ a-leg-that-judged-nothing-answered-a-state-this-file-does-not-know-threw-lost-an-export-or-never-loaded-refuses-as-NOT-MEASURED',
+      nonAnswers.every((r) => r.refuses === true && r.measured === false && renderNarrowedLines(r).includes('narrowing: NOT MEASURED')), JSON.stringify(nonAnswers.map((r) => [r.refuses, r.measured, r.reasons])));
+    assert('the-leg-loads-with-every-export-it-is-asked-through', (await loadGuardExports(NARROWED_READER_EXPORTS)).available === true);
+    assert('an-oversized-pull-still-says-the-SIZE-decides-with-the-legs-words-under-it-and-no-reading-prints-nothing',
+      renderNarrowedLines(relayed).includes('DO NOT ENQUEUE') && renderNarrowedLines(null) === '' && renderNarrowedLines({ state: 'not-declared' }) === '' && renderTestVerdict({ ...testVerdict([CODE], { repo: SELF_REPO_ID, size: { additions: 9000, deletions: 0 } }), narrowed: relayed }).includes('the SIZE decides this PR'));
+    assert('the-paths-handed-to-the-leg-are-the-queues-post-lift-rows-a-certified-regeneration-is-off-them-and-an-uncertified-one-is-not',
+      pathsAfterLift(['a', 'b', 'c'], { exceptions: [{ path: 'a', pureRegeneration: true }, { path: 'b', pureRegeneration: false }] }).join() === 'b,c' && pathsAfterLift(['a'], {}).join() === 'a');
+    const texts = await headChangesetTexts({ paths: [CODE, CS, GONE], gone: [GONE], readContents: async () => ({ ok: true, body: { encoding: 'none', content: '' } }) });
+    const reader = headChangesetGit({ texts, headSha: HEAD });
+    const throws = (argv) => { try { reader(argv); return null; } catch (error) { return error.message; } };
+    assert('⛔ the-git-reader-tells-a-deleted-changeset-from-an-unread-one-and-throws-on-anything-it-has-no-checkout-for',
+      [...texts.keys()].join() === [CS, GONE].join() && /carries no text/.test(throws(['show', `${HEAD}:${CS}`])) && reader(['ls-tree', HEAD, '--', CS]) !== '' && throws(['show', `${HEAD}:${GONE}`]) !== null && reader(['ls-tree', HEAD, '--', GONE]) === '' && /not in this checkout/.test(throws(['merge-base', 'a', 'b'])), JSON.stringify([...texts]));
+  }
+
   // ── The floor: every declared battery RAN, and ran its cases (#13489) ────
   //
   // Evaluated after every battery has had its chance and BEFORE the verdict, so
@@ -12537,7 +13000,7 @@ async function selfTest() {
     for (const failure of failures) console.error(`  • ${failure}`);
     process.exit(1);
   }
-  console.log(`✓ check-governed-merges --self-test: ${checked} assertions (the unified governed predicate + near misses, subject→PR spellings, window parsing, the #12633 landing window — the QS-7 regression pin in both directions, the topological close beyond the budget, the unproven-boundary EDGE, the listed-or-INCOMPLETE invariant over every fixture, the escalating floors, per-repo --since-ref resolution and its named fallback, and the window words — the replay fixtures, the five-repo resolution incl. absent/wrong-origin/relocated checkouts, the attribution channel chain + its proxy-transport re-arm plan and its one named fallback line, the three-way attribution column (resolved · every-channel-failed · NOT LOOKED UP, and the note pointer that belongs to the middle one alone), the --test pre-arm predicate, the generated-artifact provenance exception — the register's invariants incl. the RETIRED #9866 row staying retired (no row lifts anything under .claude/**, and the audit workflow is plainly governed again), a row with no recompute failing closed, lift/reject/absent-provenance semantics, the untouched mixed-diff rule, named-rows-not-a-class, the #11084 generator co-edit fence in both directions incl. a row with no instrument tree, and its render words — the #11705 generator-owned rows inside skills/** (a genuine generated file passes, the same path hand-edited does not, a path no generator declares is hand-authored content, per-row fences, and the enumeration read from the real generator), the exit table, the report wording pins, and the #13307 remote-reachability leg — the pure freshness verdicts in every branch (unreachable · a remote naming no commit · an unreadable local tip · a mirror behind its remote · the two-unreadable-shas degenerate case that must never read as a match), the report words in both directions (an unreachable repo never renders the tick, a reachable one still says a MEASURED zero, and a row with no remote reading never claims one), and the REAL prober on local bare-repo fixtures over the file transport — a live remote, a deleted one, the --exit-code branch, and a mirror the remote moved past — the #13423 identity leg (an origin no slug parses from refuses, pure and end-to-end, with audited reachable only through a parsed matching slug), the #13424 per-repo window resolution (a sibling-only pin resolves in its own repo, the self-only control still errors, and the end-to-end sibling-pin sweep reports instead of exiting 1), the #13307 sweep-code provenance line in all three branches, and the #13836 attribution set — every refusal carries its precondition category on the row, in the footer, and in --json; the shallow-clone path in both directions; and the run-1-vs-run-2 flip reproduced on real fixtures with zero local writes — and the live battery's own PREREQUISITE, asked before a single case runs: an uninstalled checkout refuses with the repo-wide NOT-MEASURED code end to end instead of reporting a shrunken battery, while the floor still names the battery, by itself, for a case that genuinely stopped registering) — and the #15406 replay of PR #15284: the sweep still CLASSIFIES a certified regeneration as a governed merge and still lists it, its row now names the register row it does not recompute and where certification is recorded, and the --test head no longer reports a post-lift zero as if nothing had hit the register — and the #17003 derivation set: the Link walk that ends on rel=next rather than on a short page, a rename reaching the predicate as BOTH of its paths, a walk the PR's own count contradicts refusing rather than answering on a subset, a channel chosen once and never spliced mid-walk, every --branch leg on an injected git incl. the uncomputable merge base that REFUSES instead of falling back to two-dot, and the card's own reproduction run end to end on a real repo — a branch behind a main that has since touched a governed path answers GOVERNED two-dot and NOT governed three-dot, a rename out of a governed path is a hit only because the diff is taken --no-renames, the merge-base refusal prints no verdict at all, and the verdict is byte-identical through --branch and through --test on the same list. — and the #18055 banner set: the INCOMPLETE banner is BUILT on the attribution-failure path instead of throwing while it is built, it still returns EXIT_INCOMPLETE, the proxy hint renders from the plan the sweep now binds and stays empty both when the plan says no hint and when the incompleteness is not about attribution, and a real sweep whose every attribution channel fails prints the banner on STDERR and exits 2 — and the #19133 landing tiers: every register row carries H or S, Tier S is exactly the .claude/** row, a list is S only when every governed path is S (empty or ungoverned answers H), the verdict line and --json carry the tier while both tiers share exit 3, and the tier is recomputed on the lifted slice. — and the 2026-09-18 SIZE predicate: the ruled line, 3,000 since the maintainer's 2026-10-09 word, declared once and pinned on both sides and on the PR that prompted it; the number read off --pr's own GET (its absence a refusal), off --branch's --numstat on the range it lists (binary files at zero, a failed read a refusal), or off --additions/--deletions handed to --test (half a pair refused, the pair refused where the mode reads it itself); NOT MEASURED said on stdout when nothing read it; a certified regeneration lifting the path and not the size; and the verdict still ONE emitter — the governed code for either limb, byte-identical across --branch and --test on the same list and numbers. — and the #18989 guard set: the re-exec guard is the CALLER's name — the default is still this file's own, a caller that names its own guard is suppressed by that one alone, and the patrol's name does not silence this file any more — a suppressed run SPEAKS, naming the variable to unset, the 401 the silence would be read as and the proxy the request was supposed to take, while the Actions-runner leg stays inert and an already-flagged run is still answered by the FLAG; and the plan is declared a MIRROR pinned to its OWNER's source: the patrol's spelling, the patrol's own caller-guard parameter, and the module-scope await that is the measured REASON this is a copy rather than an import. — and the #19036 audit half: the sweep classifies on the SAME predicate the queue and the pre-check answer with (\`landsByHumanMerge\` on \`testVerdict\`), the size read LOCALLY off the landed diff by one \`git diff-tree --numstat\` per mainline commit that also lists its paths (byte-identical to the old \`--name-only\` list, a merge commit read against its first parent, a binary row at zero), so an oversized landing with NO governed path is an entry on the size limb alone — counted apart in the head, listed with the ⛔ SIZE row and the same attribution column, GitHub's pair printed beside the landed number only when it differs, exactly the threshold NOT listed, a governed AND oversized row carrying both limbs, a row classified with no size rendering as it did — and a REAL sweep over a fixture repo listing the over-by-one landing and not the at-threshold one, on stdout and in --json. — and the 2026-09-21 FORK predicate: a fork head (or a deleted fork repo) lands by human merge through the Tier H terminal with its own reason sentence, a same-repo head changes nothing on either tier, --test / --branch say NOT MEASURED for a head they cannot see, ZERO check runs read NOT MEASURED and never green, and both readings ride --pr's own GET. — and the closed argv: each mode reads a closed flag set and refuses every other on exit 1 (an unknown flag, another mode's flag, an equals spelling, a --repo, which prescribes the qualified --pr spelling), a bare --pr beside a PM_SWEEP_REPO naming another repository is refused with both qualified spellings, and the card's own invocation table replayed against a recording fake API: every refusal READS NOTHING, the qualified spelling answers from the repository it names, byte-identical with PM_SWEEP_REPO set. — and the #30718 rename-aware size: --branch and the sweep count a moved file by its \`-M\` numstat, as GitHub does (a 400-line move with one edit reads +1 / -1 over one file, a \`diff.renames=false\` config notwithstanding), while both PATH lists keep \`--no-renames\` and so still carry both paths. — and the weekly audit card's readings (#33814), each pinned with its control: a PR-less governed landing reads NOT MEASURED, a carried row names the state this run read it in, the body is fitted under the issue-body limit with its counts taken on the card, a close rules only when its event's actor is an authorized approver and it names no commit (an app object or an absent app key rules nothing) and every such card within the horizon counts, the section reader ignores fences (closed only by their own marker, an unclosed one reported), counts stray rows and stops at the last footer, and every BREACH row that does not fit is named. — and the git reader this file hands the guard's readers carries STDIN: on real git, \`check-attr --stdin\` answers each path it is handed, a moved path not routed \`merge=os-regen\` reads unexplained through \`--pr\`'s and the sweep's handoffs, and a read with no input keeps stdin ignored. — and the register a merge landed under: on a real repository, a merge that drops register rows and edits the surface they governed is listed by its parent's register, one load per blob, a parent register that is the running one's blob loads nothing, and an unreadable one is a failed reading that leaves the repository unaudited.\n  ${liveNote}`);
+  console.log(`✓ check-governed-merges --self-test: ${checked} assertions (the unified governed predicate + near misses, subject→PR spellings, window parsing, the #12633 landing window — the QS-7 regression pin in both directions, the topological close beyond the budget, the unproven-boundary EDGE, the listed-or-INCOMPLETE invariant over every fixture, the escalating floors, per-repo --since-ref resolution and its named fallback, and the window words — the replay fixtures, the five-repo resolution incl. absent/wrong-origin/relocated checkouts, the attribution channel chain + its proxy-transport re-arm plan and its one named fallback line, the three-way attribution column (resolved · every-channel-failed · NOT LOOKED UP, and the note pointer that belongs to the middle one alone), the --test pre-arm predicate, the generated-artifact provenance exception — the register's invariants incl. the RETIRED #9866 row staying retired (no row lifts anything under .claude/**, and the audit workflow is plainly governed again), a row with no recompute failing closed, lift/reject/absent-provenance semantics, the untouched mixed-diff rule, named-rows-not-a-class, the #11084 generator co-edit fence in both directions incl. a row with no instrument tree, and its render words — the #11705 generator-owned rows inside skills/** (a genuine generated file passes, the same path hand-edited does not, a path no generator declares is hand-authored content, per-row fences, and the enumeration read from the real generator), the exit table, the report wording pins, and the #13307 remote-reachability leg — the pure freshness verdicts in every branch (unreachable · a remote naming no commit · an unreadable local tip · a mirror behind its remote · the two-unreadable-shas degenerate case that must never read as a match), the report words in both directions (an unreachable repo never renders the tick, a reachable one still says a MEASURED zero, and a row with no remote reading never claims one), and the REAL prober on local bare-repo fixtures over the file transport — a live remote, a deleted one, the --exit-code branch, and a mirror the remote moved past — the #13423 identity leg (an origin no slug parses from refuses, pure and end-to-end, with audited reachable only through a parsed matching slug), the #13424 per-repo window resolution (a sibling-only pin resolves in its own repo, the self-only control still errors, and the end-to-end sibling-pin sweep reports instead of exiting 1), the #13307 sweep-code provenance line in all three branches, and the #13836 attribution set — every refusal carries its precondition category on the row, in the footer, and in --json; the shallow-clone path in both directions; and the run-1-vs-run-2 flip reproduced on real fixtures with zero local writes — and the live battery's own PREREQUISITE, asked before a single case runs: an uninstalled checkout refuses with the repo-wide NOT-MEASURED code end to end instead of reporting a shrunken battery, while the floor still names the battery, by itself, for a case that genuinely stopped registering) — and the #15406 replay of PR #15284: the sweep still CLASSIFIES a certified regeneration as a governed merge and still lists it, its row now names the register row it does not recompute and where certification is recorded, and the --test head no longer reports a post-lift zero as if nothing had hit the register — and the #17003 derivation set: the Link walk that ends on rel=next rather than on a short page, a rename reaching the predicate as BOTH of its paths, a walk the PR's own count contradicts refusing rather than answering on a subset, a channel chosen once and never spliced mid-walk, every --branch leg on an injected git incl. the uncomputable merge base that REFUSES instead of falling back to two-dot, and the card's own reproduction run end to end on a real repo — a branch behind a main that has since touched a governed path answers GOVERNED two-dot and NOT governed three-dot, a rename out of a governed path is a hit only because the diff is taken --no-renames, the merge-base refusal prints no verdict at all, and the verdict is byte-identical through --branch and through --test on the same list. — and the #18055 banner set: the INCOMPLETE banner is BUILT on the attribution-failure path instead of throwing while it is built, it still returns EXIT_INCOMPLETE, the proxy hint renders from the plan the sweep now binds and stays empty both when the plan says no hint and when the incompleteness is not about attribution, and a real sweep whose every attribution channel fails prints the banner on STDERR and exits 2 — and the #19133 landing tiers: every register row carries H or S, Tier S is exactly the .claude/** row, a list is S only when every governed path is S (empty or ungoverned answers H), the verdict line and --json carry the tier while both tiers share exit 3, and the tier is recomputed on the lifted slice. — and the 2026-09-18 SIZE predicate: the ruled line, 3,000 since the maintainer's 2026-10-09 word, declared once and pinned on both sides and on the PR that prompted it; the number read off --pr's own GET (its absence a refusal), off --branch's --numstat on the range it lists (binary files at zero, a failed read a refusal), or off --additions/--deletions handed to --test (half a pair refused, the pair refused where the mode reads it itself); NOT MEASURED said on stdout when nothing read it; a certified regeneration lifting the path and not the size; and the verdict still ONE emitter — the governed code for either limb, byte-identical across --branch and --test on the same list and numbers. — and the #18989 guard set: the re-exec guard is the CALLER's name — the default is still this file's own, a caller that names its own guard is suppressed by that one alone, and the patrol's name does not silence this file any more — a suppressed run SPEAKS, naming the variable to unset, the 401 the silence would be read as and the proxy the request was supposed to take, while the Actions-runner leg stays inert and an already-flagged run is still answered by the FLAG; and the plan is declared a MIRROR pinned to its OWNER's source: the patrol's spelling, the patrol's own caller-guard parameter, and the module-scope await that is the measured REASON this is a copy rather than an import. — and the #19036 audit half: the sweep classifies on the SAME predicate the queue and the pre-check answer with (\`landsByHumanMerge\` on \`testVerdict\`), the size read LOCALLY off the landed diff by one \`git diff-tree --numstat\` per mainline commit that also lists its paths (byte-identical to the old \`--name-only\` list, a merge commit read against its first parent, a binary row at zero), so an oversized landing with NO governed path is an entry on the size limb alone — counted apart in the head, listed with the ⛔ SIZE row and the same attribution column, GitHub's pair printed beside the landed number only when it differs, exactly the threshold NOT listed, a governed AND oversized row carrying both limbs, a row classified with no size rendering as it did — and a REAL sweep over a fixture repo listing the over-by-one landing and not the at-threshold one, on stdout and in --json. — and the 2026-09-21 FORK predicate: a fork head (or a deleted fork repo) lands by human merge through the Tier H terminal with its own reason sentence, a same-repo head changes nothing on either tier, --test / --branch say NOT MEASURED for a head they cannot see, ZERO check runs read NOT MEASURED and never green, and both readings ride --pr's own GET. — and the closed argv: each mode reads a closed flag set and refuses every other on exit 1 (an unknown flag, another mode's flag, an equals spelling, a --repo, which prescribes the qualified --pr spelling), a bare --pr beside a PM_SWEEP_REPO naming another repository is refused with both qualified spellings, and the card's own invocation table replayed against a recording fake API: every refusal READS NOTHING, the qualified spelling answers from the repository it names, byte-identical with PM_SWEEP_REPO set. — and the #30718 rename-aware size: --branch and the sweep count a moved file by its \`-M\` numstat, as GitHub does (a 400-line move with one edit reads +1 / -1 over one file, a \`diff.renames=false\` config notwithstanding), while both PATH lists keep \`--no-renames\` and so still carry both paths. — and the weekly audit card's readings (#33814), each pinned with its control: a PR-less governed landing reads NOT MEASURED, a carried row names the state this run read it in, the body is fitted under the issue-body limit with its counts taken on the card, a close rules only when its event's actor is an authorized approver and it names no commit (an app object or an absent app key rules nothing) and every such card within the horizon counts, the section reader ignores fences (closed only by their own marker, an unclosed one reported), counts stray rows and stops at the last footer, and every BREACH row that does not fit is named. — and the git reader this file hands the guard's readers carries STDIN: on real git, \`check-attr --stdin\` answers each path it is handed, a moved path not routed \`merge=os-regen\` reads unexplained through \`--pr\`'s and the sweep's handoffs, and a read with no input keeps stdin ignored. — and the register a merge landed under: on a real repository, a merge that drops register rows and edits the surface they governed is listed by its parent's register, one load per blob, a parent register that is the running one's blob loads nothing, and an unreadable one is a failed reading that leaves the repository unaudited. — and the queue guard's narrowed leg asked by --pr before the enqueue: a narrowing only a changeset declares is refused with what is missing, both halves on record read clear, a pull that declares nothing keeps its words to the byte, and a changeset, a thread or a guard that was not read is NOT MEASURED, never a pass.\n  ${liveNote}`);
 
   return SELF_TEST_VERDICT;
 }
