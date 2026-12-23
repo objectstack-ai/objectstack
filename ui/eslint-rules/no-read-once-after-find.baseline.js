@@ -222,7 +222,7 @@ export default {
   "packages/app-shell/src/views/setup/positions/HeldDeleteDialog.test.tsx": ["4280633b3d","4280633b3d","4280633b3d","8f51981768"],
   "packages/app-shell/src/views/setup/positions/PositionWhatTab.test.tsx": ["333fc15981","437c505c7e","726a2f6191","e217bc935b"],
   "packages/app-shell/src/views/setup/positions/SetupPositionsPage.orgCustomization-40333.test.tsx": ["0f56ba6575","ef3a975872"],
-  "packages/app-shell/src/views/setup/positions/SetupPositionsPage.test.tsx": ["36fde9ecab","41928a138c","41928a138c","7252292045","8f7f5c691a","964a5103a0","b719fdc545","ca5aa7fbaf","cf56a95fdc","d3102c1984","de7e27cf3b","e82fc2a154","e872331804","f5bd6e2dc1"],
+  "packages/app-shell/src/views/setup/positions/SetupPositionsPage.test.tsx": ["36fde9ecab","41928a138c","41928a138c","7252292045","8f7f5c691a","964a5103a0","b719fdc545","cf56a95fdc","d3102c1984","de7e27cf3b","e82fc2a154","e872331804","f5bd6e2dc1"],
   "packages/app-shell/src/views/setup/positions/members/MembersTab.test.tsx": ["02a304c48b","05e2c30f77","60622a2a08"],
   "packages/app-shell/src/views/studio-design/AutomationsPillar.customizeFlow-28570.test.tsx": ["82df7790eb","91bf4e7e45","e627289eeb"],
   "packages/app-shell/src/views/studio-design/AutomationsPillar.deleteFlow-27356.test.tsx": ["322ae6cff6","322ae6cff6","322ae6cff6","9a1848b4c2"],

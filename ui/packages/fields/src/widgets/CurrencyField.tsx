@@ -236,7 +236,8 @@ export function CurrencyField({ value, onChange, field, readonly, error, classNa
     <div className="space-y-1">
       <div className="relative">
         {symbol && (
-          <span ref={symbolInset.ref} className="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-gray-500">
+          // `auto`: `US$` reads in its own order, not the page's (an RTL page draws `$US`).
+          <span ref={symbolInset.ref} dir="auto" className="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-gray-500">
             {symbol}
           </span>
         )}

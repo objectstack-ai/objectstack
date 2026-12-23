@@ -37,11 +37,11 @@ import { InspectorCheckboxField, flagUnknownValue } from './_shared.js';
 const CAPABILITY_TOKENS: readonly string[] = HookBodyCapability.options;
 
 /** The `ctx` call each token unlocks, shown under its checkbox: the methods
- *  the sandbox runner gates on that token. Code, so it reads the same in every
+ *  a script can run with that token. Code, so it reads the same in every
  *  locale; a token with no entry shows none. */
 const CAPABILITY_CALLS: Partial<Record<HookBodyCapability, string>> = {
   'api.read': 'ctx.api.object(…).find / findOne / count / aggregate',
-  'api.write': 'ctx.api.object(…).insert / update / delete / updateMany / deleteMany / upsert',
+  'api.write': 'ctx.api.object(…).insert / update / updateById / delete',
   'api.transaction': 'ctx.api.transaction(async () => { … })',
   'crypto.uuid': 'ctx.crypto.randomUUID()',
   log: 'ctx.log.debug / info / warn / error',

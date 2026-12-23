@@ -6,7 +6,14 @@ import type { Cube, FilterCondition } from '@objectstack/spec/data';
 import { AggregationFunction, isVirtualSearchField, referenceCarrierOf } from '@objectstack/spec/data';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import type { IAnalyticsService, IDataDriver, IDataEngine, IObjectQLEngine, II18nService } from '@objectstack/spec/contracts';
-import { translateObject, type ObjectLike, type ObjectFieldLike, type TranslationBundle } from '@objectstack/spec/system';
+import {
+  itemOwnerPackageId,
+  itemTranslateOptions,
+  translateObject,
+  type ObjectFieldLike,
+  type ObjectLike,
+  type TranslationBundle,
+} from '@objectstack/spec/system';
 import { AnalyticsService } from './analytics-service.js';
 import type { AnalyticsServiceConfig } from './analytics-service.js';
 import type { AnalyticsDriverCapabilities } from './strategies/types.js';
@@ -1334,13 +1341,6 @@ export class AnalyticsServicePlugin implements Plugin {
         if (!i18n) return undefined;
         const bundle = buildTranslationBundle(i18n);
         if (!bundle) return undefined;
-        const fallback = typeof i18n.getFallbackLocale === 'function' ? i18n.getFallbackLocale() : undefined;
-        // [#33634] The authored language: the declared `sourceLocale`, else the
-        // users' `defaultLocale` — the metadata route's rule.
-        const source = typeof i18n.getSourceLocale === 'function' ? i18n.getSourceLocale() : undefined;
-        const defaultLocale = typeof source === 'string' && source.length > 0
-            ? source
-            : typeof i18n.getDefaultLocale === 'function' ? i18n.getDefaultLocale() : undefined;
         // `value` here is `unknown` (an option's stored value, of whatever
         // shape the field declares); `ObjectFieldLike.options[].value` narrows
         // to `string | number | boolean` (`SelectOptionSchema.value`'s real
@@ -1359,7 +1359,8 @@ export class AnalyticsServicePlugin implements Plugin {
         // (`getObjectFields` above reads `getObject(objectName).fields`). A
         // field with inline `options` carries no `picklist`, so its
         // synthetic field is exactly what it was before.
-        const picklist = dataEngine()?.getObject?.(objectName)?.fields?.[fieldName]?.picklist;
+        const served = dataEngine()?.getObject?.(objectName);
+        const picklist = served?.fields?.[fieldName]?.picklist;
         const fields: Record<string, ObjectFieldLike> = {
           [fieldName]: {
             name: fieldName,
@@ -1368,11 +1369,7 @@ export class AnalyticsServicePlugin implements Plugin {
           },
         };
         const doc: ObjectLike = { name: objectName, fields };
-        const translated = translateObject(doc, bundle, {
-          locale,
-          fallbackChain: typeof fallback === 'string' && fallback.length > 0 ? [fallback] : undefined,
-          defaultLocale: typeof defaultLocale === 'string' && defaultLocale.length > 0 ? defaultLocale : undefined,
-        });
+        const translated = translateObject(doc, bundle, itemTranslateOptions(i18n, locale, itemOwnerPackageId(served)));
         const translatedField = Array.isArray(translated.fields)
           ? translated.fields.find((f) => f && f.name === fieldName)
           : translated.fields?.[fieldName];

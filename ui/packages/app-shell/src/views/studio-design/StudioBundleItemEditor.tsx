@@ -94,6 +94,7 @@ import {
   type CustomizeBlock,
 } from './StudioCustomizeControls.js';
 import type { StudioBaseCustomization } from './StudioDesignSurface.js';
+import { removeItemTexts } from '../itemTextTranslation.js';
 import { StudioTranslationTable } from './StudioTranslationTable.js';
 import { readAuthoredDraft } from './authoredDraft.js';
 import { publishedPinOfLayers } from './studioSaveBar.js';
@@ -668,6 +669,8 @@ export function StudioBundleItemEditor({
     setRestoring(true);
     setError(null);
     try {
+      // objectstack#43802 — the names typed for it in other languages go too.
+      await removeItemTexts(client, { type, name }, pair);
       await client.reset(type, name, { state: 'draft', packageId: pair, ...memberScope });
       await client.reset(type, name, { packageId: pair, ...memberScope });
       pairRef.current = null;

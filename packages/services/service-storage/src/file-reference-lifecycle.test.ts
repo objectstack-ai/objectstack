@@ -1755,6 +1755,25 @@ describe('an anonymous write carries no file (#25694, ruling C at every anonymou
       expect(refusal.message).toBe(sentence('zh-CN'));
     });
 
+    it('[#43800] a caller of a third language reads the authored label unless the object\'s package declares a source language', async () => {
+      const OWNER = 'com.example.shop';
+      const owned = { ...LABELLED, product: { ...LABELLED.product, _packageId: OWNER } };
+      const labelIn = async (locale: string, declared: Record<string, string>) => {
+        const i18n = {
+          ...i18nOver({ en: { objects: { product: { fields: { image: { label: 'Picture' } } } } }, 'zh-CN': {} }),
+          getDefaultLocale: () => 'fr',
+          getPackageSourceLocale: (id: string) => declared[id],
+        };
+        const engine = fakeEngine({ registry: owned, files: [file()] });
+        installFileReferenceHooks(engine, () => fakeStorage(), silentLogger(), vi.fn(async () => true), () => i18n);
+        const err = await refusedBy(write(engine, 'insert', { image: 'file_a' }, 'p1', { session: guestSession, context: { ...GUEST, locale } }));
+        return err.fields[0].label as string;
+      };
+      expect(await labelIn('zh-CN', {})).toBe('Photo');
+      expect(await labelIn('en', {})).toBe('Picture');
+      expect(await labelIn('zh-CN', { [OWNER]: 'fr' })).toBe('Picture');
+    });
+
     /** The served service's `t` over a deployment's overrides: a miss echoes the key back. */
     const withOverrides = (bundle: Record<string, any>, overrides: Record<string, Record<string, string>>) => ({
       ...i18nOver(bundle),

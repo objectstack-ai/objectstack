@@ -82,9 +82,17 @@ function push(
 
 /**
  * Walk every field definition and every list-view definition in the stack
- * through the shared completeness predicate.
+ * through the shared completeness predicate, and every webhook.
+ *
+ * `activeWebhooksOnly` skips a webhook that is switched off (`isActive:
+ * false`). The runtime write door states it: such a webhook is not meant to
+ * fire, and the save that switches it on is judged. The commands do not: a
+ * webhook a package declares can be switched on later without an edit.
  */
-export function validateFunctionalCompleteness(stack: unknown): FunctionalCompletenessFinding[] {
+export function validateFunctionalCompleteness(
+  stack: unknown,
+  options: { activeWebhooksOnly?: boolean } = {},
+): FunctionalCompletenessFinding[] {
   const out: FunctionalCompletenessFinding[] = [];
   if (!isRec(stack)) return out;
 
@@ -188,6 +196,7 @@ export function validateFunctionalCompleteness(stack: unknown): FunctionalComple
   // whether or not it declares a trigger, so the omission is invisible on every
   // surface an author can see.
   for (const hook of entriesOf(stack.webhooks)) {
+    if (options.activeWebhooksOnly && hook.def.isActive === false) continue;
     push(
       out,
       checkWebhookCompleteness(hook.def),
