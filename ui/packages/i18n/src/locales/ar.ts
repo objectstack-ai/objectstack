@@ -415,6 +415,7 @@ const ar = {
       remove: 'إزالة {{name}}',
       exceedsMaxSize: '"{{name}}" يتجاوز الحجم الأقصى ({{max}} ميغابايت)',
       typeNotAccepted: '"{{name}}" ليس نوع ملف مقبولًا ({{accept}})',
+      acceptImages: 'صور',
       uploadFailed: 'فشل رفع "{{name}}": {{error}}',
       uploadIncomplete: 'لم يكتمل رفع "{{name}}": لم يتم إرجاع معرّف الملف، ولم يُحفظ شيء',
       restricted: 'ملف مقيد',

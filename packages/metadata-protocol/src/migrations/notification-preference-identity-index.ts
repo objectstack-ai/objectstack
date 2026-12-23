@@ -87,22 +87,29 @@
  * `buildMysqlDigestUniqueIndexSql` in `partial-index-probe.ts`, which says why
  * a digest): it refused the SQLite/PostgreSQL statement outright, so every MySQL
  * deployment ran without this key and logged that its server was too old.
- * MySQL before 8.0.13 and MariaDB have no functional key parts (`unsupported`,
- * the previous index stays), and `driver-memory` is no SQL host — both keep the
- * declared, NULL-distinct form, exactly as they do for `sys_setting`.
+ * MariaDB has no functional key parts, so 10.3 and later get a second unique key
+ * beside the declared one, over the rows with no user (#43181,
+ * {@link NOTIFICATION_PREFERENCE_MARIADB_GUARD}). MySQL before 8.0.13 and MariaDB
+ * before 10.3 can build neither (`unsupported`, the previous index stays), and
+ * `driver-memory` is no SQL host — these keep the declared, NULL-distinct form,
+ * exactly as they do for `sys_setting`.
  */
 
 import {
     buildMysqlDigestUniqueIndexSql,
     countDuplicateKeys,
     describeDuplicateKeys,
+    ensureMariaDbEmptyKeyGuard,
     logProblem,
+    mariaDbEmptyKeyGuardRowScope,
     probeThenReplaceIndex,
     quoteMysqlIdentifier,
     reportRetiredShadowColumn,
     resolveIndexSeamForTable,
+    takesMariaDbEmptyKeyGuard,
     type IndexExec,
     type IndexMigrationLogger,
+    type MariaDbEmptyKeyGuard,
     type PartialIndexStatus,
 } from './partial-index-probe.js';
 import { catalogFamilyOf, readTablePresence } from './read-probe.js';
@@ -134,6 +141,14 @@ export const NOTIFICATION_PREFERENCE_IDENTITY_INDEX_COLUMNS = [
 /** The nullable key columns and the sentinel each one's NULL folds to. */
 export const NOTIFICATION_PREFERENCE_NULL_SENTINELS: Readonly<Record<string, string>> = {
     user_id: '',
+};
+
+/** [#43181] MariaDB's form: a second unique key beside the declared one, over the rows with no user. */
+export const NOTIFICATION_PREFERENCE_MARIADB_GUARD: MariaDbEmptyKeyGuard = {
+    table: NOTIFICATION_PREFERENCE_TABLE,
+    indexName: 'uniq_sys_notification_preference_userless',
+    emptyColumn: 'user_id',
+    keyColumns: NOTIFICATION_PREFERENCE_IDENTITY_INDEX_COLUMNS.filter((column) => column !== 'user_id'),
 };
 
 /**
@@ -257,6 +272,16 @@ export async function ensureNotificationPreferenceIdentityIndex(
         return { status: 'failed', detail: presence.detail };
     }
 
+    if (await takesMariaDbEmptyKeyGuard(exec, opts.client)) {
+        const built = await ensureMariaDbEmptyKeyGuard(exec, NOTIFICATION_PREFERENCE_MARIADB_GUARD, {
+            client: opts.client,
+            duplicateSql: buildNotificationPreferenceDuplicateProbeSql(),
+        });
+        if (built.status === 'created') return { status: 'created' };
+        reportDegradation(built.status, built.detail ?? '', logger, built.duplicates, NOTIFICATION_PREFERENCE_MARIADB_GUARD);
+        return { status: built.status, detail: built.detail };
+    }
+
     const outcome = await probeThenReplaceIndex(exec, {
         indexName: NOTIFICATION_PREFERENCE_IDENTITY_INDEX_NAME,
         probeIndexName: NOTIFICATION_PREFERENCE_IDENTITY_PROBE_INDEX_NAME,
@@ -307,26 +332,31 @@ function reportDegradation(
     detail: string,
     logger?: IndexMigrationLogger,
     duplicates = '',
+    guard?: MariaDbEmptyKeyGuard,
 ): void {
     const columns = NOTIFICATION_PREFERENCE_IDENTITY_INDEX_COLUMNS.join(', ');
-    const keyParts = notificationPreferenceIdentityKeyParts().join(', ');
+    // [#43181] On MariaDB the index being built is the guard beside the declared one.
+    const index = guard?.indexName ?? NOTIFICATION_PREFERENCE_IDENTITY_INDEX_NAME;
+    const key = guard
+        ? `(${guard.keyColumns.join(', ')}) WHERE ${mariaDbEmptyKeyGuardRowScope(guard)}`
+        : `(${notificationPreferenceIdentityKeyParts().join(', ')})`;
     const duplicateQuery = buildNotificationPreferenceDuplicateProbeSql();
     const consequence =
         'two admin-global defaults (an empty User) for one topic and channel in ONE organization can coexist, ' +
         'and which of them applies to every user is unspecified';
 
     if (status === 'unsupported') {
-        // [#41873] A MySQL-family server with no functional key parts: MySQL
-        // before 8.0.13, and MariaDB. The previous index stays — ADR-0120 D3's
+        // [#41873, #43181] A MySQL-family server that can build neither form: MySQL
+        // before 8.0.13, and MariaDB before 10.3. The previous index stays — ADR-0120 D3's
         // degradation, kept rather than rebuilt.
         logProblem(
             logger,
             `[metadata-protocol] this database cannot build the NULL-safe notification preference index — ` +
                 `'${NOTIFICATION_PREFERENCE_IDENTITY_INDEX_NAME}' on "${NOTIFICATION_PREFERENCE_TABLE}" stays ` +
                 `NULL-distinct on user_id over (${columns}). The system keeps looking healthy while ${consequence}. ` +
-                'The index needs a functional key part, which this server does not have (see the cause below): MySQL ' +
-                'before 8.0.13 and MariaDB have none, while MySQL 8.0.13 and later build it. Upgrade to MySQL ' +
-                '8.0.13+ (or run on PostgreSQL/SQLite) and run "os migrate apply" or restart for the guarantee, and meanwhile watch for ' +
+                'The key needs a functional key part or, on MariaDB, an INVISIBLE column, which this server does not ' +
+                'have (see the cause below): MySQL has them since 8.0.13, MariaDB since 10.3. Upgrade to MySQL ' +
+                '8.0.13+ or MariaDB 10.3+ (or run on PostgreSQL/SQLite) and run "os migrate apply" or restart for the guarantee, and meanwhile watch for ' +
                 `duplicates with: ${duplicateQuery}`,
             detail,
         );
@@ -336,8 +366,8 @@ function reportDegradation(
     if (status === 'conflict') {
         logProblem(
             logger,
-            `[metadata-protocol] cannot tighten '${NOTIFICATION_PREFERENCE_IDENTITY_INDEX_NAME}' on ` +
-                `"${NOTIFICATION_PREFERENCE_TABLE}" — existing rows violate (${keyParts})${duplicates}. The previous index is ` +
+            `[metadata-protocol] cannot ${guard ? 'build' : 'tighten'} '${index}' on ` +
+                `"${NOTIFICATION_PREFERENCE_TABLE}" — existing rows violate ${key}${duplicates}. The previous index is ` +
                 `left in place and the NULL-safe key is NOT enforced, so ${consequence}. Preferences are ` +
                 'admin-authored, so no row is discarded automatically and this migration keeps refusing until an ' +
                 `operator deletes the one that should not apply. List them with: ${duplicateQuery} — or run ` +
@@ -349,7 +379,7 @@ function reportDegradation(
 
     logProblem(
         logger,
-        `[metadata-protocol] could not rebuild '${NOTIFICATION_PREFERENCE_IDENTITY_INDEX_NAME}' on ` +
+        `[metadata-protocol] could not ${guard ? 'build' : 'rebuild'} '${index}' on ` +
             `"${NOTIFICATION_PREFERENCE_TABLE}" as the NULL-safe index; the existing index is unchanged, so ` +
             `${consequence}, while everything else looks healthy. Fix the cause below, then run "os migrate apply" or restart.`,
         detail,

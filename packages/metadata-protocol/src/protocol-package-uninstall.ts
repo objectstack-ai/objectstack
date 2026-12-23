@@ -315,6 +315,7 @@ export async function deletePackage(this: Pick<PackageUninstallHost, 'deleteMeta
                 packageId: request.packageId,
                 ...(request.actor ? { actor: request.actor } : {}),
                 ...(dropStorage ? { dropStorage: true } : {}),
+                heldNameExemption: 'uninstall',
             })));
             // [#43339] A delete that found nothing to remove is not itself a
             // deletion: the receipt counts the row only when it is gone.

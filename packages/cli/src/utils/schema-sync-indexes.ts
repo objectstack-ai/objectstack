@@ -43,9 +43,12 @@
  *   DDL, so a standing index is no step. The same catalog statement answers here.
  * - Not on a table that is not there and that the same apply does not create:
  *   the build finds no table and does nothing.
- * - Not on a server that can never build it ([#43078]: a functional key part on
- *   MariaDB, or on MySQL before 8.0.13). The step says so and is no work, or
- *   every run would list it and ask for confirmation again.
+ * - Not on a server that can never build it ([#43078]: MySQL before 8.0.13, or
+ *   MariaDB before 10.3). The step says so and is no work, or every run would
+ *   list it and ask for confirmation again.
+ * - [#43181] On MariaDB 10.3 and later, what is built for `sys_setting` and
+ *   `sys_notification_preference` is another index, beside the declared one:
+ *   the step carries that index's name, key and row scope.
  * - Refused where rows the index would hold to one already collide (ADR-0120
  *   D4: the build refuses and touches no row). The step says so, with the count.
  *
@@ -110,6 +113,8 @@ interface SchemaSyncIndexOwner {
   standing: (mp: MetadataProtocol, seam: IndexSeam) => Promise<IndexStandingAnswer>;
   /** [#43078] Why this server can never build it, when it cannot. */
   obstacle?: (mp: MetadataProtocol, seam: IndexSeam) => Promise<string | undefined>;
+  /** [#43181] The index this server gets instead of the described one, when it is another. */
+  form?: (mp: MetadataProtocol, seam: IndexSeam) => Promise<Pick<SchemaSyncIndexStep, 'index' | 'keyParts' | 'rowScope'> | undefined>;
   /** [#42938] Whether `apply` builds it when it has nothing else to do (module doc). */
   isWork?: true;
   /** See {@link SchemaSyncIndexStep.replacesDeclared}. */
@@ -139,11 +144,12 @@ function standsByStatement(
 }
 
 /** [#42938] One of the three `createRuntimeIndexesAtSchemaSync` builds, asked through its own read. */
-function runtimeIndexOn(table: string): Pick<SchemaSyncIndexOwner, 'seam' | 'standing' | 'obstacle' | 'isWork'> {
+function runtimeIndexOn(table: string): Pick<SchemaSyncIndexOwner, 'seam' | 'standing' | 'obstacle' | 'form' | 'isWork'> {
   return {
     seam: (mp, engine) => mp.resolveIndexSeamForTable(engine, table),
     standing: (mp, { exec, client }) => mp.readRuntimeIndexStanding(exec, table, client),
     obstacle: (mp, { exec, client }) => mp.readRuntimeIndexObstacle(exec, table, client),
+    form: (mp, { exec, client }) => mp.readRuntimeIndexForm(exec, table, client),
     isWork: true,
   };
 }
@@ -242,7 +248,7 @@ async function readSteps(
         '"os migrate apply" builds beside its DDL. Upgrade @objectstack/metadata-protocol and @objectstack/cli together.',
       );
     }
-    const step = {
+    const described = {
       migration,
       table: probe.table,
       index: probe.index,
@@ -254,7 +260,9 @@ async function readSteps(
     // The same apply creates the table and then builds the index on it: an
     // empty table holds no collision. [#43078] Only the server can be in the way.
     if (created.has(probe.table)) {
-      const obstacle = await obstacleOnCreatedTable(mp, input, owner);
+      const seam = seamOfCreatedTable(mp, input, owner);
+      const obstacle = seam && (await owner.obstacle?.(mp, seam));
+      const step = seam ? await stepOnServer(mp, seam, owner, described) : described;
       steps.push(obstacle === undefined
         ? { ...step, status: 'build', onCreatedTable: true }
         : { ...step, status: 'unsupported', detail: obstacle });
@@ -264,7 +272,7 @@ async function readSteps(
     try {
       engine = input.engine();
     } catch (error) {
-      steps.push({ ...step, status: 'unreadable', detail: operatorFacingErrorText(error) });
+      steps.push({ ...described, status: 'unreadable', detail: operatorFacingErrorText(error) });
       continue;
     }
     // No raw-SQL driver behind the table: the build has no seam either and builds nothing.
@@ -275,6 +283,7 @@ async function readSteps(
     // because it reads the catalog alone.
     const standing = await owner.standing(mp, seam);
     if (standing.verdict === 'stands' || standing.verdict === 'table-absent') continue;
+    const step = await stepOnServer(mp, seam, owner, described);
     const obstacle = await owner.obstacle?.(mp, seam);
     if (obstacle !== undefined) {
       steps.push({ ...step, status: 'unsupported', detail: obstacle });
@@ -308,20 +317,30 @@ async function readSteps(
   return steps;
 }
 
-/** The server's obstacle to an index on a table that does not exist yet; an engine that cannot be reached names none. */
-async function obstacleOnCreatedTable(
+/** The seam behind a table that does not exist yet; an engine that cannot be reached answers none. */
+function seamOfCreatedTable(
   mp: MetadataProtocol,
   input: CollectSchemaSyncIndexesInput,
   owner: SchemaSyncIndexOwner,
-): Promise<string | undefined> {
-  if (!owner.obstacle) return undefined;
-  let seam: IndexSeam | undefined;
+): IndexSeam | undefined {
   try {
-    seam = owner.seam(mp, input.engine());
+    return owner.seam(mp, input.engine());
   } catch {
     return undefined;
   }
-  return seam && owner.obstacle(mp, seam);
+}
+
+/** [#43181] `described`, as the index this server gets: one built beside the declared index replaces nothing. */
+async function stepOnServer<T extends Pick<SchemaSyncIndexStep, 'index' | 'keyParts' | 'rowScope' | 'replacesDeclared'>>(
+  mp: MetadataProtocol,
+  seam: IndexSeam,
+  owner: SchemaSyncIndexOwner,
+  described: T,
+): Promise<Omit<T, 'replacesDeclared'> & Pick<SchemaSyncIndexStep, 'replacesDeclared'>> {
+  const form = await owner.form?.(mp, seam);
+  if (form === undefined) return described;
+  const { replacesDeclared: _replaced, ...rest } = described;
+  return { ...rest, ...form };
 }
 
 /** `unique (a, b, c) WHERE scope` — the index as the plan names it. */
