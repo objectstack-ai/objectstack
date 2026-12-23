@@ -14,9 +14,12 @@ import { act, render, screen, cleanup, fireEvent, waitFor } from '@testing-libra
 import userEvent from '@testing-library/user-event';
 import { MetadataCtx } from '@object-ui/react';
 import { validateMetadataDraft } from '../clientValidation';
-// clientValidation reaches `@objectstack/lint` through a dynamic import; load it
-// here so the first load is paid during collection, never inside a case's timeout.
+// The source loads these through dynamic imports; load them here so the first
+// load is paid during collection, never inside a case's timeout.
 import '@objectstack/lint';
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 
 const client = vi.hoisted(() => ({
   list: async (type: string) =>
