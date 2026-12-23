@@ -32,7 +32,9 @@ interface HolderMovesEngine {
 
 interface HolderMove { readonly id: string; readonly from: string; readonly to: string }
 
-const recording = new WeakMap<object, Set<(move: HolderMove) => void>>();
+type NoteMove = (move: HolderMove) => void;
+
+const recording = new WeakMap<object, Set<NoteMove>>();
 
 /** The carry moved this row. */
 export function noteHolderMoved(engine: object, move: HolderMove): void {
@@ -59,8 +61,8 @@ async function readRows(engine: HolderMovesEngine, ids: readonly string[]): Prom
 export function positionHolderMoveRecorder(engine: HolderMovesEngine): PositionHolderMoveRecorder {
   return (position) => {
     const moves: HolderMove[] = [];
-    const note = (move: HolderMove) => { if (move.to === position) moves.push(move); };
-    const notes = recording.get(engine) ?? new Set();
+    const note: NoteMove = (move) => { if (move.to === position) moves.push(move); };
+    const notes: Set<NoteMove> = recording.get(engine) ?? new Set();
     recording.set(engine, notes.add(note));
     return {
       stop: async (): Promise<MovedPositionHolders> => {
