@@ -1,6 +1,7 @@
 ---
 '@object-ui/data-objectstack': patch
 '@objectstack/rest': patch
+'@objectstack/metadata-protocol': patch
 ---
 
 Studio and Setup ask whether their metadata changed instead of downloading it again
@@ -23,3 +24,9 @@ change and another language are each answered in full.
   engine's verdict on a flow changed. The list's shortcut did not look at that
   verdict, so a client that sent the old `ETag` could be left with an old
   status for up to about five minutes.
+- An item (`GET /api/v1/meta/:type/:name`) served from the shared cache is
+  tagged with the hash the lists already use. The old one was a single 32-bit
+  hash that some small edits left as it was (a label `Aa` saved as `BB`), so a
+  client that sent the old `ETag` was told nothing had changed. Every item's
+  `ETag` changes once with this version, so a client downloads each item once
+  more.

@@ -310,6 +310,26 @@ describe('[#43257] a browser that confirms its copy is always shown what a fresh
         }
     });
 
+    // [#43686] The cached item's tag was one 32-bit `hash * 31 + char`, which
+    // two neighbouring characters leave as it was when the first goes up by 1
+    // and the second down by 31: the old tag still answered `304`.
+    it.each([
+        ['Aa', 'BB'],
+        ['Open cases', 'Open casfT'],
+        ['\u5f20\u4e09', '\u5f21\u4dea'],
+    ])('a label edited from %s to %s is shown at once', async (before, after) => {
+        const b = await browser();
+        await b.save(before);
+        for (const [, query, item] of OPENED) await b.open(query, item);
+        await b.save(after);
+        for (const [name, query, item] of OPENED) {
+            const opened = await b.open(query, item);
+            expect(opened.shown, name).toEqual(opened.fresh);
+        }
+        const item = await b.open({}, 'task_grid');
+        expect(JSON.stringify(item.shown)).toContain(after);
+    });
+
     it('moves no body while nothing changed, the draft reads included', async () => {
         const b = await browser();
         await b.save('Grid 1');
