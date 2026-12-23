@@ -298,7 +298,7 @@ describe('objectstack#27611 — what the door answers once objectstack#27738 lan
     expect(out).toEqual({ success: false });
     expect(onRefresh).not.toHaveBeenCalled();
     render(<>{result.current.dialogs}</>);
-    expect(await screen.findByText('You already have your production environment')).toBeTruthy();
+    expect(await screen.findByText('Your organization already has a system')).toBeTruthy();
     const cta = screen.getByTestId('entitlement-cta-primary');
     expect(cta.textContent).toBe('Contact sales');
     expect(cta.getAttribute('href')).toBe('mailto:sales@example.com');
