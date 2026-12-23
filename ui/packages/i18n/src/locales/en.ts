@@ -3935,6 +3935,9 @@ const en = {
         ssoAddressRefused: "The sign-in service does not accept the address of the system you are signing in to. Trying again will not help. Tell your administrator.",
         ssoAddressRefusedTitle: "The system could not be opened",
         ssoAddressRefusedContinue: "Go to my account",
+        // objectstack#43697 — any other refusal of a sign-in, for a person already signed in. True for every code.
+        signInStopped: "Something stopped this sign-in. You are still signed in here with your account. If it happens again, tell your administrator.",
+        signInStoppedTitle: "Sign-in was not completed",
         // A signed-in person's link refused by the callback (`email_does_not_match`), shown where they land.
         linkEmailMismatch: "The account was not linked: its email address doesn't match the one on the account you're signed in with. Link an account that uses the same email address.",
         // objectstack#33498 — the vendor's other two link refusals, shown the same way.

@@ -3227,6 +3227,8 @@ const pt = {
         ssoAddressRefused: "O serviço de login não aceita o endereço do sistema em que você está entrando. Tentar novamente não vai resolver. Avise o administrador.",
         ssoAddressRefusedTitle: "Não foi possível abrir o sistema",
         ssoAddressRefusedContinue: "Ir para a minha conta",
+        signInStopped: "Algo interrompeu este login. Você continua conectado aqui com a sua conta. Se acontecer de novo, avise o administrador.",
+        signInStoppedTitle: "O login não foi concluído",
         linkEmailMismatch: "A conta não foi vinculada: o endereço de e-mail dela não corresponde ao da conta com a qual você entrou. Vincule uma conta que use o mesmo endereço de e-mail.",
         linkAlreadyLinkedToOtherUser: "A conta não foi vinculada: ela já está vinculada a outro usuário deste sistema. Vincule outra conta ou entre como o usuário ao qual ela está vinculada e desvincule-a lá primeiro.",
         linkUnableToLink: "Não foi possível vincular a conta. Verifique se o endereço de e-mail dela está confirmado nesse serviço de login e tente novamente. Se continuar falhando, fale com seu administrador.",

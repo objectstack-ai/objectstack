@@ -3228,6 +3228,8 @@ const fr = {
         ssoAddressRefused: "Le service de connexion n'accepte pas l'adresse du système auquel vous vous connectez. Réessayer ne changera rien. Prévenez votre administrateur.",
         ssoAddressRefusedTitle: "Le système n'a pas pu être ouvert",
         ssoAddressRefusedContinue: "Accéder à mon compte",
+        signInStopped: "Quelque chose a interrompu cette connexion. Vous êtes toujours connecté ici avec votre compte. Si cela se reproduit, prévenez votre administrateur.",
+        signInStoppedTitle: "La connexion n'a pas abouti",
         linkEmailMismatch: "Le compte n'a pas été lié : son adresse e-mail ne correspond pas à celle du compte avec lequel vous êtes connecté. Liez un compte qui utilise la même adresse e-mail.",
         linkAlreadyLinkedToOtherUser: "Le compte n'a pas été lié : il est déjà lié à un autre utilisateur de ce système. Liez un autre compte, ou connectez-vous en tant qu'utilisateur auquel il est lié et supprimez d'abord la liaison depuis ce compte.",
         linkUnableToLink: "Le compte n'a pas pu être lié. Vérifiez que son adresse e-mail est confirmée auprès de ce service de connexion, puis réessayez. Si le problème persiste, contactez votre administrateur.",

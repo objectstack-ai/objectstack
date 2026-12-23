@@ -3232,6 +3232,8 @@ const es = {
         ssoAddressRefused: "El servicio de inicio de sesión no acepta la dirección del sistema en el que quieres iniciar sesión. Volver a intentarlo no servirá de nada. Avisa a tu administrador.",
         ssoAddressRefusedTitle: "No se pudo abrir el sistema",
         ssoAddressRefusedContinue: "Ir a mi cuenta",
+        signInStopped: "Algo interrumpió este inicio de sesión. Sigues con la sesión iniciada aquí con tu cuenta. Si vuelve a ocurrir, avisa a tu administrador.",
+        signInStoppedTitle: "No se completó el inicio de sesión",
         linkEmailMismatch: "La cuenta no se vinculó: su dirección de correo electrónico no coincide con la de la cuenta con la que iniciaste sesión. Vincula una cuenta que use la misma dirección de correo electrónico.",
         linkAlreadyLinkedToOtherUser: "La cuenta no se vinculó: ya está vinculada a otro usuario de este sistema. Vincula otra cuenta, o inicia sesión como el usuario al que está vinculada y desvincúlala allí primero.",
         linkUnableToLink: "No se pudo vincular la cuenta. Comprueba que su dirección de correo electrónico esté verificada en ese servicio de inicio de sesión y vuelve a intentarlo. Si sigue fallando, contacta con tu administrador.",

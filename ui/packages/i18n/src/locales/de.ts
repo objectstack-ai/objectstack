@@ -3162,6 +3162,8 @@ const de = {
         ssoAddressRefused: "Der Anmeldedienst akzeptiert die Adresse des Systems nicht, bei dem Sie sich anmelden. Ein erneuter Versuch hilft nicht. Informieren Sie Ihren Administrator.",
         ssoAddressRefusedTitle: "Das System konnte nicht geöffnet werden",
         ssoAddressRefusedContinue: "Zu meinem Konto",
+        signInStopped: "Diese Anmeldung wurde unterbrochen. Sie sind hier weiterhin mit Ihrem Konto angemeldet. Wenn das erneut passiert, informieren Sie Ihren Administrator.",
+        signInStoppedTitle: "Anmeldung nicht abgeschlossen",
         linkEmailMismatch: "Das Konto wurde nicht verknüpft: Seine E-Mail-Adresse stimmt nicht mit der des Kontos überein, mit dem Sie angemeldet sind. Verknüpfen Sie ein Konto mit derselben E-Mail-Adresse.",
         linkAlreadyLinkedToOtherUser: "Das Konto wurde nicht verknüpft: Es ist bereits mit einem anderen Benutzer dieses Systems verknüpft. Verknüpfen Sie ein anderes Konto, oder melden Sie sich als der Benutzer an, mit dem es verknüpft ist, und heben Sie die Verknüpfung dort zuerst auf.",
         linkUnableToLink: "Das Konto konnte nicht verknüpft werden. Prüfen Sie, ob seine E-Mail-Adresse bei diesem Anmeldedienst bestätigt ist, und versuchen Sie es erneut. Wenn es weiterhin fehlschlägt, wenden Sie sich an Ihren Administrator.",
