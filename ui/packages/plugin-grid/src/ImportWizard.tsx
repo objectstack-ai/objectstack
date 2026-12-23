@@ -2647,12 +2647,18 @@ const ImportHistoryPanel: React.FC<{
  *
  * Once drawn, the wizard stays mounted: it holds the person's file, mapping and
  * running job, which a language switch must not drop.
+ *
+ * Exported as `ImportWizard`, the name of the wizard inside it. The write
+ * census (`plugin-form/src/affordanceGrantMap-12082.test.tsx`) matches a host's
+ * `<ImportWizard>` to the component the write is written in by that name, and
+ * holds each host to reading the import grant; under another name a new host
+ * that skips the grant would go unseen.
  */
-export const ImportWizard: React.FC<ImportWizardProps> = (props) => {
+const ImportWizardFrame: React.FC<ImportWizardProps> = (props) => {
   const namespace = useGridImportNamespace();
   const [drawn, setDrawn] = useState(false);
   if (namespace.status === 'ready' && !drawn) setDrawn(true);
-  if (drawn || namespace.status === 'ready') return <ImportWizardDialog {...props} />;
+  if (drawn || namespace.status === 'ready') return <ImportWizard {...props} />;
   return (
     <ImportWizardWaiting
       label={props.objectLabel ?? props.objectName}
@@ -2706,8 +2712,10 @@ const ImportWizardWaiting: React.FC<{
   );
 };
 
+export { ImportWizardFrame as ImportWizard };
+
 // Main wizard component
-const ImportWizardDialog: React.FC<ImportWizardProps> = ({
+const ImportWizard: React.FC<ImportWizardProps> = ({
   objectName, objectLabel, fields, dataSource, onComplete, onCancel, open, onOpenChange, onErrorMode = 'skip',
   templateStorageKey, templateStorage, savedMappings, initialFile, extraOptionsContent, renderResultExtra,
   writeModes = ALL_WRITE_MODES, onSaveSharedMapping, onManageMappings, fixedValues = NO_FIXED_VALUES,
