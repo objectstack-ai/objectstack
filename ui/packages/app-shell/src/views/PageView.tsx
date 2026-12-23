@@ -49,7 +49,7 @@ import {
   type ElementDataSourceMapping,
   type RelatedRecordActionsValue,
 } from '@object-ui/react';
-import { isElementDataSourceConfig } from '@object-ui/core';
+import { isElementDataSourceConfig, servedPackageId } from '@object-ui/core';
 import type { DataSource, QueryParams } from '@object-ui/types';
 import {
   Button,
@@ -620,6 +620,8 @@ export function PageView() {
       // A `type: 'form'` action on the page opens its form in this app's shell
       // (objectui#13433).
       routeAppSegment={appName}
+      // Whose page a modal button written on this one opens (objectstack#43601).
+      hostPackageId={servedPackageId(page)}
     >
       {/* The page's `api`-bound elements read again after its own actions
           (see `declarePageDataChanged`). */}
