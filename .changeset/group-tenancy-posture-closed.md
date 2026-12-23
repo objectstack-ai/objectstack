@@ -1,5 +1,6 @@
 ---
 '@objectstack/types': patch
+'@objectstack/spec': patch
 '@objectstack/organizations': patch
 '@objectstack/cli': patch
 '@objectstack/verify': patch
@@ -31,6 +32,6 @@ Fix: set `OS_TENANCY_POSTURE=isolated` and start the server. The data and the me
 
 Do not set `single` on a deployment that holds several organizations: it draws no line between them. To run several companies as one organization, model them as business units under `single`, on a deployment that holds one organization.
 
-`@objectstack/types` adds `REQUESTABLE_TENANCY_POSTURES`, `GROUP_POSTURE_REFUSAL` and `isGroupPostureRequest`.
+`@objectstack/types` adds `REQUESTABLE_TENANCY_POSTURES`, `GROUP_POSTURE_REFUSAL` and `isGroupPostureRequest`. The upgrade guide lists the change as `group-tenancy-posture-refused`.
 
-<!-- adr-0087: not-required (no-migration-prescription) an environment variable of the deployment; no metadata key or stored value changes -->
+<!-- adr-0087: registered group-tenancy-posture-refused -->
