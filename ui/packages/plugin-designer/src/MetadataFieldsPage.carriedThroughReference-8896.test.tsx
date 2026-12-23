@@ -135,6 +135,12 @@ function clientServing(fields: Record<string, Record<string, unknown>>): Metadat
   });
 }
 
+// The page's first load makes this file's first `layered()` read, and the first
+// one in a file also loads the answer schemas, the `@objectstack/spec/api`
+// graph, through `import()`. Make it once here, at module scope, so no case
+// pays for that load inside `waitFor`'s 1 s (ui/AGENTS.md 测试纪律).
+await clientServing({}).layered('object', 'probe_widget');
+
 async function renderServing(fields: Record<string, Record<string, unknown>>) {
   render(<MetadataFieldsPage objectName="probe_widget" client={clientServing(fields)} />);
   await waitFor(() => expect(designerProps).not.toBeNull());
