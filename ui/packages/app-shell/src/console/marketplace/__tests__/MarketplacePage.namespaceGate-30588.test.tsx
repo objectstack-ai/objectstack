@@ -109,6 +109,9 @@ import { initRuntimeConfig, resetRuntimeConfigForTesting } from '../../../runtim
 import { MarketplacePage } from '../MarketplacePage';
 import { MarketplacePackagePage } from '../MarketplacePackagePage';
 import { rememberSampleData, resetSampleDataSessionForTesting } from '../sampleDataNotice';
+// Loaded on demand by the source under test; paid here, at collection
+// (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
 
 const PACKS: Record<string, Record<string, unknown>> = {
   en, 'zh-Hans': zhHans, 'zh-Hant': zhHant, ja, ko, de, fr, es, 'pt-BR': ptBr, ru, ar,
