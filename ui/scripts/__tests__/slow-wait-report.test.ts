@@ -46,6 +46,29 @@ describe('installSlowWaitReport', () => {
     expect(slow.lines).toHaveLength(1);
   });
 
+  it('a report that throws does not replace the outcome of the wait', async () => {
+    const fail = () => {
+      throw new Error('the report broke');
+    };
+    let printed = 0;
+    let config = { asyncWrapper: async (cb: () => unknown) => cb() };
+    let time = 0;
+    installSlowWaitReport(
+      { getConfig: () => config, configure: (delta) => void (config = delta) },
+      fail,
+      () => (time += 1001),
+      () => {
+        printed += 1;
+        fail();
+      },
+    );
+    expect(await config.asyncWrapper(() => 'value')).toBe('value');
+    const failure = new Error('not found');
+    await expect(config.asyncWrapper(() => Promise.reject(failure))).rejects.toBe(failure);
+    // CONTROL: both waits did reach the throwing printer.
+    expect(printed).toBe(2);
+  });
+
   it('a second install over the same library does not print twice', async () => {
     const slow = install(1001);
     slow.again();

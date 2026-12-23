@@ -77,7 +77,7 @@ export function installSlowWaitReport(
 
   const reported: AsyncWrapper & { [INSTALLED]?: true } = async (cb) => {
     // Read at the start: a wait nobody awaited can settle in the next case.
-    const { file, name } = currentCase();
+    const { file, name } = quietly(currentCase) ?? {};
     const caller = new Error();
     const start = now();
     try {
@@ -85,17 +85,22 @@ export function installSlowWaitReport(
     } finally {
       const ms = now() - start;
       if (ms > OLD_ASYNC_UTIL_LIMIT_MS && !calledByUserEvent(caller)) {
-        print(
-          slowWaitLine('testing-library', ms, OLD_ASYNC_UTIL_LIMIT_MS, [
-            fromRoot(file ?? '(unknown file)'),
-            name ?? '(outside a case)',
-          ]),
-        );
+        const where = [fromRoot(file ?? '(unknown file)'), name ?? '(outside a case)'];
+        quietly(() => print(slowWaitLine('testing-library', ms, OLD_ASYNC_UTIL_LIMIT_MS, where)));
       }
     }
   };
   reported[INSTALLED] = true;
   library.configure({ asyncWrapper: reported });
+}
+
+/** A throw while reporting must not replace what the wait itself returned or threw: the line is lost instead. */
+function quietly<T>(read: () => T): T | undefined {
+  try {
+    return read();
+  } catch {
+    return undefined;
+  }
 }
 
 /**
