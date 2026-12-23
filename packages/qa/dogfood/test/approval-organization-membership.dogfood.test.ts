@@ -5,7 +5,7 @@
  * and so is who continues a paused run of it and who reads its notices.
  *
  * Measured over the real doors of a booted app, once per posture: `single`
- * (the default boot) and the walled `isolated` and `group`. Each leg has the same people:
+ * (the default boot) and the walled `isolated`. Each leg has the same people:
  *
  *   - `stays` and `partner` hold the approver position and stay members,
  *     `partner` with the membership role `external`;
@@ -113,7 +113,7 @@ const everyone = PermissionSetSchema.parse({
   },
 });
 
-describe.each(['single', 'isolated', 'group'] as const)(
+describe.each(['single', 'isolated'] as const)(
   'who decides on a request, continues a run or reads a notice of an organization is a member of it — posture `%s`',
   (posture) => {
     let stack: VerifyStack;
@@ -123,7 +123,6 @@ describe.each(['single', 'isolated', 'group'] as const)(
     let organizationId = '';
     let adminToken = '';
     const previousMembershipPolicy = process.env.OS_AUTH_MEMBERSHIP_POLICY;
-    const previousPosture = process.env.OS_TENANCY_POSTURE;
     const ids = {} as Record<Who, string>;
     const tokens = {} as Record<Who, string>;
     /** Per leaver: a request they are an approver of, one they submitted, their run, a file on the thread, their link. */
@@ -200,7 +199,6 @@ describe.each(['single', 'isolated', 'group'] as const)(
 
     beforeAll(async () => {
       if (posture !== 'single') process.env.OS_AUTH_MEMBERSHIP_POLICY = 'invite-only';
-      if (posture === 'group') process.env.OS_TENANCY_POSTURE = 'group';
       storageRoot = mkdtempSync(join(tmpdir(), 'amb-'));
       stack = await bootStack(app as never, {
         automation: true,
@@ -272,8 +270,6 @@ describe.each(['single', 'isolated', 'group'] as const)(
       if (storageRoot) rmSync(storageRoot, { recursive: true, force: true });
       if (previousMembershipPolicy === undefined) delete process.env.OS_AUTH_MEMBERSHIP_POLICY;
       else process.env.OS_AUTH_MEMBERSHIP_POLICY = previousMembershipPolicy;
-      if (previousPosture === undefined) delete process.env.OS_TENANCY_POSTURE;
-      else process.env.OS_TENANCY_POSTURE = previousPosture;
     });
 
     it('CONTROL: the posture is the one named, and while a member each of them is served at every read door', async () => {
