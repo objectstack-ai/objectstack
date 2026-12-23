@@ -418,13 +418,16 @@ function DateValues({
       ))}
       <div className="mt-1 border-t pt-1.5" data-testid={`${testId}-custom`}>
         <div className="px-2 pb-1 text-xs text-muted-foreground">{t('listConditions.filter.customRange')}</div>
-        <div className="flex items-center gap-1.5">
+        {/* A native date input does not shrink below the text it shows, so the
+            two bounds share a line only when both fit; else each takes its own
+            (objectstack#43465). */}
+        <div className="flex flex-wrap items-center gap-1.5">
           <Input
             type={inputType}
             value={custom ? toInput(pair[0]) : ''}
             onChange={(e) => setValue([fromInput(e.target.value), String(pair[1] ?? '')])}
             aria-label={t('listConditions.filter.from')}
-            className="h-8 text-sm"
+            className="h-8 w-auto min-w-0 flex-auto text-sm"
             data-testid={`${testId}-date-from`}
           />
           <Input
@@ -432,7 +435,7 @@ function DateValues({
             value={custom ? toInput(pair[1]) : ''}
             onChange={(e) => setValue([String(pair[0] ?? ''), fromInput(e.target.value)])}
             aria-label={t('listConditions.filter.to')}
-            className="h-8 text-sm"
+            className="h-8 w-auto min-w-0 flex-auto text-sm"
             data-testid={`${testId}-date-to`}
           />
         </div>

@@ -204,7 +204,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         description: "Diesen Benutzer sperren? Er wird abgemeldet und kann sich nicht anmelden, und seine API-Schlüssel, OAuth-Zugriffstoken und Token-Aktualisierungen werden abgelehnt, solange die Sperre besteht. Die Sperre setzt außerdem die KI-Dienstkonten aus, für die der Benutzer verantwortlich ist, deaktiviert die von ihm registrierten OAuth-Anwendungen und widerruft die von ihm erstellten SCIM-Anmeldedaten; nichts davon kommt zurück, wenn die Sperre endet.",
         successMessage: "Benutzer gesperrt",
         outcomeMessages: {
-          host_deferred: "Deactivated in this system. The cloud organization will be updated when it can be reached."
+          host_deferred: "Benutzer in diesem System deaktiviert. Die Cloud-Organisation wird aktualisiert, sobald sie erreichbar ist."
         },
         params: {
           banReason: {
@@ -221,7 +221,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         description: "Diesen Benutzer deaktivieren? Er wird abgemeldet und aus der Hosting-Organisation entfernt, wodurch sein Platz frei wird; bei der Reaktivierung wird eine neue Einladung gesendet. Seine KI-Dienstkonten, OAuth-Apps und SCIM-Zugangsdaten werden ebenfalls deaktiviert und nicht wiederhergestellt.",
         successMessage: "Benutzer deaktiviert",
         outcomeMessages: {
-          host_deferred: "Deactivated in this system. The cloud organization will be updated when it can be reached."
+          host_deferred: "Benutzer in diesem System deaktiviert. Die Cloud-Organisation wird aktualisiert, sobald sie erreichbar ist."
         },
         params: {
           banReason: {

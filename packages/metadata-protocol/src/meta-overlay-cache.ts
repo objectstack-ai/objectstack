@@ -517,13 +517,39 @@ export function readMetaOverlayCache(
   ttlMs: number,
   now: number,
 ): unknown[] | undefined {
+  const entry = liveEntry(engine, key, epoch, ttlMs, now);
+  return entry && cloneRecords(entry.records);
+}
+
+/** The entry `key` names while it is still the answer, or `undefined`. */
+function liveEntry(
+  engine: unknown,
+  key: MetaOverlayCacheKey,
+  epoch: number | undefined,
+  ttlMs: number,
+  now: number,
+): MetaOverlayCacheEntry | undefined {
   if (epoch === undefined || ttlMs <= 0) return undefined;
   if (!engine || typeof engine !== 'object') return undefined;
   const entry = metaOverlayCache.get(engine as object)?.entries.get(cacheKeyOf(key));
   if (!entry) return undefined;
   if (entry.epoch !== epoch) return undefined;
   if (entry.expiresAt <= now) return undefined;
-  return cloneRecords(entry.records);
+  return entry;
+}
+
+/**
+ * [#43263] Would {@link readMetaOverlayCache} answer `key` from the cache? The
+ * same rules, without the clone a served row set pays.
+ */
+export function hasMetaOverlayCacheEntry(
+  engine: unknown,
+  key: MetaOverlayCacheKey,
+  epoch: number | undefined,
+  ttlMs: number,
+  now: number,
+): boolean {
+  return liveEntry(engine, key, epoch, ttlMs, now) !== undefined;
 }
 
 /**

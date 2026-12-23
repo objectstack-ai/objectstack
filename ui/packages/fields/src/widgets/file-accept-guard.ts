@@ -28,6 +28,16 @@ function matchesAcceptEntry(entry: string, mime: string, name: string): boolean 
 }
 
 /**
+ * One `accept` entry as the refusal names it. The any-picture wildcard is an
+ * internal pattern, so it reads as a word in the reader's language. Every other
+ * entry has no word and is shown as declared: a `.ext` suffix is what the
+ * person sees on the file, and an exact MIME type names one format.
+ */
+function acceptEntryLabel(t: TranslateFn, entry: string): string {
+  return entry === 'image/*' ? t('fields.file.acceptImages', { defaultValue: 'images' }) : entry;
+}
+
+/**
  * The hint for a pick whose type the field's `accept` list does not admit, or
  * `null` when the pick is admitted — so a caller reads it as `if (err) reject`.
  *
@@ -52,7 +62,7 @@ export function acceptError(
   const hasExtension = pick.name.includes('.');
   const testable = entries.filter((e) => (e.startsWith('.') ? hasExtension : !!mime));
   if (testable.length === 0 || testable.some((e) => matchesAcceptEntry(e, mime, pick.name))) return null;
-  const allowed = entries.join(', ');
+  const allowed = entries.map((e) => acceptEntryLabel(t, e)).join(', ');
   return t('fields.file.typeNotAccepted', {
     defaultValue: `"${pick.name}" is not an accepted file type (${allowed})`,
     name: pick.name,
