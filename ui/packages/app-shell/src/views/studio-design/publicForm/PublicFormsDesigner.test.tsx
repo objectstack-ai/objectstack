@@ -32,6 +32,8 @@
 
 import '@testing-library/jest-dom/vitest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+// The source under test loads this on first use; loaded here, no case's time limit pays for it.
+import '@objectstack/spec/kernel';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import React from 'react';

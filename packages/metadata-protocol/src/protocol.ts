@@ -61,6 +61,7 @@ import type {
     DeleteManyDataRequest,
     InstallPackageRequest,
     InstallPackageResponse,
+    DuplicatePackageResponse,
     ImportUnmanagedPackageRequest,
     EnsureCustomizationPackageRequest,
     EnsureCustomizationPackageResponse,
@@ -634,7 +635,6 @@ import { ProtocolHistoryAndPublishFacet } from './protocol-history-and-publish.j
 import type { RegistryQuestion } from './registry-question.js';
 // [#29985 codemod] Package revert, duplicate, import, orphans, commits, revertCommit, rollback: the members below delegate to its facet, `ProtocolPackageCommitsFacet`.
 import { ProtocolPackageCommitsFacet } from './protocol-package-commits.js';
-import type { DuplicatePackageNote } from './package-duplicate-notes.js';
 import { ProtocolPackageMoveInFacet, type MoveIntoPackageRequest } from './protocol-package-move-in.js';
 // [#29985 codemod] Diff, deleteMetaItem, loadMetaFromDb, load reports, findReferencesToMeta: the members below delegate to its facet, `ProtocolDiffDeleteLoadFacet`.
 import { ProtocolDiffDeleteLoadFacet } from './protocol-diff-delete-load.js';
@@ -10535,15 +10535,7 @@ export class ObjectStackProtocolImplementation implements
         targetName?: string;
         targetNamespace?: string;
         actor?: string;
-    }): Promise<{
-        success: boolean;
-        copiedCount: number;
-        failedCount: number;
-        targetPackageId: string;
-        copied: Array<{ type: string; name: string }>;
-        failed: Array<{ type: string; name: string; error: string }>;
-        notes?: DuplicatePackageNote[];
-    }> {
+    }): Promise<DuplicatePackageResponse> {
         // [#29985 codemod] The body moved to `protocol-package-commits.ts`; it reaches this class through `protocol-host.ts`.
         return ProtocolPackageCommitsFacet.duplicatePackage(protocolHost(this), request);
     }

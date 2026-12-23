@@ -8,6 +8,8 @@
  * save door over a real store is `package-duplicate-public-form.dogfood.test.ts`.
  */
 import { describe, expect, it, vi } from 'vitest';
+// The source under test loads this on first use; loaded here, no case's time limit pays for it.
+import '@objectstack/lint';
 import { DuplicatePackageResponseSchema } from '@objectstack/spec/api';
 import { copiedAppNaming, withoutPublicLink } from './package-duplicate-notes.js';
 import { ObjectStackProtocolImplementation } from './protocol.js';

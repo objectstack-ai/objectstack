@@ -1,6 +1,8 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { describe, it, expect } from 'vitest';
+// The source under test loads this on first use; loaded here, no case's time limit pays for it.
+import '@objectstack/spec/kernel';
 import { loadHanRomanizer } from '../../metadata-admin/romanizeHan';
 import { anonymousFormIntakeSlug, FormSchema } from '@objectstack/spec/ui';
 import {
