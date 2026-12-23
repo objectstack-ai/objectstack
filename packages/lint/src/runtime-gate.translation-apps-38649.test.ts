@@ -32,7 +32,7 @@ import { TRANSLATION_TARGET_UNKNOWN } from './validate-translation-references.js
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SHOWCASE_OBJECTS = resolve(HERE, '../../../examples/app-showcase/src/data/objects/index.ts');
 const SHOWCASE_EXTERNAL_OBJECTS = resolve(HERE, '../../../examples/app-showcase/src/data/objects/external/index.ts');
-const SHOWCASE_EXTENSIONS = resolve(HERE, '../../../examples/app-showcase/src/data/extensions/account.extension.ts');
+const SHOWCASE_EXTENSIONS = resolve(HERE, '../../../examples/app-showcase/src/data/extensions/index.ts');
 const SHOWCASE_PERMISSION_SETS = resolve(HERE, '../../../examples/app-showcase/src/security/permission-sets.ts');
 const SHOWCASE_APPS = resolve(HERE, '../../../examples/app-showcase/src/ui/apps/index.ts');
 const SHOWCASE_TRANSLATIONS = resolve(HERE, '../../../examples/app-showcase/src/system/translations/index.ts');
