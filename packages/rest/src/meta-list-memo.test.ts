@@ -399,6 +399,7 @@ describe('[#42127] the list memo declines: every request builds', () => {
         ['an admitted ?preview=draft (pending drafts have no counter here)', (m) => {
             m.setCaller({ ...m.caller(), isSystem: true });
         }, 'object', { preview: 'draft' }],
+        ['the flow list (its registrations are the automation engine\'s live state)', () => {}, 'flow'],
         ['position ?include=grants (holder counts are stored records)', () => {}, 'position', { include: 'grants' }],
         ['permission ?include=usage (usage counts are stored records)', () => {}, 'permission', { include: 'usage' }],
     ];
@@ -414,6 +415,21 @@ describe('[#42127] the list memo declines: every request builds', () => {
         if (etag !== undefined) expect(again.statusCode).toBe(304);
     });
 
+    it('[#43257] the engine\'s verdict on a flow moves with no counter: the old tag is answered in full', async () => {
+        const m = mount();
+        m.data.flow = [{ name: 'on_lead', label: 'On lead' }];
+        const registrations: Record<string, unknown> = { on_lead: { state: 'refused' } };
+        m.protocol.getMetaItems.mockImplementation(async () => ({
+            type: 'flow', items: clone(m.data.flow), registrations: clone(registrations),
+        }));
+        const etag = await m.prime({}, 'flow');
+        registrations.on_lead = { state: 'registered' };
+        const again = await m.get({ 'if-none-match': etag }, 'flow');
+        expect(again.statusCode).toBe(200);
+        expect(again.body.registrations).toEqual({ on_lead: { state: 'registered' } });
+        expect((await m.get({ 'if-none-match': again.headers.ETag }, 'flow')).statusCode).toBe(304);
+    });
+
     it('an un-admitted ?preview=draft is the published list, and is remembered', async () => {
         const m = mount();
         const etag = await m.prime({}, 'object', { preview: 'draft' });
@@ -425,6 +441,7 @@ describe('[#42127] the list memo declines: every request builds', () => {
     it('the decline rule reads only the type, ?include= and the admitted switch', () => {
         expect(listMemoDeclines('object', {}, false)).toBe(false);
         expect(listMemoDeclines('object', {}, true)).toBe(true);
+        expect(listMemoDeclines('flow', {}, false)).toBe(true);
         expect(listMemoDeclines('position', { include: 'grants' }, false)).toBe(true);
         expect(listMemoDeclines('position', {}, false)).toBe(false);
         expect(listMemoDeclines('permission', { include: 'usage' }, false)).toBe(true);
