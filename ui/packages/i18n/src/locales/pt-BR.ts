@@ -3071,8 +3071,10 @@ const pt = {
         loading: 'Contando os registros desta conta de serviço de IA…',
         countFailed: 'Não foi possível contar os registros desta conta de serviço de IA: {{message}}',
         noClient: 'Os registros desta conta de serviço de IA não podem ser contados aqui.',
+        summary: 'Registros que você pode ler: {{total}}. Em propriedade: {{owned}}, atribuídos: {{assigned}}.',
         none: 'Esta conta de serviço de IA não tem registros que você possa ler.',
         truncated: 'Nem todos os campos de usuário foram contados; esta conta de serviço de IA pode ter mais.',
+        report: 'Transferidos: {{updated}}, não movidos: {{failed}}, ainda com a conta de serviço de IA: {{remaining}}.',
       },
     },
     // objectstack#35403 — the Change Owner action, its dialog and its bulk report.

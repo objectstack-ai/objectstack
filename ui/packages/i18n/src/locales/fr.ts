@@ -3072,8 +3072,10 @@ const fr = {
         loading: 'Décompte des enregistrements détenus par ce compte de service IA…',
         countFailed: 'Impossible de compter les enregistrements détenus par ce compte de service IA : {{message}}',
         noClient: 'Les enregistrements détenus par ce compte de service IA ne peuvent pas être comptés ici.',
+        summary: 'Enregistrements que vous pouvez lire : {{total}}. En propriété : {{owned}}, assignés : {{assigned}}.',
         none: 'Ce compte de service IA ne détient aucun enregistrement que vous pouvez lire.',
         truncated: 'Tous les champs utilisateur n’ont pas été comptés ; ce compte de service IA peut en détenir davantage.',
+        report: 'Transférés : {{updated}}, non déplacés : {{failed}}, encore détenus : {{remaining}}.',
       },
     },
     // objectstack#35403 — the Change Owner action, its dialog and its bulk report.

@@ -360,6 +360,40 @@ describe('the ban dialog names an AI service account as one, not as a person (ob
       .toBe('console.assignedWork.agent.countFailed {"message":"boom"}');
   });
 
+  it('an agent row that holds records words the count as the account\'s', async () => {
+    mountAgent(true);
+    const summary = await screen.findByTestId('user-assigned-work-summary');
+    expect(summary.textContent).toContain('console.assignedWork.agent.summary {"total":7,"owned":3,"assigned":4}');
+    expect(summary.textContent).not.toMatch(/console\.assignedWork\.summary\b/);
+  });
+
+  it('an agent row words the hand-over report as the account\'s', async () => {
+    transfer = vi.fn(async () => ({
+      fromUserId: USER_ID, toUserId: 'u_kim', updated: 2, failed: 0, remaining: 5,
+      objects: [{ object: 'showcase_project', field: 'owner_id', updated: 2, failed: 0, failures: [] }],
+    }));
+    mountAgent(true);
+    await pickTarget('u_kim');
+    fireEvent.click(screen.getByTestId('user-assigned-work-transfer'));
+    const report = await screen.findByTestId('user-assigned-work-report');
+    expect(report.textContent).toContain('console.assignedWork.agent.report {"updated":2,"failed":0,"remaining":5}');
+    expect(report.textContent).not.toMatch(/console\.assignedWork\.report\b/);
+  });
+
+  it('CONTROL: a person row that holds records, and its hand-over report, keep the person sentences', async () => {
+    transfer = vi.fn(async () => ({
+      fromUserId: USER_ID, toUserId: 'u_kim', updated: 2, failed: 0, remaining: 5,
+      objects: [{ object: 'showcase_project', field: 'owner_id', updated: 2, failed: 0, failures: [] }],
+    }));
+    mountAgent(false);
+    expect((await screen.findByTestId('user-assigned-work-summary')).textContent)
+      .toContain('console.assignedWork.summary {"total":7,"owned":3,"assigned":4}');
+    await pickTarget('u_kim');
+    fireEvent.click(screen.getByTestId('user-assigned-work-transfer'));
+    expect((await screen.findByTestId('user-assigned-work-report')).textContent)
+      .toContain('console.assignedWork.report {"updated":2,"failed":0,"remaining":5}');
+  });
+
   it('CONTROL: a person row draws the person sentences, as before', async () => {
     count = vi.fn(async () => ({ ...SUMMARY, objects: [], total: 0, truncated: true }));
     mountAgent(false);
@@ -380,5 +414,35 @@ describe('the ban dialog names an AI service account as one, not as a person (ob
       }
       expect(words.agent.countFailed, lang).toContain('{{message}}');
     }
+  });
+
+  it('every UI locale carries the account\'s count and report sentences, with the person one\'s numbers', () => {
+    const locales = Object.entries(builtInLocales as Record<string, any>);
+    for (const [lang, catalog] of locales) {
+      const words = catalog?.console?.assignedWork;
+      for (const [key, slots] of [
+        ['summary', ['{{total}}', '{{owned}}', '{{assigned}}']],
+        ['report', ['{{updated}}', '{{failed}}', '{{remaining}}']],
+      ] as const) {
+        expect(typeof words?.agent?.[key], `${lang}.${key}`).toBe('string');
+        for (const slot of slots) expect(words.agent[key], `${lang}.${key}`).toContain(slot);
+      }
+    }
+  });
+
+  it('no language names the account as a person in its count or report sentence', () => {
+    // The person sentences that name a person: zh-Hans / zh-Hant 此人, pt-BR "a pessoa".
+    const person: Record<string, RegExp> = { 'zh-Hans': /此人/, 'zh-Hant': /此人/, 'pt-BR': /pessoa/ };
+    const locales = builtInLocales as Record<string, any>;
+    for (const [lang, word] of Object.entries(person)) {
+      const words = locales[lang]?.console?.assignedWork;
+      expect(words, lang).toBeTruthy();
+      for (const key of ['summary', 'report']) {
+        expect(words.agent[key], `${lang}.${key}`).not.toMatch(word);
+      }
+    }
+    // CONTROL: the person sentences still name a person, so the probe can see one.
+    expect(locales['zh-Hans'].console.assignedWork.summary).toMatch(/此人/);
+    expect(locales['pt-BR'].console.assignedWork.report).toMatch(/pessoa/);
   });
 });

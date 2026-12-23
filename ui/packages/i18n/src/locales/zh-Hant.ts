@@ -3161,8 +3161,10 @@ const zhHant = {
         loading: '正在統計此 AI 服務賬號手上的記錄…',
         countFailed: '無法統計此 AI 服務賬號手上的記錄：{{message}}',
         noClient: '此處無法統計此 AI 服務賬號手上的記錄。',
+        summary: '你可讀取的記錄中有 {{total}} 條在此 AI 服務賬號手上：擁有 {{owned}} 條，被指派 {{assigned}} 條。',
         none: '此 AI 服務賬號手上沒有你可讀取的記錄。',
         truncated: '並非所有使用者欄位都已統計，此 AI 服務賬號手上可能還有更多記錄。',
+        report: '已交接 {{updated}} 條，{{failed}} 條未能移交，仍有 {{remaining}} 條在此 AI 服務賬號手上。',
       },
     },
     // objectstack#35403 — the Change Owner action, its dialog and its bulk report.

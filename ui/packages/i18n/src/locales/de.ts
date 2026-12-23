@@ -3002,8 +3002,10 @@ const de = {
         loading: 'Datensätze dieses KI-Dienstkontos werden gezählt…',
         countFailed: 'Die Datensätze dieses KI-Dienstkontos konnten nicht gezählt werden: {{message}}',
         noClient: 'Die Datensätze dieses KI-Dienstkontos können hier nicht gezählt werden.',
+        summary: 'Datensätze, die Sie lesen können: {{total}}. Besitzer: {{owned}}, zugewiesen: {{assigned}}.',
         none: 'Dieses KI-Dienstkonto hat keine Datensätze, die Sie lesen können.',
         truncated: 'Nicht alle Benutzerfelder wurden gezählt; dieses KI-Dienstkonto kann weitere halten.',
+        report: 'Übergeben: {{updated}}, nicht verschiebbar: {{failed}}, noch gehalten: {{remaining}}.',
       },
     },
     // objectstack#35403 — the Change Owner action, its dialog and its bulk report.

@@ -3685,8 +3685,10 @@ const en = {
         loading: 'Counting the records this AI service account holds…',
         countFailed: 'The records this AI service account holds could not be counted: {{message}}',
         noClient: 'The records this AI service account holds cannot be counted here.',
+        summary: 'Records you can read: {{total}}, owns {{owned}}, assigned {{assigned}}.',
         none: 'This AI service account holds no records you can read.',
         truncated: 'Not every user field was counted; this AI service account may hold more.',
+        report: 'Handed over {{updated}}, {{failed}} could not be moved, {{remaining}} still held.',
       },
     },
     // objectstack#35403 — the Change Owner action, its dialog and its bulk report.

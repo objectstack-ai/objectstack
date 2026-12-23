@@ -86,7 +86,15 @@ export interface UserAssignedWorkPanelProps {
 }
 
 /** The sentences that name whose records these are. */
-type SubjectSentence = 'title' | 'loading' | 'countFailed' | 'noClient' | 'none' | 'truncated';
+type SubjectSentence =
+  | 'title'
+  | 'loading'
+  | 'countFailed'
+  | 'noClient'
+  | 'summary'
+  | 'none'
+  | 'truncated'
+  | 'report';
 
 /** A person's wording (the ban dialog's original sentences). */
 const PERSON_KEYS: Readonly<Record<SubjectSentence, string>> = {
@@ -94,8 +102,10 @@ const PERSON_KEYS: Readonly<Record<SubjectSentence, string>> = {
   loading: 'console.assignedWork.loading',
   countFailed: 'console.assignedWork.countFailed',
   noClient: 'console.assignedWork.noClient',
+  summary: 'console.assignedWork.summary',
   none: 'console.assignedWork.none',
   truncated: 'console.assignedWork.truncated',
+  report: 'console.assignedWork.report',
 };
 
 /** An AI service account's wording: the same sentences, naming the account. */
@@ -104,8 +114,10 @@ const AGENT_KEYS: Readonly<Record<SubjectSentence, string>> = {
   loading: 'console.assignedWork.agent.loading',
   countFailed: 'console.assignedWork.agent.countFailed',
   noClient: 'console.assignedWork.agent.noClient',
+  summary: 'console.assignedWork.agent.summary',
   none: 'console.assignedWork.agent.none',
   truncated: 'console.assignedWork.agent.truncated',
+  report: 'console.assignedWork.agent.report',
 };
 
 /**
@@ -272,7 +284,7 @@ export function UserAssignedWorkPanel({ userId, agentRow }: UserAssignedWorkPane
       )}
 
       {transfer.phase === 'done' && (
-        <TransferReportView report={transfer.report} objectText={objectText} />
+        <TransferReportView report={transfer.report} agentRow={agentRow} objectText={objectText} />
       )}
     </section>
   );
@@ -300,7 +312,7 @@ function AssignedWorkSummaryView({
     <div className="grid gap-2" data-testid="user-assigned-work-summary">
       <p>
         {summary.total > 0
-          ? t('console.assignedWork.summary', { total: summary.total, owned, assigned })
+          ? t(subjectKey(agentRow, 'summary'), { total: summary.total, owned, assigned })
           : t(subjectKey(agentRow, 'none'))}
       </p>
       {summary.objects.length > 0 && (
@@ -340,16 +352,18 @@ function AssignedWorkSummaryView({
 
 function TransferReportView({
   report,
+  agentRow,
   objectText,
 }: {
   report: AssignedWorkTransferReport;
+  agentRow?: boolean;
   objectText: (name: string) => string;
 }) {
   const { t } = useObjectTranslation();
   const failures = report.objects.flatMap((o) => o.failures.map((f) => ({ ...f, object: o.object })));
   return (
     <div className="grid gap-1" role="status" data-testid="user-assigned-work-report">
-      <p>{t('console.assignedWork.report', { updated: report.updated, failed: report.failed, remaining: report.remaining })}</p>
+      <p>{t(subjectKey(agentRow, 'report'), { updated: report.updated, failed: report.failed, remaining: report.remaining })}</p>
       {failures.length > 0 && (
         <ul className="grid gap-0.5 text-xs text-destructive">
           {failures.map((f) => (
