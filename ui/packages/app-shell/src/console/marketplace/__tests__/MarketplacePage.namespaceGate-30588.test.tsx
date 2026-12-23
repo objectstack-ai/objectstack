@@ -109,6 +109,9 @@ import { initRuntimeConfig, resetRuntimeConfigForTesting } from '../../../runtim
 import { MarketplacePage } from '../MarketplacePage';
 import { MarketplacePackagePage } from '../MarketplacePackagePage';
 import { rememberSampleData, resetSampleDataSessionForTesting } from '../sampleDataNotice';
+// Loaded on demand by the source under test; paid here, at collection
+// (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
 
 const PACKS: Record<string, Record<string, unknown>> = {
   en, 'zh-Hans': zhHans, 'zh-Hant': zhHant, ja, ko, de, fr, es, 'pt-BR': ptBr, ru, ar,
@@ -191,7 +194,9 @@ describe('the marketplace pages wait for their strings (objectstack#30588)', () 
     expect(screen.getByTestId('marketplace-resolving')).toBeInTheDocument();
 
     expect(await screen.findByText(zhMarketplace.title)).toBeInTheDocument();
-    expect(screen.getByText(zhMarketplace.subtitle)).toBeInTheDocument();
+    // Behind the info icon beside the title (objectstack#43766).
+    fireEvent.click(screen.getByTestId('page-header-info'));
+    expect(screen.getByTestId('page-header-description')).toHaveTextContent(zhMarketplace.subtitle);
 
     const shown = (await view.shown()).join('\n');
     expect(shown).not.toContain(ENGLISH.title);

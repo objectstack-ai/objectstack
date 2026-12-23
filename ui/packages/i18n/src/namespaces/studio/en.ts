@@ -4943,6 +4943,11 @@ const STUDIO_EN: Record<string, string> = {
     'A new dashboard is made in an app\'s design mode, so that it hangs in a menu. This package has no app to make it in.',
   'engine.list.dashboardNewWiderScreen':
     'A new dashboard is made in an app\'s design mode, on a wider screen.',
+  // objectstack#43585 — an extension is made on the page of the item it extends; its list says so where New would be.
+  'engine.list.extensionDoor.object': 'To extend an object from an installed package, open the object and use “{action}”, or change it there.',
+  'engine.list.extensionDoor.objectLink': 'View objects',
+  'engine.list.extensionDoor.picklist': 'To extend a shared picklist, open the picklist and use “{action}”.',
+  'engine.list.extensionDoor.picklistLink': 'View picklists',
   'engine.list.readOnlyHint':
     'This type is read-only — instances are defined by code artifacts in packages.',
   // objectui#7611 — the environment scope (Setup catalog). See `catalog-scope.ts`.

@@ -9579,7 +9579,14 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 return undefined;
             }
         };
-        const seedLoader = new (SeedLoaderService as any)(ql, metadata, ctx.logger, { landedKeys, getFieldFiles });
+        const seedLoader = new (SeedLoaderService as any)(ql, metadata, ctx.logger, {
+            landedKeys, getFieldFiles,
+            // [#30324 · ruling 6670861426, #44126] The rows this load CREATES get
+            // the person this door names as `owner_id` and `created_by`, written
+            // with the insert, then follow the ordinary permission rules like
+            // any record they own.
+            ...(isStampableOwner(owner.userId) ? { ownerUserId: owner.userId } : {}),
+        });
         // [#34613] `loadStored`: a stored dataset declaring a retired `mode`
         // is refused alone, as an error of the result; the rest load.
         // [#42086] The packages this environment loads ahead of this one: the
@@ -9611,10 +9618,20 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 ...(seedLocale ? { locale: seedLocale.locale } : {}),
             },
         });
-        // [#30324 · ruling 6670861426] The rows this load CREATED get the
-        // person this door names as `owner_id` and `created_by`, then follow
-        // the ordinary permission rules like any record they own.
-        await this.stampLoadOwner(ctx, ql, result?.results, owner, organizationId);
+        // [#44126] The created rows still without one of the two, none on an
+        // ordinary load: a row whose insert was refused with the owner on it
+        // (`stampSeedOwner`). A loader that does not say leaves every created
+        // row to this write.
+        const withoutOwner = typeof seedLoader.insertsWithoutOwner === 'function' && isStampableOwner(owner.userId)
+            ? seedLoader.insertsWithoutOwner()
+            : result?.results;
+        if (isStampableOwner(owner.userId) && result.summary.totalInserted > 0) {
+            ctx.logger?.info?.(
+                `[MarketplaceInstallLocal] ${owner.door}${organizationId ? ` (org=${organizationId})` : ''}: ${result.summary.totalInserted} `
+                + `sample row(s) created for ${owner.userId}, their owner and creator where the seed names none`,
+            );
+        }
+        await this.stampLoadOwner(ctx, ql, withoutOwner, owner, organizationId);
         return {
             inserted: result.summary.totalInserted,
             updated: result.summary.totalUpdated,
