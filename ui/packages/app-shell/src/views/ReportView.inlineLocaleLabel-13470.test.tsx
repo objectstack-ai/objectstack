@@ -85,6 +85,12 @@ vi.mock('@object-ui/auth', async (importOriginal) => ({
 }));
 
 import { ReportView } from './ReportView';
+// Loaded on demand by the source under test; paid here, at collection
+// (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
 
 afterEach(cleanup);
 
@@ -134,6 +140,12 @@ function renderReport(report: Record<string, unknown>, lang: Lang) {
   );
 }
 
+/** Read as a user does: behind the info icon beside the heading (objectstack#43766). */
+function readDescription() {
+  fireEvent.click(screen.getByTestId('page-header-info'));
+  return screen.getByTestId('page-header-description');
+}
+
 describe.each<Lang>(['en', 'zh-CN'])('objectui#13470 — a report with inline locale maps, viewer in %s', (lang) => {
   it('HEADING_MAP_RESOLVES — the page heading is the viewer\'s label', async () => {
     renderReport(MAP_REPORT, lang);
@@ -141,10 +153,10 @@ describe.each<Lang>(['en', 'zh-CN'])('objectui#13470 — a report with inline lo
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(pick(LABEL_MAP, lang));
   });
 
-  it('DESCRIPTION_MAP_RESOLVES — the line under the heading is the viewer\'s description', async () => {
+  it('DESCRIPTION_MAP_RESOLVES — the text behind the heading\'s info icon is the viewer\'s description', async () => {
     renderReport(MAP_REPORT, lang);
     await screen.findByTestId('report-body');
-    expect(screen.getByText(pick(DESCRIPTION_MAP, lang))).toBeInTheDocument();
+    expect(readDescription()).toHaveTextContent(pick(DESCRIPTION_MAP, lang));
   });
 
   it('DRILL_TITLE_MAP_RESOLVES — a whole-report drill titles its drawer with the viewer\'s label', async () => {
@@ -157,7 +169,7 @@ describe.each<Lang>(['en', 'zh-CN'])('objectui#13470 — a report with inline lo
     renderReport(PLAIN_REPORT, lang);
     fireEvent.click(await screen.findByTestId('report-body'));
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(PLAIN.label);
-    expect(screen.getByText(PLAIN.description)).toBeInTheDocument();
+    expect(readDescription()).toHaveTextContent(PLAIN.description);
     expect(await screen.findByTestId('drill-title')).toHaveTextContent(PLAIN.label);
   });
 });

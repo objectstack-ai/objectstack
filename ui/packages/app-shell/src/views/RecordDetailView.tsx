@@ -444,7 +444,7 @@ function activityRowsToFeedItems(
   systemActorLabel: string,
   impersonatedActorTemplate?: string,
   unknownUserLabel?: string,
-  agentActorTemplates?: { actor?: string; run?: string },
+  agentActorTemplates?: Parameters<typeof activityRowToFeedItem>[4],
 ): FeedItem[] {
   const mapped: FeedItem[] = [];
   for (const row of rows) {
@@ -454,11 +454,18 @@ function activityRowsToFeedItems(
   return mapped;
 }
 
-/** The translated AI-employee actor templates (objectstack#41776), placeholders kept for `activityRowToFeedItem` to fill. */
-function agentActorTemplatesOf(t: (key: string, opts: Record<string, string>) => string): { actor: string; run: string } {
+/**
+ * The translated actor templates of an AI employee (objectstack#41776) and of a connected application
+ * (objectstack#42850), placeholders kept for `activityRowToFeedItem` to fill.
+ */
+function agentActorTemplatesOf(
+  t: (key: string, opts: Record<string, string>) => string,
+): { actor: string; run: string; app: string; unnamedApp: string } {
   return {
     actor: t('detail.agentActor', { defaultValue: 'AI employee {{agent}} (as {{user}})', agent: '{{agent}}', user: '{{user}}' }),
     run: t('detail.agentRun', { defaultValue: 'run {{run}}', run: '{{run}}' }),
+    app: t('detail.connectedAppActor', { defaultValue: '{{app}} (as {{user}})', app: '{{app}}', user: '{{user}}' }),
+    unnamedApp: t('detail.connectedApp', { defaultValue: 'Connected app' }),
   };
 }
 
@@ -4051,7 +4058,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   const timelineFieldChanges = useMemo(
     () =>
       historyEnabled && historyEntries
-        ? auditEntriesToFeedItems(historyEntries, { unknownUser: t('detail.unknownUser', { defaultValue: 'Unknown' }) })
+        ? auditEntriesToFeedItems(historyEntries, { unknownUser: t('detail.unknownUser', { defaultValue: 'Unknown' }), ...agentActorTemplatesOf(t) })
         : null,
     [historyEnabled, historyEntries, t],
   );

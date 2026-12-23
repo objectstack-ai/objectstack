@@ -1673,6 +1673,8 @@ const zh = {
     impersonatedActor: '{{admin}}代{{user}}操作',
     agentActor: 'AI 员工 {{agent}}（以{{user}}身份）',
     agentRun: '运行 {{run}}',
+    connectedAppActor: '{{app}}（以{{user}}身份）',
+    connectedApp: '已连接的应用',
     unknownUser: '未知用户',
     // Record meta footer (audit provenance)。createdBy/updatedBy 后面跟的是
     // 操作者("创建人 Dev Admin · 5 分钟前");created/updated 是无操作者时的
@@ -5823,6 +5825,9 @@ const zh = {
       hidden: '隐藏的字段',
       empty: '没有匹配的字段',
       addable: '尚未加入视图',
+      related: '关联对象的字段',
+      openRelated: '「{{label}}」的字段',
+      relatedLoading: '正在加载字段…',
       add: '添加{{label}}',
       show: '显示{{label}}',
       hide: '隐藏{{label}}',
