@@ -27,6 +27,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, cleanup } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { MetadataCtx } from '@object-ui/react';
+import { I18nProvider } from '@object-ui/i18n';
 // Paid at collection, not inside a clocked case: the page reaches this module lazily.
 import '@objectstack/formula/eval-permissions';
 
@@ -229,12 +230,18 @@ describe('the record page feed names an application the person connected over OA
     metadata: JSON.stringify({ old: null, new: {}, performed_by: 'cli_0b1c2d3e4f', on_behalf_of: 'u-priya', ...meta }),
   });
 
-  it('reads the application beside the person, and the generic words on a row written before the name was recorded', async () => {
+  // Chinese as well: the English pack spells the renderer's own fallback, so
+  // only another language says the page hands its translated texts over.
+  it.each([
+    ['en', 'Claude (as Priya Shah)', 'Connected app (as Priya Shah)'],
+    ['zh', 'Claude（以 Priya Shah 身份）', '已连接的应用（以 Priya Shah 身份）'],
+  ])('%s: reads the application beside the person, and the generic words on a row written before the name was recorded', async (language, named, older) => {
     const dataSource = makeDataSource([
       priyaRow('a-named', '2026-01-02T00:00:00.000Z', { performed_by_client_name: 'Claude' }),
       priyaRow('a-older', '2026-01-03T00:00:00.000Z', {}),
     ]);
     render(
+      <I18nProvider config={{ defaultLanguage: language, detectBrowserLanguage: false }}>
       <MemoryRouter initialEntries={[`/app/demo/${OBJECT_NAME}/${RECORD_ID}?related=timeline`]}>
         <MetadataCtx.Provider value={makeMetadata()}>
           <RecordDetailView
@@ -246,11 +253,12 @@ describe('the record page feed names an application the person connected over OA
             embedded
           />
         </MetadataCtx.Provider>
-      </MemoryRouter>,
+      </MemoryRouter>
+      </I18nProvider>,
     );
 
-    expect(await screen.findByText('Claude (as Priya Shah)')).toBeTruthy();
-    expect(screen.getByText('Connected app (as Priya Shah)')).toBeTruthy();
+    expect(await screen.findByText(named)).toBeTruthy();
+    expect(screen.getByText(older)).toBeTruthy();
     expect(screen.queryByText('Priya Shah')).toBeNull();
   });
 });
