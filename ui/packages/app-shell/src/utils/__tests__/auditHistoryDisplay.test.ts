@@ -8,7 +8,8 @@
  * lookup ids shown as raw JSON arrays, and formula helper fields producing
  * a phantom "value → —" line on every update.
  */
-import { describe, it, expect } from 'vitest';
+import { afterEach, describe, it, expect } from 'vitest';
+import { setDisplayTimeZone } from '@object-ui/core';
 import {
   parseAuditValue,
   auditImpersonatorId,
@@ -275,5 +276,24 @@ describe('formatAuditValue', () => {
     expect(formatAuditValue(fields.is_locked as any, true)).toBe('Yes');
     const t = (key: string) => (key === 'common.yes' ? '是' : '否');
     expect(formatAuditValue(fields.is_locked as any, false, { t })).toBe('否');
+  });
+});
+
+// The browser is in UTC, the zone the suite runs in; the workspace is in Shanghai.
+describe('formatAuditValue — the workspace zone (objectstack#43356)', () => {
+  afterEach(() => setDisplayTimeZone(undefined));
+  const face = (type: string, value: string) => formatAuditValue({ type }, value, { locale: 'en-US' }).replace(/\s+/g, ' ');
+
+  it('an instant is written in it, on both field types', () => {
+    expect(face('datetime', '2026-12-31T21:04:05.000Z')).toBe('Dec 31, 2026, 9:04 PM');
+    setDisplayTimeZone('Asia/Shanghai');
+    expect(face('datetime', '2026-12-31T21:04:05.000Z')).toBe('Jan 1, 2027, 5:04 AM');
+    expect(face('date', '2026-12-31T21:04:05.000Z')).toBe('1/1/2027');
+  });
+
+  it.each(['Asia/Shanghai', 'America/Los_Angeles'])('a date-only value keeps its day in %s', (zone) => {
+    setDisplayTimeZone(zone);
+    expect(face('date', '2026-08-01')).toBe('8/1/2026');
+    expect(face('datetime', '2026-08-01')).toBe('Aug 1, 2026, 12:00 AM');
   });
 });

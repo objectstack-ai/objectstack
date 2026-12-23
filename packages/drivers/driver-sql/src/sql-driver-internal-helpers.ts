@@ -42,6 +42,7 @@ import { fixedInnerReadPredicates } from './fixed-read-leaf-compile.js';
 import { castFixedReadLeafColumn, fixedReadLeafKeyReading, refuseFixedReadLeafKey } from './fixed-read-leaf-key-type.js';
 import { oracleUuidRawProjection } from './sql-driver-oracle-dialect.js';
 import { readableIdsLeafObject } from './readable-ids-leaf-object.js';
+import { forObject } from './builder-object.js';
 
 /** What a fixed-read leaf's `$in` arm says of the outer column the subquery is compared with. */
 export interface FixedReadLeafOuter {
@@ -107,6 +108,9 @@ export class InternalHelpersFacet {
     if (options?.transaction) {
       builder = builder.transacting(options.transaction as Knex.Transaction);
     }
+    // [#43022] A remote table does not name the object, not even one spelled like
+    // it: several objects may be bound to it.
+    if (this.physicalTableByObject[object] !== undefined) builder = forObject(builder, object);
     return builder;
   }
 

@@ -57,6 +57,7 @@ import { registerUnsavedEdits } from '../../../chrome/unsavedEdits.js';
 import { useShellSidebarExpandSlot } from '../../../layout/shellPageActionsSlot.js';
 import { useMetadataClient } from '../../metadata-admin/useMetadata.js';
 import { definitionOf, holderCountOf, isEditableSource } from '../positions/positionsModel.js';
+import { AdministratorCapabilityNotice, carriesAdministratorCapability } from '@object-ui/fields';
 import { PersonalExceptionsSection } from './exceptions/PersonalExceptionsSection.js';
 import { SourceBadge } from '../positions/positionsUi.js';
 import { ConfirmWriteDialog } from '../positions/ConfirmWriteDialog.js';
@@ -105,6 +106,7 @@ import {
   changedCellsBetween,
   marksFromEdit,
   marksFromServed,
+  setCarriesAdministratorCapability,
 } from './permissionSetAdjustment.js';
 import { refusedCellOf, submitAdjustment, type AdjustmentOutcome } from './permissionSetAdjustmentWrites.js';
 import {
@@ -202,6 +204,7 @@ function UsageTab({ set }: { set: ServedPermissionSetUsage }): React.ReactElemen
           setLabel={permissionSetLabelOf(set)}
           packageId={typeof set._packageId === 'string' && set._packageId ? set._packageId : null}
           highPrivilege={highBit ? bitWords(highBit, c, objectLabel) : null}
+          administrator={setCarriesAdministratorCapability(set)}
           onChanged={data.refresh}
         />
       </div>
@@ -320,6 +323,10 @@ export function PermissionSetPage(): React.ReactElement {
   // and its refusal is worded in the UI's language below (a guest door's request the page cannot see).
   const guard = dirty ? anchorGuardOf(current, anchorsOf(set), declared) : null;
   const becameHighBit = dirty && !isHighPrivilege(base, declared) ? highPrivilegeBitOfSet(current, declared) : null;
+
+  // This edit turns on the capability whose holder counts as an administrator: said before the save, never a block.
+  const becameAdministrator =
+    dirty && carriesAdministratorCapability(current.systemPermissions) && !carriesAdministratorCapability(base.systemPermissions);
 
   const capabilities: CapabilityRow[] = data.capabilities.map((cap) => ({
     name: cap.name,
@@ -676,6 +683,7 @@ export function PermissionSetPage(): React.ReactElement {
                     {c('save.becameHigh', { what: bitWords(becameHighBit, c, objectLabel) })}
                   </b>
                 )}
+                {becameAdministrator && <AdministratorCapabilityNotice className="mt-1.5" />}
               </>
             )}
             {saveError && (
@@ -714,6 +722,7 @@ export function PermissionSetPage(): React.ReactElement {
           adjustment={adjustment}
           people={people}
           impactChange={appDefinition ? { permissionSet: impactSetOf(appDefinition) } : undefined}
+          administrator={carriesAdministratorCapability(appDefinition?.systemPermissions) && !setCarriesAdministratorCapability(set)}
           onConfirm={restoreAll}
           onClose={() => setDialog(null)}
         />

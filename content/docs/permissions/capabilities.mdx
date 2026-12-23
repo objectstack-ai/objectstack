@@ -164,6 +164,8 @@ You cannot take a platform name. A declaration whose `name` collides with a
 curated platform capability (`manage_users`, `manage_metadata`,
 `setup.access`, …) is refused at boot by the registry's one-holder rule
 (`422`) — those are platform-owned, and the platform declares them itself.
+One of them, `manage_metadata`, makes its holder an administrator: see
+[Who may build apps is an administrator](/docs/permissions/permission-sets#who-may-build-apps-is-an-administrator).
 
 ## "Or" is one capability, granted twice
 

@@ -186,7 +186,7 @@ const SURFACES: Surface[] = [
       return text;
     },
     // the row's amount · its submitted-at tooltip
-    de: [/1\.234,5/, /4\.3\.2020, 15:30:00/],
+    de: [/1\.234,5/, /4\.3\.2020, 3:30:00\sPM/],
     en: [/1,234\.5/, /3\/4\/2020, 3:30:00\sPM/],
   },
   {
@@ -232,7 +232,8 @@ const SURFACES: Surface[] = [
       cleanup();
       return text;
     },
-    de: [/4\.3\.2020, 15:30:00/],
+    // The shared timestamp face, as above (objectstack#43356).
+    de: [/4\.3\.2020, 3:30:00\sPM/],
     en: [/3\/4\/2020, 3:30:00\sPM/],
   },
 ];
@@ -305,5 +306,20 @@ describe('the audit log reads one clock per locale, the grid’s (objectstack#32
     // 15:30 UTC is 23:30 in Shanghai; the suite's machine zone is UTC.
     expect(await auditTimestampFace('zh-CN', 'Asia/Shanghai')).toContain('2020/3/4 下午11:30:00');
     expect(await auditTimestampFace('en', 'Asia/Shanghai')).toContain('3/4/2020, 11:30:00 PM');
+  });
+});
+
+// The browser is in UTC, the zone the suite runs in; the workspace is in Shanghai.
+describe('the flow runs table is in the workspace zone (objectstack#43356)', () => {
+  it('a start time is drawn again when the zone arrives', async () => {
+    const page = (timezone?: string) => (
+      <LocalizationProvider value={{ locale: 'en-US', timezone }}>
+        <FlowRunsPage />
+      </LocalizationProvider>
+    );
+    const view = render(page());
+    expect(await screen.findByText(/^3\/4\/2020, 3:30:00\sPM$/)).toBeInTheDocument();
+    view.rerender(page('Asia/Shanghai'));
+    expect(await screen.findByText(/^3\/4\/2020, 11:30:00\sPM$/)).toBeInTheDocument();
   });
 });
