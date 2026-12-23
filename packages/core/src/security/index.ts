@@ -589,10 +589,13 @@ export {
 export {
   bindCatalogNameHolderReaders,
   catalogNameHolderReaderOf,
+  positionHolderMoveRecorderOf,
   type CatalogNameHolderReader,
   type CatalogNameHolderReaders,
   type CatalogNameHolderSubject,
   type CatalogNameHolders,
+  type MovedPositionHolders,
+  type PositionHolderMoveRecorder,
 } from './catalog-name-holders.js';
 
 // ADR-0168 D3.2 — the ONE answer to "which sets does this position distribute":

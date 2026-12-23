@@ -330,4 +330,86 @@ describe('[#44074] judgeMetaItemSave counts the items written before the judged 
         expect(await judgeMetaItemSave(protocol, skill('shop_c', half), [skill('shop_a', 10), skill('shop_b', half)]))
             .toMatchObject({ accepted: false, error: { code: 'INVALID_METADATA' } });
     });
+
+    describe('a refusal of the state an earlier item changes', () => {
+        const EXTERNAL = { schemaMode: 'external', external: { allowWrites: false } };
+        const source = (extra: Row) => inApp('datasource', 'shop_warehouse', { driver: 'sqlite', config: { filename: ':memory:' }, ...extra });
+        const bound = inApp('object', 'shop_stock', {
+            datasource: 'shop_warehouse', external: { remoteName: 'stock' }, sharingModel: 'private', fields: { name: { type: 'text', label: 'Name' } },
+        });
+
+        it('an object bound to a table of a datasource: refused while that is managed, taken when the request makes it external', async () => {
+            const { protocol } = makeProtocol();
+            await protocol.saveMetaItem(source({ schemaMode: 'managed' }));
+            const alone = await judgeMetaItemSave(protocol, copyOf(bound));
+            expect(alone).toMatchObject({ accepted: false, error: { code: 'INVALID_METADATA', status: 422 } });
+            expect(await judgeMetaItemSave(protocol, copyOf(bound), [source({ schemaMode: 'managed', label: 'Ours' })])).toMatchObject({ accepted: false });
+            const verdict = await judgeMetaItemSave(protocol, copyOf(bound), [source(EXTERNAL)]);
+            expect((verdict as { error?: unknown }).error).toBeUndefined();
+            expect(verdict).toEqual({ accepted: true });
+            // The control: the two saves pass in that order.
+            await protocol.saveMetaItem(source(EXTERNAL));
+            await protocol.saveMetaItem(copyOf(bound));
+        });
+
+        it('a datasource made managed: the objects bound to it are read as the request writes them', async () => {
+            const { protocol } = makeProtocol();
+            await protocol.saveMetaItem(source(EXTERNAL));
+            await protocol.saveMetaItem(copyOf(bound));
+            const managed = source({ schemaMode: 'managed' });
+            expect(await judgeMetaItemSave(protocol, copyOf(managed))).toMatchObject({ accepted: false, error: { code: 'INVALID_METADATA', status: 422 } });
+            const plain = copyOf(bound) as typeof bound;
+            delete plain.item.external;
+            expect(await judgeMetaItemSave(protocol, copyOf(managed), [plain])).toEqual({ accepted: true });
+        });
+
+        it('a permission set the gate of its holders refuses is left to its write only when a position comes first', async () => {
+            const { protocol } = makeProtocol();
+            const answer: { code: string } = { code: 'VALIDATION_FAILED' };
+            protocol.registerAuthoringGate('permission', async () => {
+                throw Object.assign(new Error('refused for the accounts that hold it'), { code: answer.code, status: 422 });
+            });
+            const set = inApp('permission', 'shop_read', grants('crm_lead'));
+            const first = inApp('position', 'shop_rep', { permissionSets: [] });
+            expect(await judgeMetaItemSave(protocol, copyOf(set))).toMatchObject({ accepted: false, error: { code: 'VALIDATION_FAILED' } });
+            expect(await judgeMetaItemSave(protocol, copyOf(set), [object])).toMatchObject({ accepted: false, error: { code: 'VALIDATION_FAILED' } });
+            expect(await judgeMetaItemSave(protocol, copyOf(set), [first])).toEqual({ accepted: true, leftToWrite: true });
+            // Any other answer of the gate stands, and so does what is refused beside it.
+            const unknown = inApp('permission', 'shop_read', grants('gone_a'));
+            expect(await judgeMetaItemSave(protocol, copyOf(unknown), [first])).toMatchObject({ accepted: false, missingGrantObjects: ['gone_a'] });
+            answer.code = 'PERMISSION_DENIED';
+            expect(await judgeMetaItemSave(protocol, copyOf(set), [first])).toMatchObject({ accepted: false, error: { code: 'PERMISSION_DENIED' } });
+        });
+
+        it('a new position people hold is left to its write when an earlier one takes them over, and refused after any other', async () => {
+            const { protocol } = makeProtocol();
+            const held = inApp('position', HELD_POSITION, {});
+            expect(await judgeMetaItemSave(protocol, copyOf(held), [inApp('position', 'shop_rep', {})]))
+                .toMatchObject({ accepted: false, error: { code: 'RESOURCE_CONFLICT', status: 409 } });
+            expect(await judgeMetaItemSave(protocol, copyOf(held), [inApp('position', 'shop_rep', { renamedFrom: [HELD_POSITION] })]))
+                .toEqual({ accepted: true, leftToWrite: true });
+        });
+
+        it('a set whose name an audience position needs for itself is left to its write only when such a position comes first', async () => {
+            const { protocol } = makeProtocol();
+            vi.spyOn(protocol as any, 'permissionSetNameCollisionRefusal')
+                .mockResolvedValue(Object.assign(new Error('two sets of one name'), { code: 'NAMESPACE_CONFLICT', status: 409 }));
+            const set = inApp('permission', 'shop_read', grants('crm_lead'));
+            expect(await judgeMetaItemSave(protocol, copyOf(set), [inApp('position', 'shop_rep', {})]))
+                .toMatchObject({ accepted: false, error: { code: 'NAMESPACE_CONFLICT', status: 409 } });
+            expect(await judgeMetaItemSave(protocol, copyOf(set), [inApp('position', 'everyone', { permissionSets: [] })]))
+                .toEqual({ accepted: true, leftToWrite: true });
+        });
+
+        it('a seed keyed on a field an extension before it adds is taken, and one keyed on a field nobody adds refused', async () => {
+            const { protocol } = makeProtocol();
+            const extension = { type: 'object_extension', name: 'crm_lead', item: { extend: 'crm_lead', fields: { crm_code: { type: 'text', label: 'Code' } } } };
+            const seed = (externalId: string) => ({
+                type: 'seed', name: 'shop_seed', item: { object: 'crm_lead', externalId, mode: 'upsert', records: [] }, mode: 'publish', packageId: APP,
+            }) as JudgedMetaItemSave;
+            expect(await judgeMetaItemSave(protocol, seed('crm_code'))).toMatchObject({ accepted: false });
+            expect(await judgeMetaItemSave(protocol, seed('crm_code'), [extension])).toEqual({ accepted: true });
+            expect(await judgeMetaItemSave(protocol, seed('crm_cod'), [extension])).toMatchObject({ accepted: false });
+        });
+    });
 });

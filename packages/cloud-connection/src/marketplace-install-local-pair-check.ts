@@ -20,15 +20,21 @@
  *  - THE UNDO's words ({@link undoSentences}): a write can still fail after a
  *    clean check (two items of the file conflict, the store fails), and the
  *    install then puts back what it wrote (`undoableMetaItemSaves`). What
- *    could not be put back is named, with what is live now and what to do.
+ *    could not be put back is named, with what is live now and what to do;
+ *    so is what a save changed beside its item ({@link leftBehindSentences}),
+ *    and an item somebody else added to a package this install created
+ *    ({@link addedMeanwhile}): that package stays, for the item.
  */
 
 import {
     clientFacingFailureText,
     judgeMetaItemSave,
+    type LeftBehind,
     type MetaItemSavesUndo,
     type NotUndoneItem,
     type ObjectStackProtocolImplementation,
+    type UndoableMetaItemSaves,
+    type UndoneItem,
 } from '@objectstack/metadata-protocol';
 import { resolveThrownHttpError } from '@objectstack/types';
 import type { PairInstallItem, PairVersionGapNotice } from './marketplace-install-local-customization-pair.js';
@@ -110,13 +116,35 @@ export async function checkPairItems(args: {
 const placed = ({ type, name, path }: { type: string; name: string; path: string }): string => `${type} '${name}' (\`${path}\`)`;
 const unended = (sentence: string): string => sentence.replace(/[.\s]+$/, '');
 
+/** `type 'name'`, with its bundle member. */
+const named = ({ type, name, member }: UndoneItem): string => `${type} '${name}'${member !== undefined ? ` (${member})` : ''}`;
+const andList = (items: readonly string[]): string => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`);
+/** The most added items the sentence names; `details.addedMeanwhile` lists them all. */
+const ADDED_NAMED = 5;
+
+/** The package this install created stays, because somebody else added items to it meanwhile. */
+function staysForAdded(packageId: string, added: readonly UndoneItem[]): string {
+    const more = added.length - ADDED_NAMED;
+    return `The package '${packageId}' did not exist here before; it stays, because somebody added `
+        + `${andList([...added.slice(0, ADDED_NAMED).map(named), ...(more > 0 ? [`${more} more`] : [])])} to it in the meantime.`;
+}
+
+/** What became of the package a check needed, when the check did not pass. */
+export interface CheckedPairAfterwards {
+    /** What kept a package this install created from being removed again. */
+    residue?: string;
+    /** What somebody else added to it meanwhile: it stays, for these. */
+    added?: readonly UndoneItem[];
+}
+
 /**
  * What a check that did not pass left here. The ensure door runs before the
  * check, because the save door judges an item against its package, so a
  * package that did not exist was made and removed again. `residue` is what
  * kept it from being removed.
  */
-function nothingChanged(packageId: string, residue: string | undefined): string {
+function nothingChanged(packageId: string, { residue, added = [] }: CheckedPairAfterwards): string {
+    if (added.length > 0) return `No item of the file was written. ${staysForAdded(packageId, added)}`;
     return residue === undefined
         ? 'Nothing was changed: every item is checked before the first one is written.'
         : 'No item was written. The package did not exist here, and the empty one the check needed could NOT be removed '
@@ -134,11 +162,11 @@ export function pairCheckRefusalBody(args: {
     packageId: string;
     items: readonly PairInstallItem[];
     refused: readonly [RefusedPairItem, ...RefusedPairItem[]];
-    residue: string | undefined;
+    pair: CheckedPairAfterwards;
     /** [S43, ruling A] What the file names that the installed app lacks, told beside an item that names it. */
     versionGapOf: (item: PairInstallItem) => PairVersionGapNotice | undefined;
 }) {
-    const { packageId, items, refused, residue, versionGapOf } = args;
+    const { packageId, items, refused, pair, versionGapOf } = args;
     const [first] = refused;
     const gaps = refused.map(({ item }) => versionGapOf(item));
     const gapAt = gaps.findIndex((gap) => gap !== undefined);
@@ -149,7 +177,7 @@ export function pairCheckRefusalBody(args: {
         error: {
             code: first.refusal.code,
             message: `Package '${packageId}' was not installed: ${refused.length} of its ${items.length} `
-                + `item${items.length > 1 ? 's' : ''} cannot be saved here. ${sentences.join(' ')} ${nothingChanged(packageId, residue)} `
+                + `item${items.length > 1 ? 's' : ''} cannot be saved here. ${sentences.join(' ')} ${nothingChanged(packageId, pair)} `
                 + `Correct the named item${refused.length > 1 ? 's' : ''} in the file, or take ${refused.length > 1 ? 'them' : 'it'} out of it, and `
                 + 'install again.',
             details: {
@@ -157,6 +185,7 @@ export function pairCheckRefusalBody(args: {
                 refused: refused.map(({ refusal }) => refusal),
                 written: [],
                 notWritten: items.filter((item) => item !== first.item).map(({ type, name }) => ({ type, name })),
+                ...addedDetails(pair.added),
                 ...causeOf(first.error),
                 ...(gapAt >= 0 ? { versionGap: gaps[gapAt] } : {}),
             },
@@ -166,22 +195,36 @@ export function pairCheckRefusalBody(args: {
 
 /** The body of a check that failed before it had judged the file. The caller logs the reason. */
 export function pairCheckFailureBody(args: {
-    packageId: string; items: readonly PairInstallItem[]; item: PairInstallItem; code: string; residue: string | undefined;
+    packageId: string; items: readonly PairInstallItem[]; item: PairInstallItem; code: string; pair: CheckedPairAfterwards;
 }) {
-    const { packageId, items, item, code, residue } = args;
+    const { packageId, items, item, code, pair } = args;
     return {
         success: false,
         error: {
             code,
             message: `Package '${packageId}' was not installed: ${placed(item)} could not be checked; the reason is in the server log. `
-                + `${nothingChanged(packageId, residue)} Install again once the cause is resolved.`,
+                + `${nothingChanged(packageId, pair)} Install again once the cause is resolved.`,
             details: {
                 failed: { type: item.type, name: item.name, path: item.path },
                 written: [],
                 notWritten: items.filter((other) => other !== item).map(({ type, name }) => ({ type, name })),
+                ...addedDetails(pair.added),
             },
         },
     };
+}
+
+/** The items somebody else added to a package this install created, as `details.addedMeanwhile`; absent for none. */
+export const addedDetails = (added: readonly UndoneItem[] | undefined): { addedMeanwhile?: UndoneItem[] } =>
+    (added !== undefined && added.length > 0 ? { addedMeanwhile: [...added] } : {});
+
+/** What somebody else added to the package beside what `saves` wrote, or what kept that from being read. */
+export async function addedMeanwhile(saves: Pick<UndoableMetaItemSaves, 'addedByOthers'>): Promise<{ added: UndoneItem[]; unread?: string }> {
+    try {
+        return { added: await saves.addedByOthers() };
+    } catch (error) {
+        return { added: [], unread: `what it holds could not be read: ${clientFacingFailureText(error, 'the read failed')}` };
+    }
 }
 
 /** A refusal's own `details`, as `details.cause`. */
@@ -206,45 +249,81 @@ export async function removeCreatedPair(
 
 /** One item the undo did not put back: what happened, what is live now, what to do. */
 function notUndoneSentence(item: NotUndoneItem): string {
-    const named = `${item.type} '${item.name}'${item.member !== undefined ? ` (${item.member})` : ''}`;
     const earlier = 'The version from before this install is in its history';
     switch (item.reason) {
         case 'changed_since':
-            return `${named} was changed by somebody after this install wrote it, so it was left as it is now.`
+            return `${named(item)} was changed by somebody after this install wrote it, so it was left as it is now.`
                 + (item.existedBefore ? ` ${earlier}.` : '');
         case 'in_use':
-            return `${named} is new from this file and people hold it already, so it was left in place, with the file's content live. `
+            return `${named(item)} is new from this file and people hold it already, so it was left in place, with the file's content live. `
                 + 'Take it away from them and delete it if it should not stay.';
-        case 'credential_replaced':
-            return `${named} is back as it was, except its credential: the one in the file is in force now. Enter the earlier one again.`;
         case 'still_served':
-            return `${named} is stored as it was, but this server may still show the file's content for it. Restart the server.`;
+            return `${named(item)} is stored as it was, but this server may still show the file's content for it. Restart the server.`;
         case 'failed':
-            return `${named} could not be put back, so the file's content for it is still live. `
+            return `${named(item)} could not be put back, so the file's content for it is still live. `
                 + (item.existedBefore ? `${earlier}: restore it from there.` : 'It did not exist before this install: delete it.');
+        case 'unknown':
+            return `${named(item)} could not be read again after its write failed, so it may hold the file's content. Open it and compare. `
+                + (item.existedBefore ? `${earlier}.` : 'It did not exist before this install.');
     }
 }
 
-/** What no undo takes back of the items this install had written, `''` when it had written none. Starts with a space. `tablesGone`: its own objects went with their tables. */
-export function wasLiveSentence(written: ReadonlyArray<{ type: string }>, tablesGone = false): string {
-    if (written.length === 0) return '';
-    return ' What it wrote was live for a short time, so a flow may have run on it'
-        + (written.some(({ type }) => (type === 'object' && !tablesGone) || type === 'object_extension')
-            ? ', and a column that a new field added stays in its table.' : '.');
+const quoted = (names: readonly string[]): string => andList(names.map((name) => `'${name}'`));
+
+/** One thing a save changed beside its item that is not as it was: what it is now, what to do. */
+function leftBehindSentence(left: LeftBehind): string {
+    switch (left.what) {
+        case 'credential_removed':
+            return `A stored credential of ${named(left)} was removed and cannot be put back: it has to be entered again.`;
+        case 'credential_replaced':
+            return `A stored credential of ${named(left)} was replaced by the one in the file, and the earlier one cannot be put back: `
+                + 'it has to be entered again.';
+        case 'credential_unknown':
+            return `A stored credential of ${named(left)} may not be the one it had before this install: it has to be entered again.`;
+        case 'holders':
+            return `People who held position ${quoted(left.from ?? [])} before this install now hold '${left.name}': the undo also moves the holders `
+                + 'back, but not all of them could be. Look at the assignments of both names.';
+        case 'table':
+            return `The database table of the new object '${left.name}' stays, with what was written to it.`;
+        case 'columns':
+            return `What this install added to or changed in the database table of object '${left.name}' stays there: columns and indexes.`;
+    }
+}
+
+/** What the saves changed beside their items and is not as it was. Starts with a space, `''` for nothing. */
+export const leftBehindSentences = (left: readonly LeftBehind[]): string => left.map((one) => ` ${leftBehindSentence(one)}`).join('');
+
+/** What no undo takes back of the items this install had written, `''` when it had written none. Starts with a space. */
+export function wasLiveSentence(written: readonly unknown[]): string {
+    return written.length === 0 ? '' : ' What it wrote was live for a short time, so a flow or a hook may have run on it.';
 }
 
 /** What the undo did, in the answer's message. `written` are the items this install had written, in its order. */
-export function undoSentences(undo: MetaItemSavesUndo, written: ReadonlyArray<{ type: string }>): string {
+export function undoSentences(undo: MetaItemSavesUndo, written: readonly unknown[]): string {
     const back = undo.restored.length + undo.removed.length;
+    const total = back + undo.notUndone.length;
     const count = (n: number) => `${n} item${n === 1 ? '' : 's'}`;
-    if (back + undo.notUndone.length === 0) return 'Nothing was written before it, so nothing changed.';
+    const rest = `${wasLiveSentence(written)}${leftBehindSentences(undo.leftBehind)}`;
+    if (total === 0) return undo.leftBehind.length === 0 ? 'Nothing was written before it, so nothing changed.' : `No item was changed.${rest}`;
     if (undo.notUndone.length === 0) {
-        return `The ${count(back)} this install had written before it ${back === 1 ? 'was' : 'were'} put back, so everything reads as it did `
-            + `before the install.${wasLiveSentence(written)}`;
+        const asBefore = undo.leftBehind.every(({ what }) => what === 'table' || what === 'columns');
+        return `The ${count(back)} this install had written ${back === 1 ? 'was' : 'were'} put back`
+            + `${asBefore ? ', so every item reads as it did before the install' : ''}.${rest}`;
     }
-    return `Of the ${count(back + undo.notUndone.length)} this install had written before it, ${back} ${back === 1 ? 'was' : 'were'} put back `
-        + `and ${undo.notUndone.length} ${undo.notUndone.length === 1 ? 'was' : 'were'} not. ${undo.notUndone.map(notUndoneSentence).join(' ')}${wasLiveSentence(written)}`;
+    return `Of the ${count(total)} this install had written, ${back} ${back === 1 ? 'was' : 'were'} put back `
+        + `and ${undo.notUndone.length} ${undo.notUndone.length === 1 ? 'was' : 'were'} not. ${undo.notUndone.map(notUndoneSentence).join(' ')}${rest}`;
 }
+
+/** A package this install created and did not remove again: why it stays. */
+export function createdPairStays(packageId: string, added: readonly UndoneItem[]): string {
+    return added.length > 0 ? staysForAdded(packageId, added)
+        : `The package '${packageId}' did not exist here before; it stays, because it holds what was left.`;
+}
+
+const leftBehindDetails = (left: readonly LeftBehind[]) => left.map((one) => ({
+    type: one.type, name: one.name, ...(one.member !== undefined ? { member: one.member } : {}),
+    what: one.what, ...(one.from !== undefined ? { from: [...one.from] } : {}), message: leftBehindSentence(one),
+}));
 
 /** What the undo did, as `details.undone`. */
 export function undoneDetails(undo: MetaItemSavesUndo) {
@@ -255,5 +334,6 @@ export function undoneDetails(undo: MetaItemSavesUndo) {
             type: item.type, name: item.name, ...(item.member !== undefined ? { member: item.member } : {}),
             reason: item.reason, message: notUndoneSentence(item),
         })),
+        leftBehind: leftBehindDetails(undo.leftBehind),
     };
 }

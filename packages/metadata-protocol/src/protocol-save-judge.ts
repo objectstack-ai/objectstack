@@ -36,14 +36,26 @@
  * datasource names, the seed's objects). ⛔ Only the earlier ones: an item
  * that names one written after it is refused by its save, and so here.
  *
- * Laid over, an earlier item only makes more names resolve. A check that has
- * no such seam and reads only what is live now would refuse an item for a
- * state the earlier items change, so its refusal is not reported: the item is
- * `leftToWrite`, and its write judges it. Those are an extension of an object
- * the request itself writes, the one default record page of an object and the
- * one form of a public address (a request may take the flag or the address
- * from one of its items and give it to a later one), and the names a view
- * container expands.
+ * A check that has no such seam and reads only what is live now would refuse
+ * an item for a state the earlier items change, so its refusal is not
+ * reported: the item is `leftToWrite`, and its write judges it. Those are:
+ *  - an extension of an object the request itself writes;
+ *  - the one default record page of an object and the one form of a public
+ *    address (a request may take the flag or the address from one of its
+ *    items and give it to a later one);
+ *  - the names a view container expands;
+ *  - a permission set the agent ceiling refuses for the accounts that hold it
+ *    through a position, when the request writes a position first: it may no
+ *    longer name the set;
+ *  - a position whose name assignments still carry, when the request first
+ *    writes the position that takes them over (`renamedFrom`);
+ *  - a permission set whose name must have one holder because an audience
+ *    position names it, when the request writes such a position first.
+ *
+ * ⛔ A refusal added to the save that reads a registry, the store or a service
+ * is told the earlier items here, or left to the write. A check that reads
+ * only the item, its own row or its package needs neither: a request writes
+ * each item once, and into one package.
  *
  * ## What it leaves behind
  *
@@ -59,12 +71,15 @@
  * `store`.
  */
 
+import { isFederatedObject } from '@objectstack/core';
+import { AUDIENCE_ANCHOR_POSITIONS } from '@objectstack/spec/identity';
 import { canonicalMetaType, type ObjectStackProtocolImplementation } from './protocol.js';
 import type { MetadataCredentialChannel } from './protocol-authoring-channel.js';
 import { otherPackagesExtensionsOf } from './protocol-authoring-gate.js';
 import { FORM_ADDRESS_TAKEN } from './protocol-form-writes.js';
 import { protocolHost, type ProtocolHost } from './protocol-host.js';
 import { ProtocolSaveFacet } from './protocol-save.js';
+import { externalBindingDatasourceDefinition, externalBindingSaveRefusal, objectsBoundExternallyTo } from './protocol-save-door-refusals.js';
 import { CLOSURE_CONTEXT_KEY_BY_TYPE, type RuntimePendingDeclarations } from './runtime-authoring-gate.js';
 
 /** The request the save door takes, item included. */
@@ -150,6 +165,26 @@ function foldableExtension(host: Pick<ProtocolHost, 'engine'>, item: unknown): u
     return { ...item, fields: { ...Object.fromEntries(patched), ...(isRecord(item.fields) ? item.fields : {}) } };
 }
 
+/** An object with the fields of `extensions` on it. */
+function withFields(object: unknown, extensions: readonly unknown[]): unknown {
+    if (!isRecord(object)) return object;
+    const fields = [object, ...extensions].map((part) => (isRecord(part) && isRecord(part.fields) ? part.fields : {}));
+    return { ...object, fields: Object.assign({}, ...fields) };
+}
+
+/** Every object the earlier items write or extend, with the fields it will have. */
+function objectsAsWritten(host: Pick<ProtocolHost, 'engine'>, ofType: EarlierOfType): unknown[] {
+    const registry = host.engine?.registry as { getObject?(name: string): unknown } | undefined;
+    const written = new Map(ofType('object').map((entry) => [entry.name, entry.item]));
+    const extensions = ofType('object_extension');
+    return [...new Set([...written.keys(), ...extensions.map((entry) => entry.name)])].map((name) => {
+        const added = extensions.filter((entry) => entry.name === name).map((entry) => entry.item);
+        return written.has(name)
+            ? withFields(written.get(name), [...servedExtensionsOf(host, name), ...added])
+            : withFields(registry?.getObject?.(name), added);
+    }).filter(isRecord);
+}
+
 /** The earlier items as the authoring gate takes a batch's ({@link RuntimePendingDeclarations}). */
 function pendingOf(host: Pick<ProtocolHost, 'engine'>, ofType: EarlierOfType): RuntimePendingDeclarations {
     const pending: { [K in keyof RuntimePendingDeclarations]?: unknown[] } = {};
@@ -214,6 +249,7 @@ function earlierOverrides(
     const names = (type: string) => new Set(ofType(type).map((entry) => entry.name));
     const objects = names('object');
     const datasources = names('datasource');
+    const positions = names('position');
     const pages = names('page');
     const skills = names('skill');
     const written = new Set([...objects, ...names('object_extension')]);
@@ -229,7 +265,36 @@ function earlierOverrides(
         unknownGrantObjectSaveRefusal: asks<'unknownGrantObjectSaveRefusal'>((type, item, name, _pending, ...rest) =>
             host.unknownGrantObjectSaveRefusal(type, item, name, objects, ...rest)),
         seedExternalIdSaveRefusal: asks<'seedExternalIdSaveRefusal'>((type, item, name, _pending, ...rest) =>
-            host.seedExternalIdSaveRefusal(type, item, name, ofType('object').map((entry) => entry.item), ...rest)),
+            host.seedExternalIdSaveRefusal(type, item, name, objectsAsWritten(host, ofType), ...rest)),
+        // [ADR-0015 §4.2] The binding and the datasource it names, each as the request writes it.
+        ...(datasources.size > 0 || objects.size > 0 ? {
+            externalBindingSaveRefusal: asks<'externalBindingSaveRefusal'>((...args) => externalBindingSaveRefusal.call({
+                externalBindingDatasourceDefinition: async (name) => {
+                    const written = ofType('datasource').find((entry) => entry.name === name);
+                    return written ? written.item as { schemaMode?: unknown } : externalBindingDatasourceDefinition.call(host, name);
+                },
+                objectsBoundExternallyTo: async (datasource) => [
+                    ...(await objectsBoundExternallyTo.call(host, datasource)).filter((bound) => !objects.has(bound.name)),
+                    ...ofType('object').flatMap(({ name, item }) => (isRecord(item) && item.datasource === datasource && isFederatedObject(item)
+                        ? [{ name, external: item.external }] : [])),
+                ],
+            }, ...args)),
+        } : {}),
+        ...(positions.size > 0 ? {
+            runAuthoringGate: asks<'runAuthoringGate'>(async (evt) => {
+                try {
+                    await host.runAuthoringGate(evt);
+                } catch (error) {
+                    // The refusal of the holders alone: any other says nothing about a position.
+                    if (canonicalMetaType(evt.type) !== 'permission' || (error as { code?: unknown } | null)?.code !== 'VALIDATION_FAILED') throw error;
+                    leave();
+                }
+            }),
+            permissionSetNameCollisionRefusal: asks<'permissionSetNameCollisionRefusal'>(async (...args) => {
+                const refusal = await host.permissionSetNameCollisionRefusal(...args);
+                return refusal && (AUDIENCE_ANCHOR_POSITIONS as readonly string[]).some((name) => positions.has(name)) ? leave() : refusal;
+            }),
+        } : {}),
         ...(skills.size > 0 ? {
             getMetaItems: asks<'getMetaItems'>(async (request) => {
                 const listed = await host.getMetaItems(request);
@@ -259,6 +324,12 @@ function addressHeldByEarlier(error: unknown, ofType: EarlierOfType): boolean {
     return code === FORM_ADDRESS_TAKEN && [...ofType('form'), ...ofType('view')].some((entry) => entry.name === holder?.name);
 }
 
+/** `error` refuses a position for the assignments that carry its name, and an earlier position of the request takes them over. */
+function holdersTakenByEarlier(error: unknown, type: string, name: string, ofType: EarlierOfType): boolean {
+    return type === 'position' && (error as { code?: unknown } | null)?.code === 'RESOURCE_CONFLICT'
+        && ofType('position').some(({ item }) => isRecord(item) && Array.isArray(item.renamedFrom) && item.renamedFrom.includes(name));
+}
+
 /** What the run threw, as the verdict of a save that did not reach its write, handed over whole. */
 async function verdictOf(
     host: Pick<ProtocolHost, 'unknownGrantObjectSaveRefusal'>,
@@ -268,7 +339,7 @@ async function verdictOf(
     earlier: { ofType: EarlierOfType; left: boolean },
 ): Promise<MetaItemSaveVerdict> {
     if (error instanceof SaveReachedItsWrite) return earlier.left ? { accepted: true, leftToWrite: true } : { accepted: true };
-    if (addressHeldByEarlier(error, earlier.ofType)) return { accepted: true, leftToWrite: true };
+    if (addressHeldByEarlier(error, earlier.ofType) || holdersTakenByEarlier(error, type, request.name, earlier.ofType)) return { accepted: true, leftToWrite: true };
     if (!isRefusal(error) || type !== 'permission') {
         return { accepted: false, error, missingGrantObjects: [], missingGrantObjectsAlone: false };
     }

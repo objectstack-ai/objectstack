@@ -21,29 +21,53 @@
  * A published `form` also removes the old-shape `view` row of its address
  * (ADR-0159 D5): that row is put back first, so the address is never left
  * without a form.
+ * A position that declares earlier names (`renamedFrom`) takes the holders of
+ * those names over: the undo also moves the holders back, each one nobody
+ * changed since.
  *
  * ## What is not, and is told instead
  *
- *  - ⛔ An item somebody changed since: the row is compared with the one the
+ * An ITEM that is not as it was ({@link NotUndoneItem}):
+ *  - ⛔ One somebody changed since: the row is compared with the one the
  *    save left, inside the write's own lock, and an edit is never overwritten.
  *  - A position or permission set the save created and people hold by now:
- *    removing it would take what they hold away.
- *  - A credential the saved body carried: the channel keeps one per item, and
- *    the one it replaced is gone.
+ *    removing it would take what they hold away. The holders its own rename
+ *    moved to it do not count: they move back.
  *  - A step that failed. The others are still put back.
+ *  - One whose write failed and whose row could not be read since: nobody can
+ *    say what stands there.
  *
- * A column an added field created stays in the table, and a flow that ran
- * while the item was live has run. The history keeps both writes: it is
- * append-only.
+ * What a save changed BESIDE the item's row and nothing here takes back
+ * ({@link LeftBehind}), told whether the item went back or not:
+ *  - a stored credential of the item (`protocol-undo-credentials.ts`);
+ *  - the holders of a renamed position that did not move back;
+ *  - the table of a new object, and the columns and indexes of a changed one.
+ *
+ * What ran while an item was live has run: a flow, a hook. The history keeps
+ * both writes: it is append-only. Everything else a save starts follows the
+ * mutation event or the projector of the row put back: triggers and
+ * schedules, hooks, actions, translations, knowledge indexes, datasource
+ * pools, the security catalog and its suggestions.
+ *
+ * ## Who else wrote
+ *
+ * A caller that created the package may rather delete it whole. It asks
+ * {@link UndoableMetaItemSaves.keptItems} (what an undo would leave) and
+ * {@link UndoableMetaItemSaves.addedByOthers} (rows of the package these saves
+ * did not write) first, and {@link UndoableMetaItemSaves.afterPackageDeleted}
+ * once it is gone.
  */
 
-import { ConflictError, hashSpec, itemDiscriminator } from '@objectstack/metadata-core';
+import { catalogNameHolderReaderOf, isFederatedObject, positionHolderMoveRecorderOf, type MovedPositionHolders } from '@objectstack/core';
+import { ConflictError, itemDiscriminator } from '@objectstack/metadata-core';
 import { mutationEventMember, memberOption } from './protocol-bundle-members.js';
 import { oldShapeFormRowNames } from './protocol-form-writes.js';
 import { heldNameDeleteRefusal } from './protocol-held-name.js';
 import { protocolHost, type ProtocolHost } from './protocol-host.js';
 import { mutationEventPackage, projectorEventPackage } from './protocol-mutation-package.js';
+import { OBJECT_EXTENSION_TYPE } from './protocol-object-extension-item.js';
 import { captureStoredExpressionChange, fillStoredExpressionChange } from './protocol-stored-expression-fill.js';
+import { credentialsBefore, credentialsLeft, type CredentialLeft, type CredentialsBefore } from './protocol-undo-credentials.js';
 import { canonicalMetaType, type ObjectStackProtocolImplementation } from './protocol.js';
 
 type SaveRequest = Parameters<ObjectStackProtocolImplementation['saveMetaItem']>[0];
@@ -56,12 +80,12 @@ export type NotUndoneReason =
     | 'changed_since'
     /** The save created it and people hold it by now; it is still there. */
     | 'in_use'
-    /** Its row is back, and the credential the saved body carried is not the one it had. */
-    | 'credential_replaced'
     /** Its row is back, and this process may still serve the saved one until it restarts. */
     | 'still_served'
     /** It could not be put back; the saved content is still live. */
-    | 'failed';
+    | 'failed'
+    /** Its write failed and its row could not be read since: it may hold either content. */
+    | 'unknown';
 
 export interface NotUndoneItem {
     readonly type: string;
@@ -81,41 +105,74 @@ export interface UndoneItem {
     readonly member?: string;
 }
 
+/** What a save changed beside the item's row and the undo did not take back. */
+export interface LeftBehind extends UndoneItem {
+    readonly what:
+        | CredentialLeft
+        /** Holders the rename moved to the position stay on it. */
+        | 'holders'
+        /** The table of an object the save created is still there, with the rows written to it. */
+        | 'table'
+        /** The columns and indexes the save added to, or changed in, an object's table are still there. */
+        | 'columns';
+    /** The earlier names the holders came from, for `holders`. */
+    readonly from?: readonly string[];
+    /** What the step threw, for the server log. */
+    readonly error?: unknown;
+}
+
 export interface MetaItemSavesUndo {
     /** Back at the version it held before the save. */
     readonly restored: readonly UndoneItem[];
     /** Created by the save, and gone again. */
     readonly removed: readonly UndoneItem[];
     readonly notUndone: readonly NotUndoneItem[];
+    /** An item of any of the three lists, or the one whose own save failed, may stand here too. */
+    readonly leftBehind: readonly LeftBehind[];
 }
 
 export interface UndoableMetaItemSaves {
     /** `saveMetaItem`, with the row it replaces remembered. */
     save(request: SaveRequest): Promise<SaveReceipt>;
-    /** The saved items whose rows are no longer the ones these saves left. Reads only. */
-    changedSince(): Promise<UndoneItem[]>;
+    /** The saved items an undo would leave where they are: changed since, new and held by people, or unreadable. Reads only. */
+    keptItems(): Promise<UndoneItem[]>;
+    /** The items of the package these saves did not write, drafts included. Reads only. */
+    addedByOthers(): Promise<UndoneItem[]>;
     /** Put every saved item back, newest first. Never throws: what it could not put back is in the answer. */
     undo(trail: { actor?: string; message: string }): Promise<MetaItemSavesUndo>;
+    /** The package was deleted with all its items instead of an undo: the rest of it, and what stays. Never throws. */
+    afterPackageDeleted(): Promise<readonly LeftBehind[]>;
 }
 
 interface StoredRow { readonly hash: string; readonly body: unknown }
 
-/** One row a save changed: what stood there, and what the save left (`null` for no row). */
+/** One row a save changed: what stood there, and what the save left (`null` for no row, `undefined` when it could not be read). */
 interface ChangedRow {
     readonly type: string;
     readonly name: string;
     readonly member: string | undefined;
     readonly before: StoredRow | null;
-    after: string | null;
+    after: string | null | undefined;
 }
 
 interface SavedItem {
     readonly row: ChangedRow;
     /** The old-shape `view` rows a `form` save removed or saved again. */
     readonly formRows: readonly ChangedRow[];
-    readonly carriedCredential: boolean;
+    /** The body the save was given. */
+    readonly item: unknown;
+    /** The item's stored credentials before the save, for a type with a credential channel. */
+    readonly credentials: CredentialsBefore | undefined;
+    /** Whether the save is known to have stored the body's credentials. */
+    readonly credentialsStored: boolean | undefined;
+    /** The holders the save of a renamed position moved to it. */
+    readonly holders: MovedPositionHolders | undefined;
     /** The row was already another's right after the save. */
     readonly overwritten: boolean;
+    /** The save failed and left the row as it was: only what it changed beside the row is taken back. */
+    readonly rowUntouched: boolean;
+    /** Another write took the row first, so what stands beside it may be that write's. */
+    readonly lost?: true;
 }
 
 class ChangedSince extends Error {}
@@ -127,8 +184,35 @@ function isClientAnswer(error: unknown): boolean {
     return typeof status === 'number' && status >= 400 && status < 500;
 }
 
+/** The one client answer the save gives after it stored the body's credentials: another write took the row first. */
+const lostTheRow = (error: unknown): boolean => (error as { code?: unknown } | null | undefined)?.code === 'METADATA_CONFLICT';
+
+const isRecord = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value);
 const refOf = (row: Pick<ChangedRow, 'type' | 'name'>) => ({ type: row.type, name: row.name, org: 'env' }) as OverlayRef;
-const shown = ({ type, name, member }: ChangedRow): UndoneItem => ({ type, name, ...memberOption(member) });
+const shown = ({ type, name, member }: Pick<ChangedRow, 'type' | 'name' | 'member'>): UndoneItem => ({ type, name, ...memberOption(member) });
+const identityOf = ({ type, name, member }: Pick<ChangedRow, 'type' | 'name' | 'member'>): string => JSON.stringify([type, name, member ?? null]);
+
+/** What of a field its column or its index is made of. A formula has neither. */
+const COLUMN_KEYS = ['type', 'required', 'unique', 'index', 'maxLength', 'precision', 'scale', 'multiple', 'columnName', 'reference'] as const;
+const columnsOf = (body: unknown): Map<string, string> => new Map(
+    Object.entries(isRecord(body) && isRecord(body.fields) ? body.fields : {})
+        .filter((entry): entry is [string, Record<string, unknown>] => isRecord(entry[1]) && entry[1].type !== 'formula')
+        .map(([name, field]) => [name, JSON.stringify(COLUMN_KEYS.map((key) => field[key]))]),
+);
+
+/** What the save left in the database of an `object` or an `object_extension`, `undefined` for nothing. No undo drops a table or a column. */
+function storageLeft(host: Pick<ProtocolHost, 'engine'>, { row, item }: SavedItem): 'table' | 'columns' | undefined {
+    if (row.type !== 'object' && row.type !== OBJECT_EXTENSION_TYPE) return undefined;
+    // A federated object's table is not this platform's: a save changes nothing in it.
+    const object = row.type === 'object' ? item
+        : (host.engine?.registry as { getObject?(name: string): unknown } | undefined)?.getObject?.(row.name);
+    if (isRecord(object) && isFederatedObject(object)) return undefined;
+    if (row.type === 'object' && row.before === null) return 'table';
+    const before = columnsOf(row.before?.body);
+    const indexes = (body: unknown) => JSON.stringify((isRecord(body) ? body.indexes : undefined) ?? []);
+    return [...columnsOf(item)].some(([name, column]) => before.get(name) !== column)
+        || indexes(item) !== indexes(row.before?.body) ? 'columns' : undefined;
+}
 
 /** Saves into `packageId`, each remembered so that all of them can be put back. */
 export function undoableMetaItemSaves(protocol: ObjectStackProtocolImplementation, packageId: string): UndoableMetaItemSaves {
@@ -150,68 +234,159 @@ export function undoableMetaItemSaves(protocol: ObjectStackProtocolImplementatio
         if (type === 'form') {
             for (const name of await oldShapeFormRowNames(host, { name: request.name, packageId })) formRows.push(await capture('view', name));
         }
+        // The save writes into the item it is given.
+        const item = structuredClone(request.item);
         const channel = host.credentialChannelFor(type);
-        // Asked before the save, which moves the credential out of the body.
-        const carriedCredential = channel !== undefined && row.before !== null
-            && hashSpec(channel.strip(structuredClone(request.item)), type) !== hashSpec(request.item, type);
-        const remember = async (version?: string) => {
+        const credentials = channel && await credentialsBefore(channel, { name: request.name, packageId }, row.before?.body ?? null, item);
+        const recorder = type === 'position' ? positionHolderMoveRecorderOf(host.engine)?.(request.name) : undefined;
+        const moved = async () => {
+            const holders = await recorder?.stop();
+            return holders && holders.count > 0 ? holders : undefined;
+        };
+        const beside = { row, formRows, item, credentials };
+        try {
+            const receipt = await protocol.saveMetaItem(request);
+            const holders = await moved();
             const now = await stored(row);
             row.after = now?.hash ?? null;
             for (const formRow of formRows) formRow.after = (await stored(formRow))?.hash ?? null;
-            const overwritten = version !== undefined && (now === null || (await host.receiptVersion(now.hash)) !== version);
-            saved.push({ row, formRows, carriedCredential, overwritten });
-        };
-        try {
-            const receipt = await protocol.saveMetaItem(request);
-            await remember(receipt.version);
+            const overwritten = receipt.version !== undefined && (now === null || (await host.receiptVersion(now.hash)) !== receipt.version);
+            saved.push({ ...beside, credentialsStored: true, holders, overwritten, rowUntouched: false });
             return receipt;
         } catch (error) {
-            // A save that failed after its row was written left the row there.
-            if (!isClientAnswer(error)) {
-                const now = await stored(row).catch(() => undefined);
-                if (now !== undefined && (now?.hash ?? null) !== (row.before?.hash ?? null)) await remember();
+            const holders = await moved();
+            const refused = isClientAnswer(error);
+            // A save that failed after its row was written left the row there,
+            // and one that failed at its row has stored its credentials.
+            const now = refused ? row.before : await stored(row).catch(() => undefined);
+            row.after = now === undefined ? undefined : now?.hash ?? null;
+            for (const formRow of refused ? [] : formRows) formRow.after = (await stored(formRow).catch(() => formRow.before))?.hash ?? null;
+            const rowUntouched = now !== undefined && row.after === (row.before?.hash ?? null);
+            if (!rowUntouched || holders || (credentials && (!refused || lostTheRow(error)))) {
+                saved.push({ ...beside, credentialsStored: rowUntouched ? undefined : true, holders, overwritten: false, rowUntouched, ...(refused && lostTheRow(error) ? { lost: true as const } : {}) });
             }
             throw error;
         }
     };
 
-    const isChanged = async ({ row, overwritten }: SavedItem): Promise<boolean> =>
-        overwritten || ((await stored(row))?.hash ?? null) !== row.after;
+    const isChanged = async ({ row, overwritten, rowUntouched }: SavedItem): Promise<boolean> =>
+        !rowUntouched && (overwritten || ((await stored(row))?.hash ?? null) !== row.after);
+
+    /**
+     * What holds a position or permission set the save created, beside the
+     * holders its own rename moved to it and the positions in `going`.
+     */
+    const heldByOthers = async ({ row, holders, rowUntouched }: SavedItem, actor?: string, going?: ReadonlySet<string>): Promise<unknown> => {
+        if (row.before !== null || rowUntouched) return undefined;
+        const held = await heldNameDeleteRefusal(host, {
+            singularType: row.type, name: row.name, packageId, stillShipped: false, ...(actor !== undefined ? { actor } : {}),
+        });
+        if (!held || (!holders && !going)) return held;
+        const now = await catalogNameHolderReaderOf(host.engine, row.type)?.({ name: row.name, packageId, removing: true });
+        return now !== undefined && now.count === ((await holders?.unchanged()) ?? 0) && (now.pendingInvitations ?? 0) === 0
+            && (now.positions ?? []).every((position) => going?.has(position)) ? undefined : held;
+    };
+
+    /** The rest of an item's undo, once its row is back (`rowIsBack`) or left: its credentials, its holders. */
+    const settleBeside = async (item: SavedItem, rowIsBack: boolean): Promise<LeftBehind[]> => {
+        const told = shown(item.row);
+        const left: LeftBehind[] = [];
+        const channel = host.credentialChannelFor(item.row.type);
+        if (channel && item.credentials) {
+            for (const what of await credentialsLeft(channel, { name: item.row.name, packageId }, item.credentials, rowIsBack, item.credentialsStored)) {
+                left.push({ ...told, what });
+            }
+        }
+        if (item.holders) {
+            const { stayed, error } = rowIsBack ? await item.holders.moveBack() : { stayed: item.holders.count, error: undefined };
+            if (stayed > 0) left.push({ ...told, what: 'holders', from: item.holders.from, ...(error !== undefined ? { error } : {}) });
+        }
+        return left;
+    };
 
     return {
         save,
-        changedSince: async () => {
-            const changed: UndoneItem[] = [];
-            for (const item of saved) if (await isChanged(item)) changed.push(shown(item.row));
-            return changed;
+        keptItems: async () => {
+            const kept: UndoneItem[] = [];
+            // A new set that only a new position of the same saves names goes with it.
+            const going = new Set(saved.filter(({ row }) => row.type === 'position' && row.before === null).map(({ row }) => row.name));
+            for (const item of saved) {
+                if (item.row.after === undefined || (await isChanged(item)) || (await heldByOthers(item, undefined, going))) kept.push(shown(item.row));
+            }
+            return kept;
+        },
+        addedByOthers: async () => {
+            const written = new Set(saved.flatMap((item) => [item.row, ...item.formRows]).map(identityOf));
+            const rows = await host.engine.find('sys_metadata', {
+                where: { package_id: packageId }, fields: ['type', 'name', 'state', 'bundle_member'], context: { isSystem: true },
+            }) as Array<{ type?: unknown; name?: unknown; state?: unknown; bundle_member?: unknown }>;
+            const added = new Map<string, UndoneItem>();
+            for (const row of rows) {
+                const type = canonicalMetaType(String(row.type));
+                const member = typeof row.bundle_member === 'string' && row.bundle_member !== '' ? row.bundle_member : undefined;
+                const identity = identityOf({ type, name: String(row.name), member });
+                // These saves write published rows alone: a draft is somebody's.
+                if (row.state === 'active' && written.has(identity)) continue;
+                added.set(identity, shown({ type, name: String(row.name), member }));
+            }
+            return [...added.values()];
+        },
+        afterPackageDeleted: async () => {
+            const left: LeftBehind[] = [];
+            // The package's own objects went with their tables.
+            const gone = new Set(saved.filter(({ row }) => row.type === 'object').map(({ row }) => row.name));
+            for (const item of [...saved].reverse()) {
+                left.push(...await settleBeside(item, !item.lost));
+                if (!item.rowUntouched && !gone.has(item.row.name) && storageLeft(host, item)) left.push({ ...shown(item.row), what: 'columns' });
+            }
+            return left;
         },
         undo: async (trail) => {
             const restored: UndoneItem[] = [];
             const removed: UndoneItem[] = [];
             const notUndone: NotUndoneItem[] = [];
-            for (const item of [...saved].reverse()) {
+            const leftBehind: LeftBehind[] = [];
+            /** New items a new item of the same saves still names: asked again once that one is gone. */
+            const again: SavedItem[] = [];
+            const settle = async (item: SavedItem, last: boolean): Promise<void> => {
                 const told = shown(item.row);
                 const existedBefore = item.row.before !== null;
-                const leave = (reason: NotUndoneReason, error?: unknown) =>
+                let rowIsBack = item.rowUntouched && !item.lost;
+                const leave = (reason: NotUndoneReason, error?: unknown) => {
                     notUndone.push({ ...told, reason, existedBefore, ...(error !== undefined ? { error } : {}) });
+                };
                 try {
-                    if (await isChanged(item)) { leave('changed_since'); continue; }
-                    const held = existedBefore ? undefined : await heldNameDeleteRefusal(host, {
-                        singularType: item.row.type, name: item.row.name, packageId, stillShipped: false,
-                        ...(trail.actor !== undefined ? { actor: trail.actor } : {}),
-                    });
-                    if (held) { leave('in_use', held); continue; }
-                    let unserved: unknown;
-                    for (const row of [...item.formRows, item.row]) unserved = (await putBack(host, packageId, row, trail)) ?? unserved;
-                    if (unserved !== undefined) leave('still_served', unserved);
-                    else if (item.carriedCredential) leave('credential_replaced');
-                    else (existedBefore ? restored : removed).push(told);
+                    if (item.row.after === undefined) {
+                        // Read again: the same row as before the save is one nothing was written to.
+                        const now = await stored(item.row).catch(() => undefined);
+                        if (now === undefined || (now?.hash ?? null) !== (item.row.before?.hash ?? null)) leave('unknown');
+                        else rowIsBack = true;
+                    } else if (await isChanged(item)) {
+                        leave('changed_since');
+                    } else if (!item.rowUntouched) {
+                        const held = await heldByOthers(item, trail.actor);
+                        if (held && !last) { again.push(item); return; }
+                        if (held) {
+                            leave('in_use', held);
+                        } else {
+                            let unserved: unknown;
+                            for (const row of [...item.formRows, item.row]) unserved = (await putBack(host, packageId, row, trail)) ?? unserved;
+                            rowIsBack = true;
+                            if (unserved !== undefined) leave('still_served', unserved);
+                            else (existedBefore ? restored : removed).push(told);
+                        }
+                    }
                 } catch (error) {
                     if (error instanceof ChangedSince) leave('changed_since');
                     else leave('failed', error);
                 }
-            }
-            return { restored, removed, notUndone };
+                leftBehind.push(...await settleBeside(item, rowIsBack));
+                const storage = rowIsBack && !item.rowUntouched ? storageLeft(host, item) : undefined;
+                if (storage) leftBehind.push({ ...told, what: storage });
+            };
+            for (const item of [...saved].reverse()) await settle(item, false);
+            for (const item of again) await settle(item, true);
+            return { restored, removed, notUndone, leftBehind };
         },
     };
 }
@@ -229,7 +404,7 @@ async function putBack(
     trail: { actor?: string; message: string },
 ): Promise<unknown> {
     const { type, name, member, before, after } = row;
-    if ((before?.hash ?? null) === after) return undefined;
+    if (after === undefined || (before?.hash ?? null) === after) return undefined;
     const repo = host.getOverlayRepo();
     const source = 'protocol.undoMetaItemSaves';
     const options = {
@@ -253,8 +428,8 @@ async function putBack(
                 return { unserved: refused?.error ?? (storage && new Error(storage.message)), storageRefused: storage !== undefined };
             };
         } else {
-            // A row that is none before and none after returned above.
-            await repo.delete(refOf(row), { ...options, parentVersion: after!, ...memberOption(member) });
+            if (after === null) return undefined;
+            await repo.delete(refOf(row), { ...options, parentVersion: after, ...memberOption(member) });
             takeLive = async () =>
                 ({ unserved: (await host.restoreArtifactRegistryView(type, name, null, packageId, member))?.error, storageRefused: false });
         }

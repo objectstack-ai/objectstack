@@ -114,8 +114,12 @@ interface MountOptions {
     judge?: (request: any, earlier: any[]) => { error: unknown; missingGrantObjects?: string[]; missingGrantObjectsAlone?: boolean } | undefined;
     /** [#44074] What the undo of a failed pair install answers; nothing was written to put back when absent. */
     undo?: Partial<MetaItemSavesUndo>;
-    /** [#44074] The written items somebody changed before the undo. */
-    changedSince?: () => Promise<Array<{ type: string; name: string }>>;
+    /** [#44074] The written items an undo would leave where they are. */
+    keptItems?: () => Promise<Array<{ type: string; name: string }>>;
+    /** [#44074] The items of the package this install did not write. */
+    addedByOthers?: () => Promise<Array<{ type: string; name: string }>>;
+    /** [#44074] What stays of the written items after the package was deleted whole. */
+    afterPackageDeleted?: MetaItemSavesUndo['leftBehind'];
     /** [#42515] The permission sets the platform ships here, by the objects they grant on. */
     platformSets?: Record<string, string[]>;
 }
@@ -135,8 +139,11 @@ async function mount(dir: string, opts: MountOptions = {}) {
         const refused = opts.judge?.(request, earlier);
         return refused ? { accepted: false, missingGrantObjects: [], missingGrantObjectsAlone: false, ...refused } : { accepted: true };
     });
-    const undo = vi.fn(async (_trail: { actor?: string; message: string }) => ({ restored: [], removed: [], notUndone: [], ...opts.undo }));
-    standInSaves({ undo, changedSince: opts.changedSince ?? (async () => []) });
+    const undo = vi.fn(async (_trail: { actor?: string; message: string }) => ({ restored: [], removed: [], notUndone: [], leftBehind: [], ...opts.undo }));
+    standInSaves({
+        undo, keptItems: opts.keptItems ?? (async () => []), addedByOthers: opts.addedByOthers ?? (async () => []),
+        afterPackageDeleted: async () => opts.afterPackageDeleted ?? [],
+    });
     const routes = new Map<string, Handler>();
     const rawApp = {
         get: (p: string, h: Handler) => routes.set(`GET ${p}`, h),
@@ -463,10 +470,10 @@ describe('install-local — a pair item whose write fails after a clean check an
         const res = await h.install(exportedPair());
         expect(res.status).toBe(422);
         const { message, details } = res.payload.error;
-        expect(message).toContain('The 1 item this install had written before it was put back, so everything reads as it did before the install.');
+        expect(message).toContain('The 1 item this install had written was put back, so every item reads as it did before the install.');
         expect(message).toContain('was live for a short time');
-        expect(message).not.toContain('a column');
-        expect(details).toMatchObject({ written: [VIEW], notWritten: [], undone: { restored: [VIEW], removed: [], notUndone: [] } });
+        expect(message).not.toContain('stays');
+        expect(details).toMatchObject({ written: [VIEW], notWritten: [], undone: { restored: [VIEW], removed: [], notUndone: [], leftBehind: [] } });
         expect(h.undo).toHaveBeenCalledExactlyOnceWith({ actor: INSTALLER, message: expect.stringContaining(PAIR) });
         expect(h.deletePackage).not.toHaveBeenCalled();
     });
@@ -490,7 +497,8 @@ describe('install-local — a pair item whose write fails after a clean check an
         ['changed_since', true, ['was changed by somebody after this install wrote it', 'left as it is now', 'is in its history']],
         ['changed_since', false, ['was changed by somebody after this install wrote it', 'left as it is now']],
         ['in_use', false, ['people hold it already', "the file's content live"]],
-        ['credential_replaced', true, ['back as it was, except its credential', 'Enter the earlier one again.']],
+        ['unknown', true, ['could not be read again after its write failed', 'Open it and compare', 'is in its history']],
+        ['unknown', false, ['could not be read again after its write failed', 'It did not exist before this install']],
         ['still_served', true, ['is stored as it was', 'Restart the server.']],
     ] as const)('[#44074] an item the undo could not put back (%s, stood here before: %s) is named, and logged at error', async (reason, existedBefore, said) => {
         const h = await mount(dir, {
@@ -498,34 +506,108 @@ describe('install-local — a pair item whose write fails after a clean check an
             undo: { notUndone: [{ ...VIEW, reason, existedBefore, error: new Error('disk full on db-7') }] },
         });
         const { message, details } = (await h.install(exportedPair())).payload.error;
-        expect(message).toContain("Of the 1 item this install had written before it, 0 were put back and 1 was not. view 'showcase_task.in_progress' ");
+        expect(message).toContain("Of the 1 item this install had written, 0 were put back and 1 was not. view 'showcase_task.in_progress' ");
         for (const part of said) expect(message).toContain(part);
-        expect(message).not.toContain('everything reads as it did');
-        expect(details.undone).toEqual({ restored: [], removed: [], notUndone: [{ ...VIEW, reason, message: expect.stringContaining(said[0]) }] });
+        expect(message).not.toContain('reads as it did');
+        expect(details.undone).toEqual({ restored: [], removed: [], notUndone: [{ ...VIEW, reason, message: expect.stringContaining(said[0]) }], leftBehind: [] });
         // What the store threw is for the log alone.
         expect(JSON.stringify([message, details])).not.toContain('db-7');
         expect(h.logger.error).toHaveBeenCalledWith(expect.stringMatching(/in_progress' was not put back .*disk full on db-7/));
     });
 
-    it('[#44074] an added field\'s column is named as staying', async () => {
-        const EXTENSION = { type: 'object_extension', name: 'showcase_task' };
-        const h = await mount(dir, { ensure: existingPair, save: failAtDashboard, undo: { restored: [EXTENSION, VIEW] } });
-        const res = await h.install(exportedPair({ objectExtensions: [{ extend: 'showcase_task', label: 'Task (ours)' }] }));
-        expect(res.payload.error.message).toContain('a column that a new field added stays in its table');
+    // The rule: what a save changed beside its item is told as well, by the item, with what to do.
+    it.each([
+        ['credential_removed', 'A stored credential of flow \'showcase_notify\' was removed and cannot be put back: it has to be entered again.'],
+        ['credential_replaced', 'was replaced by the one in the file, and the earlier one cannot be put back: it has to be entered again.'],
+        ['credential_unknown', 'may not be the one it had before this install: it has to be entered again.'],
+        ['holders', 'People who held position \'showcase_seller\' and \'showcase_agent\' before this install now hold \'showcase_notify\''],
+        ['table', 'The database table of the new object \'showcase_notify\' stays'],
+        ['columns', 'the database table of object \'showcase_notify\' stays there: columns and indexes'],
+    ] as const)('[#44074] what an item left behind (%s) is named in the message and in the details, and logged', async (what, said) => {
+        const left = { type: 'flow', name: 'showcase_notify', what, error: new Error('disk full on db-7'),
+            ...(what === 'holders' ? { from: ['showcase_seller', 'showcase_agent'] } : {}) };
+        const h = await mount(dir, { ensure: existingPair, save: failAtDashboard, undo: { restored: [VIEW], leftBehind: [left] } });
+        const { message, details } = (await h.install(exportedPair())).payload.error;
+        expect(message).toContain('The 1 item this install had written was put back');
+        expect(message).toContain(said);
+        // Every item reads as before, and only a table or a column stays: anything else is a difference an item shows.
+        expect(message.includes('reads as it did')).toBe(what === 'table' || what === 'columns');
+        const { error: _cause, ...told } = left;
+        expect(details.undone.leftBehind).toEqual([{ ...told, message: expect.stringContaining(said) }]);
+        expect(JSON.stringify([message, details])).not.toContain('db-7');
+        expect(h.logger.warn).toHaveBeenCalledWith(expect.stringMatching(/showcase_notify' this stays .*disk full on db-7/));
+    });
+
+    it('[#44074] the item whose own write failed is named too, when no item was written before it', async () => {
+        const h = await mount(dir, { ensure: existingPair, save: async () => { throw refusal; }, undo: { leftBehind: [{ ...VIEW, what: 'credential_removed' }] } });
+        const { message } = (await h.install(exportedPair())).payload.error;
+        expect(message).toContain('No item was changed.');
+        expect(message).toContain('has to be entered again');
+        expect(message).not.toContain('nothing changed');
+    });
+
+    it('[#44074] a package that went whole names what its items left elsewhere', async () => {
+        const h = await mount(dir, { save: failAtDashboard, afterPackageDeleted: [{ type: 'object_extension', name: 'showcase_task', what: 'columns' }] });
+        const { message, details } = (await h.install(exportedPair())).payload.error;
+        expect(message).toContain('was removed again');
+        expect(message).toContain('the database table of object \'showcase_task\' stays there');
+        expect(details.undone).toEqual({ restored: [], removed: [], notUndone: [], leftBehind: [expect.objectContaining({ name: 'showcase_task', what: 'columns' })] });
+    });
+
+    describe('[#44074] an item somebody else added to the package this install created', () => {
+        const THEIRS = { type: 'dashboard', name: 'showcase_theirs' };
+
+        it('keeps the package and the item, is named, and what the install wrote is put back', async () => {
+            const h = await mount(dir, { save: failAtDashboard, addedByOthers: async () => [THEIRS], undo: { removed: [VIEW] } });
+            const { message, details } = (await h.install(exportedPair())).payload.error;
+            expect(h.deletePackage).not.toHaveBeenCalled();
+            expect(h.undo).toHaveBeenCalledTimes(1);
+            expect(message).toContain("it stays, because somebody added dashboard 'showcase_theirs' to it in the meantime");
+            expect(message).not.toContain('was removed again');
+            expect(details.addedMeanwhile).toEqual([THEIRS]);
+        });
+
+        it('keeps them after a refused check as well', async () => {
+            const h = await mount(dir, { judge: () => ({ error: refusal }), addedByOthers: async () => [THEIRS] });
+            const { message, details } = (await h.install(exportedPair())).payload.error;
+            expect(h.deletePackage).not.toHaveBeenCalled();
+            expect(message).toContain('No item of the file was written.');
+            expect(message).toContain("somebody added dashboard 'showcase_theirs' to it in the meantime");
+            expect(message).not.toContain('Nothing was changed');
+            expect(details.addedMeanwhile).toEqual([THEIRS]);
+        });
+
+        it('is never deleted unseen: a package whose items cannot be read stays, and that is said and logged', async () => {
+            for (const failing of [{ save: failAtDashboard }, { judge: () => ({ error: refusal }) }]) {
+                const h = await mount(dir, { ...failing, addedByOthers: async () => { throw new Error('connect ECONNREFUSED 10.0.0.7'); }, undo: { removed: [VIEW] } });
+                const { payload } = await h.install(exportedPair());
+                expect(h.deletePackage).not.toHaveBeenCalled();
+                expect(payload.error.message).toContain('what it holds could not be read');
+                expect(JSON.stringify(payload)).not.toContain('10.0.0.7');
+                expect(h.logger.error).toHaveBeenCalledWith(expect.stringContaining('was NOT fully removed'));
+            }
+        });
+
+        it('a package that was here before is not asked about: what others put in it is theirs', async () => {
+            const addedByOthers = vi.fn(async () => [THEIRS]);
+            const h = await mount(dir, { ensure: existingPair, save: failAtDashboard, addedByOthers, undo: { restored: [VIEW] } });
+            expect((await h.install(exportedPair())).payload.error.details).not.toHaveProperty('addedMeanwhile');
+            expect(addedByOthers).not.toHaveBeenCalled();
+        });
     });
 
     it.each([
         ['changed an item', async () => [VIEW]],
         ['may have changed one (the read fails)', async () => { throw new Error('locked'); }],
-    ])('[#44074] a pair this install created is taken back item by item when somebody %s, and stays only with what was left', async (_what, changedSince) => {
+    ])('[#44074] a pair this install created is taken back item by item when somebody %s, and stays only with what was left', async (_what, keptItems) => {
         const left = await mount(dir, {
-            save: failAtDashboard, changedSince, undo: { notUndone: [{ ...VIEW, reason: 'changed_since', existedBefore: false }] },
+            save: failAtDashboard, keptItems, undo: { notUndone: [{ ...VIEW, reason: 'changed_since', existedBefore: false }] },
         });
         const kept = (await left.install(exportedPair())).payload.error;
         expect(kept.message).toContain('it stays, because it holds what was left');
         expect(left.deletePackage).not.toHaveBeenCalled();
 
-        const none = await mount(dir, { save: failAtDashboard, changedSince, undo: { removed: [VIEW] } });
+        const none = await mount(dir, { save: failAtDashboard, keptItems, undo: { removed: [VIEW] } });
         expect((await none.install(exportedPair())).payload.error.message).toContain('was removed again');
         expect(none.deletePackage).toHaveBeenCalledTimes(1);
     });
@@ -1015,7 +1097,7 @@ describe('[S43] install-local — an adjustment naming content the installed app
             const error = gate.objectExtensionItemRefusal(type, item, name, packageId);
             return error ? { accepted: false, error, missingGrantObjects: [], missingGrantObjectsAlone: false } : { accepted: true };
         });
-        standInSaves({});
+        standInSaves({ addedByOthers: async () => [] });
         const saved: Array<[string, string]> = [];
         const routes = new Map<string, Handler>();
         const rawApp = {

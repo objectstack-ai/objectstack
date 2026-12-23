@@ -472,7 +472,8 @@ import { installArrangementRefusals, type ArrangementInstallRegistry, type Deliv
 import { installPairValidationRuleNameRefusals, type PairRuleInstallRegistry } from './marketplace-install-local-pair-validation-rules.js';
 // [#42515] The organization customization package, checked whole before its first write.
 import {
-    causeOf, checkPairItems, pairCheckFailureBody, pairCheckRefusalBody, removeCreatedPair, undoneDetails, undoSentences, wasLiveSentence,
+    addedDetails, addedMeanwhile, causeOf, checkPairItems, createdPairStays, leftBehindSentences, pairCheckFailureBody, pairCheckRefusalBody,
+    removeCreatedPair, undoneDetails, undoSentences, wasLiveSentence,
 } from './marketplace-install-local-pair-check.js';
 import { checkOrganizationCustomizationItems, nothingWrittenSentence, organizationCheckRefusalBody } from './marketplace-install-local-organization-check.js';
 // [ADR-0146 D2, #28410] The override write gate's one rule and its item walk,
@@ -7204,18 +7205,23 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         //    ensure door ran first; a pair it created goes again.
         // The slot holds the class: only it carries the doors asked for above.
         const facade = protocol as ObjectStackProtocolImplementation;
+        const saves = undoableMetaItemSaves(facade, manifestId);
         const check = await checkPairItems({
             protocol: facade, packageId: manifestId, items: plan.items, actor: userId, refusalText: pairDoorRefusalText,
         });
         if (check.outcome !== 'clean') {
-            const residue = created ? await removeCreatedPair(remove.bind(protocol), manifestId, userId) : undefined;
+            // Nothing was written, so whatever the created pair holds is somebody else's.
+            const { added, unread } = created ? await addedMeanwhile(saves) : { added: [] };
+            const residue = created && added.length === 0
+                ? unread ?? await removeCreatedPair(remove.bind(protocol), manifestId, userId) : undefined;
             if (residue !== undefined) this.logCreatedPairResidue(ctx, manifestId, residue);
+            const pair = { ...(residue !== undefined ? { residue } : {}), added };
             if (check.outcome === 'refused') {
                 ctx.logger?.warn?.(`[MarketplaceInstallLocal] the install of ${manifestId} into the pair of '${baseId}' was refused `
                     + `before anything was written: ${check.refused.map(({ refusal }) => `${refusal.type} '${refusal.name}' (${refusal.path}) `
                         + `${refusal.code}`).join(', ')}.`);
                 return c.json(pairCheckRefusalBody({
-                    packageId: manifestId, items: plan.items, refused: check.refused, residue,
+                    packageId: manifestId, items: plan.items, refused: check.refused, pair,
                     versionGapOf: (item) => (isVersionGapItem(versionGap, item) ? versionGap : undefined),
                 }), check.refused[0].status as any);
             }
@@ -7223,14 +7229,13 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             ctx.logger.error(`[MarketplaceInstallLocal] the check of ${manifestId} before its install failed at ${check.item.type} `
                 + `'${check.item.name}' (${resolved.status} ${resolved.code}): ${(check.error as Error | undefined)?.message ?? check.error}`);
             return c.json(pairCheckFailureBody({
-                packageId: manifestId, items: plan.items, item: check.item, code: resolved.code, residue,
+                packageId: manifestId, items: plan.items, item: check.item, code: resolved.code, pair,
             }), resolved.status as any);
         }
 
         // 5. Every item, through the save door. A refusal here came after a
         //    clean check: two items of the body conflict, something changed in
         //    between, or the store failed. What was written is put back.
-        const saves = undoableMetaItemSaves(facade, manifestId);
         const written: Array<{ type: string; name: string }> = [];
         for (const [at, entry] of plan.items.entries()) {
             try {
@@ -7552,8 +7557,10 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
      * so in words and in `details.undone`: `written` lists the items the
      * install had written, not items that are live now. A pair the install
      * `created` is deleted again, so nothing of the package remains, unless
-     * somebody changed one of its items meanwhile: then the other items are
-     * taken back one by one, and the pair stays with what was changed.
+     * somebody changed or added one of its items meanwhile, or people hold
+     * one: then the other items are taken back one by one, and the pair stays
+     * with what was left. What a save changed beside its item and is not as it
+     * was is named in both cases (`details.undone.leftBehind`).
      */
     private pairInstallWriteFailure = async (
         c: any,
@@ -7575,28 +7582,41 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         // the failure here, so the fallback's promise of a log line holds.
         const fallback = 'the reason is in the server log';
         const reason = pairDoorRefusalText(err, resolved, fallback);
-        // A pair nobody else changed goes whole. When that cannot be read, the
+        // A pair nobody else touched goes whole. When that cannot be read, the
         // items are taken back one by one, each compared before it is touched.
-        const untouched = created && (await saves.changedSince().then((changed) => changed.length === 0, () => false));
-        const undo: MetaItemSavesUndo | undefined = untouched ? undefined : await saves.undo({
+        const { added, unread } = created ? await addedMeanwhile(saves) : { added: [] };
+        const deleteWhole = created && added.length === 0 && unread === undefined;
+        const untouched = deleteWhole && (await saves.keptItems().then((kept) => kept.length === 0, () => false));
+        let undo: MetaItemSavesUndo | undefined = untouched ? undefined : await saves.undo({
             ...(userId ? { actor: userId } : {}),
             message: `put back: the install of package '${manifestId}' was not completed`,
         });
-        for (const item of undo?.notUndone ?? []) {
+        let outcome: string;
+        if (deleteWhole && (undo === undefined || undo.notUndone.length === 0)) {
+            const residue = await removeCreatedPair(deletePackage, manifestId, userId);
+            if (residue !== undefined) this.logCreatedPairResidue(ctx, manifestId, residue);
+            // The items went with the package: what they changed beside themselves is settled now.
+            undo ??= { restored: [], removed: [], notUndone: [], leftBehind: await saves.afterPackageDeleted() };
+            outcome = (residue === undefined
+                ? 'The package did not exist here before, and it was removed again with everything this install had written.'
+                : `The package did not exist here before, and it could NOT be fully removed (${residue}): delete the package `
+                    + `'${manifestId}' to finish.`)
+                + `${wasLiveSentence(written)}${leftBehindSentences(undo.leftBehind)}`;
+        } else {
+            outcome = undoSentences(undo!, written);
+            if (created && unread !== undefined) this.logCreatedPairResidue(ctx, manifestId, unread);
+            if (created) {
+                outcome += unread === undefined ? ` ${createdPairStays(manifestId, added)}`
+                    : ` The package '${manifestId}' did not exist here before; it stays, because ${unread}.`;
+            }
+        }
+        for (const item of undo!.notUndone) {
             ctx.logger?.error?.(`[MarketplaceInstallLocal] the install of ${manifestId} failed, and ${item.type} '${item.name}' was not put `
                 + `back (${item.reason})${item.error !== undefined ? `: ${(item.error as Error | undefined)?.message ?? item.error}` : ''}.`);
         }
-        let outcome: string;
-        if (created && (undo === undefined || undo.notUndone.length === 0)) {
-            const residue = await removeCreatedPair(deletePackage, manifestId, userId);
-            if (residue !== undefined) this.logCreatedPairResidue(ctx, manifestId, residue);
-            outcome = residue === undefined
-                ? `The package did not exist here before, and it was removed again with everything this install had written.${wasLiveSentence(written, true)}`
-                : `The package did not exist here before, and it could NOT be fully removed (${residue}): delete the package `
-                    + `'${manifestId}' to finish.`;
-        } else {
-            outcome = undoSentences(undo!, written)
-                + (created ? ` The package '${manifestId}' did not exist here before; it stays, because it holds what was left.` : '');
+        for (const left of undo!.leftBehind) {
+            ctx.logger?.warn?.(`[MarketplaceInstallLocal] the install of ${manifestId} failed, and beside ${left.type} '${left.name}' this stays `
+                + `as it left it: ${left.what}${left.error !== undefined ? ` (${(left.error as Error | undefined)?.message ?? left.error})` : ''}.`);
         }
         return c.json({
             success: false,
@@ -7610,7 +7630,8 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                     failed: { type: failed.type, name: failed.name, path: failed.path },
                     written: [...written],
                     notWritten: [...notWritten],
-                    ...(undo !== undefined ? { undone: undoneDetails(undo) } : {}),
+                    undone: undoneDetails(undo!),
+                    ...addedDetails(added),
                     ...causeOf(err),
                     ...(versionGap ? { versionGap } : {}),
                 },

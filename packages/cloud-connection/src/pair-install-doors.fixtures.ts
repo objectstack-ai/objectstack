@@ -12,8 +12,10 @@ import type { MetaItemSavesUndo } from '@objectstack/metadata-protocol';
 export const standInPairDoors = {
     judgeMetaItemSave: async () => ({ accepted: true as const }),
     undoableMetaItemSaves: (protocol: { saveMetaItem(request: unknown): Promise<unknown> }) => ({
-        save: (request: unknown) => protocol.saveMetaItem(request),
-        changedSince: async () => [],
-        undo: async (): Promise<MetaItemSavesUndo> => ({ restored: [], removed: [], notUndone: [] }),
+        save: protocol.saveMetaItem.bind(protocol),
+        keptItems: async () => [],
+        addedByOthers: async () => [],
+        afterPackageDeleted: async () => [],
+        undo: async (): Promise<MetaItemSavesUndo> => ({ restored: [], removed: [], notUndone: [], leftBehind: [] }),
     }),
 };

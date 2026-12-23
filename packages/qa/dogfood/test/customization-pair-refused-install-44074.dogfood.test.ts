@@ -13,6 +13,9 @@
 //  - a write that still fails is followed by an undo of what this install
 //    wrote: every item reads as it did, and one somebody changed in between is
 //    left alone and named;
+//  - nothing the undo leaves is passed over: a stored credential, the holders
+//    of a renamed position, the table of a new object, and an item somebody
+//    else added to a package the install created are put back or named;
 //  - over a file that holds an item of each type, every item the save door
 //    takes is taken by the check, so no file that installed is refused now.
 
@@ -143,6 +146,10 @@ const dependentFile = (): Record<string, Item[]> => ({
     fieldMapping: [{ source: 'Name', target: 'name' }], mode: 'insert' }],
 });
 
+/** A position name people hold with no position of that name, and the position an agent account holds. */
+const HELD_BEFORE = 'showcase_custom_scheduler';
+const AGENT_SEAT = 'showcase_custom_bot';
+
 /**
  * A file that asks what the check could read wrongly: each item refers to an
  * item before it that changes what the environment holds. `again` writes it
@@ -157,10 +164,25 @@ const mixedFile = (round: 'new' | 'again'): Array<[type: string, item: Item]> =>
   return [
     ['datasource', { name: 'showcase_custom_store', label: `Store ${v}`, driver: 'memory', config: {} }],
     ['object', { name: 'showcase_custom_stored', label: `Stored ${v}`, datasource: 'showcase_custom_store', sharingModel: 'private', fields: { name: { type: 'text', label: 'Name' } } }],
+    // Managed in the first round, external in the second, where an object is bound to one of its tables.
+    ['datasource', { name: 'showcase_custom_books', label: `Books ${v}`, driver: 'memory', config: {}, ...(round === 'again' ? { schemaMode: 'external', external: { allowWrites: false } } : {}) }],
+    ...(round === 'again' ? [['object', { name: 'showcase_custom_ledger_line', label: 'Line', datasource: 'showcase_custom_books', external: { remoteName: 'line' },
+      sharingModel: 'private', fields: { name: { type: 'text', label: 'Name' } } }] as [string, Item]] : []),
+    ['capability', { name: 'showcase_custom.plan_stops', label: `Plan stops ${v}` }],
+    // Its holders come between the rounds: the second round takes them over, then writes the old name again.
+    ...(round === 'again' ? [
+      ['position', { name: 'showcase_custom_planner', label: 'Planner', renamedFrom: [HELD_BEFORE] }],
+      ['position', { name: HELD_BEFORE, label: 'Scheduler' }],
+    ] as Array<[string, Item]> : []),
+    // An agent account holds the position between the rounds: the second round takes the set from it, then widens the set.
+    ...(round === 'again' ? [['position', { name: AGENT_SEAT, label: 'Bot', permissionSets: [] }] as [string, Item]] : []),
+    ['permission', { name: 'showcase_custom_bot_reads', label: `Bot ${v}`, systemPermissions: ['showcase_custom.plan_stops'],
+      objects: { showcase_category: { allowRead: true, ...(round === 'again' ? { viewAllRecords: true } : {}) } } }],
+    ...(round === 'new' ? [['position', { name: AGENT_SEAT, label: 'Bot', permissionSets: ['showcase_custom_bot_reads'] }] as [string, Item]] : []),
     ['picklist_extension', { extend: 'showcase_lead_source', options: [{ label: `Podcast ${v}`, value: 'podcast__c' }] }],
     ['object', { name: 'showcase_custom_stop', label: `Stop ${v}`, sharingModel: 'private', fields: {
       name: { type: 'text', label: 'Name' }, account: { type: 'lookup', label: 'Account', reference: 'showcase_account' },
-      early: { type: 'date', label: 'Early' }, ...(round === 'again' ? { late: { type: 'date', label: 'Late' } } : {}),
+      early: { type: 'date', label: 'Early' }, source: { type: 'select', label: 'Source', picklist: 'showcase_lead_source', defaultValue: 'podcast__c' }, ...(round === 'again' ? { late: { type: 'date', label: 'Late' } } : {}),
     } }],
     ['object', { name: 'showcase_custom_leg', label: `Leg ${v}`, sharingModel: 'controlled_by_parent', fields: {
       name: { type: 'text', label: 'Name' }, stop: { type: 'master_detail', label: 'Stop', reference: 'showcase_custom_stop', required: true },
@@ -179,6 +201,8 @@ const mixedFile = (round: 'new' | 'again'): Array<[type: string, item: Item]> =>
         { name: 'stops', object: 'showcase_custom_stop', operation: 'select', using: "held__c == 'yes' && name != 'x'" },
       ] }],
     ['position', { name: 'showcase_custom_driver', label: `Driver ${v}`, permissionSets: ['showcase_custom_stops'] }],
+    ['hook', { name: 'showcase_custom_mood_hook', label: v, object: 'showcase_contact', events: ['beforeUpdate'],
+      condition: "record.mood__c == 'good'", body: { language: 'js', source: 'ctx.input.mood__c = String(ctx.input.mood__c);' } }],
     ['view', list('showcase_contact.custom_podcast', 'showcase_contact', 'lead_source', 'podcast__c')],
     ['view', list('showcase_contact.custom_mood', 'showcase_contact', 'mood__c', v.toLowerCase())],
     ['view', list('showcase_custom_stop.held', 'showcase_custom_stop', 'held__c')],
@@ -242,6 +266,11 @@ describe('[#44074] a refused install of an app\'s customization package changes 
     .map((row) => [`${row.state} ${row.type}/${row.name} ${row.bundle_member ?? ''}`, row.metadata]));
   /** The rows of the three tables an item's write adds to. */
   const counts = async () => Promise.all(['sys_metadata', 'sys_metadata_history', 'sys_metadata_commit'].map(async (table) => (await rows(table)).length));
+  /** The tables and indexes of the database whose name holds `part`. */
+  const tablesOf = async (part: string): Promise<string[]> => {
+    const listed = await ql.getDriverForObject('sys_metadata').execute(`select name from sqlite_master where name like '%${part}%'`);
+    return (Array.isArray(listed) ? listed : listed.rows).map((row: Item) => String(row.name));
+  };
   const problems = (res: Answer) => (res.body?.error?.details?.refused as Item[] | undefined)?.map((r) => `${r.type}/${r.name}`);
 
   /** Run `act`, with `meanwhile` run right before the save of the item `name`. */
@@ -296,6 +325,53 @@ describe('[#44074] a refused install of an app\'s customization package changes 
       expect((await served('page', 'showcase_custom_p1')).status).toBe(404);
       expect((await call('GET', `/packages/${PAIR}`)).status).toBe(404);
       expect(await stored()).toEqual({});
+    }, CASE);
+
+    const HUT = { name: 'showcase_custom_hut', label: 'Hut', sharingModel: 'private', fields: { name: { type: 'text', label: 'Name' } } };
+    const ADDED = 'showcase_custom_added';
+    const addTheirs = (save: (request: any) => Promise<unknown>) =>
+      save({ type: 'dashboard', name: ADDED, item: { name: ADDED, label: 'Added here', columns: 12, widgets: [] }, mode: 'publish', packageId: PAIR });
+
+    it('an item somebody adds to the new package meanwhile stays, with the package, and is named', async () => {
+      const res = await whileSaving('showcase_custom_p2', async (save) => { await addTheirs(save); }, () => install({
+        objects: [HUT], pages: [recordPage('showcase_custom_p1', true), recordPage('showcase_custom_p2', true)],
+      }));
+      expect([res.status, res.body.error.code]).toEqual([422, 'DEFAULT_RECORD_PAGE_CONFLICT']);
+      expect(Object.keys(await stored())).toEqual([`active dashboard/${ADDED} `]);
+      expect(await label('dashboard', ADDED)).toBe('Added here');
+      expect(res.body.error.details.addedMeanwhile).toEqual([{ type: 'dashboard', name: ADDED }]);
+      expect(res.body.error.message).toContain(`it stays, because somebody added dashboard '${ADDED}' to it in the meantime`);
+      expect(res.body.error.message).not.toContain('removed again');
+      // Two default pages conflict at the write: the message names the table the object left, in this order too.
+      expect(await tablesOf('custom_hut')).toContain('showcase_custom_hut');
+      expect(res.body.error.message).toContain("The database table of the new object 'showcase_custom_hut' stays");
+      expect((await call('DELETE', `/packages/${PAIR}`)).status).toBe(200);
+    }, CASE);
+
+    it('an item somebody adds while the file is checked stays as well, and is named', async () => {
+      const judged = protocol.unknownGrantObjectSaveRefusal;
+      const save = protocol.saveMetaItem.bind(protocol);
+      let once = true;
+      // The check of the refused set is the last step of this install.
+      protocol.unknownGrantObjectSaveRefusal = async (...args: unknown[]) => {
+        if (once && args[0] === 'permission') { once = false; await addTheirs(save); }
+        return judged.apply(protocol, args);
+      };
+      let res: Answer;
+      try { res = await install({ dashboards: [dashboard('From the file')], permissions: [refusedSet] }); } finally { delete protocol.unknownGrantObjectSaveRefusal; }
+      expect(res.status).toBe(422);
+      expect(once).toBe(false);
+      expect(Object.keys(await stored())).toEqual([`active dashboard/${ADDED} `]);
+      expect(res.body.error.details.addedMeanwhile).toEqual([{ type: 'dashboard', name: ADDED }]);
+      expect(res.body.error.message).toContain('No item of the file was written.');
+      expect((await call('DELETE', `/packages/${PAIR}`)).status).toBe(200);
+    }, CASE);
+
+    it('the table of a new object goes with a package that is removed whole', async () => {
+      const res = await install({ objects: [HUT], pages: [recordPage('showcase_custom_p1', true), recordPage('showcase_custom_p2', true)] });
+      expect(res.body.error.message).toContain('removed again');
+      expect(res.body.error.details.undone.leftBehind).toEqual([]);
+      expect((await tablesOf('custom_hut')).includes('showcase_custom_hut')).toBe(false);
     }, CASE);
 
     it('an item of a new package somebody changed meanwhile keeps the package, with that item alone', async () => {
@@ -439,26 +515,177 @@ describe('[#44074] a refused install of an app\'s customization package changes 
           .sort((a, b) => order(a.type) - order(b.type));
         const requestOf = (entry: (typeof items)[number]) =>
           ({ type: entry.type, name: entry.name, item: structuredClone(entry.item), mode: 'publish' as const, packageId: PAIR });
+        if (round === 'again') {
+          const [admin] = await rows('sys_user');
+          const bot = await ql.insert('sys_user', {
+            name: 'Bot', email: 'bot-44074@example.com', principal_kind: 'agent', accountable_user_id: admin!.id,
+          }, { context: SYSTEM });
+          await ql.insert('sys_user_position', { user_id: bot.id, position: AGENT_SEAT }, { context: SYSTEM });
+          await ql.insert('sys_user_position', { user_id: admin!.id, position: HELD_BEFORE }, { context: SYSTEM });
+        }
         const before = await stored();
         const checked = [];
         for (const [at, entry] of items.entries()) checked.push(await judgeMetaItemSave(protocol, requestOf(entry), items.slice(0, at)));
         expect(await stored(), 'the check writes nothing').toEqual(before);
         const refusedByTheCheckAlone: string[] = [];
         const saved: string[] = [];
+        const refusedByTheDoor: string[] = [];
         for (const [at, entry] of items.entries()) {
           const said = await protocol.saveMetaItem(requestOf(entry)).then(() => undefined, (error: any) => `${error.code}: ${error.message}`);
-          if (said !== undefined) continue;
+          if (said !== undefined) { refusedByTheDoor.push(`${entry.type} '${entry.name}': ${said}`); continue; }
           saved.push(entry.type);
           const verdict = checked[at]!;
           if (!verdict.accepted) refusedByTheCheckAlone.push(`${entry.type} '${entry.name}': ${(verdict.error as Error).message}`);
         }
         expect(refusedByTheCheckAlone).toEqual([]);
-        // Not vacuous: the save door took an item of each of these types.
+        // Not vacuous: the save door took every item, and one of each of these types.
+        expect(refusedByTheDoor).toEqual([]);
         expect([...new Set(saved)]).toEqual(expect.arrayContaining([
           'picklist_extension', 'object', 'object_extension', 'permission', 'position', 'view', 'form', 'page', 'action', 'dataset', 'dashboard',
-          'report', 'app', 'flow', 'tool', 'skill', 'ai_context', 'knowledge_source',
+          'report', 'app', 'flow', 'tool', 'skill', 'datasource', 'capability', 'hook', 'ai_context', 'knowledge_source',
         ]));
       }
+    }, CASE);
+  });
+
+  describe('what a save changes beside the item\'s own row', () => {
+    const FLOW = 'showcase_custom_notify';
+    const OLD_NAME = 'showcase_custom_seller';
+    const NEW_NAME = 'showcase_custom_sales_rep';
+    const book = { name: 'showcase_custom_last', label: 'Last', slug: 'custom-last', order: 9, groups: [] };
+    const request = (config: Item = {}): Item => ({ id: 'call', type: 'http', label: 'Call', config: { url: 'https://example.com', method: 'POST', ...config } });
+    const wait: Item = { id: 'wait', type: 'create_record', label: 'Create', config: { objectName: 'showcase_category', fields: { name: 'x' } } };
+    const credentials = async () => (await rows('sys_flow_credential')).filter((row) => row.flow_name === FLOW)
+      .map((row) => `${row.node_id}.${row.credential_key}`);
+    const holdersOf = async (name: string) => (await rows('sys_user_position')).filter((row) => row.position === name).map((row) => row.reason).sort();
+    /** An install whose last item cannot be written: everything before it was, and is taken back. */
+    const failAtTheEnd = (items: Record<string, Item[]>, meanwhile?: () => Promise<unknown>) => whileSaving(book.name, async () => {
+      await meanwhile?.();
+      throw Object.assign(new Error('the store is not reachable'), { status: 503, code: 'SERVICE_UNAVAILABLE' });
+    }, () => install({ ...items, books: [book] }));
+
+    beforeAll(async () => { await ensurePair(stack, token, SHOWCASE); }, CASE);
+
+    it('the stored credential of a flow whose file version has no such step: the flow is back, and the credential is named', async () => {
+      expect((await install({ flows: [flow(FLOW, [request({ signingSecret: 'not-a-real-one' })])] })).status).toBe(200);
+      const before = await stored();
+      expect(await credentials()).toEqual(['call.signingSecret']);
+      const res = await failAtTheEnd({ flows: [flow(FLOW, [wait])] });
+      expect(res.status).toBe(503);
+      expect(await stored()).toEqual(before);
+      expect(await credentials()).toEqual([]);
+      expect(res.body.error.details.undone).toMatchObject({
+        restored: [{ type: 'flow', name: FLOW }], notUndone: [], leftBehind: [{ type: 'flow', name: FLOW, what: 'credential_removed' }],
+      });
+      expect(res.body.error.message).toContain(`A stored credential of flow '${FLOW}' was removed and cannot be put back: it has to be entered again.`);
+      expect(res.body.error.message).not.toContain('reads as it did');
+    }, CASE);
+
+    it('the flow whose own write failed is named the same way', async () => {
+      expect((await install({ flows: [flow(FLOW, [request({ signingSecret: 'not-a-real-one' })])] })).status).toBe(200);
+      const before = await stored();
+      const getRepo = protocol.getOverlayRepo.bind(protocol);
+      let broken = true;
+      protocol.getOverlayRepo = () => new Proxy(getRepo(), { get(target, key) {
+        const member = Reflect.get(target, key, target);
+        if (key === 'put') return async (ref: any, ...rest: any[]) => {
+          if (broken && ref.name === FLOW) { broken = false; throw new Error('disk full'); }
+          return member.call(target, ref, ...rest);
+        };
+        return typeof member === 'function' ? member.bind(target) : member;
+      } });
+      let res: Answer;
+      try { res = await install({ flows: [flow(FLOW, [wait])] }); } finally { delete protocol.getOverlayRepo; }
+      expect(res.status).toBe(500);
+      expect(await stored()).toEqual(before);
+      expect(await credentials()).toEqual([]);
+      expect(res.body.error.details.undone).toMatchObject({
+        restored: [], removed: [], notUndone: [], leftBehind: [{ type: 'flow', name: FLOW, what: 'credential_removed' }],
+      });
+      expect(res.body.error.message).toContain('it has to be entered again');
+      expect(res.body.error.message).not.toContain('nothing changed');
+    }, CASE);
+
+    it('a credential the file adds to a flow that had none is cleared again, and nothing is named', async () => {
+      expect((await install({ flows: [flow(FLOW, [request()])] })).status).toBe(200);
+      expect(await credentials()).toEqual([]);
+      const res = await failAtTheEnd({ flows: [flow(FLOW, [request({ signingSecret: 'not-a-real-one' })])] });
+      expect(res.body.error.details.undone).toMatchObject({ restored: [{ type: 'flow', name: FLOW }], leftBehind: [] });
+      expect(await credentials()).toEqual([]);
+    }, CASE);
+
+    it('the undo also moves the holders of a renamed position back', async () => {
+      const [admin] = await rows('sys_user');
+      const second = await ql.insert('sys_user', { name: 'Second', email: 'second-44074@example.com' }, { context: SYSTEM });
+      for (const [user, reason] of [[admin, 'first'], [second, 'second']] as const) {
+        await ql.insert('sys_user_position', { user_id: user!.id, position: OLD_NAME, reason }, { context: SYSTEM });
+      }
+      const renamed = { name: NEW_NAME, label: 'Sales rep', renamedFrom: [OLD_NAME] };
+      const before = await stored();
+      const moved: string[][] = [];
+      const res = await failAtTheEnd({ positions: [renamed] }, async () => { moved.push(await holdersOf(OLD_NAME), await holdersOf(NEW_NAME)); });
+      expect(moved, 'the save moved them').toEqual([[], ['first', 'second']]);
+      expect([await holdersOf(OLD_NAME), await holdersOf(NEW_NAME)]).toEqual([['first', 'second'], []]);
+      expect(await stored()).toEqual(before);
+      expect(res.body.error.details.undone).toMatchObject({ removed: [{ type: 'position', name: NEW_NAME }], notUndone: [], leftBehind: [] });
+
+      // One of them is changed after the save: it is left as it is, the position stays for it, and both are named.
+      const changed = await failAtTheEnd({ positions: [renamed] }, async () => {
+        const row = (await rows('sys_user_position')).find((held) => held.position === NEW_NAME && held.reason === 'second')!;
+        await ql.update('sys_user_position', { id: row.id, reason: 'renewed' }, { context: SYSTEM });
+      });
+      expect(await holdersOf(NEW_NAME)).toContain('renewed');
+      expect(Object.keys(await stored())).toContain(`active position/${NEW_NAME} `);
+      expect(changed.body.error.details.undone.notUndone).toMatchObject([{ type: 'position', name: NEW_NAME, reason: 'in_use' }]);
+      expect(changed.body.error.details.undone.leftBehind).toMatchObject([{ type: 'position', name: NEW_NAME, what: 'holders', from: [OLD_NAME] }]);
+      expect(changed.body.error.message).toContain(`People who held position '${OLD_NAME}' before this install now hold '${NEW_NAME}'`);
+    }, CASE);
+
+    it('the table of a new object, and a new column of one that was here, stay and are named', async () => {
+      const shed = (fields: Item = {}) => ({
+        name: 'showcase_custom_shed', label: 'Shed', sharingModel: 'private', fields: { name: { type: 'text', label: 'Name' }, ...fields },
+      });
+      const res = await failAtTheEnd({ objects: [shed()] });
+      expect(await tablesOf('custom_shed')).toContain('showcase_custom_shed');
+      expect((await served('object', 'showcase_custom_shed')).status).toBe(404);
+      expect(res.body.error.details.undone).toMatchObject({
+        removed: [{ type: 'object', name: 'showcase_custom_shed' }], leftBehind: [{ type: 'object', name: 'showcase_custom_shed', what: 'table' }],
+      });
+      expect(res.body.error.message).toContain("The database table of the new object 'showcase_custom_shed' stays");
+
+      expect((await install({ objects: [shed()] })).status).toBe(200);
+      const column = await failAtTheEnd({ objects: [shed({ size: { type: 'number', label: 'Size' } })] });
+      expect(column.body.error.details.undone.leftBehind).toMatchObject([{ type: 'object', name: 'showcase_custom_shed', what: 'columns' }]);
+      expect(column.body.error.message).toContain('columns and indexes');
+    }, CASE);
+
+    it('a file that turns a held datasource external and binds an object to it installs', async () => {
+      const ledger = (extra: Item = {}) => ({ name: 'showcase_custom_ledger', label: 'Ledger', driver: 'memory', config: {}, ...extra });
+      const bound = {
+        name: 'showcase_custom_entry', label: 'Entry', datasource: 'showcase_custom_ledger', external: { remoteName: 'entry' },
+        sharingModel: 'private', fields: { name: { type: 'text', label: 'Name' } },
+      };
+      expect((await install({ datasources: [ledger()] })).status).toBe(200);
+      const res = await install({ datasources: [ledger({ schemaMode: 'external', external: { allowWrites: false } })], objects: [bound] });
+      expect(res.status, JSON.stringify(res.body)).toBe(200);
+    }, CASE);
+
+    it('a set that an agent account no longer holds once the position of the file is written is not refused for that account', async () => {
+      const set = (all: boolean) => ({
+        name: 'showcase_custom_reader', label: 'Reader', objects: { showcase_category: { allowRead: true, ...(all ? { viewAllRecords: true } : {}) } },
+      });
+      const seat = (sets: string[]) => ({ name: 'showcase_custom_robot', label: 'Robot', permissionSets: sets });
+      expect((await install({ permissions: [set(false)], positions: [seat(['showcase_custom_reader'])] })).status).toBe(200);
+      const [admin] = await rows('sys_user');
+      const user = await ql.insert('sys_user', {
+        name: 'Robot', email: 'robot-44074@example.com', principal_kind: 'agent', accountable_user_id: admin!.id,
+      }, { context: SYSTEM });
+      await ql.insert('sys_user_position', { user_id: user.id, position: 'showcase_custom_robot', reason: 'robot' }, { context: SYSTEM });
+      // The control: while the position names the set, the save door refuses the wider one for that account.
+      const alone = await install({ permissions: [set(true)] });
+      expect([alone.status, alone.body.error.code]).toEqual([400, 'VALIDATION_FAILED']);
+      const res = await install({ positions: [seat([])], permissions: [set(true)] });
+      expect(res.status, JSON.stringify(res.body)).toBe(200);
     }, CASE);
   });
 });

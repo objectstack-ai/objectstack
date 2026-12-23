@@ -96,7 +96,8 @@
  * ## What it is not
  *
  * Not a downgrade path: a version that drops the rename does not carry the
- * holders back. Not a metadata rewrite: Setup-authored bodies that name an
+ * holders back. Only a door that takes back its own save moves back the rows
+ * that save moved (`position-holder-moves.ts`). Not a metadata rewrite: Setup-authored bodies that name an
  * old position are not read. It never fails the boot, nor the install that
  * announced it. A row whose write fails is named and skipped, so the rows
  * after it still move; a read that fails ends that claim only, and the rows it
@@ -175,6 +176,7 @@
 import { catalogEntryAddress, readDisabledCatalogNames, type SecurityCatalogEntry, type SecurityCatalogReader } from '@objectstack/core';
 import { isUniqueViolationError, keysetWalk } from '@objectstack/types';
 import { POSITION_ASSIGNMENT_OBJECT } from './catalog-reference-report.js';
+import { noteHolderMoved } from './position-holder-moves.js';
 
 /** The column of `sys_user_position` naming the position (ADR-0150 D8 row R2: a bare name). */
 const POSITION_COLUMN = 'position';
@@ -437,6 +439,7 @@ async function carryHolders(engine: PositionRenameCarryReads, claim: PositionRen
       progress.alreadyHolds.push({ id, organization });
       continue;
     }
+    noteHolderMoved(write, { id, from: claim.from, to: claim.to });
     progress.byOrganization[organization] = (progress.byOrganization[organization] ?? 0) + 1;
     progress.rows += 1;
   }
