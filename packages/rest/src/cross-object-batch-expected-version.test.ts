@@ -379,6 +379,45 @@ describe('[#43202] the version phase locks every versioned row before it compare
     expect(new Set(inTransaction.map((r) => r.transaction)).size).toBe(1);
   });
 
+  it('a row outside the caller\'s read scope is not locked, and the row beside it is', async () => {
+    const ctx = await boot();
+    await ctx.engine.insert('ev_invoice', { id: 'inv-2', memo: 'not yours' });
+    const other = await ctx.read('ev_invoice', 'inv-2');
+    // The scope a security layer composes onto the caller's reads.
+    ctx.engine.registerMiddleware(async (op, next) => {
+      if (op.operation === 'find' && op.object === 'ev_invoice' && op.context?.userId === 'test-user' && op.ast) {
+        op.ast.where = { $and: [op.ast.where ?? {}, { memo: { $ne: 'not yours' } }] };
+      }
+      await next();
+    });
+    const { reads } = traceReads(ctx.engine);
+    await ctx.batch([
+      { object: 'ev_invoice', action: 'update', id: 'inv-2', data: { memo: 'mine' }, expectedVersion: other.updated_at },
+      { object: 'ev_invoice', action: 'update', id: 'inv-1', data: { memo: 'mine' }, expectedVersion: ctx.asRead.invoice.updated_at },
+    ]);
+    expect(reads.filter((r) => r.lock).map((r) => r.where)).toEqual([{ id: { $in: ['inv-1'] } }]);
+    // Asked before the transaction, so no plain read precedes a lock inside it.
+    expect(reads[0]!.transaction).toBeUndefined();
+    expect(reads.find((r) => r.transaction !== undefined)!.lock).toBe(true);
+  });
+
+  it('an object the caller is refused the read of is not locked, and the batch answers as it did without the lock', async () => {
+    const ctx = await boot();
+    ctx.engine.registerMiddleware(async (op, next) => {
+      if (op.operation === 'find' && op.object === 'ev_invoice' && op.context?.userId === 'test-user') {
+        throw Object.assign(new Error('read refused'), { code: 'PERMISSION_DENIED', status: 403 });
+      }
+      await next();
+    });
+    const { reads } = traceReads(ctx.engine);
+    const answer = await ctx.batch([
+      { object: 'ev_invoice', action: 'update', id: 'inv-1', data: { memo: 'mine' }, expectedVersion: ctx.asRead.invoice.updated_at },
+      { object: 'ev_line', action: 'update', id: 'line-1', data: { quantity: 2 }, expectedVersion: ctx.asRead.line.updated_at },
+    ]);
+    expect(answer.status).toBe(200);
+    expect(reads.filter((r) => r.lock).map((r) => r.object)).toEqual(['ev_line']);
+  });
+
   it('a batch with no version sends no lock', async () => {
     const ctx = await boot();
     const { reads } = traceReads(ctx.engine);

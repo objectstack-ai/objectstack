@@ -363,8 +363,8 @@ export async function deleteData(host: Pick<ProtocolHost, 'assertObjectRegistere
  * It takes no lock and does not make the caller's later write conditional:
  * those two doors pass the compared version to the write as the engine's
  * `expect`, and a caller of this one holds the row itself. The batch locks
- * every versioned row before it asks (`batch-version-lock.ts` in
- * `@objectstack/rest`), so of N batches holding one version one commits.
+ * every versioned row the caller can read before it asks
+ * (`batch-version-lock.ts` in `@objectstack/rest`), so of N batches holding one version one commits.
  * Carrying each token as `expect` on the batch's own write is no substitute: a
  * line write moves its header's version through the roll-up before the
  * header's operation runs.

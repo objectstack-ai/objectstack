@@ -463,8 +463,9 @@ export const CrossObjectBatchOperationSchema = lazySchema(() => z.object({
   // the same token as `UpdateDataRequestSchema.expectedVersion` /
   // `DeleteDataRequestSchema.expectedVersion` (the `If-Match` header on
   // `PATCH` / `DELETE /data/:object/:id`), compared the same way. The batch
-  // locks every record it judges until it commits, so of simultaneous batches
-  // holding one version one commits, as one of simultaneous single writes does.
+  // locks every record it judges that the caller can read until it commits, so
+  // of simultaneous batches holding one version one commits, as one of
+  // simultaneous single writes does.
   // Without it this door wrote every update unconditionally, so a stale save
   // of a form with child rows (the console's master-detail form saves here)
   // replaced a newer one and answered 200.
@@ -473,9 +474,9 @@ export const CrossObjectBatchOperationSchema = lazySchema(() => z.object({
     + '(typically the `updated_at` value the client read), the same token `expectedVersion` / `If-Match` '
     + 'carries on the single-record door, compared the same way. Every token of the batch is judged '
     + 'before the first operation runs, against the record as it stood when the batch began, so a write of '
-    + 'this batch that moves a later operation\'s record is never a conflict. Each of those records is '
-    + 'locked from that check until the batch commits, so of concurrent batches holding the same version one '
-    + 'commits and the others are refused; on a database without row locks (the in-memory and MongoDB '
+    + 'this batch that moves a later operation\'s record is never a conflict. Each of those records '
+    + 'that the caller can read is locked from that check until the batch commits, so of concurrent batches '
+    + 'holding the same version one commits and the others are refused; on a database without row locks (the in-memory and MongoDB '
     + 'drivers) the check is only a read before the write, and both may commit. A token that does not match '
     + 'answers 409 CONCURRENT_UPDATE with `currentVersion` and `currentRecord` (the record as the caller '
     + 'reads it) and `failedOperation` naming this operation, and nothing in the batch is written. An empty '
