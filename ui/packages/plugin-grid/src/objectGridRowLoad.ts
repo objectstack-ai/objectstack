@@ -12,7 +12,7 @@ import React, { useEffect } from 'react';
 import type { ObjectGridSchema, DataSource, DependsOnInput, ViewData } from '@object-ui/types';
 import { useDataInvalidation, type OwnWrites } from '@object-ui/react';
 import { recordCurrencyReadField } from '@object-ui/i18n';
-import { resolveDependsOnFields, shownQuantityUnitReads, declaredNameField, buildExpandFields, columnIdentity, collectPredicateFieldRefs, collectGroupingFieldRefs, listViewPredicates, isProjectableField, convertSortToQueryParams, normalizeSortEntries, readWithheldFieldNames, refersToWithheldField, withoutWithheldFilterFields, fieldLockPredicates, type FieldHandLockDef, type QuerySortEntry } from '@object-ui/core';
+import { resolveDependsOnFields, shownQuantityUnitReads, declaredNameField, buildExpandFields, columnIdentity, columnRequestFields, collectPredicateFieldRefs, collectGroupingFieldRefs, listViewPredicates, isProjectableField, convertSortToQueryParams, normalizeSortEntries, readWithheldFieldNames, refersToWithheldField, withoutWithheldFilterFields, fieldLockPredicates, type FieldHandLockDef, type QuerySortEntry } from '@object-ui/core';
 import type { usePermissions } from '@object-ui/permissions';
 import { findParamsSignature } from './objectGridQuery';
 import { normalizeColumns } from './objectGridColumns';
@@ -585,11 +585,12 @@ export function useObjectGridRowLoad({
             // carries this `$select`, and a server that refuses unknown select
             // keys answered INVALID_FIELD in every group. For a `fields` entry
             // that is already a name, `columnIdentity` hands it back unchanged.
+            //
+            // `columnRequestFields` is that reader plus the related column: a
+            // `<lookup>.<field>` entry asks for its lookup, which the `$expand`
+            // below resolves, and the gate judges the lookup.
             const projectFieldNames = (entries: unknown[]): string[] =>
-              entries
-                .filter(passesProjectionGate)
-                .map((entry) => columnIdentity(entry))
-                .filter((v): v is string => !!v);
+              columnRequestFields(entries, declared).filter(passesProjectionGate);
             // objectstack#34898 — a field only the DRAFT declares is never
             // asked of the door. Under the console's draft preview the object
             // definition carries it (marked `_draftOnly`), while the door judges

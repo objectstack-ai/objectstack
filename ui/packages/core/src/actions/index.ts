@@ -41,6 +41,7 @@ export {
   type ActionResponseOutcome,
 } from './actionResponse.js';
 export * from './serverActionHandler.js';
+export * from './actionWrites.js';
 export * from './recordIdParam.js';
 export * from './recordDelete.js';
 export * from './recycleBinRestore.js';

@@ -1767,7 +1767,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
   sys_calendar_feed: {
     label: "캘린더 구독",
     pluralLabel: "캘린더 구독",
-    description: "Private calendar subscription links. Each link shows one calendar view in a calendar app, with its owner's access.",
+    description: "개인용 캘린더 구독 링크입니다. 각 링크는 소유자의 액세스 권한으로 캘린더 뷰 하나를 캘린더 앱에 표시합니다.",
     fields: {
       id: {
         label: "캘린더 구독 ID"
@@ -1780,19 +1780,19 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       user_id: {
         label: "소유자",
-        help: "The person this link belongs to. The link reads with this person's access."
+        help: "이 링크의 주인입니다. 링크는 이 사람의 액세스 권한으로 데이터를 읽습니다."
       },
       label: {
         label: "이름",
-        help: "The calendar view's name when the link was created; calendar apps show it as the calendar's name."
+        help: "링크를 만들 때의 캘린더 뷰 이름입니다. 캘린더 앱에는 캘린더 이름으로 표시됩니다."
       },
       object_name: {
         label: "객체",
-        help: "The object the calendar view lists (its machine name)."
+        help: "캘린더 뷰에 표시되는 객체(시스템 이름)입니다."
       },
       view_source: {
         label: "뷰 출처",
-        help: "Whether the link serves a calendar view of the object or one of the owner's own views.",
+        help: "링크가 객체의 캘린더 뷰를 제공하는지, 소유자 본인의 뷰를 제공하는지 나타냅니다.",
         options: {
           package: "캘린더 뷰",
           personal: "내 뷰"
@@ -1800,23 +1800,23 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       view_name: {
         label: "뷰",
-        help: "The calendar view the link serves: the view's name for a calendar view, the view's id for one of My views."
+        help: "링크가 제공하는 캘린더 뷰입니다. 캘린더 뷰이면 뷰 이름, 내 뷰이면 뷰 ID입니다."
       },
       record_url_base: {
         label: "레코드 주소",
-        help: "The console address each event's \"Open in the platform\" link starts from, captured when the link was made."
+        help: "각 일정의 “플랫폼에서 열기” 링크가 시작되는 콘솔 주소로, 링크를 만들 때 저장됩니다."
       },
       token_prefix: {
         label: "링크 접두사",
-        help: "The start of the link's secret, to tell links apart. The rest of the secret is never stored."
+        help: "링크를 서로 구분하기 위한 링크 비밀 값의 앞부분입니다. 비밀 값의 나머지는 저장되지 않습니다."
       },
       token_hash: {
         label: "해시된 링크 비밀 값",
-        help: "Hash of the link's secret — never exposed to clients."
+        help: "링크 비밀 값의 해시이며 클라이언트에 노출되지 않습니다."
       },
       last_used_at: {
         label: "마지막 사용 시각",
-        help: "When a calendar app last read this link, recorded at most once an hour."
+        help: "캘린더 앱이 이 링크를 마지막으로 읽은 시각이며, 최대 한 시간에 한 번 기록됩니다."
       }
     },
     _views: {
@@ -2449,7 +2449,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       sign_out_of_idp: {
         label: "회사 로그인에서도 로그아웃",
-        help: "When someone signs out, also sign them out of the identity provider, so the next sign-in through it asks for their credentials again (for shared computers). SAML: single logout, which needs the IdP Logout URL; logout messages from the identity provider are accepted only when signed. OIDC: the identity provider’s end-session endpoint, read from its discovery document. Off by default: signing out ends only this system’s session. Change it with “Edit Sign-In Options”."
+        help: "사용자가 로그아웃하면 ID 공급자에서도 로그아웃시켜, 다음에 그 공급자로 로그인할 때 자격 증명을 다시 요구합니다(공용 컴퓨터용). SAML: 싱글 로그아웃을 사용하며 IdP 로그아웃 URL이 필요합니다. ID 공급자가 보내는 로그아웃 메시지는 서명된 경우에만 허용됩니다. OIDC: 검색 문서에서 읽은 ID 공급자의 세션 종료 엔드포인트를 사용합니다. 기본값은 꺼짐이며, 이 경우 로그아웃하면 이 시스템의 세션만 종료됩니다. “로그인 옵션 편집”으로 변경하세요."
       },
       user_id: {
         label: "등록한 사람",
@@ -2505,15 +2505,15 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
           },
           authorizationEndpoint: {
             label: "권한 부여 엔드포인트 URL",
-            helpText: "Optional. OIDC authorization endpoint URL (https), kept instead of the one the discovery document names. An endpoint named here is trusted for this provider: name it when registration is refused because the discovery document names an authorization host the server does not trust."
+            helpText: "선택 사항입니다. 검색 문서가 지정한 엔드포인트 대신 사용할 OIDC 권한 부여 엔드포인트 URL(https)입니다. 여기에 지정한 엔드포인트는 이 공급자에 대해 신뢰됩니다. 검색 문서가 서버가 신뢰하지 않는 권한 부여 호스트를 지정해 등록이 거부되면 이 값을 입력하세요."
           },
           tokenEndpoint: {
             label: "토큰 엔드포인트 URL",
-            helpText: "Optional. OIDC token endpoint URL (https), kept instead of the one the discovery document names. An endpoint named here is trusted for this provider: name it when registration is refused because the discovery document names a token host the server does not trust. Google: https://oauth2.googleapis.com/token"
+            helpText: "선택 사항입니다. 검색 문서가 지정한 엔드포인트 대신 사용할 OIDC 토큰 엔드포인트 URL(https)입니다. 여기에 지정한 엔드포인트는 이 공급자에 대해 신뢰됩니다. 검색 문서가 서버가 신뢰하지 않는 토큰 호스트를 지정해 등록이 거부되면 이 값을 입력하세요. Google: https://oauth2.googleapis.com/token"
           },
           jwksEndpoint: {
             label: "JWKS 엔드포인트 URL",
-            helpText: "Optional. URL of the IdP’s signing-key set (JWKS, https), kept instead of the one the discovery document names. An endpoint named here is trusted for this provider: name it when registration is refused because the discovery document names a key-set host the server does not trust. Google: https://www.googleapis.com/oauth2/v3/certs"
+            helpText: "선택 사항입니다. 검색 문서가 지정한 URL 대신 사용할 IdP 서명 키 집합의 URL(JWKS, https)입니다. 여기에 지정한 엔드포인트는 이 공급자에 대해 신뢰됩니다. 검색 문서가 서버가 신뢰하지 않는 키 집합 호스트를 지정해 등록이 거부되면 이 값을 입력하세요. Google: https://www.googleapis.com/oauth2/v3/certs"
           },
           userInfoEndpoint: {
             label: "Userinfo 엔드포인트 URL",
@@ -2575,7 +2575,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
           },
           logoutUrl: {
             label: "IdP 로그아웃 URL",
-            helpText: "Optional. The IdP’s SAML single logout (redirect) endpoint. Needed only to turn on “Sign Out of the Company Sign-In Too” in Edit Sign-In Options."
+            helpText: "선택 사항입니다. IdP의 SAML 싱글 로그아웃(리디렉션) 엔드포인트입니다. “로그인 옵션 편집”에서 “회사 로그인에서도 로그아웃”을 켤 때만 필요합니다."
           },
           mapEmail: {
             label: "매핑: 이메일 속성",
@@ -2604,7 +2604,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
           },
           mapAccountKey: {
             label: "매핑: 계정 키 속성",
-            helpText: "Optional. Assertion attribute with one stable value per person that the IdP sets and the user cannot edit (Entra ID object id, Okta user id; never an email, name or other attribute a user can change), used as the account key instead of the NameID, so a sign-in from your sign-in page and one from the IdP’s app portal reach the same account, and an email change keeps it. Leave blank for the default: Microsoft Entra ID (IdP Entity ID on sts.windows.net or login.microsoftonline.com) uses http://schemas.microsoft.com/identity/claims/objectidentifier, every other IdP the NameID. Set it when the provider is registered: accounts already made keep the key they were made with.",
+            helpText: "선택 사항입니다. 사람마다 바뀌지 않는 값을 하나씩 가지며, IdP가 설정하고 사용자가 편집할 수 없는 어설션 속성입니다(Entra ID 객체 ID, Okta 사용자 ID 등. 이메일이나 이름처럼 사용자가 바꿀 수 있는 속성은 사용하지 마세요). NameID 대신 계정 키로 사용되므로, 자사 로그인 페이지에서 한 로그인과 IdP 앱 포털에서 한 로그인이 같은 계정으로 연결되고 이메일이 바뀌어도 계정이 유지됩니다. 비워 두면 기본값을 사용합니다. Microsoft Entra ID(IdP 엔터티 ID가 sts.windows.net 또는 login.microsoftonline.com인 경우)는 http://schemas.microsoft.com/identity/claims/objectidentifier를, 그 밖의 IdP는 NameID를 사용합니다. 공급자를 등록할 때 설정하세요. 이미 만들어진 계정은 만들 때의 키를 유지합니다.",
             placeholder: "http://schemas.microsoft.com/identity/claims/objectidentifier"
           }
         }
@@ -2672,7 +2672,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
           },
           logoutUrl: {
             label: "IdP 로그아웃 URL",
-            helpText: "The IdP’s SAML single logout (redirect) endpoint, used when “Sign Out of the Company Sign-In Too” is on. Leave blank to keep the stored one."
+            helpText: "IdP의 SAML 싱글 로그아웃(리디렉션) 엔드포인트로, “회사 로그인에서도 로그아웃”이 켜져 있을 때 사용됩니다. 비워 두면 저장된 값을 유지합니다."
           }
         },
         resultDialog: {
@@ -3617,6 +3617,92 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       }
     }
   },
+  sys_identity_email: {
+    label: "계정 이메일",
+    pluralLabel: "계정 이메일",
+    description: "발신 계정 이메일 로그입니다. 조직이 아니라 개인에 관한 인증, 비밀번호 재설정, 로그인 이메일을 담습니다",
+    fields: {
+      id: {
+        label: "이메일 ID"
+      },
+      message_id: {
+        label: "Message-ID",
+        help: "전송 계층이 할당한 RFC-5322 Message-ID"
+      },
+      from_address: {
+        label: "보낸 사람"
+      },
+      to_addresses: {
+        label: "받는 사람",
+        help: "쉼표로 구분한 받는 사람 주소"
+      },
+      cc_addresses: {
+        label: "참조"
+      },
+      bcc_addresses: {
+        label: "숨은 참조"
+      },
+      reply_to: {
+        label: "회신 주소"
+      },
+      subject: {
+        label: "제목"
+      },
+      body_text: {
+        label: "본문(텍스트)"
+      },
+      body_html: {
+        label: "본문(HTML)"
+      },
+      headers_json: {
+        label: "헤더(JSON)",
+        help: "메시지를 보낼 때 함께 제공된 사용자 지정 헤더로, 이름 → 값의 JSON 객체입니다. 두 전송 모드 모두에서 기록됩니다(전송 입력이자 감사 증거). 이 열이 생기기 전에 기록된 행에는 없으며 \"사용자 지정 헤더 없음\"으로 읽힙니다. 일반 데이터 경로로는 반환되지 않습니다. 헤더는 자격 증명이 흔히 들어가는 곳이므로, 전송 경로는 엔진의 권한 있는 접근자로 이를 복구합니다."
+      },
+      attachments_json: {
+        label: "첨부 파일(JSON)",
+        help: "{ filename, contentType?, size, hash, cid?, contentForm, inline?, storageKey?, contentReclaimedAt? }의 JSON 배열로 된 첨부 파일입니다. plugin-email 예산(SYS_EMAIL_ATTACHMENT_LIMIT_BYTES, 원본 합계 256 KiB, base64로 최대 약 350 KB)까지의 내용은 `inline`에 base64로 들어가고, 더 큰 내용은 파일 저장소 기능으로 가며 요소에는 대신 `storageKey`가 들어가므로 어느 경우든 행 크기가 제한됩니다. filename/contentType/size/hash는 영구적인 감사 증거입니다. 행 밖의 내용은 전송 산출물이며 행이 최종 상태에 도달한 뒤 유예 기간이 지나면 삭제되고, 그 시점에 `storageKey`는 `contentReclaimedAt`으로 대체됩니다."
+      },
+      status: {
+        label: "상태",
+        help: "수명 주기 상태입니다. 메시지가 전송을 위해 제출되면 첫 전송 시도 전에 queued가 됩니다",
+        options: {
+          queued: "대기 중",
+          sent: "보냄",
+          logged: "기록만 됨 (전달 안 됨)",
+          failed: "실패"
+        }
+      },
+      error: {
+        label: "오류",
+        help: "메시지가 실패한 이유로, 전송 오류이거나 전송 전에 거부한 검증입니다."
+      },
+      attempt_count: {
+        label: "시도 횟수",
+        help: "서비스가 수행한 전송 시도 횟수"
+      },
+      sent_at: {
+        label: "보낸 시각",
+        help: "상태가 \"sent\"로 바뀔 때 설정됩니다"
+      },
+      related_object: {
+        label: "관련 객체",
+        help: "관련 레코드의 객체 이름(예: lead, opportunity)"
+      },
+      related_id: {
+        label: "관련 레코드",
+        help: "related_object 내의 레코드 ID"
+      },
+      sent_by: {
+        label: "보낸 사용자"
+      },
+      created_at: {
+        label: "생성 시각"
+      },
+      updated_at: {
+        label: "수정 시각"
+      }
+    }
+  },
   sys_email_template: {
     label: "이메일 템플릿",
     pluralLabel: "이메일 템플릿",
@@ -3631,7 +3717,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       package_id: {
         label: "패키지",
-        help: "The app the template comes from. Filled in by the platform; empty for templates created here."
+        help: "템플릿을 제공한 앱입니다. 플랫폼이 자동으로 채우며, 여기에서 만든 템플릿은 비어 있습니다."
       },
       label: {
         label: "레이블",
@@ -4233,7 +4319,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
   sys_metadata_commit: {
     label: "메타데이터 커밋",
     pluralLabel: "메타데이터 커밋",
-    description: "Package-scoped commit log grouping a turn’s metadata changes.",
+    description: "한 턴에서 이루어진 메타데이터 변경을 묶는 패키지 단위 커밋 로그입니다.",
     fields: {
       id: {
         label: "ID"
@@ -4250,7 +4336,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       message: {
         label: "메시지",
-        help: "Change summary; for AI turns, the user instruction that produced it."
+        help: "변경 요약입니다. AI 턴의 경우 해당 변경을 만든 사용자 지시입니다."
       },
       actor: {
         label: "행위자"
@@ -4269,7 +4355,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       items: {
         label: "항목",
-        help: "JSON: [{ type, name, existedBefore, prevVersion }] — the revert plan."
+        help: "JSON: [{ type, name, existedBefore, prevVersion }] — 되돌리기 계획입니다."
       },
       item_count: {
         label: "항목 수"
@@ -4659,6 +4745,149 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       }
     }
   },
+  sys_migration_journal: {
+    label: "마이그레이션 저널 항목",
+    pluralLabel: "마이그레이션 저널",
+    description: "마이그레이션 실행의 추가 전용 기록입니다. 어떤 청크가 커밋되고 어떤 청크가 보상되었는지, 중단된 실행이 어디에서 멈췄는지 보여 줍니다.",
+    fields: {
+      id: {
+        label: "ID"
+      },
+      run_id: {
+        label: "실행 ID",
+        help: "한 계획의 한 번의 실행을 식별합니다. 각 행은 (run_id, seq)로 구분됩니다."
+      },
+      seq: {
+        label: "순번",
+        help: "실행마다 0부터 증가하는 순번입니다. 순서는 이 값으로 정합니다. created_at은 시계 정밀도가 낮으면 같을 수 있고 어긋날 수도 있으므로 복구할 때 정렬 기준으로 쓰지 않습니다."
+      },
+      kind: {
+        label: "종류",
+        help: "이벤트 종류입니다. @objectstack/spec/system의 MIGRATION_JOURNAL_KINDS를 참조하세요.",
+        options: {
+          run_started: "실행 시작",
+          chunk_started: "청크 시작",
+          chunk_done: "청크 완료",
+          compensated: "보상됨",
+          run_done: "실행 완료",
+          run_failed: "실행 실패"
+        }
+      },
+      migration_id: {
+        label: "마이그레이션 ID",
+        help: "이 실행이 속한 이름 있는 마이그레이션입니다(있는 경우). sys_migration.id에 연결됩니다."
+      },
+      plan_hash: {
+        label: "계획 해시",
+        help: "“실행 시작”인 경우: 계획 구조의 해시입니다. 계획 해시가 다르면 재개가 거부됩니다. 변경된 계획을 이전 저널로 재개하면 저널에 기록된 적 없는 청크 경계가 적용되기 때문입니다."
+      },
+      chunk_index: {
+        label: "청크 번호",
+        help: "“청크 시작”, “청크 완료”, “보상됨”인 경우: 실행 전체에서의 청크 번호입니다."
+      },
+      attempt: {
+        label: "시도",
+        help: "이 이벤트를 발생시킨 시도 횟수입니다. 1보다 크면 이전 결과를 알 수 없어, 다시 쓰기 전에 자연 키로 재확인하도록 콜백에 요청했다는 뜻입니다."
+      },
+      detail: {
+        label: "세부 정보(JSON)",
+        help: "JSON 내용입니다. “실행 시작”에서는 청크 계획, “실행 실패” 또는 보상 실패에서는 오류입니다."
+      },
+      created_at: {
+        label: "생성 시각",
+        help: "사람이 기록을 읽을 때 참고하는 실제 시각입니다. 순서는 이 값이 아니라 seq로 정합니다."
+      }
+    },
+    _views: {
+      recent: {
+        label: "최근"
+      }
+    }
+  },
+  sys_metadata_activation: {
+    label: "메타데이터 활성화 상태",
+    pluralLabel: "메타데이터 활성화 상태",
+    description: "메타데이터 항목의 활성화 대장입니다. 활성화 상태를 기본값에서 변경한 항목마다 한 행이 있습니다. 행이 없으면 기본값, 즉 활성입니다. 패키지에 포함된 항목과 이 시스템에서 만든 직위 및 권한 세트가 모두 여기에 기록됩니다.",
+    fields: {
+      id: {
+        label: "ID"
+      },
+      metadata_type: {
+        label: "메타데이터 유형",
+        help: "항목의 레지스트리 유형입니다('flow', 'action', 'position', 'permission', 'sharing_rule', 'webhook', 'queue', 'assignment_rule', 'agent')."
+      },
+      name: {
+        label: "이름",
+        help: "항목의 시스템 이름입니다."
+      },
+      package_id: {
+        label: "패키지",
+        help: "항목을 제공하는 패키지입니다. 비어 있으면 제공하는 패키지가 없는, 이 시스템에서 만든 항목입니다."
+      },
+      active: {
+        label: "활성",
+        help: "이 범위에서 항목이 활성화되어 있는지 여부입니다."
+      }
+    }
+  },
+  sys_trusted_key: {
+    label: "신뢰할 수 있는 키",
+    pluralLabel: "신뢰할 수 있는 키",
+    description: "이 환경이 플러그인 아티팩트의 서명을 인정하는 게시자의 공개 키입니다. 공개 키만 저장하며 `os plugin trust`가 기록합니다.",
+    fields: {
+      id: {
+        label: "ID"
+      },
+      key_id: {
+        label: "키 ID",
+        help: "서명에 표시된 키 ID입니다(`ed25519:KEYID:SIG`, `os plugin sign --key-id`로 설정). 환경에서 고유하며, 취소된 행을 포함해 재사용되지 않습니다."
+      },
+      public_key: {
+        label: "공개 키",
+        help: "Ed25519 공개 키(SPKI PEM)입니다. 개인 키는 저장하지 않습니다."
+      },
+      fingerprint: {
+        label: "지문",
+        help: "키의 SPKI DER 바이트에 대한 sha256입니다. `sha256:` 뒤에 소문자 16진수 64자리가 옵니다."
+      },
+      source: {
+        label: "출처",
+        help: "키의 출처입니다. `local`은 이 호스트에서 `os plugin trust add`로 추가한 키입니다. `platform`과 `cloud`는 마켓플레이스 서명 체인에서 캐시할 키를 위해 예약되어 있으며 아직 기록하는 기능이 없습니다.",
+        options: {
+          local: "로컬",
+          platform: "플랫폼",
+          cloud: "클라우드"
+        }
+      },
+      status: {
+        label: "상태",
+        help: "활성(`active`) 키는 플러그인 서명을 검증합니다. 취소됨(`revoked`) 키는 이름으로 거부되며 다시 활성화되지 않습니다.",
+        options: {
+          active: "활성",
+          revoked: "취소됨"
+        }
+      },
+      added_by: {
+        label: "추가한 사람",
+        help: "키를 추가한 사람입니다. `local` 키의 경우 `os plugin trust add`를 실행한 운영 체제 계정입니다."
+      },
+      added_at: {
+        label: "추가 시각",
+        help: "이 환경에 키를 추가한 시각입니다."
+      },
+      created_at: {
+        label: "생성 시각"
+      },
+      updated_at: {
+        label: "수정 시각"
+      }
+    },
+    _views: {
+      all: {
+        label: "신뢰할 수 있는 모든 키"
+      }
+    }
+  },
   sys_exchange_rate: {
     label: "환율",
     pluralLabel: "환율",
@@ -4703,22 +4932,22 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
   sys_unit: {
     label: "측정 단위",
     pluralLabel: "측정 단위",
-    description: "The organization's own units of measure, beside the standard units every organization has — one row per unit, named by a code in the organization namespace.",
+    description: "모든 조직이 쓰는 표준 단위 외에 조직이 직접 정의한 측정 단위입니다. 단위마다 한 행이며, 조직 네임스페이스의 코드로 식별합니다.",
     fields: {
       id: {
         label: "ID"
       },
       code: {
         label: "코드",
-        help: "The code a quantity stores, in exact uppercase: letters, digits and underscores, at least 4 characters or containing an underscore (BOX_12, JIN1). Standard codes such as KGM and H87 are available to every organization and are not added here. The code cannot be changed after the unit is created."
+        help: "수량에 저장되는 코드로, 반드시 대문자로 입력합니다. 영문자, 숫자, 밑줄을 사용하며 4자 이상이거나 밑줄을 포함해야 합니다(BOX_12, JIN1). KGM, H87 같은 표준 코드는 모든 조직에서 사용할 수 있으므로 여기에 추가하지 않습니다. 단위를 만든 뒤에는 코드를 변경할 수 없습니다."
       },
       label: {
         label: "레이블",
-        help: "The name shown beside a quantity in this unit, in the organization's own language."
+        help: "이 단위의 수량 옆에 표시되는 이름으로, 조직에서 쓰는 언어로 입력합니다."
       },
       dimension: {
         label: "측정 유형",
-        help: "What the unit measures. A package unit (a box, a bag) has no fixed ratio. The dimension cannot be changed after the unit is created.",
+        help: "단위가 무엇을 측정하는지 나타냅니다. 포장 단위(상자, 봉지)에는 고정 비율이 없습니다. 단위를 만든 뒤에는 측정 유형을 변경할 수 없습니다.",
         options: {
           mass: "질량",
           length: "길이",
@@ -4731,21 +4960,21 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       ratio: {
         label: "비율",
-        help: "1 of this unit = Ratio × the base unit of its dimension (mass KGM, length MTR, area MTK, volume MTQ, time SEC, count H87). Example: a unit of half a kilogram in the mass dimension has ratio 0.5. A package unit takes no ratio. Changing the ratio affects only records saved afterwards; records already saved keep the quantity and conversion they were saved with. A changed specification is a new unit, not an edited ratio."
+        help: "이 단위 1 = 비율 × 해당 측정 유형의 기본 단위(질량 KGM, 길이 MTR, 면적 MTK, 부피 MTQ, 시간 SEC, 개수 H87)입니다. 예: 측정 유형이 질량인 0.5킬로그램 단위의 비율은 0.5입니다. 포장 단위에는 비율이 없습니다. 비율을 변경하면 이후에 저장한 레코드에만 적용됩니다. 이미 저장된 레코드는 저장 당시의 수량과 환산을 유지합니다. 규격이 바뀌었다면 비율을 편집하지 말고 새 단위를 만드세요."
       },
       decimal_places: {
         label: "소수 자릿수",
-        help: "How many decimal places a quantity in this unit displays with by default. It never rounds a stored value, and a field's own decimal places still limit what is stored."
+        help: "이 단위의 수량을 기본적으로 소수점 이하 몇 자리까지 표시할지 정합니다. 저장된 값은 반올림되지 않으며, 저장되는 자릿수는 필드 자체의 소수 자릿수로 계속 제한됩니다."
       },
       retired: {
         label: "사용 중지됨",
-        help: "A retired unit stays on file so its code can never be reused, and records that already use it keep showing it. New records cannot use a retired unit. Retiring cannot be undone."
+        help: "사용 중지된 단위는 코드가 다시 쓰이지 않도록 기록에 남으며, 이미 사용 중인 레코드에는 계속 표시됩니다. 새 레코드에는 사용 중지된 단위를 쓸 수 없습니다. 사용 중지는 되돌릴 수 없습니다."
       }
     },
     _views: {
       all_units: {
         label: "전체",
-        description: "1 of this unit = Ratio × the base unit of its dimension (mass KGM, length MTR, area MTK, volume MTQ, time SEC, count H87). Example: a unit of half a kilogram in the mass dimension has ratio 0.5. A package unit takes no ratio.",
+        description: "이 단위 1 = 비율 × 해당 측정 유형의 기본 단위(질량 KGM, 길이 MTR, 면적 MTK, 부피 MTQ, 시간 SEC, 개수 H87)입니다. 예: 측정 유형이 질량인 0.5킬로그램 단위의 비율은 0.5입니다. 포장 단위에는 비율이 없습니다.",
         emptyState: {
           title: "아직 측정 단위 없음",
           message: "킬로그램(KGM), 개(H87) 같은 표준 단위는 이미 사용할 수 있습니다. 표준 단위에 없는 단위가 조직에 필요할 때만 여기에 추가하세요."
@@ -4776,24 +5005,24 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
   sys_standard_unit_setting: {
     label: "표준 단위 설정",
     pluralLabel: "표준 단위 설정",
-    description: "How many decimal places a quantity in a standard unit of measure (KGM, H87, …) displays with in this organization — one row per standard unit the organization has set.",
+    description: "표준 측정 단위(KGM, H87 등)의 수량을 이 조직에서 소수점 이하 몇 자리까지 표시할지 정합니다. 조직이 설정한 표준 단위마다 한 행입니다.",
     fields: {
       id: {
         label: "ID"
       },
       code: {
         label: "표준 단위",
-        help: "The standard unit code (UN/ECE Recommendation 20) in exact uppercase, for example KGM for kilogram, GRM for gram or H87 for piece. The organization's own units carry their decimal places on the unit itself, under Units of Measure. The code cannot be changed after the setting is created."
+        help: "표준 단위 코드(UN/ECE 권고 제20호)로, 반드시 대문자로 입력합니다. 예: 킬로그램은 KGM, 그램은 GRM, 개는 H87. 조직 자체 단위의 소수 자릿수는 “측정 단위”에서 단위별로 지정합니다. 설정을 만든 뒤에는 코드를 변경할 수 없습니다."
       },
       decimal_places: {
         label: "소수 자릿수",
-        help: "How many decimal places a quantity in this unit displays with by default. It never rounds a stored value, and a field's own decimal places still limit what is stored and shown. Delete the setting to clear it."
+        help: "이 단위의 수량을 기본적으로 소수점 이하 몇 자리까지 표시할지 정합니다. 저장된 값은 반올림되지 않으며, 저장 및 표시되는 자릿수는 필드 자체의 소수 자릿수로 계속 제한됩니다. 해제하려면 이 설정을 삭제하세요."
       }
     },
     _views: {
       all_settings: {
         label: "전체",
-        description: "Decimal places a quantity in a standard unit displays with in this organization. A field's own decimal places still limit what is stored and shown.",
+        description: "표준 단위의 수량을 이 조직에서 표시할 때의 소수 자릿수입니다. 저장 및 표시되는 자릿수는 필드 자체의 소수 자릿수로 계속 제한됩니다.",
         emptyState: {
           title: "아직 표준 단위 설정 없음",
           message: "표준 단위는 수량을 담은 필드의 소수 자릿수로 표시됩니다. 그램이나 킬로그램 같은 표준 단위에 별도의 소수 자릿수를 지정하려면 설정을 추가하세요."

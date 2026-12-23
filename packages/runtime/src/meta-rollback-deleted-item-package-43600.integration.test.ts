@@ -162,6 +162,7 @@ const EXTRA: Record<string, Row> = {
   book: { groups: [] },
   ai_context: { object: 'qa_obj_a' },
   connector: { type: 'api', authentication: { type: 'none' } },
+  doc: { content: 'Text of the shared doc.' },
   hook: { object: 'qa_obj_a', events: ['beforeInsert'], body: { language: 'js', source: 'return;' } },
   knowledge_source: { source: { kind: 'object', object: 'qa_obj_a', content: ['name'] } },
   page: { type: 'record', regions: [{ name: 'main', components: [{ type: 'record:details' }] }] },

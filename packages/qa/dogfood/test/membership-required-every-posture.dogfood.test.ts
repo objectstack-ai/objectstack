@@ -219,7 +219,10 @@ describe.each(['single', 'isolated', 'group'] as const)(
     });
 
     it('an API key follows its owner\'s membership: the removed person\'s key is refused, the member\'s is admitted', async () => {
-      expect(await readNotesByKey(leaves.key)).toBe(401);
+      // 403, not 401: removing the person revoked the key, so the door answers
+      // with the key's own state (`API_KEY_REVOKED`) before it asks whether
+      // the owner is a member (#43876).
+      expect(await readNotesByKey(leaves.key)).toBe(403);
       expect(await readNotesByKey(stays.key)).toBe(200);
     });
 

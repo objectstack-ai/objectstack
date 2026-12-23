@@ -998,6 +998,8 @@
             (children || []).forEach(function (child) { node.appendChild(child); });
             return node;
           }
+          /** The page bar's height from 768 px up: `PAGE_BAR_HEIGHT` in `@object-ui/components`. */
+          var PAGE_BAR = '48px';
           /** One grey bar: the skeleton's `animate-pulse rounded-md bg-muted`. */
           function k(width, height, extra) {
             var style = { height: height };
@@ -1206,8 +1208,8 @@
 
           /** The waking line in the language the last load booted in, or nothing. */
           function wakingLine(lang) {
-            if (/^en(-|$)/i.test(lang)) return 'Waking up your environment — the first open can take about half a minute…';
-            if (/^zh(-(hans|cn|sg)\b|$)/i.test(lang)) return '环境正在唤醒，首次打开可能需要半分钟…';
+            if (/^en(-|$)/i.test(lang)) return 'Waking up your system — the first open can take about half a minute…';
+            if (/^zh(-(hans|cn|sg)\b|$)/i.test(lang)) return '系统正在唤醒，首次打开可能需要半分钟…';
             return '';
           }
 
@@ -1247,13 +1249,13 @@
             } else if (layout === 'open') {
               frame.appendChild(
                 col({ width: '256px', height: '100%', flex: 'none' }, [
-                  col({ gap: '4px', padding: '8px 8px 4px' }, [
-                    row({ height: '32px', gap: '8px', padding: '0 6px' }, [
+                  col({}, [
+                    line({ display: 'flex', alignItems: 'center', flex: 'none', height: PAGE_BAR, gap: '8px', padding: '0 8px 0 14px', borderBottomWidth: '1px' }, [
                       k('20px', '20px'),
                       k('96px', '16px'),
                       k('28px', '28px', { marginLeft: 'auto' }),
                     ]),
-                    row({ gap: '4px' }, [k(null, '32px', { flex: '1 1 0%' }), k('32px', '32px')]),
+                    row({ gap: '6px', padding: '8px 8px 4px' }, [k(null, '28px', { flex: '1 1 0%' }), k('28px', '28px')]),
                   ]),
                   col({ flex: '1 1 0%', minHeight: '0', overflow: 'hidden', gap: '8px', paddingTop: '8px' }, [
                     col({ padding: '8px' }, [
@@ -1304,7 +1306,7 @@
                 }), header ? 'bs-thead' : '');
             };
             return col({ width: '100%' }, [
-              bar('44px', '12px', [k('128px', '16px'), row({ marginLeft: 'auto', gap: '8px' }, [k('96px', '28px')])], { borderBottomWidth: '1px' }),
+              bar(width >= 768 ? PAGE_BAR : '44px', '12px', [k('128px', '16px'), row({ marginLeft: 'auto', gap: '8px' }, [k('96px', '28px')])], { borderBottomWidth: '1px' }),
               bar('40px', '8px', [k('144px', '20px'), k('96px', '20px'), row({ marginLeft: 'auto', gap: '8px' }, [k('160px', '28px'), k('64px', '28px')])]),
               bar('40px', '8px', [k('96px', '24px', { borderRadius: '9999px' }), k('80px', '24px', { borderRadius: '9999px' })]),
               col({ width: '100%' }, [tableRow(true)].concat(times(8, function () { return tableRow(false); }))),

@@ -74,7 +74,8 @@
  * key selects it. Today the one companion is the ban dialog's account of the
  * user's open work and its optional hand-over (`UserAssignedWorkPanel`). The
  * companion never gates Confirm: Confirm runs the action whatever the panel
- * is doing.
+ * is doing. On an AI service account's row (`agentRow`) the dialog's
+ * description is the account's too, in place of the action's own.
  *
  * ## A declared server read before submit (objectstack#31808)
  *
@@ -99,6 +100,13 @@
  *   submitted verbatim. A refused or failed read leaves it empty, so its
  *   `required` mark is what holds Confirm. The preflight is UX, not
  *   authorization: the action's endpoint still judges what it receives.
+ * - An OPTIONAL seeded param is drawn only while it has a value: an answer
+ *   that seeds nothing asks nothing of the user, and an empty read-only row
+ *   reads as something missing (objectstack#44049). What is submitted does
+ *   not change.
+ * - A refused read draws the refusal's producer-marked `userMessage` when the
+ *   answer carries one, in place of the panel's own sentence and the
+ *   technical reason (objectstack#44049).
  */
 
 import { Suspense, useState, useEffect, useMemo, useContext, useRef } from 'react';
@@ -120,6 +128,7 @@ import {
 import { ChevronDown, Loader2, Lock } from 'lucide-react';
 import { useObjectTranslation, pickLocalized } from '@object-ui/i18n';
 import { RefusalMessage } from '../components/RefusalMessage.js';
+import { actionRefusalText } from './actionRefusalText.js';
 import { halfPlacementParam, useDelegablePlacement } from './actionParamPlacement.js';
 import type { ActionDialogNotices, ActionParamDef, ActionResult, ParamCollectionHandler } from '@object-ui/core';
 import {
@@ -144,6 +153,7 @@ import {
   readElementApi,
   selectElementApiPath,
   SchemaRendererContext,
+  declaredUserMessage,
   type ApiFetch,
 } from '@object-ui/react';
 import { getLazyFieldWidget, fileIdOf, buildValidationRules, resolveParamWidgetType } from '@object-ui/fields';
@@ -227,24 +237,9 @@ export interface ParamDialogState {
 }
 
 /**
- * The refusal a failed run reports, as text. `error` is declared a string,
- * but a handler bug can leak the server's `{ code, message }` object through
- * it; the runner's toast reads its `message` for the same reason, and an
- * object handed to React as a child would crash the page. `null` = the run
- * said nothing (a handler that opened its own dialog for the refusal).
- */
-function refusalText(result: ActionResult): string | null {
-  const raw: unknown = result.error;
-  if (typeof raw === 'string') return raw || null;
-  const nested = (raw as { message?: unknown } | null | undefined)?.message;
-  return typeof nested === 'string' && nested ? nested : null;
-}
-
-/**
  * Whether the refusal `text` the dialog shows is the run's producer-marked
  * `userMessage` itself (objectstack#40210): written for the person, so
- * `RefusalMessage` shows it whole. An authored `errorMessage` or the
- * platform's diagnostic is not, whatever the run also carried.
+ * `RefusalMessage` shows it whole. The run's own `error` text is not.
  */
 export function isMarkedRefusal(result: ActionResult, text: string | null): boolean {
   const marked = typeof result.userMessage === 'string' ? result.userMessage.trim() : '';
@@ -496,7 +491,7 @@ type PreflightView =
   | { status: 'waiting'; params: string[] }
   | { status: 'unbound'; detail: string }
   | { status: 'loading' }
-  | { status: 'failed'; detail: string }
+  | { status: 'failed'; detail: string; userMessage?: string }
   | { status: 'ready'; data: unknown };
 
 /** The sentence each problem draws, spelled out so a key census can see it. */
@@ -509,11 +504,12 @@ const PREFLIGHT_PROBLEM_KEYS = {
 /** The answer to one read, with the URL it answers. */
 type PreflightAnswer =
   | { url: string; ok: true; data: unknown; seeded: Record<string, unknown> }
-  | { url: string; ok: false; error: string };
+  | { url: string; ok: false; error: string; userMessage?: string };
 
 /**
  * The declared preflight's panel (objectstack#31808): a heading, then what the
- * read stands at. A ready answer draws each declared field through the result
+ * read stands at. A failed read whose answer carries a sentence written for
+ * the person shows that sentence alone. A ready answer draws each declared field through the result
  * dialog's own format renderer (`ResultField`), or the whole selected answer
  * as JSON when the block declares no `fields`, as the result dialog does.
  */
@@ -536,7 +532,7 @@ function PreflightPanel({ preflight, view }: { preflight: DeclaredPreflight | un
   return (
     <section
       className={cn(
-        'grid gap-2 rounded-md border p-3',
+        'grid grid-cols-1 gap-2 rounded-md border p-3',
         problem ? 'border-destructive/50 bg-destructive/10' : 'bg-muted/40',
       )}
       data-testid="action-preflight-panel"
@@ -555,8 +551,11 @@ function PreflightPanel({ preflight, view }: { preflight: DeclaredPreflight | un
           {t('actionDialog.preflight.waiting', { fields: view.params.join(', ') })}
         </p>
       )}
-      {problem && (
-        <div role="alert" className="grid gap-1 text-xs text-destructive">
+      {view.status === 'failed' && view.userMessage && (
+        <p role="alert" className="whitespace-pre-line text-sm text-destructive">{view.userMessage}</p>
+      )}
+      {problem && !(view.status === 'failed' && view.userMessage) && (
+        <div role="alert" className="grid grid-cols-1 gap-1 text-xs text-destructive">
           <p>{t(PREFLIGHT_PROBLEM_KEYS[view.status])}</p>
           {/* The technical reason is its own node, verbatim in every locale:
               it names a URL, a path or the spec's refusal. */}
@@ -622,10 +621,10 @@ function CarryOverParam({
 }) {
   const text = carryOverDisplayText(value);
   return (
-    <div className="grid gap-2" data-testid={`param-carry-over-${name}`}>
+    <div className="grid grid-cols-1 gap-2" data-testid={`param-carry-over-${name}`}>
       <Collapsible className="rounded-md border bg-muted/40">
         <CollapsibleTrigger className="group flex w-full items-center justify-between gap-2 rounded-md px-3 py-2 text-left text-sm font-medium">
-          <span>
+          <span className="min-w-0">
             {label}
             {required && <span className="text-destructive ml-1" aria-hidden="true">*</span>}
           </span>
@@ -907,7 +906,13 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
       },
       (error: unknown) => {
         if (currentReadUrl.current !== url) return;
-        setAnswer({ url, ok: false, error: error instanceof Error ? error.message : `GET ${url} failed.` });
+        const userMessage = declaredUserMessage(error);
+        setAnswer({
+          url,
+          ok: false,
+          error: error instanceof Error ? error.message : `GET ${url} failed.`,
+          ...(userMessage ? { userMessage } : {}),
+        });
       },
     );
     // Keyed on the URL (a string) and the declaration: `doFetch` is the
@@ -945,7 +950,7 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
     if (!currentAnswer) return { status: 'loading' };
     return currentAnswer.ok
       ? { status: 'ready', data: currentAnswer.data }
-      : { status: 'failed', detail: currentAnswer.error };
+      : { status: 'failed', detail: currentAnswer.error, userMessage: currentAnswer.userMessage };
   })();
 
   const handleSubmit = async () => {
@@ -994,7 +999,7 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
       if (!result.success) {
         const { marks, complete } = refusalParamMarks(result, dialogParams);
         setErrors(marks);
-        const text = complete ? null : refusalText(result);
+        const text = complete ? null : actionRefusalText(result);
         setRefusal(text);
         setRefusalLines(result.refusals);
         setRefusalMarked(isMarkedRefusal(result, text));
@@ -1041,10 +1046,15 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
     }}>
       {/* Bounded (objectui#12080): a flex column at most 90vh tall, in which
           only the body below can give up height (`min-h-0`) and scroll, so the
-          header and the footer always stay on screen. */}
+          header and the footer always stay on screen.
+          `break-words`, inherited by everything here, breaks a word too long
+          for its line, such as an address in a help text (objectstack#43776).
+          It needs a column that a word cannot widen, hence `grid-cols-1` on
+          every grid of this dialog: a grid with no declared column is as wide
+          as its longest word. */}
       <DialogContent
         ref={returnFocus.contentRef}
-        className={cn('flex max-h-[90vh] flex-col', isLongList && `sm:max-w-3xl ${DIALOG_VIEWPORT_GUTTER}`)}
+        className={cn('flex max-h-[90vh] flex-col break-words', isLongList && `sm:max-w-3xl ${DIALOG_VIEWPORT_GUTTER}`)}
         onOpenAutoFocus={initialFocus.onOpenAutoFocus}
         onCloseAutoFocus={(event) => {
           initialFocus.onCloseAutoFocus(event);
@@ -1060,7 +1070,11 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
               warning ahead of the action's declared description here; collapsed
               to one run-on paragraph the warning stops reading as a warning. */}
           <DialogDescription className="whitespace-pre-line">
-            {state.description || t('actionDialog.description')}
+            {/* The ban action's own description names what a person loses, so on
+                an AI service account's row the host words it (objectstack#43870). */}
+            {hostChrome?.agentRow
+              ? t('console.banDialog.agentDescription')
+              : state.description || t('actionDialog.description')}
           </DialogDescription>
         </DialogHeader>
 
@@ -1068,7 +1082,7 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
             the dialog's edges, so the scrollbar sits on the border and a
             control's focus ring is not clipped at the sides. */}
         <div
-          className={cn('-mx-6 grid min-h-0 flex-1 gap-4 overflow-y-auto px-6 py-4', isLongList && 'sm:grid-cols-2')}
+          className={cn('-mx-6 grid min-h-0 flex-1 grid-cols-1 gap-4 overflow-y-auto px-6 py-4', isLongList && 'sm:grid-cols-2')}
           data-testid="action-param-body"
         >
           {/* The declared read first, then any host chrome (objectstack#31808). */}
@@ -1076,7 +1090,7 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
           {hostChrome && (
             // Keyed by the user: another user is another subject, never a
             // stale count carried over.
-            <UserAssignedWorkPanel key={hostChrome.userId} userId={hostChrome.userId} />
+            <UserAssignedWorkPanel key={hostChrome.userId} userId={hostChrome.userId} agentRow={hostChrome.agentRow} />
           )}
           {dialogParams.map((rawParam) => {
             const param = {
@@ -1092,12 +1106,12 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
             // fell back to (`6cc910b6d`).
             if (rawParam.unresolvedField) {
               return (
-                <div key={param.name} className="grid gap-2">
+                <div key={param.name} className="grid grid-cols-1 gap-2">
                   <Label>{param.label}</Label>
                   <div
                     role="alert"
                     data-testid={`param-unresolved-${param.name}`}
-                    className="grid gap-1 rounded-md border border-destructive/50 bg-destructive/10 p-3 text-xs text-destructive"
+                    className="grid grid-cols-1 gap-1 rounded-md border border-destructive/50 bg-destructive/10 p-3 text-xs text-destructive"
                   >
                     <p>{t('actionDialog.unresolvedParam')}</p>
                     {/* The locator is its own node rather than an interpolation
@@ -1114,6 +1128,9 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
             // shown read-only like a carry-over, under its own hint, its value
             // the current answer's seed (`formValues`) and nothing else.
             if (seedNames.has(rawParam.name)) {
+              // Optional and empty: nothing to show. A server refusal marked
+              // on it still draws it, so the mark has a place.
+              if (!param.required && isMissingValue(formValues[param.name]) && !errors[param.name]) return null;
               return (
                 <CarryOverParam
                   key={param.name}
@@ -1242,7 +1259,7 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
             // instead of above it; help text appears underneath).
             if (field.type === 'boolean') {
               return (
-                <div key={param.name} className="grid gap-1" data-field={param.name}>
+                <div key={param.name} className="grid grid-cols-1 gap-1" data-field={param.name}>
                   <div className="flex items-start gap-2">
                     <Suspense fallback={<div className="size-4 mt-0.5 animate-pulse rounded-sm bg-muted" aria-hidden="true" />}>
                       <Widget
@@ -1273,7 +1290,7 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
                         aria-required={param.required || undefined}
                       />
                     </Suspense>
-                    <Label htmlFor={param.name} className="font-normal cursor-pointer">
+                    <Label htmlFor={param.name} className="min-w-0 font-normal cursor-pointer">
                       {param.label}
                       {/* Visual-only: the state is announced via `aria-required` on
                           the control; without `aria-hidden` the bare `*` would fold
@@ -1292,7 +1309,7 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
             }
 
             return (
-            <div key={param.name} className="grid gap-2" data-field={param.name}>
+            <div key={param.name} className="grid grid-cols-1 gap-2" data-field={param.name}>
               <Label htmlFor={param.name}>
                 {param.label}
                 {/* Visual-only (objectui#3299): `aria-required` on the widget is

@@ -72,7 +72,7 @@ const fr = {
       grantConfirmAction: "Accorder à tous",
     },
     title: "Marketplace d'applications",
-    subtitle: "Parcourez les applications approuvées publiées dans le catalogue ObjectStack. Cliquez sur une application pour voir les détails et l'installer dans l'un de vos environnements.",
+    subtitle: "Parcourez les applications approuvées publiées dans le catalogue ObjectStack. Cliquez sur une application pour voir les détails et l'installer dans votre système.",
     searchPlaceholder: "Rechercher des applications par nom ou ID d'application…",
     searchAria: "Rechercher des applications du marketplace",
     installed: "Installé",

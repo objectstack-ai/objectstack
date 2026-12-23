@@ -309,7 +309,7 @@ export function SearchResultsPage() {
                     {group.hits.length}
                   </Badge>
                 </h2>
-                <div className="grid gap-2">
+                <div className="grid grid-cols-1 gap-2">
                   {group.hits.map((hit) => {
                     const HitIcon = getIcon(hit.icon);
                     return (
@@ -350,7 +350,7 @@ export function SearchResultsPage() {
                     {items.length}
                   </Badge>
                 </h2>
-                <div className="grid gap-2">
+                <div className="grid grid-cols-1 gap-2">
                   {items.map(item => {
                     const ItemIcon = TYPE_ICONS[item.type] || Database;
                     const itemBadgeKey = `search.badge${item.type.charAt(0).toUpperCase()}${item.type.slice(1)}`;

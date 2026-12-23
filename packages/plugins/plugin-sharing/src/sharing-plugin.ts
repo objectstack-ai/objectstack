@@ -26,6 +26,7 @@ import {
   // one mapping plugin-security's write gates read too.
   rlsOperationForVerb,
   credentialUseClientFor,
+  runAfterBoot,
 } from '@objectstack/core';
 import type { EngineMiddleware, OperationContext } from '@objectstack/objectql';
 import { resolveEngineDeleteDispatch, resolveEngineUpdateDispatch } from '@objectstack/objectql';
@@ -117,6 +118,7 @@ import type { ShareLinkLabelProtocol, ShareLinkShapeSecurity } from '@objectstac
 import { backfillStoredDeclarationPackagesAtBoot } from './stored-declaration-package-backfill.js';
 import { registeredObjectNames, reportInertShareGrantHolders, shareGrantRegistrationRefusal } from './share-arm-boot.js';
 import { reportPrimaryRecordArmAtBoot } from './primary-record-read-arm.js';
+import { reportPrivateObjectsWithoutReadableOwner } from './private-object-owner-report.js';
 import { reconcileAdjustedDefaultVisibilityAtBoot, type AdjustedVisibilityRegistry } from './adjusted-default-visibility-reconcile.js';
 import { OwnedObjectBypassError } from './bypass-objects.js';
 
@@ -936,7 +938,8 @@ export class SharingServicePlugin implements Plugin {
       try {
         if (this.queues && typeof engine.registerHook === 'function') {
           bindQueueGuards(engine as any, this.queues);
-          await reportShadowedAuthoredQueues(engine as any, this.queues, ctx.logger as any);
+          const queues = this.queues;
+          runAfterBoot(ctx, 'sharing: shadowed queue report', () => reportShadowedAuthoredQueues(engine as any, queues, ctx.logger as any));
         }
       } catch (err: any) {
         ctx.logger.warn('SharingServicePlugin: queue guards not bound', { error: err?.message });
@@ -950,7 +953,7 @@ export class SharingServicePlugin implements Plugin {
       try {
         if (typeof engine.registerHook === 'function') {
           bindAssignmentRuleGuards(engine as any);
-          await reportShadowedAuthoredAssignmentRules(engine as any, ctx.logger as any);
+          runAfterBoot(ctx, 'sharing: shadowed assignment rule report', () => reportShadowedAuthoredAssignmentRules(engine as any, ctx.logger as any));
         }
       } catch (err: any) {
         ctx.logger.warn('SharingServicePlugin: assignment-rule guard not bound', { error: err?.message });
@@ -1435,6 +1438,18 @@ export class SharingServicePlugin implements Plugin {
       }
     });
 
+    // [ADR-0117 D1] The stored or installed private objects whose owner the
+    // platform cannot read yet, named once. A report: it refuses nothing. See
+    // `private-object-owner-report.ts`.
+    ctx.hook('kernel:bootstrapped', async () => {
+      if (!this.service) return;
+      try {
+        reportPrivateObjectsWithoutReadableOwner(this.engine as any, ctx.logger as any);
+      } catch (err: any) {
+        ctx.logger.warn('SharingServicePlugin: the private-object owner report (kernel:bootstrapped) failed', { error: err?.message });
+      }
+    });
+
     // [#2926 ③] Materialize sharing grants for rows already present at boot.
     // [#13533] SeedLoader rows used to be the headline case, because the rule
     // hooks short-circuited on `isSystem` and so never produced a
@@ -1610,15 +1625,15 @@ export class SharingServicePlugin implements Plugin {
 
     // [ADR-0155 ② ruled R2, ADR-0111 D10] The visible trail of the storage
     // rows' tightening: the objects whose share grants stopped counting at the
-    // switch and that hold share rows, named once per boot at `warn`. After
-    // the passes above, in a handler of its own, so it runs whether or not the
-    // rule service started and never fails the boot.
-    ctx.hook('kernel:bootstrapped', async () => {
+    // switch and that hold share rows, named once per boot at `warn`. A
+    // report, so it runs after the boot, whether or not the rule service
+    // started, and never fails the boot.
+    runAfterBoot(ctx, 'sharing: inert share grant report', async () => {
       if (!this.service) return;
       try {
         await reportInertShareGrantHolders(this.service, registeredObjectNames(this.engine), ctx.logger as any);
       } catch (err: any) {
-        ctx.logger.warn('SharingServicePlugin: the report of share grants that no longer count (kernel:bootstrapped) failed', { error: err?.message });
+        ctx.logger.warn('SharingServicePlugin: the report of share grants that no longer count failed', { error: err?.message });
       }
     });
   }

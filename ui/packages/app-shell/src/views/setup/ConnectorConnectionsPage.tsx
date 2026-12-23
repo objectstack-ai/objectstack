@@ -63,7 +63,9 @@ import {
 } from '@object-ui/components';
 import { formatDateTimeStamp } from '@object-ui/core';
 import { useDisplayLocale, useObjectTranslation } from '@object-ui/i18n';
+import { useSettingsPagesNamespace } from '@object-ui/i18n/namespaces/settings-pages';
 import type { ConnectorConnectionState } from '@objectstack/spec/contracts';
+import { I18nNamespaceGate } from '../../components/I18nNamespaceGate.js';
 import { ColumnPage as ConsoleColumnPage } from '../../layout/ColumnPage.js';
 import {
   beginConnection,
@@ -136,7 +138,20 @@ export interface ConnectorConnectionsPageProps {
   pollMs?: number;
 }
 
-export function ConnectorConnectionsPage({ pollMs = 2000 }: ConnectorConnectionsPageProps) {
+/**
+ * Its strings are the lazy `settings-pages` i18n namespace's, so the page body
+ * renders under `I18nNamespaceGate`, waiting on `useSettingsPagesNamespace()`.
+ */
+export function ConnectorConnectionsPage(props: ConnectorConnectionsPageProps) {
+  const settingsPagesNamespace = useSettingsPagesNamespace();
+  return (
+    <I18nNamespaceGate name="settings-pages" namespace={settingsPagesNamespace} className="mx-auto max-w-5xl">
+      <ConnectorConnectionsPageBody {...props} />
+    </I18nNamespaceGate>
+  );
+}
+
+function ConnectorConnectionsPageBody({ pollMs = 2000 }: ConnectorConnectionsPageProps) {
   const { t } = useObjectTranslation();
   const displayLocale = useDisplayLocale();
   const [nonce, setNonce] = useState(0);
