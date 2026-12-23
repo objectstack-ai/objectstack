@@ -109,6 +109,12 @@ chat runtime register an action as an AI tool **only** when `ai.exposed === true
 invisible to agents and fail-closed at invocation, even for a caller who holds
 every required capability — because the body runs trusted, author opt-in, not a
 data-layer backstop, is the boundary (#2849).
+
+An [AI service account](/docs/ai/agents) is an agent at every door, not only at
+these: with its own key, a script action left un-exposed is refused **403**
+`PERMISSION_DENIED` over REST `/actions` too, and nothing runs. To open one to it,
+declare `ai: { exposed: true, description: … }` on the action. A person's key is
+not judged by the flag over REST.
 </Callout>
 
 ## What gets exposed

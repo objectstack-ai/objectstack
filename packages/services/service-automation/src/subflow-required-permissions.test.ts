@@ -19,6 +19,7 @@ import { registerMapNode } from './builtin/map-node.js';
 import { registerWaitNode } from './builtin/wait-node.js';
 import { InMemorySuspendedRunStore } from './suspended-run-store.js';
 import {
+    AI_ACCOUNT_ELEVATED_CHILD_REFUSAL,
     ANONYMOUS_RUN_ELEVATED_CHILD_REFUSAL,
     UNREAD_PRINCIPAL_ELEVATED_CHILD_REFUSAL,
 } from './child-flow-start-admission.js';
@@ -347,7 +348,15 @@ describe('a guest-origin run, or a run that names no user and is not a system st
 });
 
 describe('an AI service account faces the door rule at a step that starts a child running as the system', () => {
-    it('an account the door forwarded as an agent is refused an elevated child, with the door refusal', async () => {
+    it('the step refuses with the door\'s code and status and its own remedy, never the action to put in front of the flow', () => {
+        expect(AI_ACCOUNT_ELEVATED_CHILD_REFUSAL).toMatchObject({
+            code: AI_ACCOUNT_ELEVATED_START_REFUSAL.code,
+            status: AI_ACCOUNT_ELEVATED_START_REFUSAL.status,
+        });
+        expect(AI_ACCOUNT_ELEVATED_CHILD_REFUSAL.message).not.toBe(AI_ACCOUNT_ELEVATED_START_REFUSAL.message);
+    });
+
+    it('an account the door forwarded as an agent is refused an elevated child, with the step refusal', async () => {
         const { engine, elevatedStarts } = engineWith();
 
         const result = await engine.execute(ELEVATED_CHILD_PARENT.name, { userId: ACCOUNT, principalKind: 'agent', permissions: [] } as any);
@@ -355,8 +364,8 @@ describe('an AI service account faces the door rule at a step that starts a chil
         expect(result.success).toBe(false);
         expect(elevatedStarts()).toBe(0);
         expect(result.innerRefusal).toEqual({
-            code: AI_ACCOUNT_ELEVATED_START_REFUSAL.code,
-            message: AI_ACCOUNT_ELEVATED_START_REFUSAL.message,
+            code: AI_ACCOUNT_ELEVATED_CHILD_REFUSAL.code,
+            message: AI_ACCOUNT_ELEVATED_CHILD_REFUSAL.message,
         });
     });
 
@@ -367,7 +376,7 @@ describe('an AI service account faces the door rule at a step that starts a chil
 
         expect(result.success).toBe(false);
         expect(elevatedStarts()).toBe(0);
-        expect(result.innerRefusal?.message).toBe(AI_ACCOUNT_ELEVATED_START_REFUSAL.message);
+        expect(result.innerRefusal?.message).toBe(AI_ACCOUNT_ELEVATED_CHILD_REFUSAL.message);
     });
 
     it('an account still starts a child that runs as the user', async () => {

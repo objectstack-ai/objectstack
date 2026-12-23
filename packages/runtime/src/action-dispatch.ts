@@ -29,11 +29,18 @@
  *    bridge's invokability check (`isHeadlessInvokableAction`): a script action
  *    with no handler binding is not run for an agent.
  *
- * One rule holds under BOTH postures: an AI service account (`principalKind:
- * 'agent'`, no `onBehalfOf`) never confirms an action for itself (ADR-0151 D3
- * rule 3), so the `ai.requiresConfirmation` gate refuses it at every door,
- * whatever the request carries. For a person and a delegated agent the gate
- * stays an `ai`-posture rule.
+ * Two rules hold under BOTH postures for an AI service account
+ * (`principalKind: 'agent'`, no `onBehalfOf`), and stay `ai`-posture rules for
+ * a person and a delegated agent:
+ *
+ *  - it runs a script or body action only where the action's author opted it
+ *    into AI (`ai.exposed: true`): the body runs elevated, and an account
+ *    starts no elevated run on its own say (ADR-0151 Non-goals), the rule
+ *    `flow-start-admission.ts` asks of a flow that runs as the system. A flow,
+ *    an api forward and a declarative update run as the account, so under
+ *    `rest` they are not asked it;
+ *  - it never confirms an action for itself (ADR-0151 D3 rule 3), so the
+ *    `ai.requiresConfirmation` gate refuses it whatever the request carries.
  *
  * Every other refusal is the REST door's under both postures, at the REST
  * door's point in the order, so a `url` action whose caller lacks its declared
@@ -474,9 +481,9 @@ async function confirmAdmittedAction(
 }
 
 /**
- * The `ai` posture's refusal of an action its author did not expose to AI —
- * the fail-closed `sys_*` gate and the `ai.exposed` opt-in alike: `403` with
- * the ADR-0112 code `PERMISSION_DENIED` in the envelope.
+ * The refusal of an action its author did not expose to AI — the fail-closed
+ * `sys_*` gate and the `ai.exposed` opt-in alike: `403` with the ADR-0112 code
+ * `PERMISSION_DENIED` in the envelope.
  */
 function aiExposureRefusal(message: string): ActionRefusal {
     return { message, status: 403, details: { code: standardErrorCodeForHttpStatus(403) } };
@@ -576,11 +583,16 @@ async function admitResolvedAction(
         // not expose this action to an agent), never an argument fault: `403
         // PERMISSION_DENIED`, the answer `resume_run` and the MCP record tools
         // give for the same condition, so an agent stops instead of retrying
-        // with new arguments. The REST posture never reads either gate.
+        // with new arguments. The REST posture never reads this one.
         const systemObjectError = actionExec.systemObjectActionExposureError(deps, actionDef, objectName);
         if (systemObjectError) return refuse(aiExposureRefusal(systemObjectError));
-        // [#2849 / ADR-0011] The AI-exposure gate, fail-closed: bodies run
-        // trusted, so only actions the author exposed to AI may run for an agent.
+    }
+    // [#2849 / ADR-0011] The AI-exposure gate, fail-closed: bodies run
+    // trusted, so only actions the author exposed to AI may run for an agent.
+    // [ADR-0151 Non-goals] Asked under BOTH postures for an AI service account
+    // at an action whose body runs trusted; under `ai` only for everyone else.
+    if (posture === 'ai'
+        || (actionExec.isAiServiceAccountCaller(wiring.ec) && actionExec.dispatchesThroughHandlerRegistry(actionDef))) {
         // [A10, A9 G-c] A call the tool-record door opened is answered by the
         // door's derivation instead; `actionIsAiExposed` itself never changes.
         const exposureError = opening ? null : actionExec.actionAiExposureError(deps, actionDef, objectName);

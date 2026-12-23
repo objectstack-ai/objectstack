@@ -150,8 +150,8 @@ export function isSystemObjectName(name: string): boolean {
  * [ADR-0011] Whether the action's author opted it into the AI surface:
  * `ai: { exposed: true, … }`, the literal `true` and nothing else.
  *
- * ONE reading of the opt-in for every site that asks it: the MCP door's
- * exposure gate ({@link actionAiExposureError}), its `sys_*` gate
+ * ONE reading of the opt-in for every site that asks it: the exposure gate
+ * ({@link actionAiExposureError}), the MCP door's `sys_*` gate
  * ({@link systemObjectActionExposureError}), the listing's attestation
  * ({@link summarizeAction}), and the flow start admission's AI service account
  * rule, which the action door hands it to ({@link dispatchFlowAction};
@@ -1277,9 +1277,11 @@ export function disabledActionRefusal(
 }
 
 /**
- * [#2849 / ADR-0011] AI-exposure gate for the MCP action surface. Returns a
- * human-readable error string unless the action's author explicitly opted it
- * into the AI surface with `ai.exposed: true`, or `null` when exposed.
+ * [#2849 / ADR-0011] AI-exposure gate: every action at an AI door, and a
+ * script or body action at every door for an AI service account (ADR-0151
+ * Non-goals; `action-dispatch.ts`). Returns a human-readable error string
+ * unless the action's author explicitly opted it into the AI surface with
+ * `ai.exposed: true`, or `null` when exposed.
  *
  * This gate is the REAL agent-facing boundary for actions: script/body
  * handlers execute as TRUSTED application code (the engine facade and
@@ -3244,13 +3246,14 @@ export function actionLooksDestructive(_deps: ActionExecutionDeps, action: any):
  * under the amended contract they hand a declared-gated call to the person
  * ({@link aiDoorConfirmation}, {@link handOffActionConfirmation}) and the
  * caller's `confirm` never counts. REST `/actions` (`domains/actions.ts`) is NOT
- * `ai.exposed`-gated and sits OUTSIDE this gate for a person and for a
- * delegated agent. Widening that set is its own decision, not a thing to infer
+ * `ai.exposed`-gated for a person and for a delegated agent, and sits OUTSIDE
+ * this gate for both. Widening that set is its own decision, not a thing to infer
  * from this comment.
  *
- * The one place REST reads the opt-in — an AI service account starting a
- * `runAs: 'system'` flow (`flow-start-admission.ts`, rule 2) — asks for the
- * opt-in alone and is not this gate: no confirmation is asked there.
+ * The two places REST reads the opt-in — an AI service account starting a
+ * `runAs: 'system'` flow (`flow-start-admission.ts`, rule 2) or running a
+ * script or body action (`action-dispatch.ts`) — ask for the opt-in alone and
+ * are not this gate: no confirmation is asked there.
  *
  * Returns `undefined` when the call may proceed.
  */
@@ -6413,8 +6416,12 @@ function reachedHandlerEntry(registered: ReadonlySet<string>, objectName: string
     return undefined;
 }
 
-/** True when a declaration is dispatched through the engine's handler registry. */
-function dispatchesThroughHandlerRegistry(action: any): boolean {
+/**
+ * True when a declaration is dispatched through the engine's handler registry:
+ * a script or body action, the one kind whose code runs trusted
+ * ({@link buildActionExecutionContext}).
+ */
+export function dispatchesThroughHandlerRegistry(action: any): boolean {
     return !isDeclarativeUpdateAction(action) && (action?.type ?? 'script') === 'script';
 }
 
