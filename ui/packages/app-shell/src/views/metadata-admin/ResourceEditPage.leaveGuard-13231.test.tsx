@@ -82,6 +82,8 @@ vi.mock('./useMetadata', async (importOriginal) => {
       loading: false,
       entries: [
         { type: 'doc', label: 'Documentation', domain: 'system', allowEnvironmentOverlay: false, allowRuntimeCreate: true, schema: DOC_JSON_SCHEMA },
+        // No preview and no designer: such a type's page draws Edit and Cancel (objectstack#43645).
+        { type: 'plain_sample', label: 'Sample', domain: 'system', allowEnvironmentOverlay: true, allowRuntimeCreate: true, schema: PLAIN_JSON_SCHEMA },
       ],
     }),
   };
@@ -97,6 +99,7 @@ import { CommandPaletteProvider } from '../../context/CommandPaletteProvider';
 import { openStudioPaletteAddress } from '../studio-design/studioPaletteModel';
 
 const DOC_JSON_SCHEMA = z.toJSONSchema(DocSchema as unknown as z.ZodType) as Record<string, unknown>;
+const PLAIN_JSON_SCHEMA = { type: 'object', properties: { name: { type: 'string' }, note: { type: 'string', title: 'Note' } } };
 client.current = new MetadataClient({ baseUrl: '', fetch: vi.fn(serve) as unknown as typeof fetch });
 
 registerDefaultMetadataSchemas();
@@ -302,6 +305,47 @@ describe('a Studio palette pick asks before it drops this page\'s unsaved draft 
     await openGuideWithPalette();
     await pickAllDocs();
     expect(await screen.findByText('Docs list')).toBeTruthy();
+    expect(confirmSpy).not.toHaveBeenCalled();
+  });
+});
+
+describe('Cancel asks before it drops an unsaved edit (objectstack#43645)', () => {
+  const note = () => screen.findByRole('textbox', { name: 'Note' });
+  const pressCancel = () => fireEvent.click(screen.getByTitle(t('engine.cancel', 'en-US')));
+  const pressEdit = () => fireEvent.click(screen.getByRole('button', { name: t('engine.edit.edit', 'en-US') }));
+
+  it('keep editing keeps the edit; discard drops it; with none, Cancel closes at once', async () => {
+    active.set('plain_sample/one', { name: 'one', note: 'Stored' });
+    render(
+      <MemoryRouter initialEntries={['/metadata/plain_sample/one']}>
+        <Routes>
+          <Route path="/metadata/plain_sample/:name" element={<MetadataResourceEditPage type="plain_sample" name="one" />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await note();
+    await settle();
+
+    pressEdit();
+    pressCancel();
+    expect(screen.queryByTestId('discard-question')).toBeNull();
+    expect(await note()).toBeDisabled();
+
+    pressEdit();
+    fireEvent.change(await note(), { target: { value: 'Edited' } });
+    await settle();
+    pressCancel();
+    expect(screen.getByTestId('discard-question-lost')).toHaveTextContent(t('engine.studio.save.cancelLoses', 'en-US'));
+    fireEvent.click(screen.getByTestId('discard-question-keep'));
+    await settle();
+    expect(await note()).toHaveValue('Edited');
+    expect(await note()).toBeEnabled();
+
+    pressCancel();
+    fireEvent.click(screen.getByTestId('discard-question-discard'));
+    await settle();
+    expect(await note()).toHaveValue('Stored');
+    expect(await note()).toBeDisabled();
     expect(confirmSpy).not.toHaveBeenCalled();
   });
 });

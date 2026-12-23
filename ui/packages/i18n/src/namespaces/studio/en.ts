@@ -3020,6 +3020,9 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.publicForms.deleted': 'Deleted “{name}”.',
   'engine.studio.publicForms.draftChip': 'Draft saved',
   'engine.studio.publicForms.discard': 'Discard',
+  // objectstack#43645 — Discard's question where a draft was already saved.
+  'engine.studio.publicForms.discardDraft': 'The saved draft, not published yet, will be lost, and the form goes back to its published version.',
+  'engine.studio.publicForms.discardDraftUnpublished': 'This form was never published, so it will be deleted together with its saved draft.',
   'engine.studio.publicForms.saveDraft': 'Save draft',
   'engine.studio.publicForms.publish': 'Publish',
   'engine.studio.publicForms.publishNeedsSave': 'Save the draft first.',
@@ -4060,6 +4063,8 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.save.cancel': 'Cancel',
   'engine.studio.save.title': 'Save the changes on this page. They take effect at once.',
   'engine.studio.save.cancelTitle': 'Discard the changes on this page that are not saved',
+  // objectstack#43645 — what Cancel's question says is lost.
+  'engine.studio.save.cancelLoses': 'The changes on this page that are not saved will be lost.',
   'engine.studio.save.done': 'Saved, live now: {items}',
   'engine.studio.save.refused': 'Not saved: {items}',
   'engine.studio.save.refusedLine': '{item}: {reason}',

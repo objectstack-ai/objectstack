@@ -361,6 +361,7 @@ describe('objectstack#35955 + objectstack#39377 — under the design mode, the l
     await pressSave();
     await act(async () => {
       fireEvent.click(screen.getByTestId('design-mode-cancel'));
+      fireEvent.click(screen.getByTestId('discard-question-discard'));
     });
     await settle();
     expect(meta.client.save).not.toHaveBeenCalled();

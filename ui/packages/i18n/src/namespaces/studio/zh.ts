@@ -2715,6 +2715,9 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.publicForms.deleted': '已删除「{name}」。',
   'engine.studio.publicForms.draftChip': '草稿已保存',
   'engine.studio.publicForms.discard': '放弃修改',
+  // objectstack#43645 — 见英文条目。
+  'engine.studio.publicForms.discardDraft': '已保存但还没发布的草稿将会丢失，表单回到已发布的版本。',
+  'engine.studio.publicForms.discardDraftUnpublished': '这个表单从未发布过，将连同已保存的草稿一起删除。',
   'engine.studio.publicForms.saveDraft': '保存草稿',
   'engine.studio.publicForms.publish': '发布',
   'engine.studio.publicForms.publishNeedsSave': '请先保存草稿。',
@@ -3633,6 +3636,8 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.save.cancel': '取消',
   'engine.studio.save.title': '保存本页的改动，保存后立即生效。',
   'engine.studio.save.cancelTitle': '丢掉本页还没保存的改动',
+  // objectstack#43645 — 见英文条目。
+  'engine.studio.save.cancelLoses': '本页还没保存的改动将会丢失。',
   'engine.studio.save.done': '已保存并生效：{items}',
   'engine.studio.save.refused': '未保存：{items}',
   'engine.studio.save.refusedLine': '{item}：{reason}',

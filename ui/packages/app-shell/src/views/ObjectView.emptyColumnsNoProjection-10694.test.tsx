@@ -388,6 +388,7 @@ async function discardPanel(): Promise<void> {
 /** objectstack#39377 — 「Cancel」 on the design mode's bar, and wait until the list is the stored view again. */
 async function cancelDesignMode(): Promise<void> {
   fireEvent.click(screen.getByTestId('design-mode-cancel'));
+  fireEvent.click(screen.getByTestId('discard-question-discard'));
   await waitFor(() => expect(drawnResizable).toBeUndefined());
 }
 

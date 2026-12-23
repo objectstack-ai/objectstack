@@ -711,6 +711,7 @@ describe('the menu under the design mode (objectstack#36363)', () => {
     await act_on('home', 'Remove from menu');
     await act_on('leads', 'Move down');
     fireEvent.click(screen.getByTestId('design-mode-cancel'));
+    fireEvent.click(screen.getByTestId('discard-question-discard'));
     fireEvent.click(screen.getByText('enter'));
     expect(order()).toEqual(['home', ['sales', ['leads', 'accounts']], ['insights', []]]);
     expect(written).toEqual([]);

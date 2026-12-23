@@ -33,7 +33,8 @@
  *    margin past the debounce lost that race on a busy main thread and sent
  *    the unparsable text (objectstack#36619).
  *  - Cancel drops every dirty buffer's edits: each goes back to what the
- *    server holds.
+ *    server holds. The button asks first (objectstack#43645): it is drawn
+ *    only while there is something to lose.
  */
 
 import * as React from 'react';
@@ -42,6 +43,7 @@ import { Loader2 } from 'lucide-react';
 import { cn } from '@object-ui/components';
 import type { MetadataClient } from '@object-ui/data-objectstack';
 import { emitMetadataRefresh } from '../../assistant/assistantBus.js';
+import { useDiscardQuestion } from '../../chrome/DiscardQuestion.js';
 import { t, tFormat } from '../metadata-admin/i18n.js';
 import { LINT_DEBOUNCE_MS } from '../metadata-admin/celLintDebounce.js';
 import {
@@ -463,13 +465,14 @@ export function StudioSaveControls({
   locale: string;
 }): React.ReactElement | null {
   const { dirty, saving, save, cancel } = coordinator;
+  const discard = useDiscardQuestion();
   if (!dirty && !saving) return null;
   return (
     <>
       <button
         type="button"
         data-testid="studio-cancel"
-        onClick={cancel}
+        onClick={() => discard.ask({ lost: [t('engine.studio.save.cancelLoses', locale)], onDiscard: cancel })}
         disabled={saving}
         title={t('engine.studio.save.cancelTitle', locale)}
         className="inline-flex h-8 items-center rounded-md border px-3 text-[13px] text-foreground hover:bg-muted disabled:pointer-events-none disabled:opacity-50"
@@ -490,6 +493,7 @@ export function StudioSaveControls({
         {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
         {saving ? t('engine.studio.save.saving', locale) : t('engine.studio.save.save', locale)}
       </button>
+      {discard.dialog}
     </>
   );
 }

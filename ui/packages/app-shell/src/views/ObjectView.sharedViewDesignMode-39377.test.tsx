@@ -354,6 +354,7 @@ describe('objectstack#39377 — inside the design mode, an ad-hoc filter does no
 
     await act(async () => {
       fireEvent.click(screen.getByTestId('design-mode-cancel'));
+      fireEvent.click(screen.getByTestId('discard-question-discard'));
     });
     await settle();
     expect(screen.queryByTestId('design-mode-bar')).toBeNull();

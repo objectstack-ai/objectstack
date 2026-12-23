@@ -333,6 +333,7 @@ describe('the report builder\'s Save (objectstack#36374, ReportView)', () => {
     await screen.findByTestId('report-builder');
     fireEvent.click(screen.getByTestId('stub-builder-edit'));
     fireEvent.click(screen.getByTestId('design-mode-cancel'));
+    fireEvent.click(screen.getByTestId('discard-question-discard'));
     await waitFor(() => expect(screen.queryByTestId('report-builder')).toBeNull());
     expect(client.value.save).not.toHaveBeenCalled();
   });

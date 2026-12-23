@@ -9,7 +9,8 @@
  * - 「Save」 commits every staged change in the order first staged, then
  *   leaves the mode; a failed commit stops there, keeps it and every later
  *   one staged, keeps the mode on and says why.
- * - 「Cancel」 drops every staged change, commits nothing, and leaves.
+ * - 「Cancel」 drops every staged change, commits nothing, and leaves; it asks
+ *   first while something is staged (objectstack#43645).
  * - Another app turns the mode off; so does a phone (`enabled: false`), while
  *   keeping what is staged.
  * - While something is staged, a tab close is held, and a link out of the app
@@ -132,7 +133,35 @@ describe('the bar (objectstack#36362)', () => {
     render(<Shell><EnterButton /></Shell>);
     fireEvent.click(screen.getByText('enter'));
     fireEvent.click(screen.getByTestId('design-mode-cancel'));
+    // Nothing staged, nothing to lose: no question (objectstack#43645).
+    expect(screen.queryByTestId('discard-question')).toBeNull();
     expect(bar()).toBeNull();
+  });
+
+  it('「Cancel」 asks while something is staged; keeping, or Escape, leaves it staged (objectstack#43645)', async () => {
+    render(<Shell><EnterButton /><Stager name="menu" commit={async () => {}} /></Shell>);
+    fireEvent.click(screen.getByText('enter'));
+    fireEvent.click(screen.getByText('stage menu'));
+
+    fireEvent.click(screen.getByTestId('design-mode-cancel'));
+    expect(screen.getByTestId('discard-question-lost')).not.toBeEmptyDOMElement();
+    fireEvent.click(screen.getByTestId('discard-question-keep'));
+    await flush();
+    expect(screen.queryByTestId('discard-question')).toBeNull();
+    expect(bar()).not.toBeNull();
+    expect(screen.getByTestId('staged-menu')).toHaveTextContent('menu-value');
+
+    fireEvent.click(screen.getByTestId('design-mode-cancel'));
+    fireEvent.keyDown(screen.getByTestId('discard-question'), { key: 'Escape' });
+    await flush();
+    expect(screen.queryByTestId('discard-question')).toBeNull();
+    expect(screen.getByTestId('staged-menu')).toHaveTextContent('menu-value');
+
+    fireEvent.click(screen.getByTestId('design-mode-cancel'));
+    fireEvent.click(screen.getByTestId('discard-question-discard'));
+    expect(bar()).toBeNull();
+    fireEvent.click(screen.getByText('enter'));
+    expect(screen.getByTestId('staged-menu')).toHaveTextContent('');
   });
 });
 
@@ -198,6 +227,7 @@ describe('saving and dropping what is staged (objectstack#36362)', () => {
     fireEvent.click(screen.getByText('enter'));
     fireEvent.click(screen.getByText('stage menu'));
     fireEvent.click(screen.getByTestId('design-mode-cancel'));
+    fireEvent.click(screen.getByTestId('discard-question-discard'));
 
     expect(bar()).toBeNull();
     expect(commit).not.toHaveBeenCalled();
@@ -251,6 +281,7 @@ describe('leaving with something staged (objectstack#36362)', () => {
     fireEvent.click(screen.getByText('stage menu'));
     expect(unloadHeld()).toBe(true);
     fireEvent.click(screen.getByTestId('design-mode-cancel'));
+    fireEvent.click(screen.getByTestId('discard-question-discard'));
     expect(unloadHeld()).toBe(false);
   });
 
