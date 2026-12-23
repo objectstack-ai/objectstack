@@ -31,6 +31,28 @@ describe('findTakenIdentifier — scoped to one package (objectstack#39998)', ()
   });
 });
 
+describe('findTakenIdentifier — one member of a bundle (objectstack#43566)', () => {
+  const ask = (rows: unknown[], drafts: unknown[], member?: string) =>
+    findTakenIdentifier({ list: async () => rows, listDrafts: async () => drafts } as never, 'email_template', 'shipped', 'en', {
+      bundle: { memberField: 'locale', ...(member ? { member } : {}) },
+    });
+  const zh = { name: 'shipped', label: 'Chinese', locale: 'zh-CN' };
+  const bare = { name: 'shipped', label: 'Bare' };
+
+  it('a published row holds the name for its own member only', async () => {
+    expect(await ask([zh], [], 'en-US')).toBeNull();
+    expect(await ask([zh], [])).toBeNull();
+    expect(await ask([bare, zh], [], 'zh-CN')).toEqual({ name: 'shipped', label: 'Chinese' });
+    expect(await ask([zh, bare], [])).toEqual({ name: 'shipped', label: 'Bare' });
+  });
+
+  it('a draft row holds the name for the member its header names', async () => {
+    const draft = { name: 'shipped', label: 'Draft', member: 'zh-CN' };
+    expect(await ask([], [draft], 'en-US')).toBeNull();
+    expect(await ask([], [draft], 'zh-CN')).toEqual({ name: 'shipped', label: 'Draft' });
+  });
+});
+
 describe('createTakenSentence (objectstack#39998)', () => {
   const taken = { name: 'walk_reader', label: 'Walk Reader' };
 

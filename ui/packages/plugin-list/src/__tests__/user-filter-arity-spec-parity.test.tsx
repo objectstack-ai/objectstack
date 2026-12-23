@@ -26,11 +26,11 @@
 import * as React from 'react';
 import { describe, it, expect, vi, onTestFinished } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
-import { UserFilterFieldSchema } from '@objectstack/spec/ui';
+import { ObjectUserFiltersSchema, UserFilterFieldSchema, UserFiltersSchema } from '@objectstack/spec/ui';
 import { shapeEnumOptions } from '@object-ui/test-support';
 import { ComponentRegistry } from '@object-ui/core';
 import { registerAllFields } from '@object-ui/fields';
-import { UserFilters, FILTER_CONTROL_KINDS } from '../UserFilters';
+import { UserFilters, DEFAULT_USER_FILTER_ELEMENT, FILTER_CONTROL_KINDS } from '../UserFilters';
 
 const objectDef = {
   name: 'tasks',
@@ -68,6 +68,39 @@ describe('FILTER_CONTROL_KINDS covers the spec user-filter control vocabulary', 
       extra,
       'these are renderer-local dialect — promote them into @objectstack/spec instead',
     ).toEqual([]);
+  });
+});
+
+describe('a block that names no control style takes the spec\'s default (objectstack#43571)', () => {
+  it.each([
+    ['a page list', UserFiltersSchema],
+    ['an object view', ObjectUserFiltersSchema],
+  ])('%s: the renderer\'s default is the one the spec declares', (_what, schema) => {
+    expect(schema.parse({ fields: [{ field: 'status' }] }).element).toBe(DEFAULT_USER_FILTER_ELEMENT);
+  });
+
+  const mount = (config: object) => {
+    const onFilterChange = vi.fn();
+    const { container } = render(
+      <UserFilters config={config as any} objectDef={objectDef} data={[]} onFilterChange={onFilterChange} />,
+    );
+    return { container, onFilterChange };
+  };
+
+  it('draws the dropdown chips, and applies the author\'s default values', () => {
+    const { onFilterChange } = mount({ fields: [{ field: 'status', defaultValues: ['todo'] }] });
+    expect(screen.getByTestId('filter-badge-status')).toBeInTheDocument();
+    expect(onFilterChange).toHaveBeenLastCalledWith([['status', 'in', ['todo']]]);
+  });
+
+  it('reads presets without a style as the default style too, never as tabs', () => {
+    mount({ fields: [{ field: 'status' }], tabs: [{ name: 'done', label: 'Done', filter: [] }] });
+    expect(screen.getByTestId('filter-badge-status')).toBeInTheDocument();
+    expect(screen.queryByText('Done')).not.toBeInTheDocument();
+  });
+
+  it('CONTROL: a style the spec does not know still draws nothing', () => {
+    expect(mount({ element: 'chips', fields: [{ field: 'status' }] }).container).toBeEmptyDOMElement();
   });
 });
 

@@ -51,9 +51,11 @@ import {
   TableRow,
 } from '@object-ui/components';
 import { useObjectTranslation } from '@object-ui/i18n';
+import { useSettingsPagesNamespace } from '@object-ui/i18n/namespaces/settings-pages';
 import { usePermissions } from '@object-ui/permissions';
 import { useMetadata } from '@object-ui/react';
 import { useAdapter } from '../../providers/AdapterProvider.js';
+import { I18nNamespaceGate } from '../../components/I18nNamespaceGate.js';
 import { ColumnPage as ConsoleColumnPage } from '../../layout/ColumnPage.js';
 import { useMetadataClient } from '../metadata-admin/useMetadata.js';
 import { formatMetadataError } from '@object-ui/data-objectstack';
@@ -201,7 +203,20 @@ function AfterSubmitLine({ row, routing }: { row: PublicFormRow; routing: Routin
   );
 }
 
+/**
+ * Its strings are the lazy `settings-pages` i18n namespace's, so the page body
+ * renders under `I18nNamespaceGate`, waiting on `useSettingsPagesNamespace()`.
+ */
 export function PublicFormsSetupPage() {
+  const settingsPagesNamespace = useSettingsPagesNamespace();
+  return (
+    <I18nNamespaceGate name="settings-pages" namespace={settingsPagesNamespace} className="mx-auto max-w-5xl">
+      <PublicFormsSetupPageBody />
+    </I18nNamespaceGate>
+  );
+}
+
+function PublicFormsSetupPageBody() {
   const { t } = useObjectTranslation();
   const { hasCapabilities } = usePermissions();
   const allowed = hasCapabilities([PUBLIC_FORMS_CAPABILITY]);

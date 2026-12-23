@@ -94,7 +94,9 @@ export interface II18nService {
      * serving layer then leaves the resolver's own default in place rather
      * than inventing a chain. [#15711] That default is `[]` (requested
      * locale, then the authored label), and a request for
-     * {@link getDefaultLocale} never walks this chain at all.
+     * {@link getDefaultLocale} never walks this chain at all. [#43803] One
+     * for the same language in another script or region (`zh-TW` for `zh-CN`)
+     * walks it only when it names that language.
      *
      * @returns BCP-47 locale code, or `undefined` when no fallback is declared
      */

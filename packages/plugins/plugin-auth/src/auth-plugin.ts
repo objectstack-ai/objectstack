@@ -4186,6 +4186,7 @@ export class AuthPlugin implements Plugin {
       },
       getMetadata: () => optional<CalendarFeedMetadata>('metadata'),
       getSettings: () => optional<CalendarFeedSettings>('settings'),
+      getI18n: () => optional<unknown>('i18n'),
       // [ADR-0043, URL clause as amended] The link is built under the
       // deployment's ONE public origin, read per request from the kernel's
       // resolver: a configured, non-loopback `baseUrl` is a registrant there

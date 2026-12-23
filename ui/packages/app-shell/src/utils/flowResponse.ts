@@ -545,12 +545,16 @@ export function apiActionRefusalResult(
     // objectstack#40210 — the producer-marked text rides beside `error`, so the
     // param dialog can tell a sentence written for the person from a
     // diagnostic and show it whole (`RefusalMessage`'s `marked`).
+    // Only while it IS that text: a flow's authored `errorMessage` outranks it
+    // (`flowFailureMessage`), and riding along it would be shown over the
+    // author's words.
+    const error = apiActionFailureMessage(res, json, fallback, locale);
     const userMessage = refusalBodyUserMessage(json);
     return {
         success: false,
-        error: apiActionFailureMessage(res, json, fallback, locale),
+        error,
         ...(fieldErrors ? { fieldErrors } : {}),
-        ...(userMessage ? { userMessage } : {}),
+        ...(userMessage && userMessage === error ? { userMessage } : {}),
     };
 }
 
