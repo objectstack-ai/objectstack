@@ -10886,13 +10886,14 @@ export function renderDanglingReferences(report, { markdown = false } = {}) {
 // `seatRecordAccepts` (seat-record.mjs, H69's reading) for the ACCEPT, and
 // `latestContractReviewOnHead` (the record reader `record-recognisers.mjs`
 // imports too) for the PASS, widened with the verdict WORD because a FAIL on
-// the current head owes a patch round, not a request. The PASS is read the
-// way the queue guard reads one (card #33705): only a comment whose author the
-// guard trusts — the relay or an account in `GOVERNED_APPROVERS`, through the
-// guard's own `recordAuthorTrusted` and trusted set (`h43RecordAuthors`) — and
-// the word of its ONE `VERDICT:` line (`contractReviewVerdictLines`), so a
-// record stating two lines, or none, is no PASS; a binding that did not load
-// leaves every thread UNJUDGED and says why. Two bounds, stated: the PR thread is the one thread
+// the current head owes a patch round, not a request. Both records are read
+// the way the queue guard reads one (card #33705): only from a comment whose
+// author the guard trusts — the relay or an account in `GOVERNED_APPROVERS`,
+// through the guard's own `recordAuthorTrusted` and trusted set
+// (`h43RecordAuthors`) — so the newest record is the newest TRUSTED one. The
+// PASS is the word of its ONE `VERDICT:` line (`contractReviewVerdictLines`),
+// so a record stating two lines, or none, is no PASS; a binding that did not
+// load leaves every thread UNJUDGED and says why. Two bounds, stated: the PR thread is the one thread
 // read — a PASS that sits on the card alone (the queue guard's second thread)
 // reads here as BEFORE, so this row can only under-report, never ask early;
 // and the ACCEPT's freshness against the head is H69's question, not this
@@ -11225,11 +11226,12 @@ export const H43_HANDOFF_STATES = Object.freeze(['unread', 'before', 'due']);
  * which the seat owes the approver request? `commentRows` is the PR's own
  * issue-comment thread — H48's fetch class — in its three states (undefined
  * never consulted, null unreadable, rows judged); `headSha` is the PR's CURRENT
- * head. ACCEPT is the NEWEST `## 席位核对` record's verdict (seat-record.mjs,
- * the one reading); PASS is the newest `## Contract review` naming this head,
- * among the comments `authors` admits (`h43RecordAuthors`, the queue guard's
- * binding), whose ONE `VERDICT:` line reads PASS. An `authors` binding that
- * is not available leaves the thread UNREAD — the PASS cannot be judged. Pure.
+ * head. Both records are read among the comments `authors` admits
+ * (`h43RecordAuthors`, the queue guard's binding) and no others: ACCEPT is the
+ * NEWEST `## 席位核对` record's verdict (seat-record.mjs, the one reading);
+ * PASS is the newest `## Contract review` naming this head, whose ONE
+ * `VERDICT:` line reads PASS. An `authors` binding that is not available
+ * leaves the thread UNREAD — neither record can be judged. Pure.
  *
  * @returns {{ state: 'unread'|'before'|'due', accepted: boolean, passed: boolean,
  *   record: { createdAt: string|null, stamp: number|null, index: number }|null,
@@ -11239,11 +11241,12 @@ export function h43HandoffReading(commentRows, headSha, authors = undefined) {
   if (commentRows === undefined || commentRows === null || authors?.available !== true) {
     return { state: 'unread', accepted: false, passed: false, record: null, review: null };
   }
-  const rows = Array.isArray(commentRows) ? commentRows : [];
-  const record = latestMarkedComment(rows, SEAT_RECORD_MARKER);
-  const accepted = record !== null && seatRecordAccepts(rows[record.index]?.body);
-  // The queue guard's author binding (card #33705): an untrusted comment is never the record and never shadows one.
-  const review = latestContractReviewOnHead(rows.filter((row) => authors.admits(row)), headSha);
+  // The queue guard's author binding (card #33705), for both records: an untrusted comment is never the record and
+  // never shadows one.
+  const trusted = (Array.isArray(commentRows) ? commentRows : []).filter((row) => authors.admits(row));
+  const record = latestMarkedComment(trusted, SEAT_RECORD_MARKER);
+  const accepted = record !== null && seatRecordAccepts(trusted[record.index]?.body);
+  const review = latestContractReviewOnHead(trusted, headSha);
   const passed = review !== null && review.verdict === 'PASS';
   return { state: accepted && passed ? 'due' : 'before', accepted, passed, record, review };
 }
@@ -25856,7 +25859,7 @@ async function sweepInto(findings, seen, seenPrs, seenMerged, seenUnscoped, seen
     // the seat's `## 席位核对` ACCEPT and a same-head `## Contract review` PASS
     // are both on the thread, nobody is owed a request, so such a PR buys no
     // review page and fires no row; an unread thread is UNJUDGED.
-    // The PASS is read through the queue guard's author binding (card #33705), loaded once, here, at sweep time.
+    // Both records are read through the queue guard's author binding (card #33705), loaded once, here, at sweep time.
     if (recordAuthors === null && shortOfCoverage.length > 0) {
       recordAuthors = await h43RecordAuthors();
       if (!recordAuthors.available) stats.governedRecordAuthorsReason = recordAuthors.reason;
@@ -27434,7 +27437,9 @@ export const SELF_TEST_BATTERIES = Object.freeze({
   // `yes`, the six Tier H shapes, the pending stage, the thread's record reading, an unloaded register, the loader.
   // 109 → 118 (#39627): the bounced hand-off — the unbounced control, three triggers and their exits, the unread
   // leg that leaves the row as it was, the one-wiring source pin and the clause.
-  'H43 hand-off timing': 118,
+  // 118 → 120 (#36356): the seat record read through the same author binding — a newer one it does not admit changes
+  // nothing, a trusted one still decides.
+  'H43 hand-off timing': 120,
   // Registered with the seat-patrol rows (#28642), pin just under the count: two
   // free readings, each with its firing controls and its out-of-scope arms inside;
   // H71's intake readers (seat title, card labels and epic parent) add five.
@@ -35241,6 +35246,9 @@ async function selfTest() {
   t43('⛔ #33705 H43 hand-off: a same-head PASS posted by an author outside the relay and GOVERNED_APPROVERS is not read — BEFORE', [reading(untrusted43(ACCEPT43, PASS43)).state, reading(untrusted43(ACCEPT43, PASS43)).passed, reading(untrusted43(ACCEPT43, PASS43)).review].join(), 'before,false,');
   t43('⛔ #33705 H43 hand-off: …nor does a NEWER untrusted PASS shadow a trusted FAIL on the head — still BEFORE, on the FAIL', (() => { const r = reading(untrusted43(ACCEPT43, FAIL43, PASS43)); return [r.state, r.review?.verdict, r.review?.id].join(); })(), 'before,FAIL,901');
   t43('#33705 H43 hand-off: a PASS an account in GOVERNED_APPROVERS posted is read — DUE', reading(rows43(ACCEPT43, PASS43).map((row, i) => (i === 1 ? by43(row, APP43[0]) : row))).state, 'due');
+  // #36356 item 3: the seat record is read through the same binding as the PASS.
+  t43('⭐ #36356 H43 hand-off: a NEWER seat record by an author the binding does not admit changes nothing — the whole reading is the one without it, ACCEPT or REWORK, DUE or BEFORE', [[[ACCEPT43, PASS43], REWORK43], [[REWORK43, PASS43], ACCEPT43], [[PASS43], ACCEPT43]].map(([base, newer]) => { const without = reading(rows43(...base)); return [without.state, JSON.stringify(reading(untrusted43(...base, newer))) === JSON.stringify(without)].join(':'); }).join(), 'due:true,before:true,before:true');
+  t43('#36356 H43 hand-off: a seat record by a trusted author still decides — the relay\'s and an approver\'s ACCEPT each open the hand-off, a newer trusted REWORK withdraws it', [states([rows43(PASS43, ACCEPT43)]), reading(rows43(PASS43, ACCEPT43).map((row, i) => (i === 1 ? by43(row, APP43[0]) : row))).state, reading(rows43(ACCEPT43, PASS43, REWORK43).map((row, i) => (i === 2 ? by43(row, APP43[0]) : row))).state].join(), 'due,due,before');
   const TWO_LINES43 = `${PASS43}\n\n> **VERDICT: FAIL**`;
   t43('⛔ #33705 H43 hand-off: a record stating TWO `VERDICT:` lines is no PASS, whichever comes first — BEFORE, its word unread', [reading(rows43(ACCEPT43, TWO_LINES43)).state, reading(rows43(ACCEPT43, TWO_LINES43)).review?.verdict, reading(rows43(ACCEPT43, FAIL43.replace('**VERDICT: FAIL**', '**VERDICT: FAIL**\n\n**VERDICT: PASS**'))).state].join(), 'before,,before');
   t43('⛔ #33705 H43 hand-off: …nor is a heading-inline or bare PASS with no `VERDICT:` line (the guard reads none) — BEFORE', states([rows43(ACCEPT43, '## Contract review (clause ②) — **PASS** · head `7cc88889`\n\nHead-sha: `7cc88889e229`\nReviewed-by: `session_01x`')], [rows43(ACCEPT43, '## Contract review\n\nHead-sha: `7cc88889e229`\nReviewed-by: `session_01x`\n\nPASS')]), 'before,before');

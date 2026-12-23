@@ -50,9 +50,10 @@ describe('packageAddedFields (ADR-0092 D2 Amendment)', () => {
   });
 
   it('leaves out a field the owner declares, also when an extension declares it again', () => {
-    extend('sys_user', { email: text('Email', { readonly: false }), acme_badge: text('Badge') });
-    // The trap: the MERGED field is writable now. The column is still the platform's.
-    expect(engine.getSchema('sys_user').fields.email.readonly).toBe(false);
+    extend('sys_user', { email: text('Contact email', { readonly: false }), acme_badge: text('Badge') });
+    // The trap: the MERGED field is the extension's. The column is still the
+    // platform's, and so is what protects it (ADR-0146 D10).
+    expect(engine.getSchema('sys_user').fields.email).toMatchObject({ label: 'Contact email', readonly: true });
     expect(added('sys_user')).toEqual(['acme_badge']);
   });
 

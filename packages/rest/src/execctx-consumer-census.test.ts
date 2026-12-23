@@ -664,10 +664,12 @@ describe('[#13160] §6 the boundary of this census', () => {
         // [commit 6a180e42d] The catch argument is now `rethrowAuthzStoreUnavailable`
         // (was `() => undefined`): a permission-store OUTAGE must reach the
         // door as the 503 it is instead of being laundered into a 401/403.
+        // [#43215] …and is now `rethrowUnjudgedCallerFault`, which re-raises
+        // that outage and a fault declaring a 5xx of its own.
         // This grep tracks the wrapper's CURRENT spelling — the site is still
         // deferred to its own file, which is what §6 asserts.
         const wrapper = SOURCE.split('\n').findIndex((l) =>
-            l.includes('return this.resolveExecCtx(environmentId, req).catch(rethrowAuthzStoreUnavailable);'));
+            l.includes('return this.resolveExecCtx(environmentId, req).catch(rethrowUnjudgedCallerFault);'));
         expect(wrapper).toBeGreaterThan(0);
         expect(SITES.some((s) => s.key === siteKey('rest-server.ts', wrapper + 1))).toBe(true);
     });
@@ -735,9 +737,25 @@ describe('[#13279] §7 every caught resolveExecCtx site re-raises the outage', (
     it('⭐ every caught site passes the shared guard, not a local re-spelling', () => {
         // A local `(e) => { if (e?.status === 503) throw e; }` would satisfy the
         // test above and still be a second, driftable copy of the predicate.
+        // [#43215] Two sites pass the wider guard, `rethrowUnjudgedCallerFault`
+        // (`./exec-ctx-fault.ts`), and they are the two that decide a door's
+        // answer: the package door's wrapper and the `/meta` umbrella. Every
+        // other site sits behind the umbrella and its per-request memo, so a
+        // declared 5xx never reaches it.
+        const wider = [
+            'return this.resolveExecCtx(environmentId, req).catch(rethrowUnjudgedCallerFault);',
+            'context = await this.resolveExecCtx(environmentId, req).catch(rethrowUnjudgedCallerFault);',
+        ];
+        const textOf = (key: string) => {
+            const site = SITES.find((s) => s.key === key)!;
+            return SOURCES.get(site.file)!.split('\n')[site.line - 1].trim();
+        };
+        const found: string[] = [];
         for (const a of catchArguments()) {
+            if (a.arg === 'rethrowUnjudgedCallerFault') { found.push(textOf(a.line)); continue; }
             expect({ line: a.line, arg: a.arg }).toEqual({ line: a.line, arg: 'rethrowAuthzStoreUnavailable' });
         }
+        expect(found.sort()).toEqual(wider.sort());
     });
 });
 

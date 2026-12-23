@@ -5484,7 +5484,7 @@ export class SqlDriver implements IDataDriver {
   }
 
   /**
-   * Diff one table's metadata (fields + indexes) against its physical schema.
+   * Diff one table's metadata (fields + indexes) against its physical schema: `columns` when the caller holds a current read, else a fresh one.
    *
    * `declaredIndexes` is authoritative and complete: `undefined` means the
    * object declares none, NOT "look it up". Every caller already holds the
@@ -5494,7 +5494,7 @@ export class SqlDriver implements IDataDriver {
   protected detectTableDrift(
     tableName: string,
     fields: Record<string, any>,
-    declaredIndexes?: any[],
+    declaredIndexes?: any[], columns?: IntrospectedColumn[],
   ): Promise<ManagedDriftEntry[]> {
     // [#25521 cut 10] The body moved to `sql-driver-schema-sync.ts` (see `SchemaSyncHost`).
     const readDialectName = () => this.dialectName;
@@ -5507,7 +5507,7 @@ export class SqlDriver implements IDataDriver {
       resolveTenantField: (...a) => this.resolveTenantField(...a),
       varcharColumnChars: (...a) => this.varcharColumnChars(...a),
     };
-    return detectTableDrift.call(host, tableName, fields, declaredIndexes);
+    return detectTableDrift.call(host, tableName, fields, declaredIndexes, columns);
   }
 
   /**
@@ -5701,7 +5701,7 @@ export class SqlDriver implements IDataDriver {
   protected reconcileAndWarnDrift(
     tableName: string,
     fields: Record<string, any>,
-    declaredIndexes?: any[],
+    declaredIndexes?: any[], columns?: IntrospectedColumn[],
   ): Promise<void> {
     // [#25521 cut 10] The body moved to `sql-driver-schema-sync.ts` (see `SchemaSyncHost`).
     const readAutoMigrate = () => this.autoMigrate;
@@ -5721,7 +5721,7 @@ export class SqlDriver implements IDataDriver {
       get logger() { return readLogger(); },
       get schemaMode() { return readSchemaMode(); },
     };
-    return reconcileAndWarnDrift.call(host, tableName, fields, declaredIndexes);
+    return reconcileAndWarnDrift.call(host, tableName, fields, declaredIndexes, columns);
   }
 
   /**
@@ -9267,7 +9267,7 @@ export class SqlDriver implements IDataDriver {
     const readIsMssql = () => this.isMssql;
     const host: ThisParameterType<typeof introspectColumns> = {
       get isMssql() { return readIsMssql(); },
-      introspectColumnOrder: (...a) => this.introspectColumnOrder(...a),
+      introspectColumnOrder: (...a) => this.introspectColumnOrder(...a), isMysql: this.isMysql, isPostgres: this.isPostgres,
       get isSqlite() { return readIsSqlite(); },
       get knex() { return readKnex(); },
     };
@@ -9805,19 +9805,12 @@ export class SqlDriver implements IDataDriver {
     }));
     queryPlanHost.install((driver) => ({
       analyzeQuery: (...a) => driver.analyzeQuery(...a),
-      applyFilters: (...a) => driver.applyFilters(...a),
-      applyTenantScope: (...a) => driver.applyTenantScope(...a),
       get config() { return driver.config; },
-      get getBuilder() { return driver.getBuilder.bind(driver); },
-      get isMssql() { return driver.isMssql; },
       get isMysql() { return driver.isMysql; },
-      get isOracle() { return driver.isOracle; },
       get isPostgres() { return driver.isPostgres; },
       get isSqlite() { return driver.isSqlite; },
       get knex() { return driver.knex; },
-      mapSortField: (...a) => driver.mapSortField(...a),
-      primeMssqlGuidColumns: (...a) => driver.primeMssqlGuidColumns(...a),
-      primeOracleRawUuidColumns: (...a) => driver.primeOracleRawUuidColumns(...a), remoteColumn: (...a) => driver.remoteColumn(...a), // [#42785]
+      get readHost() { return crudHost.of(driver); },
     }));
     rotationHost.install((driver) => ({
       assertSchemaMutable: (...a) => driver.assertSchemaMutable(...a),
@@ -9842,7 +9835,7 @@ export class SqlDriver implements IDataDriver {
       ensureRotation: (...a) => driver.ensureRotation(...a),
       ensureSequencesTable: (...a) => driver.ensureSequencesTable(...a),
       get fractionalNumericFields() { return driver.fractionalNumericFields; },
-      isJsonField: (...a) => driver.isJsonField(...a),
+      introspectColumns: (...a) => driver.introspectColumns(...a), isJsonField: (...a) => driver.isJsonField(...a), // [#43505]
       get isMysql() { return driver.isMysql; },
       get jsonFields() { return driver.jsonFields; },
       get knex() { return driver.knex; },

@@ -344,6 +344,20 @@ export const HttpDelivery = ObjectSchema.create({
                 + '0 attempts — why the delivery could never be prepared.',
         }),
 
+        // The record-change chain this delivery was enqueued in, as
+        // `@objectstack/core` stores it (`record-change-chain.ts`). Written by
+        // the outbox at enqueue and read back on the claim path, so the
+        // delivery's own writes count on from it; empty outside every chain.
+        // `hidden`: bookkeeping, nothing an administrator acts on.
+        record_change_chain: Field.json({
+            label: 'Record Change Chain',
+            required: false,
+            hidden: true,
+            description:
+                'How many record-change flow runs led to this delivery, and the newest of them. '
+                + 'Empty when no such run did.',
+        }),
+
         // Builtin audit columns are native TIMESTAMP columns (Postgres/MySQL),
         // so declare them `datetime` and write `Date`s (not epoch-ms numbers,
         // which a real timestamp column rejects). See SqlHttpOutbox.

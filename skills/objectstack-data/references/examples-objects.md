@@ -296,11 +296,14 @@ field shows after the last group, an unnamed tab after the listed ones, and
 refused at those doors: use `place`, or for an action its own `locations` and `order`.
 Studio's **Add field** on a base object writes the same extension, as an
 `object_extension` item of the pair.
-A kernel object (its package's scope is `system` or `cloud`: `sys_user`, not `sys_task`)
-takes no `object_extension` item from another package, a pair included: save, publish,
-restore and a pair's install answer `400 VALIDATION_ERROR` at `extend`, which `os validate` /
-`os build` do not foresee. Keep the data in an object of your own
-with a lookup to it.
+Only code extends `sys_user` and `sys_organization`, no other kernel object: optional fields.
+Organizations share a user's value; the user can edit it unless field permissions lock it.
+
+<!-- os:check -->
+```ts
+import { defineObjectExtension } from '@objectstack/spec';
+defineObjectExtension({ extend: 'sys_user', fields: { badge: { type: 'text' } } });
+```
 
 **A shared list (`picklist`) an installed package ships** gains values as a
 `picklist_extension` item of the pair, stored under the list's name:

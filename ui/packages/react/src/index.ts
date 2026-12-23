@@ -8,6 +8,9 @@
 
 export { buildNodeEvaluationScope, SchemaErrorBoundary, SchemaRenderer } from './SchemaRenderer.js';
 export type { SchemaRendererProps } from './SchemaRenderer.js';
+// A code-split chunk that failed to load: the boundaries offer a page reload
+// for it instead of Retry (objectstack#43262).
+export { isChunkFetchError } from './chunkFetchError.js';
 export * from './schema-input.js';
 export * from './hooks/index.js'; // will be empty for now
 export * from './context/index.js'; // will be empty for now

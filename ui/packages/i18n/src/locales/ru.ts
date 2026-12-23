@@ -404,6 +404,7 @@ const ru = {
       remove: 'Удалить {{name}}',
       exceedsMaxSize: '«{{name}}» превышает максимальный размер ({{max}} МБ)',
       typeNotAccepted: '«{{name}}» — недопустимый тип файла ({{accept}})',
+      acceptImages: 'изображения',
       uploadFailed: 'Не удалось загрузить «{{name}}»: {{error}}',
       uploadIncomplete: 'Загрузка «{{name}}» не завершена: идентификатор файла не получен, ничего не сохранено',
       restricted: 'Файл с ограниченным доступом',
@@ -3189,7 +3190,8 @@ const ru = {
     objectView: {
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {
-        inviteLine: "Управляется из облака: приглашайте людей в облачной организации. У пользователей с отметкой «Не авторизован» только базовый доступ; назначьте им набор разрешений или должность.",
+        inviteLine: "Управляется из облака: добавляйте людей здесь, на этой странице. У пользователей с отметкой «Не авторизован» только базовый доступ; назначьте им набор разрешений или должность.",
+        inviteLineNoAdd: "Управляется из облака: людей на этой странице добавляет администратор платформы. У пользователей с отметкой «Не авторизован» только базовый доступ; назначьте им набор разрешений или должность.",
         unauthorized: "Не авторизован",
         unauthorizedHint: "Не имеет наборов разрешений сверх базового доступа, который есть у каждого вошедшего участника. Назначьте набор разрешений или должность.",
         // objectstack#41302 — the roster state the hosting cloud reports for a row.
@@ -3583,6 +3585,7 @@ const ru = {
       forcedPasswordChangeDescription: "Администратор задал для вас временный пароль. Чтобы продолжить, задайте собственный новый пароль.",
       forcedPasswordChangeNewPasswordLabel: "Новый пароль",
       forcedPasswordChangeConfirmPasswordLabel: "Подтвердите новый пароль",
+      forcedPasswordChangeSignOutOthersLabel: "Выйти на других устройствах",
       forcedPasswordChangeRuleText: "Используйте не менее {min} символов.",
       forcedPasswordChangeSubmitButton: "Изменить пароль и продолжить",
       forcedPasswordChangeSubmittingButton: "Обновление…",
@@ -3630,6 +3633,9 @@ const ru = {
       atLeast: "Используйте не менее {{min}} символов.",
       tooShort: "Пароль слишком короткий. Используйте не менее {{min}} символов.",
       tooLong: "Пароль слишком длинный. Используйте не более {{max}} символов.",
+    },
+    passwordChange: {
+      signOutOthers: "Выйти на других устройствах",
     },
     register: {
       title: "Создать аккаунт",

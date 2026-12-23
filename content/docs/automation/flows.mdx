@@ -3651,9 +3651,9 @@ newest flows of the chain are … → on_order → on_invoice → on_order → o
 ```
 
 **The exception.** A row the platform writes itself (a run's history, an audit
-row, a delivery's status) is always stored. Only the run it would start is
-refused, and that run is in its own flow's history with status `failed` and no
-steps.
+row, an inbox message, a delivery's status) is always stored, so no notification
+is lost to the limit. Only the run it would start is refused, and that run is in
+its own flow's history with status `failed` and no steps.
 
 **How to fix it.** A name that repeats shows the loop. Give one of the repeated
 flows a start condition that is false once its work is done, so the chain ends
@@ -3673,6 +3673,9 @@ config: {
   one run may write 500 records that each start a flow, and the chain is two
   runs long.
 - A write a person or an integration makes starts a new chain.
+- A notification or a durable `http` call that a run queues stays in the chain. A
+  flow that starts from its delivery, such as one on `sys_inbox_message`, is the
+  next run.
 - A `subflow` or `map` child adds nothing to the chain. Nesting has its own
   limit.
 - A run counts only while it started less than an hour before the write that

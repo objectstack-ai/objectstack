@@ -35,6 +35,10 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 // The page reaches a dynamic `@objectstack/lint` import; its first load is paid
 // here, at collection, never inside a case's clock (`check:test-source-alias`).
 import '@objectstack/lint';
+// The source's `import()` targets, paid at collection (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 import React from 'react';
 import { render, screen, waitFor, act } from '@testing-library/react';
 import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom';
@@ -92,6 +96,7 @@ vi.mock('../../layout/ConsoleLayout', async () => {
 vi.mock('../../chrome/CommandPalette', () => ({ CommandPalette: () => null }));
 vi.mock('../../chrome/KeyboardShortcutsDialog', () => ({ KeyboardShortcutsDialog: () => null }));
 vi.mock('../../chrome/OnboardingWalkthrough', () => ({ OnboardingWalkthrough: () => null }));
+vi.mock('../../views/RecordDetailView', () => ({ RecordDetailView: () => <div data-testid="record-page" /> }));
 vi.mock('../../views/ObjectView', () => ({
   ObjectView: () => <div data-testid="object-view" />,
 }));
@@ -294,6 +299,24 @@ describe('objectui#13097 — the app landing waits on its nav entries\' API read
     await answer(envUrl, 500);
     expect(await screen.findByTestId('object-view')).toBeInTheDocument();
     expect(pathname()).toBe('/apps/crm/crm_case');
+  });
+
+  it('objectstack#41604 — a first entry opening the record its read names: the root waits, then lands on that record, never on its object\'s list', async () => {
+    const envUrl = freshUrl();
+    const system = {
+      id: 'nav_system', type: 'object', objectName: 'crm_env', label: 'System', recordId: '{data}',
+      dataSource: { provider: 'api', read: { url: envUrl }, path: 'data.id' },
+    };
+    metadataApps = [{ name: 'crm', label: 'CRM', navigation: [system, plainEntry('nav_envs', 'crm_env')] }];
+    const { apiFetch, answer } = heldApiFetch();
+    renderConsoleAt('/apps/crm', apiFetch);
+
+    await waitFor(() => expect(apiFetch).toHaveBeenCalled());
+    expect(screen.getByTestId('app-landing-pending')).toBeInTheDocument();
+    expect(pathname()).toBe('/apps/crm');
+
+    await answer(envUrl, 200, { data: { id: 'env_12345678' } });
+    await waitFor(() => expect(pathname()).toBe('/apps/crm/crm_env/record/env_12345678'));
   });
 
   it('(c) all bound, every read failed: the no-access state, as before', async () => {
