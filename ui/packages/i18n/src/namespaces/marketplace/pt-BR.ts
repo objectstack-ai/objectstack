@@ -123,7 +123,7 @@ const pt = {
       reseedAgain: 'Recarregar dados de exemplo',
       purgeSampleData: 'Remover dados de exemplo',
       purgeConfirm: 'Excluir os registros de exemplo criados por este pacote? Os registros adicionados por usuários nunca são excluídos, e um registro de exemplo do qual eles dependem é mantido. Se um registro adicionado apenas aponta para um registro de exemplo excluído, esse vínculo fica vazio.',
-      purgeConfirmCloud: 'Excluir os registros de exemplo criados por este pacote? Os registros que usuários adicionaram sob um registro de exemplo podem ser excluídos com ele.',
+      purgeConfirmCloud: 'Excluir os dados de exemplo deste aplicativo? Os registros que você adicionou são mantidos, assim como os registros de exemplo aos quais eles pertencem.',
       purgeSuccess: '{{count}} registro(s) de exemplo removido(s).',
       purgeSuccess_one: '{{count}} registro de exemplo removido.',
       purgeSuccess_many: '{{count}} de registros de exemplo removidos.',

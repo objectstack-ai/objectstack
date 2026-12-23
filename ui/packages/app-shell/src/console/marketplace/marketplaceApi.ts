@@ -999,8 +999,16 @@ export async function reseedSampleData(installationId: string): Promise<SampleDa
   }
 }
 
-/** POST /api/v1/cloud/installations/:id/purge-sample-data */
-export async function purgeSampleData(installationId: string): Promise<SampleDataActionResult & { deleted?: number }> {
+/**
+ * POST /api/v1/cloud/installations/:id/purge-sample-data
+ *
+ * `kept` is the control plane's count of the sample rows it left in place, in
+ * the self-hosted purge's shape: present only when rows stayed. A control plane
+ * that predates it never sends one.
+ */
+export async function purgeSampleData(
+  installationId: string,
+): Promise<SampleDataActionResult & { deleted?: number; kept?: KeptSampleRows }> {
   if (!installationId) return { ok: false, error: 'installation id required' };
   const base = getCloudBase() || SERVER_URL;
   try {
@@ -1015,7 +1023,12 @@ export async function purgeSampleData(installationId: string): Promise<SampleDat
       const { code, message } = readApiError(payload, res);
       return { ok: false, error: message, code };
     }
-    return { ok: true, deleted: Number(payload?.data?.deleted ?? 0) };
+    const kept = payload?.data?.kept;
+    return {
+      ok: true,
+      deleted: Number(payload?.data?.deleted ?? 0),
+      ...(typeof kept?.count === 'number' ? { kept: kept as KeptSampleRows } : {}),
+    };
   } catch (err: any) {
     return { ok: false, error: err?.message || 'Network error' };
   }

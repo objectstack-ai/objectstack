@@ -119,7 +119,7 @@ const de = {
       reseedAgain: 'Beispieldaten neu laden',
       purgeSampleData: 'Beispieldaten löschen',
       purgeConfirm: 'Die von diesem Paket erzeugten Beispieldatensätze löschen? Von Benutzern hinzugefügte Datensätze werden nie gelöscht, und ein Beispieldatensatz, von dem sie abhängen, bleibt erhalten. Verweist ein hinzugefügter Datensatz nur auf einen gelöschten Beispieldatensatz, wird dieser Verweis geleert.',
-      purgeConfirmCloud: 'Die von diesem Paket erzeugten Beispieldatensätze löschen? Datensätze, die Benutzer unter einem Beispieldatensatz hinzugefügt haben, können mit ihm gelöscht werden.',
+      purgeConfirmCloud: 'Die Beispieldaten dieser App löschen? Von Ihnen hinzugefügte Datensätze bleiben erhalten, ebenso die Beispieldatensätze, zu denen sie gehören.',
       purgeSuccess: '{{count}} Beispieldatensatz/-sätze entfernt.',
       purgeSuccess_one: '{{count}} Beispieldatensatz entfernt.',
       purgeSuccess_other: '{{count}} Beispieldatensätze entfernt.',
