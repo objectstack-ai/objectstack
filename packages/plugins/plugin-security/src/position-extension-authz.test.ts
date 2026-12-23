@@ -197,13 +197,14 @@ describe('[ADR-0168 M3, D4.7] scope 7 — the delegated-administration gate read
     businessUnit: 'east', includeSubtree: true, manageAssignments: true,
     assignablePermissionSets: ['crm_sales_user'],
   };
-  const gateOver = () => {
+  const DELEGATE = [{ name: 'east_admin', objects: {}, adminScope: SCOPE }];
+  const gateOver = (sets: unknown[] = DELEGATE, assignments: unknown[] = []) => {
     const rows: Record<string, unknown[]> = {
       sys_business_unit: [
         { id: 'bu_hq', name: 'hq', parent_business_unit_id: null, organization_id: ORG },
         { id: 'bu_east', name: 'east', parent_business_unit_id: 'bu_hq', organization_id: ORG },
       ],
-      sys_user_position: [], sys_user: [],
+      sys_user_position: assignments, sys_user: [],
       // The assignee is a member of the delegate's unit: these pins judge the position.
       sys_business_unit_member: [{ id: 'm_1', business_unit_id: 'bu_east', user_id: 'u_east_1' }],
     };
@@ -218,7 +219,7 @@ describe('[ADR-0168 M3, D4.7] scope 7 — the delegated-administration gate read
     });
     (engine as any).find = async (object: string, opts: any) => (rows[object] ?? []).filter((r) => matches(r, opts?.where));
     (engine as any).findOne = async (object: string, opts: any) => (rows[object] ?? []).filter((r) => matches(r, opts?.where))[0] ?? null;
-    return new DelegatedAdminGate({ ql: engine as any, resolveSets: async () => [{ name: 'east_admin', objects: {}, adminScope: SCOPE }] as any });
+    return new DelegatedAdminGate({ ql: engine as any, resolveSets: async () => sets as any });
   };
   const assign = (position: string) => gateOver().assert({
     object: 'sys_user_position',
@@ -257,6 +258,38 @@ describe('[ADR-0168 M3, D4.7] scope 7 — the delegated-administration gate read
     boot(undefined, CRM_POSITIONS, false);
     await expect(assign('crm_sales_rep')).resolves.toBeUndefined();
   });
+
+  it.each(['organization_admin', 'organization_admin_no_bypass'])(
+    'D4.7: an organization administrator (%s) assigns, removes and is offered only a position whose adjustment can be read',
+    async (name) => {
+      const context = { userId: 'u_org_admin', organizationId: ORG };
+      const row = { id: 'up_1', user_id: 'u_east_1', position: 'crm_sales_rep', organization_id: ORG };
+      const gate = () => gateOver([{ name, objects: { '*': { allowRead: true } } }], [row]);
+      const insert = () => gate().assert({
+        object: 'sys_user_position', operation: 'insert', data: { user_id: 'u_east_1', position: 'crm_sales_rep' }, context,
+      });
+      const remove = () => gate().assert({
+        object: 'sys_user_position', operation: 'delete', options: { where: { id: 'up_1' } }, context,
+      });
+      const outcome = (write: Promise<void>) => write.then(() => 'admitted', (e: any) => [e.status, e.code, String(e.message).includes("position_extension 'crm_sales_rep'")]);
+      const answers = async () => ({
+        insert: await outcome(insert()),
+        remove: await outcome(remove()),
+        offered: (await gate().describeDelegableScope([{ name, objects: {} }] as any, context)).assignablePositions.sort(),
+      });
+
+      boot(undefined, CRM_POSITIONS, false);
+      storeRow('crm_sales_rep', { extend: 'crm_sales_rep', addSets: 'not-a-list' });
+      const refused = [503, 'SERVICE_UNAVAILABLE', true];
+      expect(await answers()).toEqual({ insert: refused, remove: refused, offered: ['crm_finance_approver', 'crm_sales_manager'] });
+
+      // Control: the same position with no row is inside the organization boundary.
+      boot(undefined, CRM_POSITIONS, false);
+      expect(await answers()).toEqual({
+        insert: 'admitted', remove: 'admitted', offered: ['crm_finance_approver', 'crm_sales_manager', 'crm_sales_rep'],
+      });
+    },
+  );
 });
 
 describe('[ADR-0168 D3.2, S44] scope 6 — a position_extension row is not a security catalog overlay', () => {

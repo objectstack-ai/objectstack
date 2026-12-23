@@ -893,11 +893,11 @@ export interface MetadataHistoryOptions {
   limit?: number;
   /**
    * The package whose versions to read (`?package=`, the `layered()`
-   * spelling). For a type stored per `(package, name)` the server numbers a
+   * spelling). For a type these doors address by package the server numbers a
    * name's versions across every holder; naming the package reads only that
    * holder's, and a bare read of a name two holders hold is refused `409`
    * naming every holder. On every other type both doors refuse it `400`:
-   * send it only for a type `isPackageSlottedMetaType` (`@objectstack/spec/api`)
+   * send it only for a type `isPackageAddressedHistoryMetaType` (`@objectstack/spec/api`)
    * answers true for.
    */
   packageId?: string;
@@ -1087,6 +1087,31 @@ function isMetaItemEnvelope(
 }
 
 /**
+ * The HTTP cache mode of the metadata reads the server can confirm
+ * (objectstack#43257): the type list (`GET /meta`), a type's list
+ * (`GET /meta/:type`) and an item (`GET /meta/:type/:name`).
+ *
+ * `no-cache` is NOT a reuse window: the browser may keep the answer, and it
+ * asks the server about it on every use. An answer that did not change comes
+ * back as a `304` with no body; anything else comes back whole. That is right
+ * only where the server's `ETag` covers everything the answer depends on, and
+ * on these three it covers the body served: who asks, the active
+ * organization, their permissions, the language, every query parameter, and
+ * every save, draft, publish and delete
+ * (`packages/rest/src/meta-revalidated-reads-43257.test.ts`).
+ *
+ * Every other GET of this client says `no-store` where it fetches. `_drafts`,
+ * `layers`, `diagnostics`, `references`, `diff`, `history` and `audit` are
+ * served with no `ETag`, so there is nothing to confirm. ONE flow is served
+ * with the automation engine's verdict (`registration`) beside the document
+ * and outside its tag, so the server answers that read in full every time and
+ * a kept copy would save nothing; the flow LIST has its verdicts inside the
+ * tag. ⛔ Do not give this mode to a read before its route issues a tag over
+ * the whole body it serves.
+ */
+const CONFIRM_ON_USE: RequestCache = 'no-cache';
+
+/**
  * Metadata GETs currently on the wire, per transport (objectui#11797).
  *
  * Keyed by the `fetch` a client was built with, not by the client: the console
@@ -1227,10 +1252,11 @@ export class MetadataClient {
    * ⛔ Not a response cache, deliberately — the rules `findOne` keeps on the
    * data adapter (objectui#11699):
    *  - the entry goes the moment the read settles, so a call made after an
-   *    answer always reaches the network (there is no reuse window: a client
+   *    answer always reaches the server (there is no reuse window: a client
    *    cannot see every write that changes metadata, an agent's server-side
    *    edits among them, and a window would answer the read after such a write
-   *    with the state from before it);
+   *    with the state from before it). The browser's stored copy is no window
+   *    either: the server confirms it on each use ({@link CONFIRM_ON_USE});
    *  - a rejection reaches every caller already waiting and is not remembered;
    *  - a write sent through the same transport drops every pending read when
    *    it lands (see {@link sendWrite}), so a read asked after a save or a
@@ -1274,7 +1300,7 @@ export class MetadataClient {
   /** List all registered metadata types (returns the registry rows). */
   async listTypes(): Promise<unknown[]> {
     return this.shareRead('listTypes', this.base, async () => {
-      const res = await this.fetchImpl(this.base, { method: 'GET', headers: this.headers, cache: 'no-store' });
+      const res = await this.fetchImpl(this.base, { method: 'GET', headers: this.headers, cache: CONFIRM_ON_USE });
       if (!res.ok) throw await parseError(res);
       const data = await res.json();
       if (Array.isArray(data)) return data;
@@ -1313,8 +1339,10 @@ export class MetadataClient {
     if (this.previewDrafts) params.push('preview=draft');
     const qs = params.length ? `?${params.join('&')}` : '';
     const url = `${this.base}/${encodeURIComponent(type)}${qs}`;
+    // `list('_drafts')` reads the draft ledger, which carries no `ETag`.
+    const cache = type === '_drafts' ? 'no-store' : CONFIRM_ON_USE;
     return this.shareRead('list', url, async (): Promise<MetadataListAnswer<T>> => {
-      const res = await this.fetchImpl(url, { method: 'GET', headers: this.headers, cache: 'no-store' });
+      const res = await this.fetchImpl(url, { method: 'GET', headers: this.headers, cache });
       if (!res.ok) throw await parseError(res);
       const data = await res.json();
       if (Array.isArray(data)) return { items: data as T[] };
@@ -1401,8 +1429,9 @@ export class MetadataClient {
     if (options.callerPackage) params.push(`callerPackage=${encodeURIComponent(options.callerPackage)}`);
     const qs = params.length ? `?${params.join('&')}` : '';
     const url = `${this.base}/${encodeURIComponent(type)}/${encodeURIComponent(name)}${qs}`;
+    const cache = type === 'flow' || type === 'flows' ? 'no-store' : CONFIRM_ON_USE;
     return this.shareRead('readItemResponse', url, async () => {
-      const res = await this.fetchImpl(url, { method: 'GET', headers: this.headers, cache: 'no-store' });
+      const res = await this.fetchImpl(url, { method: 'GET', headers: this.headers, cache });
       if (res.status === 404) return null;
       if (!res.ok) throw await parseError(res);
       return (await res.json()) as T;
@@ -2206,7 +2235,7 @@ export class MetadataClient {
    * restored into, as `history()`'s does: the version must be that holder's
    * (`404` otherwise), and a bare rollback of a name two holders hold is
    * refused `409` naming every holder, with no row written. As with
-   * `history()`, only for a type `isPackageSlottedMetaType` answers true for:
+   * `history()`, only for a type `isPackageAddressedHistoryMetaType` answers true for:
    * every other type refuses it `400`.
    */
   async rollback<T = unknown>(

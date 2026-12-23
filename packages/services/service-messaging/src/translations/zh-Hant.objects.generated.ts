@@ -188,6 +188,10 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       error: {
         label: "錯誤"
       },
+      record_change_chain: {
+        label: "記錄變更鏈",
+        help: "有多少次由記錄變更觸發的流程執行一路引出了這次傳送，以及其中最近的幾個流程。沒有這類執行時為空。"
+      },
       created_at: {
         label: "建立時間"
       },
@@ -431,6 +435,10 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       error: {
         label: "錯誤",
         help: "此列為何不是已送達的呼叫：最後一次傳輸錯誤，或——在嘗試次數為 0 的列上——此傳送為何始終無法備妥。"
+      },
+      record_change_chain: {
+        label: "記錄變更鏈",
+        help: "有多少次由記錄變更觸發的流程執行一路引出了這次傳送，以及其中最近的幾個流程。沒有這類執行時為空。"
       },
       created_at: {
         label: "建立時間"

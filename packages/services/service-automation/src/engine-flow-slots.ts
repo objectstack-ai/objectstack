@@ -231,7 +231,8 @@ export class FlowSlotsModule {
     /**
      * [ADR-0150 D4, #31696] The key `name`'s registration is filed under,
      * creating the slot when it is new. A package's body goes in its own slot
-     * (taking over a package-less one: D4, that flow is its customization); a
+     * (taking over a package-less one: D4, that flow is its customization,
+     * unless it is another package's own stored flow); a
      * second package's slot moves the incumbent's records to its qualified
      * key ({@link moveFlowRecords}). A body no package holds goes in the
      * name's one slot, and throws, with nothing changed, over two (nothing
@@ -262,8 +263,13 @@ export class FlowSlotsModule {
         }
         const packageless = this.flowSlots.keyOf(name, null);
         if (packageless !== undefined) {
-            this.flowSlots.adopt(packageless, packageId);
-            return packageless;
+            // [#42773] A package's own stored flow sits in the package-less
+            // slot while it is alone. A second package's flow is no
+            // customization of it: the slot, with its runs, becomes the first
+            // package's, and the second gets a slot of its own below.
+            const stored = this.storedFlowPackage(packageless);
+            this.flowSlots.adopt(packageless, stored ?? packageId);
+            if (stored === null || stored === packageId) return packageless;
         }
         const incumbents = this.flowSlots.slotsOf(name);
         const incumbent = incumbents.length === 1 ? incumbents[0].packageId : null;

@@ -57,6 +57,7 @@ import { t, tFormat, translateMetadataType } from '../metadata-admin/i18n.js';
 import { envelopeData, envelopeRefused } from '../setup/packagedFlows.js';
 import { apiBase } from '../../utils/apiBase.js';
 import { createAuthenticatedFetch } from '@object-ui/auth';
+import { flowDoorPath } from './packages-io.js';
 
 /** The console's authenticated fetch: the stored bearer token beside the session cookie. */
 function authFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
@@ -91,18 +92,20 @@ export function flowCloneNoticeText(copy: Pick<FlowCopied, 'notice' | 'noticeCod
 type FlowNewSimilarOutcome = { ok: true; copy: FlowCopied } | { ok: false; message: string };
 
 /**
- * `POST /automation/<name>/clone` with EXACTLY the members the clone body
+ * `POST /automation/<flow>/clone`, the flow addressed by its package
+ * ({@link flowDoorPath}), with EXACTLY the members the clone body
  * declares (`CloneFlowRequestSchema`, closed): `name`, `label`, and `package`
  * only when the pillar names a target. Never throws: a refusal comes back as
  * the server's sentence, read by `actionErrorDetail` like the toggle door's.
  */
 async function requestFlowNewSimilar(
-  source: string,
+  source: { name: string; packageId: string | undefined },
   body: { name: string; label: string; package?: string },
   fallbacks: { http: (status: number) => string; network: string },
 ): Promise<FlowNewSimilarOutcome> {
   try {
-    const res = await authFetch(`${apiBase()}/automation/${encodeURIComponent(source)}/clone`, {
+    const path = await flowDoorPath(source.name, source.packageId);
+    const res = await authFetch(`${apiBase()}/automation/${path}/clone`, {
       method: 'POST',
       credentials: 'include',
       headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
@@ -154,12 +157,14 @@ export interface FlowItemMenu {
 }
 
 /**
- * `label` is the flow's display label; `disabled` holds the menu's actions
+ * `packageId` is the package whose flow is open, `label` the flow's display
+ * label; `disabled` holds the menu's actions
  * while a save is in flight. `onDelete` draws Delete flow (a writable
  * package's flow); `newSimilar` draws New similar.
  */
-export function useFlowItemMenu({ name, label, locale, disabled, onDelete, newSimilar }: {
+export function useFlowItemMenu({ name, packageId, label, locale, disabled, onDelete, newSimilar }: {
   name: string;
+  packageId: string;
   label: string;
   locale: string;
   disabled?: boolean;
@@ -189,7 +194,7 @@ export function useFlowItemMenu({ name, label, locale, disabled, onDelete, newSi
     if (!newSimilar) return;
     setCopy({ ...draft, busy: true, refusal: null });
     const outcome = await requestFlowNewSimilar(
-      name,
+      { name, packageId },
       { name: draft.name.trim(), label: draft.label.trim(), ...(newSimilar.target ? { package: newSimilar.target } : {}) },
       {
         http: (status) => tFormat('engine.studio.auto.newSimilar.failedHttp', locale, { status }),

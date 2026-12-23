@@ -40,7 +40,7 @@
  * export was added anywhere, so the published surface does not move.
  */
 
-import { answerVariesByLanguage, LOCALIZED_ANSWER_VARY } from '@objectstack/types';
+import { answerVariesByLanguage, applyRetryAfter, LOCALIZED_ANSWER_VARY } from '@objectstack/types';
 import { logUnexpectedRouteError, mapDataError } from './error-response.js';
 import { refuseRepeatedQueryParams } from './query-multiplicity.js';
 import { refuseUnknownQueryParams } from './query-allowlist.js';
@@ -134,6 +134,7 @@ export function registerSearchEndpoints(this: SearchRouteHost, basePath: string)
                 // the answer says it varies by `Accept-Language` when it carries
                 // one (`answerVariesByLanguage`, `@objectstack/types`).
                 if (answerVariesByLanguage(mapped.body)) res.header('Vary', [LOCALIZED_ANSWER_VARY]);
+                applyRetryAfter(res, mapped.body);
                 res.status(mapped.status).json(mapped.body);
             }
         },

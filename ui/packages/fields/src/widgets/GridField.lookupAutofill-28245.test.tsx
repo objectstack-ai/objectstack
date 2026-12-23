@@ -80,7 +80,7 @@ describe('lookupAutofillPatch with declared lookupAutofill pairs (objectstack#28
   });
 
   it('control: with no declared pair the patch is the same-named copy', () => {
-    expect(lookupAutofillPatch(cols, cols[0], widget, { row: { unit_price: 10 } })).toEqual(lookupAutofillPatch(cols, cols[0], widget));
+    expect(lookupAutofillPatch(cols, cols[0], widget, { row: { unit_price: null } })).toEqual(lookupAutofillPatch(cols, cols[0], widget));
     expect(lookupAutofillPatch(cols, cols[0], widget)).toEqual({ product: 'p1', description: 'Standard widget', unit_price: 29.99 });
   });
 });
@@ -480,7 +480,10 @@ describe('cross-currency pick follow-ups: a re-pick over a filled cell, and a co
   });
 
   describe('through the grid', () => {
-    const ROWS = [{ id: 'p1', name: 'Euro widget', description: 'Euro widget', currency_code: 'EUR', unit_price: 100 }];
+    const ROWS = [
+      { id: 'p1', name: 'Euro widget', description: 'Euro widget', currency_code: 'EUR', unit_price: 100 },
+      { id: 'p2', name: 'Yen widget', description: 'Yen widget', currency_code: 'JPY', unit_price: 80 },
+    ];
     const ds = {
       getObjectSchema: vi.fn(async () => ({
         name: 'product',
@@ -522,15 +525,15 @@ describe('cross-currency pick follow-ups: a re-pick over a filled cell, and a co
     }
     const rowsNow = () => JSON.parse(screen.getByTestId('rows').textContent || '[]');
 
-    async function pickProduct(): Promise<void> {
+    async function pickProduct(name = 'Euro widget'): Promise<void> {
       await waitFor(() => expect(ds.getObjectSchema).toHaveBeenCalled());
       await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
       await act(async () => {
         fireEvent.click(screen.getAllByTestId('lookup-trigger')[0]);
       });
       const option = await waitFor(() => {
-        const el = screen.getAllByRole('option').find((o) => (o.getAttribute('title') ?? o.textContent ?? '').includes('Euro widget'));
-        if (!el) throw new Error('Euro widget not offered');
+        const el = screen.getAllByRole('option').find((o) => (o.getAttribute('title') ?? o.textContent ?? '').includes(name));
+        if (!el) throw new Error(`${name} not offered`);
         return el;
       }, { timeout: 3000 });
       await act(async () => {
@@ -554,7 +557,9 @@ describe('cross-currency pick follow-ups: a re-pick over a filled cell, and a co
     });
 
     it('a pick over a filled cell in another currency keeps the earlier price and says so, until the cell is edited', async () => {
-      render(<Line columns={drawn.filter((c) => c.name !== 'currency_code')} currency={{ unit_price: 'JPY' }} line={{ unit_price: 80 }} />);
+      render(<Line columns={drawn.filter((c) => c.name !== 'currency_code')} currency={{ unit_price: 'JPY' }} />);
+      await pickProduct('Yen widget');
+      await waitFor(() => expect(rowsNow()[0].unit_price).toBe(80));
       await pickProduct();
       await waitFor(() => expect(rowsNow()[0]).toMatchObject({ product: 'p1', description: 'Euro widget' }));
       expect(rowsNow()[0].unit_price).toBe(80);
@@ -564,6 +569,13 @@ describe('cross-currency pick follow-ups: a re-pick over a filled cell, and a co
       // Once somebody writes the cell, the note has said what it had to say.
       fireEvent.change(screen.getAllByLabelText('Unit Price')[0], { target: { value: '9000' } });
       await waitFor(() => expect(rowsNow()[0].unit_price).toBe(9000));
+      expect(screen.queryByTestId('line-items-autofill-withheld-0')).toBeNull();
+    });
+
+    it('a price a person typed stays with no note: the pick had nothing to write there (objectstack#43252)', async () => {
+      render(<Line columns={drawn.filter((c) => c.name !== 'currency_code')} currency={{ unit_price: 'JPY' }} line={{ unit_price: 70 }} />);
+      await pickProduct();
+      await waitFor(() => expect(rowsNow()[0]).toMatchObject({ product: 'p1', unit_price: 70 }));
       expect(screen.queryByTestId('line-items-autofill-withheld-0')).toBeNull();
     });
 
@@ -581,7 +593,10 @@ describe('a same-edit currency change keeps a line’s amounts and says so (obje
   // A product priced in its own code (EUR); a line whose price follows its
   // header's currency, which the host hands over per column.
   const recordPrice = { type: 'currency', currencyConfig: { currencyMode: 'record' as const, currencyField: 'currency_code' } };
-  const ROWS = [{ id: 'p1', name: 'Euro widget', description: 'Euro widget', currency_code: 'EUR', unit_price: 100 }];
+  const ROWS = [
+    { id: 'p1', name: 'Euro widget', description: 'Euro widget', currency_code: 'EUR', unit_price: 100 },
+    { id: 'p2', name: 'Dollar widget', description: 'Dollar widget', currency_code: 'USD', unit_price: 80 },
+  ];
   const ds = {
     getObjectSchema: vi.fn(async () => ({
       name: 'product',
@@ -598,8 +613,8 @@ describe('a same-edit currency change keeps a line’s amounts and says so (obje
     { name: 'description', type: 'text' as const },
     { name: 'unit_price', type: 'currency' as const, label: 'Unit Price' },
   ];
-  function Line({ header, line }: { header: string; line?: Record<string, unknown> }) {
-    const [rows, setRows] = React.useState<Record<string, unknown>[]>([{ product: null, description: null, unit_price: null, ...line }]);
+  function Line({ header }: { header: string }) {
+    const [rows, setRows] = React.useState<Record<string, unknown>[]>([{ product: null, description: null, unit_price: null }]);
     return (
       <LocalizationProvider value={{ currency: 'USD' }}>
         <SchemaRendererContext.Provider value={{ dataSource: ds } as never}>
@@ -610,21 +625,21 @@ describe('a same-edit currency change keeps a line’s amounts and says so (obje
     );
   }
   const rowsNow = () => JSON.parse(screen.getByTestId('rows').textContent || '[]');
-  async function pickProduct(): Promise<void> {
+  async function pickProduct(name = 'Euro widget'): Promise<void> {
     await waitFor(() => expect(ds.getObjectSchema).toHaveBeenCalled());
     await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
     await act(async () => {
       fireEvent.click(screen.getAllByTestId('lookup-trigger')[0]);
     });
     const option = await waitFor(() => {
-      const el = screen.getAllByRole('option').find((o) => (o.getAttribute('title') ?? o.textContent ?? '').includes('Euro widget'));
-      if (!el) throw new Error('Euro widget not offered');
+      const el = screen.getAllByRole('option').find((o) => (o.getAttribute('title') ?? o.textContent ?? '').includes(name));
+      if (!el) throw new Error(`${name} not offered`);
       return el;
     }, { timeout: 3000 });
     await act(async () => {
       fireEvent.click(option);
     });
-    await waitFor(() => expect(rowsNow()[0]).toMatchObject({ product: 'p1', description: 'Euro widget' }));
+    await waitFor(() => expect(rowsNow()[0]).toMatchObject({ description: name }));
   }
   const copiedNote = () => screen.queryByTestId('line-items-autofill-copied-0');
   const withheldNote = () => screen.queryByTestId('line-items-autofill-withheld-0');
@@ -675,7 +690,9 @@ describe('a same-edit currency change keeps a line’s amounts and says so (obje
   });
 
   it('branch B over a cell that still holds an earlier value: the note says to clear it, then pick again', async () => {
-    const view = render(<Line header="USD" line={{ unit_price: 80 }} />);
+    const view = render(<Line header="USD" />);
+    await pickProduct('Dollar widget');
+    expect(rowsNow()[0].unit_price).toBe(80);
     await pickProduct();
     expect(withheldNote()?.textContent).toContain('Unit Price still holds its earlier value.');
 

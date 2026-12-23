@@ -29,8 +29,7 @@ import {
 import { ChevronDown } from 'lucide-react';
 import { toast } from 'sonner';
 import { useMetadataClient } from '../../metadata-admin/useMetadata.js';
-import { isZhLocale } from '../../metadata-admin/schema-field-label.js';
-import { fill, positionsCopy, usePositionsCopy } from './positionsCopy.js';
+import { fill, positionsCopy, sentenceGap, usePositionsCopy } from './positionsCopy.js';
 import {
   holderCountOf,
   isBuiltinIdentityPosition,
@@ -107,12 +106,11 @@ function introOf(
  * against a splat route's whole match, so they are not used here.
  */
 /**
- * Join whole sentences into one paragraph the way the locale writes them:
- * English puts a space after each full stop, Chinese (whose 「。」 already
- * closes the sentence) puts none. Empty parts are dropped.
+ * Join whole sentences into one paragraph the way the locale writes them
+ * ({@link sentenceGap}). Empty parts are dropped.
  */
 export function joinSentences(locale: string, sentences: readonly string[]): string {
-  return sentences.filter(Boolean).join(isZhLocale(locale) ? '' : ' ');
+  return sentences.filter(Boolean).join(sentenceGap(locale));
 }
 
 /**

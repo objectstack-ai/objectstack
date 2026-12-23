@@ -4494,9 +4494,6 @@ export class SqlDriver implements IDataDriver {
   }
 
   /**
-   * Batch-initialise tables from an array of object definitions.
-   */
-  /**
    * DDL-free metadata registration for a federated (external) object — the
    * read-path counterpart to {@link initObjects} (ADR-0015 federation).
    *
@@ -4506,9 +4503,8 @@ export class SqlDriver implements IDataDriver {
    * instead of its remote table. This populates the same coercion maps (keyed
    * by OBJECT name, matching formatInput/formatOutput/coerceFilterValue) and
    * records the physical remote table (`external.remoteName`, optionally
-   * `external.remoteSchema`) so {@link getBuilder} targets it — WITHOUT running
-   * any DDL (createTable/alterTable/columnInfo). Keep the field-classification
-   * below in sync with initObjects() if the field-type -> storage mapping changes.
+   * `external.remoteSchema`) so {@link getBuilder} targets it, WITHOUT any DDL. Registering again replaces
+   * the whole binding. Keep the field classification in sync with initObjects().
    */
   registerExternalObject(schema: {
     name: string;
@@ -4530,6 +4526,8 @@ export class SqlDriver implements IDataDriver {
     const readMediaFields = () => this.mediaFields;
     const readNumericFields = () => this.numericFields;
     const readNumericValueFields = () => this.numericValueFields;
+    const readMssqlGuidColumnsByObject = () => this.mssqlGuidColumnsByObject;
+    const readMssqlPagingKeyByObject = () => this.mssqlPagingKeyByObject;
     const readObjectByPhysicalTable = () => this.objectByPhysicalTable;
     const readOracleRawUuidFieldsByObject = () => this.oracleRawUuidFieldsByObject;
     const readPhysicalSchemaByObject = () => this.physicalSchemaByObject;
@@ -4553,6 +4551,8 @@ export class SqlDriver implements IDataDriver {
       get mediaFields() { return readMediaFields(); },
       get numericFields() { return readNumericFields(); },
       get numericValueFields() { return readNumericValueFields(); },
+      get mssqlGuidColumnsByObject() { return readMssqlGuidColumnsByObject(); },
+      get mssqlPagingKeyByObject() { return readMssqlPagingKeyByObject(); },
       get objectByPhysicalTable() { return readObjectByPhysicalTable(); },
       get oracleRawUuidFieldsByObject() { return readOracleRawUuidFieldsByObject(); },
       get physicalSchemaByObject() { return readPhysicalSchemaByObject(); },
@@ -5484,7 +5484,7 @@ export class SqlDriver implements IDataDriver {
   }
 
   /**
-   * Diff one table's metadata (fields + indexes) against its physical schema.
+   * Diff one table's metadata (fields + indexes) against its physical schema: `columns` when the caller holds a current read, else a fresh one.
    *
    * `declaredIndexes` is authoritative and complete: `undefined` means the
    * object declares none, NOT "look it up". Every caller already holds the
@@ -5494,7 +5494,7 @@ export class SqlDriver implements IDataDriver {
   protected detectTableDrift(
     tableName: string,
     fields: Record<string, any>,
-    declaredIndexes?: any[],
+    declaredIndexes?: any[], columns?: IntrospectedColumn[],
   ): Promise<ManagedDriftEntry[]> {
     // [#25521 cut 10] The body moved to `sql-driver-schema-sync.ts` (see `SchemaSyncHost`).
     const readDialectName = () => this.dialectName;
@@ -5507,7 +5507,7 @@ export class SqlDriver implements IDataDriver {
       resolveTenantField: (...a) => this.resolveTenantField(...a),
       varcharColumnChars: (...a) => this.varcharColumnChars(...a),
     };
-    return detectTableDrift.call(host, tableName, fields, declaredIndexes);
+    return detectTableDrift.call(host, tableName, fields, declaredIndexes, columns);
   }
 
   /**
@@ -5701,7 +5701,7 @@ export class SqlDriver implements IDataDriver {
   protected reconcileAndWarnDrift(
     tableName: string,
     fields: Record<string, any>,
-    declaredIndexes?: any[],
+    declaredIndexes?: any[], columns?: IntrospectedColumn[],
   ): Promise<void> {
     // [#25521 cut 10] The body moved to `sql-driver-schema-sync.ts` (see `SchemaSyncHost`).
     const readAutoMigrate = () => this.autoMigrate;
@@ -5721,7 +5721,7 @@ export class SqlDriver implements IDataDriver {
       get logger() { return readLogger(); },
       get schemaMode() { return readSchemaMode(); },
     };
-    return reconcileAndWarnDrift.call(host, tableName, fields, declaredIndexes);
+    return reconcileAndWarnDrift.call(host, tableName, fields, declaredIndexes, columns);
   }
 
   /**
@@ -9267,7 +9267,7 @@ export class SqlDriver implements IDataDriver {
     const readIsMssql = () => this.isMssql;
     const host: ThisParameterType<typeof introspectColumns> = {
       get isMssql() { return readIsMssql(); },
-      introspectColumnOrder: (...a) => this.introspectColumnOrder(...a),
+      introspectColumnOrder: (...a) => this.introspectColumnOrder(...a), isMysql: this.isMysql, isPostgres: this.isPostgres,
       get isSqlite() { return readIsSqlite(); },
       get knex() { return readKnex(); },
     };
@@ -9835,7 +9835,7 @@ export class SqlDriver implements IDataDriver {
       ensureRotation: (...a) => driver.ensureRotation(...a),
       ensureSequencesTable: (...a) => driver.ensureSequencesTable(...a),
       get fractionalNumericFields() { return driver.fractionalNumericFields; },
-      isJsonField: (...a) => driver.isJsonField(...a),
+      introspectColumns: (...a) => driver.introspectColumns(...a), isJsonField: (...a) => driver.isJsonField(...a), // [#43505]
       get isMysql() { return driver.isMysql; },
       get jsonFields() { return driver.jsonFields; },
       get knex() { return driver.knex; },
@@ -9953,7 +9953,7 @@ export class SqlDriver implements IDataDriver {
       get fileColumnsMoved() { return driver.fileColumnsMoved; },
       get isMssql() { return driver.isMssql; },
       get isMysql() { return driver.isMysql; },
-      get isOracle() { return driver.isOracle; },
+      get isOracle() { return driver.isOracle; }, get knex() { return driver.knex; }, // the map's names, exact or not
       get isSqlite() { return driver.isSqlite; },
       get jsonFields() { return driver.jsonFields; },
       get mediaFields() { return driver.mediaFields; },
