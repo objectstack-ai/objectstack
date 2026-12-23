@@ -237,7 +237,7 @@ org / user / transaction. Methods:
 
 | Method | Capability | Call |
 |:-|:-|:-|
-| `find(opts)` | `api.read` | `find({ where: { … }, fields, sort, limit })` → array |
+| `find(opts)` | `api.read` | `find({ where: { … }, fields, orderBy, limit })` → array |
 | `findOne(opts)` | `api.read` | `findOne({ where: { id } })` → record \| `null` — needs a predicate or an `orderBy`, see below |
 | `count(opts)` | `api.read` | `count({ where: { … } })` → number |
 | `insert(data)` | `api.write` | `insert({ … })` |
@@ -485,28 +485,25 @@ const orgOf = (ctx: HookContext) => ctx.user?.organizationId ?? ctx.session?.org
 // beforeInsert, afterInsert
 {
   name: 'Acme Corp',
-  industry: 'Technology',
-  ...
 }
 // beforeUpdate, afterUpdate
 {
   id: '123',
   status: 'active',
-  updated_at: '2026-04-13T10:00:00Z',
 }
 // beforeDelete, afterDelete
 {
   id: '123',
 }
-// beforeFind, afterFind
+// beforeFind, afterFind (`handler`; a `body` gets no `ast`)
 {
-  query: {
-    filter: { status: 'active' },
-    sort: [{ field: 'created_at', order: 'desc' }],
+  ast: { // QueryAST
+    object: 'account',
+    where: { status: 'active' },
+    orderBy: [{ field: 'created_at', order: 'desc' }],
     limit: 50,
-    offset: 0,
   },
-  options: { includeCount: true },
+  options: { ... }, // what the caller passed
 }
 ```
 
