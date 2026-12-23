@@ -37,7 +37,7 @@ const USER_SCHEMA = {
   fields: Object.fromEntries([...USER_FIELDS, EMPLOYEE_NUMBER].map((f) => [f.name, f])),
 };
 
-const FILE = 'Email\tEmployee Number\nada@example.com\t100234\nbob@example.com\t20260001';
+const FILE = 'Email\tEmployee Number\nada@example.com\tE-1001\nbob@example.com\t2026-0002';
 
 function pasteRows(text: string) {
   const evt = new Event('paste', { bubbles: true, cancelable: true }) as Event & {
@@ -63,7 +63,7 @@ async function openMapping(props: Partial<WizardProps>, file = FILE, host: unkno
 
 /** The mapping select of the column under this header. */
 const selectOf = (header: string) =>
-  within(screen.getByText(header).closest('tr')!).getByRole('combobox');
+  within(screen.getAllByText(header, { selector: 'td span' })[0].closest('tr')!).getByRole('combobox');
 
 async function choose(header: string, option: string) {
   fireEvent.pointerDown(selectOf(header), { button: 0, ctrlKey: false, pointerType: 'mouse' });
@@ -91,11 +91,11 @@ describe('a column of a field the wizard does not offer (objectstack#44197)', ()
   it('maps to its own field, with high confidence, when that field is offered', async () => {
     await openMapping({ dataSource: answering(USER_SCHEMA), fields: [...USER_FIELDS, EMPLOYEE_NUMBER] });
     expect(selectOf('Employee Number')).toHaveTextContent('Employee Number');
-    expect(screen.getByTestId('import-automatch-1')).toHaveTextContent('high');
+    expect(screen.getByTestId('import-automatch-1')).toHaveTextContent('High confidence');
   });
 
   it('a column that names no field of the object is still matched by likeness', async () => {
-    await openMapping({ dataSource: answering(USER_SCHEMA) }, 'Email\tContact Number\nada@example.com\t13800000000');
+    await openMapping({ dataSource: answering(USER_SCHEMA) }, 'Email\tContact Number\nada@example.com\t+86 138-0000-0000');
     expect(selectOf('Contact Number')).toHaveTextContent('Phone Number');
   });
 
@@ -135,7 +135,7 @@ describe('a column of a field the wizard does not offer (objectstack#44197)', ()
     expect(selectOf('Employee Number')).toHaveTextContent('Phone Number');
   });
 
-  it('a read that fails, or that no source can make, leaves the matching as it was', async () => {
+  it('a read that fails leaves the matching as it was', async () => {
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
     const dataSource = { getObjectSchema: vi.fn(async () => { throw new Error('offline'); }) };
     await openMapping({ dataSource });
