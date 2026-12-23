@@ -23,6 +23,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { resolveThrownHttpError } from '@objectstack/types';
+import type { CryptoContext, CryptoHandle, ICryptoProvider } from '@objectstack/spec/contracts';
+import { SysSecret } from '@objectstack/platform-objects/system';
 import { SysWebhook } from './sys-webhook.object.js';
 import { migrateLegacyWebhookSecrets } from './migrate-webhook-secrets.js';
 import { DEFAULT_ORGANIZATION_ID, installDefaultOrganization } from './default-organization.testkit.js';
@@ -38,13 +40,31 @@ afterEach(async () => {
   while (drivers.length) await drivers.pop()!.disconnect();
 });
 
+/** A reversible cipher, so the engine's encrypted signing-secret column runs for real. */
+function testCrypto(): ICryptoProvider {
+  let n = 0;
+  return {
+    async encrypt(plain: string, _ctx: CryptoContext): Promise<CryptoHandle> {
+      n += 1;
+      return { id: `sec_${n}`, kmsKeyId: 'local', alg: 'test-b64', version: 1, ciphertext: Buffer.from(plain, 'utf8').toString('base64') };
+    },
+    async decrypt(handle: CryptoHandle): Promise<string> { return Buffer.from(handle.ciphertext, 'base64').toString('utf8'); },
+    async rotateKey(handle: CryptoHandle): Promise<CryptoHandle> { return { ...handle, version: handle.version + 1 }; },
+    digest(plain: string): string { return `d:${plain.length}`; },
+    async keyedDigest(plain: string): Promise<string> { return `k:${plain.length}`; },
+  };
+}
+
+
 async function boot() {
   const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
   drivers.push(driver);
   const engine = new ObjectQL();
   engine.registerDriver(driver, true);
   await engine.init();
+  engine.registry.registerObject(SysSecret as any, 'test');
   engine.registry.registerObject(SysWebhook as any, 'test');
+  engine.setCryptoProvider(testCrypto());
   await engine.syncSchemas();
   await installDefaultOrganization(engine as any);
   return { engine, driver };
@@ -188,7 +208,10 @@ describe('sys_webhook: a webhook stored active with no trigger before the rule',
       triggers: null,
       definition_json: JSON.stringify({ secret: 'legacy_signing_secret' }),
     });
-    const result = await migrateLegacyWebhookSecrets(h.engine as any);
+    const warnings: unknown[] = [];
+    const logger = { warn: (...args: unknown[]) => warnings.push(args), info() {}, debug() {}, error() {} };
+    const result = await migrateLegacyWebhookSecrets(h.engine as any, logger as any);
+    expect(warnings).toEqual([]);
     expect(result).toEqual({ found: 1, migrated: 1, failed: 0 });
     expect(JSON.parse((await rowOf(h, id))?.definition_json ?? '{}')).not.toHaveProperty('secret');
   });
