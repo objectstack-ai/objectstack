@@ -164,17 +164,17 @@ const METADATA = {
   getItemsByType: () => [],
 } as any;
 
-function renderDetail() {
+function renderDetail({ pages = [] as unknown[], embedded = true } = {}) {
   return render(
     <MemoryRouter initialEntries={[`/app/demo/${OBJECT_NAME}/${RECORD_ID}`]}>
-      <MetadataCtx.Provider value={METADATA}>
+      <MetadataCtx.Provider value={{ ...METADATA, pages }}>
         <RecordDetailView
           dataSource={makeDataSource()}
           objects={OBJECTS}
           onEdit={() => {}}
           objectNameOverride={OBJECT_NAME}
           recordIdOverride={RECORD_ID}
-          embedded
+          embedded={embedded}
         />
       </MetadataCtx.Provider>
     </MemoryRouter>,
@@ -189,8 +189,8 @@ function recordPageHandlers() {
 }
 
 /** Render the view and hand back its ActionProvider handlers, spies cleared. */
-async function mountAndCaptureHandlers() {
-  renderDetail();
+async function mountAndCaptureHandlers(options?: Parameters<typeof renderDetail>[0]) {
+  renderDetail(options);
   await waitFor(() => expect(recordPageHandlers()).toBeTruthy());
   const handlers = recordPageHandlers()!;
   // Anything the mount itself fetched is not the dispatch under test.
@@ -292,5 +292,16 @@ describe("RecordDetailView modal dispatch — CLIENT-SIDE ONLY (objectstack#3959
     });
 
     expect(resolveTargetSpy.mock.calls).toEqual([['document', packageId]]);
+  });
+
+  it("asks for the target of a button written on the record page in that page's package (objectstack#43601)", async () => {
+    const page = { name: 'store_call', type: 'record', object: OBJECT_NAME, isDefault: true, regions: [{ name: 'main', components: [{ type: 'element:text', properties: { content: 'Call' } }] }], _packageId: 'com.acme.store' };
+    const handlers = await mountAndCaptureHandlers({ pages: [page], embedded: false });
+
+    await act(async () => {
+      await handlers.modal({ type: 'modal', target: 'document' });
+    });
+
+    expect(resolveTargetSpy.mock.calls).toEqual([['document', 'com.acme.store']]);
   });
 });
