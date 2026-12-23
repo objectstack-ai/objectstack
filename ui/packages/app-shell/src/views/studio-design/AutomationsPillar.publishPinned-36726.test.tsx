@@ -54,6 +54,8 @@ const server = vi.hoisted(() => ({
   activeVersions: new Map<string, string>(),
   drafts: new Map<string, { body: Record<string, unknown>; version: string }>(),
   servesPublishedVersion: true,
+  /** The draft write's 200 carries an advisory finding (objectstack#43060). */
+  advisesDraft: false,
   saves: [] as Array<{ name: string; body: Record<string, unknown>; ifMatch: string | undefined; ifNoneMatch: string | undefined }>,
   publishes: [] as Array<{ name: string; ifMatch: string | undefined; ifNoneMatch: string | undefined }>,
   seq: 0,
@@ -100,7 +102,7 @@ const mockClient = vi.hoisted(() => {
       const row = server.drafts.get(name);
       return row ? { type, name, item: copy(row.body), version: row.version } : null;
     }),
-    save: vi.fn(async (_type: string, name: string, item: unknown, options?: { ifMatch?: string; ifNoneMatch?: string }) => {
+    save: vi.fn(async (type: string, name: string, item: unknown, options?: { ifMatch?: string; ifNoneMatch?: string }) => {
       const body = copy(item) as Record<string, unknown>;
       server.saves.push({ name, body, ifMatch: options?.ifMatch, ifNoneMatch: options?.ifNoneMatch });
       const head = server.drafts.get(name)?.version ?? null;
@@ -109,6 +111,7 @@ const mockClient = vi.hoisted(() => {
       server.seq += 1;
       const version = `hmac-sha256:v${server.seq}`;
       server.drafts.set(name, { body, version });
+      if (server.advisesDraft) raiseDraftAdvisory(type, name);
       return { success: true, version, state: 'draft' };
     }),
     publish: vi.fn(async (_type: string, name: string, options?: { ifMatch?: string; ifNoneMatch?: '*' }) => {
@@ -145,10 +148,13 @@ vi.mock('@object-ui/react', async (importOriginal) => {
   const mod = await importOriginal<typeof import('@object-ui/react')>();
   return { ...mod, useAdapter: () => dataSource };
 });
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn(), dismiss: vi.fn() } }));
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn(), dismiss: vi.fn() } }));
 
+import { toast } from 'sonner';
+import { emitSaveAdvisories } from '../../providers/saveAdvisoryToast';
 import { AutomationsPillar } from './StudioDesignSurface';
 import { MetadataListCreateDialog } from '../metadata-admin/MetadataListCreateDialog';
+import { DRAFT_ADVISORY, advisoryT, raiseDraftAdvisory } from './__tests__/draftAdvisory-43060';
 import { createEmptyDataSource } from './__tests__/emptyDataSource';
 import { StudioSaveHarness, pressStudioSave } from './__tests__/studioSaveHarness';
 import { registerMetadataPreview } from '../metadata-admin/preview-registry';
@@ -174,10 +180,13 @@ beforeEach(() => {
   server.activeVersions.clear();
   server.drafts.clear();
   server.servesPublishedVersion = true;
+  server.advisesDraft = false;
   server.saves.length = 0;
   server.publishes.length = 0;
   server.seq = 0;
   for (const fn of Object.values(mockClient)) (fn as unknown as { mockClear: () => void }).mockClear();
+  vi.mocked(toast.success).mockClear();
+  vi.mocked(toast.warning).mockClear();
   window.confirm = vi.fn(() => true) as unknown as typeof window.confirm;
   // The `/automation/_status` probe, the action catalog and the run history read go through the global `fetch`.
   vi.stubGlobal('fetch', fetchSpy);
@@ -352,5 +361,96 @@ describe('Flows — a reload over a pending draft does not pin its publish to th
     expect(server.publishes.slice(publishesBefore).map((p) => p.ifMatch)).toEqual([LIVE]);
     expect(live().description).toBe('Theirs');
     expect(liveNodeLabel('start')).toBe('Start');
+  }, 30_000);
+});
+
+describe('Flows — a finding on the switch\'s draft waits for its publish (objectstack#43060)', () => {
+  const PUBLISHED = 'Published — the authoring check raised 1 advisory finding(s)';
+  const flowSwitch = () => screen.getByRole('switch');
+  const warnings = () => vi.mocked(toast.warning).mock.calls.map(([title]) => title);
+  const refused = () =>
+    Object.assign(new Error('The flow is refused.'), { status: 422, code: 'INVALID_METADATA' });
+
+  async function press(): Promise<void> {
+    await openFlow();
+    expect(flowSwitch()).toHaveAttribute('aria-checked', 'true');
+    fireEvent.click(flowSwitch());
+  }
+  const settled = () => waitFor(() => expect(flowSwitch()).not.toHaveAttribute('aria-disabled'), WAIT);
+
+  it('publish refused: only the refusal shows, and the switch goes back', async () => {
+    server.advisesDraft = true;
+    mockClient.publish.mockRejectedValueOnce(refused());
+    await press();
+    expect((await screen.findAllByText(/The flow is refused\./, undefined, WAIT)).length).toBeGreaterThan(0);
+    await settled();
+    expect(server.saves.map((s) => s.body.status)).toEqual(['obsolete']);
+    expect(mockClient.publish).toHaveBeenCalledTimes(1);
+    expect(warnings()).toEqual([]);
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(flowSwitch()).toHaveAttribute('aria-checked', 'true');
+    expect(server.drafts.size).toBe(0);
+  }, 30_000);
+
+  it.each([
+    ['says nothing of it', false],
+    ['announces it too', true],
+  ])('publish landed, its answer %s: the finding is told once, as published', async (_case, repeats) => {
+    server.advisesDraft = true;
+    if (repeats) {
+      mockClient.publish.mockImplementationOnce(async (type: string, name: string) => {
+        emitSaveAdvisories({ type, name, door: 'publish', mode: 'publish', advisories: [DRAFT_ADVISORY] }, advisoryT, toast);
+        return { success: true, version: 'hmac-sha256:next' };
+      });
+    }
+    await press();
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith(en('engine.studio.auto.disabledToast')), WAIT);
+    await settled();
+    expect(warnings()).toEqual([PUBLISHED]);
+    expect(flowSwitch()).toHaveAttribute('aria-checked', 'false');
+  }, 30_000);
+
+  it('no finding: the switch says only that it is off', async () => {
+    await press();
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith(en('engine.studio.auto.disabledToast')), WAIT);
+    await settled();
+    expect(warnings()).toEqual([]);
+    expect(live().status).toBe('obsolete');
+  }, 30_000);
+
+  it('the save refused: its refusal shows, nothing is published, and the switch goes back', async () => {
+    server.advisesDraft = true;
+    mockClient.save.mockRejectedValueOnce(refused());
+    await press();
+    expect((await screen.findAllByText(/The flow is refused\./, undefined, WAIT)).length).toBeGreaterThan(0);
+    await settled();
+    expect(warnings()).toEqual([]);
+    expect(server.publishes).toEqual([]);
+    expect(flowSwitch()).toHaveAttribute('aria-checked', 'true');
+  }, 30_000);
+
+  it('reload at the publish\'s conflict: the draft is taken back, and its finding with it', async () => {
+    server.advisesDraft = true;
+    await openFlow();
+    anotherWriterPublishes({ description: 'Theirs' });
+    fireEvent.click(flowSwitch());
+    fireEvent.click(await screen.findByTestId('draft-conflict-reload', undefined, WAIT));
+    await waitFor(() => expect(screen.queryByTestId('draft-conflict-dialog')).toBeNull(), WAIT);
+    await settled();
+    expect(warnings()).toEqual([]);
+    expect(server.drafts.size).toBe(0);
+    await waitFor(() => expect(flowSwitch()).toHaveAttribute('aria-checked', 'true'), WAIT);
+  }, 30_000);
+
+  it('reload at the save\'s conflict: no draft was written, so there is nothing to tell', async () => {
+    server.advisesDraft = true;
+    await openFlow();
+    server.drafts.set(FLOW.name, { body: JSON.parse(JSON.stringify(FLOW)), version: PENDING });
+    fireEvent.click(flowSwitch());
+    fireEvent.click(await screen.findByTestId('draft-conflict-reload', undefined, WAIT));
+    await waitFor(() => expect(screen.queryByTestId('draft-conflict-dialog')).toBeNull(), WAIT);
+    await settled();
+    expect(warnings()).toEqual([]);
+    expect(server.publishes).toEqual([]);
   }, 30_000);
 });
