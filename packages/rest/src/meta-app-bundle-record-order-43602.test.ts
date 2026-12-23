@@ -182,31 +182,31 @@ describe('[#43602] over the page sets of one object: the bundle opens what the w
     const shippedAs = (set: PageSet, objectName: string, appId: string, pageName: (p: string) => string) =>
         set.map(([p, extra]) => page(pageName(p), { object: objectName, ...extra, ...('apps' in extra ? { apps: [appId] } : {}) }));
 
+    // One server per set: a bundle reads the whole page list, so one server for every set would read a long one each time.
     it('one package', async () => {
-        const objects: any[] = [];
-        const pages: any[] = [];
-        const apps: any[] = [];
+        const wrong: string[] = [];
+        let movedByNavigation = 0;
         for (const set of sets) {
-            for (const nav of navigations) {
-                const n = objects.length;
+            const objects: any[] = [];
+            const pages: any[] = [];
+            const apps: any[] = [];
+            for (const [n, nav] of navigations.entries()) {
                 objects.push(object(`base_o${n}`));
                 pages.push(...shippedAs(set, `base_o${n}`, `app_${n}`, (p) => `${p}_${n}`));
                 apps.push(app(`app_${n}`, [navObject(`base_o${n}`), ...nav.map((p) => navPage(`${p}_${n}`))]));
             }
-        }
-        const host = await boot([manifest(BASE, { objects, pages, apps })]);
-        const listed = await host.pages();
-        const wrong: string[] = [];
-        let movedByNavigation = 0;
-        for (const n of objects.keys()) {
-            const res = await host.bundle(`app_${n}`);
-            const expected = opens(listed, `base_o${n}`, `app_${n}`);
-            const got = res.statusCode === 200 ? opens(itemsOf(res), `base_o${n}`, `app_${n}`) : `answered ${res.statusCode}`;
-            if (got !== expected) wrong.push(`app_${n}: ${got}, expected ${expected}`);
-            // What the navigation's pages in front would open, as the route answered before.
-            const named = navigations[n % navigations.length]!.map((p) => `${p}_${n}`);
-            const inFront = [...named.map((name) => listed.find((p) => p.name === name)).filter(Boolean), ...listed];
-            if (opens(inFront, `base_o${n}`, `app_${n}`) !== expected) movedByNavigation += 1;
+            const host = await boot([manifest(BASE, { objects, pages, apps })]);
+            const listed = await host.pages();
+            for (const [n, nav] of navigations.entries()) {
+                const [objectName, appId] = [`base_o${n}`, `app_${n}`];
+                const expected = opens(listed, objectName, appId);
+                const res = await host.bundle(appId);
+                const got = res.statusCode === 200 ? opens(itemsOf(res), objectName, appId) : `answered ${res.statusCode}`;
+                if (got !== expected) wrong.push(`[${set.map(([p]) => p)}] with [${nav}] named: ${got}, expected ${expected}`);
+                // What the navigation's pages in front would open, as the route answered before.
+                const inFront = [...nav.map((p) => listed.find((l) => l.name === `${p}_${n}`)).filter(Boolean), ...listed];
+                if (opens(inFront, objectName, appId) !== expected) movedByNavigation += 1;
+            }
         }
         expect(wrong).toEqual([]);
         // CONTROL: the sets hold apps whose navigation would move the page.
@@ -215,41 +215,37 @@ describe('[#43602] over the page sets of one object: the bundle opens what the w
 
     for (const [shared, order] of [[false, 'sales first'], [false, 'store first'], [true, 'sales first'], [true, 'store first']] as const) {
         it(`two packages, ${order}, ${shared ? 'one page name in both' : 'each page name in one'}`, async () => {
-            const objects: any[] = [];
-            const shipped = { sales: { apps: [] as any[], pages: [] as any[] }, store: { apps: [] as any[], pages: [] as any[] } };
-            for (const [i, a] of sets.entries()) {
-                for (const [j, b] of sets.entries()) {
-                    const n = objects.length;
-                    objects.push(object(`base_o${n}`));
-                    for (const [who, set] of [['sales', a], ['store', b]] as const) {
-                        const pageName = (owner: string) => (p: string) => (shared ? `${p}_${n}` : `${owner}_${p}_${n}`);
-                        // Each app names its own pages, and the other app's when the names differ.
-                        const nav = navigations[(i + j) % navigations.length]!;
-                        const other = who === 'sales' ? 'store' : 'sales';
-                        shipped[who].pages.push(...shippedAs(set, `base_o${n}`, `${who}_${n}`, pageName(who)));
-                        shipped[who].apps.push(app(`${who}_${n}`, [
-                            navObject(`base_o${n}`),
-                            ...nav.map((p, at) => navPage(pageName(at === 0 && n % 2 === 0 ? who : other)(p))),
-                        ]));
-                    }
-                }
-            }
-            const packages = [manifest(SALES, shipped.sales), manifest(STORE, shipped.store)];
-            const host = await boot([manifest(BASE, { objects }), ...(order === 'sales first' ? packages : packages.reverse())]);
-            const listed = await host.pages();
             const wrong: string[] = [];
             const answered = { 200: 0, 409: 0 };
-            for (const n of objects.keys()) {
-                for (const [who, packageId] of [['sales', SALES], ['store', STORE]] as const) {
-                    const appId = `${who}_${n}`;
-                    const opened = opens(listed, `base_o${n}`, appId);
-                    // Two pages of one name: the app ships the name, and the page that opens is the other app's.
-                    const needsTwo = opened !== undefined && !opened.endsWith(`@${packageId}`)
-                        && listed.some((p) => p._packageId === packageId && p.name === opened.split('@')[0]);
-                    const res = await host.bundle(appId);
-                    answered[res.statusCode as 200 | 409] += 1;
-                    const got = res.statusCode === 200 ? opens(itemsOf(res), `base_o${n}`, appId) : 'refused';
-                    if (got !== (needsTwo ? 'refused' : opened)) wrong.push(`${appId}: ${got}, expected ${needsTwo ? 'refused' : opened}`);
+            for (const [i, a] of sets.entries()) {
+                const objects: any[] = [];
+                const shipped = { sales: { apps: [] as any[], pages: [] as any[] }, store: { apps: [] as any[], pages: [] as any[] } };
+                for (const [n, b] of sets.entries()) {
+                    objects.push(object(`base_o${n}`));
+                    const pageName = (owner: string) => (p: string) => (shared ? `${p}_${n}` : `${owner}_${p}_${n}`);
+                    const nav = navigations[(i + n) % navigations.length]!;
+                    for (const [who, other, set] of [['sales', 'store', a], ['store', 'sales', b]] as const) {
+                        // The first page named is the app's own at every second object; every other one is the other app's.
+                        const named = nav.map((p, at) => navPage(pageName(at === 0 && (i + n) % 2 === 0 ? who : other)(p)));
+                        shipped[who].pages.push(...shippedAs(set, `base_o${n}`, `${who}_${n}`, pageName(who)));
+                        shipped[who].apps.push(app(`${who}_${n}`, [navObject(`base_o${n}`), ...named]));
+                    }
+                }
+                const packages = [manifest(SALES, shipped.sales), manifest(STORE, shipped.store)];
+                const host = await boot([manifest(BASE, { objects }), ...(order === 'sales first' ? packages : packages.reverse())]);
+                const listed = await host.pages();
+                for (const n of sets.keys()) {
+                    for (const [who, packageId] of [['sales', SALES], ['store', STORE]] as const) {
+                        const [objectName, appId] = [`base_o${n}`, `${who}_${n}`];
+                        const opened = opens(listed, objectName, appId);
+                        // Two pages of one name: the app ships the name, and the page that opens is the other app's.
+                        const needsTwo = opened !== undefined && !opened.endsWith(`@${packageId}`)
+                            && listed.some((p) => p._packageId === packageId && p.name === opened.split('@')[0]);
+                        const res = await host.bundle(appId);
+                        answered[res.statusCode as 200 | 409] += 1;
+                        const got = res.statusCode === 200 ? opens(itemsOf(res), objectName, appId) : 'refused';
+                        if (got !== (needsTwo ? 'refused' : opened)) wrong.push(`sets ${i} and ${n}, ${who}: ${got}, expected ${needsTwo ? 'refused' : opened}`);
+                    }
                 }
             }
             expect(wrong).toEqual([]);
