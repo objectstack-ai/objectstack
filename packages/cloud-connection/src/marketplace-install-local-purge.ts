@@ -76,9 +76,11 @@ import type { IObjectQLEngine } from '@objectstack/spec/contracts';
 import { SeedSchema, type ObjectDependencyGraphParsed } from '@objectstack/spec/data';
 import { SEED_WRITE_EXECUTION_CONTEXT } from '@objectstack/spec/kernel';
 import {
+    asRegistered,
     recordsDeletedWith,
     rowKey,
     seedRowsToKeep,
+    type RowRef,
     type SeedRowGuardEngine,
     type SeedRowKeepReason,
 } from './marketplace-install-local-purge-guard.js';
@@ -383,7 +385,7 @@ export type SampleDataCountInput = Omit<SeedRowMatchInput, 'firstOnly' | 'engine
 export async function countSeedRows(input: SampleDataCountInput): Promise<SampleDataCount> {
     const { engine, datasets, graph, organizationId, report, warn } = input;
     const match = await matchSeedRows({ engine, datasets, graph, organizationId, report });
-    const { keep, unread } = await seedRowsToKeep({ engine, rows: match.rows, report: warn });
+    const { keep, unread } = await seedRowsToKeep({ engine, rows: asRegistered(engine, match.rows), report: warn });
     for (const [row, why] of unread) warn?.(`${row}: what its delete would take along could not be read (${why})`);
     const kept = keptSampleRows(keep.values());
     return {
@@ -409,8 +411,7 @@ function describePurgeProblem(p: SeedMatchProblem): string {
 
 /**
  * Delete the rows `datasets` seeded, in scope, through `engine`: the rows
- * {@link matchSeedRows} identifies, child before parent, less the ones
- * {@link seedRowsToKeep} keeps.
+ * {@link matchSeedRows} identifies, handed to {@link deleteSampleRows}.
  *
  * Never throws for a per-record or per-object failure — each is counted into
  * `errors` and reported through `warn`, so one refused row does not strand the
@@ -425,16 +426,46 @@ export async function purgeSeedRows(input: SamplePurgeInput): Promise<SamplePurg
         organizationId,
         report: (problem) => warn(describePurgeProblem(problem)),
     });
-    const outcome: SamplePurgeOutcome = { deleted: 0, skipped: match.absent, errors: match.unidentified };
-    const { keep, unread } = await seedRowsToKeep({ engine, rows: match.rows, report: (message) => warn(`purge ${message}`) });
-    const leaving = new Set(match.rows.map(rowKey).filter((key) => !keep.has(key) && !unread.has(key)));
-    const cannotJudge = ({ object, id }: MatchedSeedRow, why: string) => {
+    const outcome = await deleteSampleRows({ engine, rows: match.rows, warn });
+    return { ...outcome, skipped: outcome.skipped + match.absent, errors: outcome.errors + match.unidentified };
+}
+
+export interface DeleteSampleRowsInput {
+    engine: Pick<IObjectQLEngine, 'find' | 'delete'> & SeedRowGuardEngine;
+    /**
+     * The package's sample rows, parents first. ALL of them: a row left out is
+     * read as somebody's record, and keeps the sample rows above it.
+     */
+    rows: readonly RowRef[];
+    /** Where a row that could not be deleted is reported, with its reason. */
+    warn: (message: string) => void;
+}
+
+/**
+ * Delete `rows`, a package's sample rows already identified, child before
+ * parent, less the ones {@link seedRowsToKeep} keeps: no record outside `rows`
+ * is deleted, save the platform's own bookkeeping.
+ *
+ * The one delete loop of a sample-data purge. The install-local purge finds its
+ * rows by the seed's key ({@link purgeSeedRows}); a host whose purge already
+ * holds the ids (the control plane's, from a stored manifest) calls this.
+ *
+ * A row that no longer exists is `skipped`. Never throws for one row: a refused
+ * or unjudgeable one is counted into `errors` and reported through `warn`.
+ */
+export async function deleteSampleRows(input: DeleteSampleRowsInput): Promise<SamplePurgeOutcome> {
+    const { engine, warn } = input;
+    const rows = asRegistered(engine, input.rows);
+    const outcome: SamplePurgeOutcome = { deleted: 0, skipped: 0, errors: 0 };
+    const { keep, unread } = await seedRowsToKeep({ engine, rows, report: (message) => warn(`purge ${message}`) });
+    const leaving = new Set(rows.map(rowKey).filter((key) => !keep.has(key) && !unread.has(key)));
+    const cannotJudge = ({ object, id }: RowRef, why: string) => {
         outcome.errors++;
         warn(`purge ${object}#${id}: what its delete would take along could not be read (${why}), so it is left in place`);
     };
 
     // Child before parent: the reverse of the loader's insert order.
-    for (const row of [...match.rows].reverse()) {
+    for (const row of [...rows].reverse()) {
         const { object, id } = row;
         const key = rowKey(row);
         if (keep.has(key)) continue;
@@ -460,6 +491,10 @@ export async function purgeSeedRows(input: SamplePurgeInput): Promise<SamplePurg
             if (result === false || result === 0) outcome.skipped++;
             else outcome.deleted++;
         } catch (err: any) {
+            if (err?.code === 'RECORD_NOT_FOUND') {
+                outcome.skipped++;
+                continue;
+            }
             outcome.errors++;
             warn(`purge ${object}#${id}: the engine refused the delete — ${err?.message ?? err}`);
         }

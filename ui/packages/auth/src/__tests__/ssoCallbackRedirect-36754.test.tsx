@@ -83,6 +83,8 @@ describe('LoginForm — SSO keeps the pre-login link (objectstack#36754)', () =>
   it.each([
     ['an absolute URL', 'https://evil.example/phish'],
     ['a protocol-relative URL', '//evil.example/phish'],
+    ['an outside address in another form', '/\\evil.example/phish'],
+    ['an outside address in a third form', '/\t/evil.example/phish'],
     ['a relative path that is not root-relative', 'evil.example/phish'],
     ['an empty value', ''],
   ])('drops %s and returns to the console root', async (_label, redirect) => {

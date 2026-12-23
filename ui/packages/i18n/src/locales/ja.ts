@@ -3423,6 +3423,7 @@ const ja = {
       forcedPasswordChangeDescription: "管理者が一時パスワードを設定しました。続行するには、ご自身の新しいパスワードを設定してください。",
       forcedPasswordChangeNewPasswordLabel: "新しいパスワード",
       forcedPasswordChangeConfirmPasswordLabel: "新しいパスワード（確認）",
+      forcedPasswordChangeSignOutOthersLabel: "他のデバイスからサインアウト",
       forcedPasswordChangeRuleText: "{min}文字以上で入力してください。",
       forcedPasswordChangeSubmitButton: "パスワードを変更して続行",
       forcedPasswordChangeSubmittingButton: "更新しています…",
@@ -3470,6 +3471,9 @@ const ja = {
       atLeast: "{{min}}文字以上で入力してください。",
       tooShort: "パスワードが短すぎます。{{min}}文字以上にしてください。",
       tooLong: "パスワードが長すぎます。{{max}}文字以下にしてください。",
+    },
+    passwordChange: {
+      signOutOthers: "他のデバイスからサインアウト",
     },
     register: {
       title: "アカウントを作成",

@@ -3496,6 +3496,7 @@ const pt = {
       forcedPasswordChangeDescription: "Um administrador definiu uma senha temporária para você. Escolha uma nova senha sua para continuar.",
       forcedPasswordChangeNewPasswordLabel: "Nova senha",
       forcedPasswordChangeConfirmPasswordLabel: "Confirmar nova senha",
+      forcedPasswordChangeSignOutOthersLabel: "Desconectar outros dispositivos",
       forcedPasswordChangeRuleText: "Use pelo menos {min} caracteres.",
       forcedPasswordChangeSubmitButton: "Alterar senha e continuar",
       forcedPasswordChangeSubmittingButton: "Atualizando…",
@@ -3543,6 +3544,9 @@ const pt = {
       atLeast: "Use pelo menos {{min}} caracteres.",
       tooShort: "Esta senha é muito curta. Use pelo menos {{min}} caracteres.",
       tooLong: "Esta senha é muito longa. Use no máximo {{max}} caracteres.",
+    },
+    passwordChange: {
+      signOutOthers: "Desconectar outros dispositivos",
     },
     register: {
       title: "Criar uma conta",
