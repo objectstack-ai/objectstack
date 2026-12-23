@@ -1,11 +1,11 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import { build } from 'tsup';
+import { build, type Options } from 'tsup';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { configureJobWorkerEntry, jobWorkersStarted, type JobWorkerEntry } from './quickjs-job-worker-host.js';
@@ -18,8 +18,8 @@ import type { ScriptContext, ScriptResult } from './script-runner.js';
  * was in process.
  *
  * Under vitest this package runs from its TypeScript source, with no built
- * entry beside it, so the worker's source is bundled once, as tsup.config.ts
- * bundles it, and runs are pointed at that file. It is written under this
+ * entry beside it, so the worker is bundled once, with the options tsup.config.ts
+ * ships it with, and runs are pointed at that file. It is written under this
  * package's node_modules, where its imports resolve and nothing is committed.
  * Starting a worker is most of what a case costs, so cases run side by side.
  */
@@ -27,11 +27,10 @@ let workdir: string;
 let worker: JobWorkerEntry;
 beforeAll(async () => {
   workdir = mkdtempSync(fileURLToPath(new URL('../../node_modules/.job-worker-test-', import.meta.url)));
-  await build({
-    entry: { worker: fileURLToPath(new URL('./quickjs-job-worker.ts', import.meta.url)) },
-    outDir: workdir, format: ['esm'], target: 'es2020', splitting: false, dts: false, config: false, silent: true,
-  });
-  worker = { url: pathToFileURL(join(workdir, 'worker.js')) };
+  // Outside the type-check program's `rootDir`, so loaded by URL.
+  const { jobWorkerConfig } = (await import(new URL('../../tsup.config.ts', import.meta.url).href)) as { jobWorkerConfig: Options };
+  await build({ ...jobWorkerConfig, outDir: workdir, format: ['esm'], sourcemap: false, config: false, silent: true });
+  worker = { url: pathToFileURL(join(workdir, 'quickjs-job-worker.js')) };
 }, 60_000);
 afterAll(() => rmSync(workdir, { recursive: true, force: true }));
 
@@ -77,6 +76,10 @@ describe('a job body runs on a worker thread of its own', { timeout: 60_000 }, (
     expect(longestGap).toBeLessThan(750);
     expect(runs.map((r) => r.value)).toEqual([{ fresh: true }, { fresh: true }]);
     expect(jobWorkersStarted()).toBe(2);
+  });
+
+  it('the worker does not load the engine: every run would pay for it at its start', () => {
+    expect(readFileSync(fileURLToPath(worker.url), 'utf8')).not.toMatch(/from\s*["']@objectstack\/objectql["']/);
   });
 
   it('a hook and an action run where they did: no worker starts for them', async () => {
