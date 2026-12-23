@@ -58,6 +58,11 @@ vi.mock('@object-ui/permissions', async (importOriginal) => {
 });
 
 import { RecordStageMenu } from '../RecordStageMenu';
+// The confirm names the flows a move starts after it reads the answer with a
+// schema module it loads with `import()` (`useRecordUpdateStarts`). Importing it
+// here pays that first load, the `@objectstack/spec/api` graph, at collection,
+// so no case's wait for that list measures it.
+import '../specApiSchemas';
 
 const VERSION = '2026-11-20T12:00:00.000Z';
 

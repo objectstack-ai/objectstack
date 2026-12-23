@@ -78,11 +78,8 @@ import * as React from 'react';
  * copy passes every value comparison on the day it is written and drifts
  * silently on the day the server moves the cap.
  */
-import {
-  EXPLAIN_BATCH_MAX_RECORD_IDS,
-  type ExplainOperation,
-  type ExplainRequest,
-} from '@objectstack/spec/security';
+import { EXPLAIN_BATCH_MAX_RECORD_IDS } from '@objectstack/spec/browser-safe';
+import type { ExplainOperation, ExplainRequest } from '@objectstack/spec/security';
 import {
   SchemaRendererContext,
   dataChangeMatches,
