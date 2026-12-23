@@ -576,7 +576,7 @@ describe('objectstack#43411 — a metric answer states its row scope and its dat
       }
     });
 
-    it.each(['{7_days_ago}', '{current_today}', '{current_iso_week}', '{fiscal_year_start}', '{constructor}', 'quarter_start'])(
+    it.each(['{7_days_ago}', '{current_tomorrow}', '{current_iso_week}', '{fiscal_year_start}', '{constructor}', 'quarter_start'])(
       'CONTROL: %s is no fixed date token and stays as sent',
       async (value) => {
         const el = await section({ runtimeFilter: { closed_on: value }, filterFields: [CLOSED_ON] });
