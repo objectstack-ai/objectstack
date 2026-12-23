@@ -29,6 +29,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { isAuthzStoreUnavailableError } from '@objectstack/core';
+import { SysUser } from '@objectstack/platform-objects/identity';
 
 import {
   runCreateServiceAccountKey, runRegisterServiceAccount,
@@ -68,7 +69,8 @@ const OBJECTS = [
       accountable_user_id: text('accountable_user_id'),
       source: text('source'),
       banned: bool('banned'),
-      ban_reason: text('ban_reason'),
+      // The shipped declaration, so its bound is the one these cases read.
+      ban_reason: SysUser.fields.ban_reason,
       ban_cause: text('ban_cause'),
       ban_expires: text('ban_expires'),
     },
@@ -245,6 +247,27 @@ describe('[ADR-0151 D6] suspend: the ban state, written by the owner or an admin
     expect(await suspend(OWNER, { userId: id, reason: 'x'.repeat(501) })).toMatchObject({
       status: 400, body: { error: { code: 'VALIDATION_FAILED', fields: [{ field: 'reason', code: 'max_length' }] } },
     });
+    expect((await userRow(id)).banned, 'nothing is written').not.toBe(true);
+  });
+
+  it('a reason of 500 characters is stored whole', async () => {
+    const id = await account();
+    const reason = `${'x'.repeat(499)}Z`;
+    expect((await suspend(OWNER, { userId: id, reason })).status).toBe(200);
+    expect((await userRow(id)).ban_reason).toBe(reason);
+  });
+
+  it('sys_user.ban_reason declares exactly the longest reason the door admits', async () => {
+    const declared = SysUser.fields.ban_reason.maxLength!;
+    const id = await account();
+    expect(
+      (await suspend(OWNER, { userId: id, reason: 'x'.repeat(declared + 1) })).status,
+      'one character past the declared bound is refused',
+    ).toBe(400);
+    expect(
+      (await suspend(OWNER, { userId: id, reason: 'x'.repeat(declared) })).status,
+      'the declared bound itself is admitted',
+    ).toBe(200);
   });
 
   it('an unreadable membership is an outage, never a verdict', async () => {

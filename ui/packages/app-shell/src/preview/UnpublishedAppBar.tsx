@@ -57,7 +57,7 @@ import { useObjectTranslation } from '@object-ui/i18n';
 import { useMetadata } from '../providers/MetadataProvider.js';
 import { useAdapter } from '../providers/AdapterProvider.js';
 import { emitPublishReceipt } from '../assistant/assistantBus.js';
-import { matchAppBySegment } from '../utils/appRoute.js';
+import { matchAppBySegment, sharesAppName, studioPackageId } from '../utils/appRoute.js';
 import { CommitTimeline } from './CommitTimeline.js';
 import { usePreviewDrafts } from './PreviewModeContext.js';
 import { createAuthenticatedFetch } from '@object-ui/auth';
@@ -117,9 +117,20 @@ export function UnpublishedAppBar() {
       // verbatim, so publishing in zh-CN stored the app's label and every
       // navigation label in Chinese. An app with nothing stored to read is not
       // published from the served copy.
-      const stored = adapter?.getAuthoredItem ? await adapter.getAuthoredItem('app', appKey) : null;
+      //
+      // objectstack#43777 — when another package's app has the same name, the
+      // name alone does not say which app this is, so the read and the write
+      // both name the open app's package. An app whose name nobody shares is
+      // read and written as before, with no package named.
+      const scope = sharesAppName(apps, app) ? studioPackageId(app) : null;
+      const stored = adapter?.getAuthoredItem
+        ? await (scope
+          ? adapter.getAuthoredItem('app', appKey, { packageId: scope })
+          : adapter.getAuthoredItem('app', appKey))
+        : null;
       if (!stored) throw new Error(`app/${appKey}`);
-      const res = await authFetch(`/api/v1/meta/app/${encodeURIComponent(appKey)}`, {
+      const query = scope ? `?package=${encodeURIComponent(scope)}` : '';
+      const res = await authFetch(`/api/v1/meta/app/${encodeURIComponent(appKey)}${query}`, {
         method: 'PUT',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },

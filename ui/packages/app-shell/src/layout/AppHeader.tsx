@@ -995,7 +995,7 @@ export function AppHeader({
           <HelpMenu
             inApp={isApp}
             appPackageId={currentAppPackageId}
-            triggerClassName="h-8 w-8 hidden md:flex shrink-0"
+            triggerClassName="h-7 w-7 hidden md:flex shrink-0"
           />
 
           {/* Ask AI — only when the runtime serves AI (hidden on Community

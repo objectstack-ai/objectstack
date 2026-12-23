@@ -63,7 +63,7 @@ import {
 } from './i18n.js';
 import { useProjectPackages } from './package-scope.js';
 import { diagnosticsHeaderTone, type DiagnosticsHeaderTone } from './diagnostics-tone.js';
-import { SETUP_DATASOURCES_PATH, useMetadataAreaHost } from './metadataAreaHost.js';
+import { setupDatasourcesPath, useMetadataAreaHost } from './metadataAreaHost.js';
 import { HIDDEN_DIRECTORY_TYPES, scopeDirectoryEntries } from './directoryScope.js';
 import { useAiServiceState, withoutAiServiceTypes } from '../../hooks/useAiService.js';
 import { WritabilityBadge, typeStateWord } from './PageShell.js';
@@ -441,8 +441,8 @@ export function MetadataDirectoryPage({ title, setupFace = false }: MetadataDire
                       packageFilter={activePackage ?? undefined}
                       environmentScope={!!host && host.packageId === null}
                       // ADR-0146 D1 — under the area, the datasource tile
-                      // opens Setup's Datasources page.
-                      href={host && e.type === 'datasource' ? SETUP_DATASOURCES_PATH : undefined}
+                      // opens Setup's Datasources page, on the area's package.
+                      href={host && e.type === 'datasource' ? setupDatasourcesPath(host.packageId) : undefined}
                     />
                   );
                 })}

@@ -23,7 +23,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { formatCurrency } from '@object-ui/fields';
-import { I18nProvider, resolveFieldCurrency } from '@object-ui/i18n';
+import { I18nProvider, interpolateNames, resolveFieldCurrency } from '@object-ui/i18n';
 import { builtInLocales } from '@object-ui/i18n/locales';
 import { SchemaRendererProvider } from '@object-ui/react';
 import SharedRecordPage from './SharedRecordPage';
@@ -335,7 +335,7 @@ describe('SharedRecordPage — a lookup shows a neutral placeholder, never its s
     shareServer(OPPORTUNITY, OPPORTUNITY_FIELDS, 'opportunity');
     renderLink(undefined, 'zh');
 
-    await screen.findByText(builtInLocales['zh-Hans'].sharedRecord.sharedObject.replace('{{object}}', 'opportunity'));
+    await screen.findByText(interpolateNames(builtInLocales['zh-Hans'].sharedRecord.sharedObject, { object: 'opportunity' }));
     expect(cellOf('Account').textContent).toBe(zh);
     expect(document.body.innerHTML).not.toContain('acc_9f3e1c');
   });
@@ -415,7 +415,7 @@ describe('SharedRecordPage — a user field shows a neutral placeholder, never i
     shareServer(TICKET, TICKET_FIELDS, 'ticket');
     renderLink(undefined, 'zh');
 
-    await screen.findByText(builtInLocales['zh-Hans'].sharedRecord.sharedObject.replace('{{object}}', 'ticket'));
+    await screen.findByText(interpolateNames(builtInLocales['zh-Hans'].sharedRecord.sharedObject, { object: 'ticket' }));
     expect(cellOf('Assigned To').textContent).toBe(zh);
     expect(document.body.innerHTML).not.toContain('usr_7d41a0');
   });

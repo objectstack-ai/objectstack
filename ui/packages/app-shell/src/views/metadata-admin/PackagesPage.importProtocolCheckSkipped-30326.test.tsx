@@ -19,6 +19,21 @@ vi.mock('@object-ui/auth', async (importOriginal) => ({
   useWorkspaceAdminStatus: () => ({ isAdmin: true, isResolved: true }),
 }));
 
+/** Whether the note's words cannot be fetched, until the reader asks again. */
+const words = vi.hoisted(() => ({ fail: false }));
+vi.mock('@object-ui/i18n/namespaces/marketplace', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@object-ui/i18n/namespaces/marketplace')>();
+  const { useState } = await import('react');
+  return {
+    ...real,
+    useMarketplaceNamespace: () => {
+      const actual = real.useMarketplaceNamespace();
+      const [failed, setFailed] = useState(words.fail);
+      return failed ? { status: 'failed', retry: () => setFailed(false) } : actual;
+    },
+  };
+});
+
 // Pay the source's dynamic import at collection, never inside a case's
 // clocked window (`check:test-source-alias`).
 import '@objectstack/formula/formula-return';
@@ -27,6 +42,7 @@ import { initRuntimeConfig, resetRuntimeConfigForTesting } from '../../runtime-c
 // The page's package form reaches the CEL authoring helpers and the tool
 // binding fields, which load these lazily; warmed here so their first load is
 // paid at import, not inside a test's bounded wait.
+import '@objectstack/formula/eval-permissions';
 import '@objectstack/lint';
 import '@objectstack/metadata-core';
 
@@ -81,7 +97,7 @@ describe('Packages → Import draws protocolCheckSkipped (objectstack#30326)', (
     await importFile('zh');
 
     const line = await screen.findByTestId('protocol-check-skipped');
-    expect(line).toHaveTextContent(/^PSA没有说明它支持哪个平台版本，因此安装时没有检查兼容性/);
+    expect(line).toHaveTextContent(/^PSA 没有说明它支持哪个平台版本，因此安装时没有检查兼容性/);
     expect(screen.queryByText(SERVER_MESSAGE)).not.toBeInTheDocument();
   });
 
@@ -105,5 +121,63 @@ describe('Packages → Import draws protocolCheckSkipped (objectstack#30326)', (
 
     await screen.findByText(/com\.acme\.psa/);
     expect(screen.queryByTestId('protocol-check-skipped')).not.toBeInTheDocument();
+  });
+});
+
+/** objectstack#43415 — the answer's `openAddresses`: what the imported package opens to callers who are not signed in. */
+describe('Packages → Import lists the addresses the package opens without a sign-in', () => {
+  const address = (path: string, more = {}) => ({ kind: 'endpoint', method: 'POST', path: `/api/v1/apps/psa/${path}`, name: path, packageId: 'com.acme.psa', ...more });
+
+  it('en: the sentence, then each address; one an upgrade added is marked', async () => {
+    await serve({ ...MANAGED, openAddresses: [address('intake'), address('status', { new: true })] });
+    await importFile('en');
+    const note = await screen.findByTestId('open-addresses');
+    expect(note).toHaveTextContent('This app opens 2 addresses that anyone can call without signing in:');
+    expect([...note.querySelectorAll('li')].map((li) => li.textContent)).toEqual([
+      'POST /api/v1/apps/psa/intake', 'POST /api/v1/apps/psa/statusNew',
+    ]);
+  });
+
+  it('en: one address reads as one', async () => {
+    await serve({ ...MANAGED, openAddresses: [address('intake')] });
+    await importFile('en');
+    expect(await screen.findByTestId('open-addresses')).toHaveTextContent(/^This app opens 1 address that anyone can call without signing in:/);
+  });
+
+  it('zh: in the reader\'s language', async () => {
+    await serve({ ...MANAGED, openAddresses: [address('intake')] });
+    await importFile('zh');
+    expect(await screen.findByTestId('open-addresses')).toHaveTextContent('此应用开放了 1 个地址，任何人不用登录就能访问：');
+  });
+
+  it.each([
+    ['en', 'The app is installed, but which of its addresses anyone can call without signing in could not be read.'],
+    ['zh', '应用已安装，但没能读取它开放了哪些不用登录就能访问的地址，它可能开放了一些。'],
+  ] as const)('%s: a list the runtime could not read is a caution, not silence', async (locale, sentence) => {
+    await serve({ ...MANAGED, openAddresses: null });
+    await importFile(locale);
+    expect(await screen.findByTestId('open-addresses-unread')).toHaveTextContent(sentence);
+    expect(screen.queryByTestId('open-addresses')).not.toBeInTheDocument();
+  });
+
+  it('words that cannot be fetched say so, and asking again draws the list', async () => {
+    words.fail = true;
+    try {
+      await serve({ ...MANAGED, openAddresses: [address('intake')] });
+      await importFile('en');
+      const again = await screen.findByRole('button', { name: 'Try Again' });
+      expect(screen.queryByTestId('open-addresses')).not.toBeInTheDocument();
+      fireEvent.click(again);
+      expect(await screen.findByTestId('open-addresses')).toHaveTextContent('POST /api/v1/apps/psa/intake');
+    } finally {
+      words.fail = false;
+    }
+  });
+
+  it('CONTROL: a package that opens none draws no list', async () => {
+    await serve({ ...MANAGED });
+    await importFile('en');
+    await screen.findByText(/com\.acme\.psa/);
+    expect(screen.queryByTestId('open-addresses')).not.toBeInTheDocument();
   });
 });

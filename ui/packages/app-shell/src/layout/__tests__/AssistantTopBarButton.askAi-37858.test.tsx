@@ -72,9 +72,9 @@ describe('the Ask AI entry says what it does (objectstack#37858)', () => {
     expect(button).not.toHaveAttribute('aria-label');
     expect(button).toHaveAttribute('data-icon-only', 'false');
     expect(screen.getByTestId('topbar-ai-assistant-text')).toHaveTextContent(words);
-    // The outlined variant, at the 32 px header height.
+    // The outlined variant, at the group's 28 px (objectstack#43759).
     expect(button.className).toMatch(/\bborder\b/);
-    expect(button.className.split(/\s+/)).toContain('h-8');
+    expect(button.className.split(/\s+/)).toContain('h-7');
   });
 
   it('icon only, when a header asks for it: the same words as aria-label', async () => {
@@ -84,7 +84,7 @@ describe('the Ask AI entry says what it does (objectstack#37858)', () => {
     expect(button).toHaveAccessibleName('问 AI');
     expect(button).toHaveAttribute('data-icon-only', 'true');
     expect(screen.queryByTestId('topbar-ai-assistant-text')).toBeNull();
-    expect(button.className.split(/\s+/)).toContain('size-8');
+    expect(button.className.split(/\s+/)).toContain('size-7');
   });
 
   it('on a phone: the icon alone, a 44 px target, whatever the header says', async () => {

@@ -837,16 +837,16 @@ describe('objectui#3546 slice seven — the ratchet residue', () => {
   });
 
   it('detail.concurrentUpdateRecordLabel is grammatical in the sentence that embeds it', () => {
-    // This value is not a label on its own: `ConcurrentUpdateDialog` splits
-    // `detail.concurrentUpdateDescription` on `{{field}}` and renders it bolded in
-    // the gap, so the pack value has to fit whatever case/preposition precedes
+    // This value is not a label on its own: `ConcurrentUpdateDialog` fills
+    // the `{{field}}` of `detail.concurrentUpdateDescription` with it and bolds it
+    // there, so the pack value has to fit whatever case/preposition precedes
     // the hole. `de` needs the DATIVE (…Version **von** {{field}}) where its
     // sibling `detail.deleteConfirmation` uses the accusative, and `ru` needs the
     // GENITIVE (…версию {{field}}). This is why the value is not simply the
     // pack's word for "record".
     const dialog = sourceOf(OCC_DIALOG);
     expect(dialog).toContain("const descriptionTemplate = t('detail.concurrentUpdateDescription', { field: '{{field}}' });");
-    expect(dialog).toContain("const [beforeField, afterField] = descriptionTemplate.split('{{field}}');");
+    expect(dialog).toContain('const description = interpolateNames(descriptionTemplate, { field: fieldLabel });');
     expect(dialog).toContain("const fieldLabel = conflict?.label || conflict?.field || '';");
     expect(sourceOf(SAVE_BAR)).toContain("label: t('detail.concurrentUpdateRecordLabel', { defaultValue: 'this record' }),");
 

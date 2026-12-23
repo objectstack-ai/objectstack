@@ -39,12 +39,26 @@
  *
  * objectstack#39398 (ADR-0070 D1) — a create naming no package is refused
  * `422 WRITABLE_PACKAGE_REQUIRED` with `details.writablePackages`:
- *  - (k) the dialog shows the server's sentence with one button per package
- *    it named, raises no toast, and stays open;
+ *  - (k) the dialog asks in the console's language, never in the server's
+ *    sentence, with one button per package it named, raises no toast, and
+ *    stays open;
  *  - (l) picking one sends the same create again with that `package`, and the
  *    created datasource is reported;
- *  - (m) no writable package: the sentence stands alone, nothing is chosen;
+ *  - (m) no writable package: the line stands alone, nothing is chosen;
  *  - (n) CONTROL: another refusal of the create is the toast it was.
+ *  Those four run with a package list that cannot be read.
+ *
+ * objectstack#43582 — the form asks for the owning package first:
+ *  - (o) opened from a package (`?package=`), it is chosen: one press of
+ *    Create names it, and nothing is refused;
+ *  - (p) opened from Setup, nothing is chosen and Create waits; the options are
+ *    the packages the server says are writable; the first create names the pick;
+ *  - (q) opened from a read-only base, its listed `.custom` pair is chosen; a
+ *    package that is not offered is not;
+ *  - (t) the only package on offer is chosen;
+ *  - (r) with no writable package the field says so, offers a new one, and
+ *    Create waits;
+ *  - (s) an edit has no such field and sends no package.
  */
 
 import * as React from 'react';
@@ -55,7 +69,7 @@ import { I18nProvider } from '@object-ui/i18n';
 import { toast } from 'sonner';
 import { t } from '../i18n.js';
 
-type Reply = { ok: boolean; status: number; text: () => Promise<string> };
+type Reply = { ok: boolean; status: number; text: () => Promise<string>; json: () => Promise<unknown> };
 
 const state = vi.hoisted(() => ({
   fetch: (async () => undefined) as unknown as (url: string, init?: RequestInit) => Promise<unknown>,
@@ -79,6 +93,10 @@ import { DatasourceResourcePage } from './DatasourceResourcePage';
 // The zh rows (g) reads live in the `studio` namespace's lazily fetched `zh`
 // catalogue; resident before any case, so they read synchronously.
 import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
+// The page loads these on demand: paid here, so no clocked case waits for them.
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
 await loadStudioCatalogue('zh');
 
 afterEach(() => {
@@ -91,6 +109,7 @@ const reply = (status: number, payload: unknown): Reply => ({
   ok: status < 400,
   status,
   text: async () => JSON.stringify(payload),
+  json: async () => payload,
 });
 const ok = (data: unknown, status = 200) => reply(status, { success: true, data });
 
@@ -149,6 +168,8 @@ function renderPage(opts: {
   language?: string;
   /** Answers a create in place of the default `201` (objectstack#39398). */
   post?: (body: Record<string, unknown> | undefined) => Reply | undefined;
+  /** The rows `GET /packages` serves; absent, that read fails (objectstack#43582). */
+  packages?: unknown[];
 } = {}) {
   const seen: Seen[] = [];
   state.fetch = (async (url: string, init?: RequestInit) => {
@@ -158,6 +179,7 @@ function renderPage(opts: {
     if (url === '/api/v1/datasources/drivers') return ok({ drivers: [SQLITE, POSTGRES, ORACLE, MSSQL] });
     if (url === '/api/v1/datasources' && method === 'GET') return ok({ datasources: opts.rows ?? [] });
     if (url === '/api/v1/datasources' && method === 'POST') return opts.post?.(body) ?? ok({ datasource: { name: body?.name } }, 201);
+    if (url === '/api/v1/packages' && method === 'GET' && opts.packages) return ok({ packages: opts.packages });
     if (url === '/api/v1/datasources/test') return ok({ result: { ok: true } });
     if (opts.stored && url === `/api/v1/datasources/${String(opts.stored.name)}` && method === 'GET') {
       return ok({ datasource: opts.stored });
@@ -408,12 +430,13 @@ describe('New datasource — the package it is saved in (objectstack#39398, ADR-
     return dialog;
   }
 
-  it('(k) a create naming no package shows the server\'s sentence with one button per writable package', async () => {
+  it('(k) a create naming no package asks for one, with one button per writable package', async () => {
     const seen = renderPage({ post: landingDoor(['sales_pkg', 'ops_pkg']) });
     const dialog = await createParts();
     const pick = await within(dialog).findByTestId('datasource-landing-pick');
 
-    expect(within(pick).getByRole('alert').textContent).toBe(SENTENCE);
+    expect(within(pick).getByRole('alert').textContent).toBe(t('engine.datasource.packagePick', EN));
+    expect(dialog.textContent).not.toContain(SENTENCE);
     expect(within(pick).getAllByRole('button').map((b) => b.getAttribute('data-testid')))
       .toEqual(['datasource-landing-ops_pkg', 'datasource-landing-sales_pkg']);
     expect(toast.error).not.toHaveBeenCalled();
@@ -432,12 +455,13 @@ describe('New datasource — the package it is saved in (objectstack#39398, ADR-
     expect({ ...posts[1].body, package: undefined }).toEqual({ ...posts[0].body, package: undefined });
   });
 
-  it('(m) no writable package: the sentence stands alone and nothing is chosen', async () => {
+  it('(m) no writable package: the line stands alone and nothing is chosen', async () => {
     const seen = renderPage({ post: landingDoor([]) });
     const dialog = await createParts();
     const pick = await within(dialog).findByTestId('datasource-landing-pick');
 
-    expect(within(pick).getByRole('alert').textContent).toBe(SENTENCE);
+    expect(within(pick).getByRole('alert').textContent).toBe(t('engine.datasource.packageRefused', EN));
+    expect(dialog.textContent).not.toContain(SENTENCE);
     expect(within(pick).queryAllByRole('button')).toEqual([]);
     expect(seen.filter((r) => r.method === 'POST' && r.url === '/api/v1/datasources')).toHaveLength(1);
   });
@@ -448,5 +472,93 @@ describe('New datasource — the package it is saved in (objectstack#39398, ADR-
 
     await waitFor(() => expect(toast.error).toHaveBeenCalled());
     expect(within(dialog).queryByTestId('datasource-landing-pick')).toBeNull();
+  });
+});
+
+describe('New datasource — the form asks for the owning package (objectstack#43582)', () => {
+  const pkg = (id: string, name: string, writable = true) => ({ manifest: { id, name, version: '1.0.0' }, writable });
+  const SALES = pkg('com.acme.sales', 'Sales');
+  const OPS = pkg('com.acme.ops', 'Operations');
+  const CODE_BASE = pkg('com.acme.crm', 'CRM', false);
+
+  const from = (search: string) => window.history.replaceState(null, '', `/apps/setup/metadata/datasource${search}`);
+  afterEach(() => from(''));
+
+  const createButton = (dialog: HTMLElement) =>
+    within(dialog).getByRole('button', { name: /Create datasource/ }) as HTMLButtonElement;
+  const posts = (seen: Seen[]) => seen.filter((r) => r.method === 'POST' && r.url === '/api/v1/datasources');
+  async function openNamed() {
+    const dialog = await openNew();
+    fireEvent.change(controlUnder('Name *'), { target: { value: 'parts_db' } });
+    return dialog;
+  }
+
+  it('(o) opened from a package, that package is chosen and one press of Create names it', async () => {
+    from('?package=com.acme.sales');
+    const seen = renderPage({ packages: [OPS, SALES] });
+    const dialog = await openNamed();
+    expect(within(dialog).getByTestId('datasource-package').textContent).toContain('com.acme.sales');
+    fireEvent.click(createButton(dialog));
+
+    await waitFor(() => expect(toast.success).toHaveBeenCalled());
+    expect(posts(seen).map((p) => p.body?.package)).toEqual(['com.acme.sales']);
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it('(p) opened from Setup, Create waits for a pick among the writable packages, and the first create names it', async () => {
+    const seen = renderPage({ packages: [SALES, CODE_BASE, OPS] });
+    const dialog = await openNamed();
+    expect(createButton(dialog).disabled).toBe(true);
+
+    await userEvent.click(within(dialog).getByTestId('datasource-package'));
+    const options = await screen.findAllByRole('option');
+    expect(options.map((o) => o.getAttribute('data-testid')))
+      .toEqual(['datasource-package-option-com.acme.ops', 'datasource-package-option-com.acme.sales']);
+    await userEvent.click(options[0]);
+    expect(createButton(dialog).disabled).toBe(false);
+    fireEvent.click(createButton(dialog));
+
+    await waitFor(() => expect(toast.success).toHaveBeenCalled());
+    expect(posts(seen).map((p) => p.body?.package)).toEqual(['com.acme.ops']);
+  });
+
+  it('(q) opened from a read-only base, its listed pair is chosen; without the pair, nothing is', async () => {
+    from('?package=com.acme.crm');
+    renderPage({ packages: [SALES, CODE_BASE, pkg('com.acme.crm.custom', 'CRM customization')] });
+    expect(within(await openNew()).getByTestId('datasource-package').textContent).toContain('com.acme.crm.custom');
+    cleanup();
+
+    renderPage({ packages: [SALES, OPS, CODE_BASE] });
+    const dialog = await openNamed();
+    expect(within(dialog).getByTestId('datasource-package').textContent).toBe(t('engine.packageAsk.title', EN));
+    expect(createButton(dialog).disabled).toBe(true);
+  });
+
+  it('(t) opened from Setup, the only package on offer is chosen', async () => {
+    renderPage({ packages: [CODE_BASE, SALES] });
+    const dialog = await openNamed();
+    expect(within(dialog).getByTestId('datasource-package').textContent).toContain('com.acme.sales');
+    expect(createButton(dialog).disabled).toBe(false);
+  });
+
+  it('(r) with no writable package the field says so and offers a new one, and Create waits', async () => {
+    renderPage({ packages: [CODE_BASE] });
+    const dialog = await openNamed();
+    const field = within(dialog).getByTestId('datasource-package-field');
+    expect(field.textContent).toContain(t('engine.datasource.packageNone', EN));
+    expect(within(field).queryByTestId('datasource-package')).toBeNull();
+    expect(within(field).getByTestId('datasource-package-new')).toBeTruthy();
+    expect(createButton(dialog).disabled).toBe(true);
+  });
+
+  it('(s) an edit has no package field and sends no package', async () => {
+    const row = { name: 'parts_db', driver: 'sqlite', schemaMode: 'external', origin: 'runtime' };
+    const seen = renderPage({ rows: [row], stored: { ...row, config: { filename: '/srv/parts.db' } }, packages: [SALES] });
+    fireEvent.click(await screen.findByTitle(t('engine.datasource.edit', EN)));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).queryByTestId('datasource-package-field')).toBeNull();
+    fireEvent.click(within(dialog).getByRole('button', { name: t('engine.datasource.saveChanges', EN) }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalled());
+    expect(lastWrite(seen, 'PATCH', '/api/v1/datasources/parts_db')).not.toHaveProperty('package');
   });
 });
