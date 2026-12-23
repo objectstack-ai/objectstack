@@ -34,7 +34,7 @@
  *
  * List posture — an object's list page passes `posture="list"`
  * (objectstack#35548): one bar, 48px from 768px up (`PAGE_BAR_HEIGHT`,
- * objectstack#43758), the object's single-colour icon and its name at 13px,
+ * objectstack#43758), the object's single-colour icon and its name at 14px,
  * and the actions; no accent hairline, no icon tile, no subtitle. Inside the Setup app the Setup posture still wins, so every Setup
  * page keeps one header shape.
  *   [icon] Name [kind]                             [actions...]

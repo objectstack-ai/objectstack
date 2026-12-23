@@ -7,15 +7,16 @@
  */
 
 /**
- * The ONE height of the bar at the top of a console page, from 768 px up:
- * 48 px, the bottom line included where the bar draws one (objectstack#43758,
- * amending ADR-0167).
+ * The ONE height of the console's page bar from 768 px up: 48 px, the bottom
+ * line included where the bar draws one (objectstack#43758, amending
+ * ADR-0167).
  *
- * Every bar that stands on that line reads it: the page header of a list and
- * of a column page, a record page's first row, the comments panels beside
- * them, the sidebar's first row, and the skeletons that hold their place. So
- * the lines of the sidebar, the page and an open panel meet, and a page does
- * not move when it replaces its skeleton.
+ * Read by the page header of a list and of a column page, the sidebar's first
+ * row, a record's first row (its page and the record drawer), the headers of
+ * the comments panels, the list skeleton's bar and the boot shell's sidebar
+ * head. So the docked sidebar's line meets the page bar's, and a list does not
+ * move when it replaces its skeleton. The page header's row posture
+ * (dashboards, reports) and its Setup posture do not read it.
  *
  * It starts at `md`, the width from which the console docks its sidebar. A bar
  * that is also drawn on a narrower window writes its own height for that

@@ -11,6 +11,9 @@
  *  - a phone keeps the panel, and so does a host that does not ask for the page.
  */
 
+// Loaded here so that no case pays a dependency's first load inside its own clock
+// (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
