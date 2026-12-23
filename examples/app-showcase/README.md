@@ -82,6 +82,13 @@ stable across restarts of the same database.
 - **An object extension** (`src/data/extensions/account.extension.ts`) merged
   additively into `showcase_account` at registration — the package-extends-
   an-object mechanism.
+- **A field on Users and one on Organizations**, the platform's own objects:
+  an employee number (`user.extension.ts`) and a cost center under a Finance
+  heading (`organization.extension.ts`), in the same directory. Two permission
+  sets lock the number (`showcase_employee_number_lock` and
+  `showcase_people_admin`), and the Employees list
+  (`src/ui/pages/employees.page.ts`) shows it. The guide is
+  [Fields on Users and Organizations](../../content/docs/data-modeling/object-extensions.mdx#fields-on-users-and-organizations).
 - **An analytics cube** (`src/data/analytics/showcase.cube.ts`) served by the
   analytics service at `/api/v1/analytics/*`.
 
@@ -169,7 +176,7 @@ app-showcase/
 │   ├── docs/                    # doc metadata (PINNED here & flat: CLI contract, ADR-0046)
 │   ├── data/                    # ── data domain ──
 │   │   ├── objects/             #   field-zoo + backbone + junction + tree + federated
-│   │   ├── extensions/          #   object-extension overlay on showcase_account
+│   │   ├── extensions/          #   object extensions: showcase_account, sys_user, sys_organization
 │   │   ├── analytics/           #   showcase_delivery cube
 │   │   ├── hooks/  seed/        #   lifecycle hooks · seed data sized to feed every view
 │   ├── ui/                      # ── ui domain ──

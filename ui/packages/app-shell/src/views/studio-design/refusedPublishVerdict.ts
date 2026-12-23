@@ -16,6 +16,9 @@
  * ⛔ No publish rule is restated here (objectstack#26858). The findings are the
  * server's, whole; this module only says which of them still describe what is
  * on the page.
+ *
+ * objectstack#43487 — a flow's start condition and its connections' conditions
+ * are kept the same way. A refusal of any other part of a flow is not.
  */
 
 import { valueAtPath, type ServerDiagnosticEntry, type ServerDiagnostics } from '../metadata-admin/draftVerdict.js';
@@ -100,11 +103,49 @@ function readingOf(entry: Body, without: ReadonlySet<string>): string {
   );
 }
 
-/** Where the rule at `index` of the list `was` sits in `now`: by its name, so a rule added or removed before it moves nothing; an unnamed one by its place. */
-function indexNow(was: Body, index: number, now: unknown): number {
+/** Where the entry `was`, at `index` of its list, sits in `now`: by its `key` (a rule's name), so one added or removed before it moves nothing; one without by its place. */
+function indexNow(was: Body, index: number, now: unknown, key: 'name' | 'id' = 'name'): number {
   if (!Array.isArray(now)) return -1;
-  const same = now.flatMap((rule, at) => (isBody(rule) && rule.name === was.name ? [at] : []));
+  const same = now.flatMap((entry, at) => (isBody(entry) && entry[key] === was[key] ? [at] : []));
   return same.includes(index) ? index : same.length === 1 ? same[0]! : -1;
+}
+
+/** Keys that word or place a flow, a step or a connection. */
+const FLOW_WORDING_KEYS = ['label', 'description', 'successMessage', 'errorMessage', 'position'];
+
+/**
+ * What a flow's conditions are judged against: the start step (its trigger and
+ * object), the names the variables and the other steps bind, and the flow's
+ * own keys. Its connections are left out: no condition is judged against one.
+ */
+function flowScopeReading(flow: Body): string {
+  const wording = new Set(FLOW_WORDING_KEYS);
+  const steps = Array.isArray(flow.nodes) ? flow.nodes : [];
+  return readingOf(
+    { ...flow, nodes: steps.map((step) => (isBody(step) ? readingOf(step, wording) : step)) },
+    new Set([...FLOW_WORDING_KEYS, 'edges']),
+  );
+}
+
+/**
+ * {@link pathNow} for a flow: the start step's condition, or a connection's.
+ * `null` at any other place, so a refusal there keeps no verdict and holds
+ * nothing.
+ */
+function flowPathNow(path: string, sent: Body, draft: Body): string | null {
+  const [list, index, ...slots] = path.split('.');
+  const was = valueAtPath(sent, `${list}.${index}`);
+  if (!isBody(was)) return null;
+  const slot = slots.join('.');
+  if (list === 'nodes' ? was.type !== 'start' || slot !== 'config.condition' : slot !== 'condition') return null;
+  if (flowScopeReading(sent) !== flowScopeReading(draft)) return null;
+  // The steps read alike, in order: the start step is where it was.
+  if (list === 'nodes') return path;
+  const at = indexNow(was, Number(index), draft.edges, 'id');
+  const now = valueAtPath(draft, `edges.${at}`);
+  const wording = new Set(FLOW_WORDING_KEYS);
+  if (!isBody(now) || readingOf(was, wording) !== readingOf(now, wording)) return null;
+  return `edges.${at}.${slot}`;
 }
 
 /**
@@ -117,6 +158,7 @@ function indexNow(was: Body, index: number, now: unknown): number {
  */
 function pathNow(path: string, sent: Body, draft: Body): string | null {
   const [list, index, ...slots] = path.split('.');
+  if (list === 'nodes' || list === 'edges') return flowPathNow(path, sent, draft);
   if (list === undefined || index === undefined || !RULE_LISTS.has(list)) return null;
   const was = valueAtPath(sent, `${list}.${index}`);
   if (!isBody(was)) return null;

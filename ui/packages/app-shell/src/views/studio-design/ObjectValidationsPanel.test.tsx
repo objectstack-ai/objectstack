@@ -11,12 +11,20 @@ import { render, screen, fireEvent, within } from '@testing-library/react';
 import React from 'react';
 import { ObjectValidationsPanel } from './ObjectValidationsPanel';
 import { owesStartingStates } from './stateMachineEntry';
+import { refusedSaveOf, standingRefusal } from './refusedPublishVerdict';
+import { DraftVerdictBodyContext, DraftVerdictContext, type ServerDiagnostics } from '../metadata-admin/draftVerdict';
 import { tFormat } from '../metadata-admin/i18n';
 import { I18nProvider } from '@object-ui/i18n';
 import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
 // The rule editor's CEL authoring loads these lazily; paid here at collection,
 // never inside a clocked case.
-import { validateInertObjectDeclarations } from '@objectstack/lint';
+import {
+  validateInertObjectDeclarations,
+  validateRuleCompilability,
+  validateRuleSchemaFormats,
+  validateStackExpressions,
+  validateValidationRuleOptionLabels,
+} from '@objectstack/lint';
 import '@objectstack/formula/formula-return';
 import '@object-ui/core';
 
@@ -639,5 +647,143 @@ describe('a State machine rule names the states a record may start in', () => {
     renderRules([FLOW], true);
     expect(box('Open (open)')).toBeChecked();
     for (const c of within(startingStates()).getAllByRole('checkbox')) expect(c).toBeDisabled();
+  });
+});
+
+/**
+ * objectstack#43492 — what the publish refuses in a branch, a pattern or a JSON
+ * schema is shown at that input. The findings are the publish rules' own
+ * (`@objectstack/lint`), so the paths are the ones the server sends.
+ */
+describe('a server refusal shows at the input it names (objectstack#43492)', () => {
+  type Body = { name: string; fields: Record<string, unknown>; validations: Array<Record<string, unknown>> };
+  const NULLABLE = 'record.amount > 100';
+  const LABEL = "record.status == 'Open'";
+  const FINE = 'record.amount != null && record.amount > 100';
+  const script = (condition: string) => ({ type: 'script', name: 'inner', message: 'No', severity: 'error', condition });
+  const format = (regex: string) => ({ type: 'format', name: 'pattern', message: 'No', severity: 'error', field: 'name', regex });
+  const json = (fmt: string) => ({
+    type: 'json_schema', name: 'shape', message: 'No', severity: 'error', field: 'name',
+    schema: { type: 'object', properties: { at: { type: 'string', format: fmt } } },
+  });
+  const conditional = (then: unknown, otherwise?: unknown) => ({
+    type: 'conditional', name: 'outer', message: 'No', severity: 'error', when: 'record.name != null', then,
+    ...(otherwise ? { otherwise } : {}),
+  });
+  /** A first rule nothing refuses, so the rule under test sits at index 1. */
+  const bodyWith = (rule: Record<string, unknown>): Body => ({
+    name: 'order',
+    fields: {
+      name: { type: 'text', label: 'Name' },
+      amount: { type: 'number', label: 'Amount' },
+      status: { type: 'select', label: 'Status', options: [{ label: 'Open', value: 'open' }] },
+    },
+    validations: [{ ...script('record.name != null'), name: 'first' }, rule],
+  });
+  /** The publish rules' error findings on `body`, at the paths they write. */
+  const findingsOn = (body: Body) => {
+    const stack = { objects: [body] };
+    return [
+      ...validateStackExpressions(stack),
+      ...validateRuleCompilability(stack),
+      ...validateRuleSchemaFormats(stack),
+      ...validateValidationRuleOptionLabels(stack),
+    ].flatMap((f) => (f.severity === 'error' ? [{ path: String(f.path), message: f.message }] : []));
+  };
+  /** The verdict of a Save the publish refused: the refusal's own findings, as the Data pillar keeps them. */
+  const refusedSave = (body: Body) => {
+    const refused = refusedSaveOf({ type: 'object', name: 'order', error: 'x', issues: findingsOn(body) }, body);
+    return (page: Body) => {
+      const standing = standingRefusal(refused, page);
+      return { verdict: standing?.verdict, judged: standing?.judged as unknown };
+    };
+  };
+  /** The verdict a pending draft's read carries: item-relative, a rule named by its name left as named. */
+  const draftRead = (body: Body) => {
+    const errors = findingsOn(body).map((f) => ({
+      ...f, path: f.path.replace(/^objects(\[0\]|\.order)\./, '').replace(/\[(\d+)\]/g, '.$1'),
+    }));
+    return () => ({ verdict: { valid: false, errors } as ServerDiagnostics, judged: body as unknown });
+  };
+
+  function mount(body: Body, serve: typeof refusedSave | typeof draftRead) {
+    const at = serve(body);
+    function Host() {
+      const [page, setPage] = React.useState(body);
+      const { verdict, judged } = at(page);
+      return (
+        <DraftVerdictContext.Provider value={verdict}>
+          <DraftVerdictBodyContext.Provider value={judged}>
+            <ObjectValidationsPanel draft={page} onPatch={(p) => setPage((was) => ({ ...was, ...p }))} />
+          </DraftVerdictBodyContext.Provider>
+        </DraftVerdictContext.Provider>
+      );
+    }
+    render(<Host />);
+    fireEvent.click(screen.getByText(String(body.validations[1]!.name)));
+  }
+
+  const PATTERN = 'Regex pattern';
+  const SCHEMA = 'JSON Schema';
+  const THEN = 'Then — rule applied when the condition holds (JSON)';
+  const OTHERWISE = 'Otherwise — rule applied when it does not (JSON, optional)';
+
+  const CASES: Array<[what: string, rule: Record<string, unknown>, path: string, input: string]> = [
+    ['a pattern', format('('), 'objects.order.validations.pattern.regex', PATTERN],
+    ['a JSON schema', json('datetime'), 'objects.order.validations.shape.schema#/properties/at/format', SCHEMA],
+    ['a branch condition', conditional(script(NULLABLE)), 'objects[0].validations[1].then.condition', THEN],
+    ['an otherwise condition', conditional(script(FINE), script(NULLABLE)), 'objects[0].validations[1].otherwise.condition', OTHERWISE],
+    ['a branch condition, by name', conditional(script(LABEL)), 'objects.order.validations.outer.then.inner.condition', THEN],
+    ['a branch pattern', conditional(format('(')), 'objects.order.validations.outer.then.pattern.regex', THEN],
+    ['an otherwise schema', conditional(script(FINE), json('datetime')), 'objects.order.validations.outer.otherwise.shape.schema#/properties/at/format', OTHERWISE],
+    ['a guard two branches down', conditional({ ...conditional(script(FINE)), name: 'mid', when: NULLABLE }), 'objects[0].validations[1].then.when', THEN],
+    ['a condition two branches down', conditional({ ...conditional(script(FINE), script(NULLABLE)), name: 'mid' }), 'objects[0].validations[1].then.otherwise.condition', THEN],
+  ];
+
+  describe.each([['a refused Save', refusedSave], ['a pending draft\'s read', draftRead]] as const)('%s', (_from, serve) => {
+    it.each(CASES)('%s', (_what, rule, path, label) => {
+      const body = bodyWith(rule);
+      const findings = findingsOn(body);
+      expect(findings.map((f) => f.path)).toEqual([path]);
+      mount(body, serve);
+      const input = screen.getByLabelText(label);
+      expect(input).toHaveAttribute('aria-invalid', 'true');
+      expect(input).toHaveAccessibleDescription(findings[0]!.message);
+      // Drawn once in the panel.
+      expect(screen.getAllByText(findings[0]!.message)).toHaveLength(1);
+      expect(screen.queryByTestId('cel-server-error')).toBeNull();
+    });
+
+    it('an expression stored as its envelope reads as its source', () => {
+      const body = bodyWith(conditional({ ...script(''), condition: { dialect: 'cel', source: NULLABLE } }));
+      mount(body, serve);
+      expect(screen.getByLabelText(THEN)).toHaveAccessibleDescription(findingsOn(body)[0]!.message);
+    });
+
+    it.each([
+      ['a pattern', format('('), PATTERN, '^a$'],
+      ['a JSON schema', json('datetime'), SCHEMA, JSON.stringify(json('date-time').schema)],
+      ['a branch', conditional(script(NULLABLE)), THEN, JSON.stringify(script(FINE))],
+    ])('editing %s away ends it, and the rule beside it shows none', (_what, rule, label, repaired) => {
+      mount(bodyWith(rule), serve);
+      expect(screen.getByTestId('rule-server-error')).toBeInTheDocument();
+      const input = screen.getByLabelText(label);
+      fireEvent.change(input, { target: { value: repaired } });
+      expect(screen.queryByTestId('rule-server-error')).toBeNull();
+      fireEvent.blur(input);
+      expect(screen.queryByTestId('rule-server-error')).toBeNull();
+      expect(screen.getByLabelText(label)).not.toHaveAttribute('aria-invalid');
+      fireEvent.click(screen.getByText('first'));
+      expect(screen.queryByTestId('rule-server-error')).toBeNull();
+    });
+  });
+
+  it('the guard and a branch each show their own finding, once', () => {
+    const body = bodyWith({ ...conditional(script(LABEL)), when: NULLABLE });
+    const findings = findingsOn(body);
+    mount(body, refusedSave);
+    expect(screen.getAllByTestId('cel-server-error').map((e) => e.textContent)).toEqual([findings[0]!.message]);
+    expect(screen.getAllByTestId('rule-server-error').map((e) => e.textContent)).toEqual([findings[1]!.message]);
+    expect(screen.queryByText('Valid CEL')).toBeNull();
   });
 });

@@ -1350,6 +1350,7 @@ export function MetadataProvider({ children, adapter, ttlMs = DEFAULT_TTL_MS }: 
   const dropAdapterWorld = useCallback((): void => {
     adapterObjectNamesRef.current.clear();
     answeredBundleRef.current = null;
+    pulsedBundleRef.current = null;
     pagesByObjectRef.current?.clear();
     viewsByObjectRef.current?.clear();
     referencingRef.current?.clear();
@@ -1363,6 +1364,13 @@ export function MetadataProvider({ children, adapter, ttlMs = DEFAULT_TTL_MS }: 
    * place does. A world switch forgets them (`dropAdapterWorld`).
    */
   const answeredBundleRef = useRef<AppBundleItems | null>(null);
+  /**
+   * objectstack#43577 — {@link answeredBundleRef} as a refresh pulse found it,
+   * until a bundle answers again: what a by-name read (`readBundledItem`) keeps
+   * answering while the pulse's reload is on the wire. Set by the pulse alone,
+   * so an app entered meanwhile without one is still waited for.
+   */
+  const pulsedBundleRef = useRef<AppBundleItems | null>(null);
   // objectstack#39929 — the bundle items a whole-type `object` invalidation found in hand.
   const staleBundleItemsRef = useRef<unknown>(null);
 
@@ -1453,7 +1461,10 @@ export function MetadataProvider({ children, adapter, ttlMs = DEFAULT_TTL_MS }: 
       const landed = () => bump(BUNDLE_KEYS);
       void peek.settled.then(landed, landed);
     }
-    if (peek.status === 'ready') answeredBundleRef.current = peek.items;
+    if (peek.status === 'ready') {
+      answeredBundleRef.current = peek.items;
+      pulsedBundleRef.current = null;
+    }
     return peek;
   }, [bump]);
   useEffect(() => {
@@ -1470,14 +1481,24 @@ export function MetadataProvider({ children, adapter, ttlMs = DEFAULT_TTL_MS }: 
     (type: string, name: string, ownerPackageId?: unknown): BundledRead<any> => {
       const peek = peekBundle();
       if (!peek) return BUNDLE_MISS;
-      if (peek.status !== 'ready') return BUNDLE_PENDING;
-      const entry = peek.items.get(type)?.get(name);
-      if (!entry) return BUNDLE_MISS;
-      const hit = bundledHit(entry);
-      if (ownerPackageId && (hit as { value?: { _packageId?: unknown } }).value?._packageId !== ownerPackageId) {
-        return BUNDLE_MISS;
-      }
-      return hit;
+      // objectstack#43577 — a bundle reloading after a refresh pulse still
+      // answers an item it last answered, as `viewsForObjects` does, so the
+      // pulse never sends a drawn dashboard or page back to its skeleton: that
+      // remounts it, and drops what its editor holds (the selected card, the
+      // dataset about to be picked for it). An item those items lack is read
+      // from its type's list when that is in hand, which refetches in place
+      // too; otherwise it waits for the reload.
+      const listed = cacheRef.current.get(type);
+      const listInHand = listed?.status === 'ready' || (listed?.status === 'loading' && listed.answered);
+      const reloading = peek.status !== 'ready' && !(pulsedBundleRef.current && listInHand);
+      const items = peek.status === 'ready' ? peek.items : pulsedBundleRef.current;
+      const entry = items?.get(type)?.get(name);
+      const hit = entry ? bundledHit(entry) : BUNDLE_MISS;
+      const answers =
+        hit.state === 'hit' &&
+        (!ownerPackageId || (hit as { value?: { _packageId?: unknown } }).value?._packageId === ownerPackageId);
+      if (answers) return hit;
+      return reloading ? BUNDLE_PENDING : BUNDLE_MISS;
     },
     [peekBundle],
   );
@@ -2160,6 +2181,7 @@ export function MetadataProvider({ children, adapter, ttlMs = DEFAULT_TTL_MS }: 
       // the adapter's getObjectSchema, NOT this context) keep showing the
       // pre-publish field set until the adapter cache's 5-minute TTL lapses.
       try { adapterRef.current?.clearCache?.(); } catch { /* adapter mid-swap */ }
+      pulsedBundleRef.current ??= answeredBundleRef.current;
       void refresh();
     });
   }, [refresh]);

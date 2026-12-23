@@ -36,7 +36,7 @@ vi.mock('@object-ui/auth', async (importOriginal) => ({
 // load is paid here, at collection (`check:test-source-alias`).
 import '@objectstack/formula/eval-permissions';
 import { CommandPalette } from './CommandPalette';
-import { palettePageActions } from './palettePageActions';
+import { useRecordScope } from './recordScopes';
 import { CommandPaletteProvider } from '../context/CommandPaletteProvider';
 import { FavoritesProvider } from '../context/FavoritesProvider';
 import { RecentItemsProvider } from '../context/RecentItemsProvider';
@@ -69,10 +69,11 @@ function PageHeader() {
 
 /** The record page's header, joined to the palette as `RecordDetailView` joins it. */
 function RecordPage({ actions = HOST_ACTIONS }: { actions?: unknown[] }) {
+  const drawnActions = useRecordScope({ appSegment: 'crm', objectName: DEAL, recordId: RECORD.id, title: RECORD.name }, false);
   return (
     <ActionProvider>
       <RecordContextProvider objectName={DEAL} recordId={RECORD.id} data={RECORD} objectSchema={OBJECTS[0]} headerSystemActions={actions as never}>
-        <RecordHeaderStateContext.Provider value={{ drawnActions: palettePageActions }}>
+        <RecordHeaderStateContext.Provider value={{ drawnActions }}>
           <PageHeader />
         </RecordHeaderStateContext.Provider>
       </RecordContextProvider>
@@ -203,8 +204,8 @@ describe('objectstack#43809 — the record\'s actions in the palette', () => {
     await waitFor(() => expect(actionRows()).toHaveLength(0));
   });
 
-  it('CONTROL: a record\'s actions are no rows of a list page', async () => {
-    render(tree(<RecordPage />, `/apps/crm/${DEAL}`));
+  it('CONTROL: a list page with no record on screen lists none', async () => {
+    render(tree(null, `/apps/crm/${DEAL}`));
     await waitFor(() => expect(screen.queryByTestId('palette-current-page-favorite')).not.toBeNull());
     expect(actionRows()).toHaveLength(0);
   });

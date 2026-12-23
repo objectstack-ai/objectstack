@@ -151,6 +151,29 @@ describe('a refusal is shown once (objectstack#43605)', () => {
     expect(toast.success).not.toHaveBeenCalled();
   });
 
+  it('a refusal with a `userMessage`: the panel shows that sentence, and no toast repeats it (objectstack#44049)', async () => {
+    const SENTENCE = 'Choose a longer password.';
+    const runner = mountRunner();
+    // The `/actions` door: `error` stays the diagnostic, the mark rides beside it.
+    runner.registerHandler('script', async (): Promise<ActionResult> => (
+      { success: false, error: 'password_policy: min_length', userMessage: SENTENCE }
+    ));
+    await act(async () => {
+      void runner.execute({
+        ...createUser([{ name: 'password', label: 'Password', type: 'text' }]),
+        type: 'script',
+      } as any);
+    });
+    fireEvent.change(await screen.findByLabelText('Password'), { target: { value: 'password123' } });
+    fireEvent.click(screen.getByText('actionDialog.confirm'));
+
+    const panel = await screen.findByTestId('action-param-refusal');
+    expect(panel).toHaveTextContent(SENTENCE);
+    expect(panel).not.toHaveTextContent('password_policy');
+    await act(async () => {});
+    expect(errorToasts()).toEqual([]);
+  });
+
   it('with no dialog on screen: the refusal keeps its toast', async () => {
     const runner = mountRunner();
     let result: ActionResult | undefined;

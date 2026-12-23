@@ -1,17 +1,18 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * [#43598] What a duplicate changes in a copied item, and what the answer says
- * of it. The two judges are pinned on their own, then through
+ * [#43598, #43631] What a duplicate changes in a copied item, and what the
+ * answer says of it. The judges are pinned on their own, then through
  * `duplicatePackage` with the save door stubbed, so what is asserted there is
  * the body each item is saved with and the answer the caller reads. The real
- * save door over a real store is `package-duplicate-public-form.dogfood.test.ts`.
+ * save door over a real store is `package-duplicate-public-form.dogfood.test.ts`
+ * and `package-duplicate-webhook.dogfood.test.ts`.
  */
 import { describe, expect, it, vi } from 'vitest';
 // The source under test loads this on first use; loaded here, no case's time limit pays for it.
 import '@objectstack/lint';
 import { DuplicatePackageResponseSchema } from '@objectstack/spec/api';
-import { copiedAppNaming, withoutPublicLink } from './package-duplicate-notes.js';
+import { copiedAppNaming, switchedOffWebhook, withoutPublicLink } from './package-duplicate-notes.js';
 import { ObjectStackProtocolImplementation } from './protocol.js';
 
 const SOURCE = 'com.example.desk';
@@ -25,6 +26,10 @@ const form = (key: string, sharing?: Record<string, unknown>) => ({
     title: `Form ${key}`,
     sections: [{ name: 'main', fields: [{ field: 'subject' }] }],
     ...(sharing ? { sharing } : {}),
+});
+
+const webhook = (name: string, more: Record<string, unknown> = {}) => ({
+    name, label: `Tell ${name}`, object: 'desk_ticket', triggers: ['create'], url: 'https://hooks.example/desk?token=abc', ...more,
 });
 
 type Stored = readonly [type: string, name: string, body: unknown];
@@ -83,6 +88,34 @@ describe('withoutPublicLink', () => {
         const title = { en: 'Contact us', 'zh-CN': '联系我们' };
         expect(withoutPublicLink({ type: 'form', name: 'x.a', body: { title, sharing } })?.note.label).toEqual(title);
         expect(withoutPublicLink({ type: 'form', name: 'x.a', body: { sharing } })?.note).not.toHaveProperty('label');
+    });
+});
+
+describe('switchedOffWebhook', () => {
+    it.each([
+        ['that says it is on', { isActive: true }],
+        ['that says nothing, which is on', {}],
+    ])('switches a webhook off %s, and changes nothing else', (_state, more) => {
+        const body = webhook('desk_notify', more);
+        const before = structuredClone(body);
+        const out = switchedOffWebhook({ type: 'webhook', name: 'desk2_notify', body });
+        expect(out?.body).toEqual({ ...body, isActive: false });
+        // The receiver's address can carry a token: the note does not repeat it.
+        expect(out?.note).toEqual({ type: 'webhook', name: 'desk2_notify', label: 'Tell desk_notify', code: 'webhook_switched_off' });
+        expect(body, 'the body handed in is left as it was').toEqual(before);
+    });
+
+    it('knows a stored plural type, and leaves out a label the webhook has not', () => {
+        const { label: _label, ...body } = webhook('desk_notify');
+        expect(switchedOffWebhook({ type: 'webhooks', name: 'desk2_notify', body })).toEqual({
+            body: { ...body, isActive: false },
+            note: { type: 'webhooks', name: 'desk2_notify', code: 'webhook_switched_off' },
+        });
+    });
+
+    it('has nothing to say of a webhook that is off already, or of another type', () => {
+        expect(switchedOffWebhook({ type: 'webhook', name: 'desk2_notify', body: webhook('desk_notify', { isActive: false }) })).toBeUndefined();
+        expect(switchedOffWebhook({ type: 'report', name: 'desk2_notify', body: webhook('desk_notify') })).toBeUndefined();
     });
 });
 
@@ -153,5 +186,33 @@ describe('duplicatePackage of a package with public forms', () => {
         expect(answer).toMatchObject({ success: false, copiedCount: 4, failedCount: 1 });
         expect(answer.failed).toEqual([{ type: 'form', name: 'desk_ticket.contact', error: 'refused by the save door' }]);
         expect(answer.notes?.map((n) => n.name)).toEqual(['desk2_ticket.feedback']);
+    });
+});
+
+describe('duplicatePackage of a package with outbound webhooks', () => {
+    const LIVE = webhook('desk_notify');
+    const OFF = webhook('desk_quiet', { isActive: false });
+    const ITEMS: Stored[] = [OBJECT, ['webhook', LIVE.name, LIVE], ['webhook', OFF.name, OFF]];
+
+    it('copies every webhook switched off, and notes the one that was on', async () => {
+        const { answer, saved } = await duplicate(ITEMS);
+        expect(answer).toMatchObject({ success: true, copiedCount: 3, failedCount: 0 });
+        expect(answer.notes).toEqual([{ type: 'webhook', name: 'desk2_notify', label: 'Tell desk_notify', code: 'webhook_switched_off' }]);
+        expect(saved.get('webhook/desk2_notify')).toEqual({ ...LIVE, name: 'desk2_notify', object: 'desk2_ticket', isActive: false });
+        expect(saved.get('webhook/desk2_quiet')).toEqual({ ...OFF, name: 'desk2_quiet', object: 'desk2_ticket' });
+        for (const note of answer.notes ?? []) expect(answer.copied).toContainEqual({ type: note.type, name: note.name });
+        expect(DuplicatePackageResponseSchema.parse(answer)).toEqual(answer);
+    });
+
+    it('notes forms and webhooks together, in the order they were written', async () => {
+        const open = form('contact', { enabled: true, allowAnonymous: true, publicLink: LINK });
+        const { answer } = await duplicate([...ITEMS, ['form', open.name, open]]);
+        expect(answer.notes?.map((n) => n.code)).toEqual(['webhook_switched_off', 'form_public_link_removed']);
+    });
+
+    it('notes nothing of a webhook the save door refuses: it is in `failed[]` alone', async () => {
+        const { answer } = await duplicate(ITEMS, { refuse: 'desk2_notify' });
+        expect(answer.failed).toEqual([{ type: 'webhook', name: 'desk_notify', error: 'refused by the save door' }]);
+        expect(answer).not.toHaveProperty('notes');
     });
 });

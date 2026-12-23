@@ -229,6 +229,9 @@ describe('the object write door dispatches at the adjudicated scope (#4716)', ()
       // The same for `delete` with an argument that is no options bag. Door cases
       // in `validate-body-delete-options.test.ts`.
       'validateBodyDeleteOptions',
+      // A write method no script can run (`upsert`, `updateMany`, …). Door cases
+      // in `validate-body-unrunnable-writes.test.ts`.
+      'validateBodyUnrunnableWrites',
       'validateRuleSchemaFormats',
       // [#39441] A validation rule's predicate comparing a choice field with an
       // option label: the object write carries the rules it judges. Door cases
@@ -629,6 +632,7 @@ describe('the object write door dispatches at the adjudicated scope (#4716)', ()
       'validateActionBodyCapabilities', // [#35143] — see the roster pin above
       'validateBodyUpdateOptions', // see the roster pin above
       'validateBodyDeleteOptions', // see the roster pin above
+      'validateBodyUnrunnableWrites', // see the roster pin above
       'validateRuleSchemaFormats',
       'validateValidationRuleOptionLabels', // [#39441] — see the roster pin above
       'validateActionDeleteConfirmation', // see the roster pin above
@@ -1108,6 +1112,40 @@ describe('the object door judges related-list names against the live universe (#
       expect(refused.errors.map((e) => [e.rule, e.path])).toEqual([
         ['related-list-ref-unknown', 'objects.leave_request.relatedLists[0]'],
       ]);
+    });
+  });
+
+  /**
+   * [#42969] The `related-list-group-not-body` sentence spells the FKs of the
+   * child the group names, so a save of that child respells the parent's stored
+   * finding. The group was refused before the save and is refused after it, and
+   * the gate keys the finding without the spelled FKs.
+   */
+  describe("a stored parent's group naming a hidden list is not charged to a save of the child it names", () => {
+    const hidden = { type: 'lookup', reference: 'leave_request', relatedList: false };
+    const placeable = { type: 'lookup', reference: 'leave_request' };
+    const parent = cleanObject({ fieldGroups: [{ key: 'lines', label: 'Lines', relatedList: 'leave_task' }] });
+    const saveChild = (stored: Record<string, unknown>, written: Record<string, unknown>) =>
+      runRuntimeAuthoringRules({ type: 'object', item: childWith(written), context: { objects: [parent, childWith(stored)] } });
+
+    it.each([
+      ['adds a lookup to the parent', { request_id: hidden }, { request_id: hidden, backup_id: placeable }],
+      ['adds a second lookup whose list is hidden', { request_id: hidden }, { request_id: hidden, backup_id: hidden }],
+      ['shows one of two hidden lists again', { request_id: hidden, backup_id: hidden }, { request_id: hidden, backup_id: placeable }],
+    ])('⭐ a save that %s saves clean', (_what, stored, written) => {
+      const result = saveChild(stored, written);
+      expect(result.errors, JSON.stringify(result.errors)).toEqual([]);
+      expect(result.rulesRun).toContain('validateReferenceIntegrity');
+    });
+
+    it('still REFUSES a save that adds a hidden lookup to a group that could be placed before it (control)', () => {
+      const result = saveChild({ request_id: placeable }, { request_id: placeable, backup_id: hidden });
+      expect(result.errors.map((e) => [e.rule, e.path])).toEqual([
+        ['related-list-group-not-body', 'objects.leave_request.fieldGroups[0].relatedList'],
+      ]);
+      // The sentence shown is the whole one, spelled FKs included.
+      expect(result.errors[0]!.message).toContain("'leave_task.backup_id' declares relatedList: false");
+      expect(result.errors[0]!.message).toContain("name only a placeable list as object.field ('leave_task.request_id')");
     });
   });
 

@@ -351,7 +351,7 @@ import { InsertFacet } from './engine-insert.js';
 // [#29986 codemod] Update: the methods of the same names below hand the bodies what they read (`UpdateHost`).
 import { UpdateFacet } from './engine-update.js';
 // [#29986 codemod] Cascade and referential delete planning: the methods of the same names below hand the bodies what they read (`CascadePlanningHost`).
-import { CascadePlanningFacet } from './engine-cascade-planning.js';
+import { CascadePlanningFacet, type SyncedRowKind } from './engine-cascade-planning.js';
 // [#29986 codemod] Delete, count, aggregate and execute: the methods of the same names below hand the bodies what they read (`DeleteAndAggregateHost`).
 import { DeleteAndAggregateFacet } from './engine-delete-and-aggregate.js';
 // [#29986 codemod] Transactions: the methods of the same names below hand the bodies what they read (`TransactionsSectionHost`).
@@ -5288,12 +5288,12 @@ export class ObjectQL implements IObjectQLEngine {
    * `exclude` names the objects the caller removes as part of the delete itself. An append-only or
    * engine-owned object is never counted ({@link outlivesOrganization}), the same set the engine's own
    * refusal leaves out, and neither is `sys_unit`: the engine's cascade removes the organization's units
-   * with it [ruling 7035627429, option B].
+   * with it [ruling 7035627429, option B]. `synced`: which purges a synced object's rows need (ADR-0153 D4).
    */
   organizationOwnedRowCounts(
     organizationId: string,
     options?: { exclude?: Iterable<string>; context?: ExecutionContext },
-  ): Promise<Array<{ object: string; count: number }>> {
+  ): Promise<Array<{ object: string; count: number; synced?: SyncedRowKind[] }>> {
     // [#29986 codemod] The body moved to `engine-cascade-planning.ts` (see `CascadePlanningHost`).
     return CascadePlanningFacet.organizationOwnedRowCounts.call(cascadePlanningHost.of(this), organizationId, options);
   }

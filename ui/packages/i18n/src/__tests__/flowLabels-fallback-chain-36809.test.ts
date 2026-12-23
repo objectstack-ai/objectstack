@@ -123,6 +123,28 @@ describe('console flow labels follow a declared fallback chain (objectstack#3680
   });
 });
 
+describe('the flows that read the chain are the ones the server names (objectstack#43800)', () => {
+  const treeNaming = (flowNames: string[] | undefined) =>
+    reader({ fr: withDeclaredFlowsFallback(
+      { app: { flows: FR_FLOWS } },
+      { fallbackChain: ['en'], defaultLocale: 'zh-CN', ...(flowNames ? { flowNames } : {}), bundles: { en: { flows: EN_FLOWS } } },
+    ) });
+
+  it('a flow not named reads the active language, then nothing, as the server does', () => {
+    const i18n = treeNaming(['another_flow']);
+    expect(activeFlowsBundle(i18n, 'fr', FLOW)).toEqual({ fr: { flows: FR_FLOWS } });
+    const t = consoleLabels(i18n, 'fr');
+    expect(t?.flowLabel).toBeUndefined();
+    expect(t?.stepLabel(approval)).toBeUndefined();
+    expect(t?.stepLabel(plainNode)).toBe('Noter');
+  });
+
+  it('a flow named, or a server that names none, reads the chain', () => {
+    expect(consoleLabels(treeNaming([FLOW]), 'fr')?.flowLabel).toBe('Deal review');
+    expect(consoleLabels(treeNaming(undefined), 'fr')?.flowLabel).toBe('Deal review');
+  });
+});
+
 describe('no declared chain: unchanged (objectstack#36809)', () => {
   it('the requested locale, then nothing — the caller keeps the authored label', () => {
     expect(undeclaredTree).not.toHaveProperty(DECLARED_FLOWS_FALLBACK_KEY);
@@ -166,6 +188,10 @@ describe('flowsLocaleChain visits the locales the spec resolvers visit (objectst
     ['a two-entry chain', { locale: 'fr', fallbackChain: ['de', 'en'] }, ['en', 'de']],
     ['the authored request', { locale: 'fr', fallbackChain: ['en'], defaultLocale: 'FR' }, ['en']],
     ['a chain naming the request', { locale: 'en', fallbackChain: ['en'] }, ['en']],
+    ['the authored request, another spelling', { locale: 'zh-Hans', fallbackChain: ['zh-HK', 'en'], defaultLocale: 'zh-CN' }, ['en']],
+    ['the authored language in another script (objectstack#43803)', { locale: 'zh-TW', fallbackChain: ['en'], defaultLocale: 'zh-CN' }, ['en']],
+    ['the authored language in another region', { locale: 'fr-CA', fallbackChain: ['en'], defaultLocale: 'fr' }, ['en']],
+    ['the same, with a fallback of that language', { locale: 'pt-PT', fallbackChain: ['en', 'pt-BR'], defaultLocale: 'pt-BR' }, ['en', 'pt-BR']],
   ];
   it.each(cases)('%s', (_label, options, rows) => {
     const bundle = Object.fromEntries(

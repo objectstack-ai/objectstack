@@ -3877,11 +3877,25 @@ export class RestServer {
         p: RestProtocol,
         withItemWriteVerdict = false,
     ): MetaItemReadGateSources {
+        const audience = this.metaReadAudienceSources(environmentId, req, withItemWriteVerdict);
         return {
-            ...this.metaReadAudienceSources(environmentId, req, withItemWriteVerdict),
+            ...audience,
             ...this.metaListSource(p, environmentId),
             serviceProbe: (caller) => this.serviceProbeFor((caller as any)?.__kernel),
             navPruneLogged: this.navPruneLogged,
+            // [#42700] The dataset arm: the REQUEST's environment's analytics
+            // service, the one its dataset query door answers from.
+            navDatasetReads: {
+                protocol: p,
+                ...(environmentId ? { environmentId } : {}),
+                resolveAnalyticsService: async () => (
+                    this.analyticsServiceProvider?.(await this.resolveRequestEnvironmentId(environmentId, req))
+                ),
+                resolveSecurityService: audience.resolveSecurityService,
+                resolveDataEngine: async () => (
+                    this.objectQLProvider?.(await this.resolveRequestEnvironmentId(environmentId, req))
+                ),
+            },
             isItemOfDisabledPackage: async ({ type, name, packageId, member }) => {
                 if (typeof p.getMetaItem !== 'function') return false;
                 // [#30218] The REQUEST's environment's engine, through the
@@ -4367,14 +4381,21 @@ export class RestServer {
      * the contract question this docblock once refused to answer on its own
      * (#14882 left it to #15711, which ruled it).
      *
-     * [#20320] `metaTranslateOptions` in `./meta-item-read-gate.ts`, which the
-     * runtime dispatcher's list translation spreads too.
+     * [#43800] All of that is for an item whose own package declares `i18n`.
+     * An item whose package declares none gets the request's locale alone:
+     * nobody said which language it is authored in, so no fallback may stand
+     * in front of its authored text. Hence the packaged base and the item.
+     *
+     * [#20320] `metaItemTranslateOptions` in `./meta-item-read-gate.ts`, which
+     * the runtime dispatcher's list translation spreads too.
      */
     private static translateOptionsFor(
         i18n: any,
         locale: string,
-    ): { locale: string; fallbackChain?: string[]; defaultLocale?: string } {
-        return metaReadGate.metaTranslateOptions(i18n, locale);
+        packagedBase: unknown,
+        item: unknown,
+    ): { locale?: string; fallbackChain?: string[]; defaultLocale?: string } {
+        return metaReadGate.metaItemTranslateOptions(i18n, locale, packagedBase, item);
     }
 
     /**

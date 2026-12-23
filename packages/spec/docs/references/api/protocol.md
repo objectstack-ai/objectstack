@@ -1481,7 +1481,8 @@ This schema accepts one of the following structures:
 | :--- | :--- | :--- | :--- |
 | **locales** | `{ code: string; label: string; isDefault?: boolean }[]` | ✅ | Available locales |
 | **sourceLocale** | `string` | optional | The language the app's own text (a plain-string `label`) is written in: the declared `i18n.sourceLocale`, else the default locale. Absent when the server knows neither. Text typed in any other locale is a translation |
-| **fallbackChain** | `string[]` | optional | The locales the server consults, in order, after the requested one and before the authored text: the deployment's declared fallback (`i18n.fallbackLocale`, else `defaultLocale`). Absent when the i18n service reports none; the requested locale alone is then consulted. A request tag is negotiated against `locales[].code` first, and the chain is not walked for a request that negotiates to `sourceLocale`'s language (`zh-Hans` and `zh-CN` are one) |
+| **fallbackChain** | `string[]` | optional | The locales the server consults, in order, after the requested one and before the authored text: the deployment's declared fallback (`i18n.fallbackLocale`, else `defaultLocale`). Absent when the i18n service reports none; the requested locale alone is then consulted. A request tag is negotiated against `locales[].code` first, and the chain is not walked for a request that negotiates to `sourceLocale`'s language (`zh-Hans` and `zh-CN` are one). A request for that language in another script or region (`zh-Hant`, `fr-CA`) walks only the chain's locales of the same language |
+| **fallbackFlows** | `string[]` | optional | The flows, by name, whose texts read `fallbackChain`: those the chain translates and whose package declares `i18n`. Any other flow reads the requested locale, then the authored text. Absent when the server cannot tell; every flow then reads the chain |
 
 ### Nested Shape: `GetLocalesResponse.locales[number]`
 

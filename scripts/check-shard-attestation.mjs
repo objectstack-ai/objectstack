@@ -162,6 +162,11 @@
  * So `--tests-owed true` (ci.yml's `OS_TESTS_OWED`: a pull request whose diff
  * the `test` job's own filter term runs) withdraws both: a cancelled leg passes
  * only when every planned shard attested, a skipped one only on an empty plan.
+ *
+ * A merge queue build is held to the same since #43502: it runs the tests of one
+ * package, and this verdict is what lands the group. A shard that was cancelled,
+ * or never started although the plan did not say `[]`, tested nothing there. A
+ * group whose affected set does not hold the package plans `[]` and is green.
  * `false`, or no flag, is every other event, and nothing changes there.
  *
  * ## Why a declared negative is still a veto
@@ -310,7 +315,8 @@ export const draftHeldName = (context) => `\${{ github.event.pull_request.draft 
 /** The gate that must be told whether its tests are owed (#43281), and the one expression that says so. */
 export const TESTS_OWED_GATE = 'test-gate';
 export const TESTS_OWED_FILTER_TERM = "(needs.filter.outputs.core != 'false' || needs.filter.outputs.crosspkg != 'false')";
-export const TESTS_OWED_EXPRESSION = `\${{ github.event_name == 'pull_request' && ${TESTS_OWED_FILTER_TERM} }}`;
+export const TESTS_OWED_EVENTS = "(github.event_name == 'pull_request' || github.event_name == 'merge_group')";
+export const TESTS_OWED_EXPRESSION = `\${{ ${TESTS_OWED_EVENTS} && ${TESTS_OWED_FILTER_TERM} }}`;
 
 const SCRIPT_BASENAME = 'check-shard-attestation.mjs';
 
@@ -560,7 +566,7 @@ export function judge({ gate, legs, filterResult, present, runId, runAttempt, do
   // Printed so that an unreadable attempt — which silently restores the strict
   // pre-#11998 scope — is diagnosable instead of invisible.
   log.push(`  run ${runId || '(unreadable)'}, attempt ${thisAttempt ?? '(unreadable)'}`);
-  if (testsOwed) log.push('  this pull request owes these tests: a cancelled run, or a skip no plan explains, is not a pass (#43281).');
+  if (testsOwed) log.push('  this run owes these tests (a pull request, or a merge queue build): a cancelled run, or a skip no plan explains, is not a pass (#43281, #43502).');
   if (downloadOutcome && downloadOutcome !== 'success') {
     log.push(`  NOTE: the attestation download step itself did not succeed (outcome: ${downloadOutcome}).`);
   }
@@ -595,9 +601,9 @@ export function judge({ gate, legs, filterResult, present, runId, runAttempt, do
       if (missing.length > 0) {
         const recorded = missing.filter((id) => needsCause.has(id)).map((id) => `${id}: ${causeWords(causeOf(id))}`);
         errors.push(
-          `${gate}: leg ${leg.job} was cancelled with ${missing.length} of ${roster.length} shard(s) unattested (${missing.join(', ')}), and this pull request owes ` +
+          `${gate}: leg ${leg.job} was cancelled with ${missing.length} of ${roster.length} shard(s) unattested (${missing.join(', ')}), and this run owes ` +
             `these tests. The run that cancelled this one can carry the same head, so nothing here says the head was tested (#43281). ` +
-            `Read the newest run of this pull request; if this is it, re-run it.${recorded.length > 0 ? ` Recorded causes: ${recorded.join('; ')}.` : ''}`,
+            `Read the newest run of this pull request or queue entry; if this is it, re-run it.${recorded.length > 0 ? ` Recorded causes: ${recorded.join('; ')}.` : ''}`,
         );
         continue;
       }
@@ -682,7 +688,7 @@ export function judge({ gate, legs, filterResult, present, runId, runAttempt, do
       }
       if (testsOwed) {
         errors.push(
-          `${gate}: leg ${leg.job} was skipped on a pull request that owes these tests (filter result: ${filterResult || '(unreadable)'}, plan result: ` +
+          `${gate}: leg ${leg.job} was skipped in a run that owes these tests (filter result: ${filterResult || '(unreadable)'}, plan result: ` +
             `${leg.planResult || '(unreadable)'}). The run was cancelled before the shards started, or its plan went unread: refusing to report a pass over zero runs (#43281).`,
         );
         continue;
@@ -1213,8 +1219,8 @@ export async function scanWorkflow(root) {
       const token = /--tests-owed\s+['"]?\$\{?([A-Za-z_][A-Za-z0-9_]*)/.exec(String(step?.run ?? ''));
       if (!token || step?.env?.[token[1]] !== TESTS_OWED_EXPRESSION) {
         problems.push(
-          `gate '${id}' must pass --tests-owed "$VAR" with VAR set to \`${TESTS_OWED_EXPRESSION}\`, or a cancelled pull-request run reads as a pass on a head ` +
-            `nobody tested (#43281).`,
+          `gate '${id}' must pass --tests-owed "$VAR" with VAR set to \`${TESTS_OWED_EXPRESSION}\`, or a cancelled pull-request or queue run reads as a pass on a head ` +
+            `nobody tested (#43281, #43502).`,
         );
       }
       const unread = legs.filter((leg) => jobs[leg.job] && !String(jobs[leg.job].if ?? '').includes(TESTS_OWED_FILTER_TERM));
@@ -1899,12 +1905,13 @@ const SELF_TEST_BATTERIES = Object.freeze({
   '#31519 a borrowed push: the gate skip and the seed-only credential guard': 8,
   '#31517 merge-queue fail-fast: one shard red, the rest cancelled by the strategy': 8,
   '#43281 a pull request that owes its tests: no cancelled or unexplained skip passes': 14,
-  '#43281 the static guard holds a draft-held gate to its if:, its name and the owed flag': 16,
+  '#43502 a merge queue build: one package’s shards, counted, and an empty plan is green': 7,
+  '#43281 the static guard holds a draft-held gate to its if:, its name and the owed flag': 17,
 });
 
 // DELETING an entry silences that battery's floor exactly as effectively as
 // zeroing it, so the roster's own size is pinned too.
-const SELF_TEST_BATTERY_FLOOR = 28;
+const SELF_TEST_BATTERY_FLOOR = 29;
 
 // The key an assertion is filed under when no battery is open. It is not a
 // declared battery, so it reds by the same set difference rather than silently
@@ -2665,6 +2672,26 @@ async function selfTest() {
     '#43281: the red names the unattested shard and its recorded cause',
   );
 
+  // ── #43502: a merge queue build, which runs one package's shards ─────────
+  // The package is cut in 2, so its plan is two shards ([1, 2] here, whatever
+  // slots the partitioner gives them), or `[]` when the group does not reach it.
+  battery('#43502 a merge queue build: one package’s shards, counted, and an empty plan is green');
+  const queueLeg = (result, ids, options = {}) => owedLeg(result, ids, { shards: [1, 2], ...options });
+  const timedOutTwo = new Map([['test-2-of-8', { kind: 'timeout', detail: 'The job has exceeded the maximum execution time of 60m0s' }]]);
+  const bothSlices = [attest('test', 1, 8), attest('test', 2, 8)];
+  assert(queueLeg('success', bothSlices).ok, '#43502: the group reaches the package and both its shards passed ⇒ green');
+  assert(queueLeg('skipped', [], { shards: [] }).ok, '#43502: the group does not reach the package (`[]` from a plan job that succeeded) ⇒ green, no shard');
+  for (const [label, result, ids, options, needle] of [
+    ['a red shard', 'failure', [bothSlices[0]], {}, 'test-2-of-8'],
+    ['a shard killed by its own timeout', 'cancelled', [bothSlices[0]], { cancelCauses: timedOutTwo }, 'test-2-of-8: killed by its own job timeout'],
+    ['a shard that was due and published nothing', 'success', [bothSlices[1]], {}, 'test-1-of-8'],
+    ['shards that never started although the plan job died', 'skipped', [], { shards: FULL8, planResult: 'failure' }, 'refusing to report a pass over zero runs'],
+    ['shards that never started although the plan named them', 'skipped', [], {}, 'refusing to report a pass over zero runs'],
+  ]) {
+    const red = queueLeg(result, ids, options);
+    assert(!red.ok && red.errors.some((e) => e.includes(needle)), `#43502: ${label} ⇒ red, saying ${needle} (got ${JSON.stringify(red.errors)})`);
+  }
+
   // ── foreign / stale credentials ───────────────────────────────────────────
   battery('foreign / stale credentials');
   assert(!testGate('success', [attest('test', 1, 3), attest('test', 2, 3), attest('test', 3, 3), attest('test', 4, 4)]).ok, 'a credential no declared leg accounts for ⇒ red');
@@ -3056,7 +3083,8 @@ async function selfTest() {
     await heldRed('test-gate drops always()', gateIf('test-gate'), '$1${{ !github.event.pull_request.draft }}\n', "gate 'test-gate' must carry the job-level if:");
     await heldRed('another gate takes the draft skip', GATE_IF, `    if: ${DRAFT_HELD_GATE_IF}\n`, "job 'dogfood-gate' is an aggregate gate but its job-level if:");
     await heldRed('test-gate loses --tests-owed', ' \\\n            --tests-owed "$OS_TESTS_OWED"', '', '--tests-owed');
-    await heldRed('the owed flag stops reading crosspkg', "          OS_TESTS_OWED: ${{ github.event_name == 'pull_request' && (needs.filter.outputs.core != 'false' || needs.filter.outputs.crosspkg != 'false') }}", "          OS_TESTS_OWED: ${{ github.event_name == 'pull_request' && needs.filter.outputs.core != 'false' }}", '--tests-owed');
+    await heldRed('the owed flag stops reading crosspkg', `          OS_TESTS_OWED: ${TESTS_OWED_EXPRESSION}`, `          OS_TESTS_OWED: \${{ ${TESTS_OWED_EVENTS} && needs.filter.outputs.core != 'false' }}`, '--tests-owed');
+    await heldRed('the owed flag leaves the merge queue out', TESTS_OWED_EVENTS, "github.event_name == 'pull_request'", '--tests-owed');
 
     // ── #26084: the planned matrix and the gate read one expression ─────────
     battery('#26084 the static guard holds the planned matrix and the gate to one expression');

@@ -21,6 +21,7 @@ import {
 import { useDetailTranslation } from './useDetailTranslation';
 import { extractMentions } from './extractMentions';
 import { getTextareaCaretCoordinates } from './textareaCaret';
+import { CommentText, MENTION_CHIP_CLASS } from './comments/CommentText';
 
 export interface MentionSuggestion {
   id: string;
@@ -78,58 +79,6 @@ const MENTION_MENU_GAP = 4;
 type MentionMenuPlacement =
   | { side: 'below'; top: number; left: number }
   | { side: 'above'; bottom: number; left: number };
-
-/** The look of a picked mention, in the preview and in the composer's chip row. */
-const MENTION_CHIP_CLASS =
-  'inline-flex items-center rounded-full bg-primary/10 px-1.5 text-primary font-medium';
-
-function escapeHtml(text: string): string {
-  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-}
-
-/**
- * Render minimal markdown to HTML for preview. `@LABEL` of a picked mention
- * (a label in `mentionLabels`, the suggestions the write resolves mentions
- * through) is drawn as a chip, longest label first and only where no letter
- * or digit follows, as `extractMentions` matches it; any other `@word` keeps
- * the plain highlight.
- */
-function renderMarkdown(text: string, mentionLabels: readonly string[] = []): string {
-  const picked = [...mentionLabels]
-    .filter(Boolean)
-    .sort((a, b) => b.length - a.length)
-    .map((label) => escapeHtml(label).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
-  const mentionRe = picked.length
-    ? new RegExp(`@(?:(${picked.join('|')})(?![\\p{L}\\p{N}_])|(\\w+))`, 'gu')
-    : /@()(\w+)/g;
-  let html = escapeHtml(text)
-    // Code blocks (```)
-    .replace(/```([\s\S]*?)```/g, '<pre class="bg-muted rounded p-2 text-xs font-mono my-1 overflow-x-auto">$1</pre>')
-    // Inline code
-    .replace(/`([^`]+)`/g, '<code class="bg-muted rounded px-1 py-0.5 text-xs font-mono">$1</code>')
-    // Bold
-    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
-    // Italic
-    .replace(/\*(.+?)\*/g, '<em>$1</em>')
-    // @mentions: a picked one as a chip, any other `@word` highlighted
-    .replace(mentionRe, (_match: string, label: string | undefined, word: string) =>
-      label
-        ? `<span class="${MENTION_CHIP_CLASS}" data-mention-chip="">@${label}</span>`
-        : `<span class="text-primary font-medium">@${word}</span>`,
-    )
-    // Unordered lists
-    .replace(/^- (.+)$/gm, '<li class="ml-4 list-disc">$1</li>')
-    // Line breaks
-    .replace(/\n/g, '<br/>');
-
-  // Wrap consecutive <li> in <ul>
-  html = html.replace(
-    /(<li[^>]*>.*?<\/li>(?:<br\/>)?)+/g,
-    (match) => `<ul class="my-1">${match.replace(/<br\/>/g, '')}</ul>`,
-  );
-
-  return html;
-}
 
 export const RichTextCommentInput: React.FC<RichTextCommentInputProps> = ({
   value,
@@ -217,14 +166,19 @@ export const RichTextCommentInput: React.FC<RichTextCommentInputProps> = ({
       if (!textarea) return;
       const start = textarea.selectionStart;
       const end = textarea.selectionEnd;
-      const selected = value.slice(start, end);
+      // A double click selects the space after the word too: a mark goes round
+      // the words, and the space stays outside it, or the mark would not read.
+      const picked = value.slice(start, end);
+      const lead = after ? picked.length - picked.trimStart().length : 0;
+      const trail = after && picked.trim() ? picked.length - picked.trimEnd().length : 0;
+      const selected = picked.slice(lead, picked.length - trail);
       const newValue =
-        value.slice(0, start) + before + selected + after + value.slice(end);
+        value.slice(0, start + lead) + before + selected + after + value.slice(end - trail);
       onChange(newValue);
       // Restore cursor after the insertion
       requestAnimationFrame(() => {
         textarea.focus();
-        const cursorPos = start + before.length + selected.length;
+        const cursorPos = start + lead + before.length + selected.length;
         textarea.setSelectionRange(cursorPos, cursorPos);
       });
     },
@@ -475,9 +429,11 @@ export const RichTextCommentInput: React.FC<RichTextCommentInputProps> = ({
       <div className="relative" ref={editorBoxRef}>
         {isPreview ? (
           <div
-            className="min-h-[80px] px-3 py-2 text-sm prose prose-sm max-w-none"
-            dangerouslySetInnerHTML={{ __html: renderMarkdown(value, mentionLabels) }}
-          />
+            className="min-h-[80px] whitespace-pre-wrap break-words px-3 py-2 text-sm leading-5 text-foreground"
+            data-comment-preview=""
+          >
+            <CommentText text={value} mentionLabels={mentionLabels} />
+          </div>
         ) : (
           <>
             <textarea

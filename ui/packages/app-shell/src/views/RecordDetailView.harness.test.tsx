@@ -64,7 +64,7 @@ import { recentItemObject } from '../console/home/recentItemTypeLabel';
 import { NavigationProvider, useNavigationContext } from '../context/NavigationContext';
 import { RecentItemsProvider, useRecentItems, type RecentItem } from '../context/RecentItemsProvider';
 import { RecordDetailView } from './RecordDetailView';
-import { usePalettePageActions } from '../chrome/palettePageActions';
+import { useDrawnActions, useTopRecordScope } from '../chrome/recordScopes';
 import { __resetRecordApprovalsStore } from '../hooks/useRecordApprovals';
 import { __clearRecordEditableCache } from '../../../plugin-detail/src/useRecordEditable';
 
@@ -3460,6 +3460,30 @@ describe('RecordDetailView.recordEditState-35599', () => {
     expect(ops[0]).toEqual({ object: PARENT, action: 'update', id: RECORD_ID, data: { summary: 'Second', status: 'sent' } });
   });
 
+  it('a save the starting environment did not execute keeps every edit and says it was not submitted (#43218)', async () => {
+    const view = renderPage(objectsWith());
+    await enterEditState(view);
+    const starting = { httpStatus: 503, retryable: true, retryAfterSeconds: 15 };
+    view.dataSource.batchTransaction
+      .mockRejectedValueOnce(Object.assign(new Error('The environment is starting.'), starting))
+      .mockRejectedValueOnce(Object.assign(new Error('Service Unavailable'), { httpStatus: 503 }));
+    editEverything(view.container);
+    await act(async () => { fireEvent.click(headerButton('Save')!); });
+    const line = () => view.container.querySelector('[data-record-edit-error]');
+    await waitFor(() => expect(line()).not.toBeNull(), { timeout: 5000 });
+    expect(line()!.textContent).toContain('this save was not submitted');
+    expect(line()!.className).toContain('bg-warning-subtle');
+    expect(view.dataSource.batchTransaction).toHaveBeenCalledTimes(1);
+    const lines = editor(view.container, 'showcase_line.quote')!;
+    expect(cells(lines, 'Quantity')[0].value).toBe('5');
+    expect(cells(lines, 'Product').map((i) => i.value)).toContain('Crate');
+
+    // CONTROL: the same Save met by a bare 503 is a failure, in its own words.
+    await act(async () => { fireEvent.click(headerButton('Save')!); });
+    await waitFor(() => expect(line()?.textContent).toBe('Service Unavailable'), { timeout: 5000 });
+    expect(line()!.className).toContain('text-destructive');
+  });
+
   it('a refused batch keeps every edit and places the reason on its line; Cancel then restores', async () => {
     const view = renderPage(objectsWith());
     await enterEditState(view);
@@ -4055,9 +4079,9 @@ describe('RecordDetailView.paletteEdit-36286', () => {
   });
 
   /** What the ⌘K palette reads: the entries the page's header reports (objectstack#43809). */
-  let published: ReturnType<typeof usePalettePageActions> = [];
+  let published: ReturnType<typeof useDrawnActions> = [];
   function CommandsProbe() {
-    const actions = usePalettePageActions(true);
+    const actions = useDrawnActions(useTopRecordScope(true)?.actions);
     React.useEffect(() => {
       published = actions;
     });
@@ -4165,12 +4189,18 @@ describe('RecordDetailView.paletteEdit-36286', () => {
     expect(editCommand()?.disabled).toBe(false);
   });
 
-  it('CONTROL: a record in a drawer or pane publishes nothing (the page behind it is the list)', async () => {
-    const { ds } = renderDeal({ embedded: true });
-    await waitFor(() => expect(ds.findOne).toHaveBeenCalled());
-    await waitFor(() => expect(screen.getAllByText('Wayne deal').length).toBeGreaterThan(0), { timeout: 5000 });
-    await act(async () => {});
-    expect(published).toEqual([]);
+  it('E on the page runs the header\'s Edit', async () => {
+    const { onEdit } = renderDeal();
+    await headerEdit();
+    await waitFor(() => expect(editCommand()).toBeTruthy());
+    fireEvent.keyDown(document.body, { key: 'e' });
+    expect(onEdit).toHaveBeenCalledTimes(1);
+    expect(onEdit).toHaveBeenLastCalledWith({ id: ID }, OBJECT);
+  });
+
+  it('a record in a drawer or pane publishes its own header\'s entries', async () => {
+    renderDeal({ embedded: true });
+    await waitFor(() => expect(editCommand()).toBeTruthy(), { timeout: 5000 });
   });
 });
 

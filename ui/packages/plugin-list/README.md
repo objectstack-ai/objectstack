@@ -30,7 +30,8 @@ The toolbar and cell renderers are tuned for low visual noise on dense tables:
   control saves what its own toolbar button saves; the panel stores nothing
   of its own. A view that sets `compactToolbar: false` gets one toolbar
   button per control instead (objectui#12423).
-- **Flat user-filter pills**: `userFilters` (dropdown mode) render as ghost
+- **Flat user-filter pills**: `userFilters` (dropdown mode, which a block
+  without an `element` takes too) render as ghost
   text + count. Active state is shown via `text-foreground font-medium`
   rather than a filled / bordered pill. A field with `showCount` lists each
   option's record count over the whole filtered set, as if the field itself
@@ -358,11 +359,19 @@ object the reader may read and the definition does not mark `hidden`, unticked.
 Ticking one calls `onAddedFieldsChange` with the whole new list of added names;
 the host keeps it as the reader's own and appends those fields to
 `schema.columns`, naming them in `addedFields`, so unticking an added column
-takes it off the list instead of hiding it. These are React props for the host
-app, not schema keys: list metadata cannot set them. Without
-`onAddedFieldsChange` the popover lists the view's columns alone. The console
-wires both on the object list page, where the added fields are part of the
-list's unsaved draft: Save keeps them in a view, Discard drops them.
+takes it off the list instead of hiding it.
+
+View settings → Add column also offers the fields of a record that a lookup
+points at. The callback then hands over a dotted name, the lookup and the
+related field: `account.industry`. It is not one of the object's own fields, so
+do not look it up among them. Append it to `schema.columns` and name it in
+`addedFields` like any other. The Hide Fields popover does not offer these
+fields.
+
+These are React props for the host app, not schema keys: list metadata cannot
+set them. Without `onAddedFieldsChange` the popover lists the view's columns
+alone. The console wires both on the object list page, where the added fields are
+part of the list's unsaved draft: Save keeps them in a view, Discard drops them.
 
 ```tsx
 import { ListView } from '@object-ui/plugin-list';

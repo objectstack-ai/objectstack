@@ -33,7 +33,13 @@ import { collectFlowGraphs } from '@objectstack/spec/automation';
 // `../guard-refusal.js` and package-external contracts, so nothing it pulls in
 // reaches back here.
 import { renderTextSlot, FlowTextTemplateError } from './builtin/template.js';
-import { flowRefusalMessageKey, flowTerminalMessageKey, type FlowTerminalMessageKey } from '@objectstack/spec/system';
+import {
+    flowRefusalMessageKey,
+    flowTerminalMessageKey,
+    itemOwnerPackageId,
+    readItemTranslation,
+    type FlowTerminalMessageKey,
+} from '@objectstack/spec/system';
 // The value below (`negotiatedServiceLocale`) is read only inside the function
 // bodies, at call time, never while a module is evaluating, so the import cycle
 // with ./engine.js is safe under ESM live bindings; the tsup bundle is one file
@@ -45,6 +51,7 @@ import {
 } from './engine.js';
 import type { FlowEvaluation } from './engine-evaluation.js';
 import type { EngineCollaborators } from './engine-collaborators.js';
+import type { FlowCatalogModule } from './engine-flow-catalog.js';
 
 /**
  * The members the moved bodies read, each typed off its owner, so a renamed or
@@ -64,6 +71,7 @@ export interface NodeTextRenderingHost {
     readonly renderFlowTextSlot: FlowEvaluation['renderFlowTextSlot'];
     readonly translatedFlowTemplate: FlowEvaluation['translatedFlowTemplate'];
     readonly i18nServiceSource: EngineCollaborators['i18nServiceSource'];
+    readonly getRunFlow: FlowCatalogModule['getRunFlow'];
 }
 
 /** The body of `ExtensionsModule#unknownNodeTypes`, moved unedited; that method's docblock is its contract. */
@@ -147,12 +155,12 @@ export function renderFlowTerminalMessage(
  * `flows.<flow>.records.<node_id>.fields.<field>`.
  */
 export function renderFlowTextSlot(
-    this: Pick<NodeTextRenderingHost, 'translatedFlowTemplate' | 'logger'>,
+    this: Pick<NodeTextRenderingHost, 'translatedFlowTemplate' | 'getRunFlow' | 'logger'>,
     slot: FlowTextSlotTranslation,
     variables: Map<string, unknown>,
     context: AutomationContext,
 ): string | undefined {
-    const translated = this.translatedFlowTemplate(slot, context.locale);
+    const translated = this.translatedFlowTemplate(slot, context.locale, itemOwnerPackageId(this.getRunFlow(context)));
     let translationRefusal: FlowTextTemplateError | undefined;
     if (translated !== undefined) {
         try {
@@ -177,11 +185,12 @@ export function renderFlowTextSlot(
     return authored;
 }
 
-/** The body of {@link FlowEvaluation.translatedFlowTemplate}, moved unedited; that method's docblock is its contract. */
+/** The body of {@link FlowEvaluation.translatedFlowTemplate}; that method's docblock is its contract. */
 export function translatedFlowTemplate(
     this: Pick<NodeTextRenderingHost, 'i18nServiceSource' | 'logger'>,
     slot: FlowTextSlotTranslation,
     requested: string | undefined,
+    ownerPackageId?: string,
 ): { template: string; locale: string } | undefined {
     if (typeof requested !== 'string' || requested.length === 0) return undefined;
     let service: RefusalI18nService | undefined;
@@ -194,11 +203,8 @@ export function translatedFlowTemplate(
     const locale = negotiatedServiceLocale(service, requested);
     const { key } = slot;
     try {
-        const template = service.t(key, locale);
-        // II18nService echoes the key back on a miss.
-        if (typeof template === 'string' && template.length > 0 && template !== key) {
-            return { template, locale };
-        }
+        const template = readItemTranslation(service, key, locale, ownerPackageId);
+        if (template !== undefined) return { template, locale };
     } catch (err: unknown) {
         this.logger.warn(
             `[automation] ${slot.subject}: the i18n service threw reading '${key}' ` +

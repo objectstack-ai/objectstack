@@ -36,6 +36,7 @@ import {
 import { ColorVariantPicker } from '../color-variant-field.js';
 import { ConditionBuilder } from './ConditionBuilder.js';
 import { expressionSource, writeExpressionSource } from './expression-envelope.js';
+import { ClearedBlockFieldsNotice, useBlockObjectRebind } from './blockObjectRebind.js';
 import { useObjectOptions } from '../previews/useObjectOptions.js';
 import { useObjectFields } from '../previews/useObjectFields.js';
 import { FilterBuilderField } from '../widgets.js';
@@ -514,6 +515,13 @@ export function PageBlockInspector({ selection, draft, onPatch, onClearSelection
     onBlockingIssuesChangeRef.current?.(blockingIssues);
   }, [blockingIssues]);
 
+  const writeBlock = (next: Block) => {
+    if (!slotMatch) return onPatch(writeAt(draft, hops!, next));
+    if (subHops) return writeSlotBase({ ...(slotBase as Block), ...writeAt((slotBase || {}) as any, subHops, next) });
+    return writeSlotBase(next);
+  };
+  const rebind = useBlockObjectRebind({ blockId: selection.id, block, writeBlock });
+
   if ((!slotMatch && !hops) || !block) {
     return (
       <InspectorShell kindLabel={t('engine.inspector.pageBlock.kind', locale)} title={selection.label ?? selection.id} onClose={onClearSelection} closeLabel={t('engine.inspector.pageBlock.close', locale)}>
@@ -522,11 +530,7 @@ export function PageBlockInspector({ selection, draft, onPatch, onClearSelection
     );
   }
 
-  const patch = (updates: Partial<Block>) => {
-    if (!slotMatch) return onPatch(writeAt(draft, hops!, { ...block, ...updates }));
-    if (subHops) return writeSlotBase({ ...(slotBase as Block), ...writeAt((slotBase || {}) as any, subHops, { ...block, ...updates }) });
-    return writeSlotBase({ ...block, ...updates });
-  };
+  const patch = (updates: Partial<Block>) => writeBlock({ ...block, ...updates });
 
   // Per-block configurable properties (spec `properties`). The renderer hoists
   // `properties.*` to the top level, so we read from either and always write
@@ -726,9 +730,19 @@ export function PageBlockInspector({ selection, draft, onPatch, onClearSelection
       }
       case 'object-picker':
         return (
-          <ObjectPickerField key={k} label={fieldLabel(f.label)} locale={locale}
-            value={read(f.name) != null ? String(read(f.name)) : undefined}
-            onCommit={(v) => write(f.name, v)} disabled={readOnly} />
+          <React.Fragment key={k}>
+            <ObjectPickerField label={fieldLabel(f.label)} locale={locale}
+              value={read(f.name) != null ? String(read(f.name)) : undefined}
+              onCommit={(v) => {
+                const previous = read(f.name);
+                write(f.name, v);
+                rebind.objectPicked(f, previous != null ? String(previous) : undefined, v);
+              }}
+              disabled={readOnly} />
+            {rebind.cleared?.blockId === selection.id && rebind.cleared.picker === f.name && (
+              <ClearedBlockFieldsNotice fields={rebind.cleared.fields} locale={locale} />
+            )}
+          </React.Fragment>
         );
       case 'field-picker':
         return (

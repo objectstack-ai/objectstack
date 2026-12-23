@@ -5,6 +5,7 @@ import {
     PluginContext,
     artifactPackageId,
     createPluginPermissionEnforcer,
+    recordPackageSourceLocales,
     resolveArtifactPackageOrder,
     wireAuthoredTranslationSync,
     type PluginPermissionEnforcer,
@@ -1903,7 +1904,7 @@ export class AppPlugin implements Plugin {
             source: 'AppPlugin',
             // [#26170] A hook's declared refusal is answered in the caller's
             // language, through the i18n service read at refusal time.
-            i18n: hookRefusalI18nReader(ctx),
+            i18n: hookRefusalI18nReader(ctx, appId),
             // The platform doors a body reaches, read at call time.
             getService: (name) => ctx.getService(name),
         });
@@ -2976,6 +2977,12 @@ export class AppPlugin implements Plugin {
             i18nService.setSourceLocale(i18nConfig.sourceLocale);
             ctx.logger.debug('[i18n] Set source locale', { appId, locale: i18nConfig.sourceLocale });
         }
+
+        // [#43800] And whose text that declaration is about: this artifact's
+        // packages, or none of them when it carries no `i18n`. Not guarded on
+        // "declared something": the value is kept per package, so an app that
+        // declares nothing clears only its own.
+        recordPackageSourceLocales(i18nService, this.bundle, appId);
 
         // [#7679] Narrow what `getLocales()` REPORTS to the locales the app
         // declared. This is the only layer that can: `getLocales()` sees the

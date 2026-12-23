@@ -1282,6 +1282,11 @@ const useSafeFilterTranslation = createSafeTranslation(
     // restated, so the hint names them exactly as the dropdown above it does.
     'filterBuilder.emptyCheckHint.text': '"{{isEmpty}}" also matches blank text; "{{isNull}}" matches only a missing value.',
     'filterBuilder.emptyCheckHint.list': '"{{isEmpty}}" also matches an empty list; "{{isNull}}" matches only a missing value.',
+    // What a record picker with several records chosen says, read from the list's
+    // own count of selected records.
+    'grid.selectedCount': '{{count}} selected',
+    'grid.selectedCount_one': '{{count}} selected',
+    'grid.selectedCount_other': '{{count}} selected',
     // The half-filled range's description, read from the SHARED `validation`
     // namespace rather than declared as a new `filterBuilder.*` key
     // (objectui#10061). `{{field}} is required` already exists in all ten packs
@@ -3081,7 +3086,7 @@ function LookupValuePicker({ field, value, multiple, onChange }: LookupValuePick
   // value controls above where `false` and `0` are the user's own answer.
   const selectedText =
     multiple && selectedIds.length > 1
-      ? `${selectedIds.length} selected`
+      ? t('grid.selectedCount', { count: selectedIds.length })
       : resolved[selectedIds[0]] || selectedIds[0]
   const renderTrigger = () => {
     if (selectedIds.length === 0) {
