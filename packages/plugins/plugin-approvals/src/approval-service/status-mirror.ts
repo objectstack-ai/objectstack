@@ -68,4 +68,7 @@ export const FLOW_NOT_CONTINUED_TOPIC = 'approval.flow_not_continued';
  * read by the hold as well (`lifecycle-hooks.ts`), which owns its spelling.
  */
 export const ABANDONED_KEY = ABANDONED_SNAPSHOT_KEY;
+
+/** The snapshot key a decision leaves whose outcome was held back from the record: it is not written there yet. */
+export const OUTCOME_HELD_KEY = '__outcomeHeld';
 export const LATER_STEP_NOT_OPENED_KEY = '__laterStepNotOpened';

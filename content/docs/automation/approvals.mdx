@@ -1802,13 +1802,25 @@ of the newer one too: its submitter submits it again as it is, or recalls it.
 No timer ends the wait. Where the submitter has left, or does neither, a
 platform administrator cancels the newer one's flow run
 (`POST /api/v1/automation/:name/runs/:runId/cancel`), and the next sweep closes
-the request. A newer approval that was decided keeps its status on the record,
-and where it was approved, its values. After one that ended with no decision the
-outcome lands on the values it was decided on. Where the record still holds
-another value that the newer one brought, the outcome is not written, and the
-field is left as an abandoned approval leaves it. Whenever an outcome is not
+the request. Where nothing goes on with the newer one after its send-back or its
+resubmission, because its flow run failed there or a process stopped in it, the
+sweep closes it without that, an hour later. An operator's repair of such a run
+has that hour, and no limit where no older outcome waits.
+A newer approval that was decided keeps its status on the record, and where it
+was approved, its values. One that ended with no decision counts as over once
+what it changed was put back, and the outcome then lands on the values it was
+decided on.
+
+A value written on the record while a newer approval stood on it counts as not
+approved, whoever wrote it, the older approval's own flow included, unless that
+approval, or a later one, was approved on it. Where a field holds such a value,
+the outcome is not written, and the status field is left as an abandoned approval
+leaves it. A field may read what the outcome was decided on or what the newer
+approval found. The outcome is not written either where the object no longer
+closes on the status field by the time it is due. Whenever an outcome is not
 written on the record, a line on its request says why, and its submitter and
-those who decided it are told.
+those who decided it are told, with the labels of the fields that changed where
+they may read them.
 
 On an object that closes on no outcome, each decision is written at once and
 nothing waits. An approval approved while a newer one is sent back keeps its
@@ -2001,6 +2013,8 @@ What passes the hold:
   root run it belongs to, which the automation engine carries on every write of
   a run (`flowRootRunId`, beside `flowRunId`). A write a hook makes outside that
   context, as another caller, is refused.
+- **The runs of a newer approval on the record**, while that approval is not over:
+  the outcome of the older one waits for it.
 - **A system context**, the approval status mirror among them.
 - **A write that carries only the mirror field.**
 - **The revise window** of a returned request, as on any object.
@@ -2010,6 +2024,9 @@ What passes the hold:
   an edit is.
 
 A passage lasts as long as the approval's marks stand (`unjudged_since`, above).
+An approval that is recalled, or closed by the sweep, holds the document until
+what it changed was put back; where the process stops before that, the reconciler
+puts it back once the mark has stood for an hour.
 A run that pauses between two steps, at a `wait` or a screen, holds the
 document while it waits; so does a process that stops in a passage, until the
 reconciler judges the approval: at its next sweep where the runs can be read,
