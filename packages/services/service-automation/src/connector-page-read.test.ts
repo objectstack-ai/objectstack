@@ -64,7 +64,7 @@ function paged(rows: () => Rec[], size = 100) {
     };
 }
 
-async function onEngine(source: Rec, answer: (query: Query, call: number) => Answer, over: { mapping?: Rec; inputSchema?: Rec } = {}) {
+async function onEngine(source: Rec, answer: (query: Query, call: number) => Answer, over: { mapping?: Rec; inputSchema?: Rec; provider?: string; outputSchema?: Rec; otherPackageOutputSchema?: Rec; logger?: Rec } = {}) {
     const ql = new ObjectQL();
     ql.registerDriver(new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true }), true);
     await ql.init();
@@ -101,13 +101,16 @@ async function onEngine(source: Rec, answer: (query: Query, call: number) => Ans
             resolveConnectorAction: () => handler as never,
             getConnectorOrigin: () => 'declarative',
             getConnectorDegradedReason: () => undefined,
-            getConnectorDescriptors: () => [{
-                name: 'crm_api', label: 'CRM', type: 'api', origin: 'declarative', state: 'ready',
-                actions: [{ key: 'list', label: 'List', inputSchema: over.inputSchema }],
-            }],
+            ...(over.otherPackageOutputSchema ? { resolveConnectorInstanceFor: () => ({ status: 'instance', packageId: 'com.acme.crm' }) as const } : {}),
+            getConnectorDescriptors: () => (over.otherPackageOutputSchema
+                ? [['com.acme.other', over.otherPackageOutputSchema], ['com.acme.crm', over.outputSchema]] as const
+                : [[undefined, over.outputSchema]] as const).map(([packageId, outputSchema]) => ({
+                name: 'crm_api', ...(packageId ? { packageId } : {}), label: 'CRM', type: 'api', origin: 'declarative', state: 'ready',
+                actions: [{ key: 'list', label: 'List', inputSchema: over.inputSchema, outputSchema }],
+            })),
         },
-        providerOf: () => 'rest',
-        logger: silent as never,
+        providerOf: () => over.provider ?? 'rest',
+        logger: (over.logger ?? silent) as never,
         runs: new ObjectStoreSyncRunLedger(ql as never),
     };
     const pull = async (mapping = 'crm_contacts') => {
@@ -401,6 +404,20 @@ describe('[ADR-0153 D2] the committed position never passes the instant the read
         expect((await e.pull()).watermark?.committed).toBe(minute(0));
     });
 
+    it('a source that stamps whole seconds: a change made later in the second the read began in is read by the next pull', async () => {
+        vi.useFakeTimers({ now: T0 + 500, toFake: ['Date'] });
+        let source = rows(['c1', -60], ['c2', -30]);
+        const e = await onEngine({ ...incremental, paging: BY_CURSOR }, (query) => {
+            const body = paged(() => source.filter((r) => query.since === undefined || String(r.updated_at) >= String(query.since)), 1)(query);
+            // `c1` changes at T0 + 700 ms, after its page was read, and is stamped T0.
+            source = rows(['c1', 0], ['c2', 8]);
+            return body;
+        });
+        expect((await e.pull()).watermark?.committed).toBe(minute(0));
+        await e.pull();
+        expect((await e.rows()).map((r) => r.name).sort()).toEqual(['c1@0', 'c2@8']);
+    });
+
     it('CONTROL: a highest value at or below the start of the read is committed as it is', async () => {
         vi.useFakeTimers({ now: T0, toFake: ['Date'] });
         const e = await onEngine(incremental, () => ok({ items: rows(['c1', -60], ['c2', -1]) }));
@@ -491,5 +508,149 @@ describe('a paging declaration no pull could honour is refused before the action
     it('an input.query that is no object cannot take the parameter: input_query_not_object (400)', async () => {
         const e = await onEngine({ paging: BY_PAGE, input: { query: 'limit=5' } }, paged(() => range(1, 3)));
         expect(envelope(await e.refused())).toEqual(['VALIDATION_ERROR', 400, 'input_query_not_object']);
+    });
+});
+
+describe('[ADR-0153 D6] drift: a mapped source field the source no longer sends refuses the pull', () => {
+    const { seq: _seq, ...noSeq } = rec(0);
+    const without = (n: number): Rec => ({ ...noSeq, id: `c${n}`, updated_at: stamp(n) });
+    const GONE = ['INTEGRATION_ERROR', 502, 'source_column_missing'];
+    const full = { paging: BY_PAGE };
+    const drifts = async (e: Awaited<ReturnType<typeof onEngine>>): Promise<unknown[]> =>
+        (await e.ql.find(SYNC_RUN_OBJECT, { orderBy: [{ field: 'started_at', order: 'asc' }], context: SYS } as never)).map((r: Rec) => r.drift ?? null);
+
+    it('absent from every record of a full paged pull: refused after the last page, with no row written or marked; restored, it heals', async () => {
+        const e = await onEngine(full, paged(() => range(1, 5), 2));
+        await e.pull();
+        const before = await e.rows();
+        e.state.answer = paged(() => [2, 3, 4, 5, 6].map((n) => ({ ...without(n), name: 'moved' })), 2);
+        const err = await e.refused();
+        expect(envelope(err)).toEqual(GONE);
+        for (const part of ["'seq'", '5 record(s)', 'crm_api.list']) expect(err.message).toContain(part);
+        expect(await e.rows()).toEqual(before);
+        expect(await e.marks()).toEqual([]);
+        e.state.answer = paged(() => range(2, 6), 2);
+        expect((await e.pull()).drift).toBe('judged');
+        expect([await e.ids(), await e.marks()]).toEqual([['c1', 'c2', 'c3', 'c4', 'c5', 'c6'], ['c1']]);
+        expect(await drifts(e)).toEqual(['judged', null, 'judged']);
+    });
+
+    it('CONTROL: absent on the first pages and carried by the last record is row data: every page is written, in order', async () => {
+        const e = await onEngine(full, paged(() => [without(1), without(2), without(3), without(4), rec(5)], 2));
+        const res = await e.pull();
+        expect([res.pulled, res.summary.created, res.drift]).toEqual([5, 5, 'judged']);
+        expect(await e.ids()).toEqual(['c1', 'c2', 'c3', 'c4', 'c5']);
+    });
+
+    it('CONTROL: a key sent as null is still sent', async () => {
+        const e = await onEngine(full, paged(() => [rec(1, { seq: null })]));
+        expect((await e.pull()).drift).toBe('judged');
+    });
+
+    it('a pull that fails while pages are held back says nothing was written', async () => {
+        const e = await onEngine(full, (q) => (Number(q.page) === 2 ? { status: 503, ok: false } : ok({ items: [without(1)], more: true })));
+        const err = await e.refused();
+        expect(envelope(err)).toEqual(['EXTERNAL_SERVICE_ERROR', 502, 'upstream_not_ok']);
+        expect(err.message).toContain('stopped at page 2, and nothing was written');
+        expect(await e.rows()).toEqual([]);
+    });
+
+    it('the first pull of an incremental source reads the full set and is judged; a later one is not, and says so', async () => {
+        const e = await onEngine(incremental, () => ok({ items: [without(1)] }));
+        expect(envelope(await e.refused())).toEqual(GONE);
+        expect(await e.committed()).toEqual([]);
+        e.state.answer = () => ok({ items: [rec(1)] });
+        await e.pull();
+        e.state.answer = () => ok({ items: [without(2)] });
+        const later = await e.pull();
+        expect([later.summary.created, later.drift]).toEqual([1, 'unjudged, incremental pull']);
+        expect(await drifts(e)).toEqual([null, 'judged', 'unjudged, incremental pull']);
+    });
+
+    it('no record at all: nothing is judged', async () => {
+        const e = await onEngine(full, () => ok({ items: [] }));
+        expect((await e.pull()).drift).toBe('unjudged, no rows read');
+    });
+
+    it('[#31810] the field that fills the match key stays a row error on every record', async () => {
+        const e = await onEngine(full, paged(() => [1, 2].map((n) => ({ ...rec(n), id: undefined })).map(({ id: _id, ...r }) => r)));
+        const res = await e.pull();
+        expect([res.summary.errors, res.drift]).toEqual([2, 'judged']);
+    });
+
+    it('a dotted source name is one key, and the refusal says so', async () => {
+        const e = await onEngine(full, paged(() => [rec(1, { owner: { name: 'Ada' } })]),
+            { mapping: { fieldMapping: [...FIELDS.filter((f) => f.target !== 'name'), { source: 'owner.name', target: 'name' }] } });
+        expect((await e.refused()).message).toContain('never a path');
+    });
+
+    it('more than 100000 records held back: one warning naming the mapping and the field', async () => {
+        const warns: string[] = [];
+        const e = await onEngine({ paging: BY_PAGE }, (q) => ok({ items: Number(q.page) > 3 ? [] : Array.from({ length: 50_001 }, (_, i) => ({ id: `${String(q.page)}-${i}`, updated_at: stamp(1), name: 'n' })) }),
+            { logger: { ...silent, warn: (m: string) => { warns.push(m); } } });
+        expect(envelope(await e.refused())).toEqual(GONE);
+        const held = warns.filter((m) => m.includes('in memory'));
+        expect(held).toHaveLength(1);
+        expect(held[0]).toContain('"crm_contacts"');
+        expect(held[0]).toContain("'seq'");
+    });
+
+    describe('an openapi operation is judged by the response its document declares, before the call', () => {
+        const record = (names: string[], extra: Rec = {}): Rec => ({ type: 'object', properties: Object.fromEntries(names.map((n) => [n, {}])), ...extra });
+        const body = (items: Rec, extra: Rec = {}): Rec => ({ type: 'object', properties: { items: { type: 'array', items } }, ...extra });
+        const ALL = ['id', 'name', 'updated_at', 'seq'];
+        const LESS = ['id', 'name', 'updated_at'];
+
+        it.each([['a full pull', full], ['an incremental one', incremental]])('%s: a field it does not declare refuses, and the source is not called', async (_name, source) => {
+            const over = { provider: 'openapi', outputSchema: body(record(ALL)) };
+            const e = await onEngine(source, paged(() => range(1, 3)), over);
+            expect((await e.pull()).drift).toBe('judged');
+            const [before, calls] = [await e.rows(), e.handler.mock.calls.length];
+            over.outputSchema = body(record(LESS));
+            const err = await e.refused();
+            expect(envelope(err)).toEqual(GONE);
+            for (const part of ["'seq'", 'body.items', 'OpenAPI document']) expect(err.message).toContain(part);
+            expect(e.handler).toHaveBeenCalledTimes(calls);
+            expect(await e.rows()).toEqual(before);
+            over.outputSchema = body(record(ALL));
+            expect((await e.pull()).drift).toBe('judged');
+        });
+
+        it('two packages declare the connector: the document of the instance the pull reads is the one judged', async () => {
+            const e = await onEngine(full, paged(() => range(1, 3)), {
+                provider: 'openapi', outputSchema: body(record(ALL)), otherPackageOutputSchema: body(record(LESS)),
+            });
+            expect((await e.pull()).summary.created).toBe(3);
+            const gone = await onEngine(full, paged(() => range(1, 3)), {
+                provider: 'openapi', outputSchema: body(record(LESS)), otherPackageOutputSchema: body(record(ALL)),
+            });
+            expect(envelope(await gone.refused())).toEqual(GONE);
+            expect(gone.handler).not.toHaveBeenCalled();
+        });
+
+        it('a declared field no record carries is an optional field left out: written', async () => {
+            const e = await onEngine(full, paged(() => [without(1)]), { provider: 'openapi', outputSchema: body(record(ALL)) });
+            expect((await e.pull()).summary.created).toBe(1);
+        });
+
+        it.each<[string, Rec | undefined]>([
+            ['no response schema', undefined],
+            ['a record behind an unresolved $ref', body({ $ref: '#/components/schemas/Contact' })],
+            ['a composed record', body({ allOf: [record(LESS)] })],
+            ['a record open to other fields', body(record(LESS, { additionalProperties: true }))],
+            ['a record with no properties', body({ type: 'object' })],
+            ['an envelope open to other fields', body(record(LESS), { additionalProperties: {} })],
+            ['no array at recordsPath', { type: 'object', properties: {} }],
+        ])('%s declares no shape: the records are judged', async (_name, outputSchema) => {
+            const e = await onEngine(full, paged(() => range(1, 2)), { provider: 'openapi', outputSchema });
+            expect((await e.pull()).drift).toBe('judged');
+            e.state.answer = paged(() => [without(1)]);
+            expect((await e.refused()).message).toContain('1 record(s)');
+        });
+
+        it('a rest connector is judged by its records, whatever its action declares', async () => {
+            const e = await onEngine(full, paged(() => range(1, 2)), { provider: 'rest', outputSchema: body(record(LESS)) });
+            expect((await e.pull()).drift).toBe('judged');
+        });
     });
 });
