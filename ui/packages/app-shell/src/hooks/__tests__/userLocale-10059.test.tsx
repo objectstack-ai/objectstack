@@ -220,6 +220,9 @@ describe('the globe writes the column', () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
     expect(shownLanguage()).toBe('de');
+    // The device slot is written at the switch itself, so a roll-back shows here
+    // even while the screen still lags behind it.
+    expect(window.localStorage.getItem(LOCALE_STORAGE_KEY)).toBe('de');
     expect(adapter.row.locale).toBe('en');
 
     // "…until the next successful read": the column is still the decider, so
