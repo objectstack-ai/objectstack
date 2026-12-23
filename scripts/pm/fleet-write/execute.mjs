@@ -172,8 +172,8 @@
  * queue read whole, no entry already jumped) are facts about the pull and the
  * queue, so this file is where they are AUTHORITATIVE
  * (`enqueueFrontPreflight`): the pull's own `GET /repos/{repo}/pulls/{n}`,
- * its whole file list (every page, the governed slice through the register
- * as the governed-review follow-up reads it), then its base's queue by
+ * its whole file list (every page, the governed slice through the register),
+ * then its base's queue by
  * GraphQL query (`MERGE_QUEUE_READ_QUERY`, unpaced: a query writes nothing)
  * — the last reads before the mutation. A read that fails or a fence that
  * fails stops the action with the mutation NOT SENT, zero writes, exit 5.
@@ -519,89 +519,23 @@
  * platform lists them (`resultOf`). Both legs are paced like every other
  * write verb.
  *
- * ## The governed-review follow-up — after `pr_ready`, ⛔ never after `pr_create`
+ * ## `pr_ready` requests nobody
  *
- * Once a `governedReview` row's own requests have landed (`GOVERNED_REVIEW_OPS`
- * in `ops.mjs`, its header section of this name: `pr_ready` alone, at the pull
- * the action names — the draft open summons nobody, because a human is asked
- * only at the seat's hand-off, `pr_request_reviewers` after its `## 席位核对`
- * ACCEPT and a same-head `## Contract review` PASS, so a `pr_create` is the
- * create plus the legs the caller spelled and nothing reads the pull's files
- * there), `requestGovernedReview` reads the pull's file list in
- * full (`readPullFiles`: every page, a cap that reds as a truncated subset) and
- * hands the paths to `governedReviewPlan`, a pure function over the register:
- * `governedPathsIn` scoped to `payload.repo` through `repoIdForSlug`, then
- * `landingTierOf` over the matched slice — a Tier H hit is the only answer that
- * sends anything; a Tier S or ungoverned diff, or a target outside
- * `GOVERNED_REPOS`, is ONE row saying so and zero writes. On a Tier H hit it
- * reads the pull (its author, pending `requested_reviewers`, `assignees`) and
- * its submitted reviews, and the plan is the `GOVERNED_APPROVERS` accounts
- * NOT in that union — requested, assigned or reviewed, the coverage the H43
- * patrol reads — so a re-run, a `pr_ready` after the seat's hand-off, or the
- * platform's own CODEOWNERS request landing first costs no write. The pull's
- * own author is never requested (GitHub answers 422) — a missing approver
- * who IS the author is ASSIGNED instead, the documented fallback. The writes
- * are what `governedReviewRequests` spells, judged by `requestLanded` as the
- * legs above are (`requested` against the pull's pending requests, `assigned`
- * against its assignees), one row each, paced like every write verb. An
- * unreadable file list, pull or review list, a truncated walk, or a refused
- * write is a FAILED action — the pull is open or ready, the row says what was
- * not sent, and the stroke stops there as on any failure: silence here is the
- * defect this follow-up exists to close, so it is never a quiet skip.
- *
- * The `workflows` row's split: when EVERY governed hit is that row and the
- * target is in its `split.repos` (`workflowSplitReadable`), the follow-up
- * reads the queue guard's own measure — `readWorkflowDiff`, imported, merge
- * base → head (`workflowReadingFor`: the compare answers the merge base, the
- * checkout must be the target by its origin, the two commits are fetched by
- * sha at depth 1 when missing) — and a reading that says S requests nobody.
- * ⛔ Fail closed: no checkout, a commit missing, git throwing, an unread
- * compare, an H reading, a mixed pull or a repository outside `split.repos`
- * requests exactly as the path-only plan, and the verdict row says which.
- *
- * The low-risk skills arm (maintainer ruling 2026-11-14 on #33501,
- * 「同意 把低风险的 Tier H 放权给座位」): when EVERY governed hit is a catalog
- * row carrying `lowRisk` for the target (`lowRiskArmReadable`), the follow-up
- * reads the arm's own reading with the register's own readers
- * (`lowRiskReadingFor`: `pullLowRiskReading` over the pull answer,
- * `pullCatalogStatuses` over the file walk, `fetchTimelineOver` over the relay
- * token, and `pullChangesetReading` / `pullCatalogReading` from the checkout
- * once the compare answers the merge base and the head is fetched by sha at
- * depth `ahead_by + 1`), hands it to `governedReviewPlan`, and the arm's own
- * `lowRiskArmVerdict` decides: Tier S requests nobody. When that reading leaves
- * the arm's RECORD STAGE pending — every pull-read condition holds — the
- * follow-up reads the stage too, through the queue guard's one reader
- * (`readLowRiskRecordStage`: the card the pull delivers, both comment threads
- * cut to trusted authors, the labels and timeline of every card it names), and
- * asks the arm again. ⛔ Fail closed: a
- * condition broken (`Clause-②` not a bare `no`, a `security` label now or
- * removed, on the pull or on a card it names, a catalog path named for security, auth
- * or permission, a catalog file added, deleted, renamed or not regular, a
- * changeset releasing more than the skills catalog, a path off the allowlist,
- * a contract-review record on the head that lacks one bare
- * `Security-touching: no`), a reading not made (no checkout, an unread
- * timeline, a refused compare, a head past `LOW_RISK_FETCH_DEPTH_CAP`, another
- * repository, a failed fetch, an unread thread or label list, no derivable
- * card), a mixed pull or a repository outside `lowRisk.repos` requests exactly
- * as the path-only plan, and the verdict row says why.
- *
- * The `.claude/**` declaration split (maintainer ruling 2026-11-19 on #35321):
- * the plan chains `applyRuleChangeSplit` last, as the register's
- * `governedTierFor` does, so the path-only plan reads a `.claude/**` pull
- * Tier H — a path list cannot say what its body declares. When EVERY governed
- * hit is a row carrying `ruleChange` for the target and no path sits under
- * `.claude/settings*.json` or `.claude/hooks/` (`ruleChangeReadable`), the
- * follow-up reads the body off the pull answer (`pullLowRiskReading`) and,
- * when the body declares a seat value (`none`, or `ruled` with its
- * `Ruling-ref:` line), the record stage through the queue guard's one reader
- * (`readLowRiskRecordStage`, card labels left unread) — the record must stand
- * at its tier, read a clean PASS and carry the same `Rule-change-verified:`
- * value (`ruleChangeReadingFor`). Only then does it request nobody. ⛔ Fail
- * closed: `Rule-change: yes`, no line, a settings or hooks path, a record
- * absent, unread or not verifying, a mixed pull, or a repository outside
- * `ruleChange.repos` requests exactly as the path-only plan, and the verdict
- * row says why. A record carried from an older head is refused here (no
- * checkout diffs the hops), so it requests too.
+ * `pr_ready` is its mutation and nothing after it: no file list is read, no
+ * tier is asked, no reviewer is requested and nobody is assigned — on a Tier H
+ * diff as on any other (`ops.mjs`, the header section of this name). Marking a
+ * pull ready is what makes `Test Core` and `Test UI` run on its head (a draft
+ * runs neither); it is not a hand-off. A person is asked by ONE stroke, the
+ * owning seat's own (`label-write.mjs --handoff`: `pr_request_reviewers`, and
+ * `assign` for an approver who is the pull's author), which refuses a draft
+ * and a head on which either suite is not green. A governed-review follow-up
+ * used to run here after `pr_ready` and request every uncovered
+ * `GOVERNED_APPROVERS` account on a Tier H diff; it rested on a Tier H pull
+ * being readied only after its approval, which no longer holds, and it is
+ * gone. The gap it filled — a hand-off that is due and nobody asked — is the
+ * H43 row's to read (`check-half-states.mjs`). ⛔ The platform's own
+ * CODEOWNERS request at the ready flip is GitHub's, not the relay's, and
+ * still arrives for the rows `.github/CODEOWNERS` names.
  *
  * ## The step summary — what a person reads back
  *
@@ -651,44 +585,21 @@
  *       rule ⑤ batch could not be recorded; zero writes in that second case.
  */
 
-import { execFileSync } from 'node:child_process';
 import { appendFileSync, readFileSync } from 'node:fs';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 
 import { isEntrypoint } from '../../invoked-as.mjs';
-// The register and the approver list, READ — never restated here (the ops.mjs header, "The governed-review follow-up").
+// The register and the approver list, READ — never restated here (the front-of-queue fence and its SIZE lift ask them).
 import {
-  applyLowRiskArm,
-  applyRuleChangeSplit,
-  applyWorkflowSplit,
-  fetchTimelineOver,
-  GOVERNED_TIER_H,
-  GOVERNED_TIER_S,
   governedPathsIn,
   HUMAN_MERGE_LINE_THRESHOLD,
-  landingTierOf,
-  LOW_RISK_ARM_RULING,
-  LOW_RISK_RECORD_LINE,
-  LOW_RISK_RECORD_STAGE,
-  pullCatalogReading,
-  pullCatalogStatuses,
-  pullChangesetReading,
-  pullLowRiskReading,
   pullPathsFrom,
-  readWorkflowDiff,
   repoIdForSlug,
-  RULE_CHANGE_RULING,
-  slugFromRemote,
 } from '../check-governed-merges.mjs';
 import {
   authorizedApprovalVerdict,
   GOVERNED_APPROVERS,
-  loadRecordRecognisers,
-  makeCommentReader,
-  makeLabelReader,
-  makeTimelineReader,
-  readLowRiskRecordStage,
   unreadableApproval,
 } from '../check-governed-queue-guard.mjs';
 import { comparedSignature, readSignatureLine, signatureShapedLine, withSeatNumbers } from '../check-half-states.mjs';
@@ -824,7 +735,6 @@ import {
   advisorySeverityReadBack,
   GOVERNED_REVIEW_FILES_PAGE_CAP,
   GOVERNED_REVIEW_FILES_PAGE_SIZE,
-  GOVERNED_REVIEW_OPS,
   LOGIN_SHAPE,
   MAILBOX_LABEL,
   OPS,
@@ -851,7 +761,6 @@ import {
   dequeueReadBack,
   mergeQueueOf,
   failedJobNames,
-  governedReviewRequests,
   rerunFailedFenceFailures,
   rerunFailedFenceText,
   rerunFailedLandedText,
@@ -1017,335 +926,6 @@ export function labelNames(json) {
 /** The logins a pull answer lists as PENDING review requests (`requested_reviewers`), in the platform's order; `[]` when none. Pure. */
 export function reviewerLogins(json) {
   return Array.isArray(json?.requested_reviewers) ? json.requested_reviewers.map((u) => (typeof u?.login === 'string' ? u.login : null)).filter(Boolean) : [];
-}
-
-/** The logins that have SUBMITTED a review in a reviews answer — any state but `PENDING` (unsubmitted); `[]` when none. Pure. */
-export function reviewedLogins(json) {
-  return Array.isArray(json) ? json.filter((r) => r?.state !== 'PENDING').map((r) => (typeof r?.user?.login === 'string' ? r.user.login : null)).filter(Boolean) : [];
-}
-
-/**
- * The governed-review plan for ONE pull (header: "The governed-review follow-up"). Pure — the executor reads
- * the file list, the pull and its reviews, hands them in, and sends exactly what comes back:
- *
- *   repoId     the register id of `repo`, or null for a target outside `GOVERNED_REPOS` (no row governs it);
- *   matched    the governed slice of `paths` (`governedPathsIn`), for the row's wording;
- *   tier       `H` when the slice lands on an authorized approval, `S` when every hit is Tier S, null when no
- *              governed row is hit — read through `landingTierOf` over the MATCHED slice, never over nothing
- *              (an empty slice answers H there, fail-closed, which is the wrong answer for "send a request");
- *   covered    the approvers already requested, assigned or holding a submitted review — the H43 union;
- *   toRequest  on a Tier H hit, the approvers not covered and not the pull's author;
- *   toAssign   on a Tier H hit, the author when it is an uncovered approver (a request naming it is a 422).
- *
- * `workflowDiff` is the queue guard's own reading (`readWorkflowDiff`, see `workflowReadingFor`), handed to
- * `applyWorkflowSplit`: only a MEASURED reading can move the `workflows` row to S, and only in its `split.repos`;
- * null — every path-only call — keeps that row H, so the answer is byte-identical to the path-only plan.
- *
- * `lowRisk` is the low-risk skills arm's own reading (`pullLowRiskReading`, see `lowRiskReadingFor`), handed to
- * `applyLowRiskArm` after the split, exactly as the register's `governedTierFor` chains them: only a reading
- * `lowRiskArmVerdict` holds to every condition moves the catalog rows to S; null, or any reading it cannot hold,
- * keeps them H, so a path-only call answers as before. `lowRiskVerdict` is that verdict, or null when no arm row
- * was hit, for the row's words.
- *
- * The same reading is handed to `applyRuleChangeSplit` LAST (the `.claude/**` declaration split): with no reading the
- * split row is Tier H, so a path-only call requests the approvers for a `.claude/**` pull; only a reading whose body
- * declares a seat value and whose record verifies it moves that row to S. `ruleChangeVerdict` is the split's
- * verdict, or null when no split row was hit.
- *
- * Logins are matched as GitHub matches them, case-insensitively; the answer keeps `approvers`' own spelling and order.
- */
-export function governedReviewPlan({ paths, repo, author = null, requested = [], assigned = [], reviewed = [], approvers = GOVERNED_APPROVERS, workflowDiff = null, lowRisk = null } = {}) {
-  const repoId = repoIdForSlug(repo);
-  const matched = repoId ? governedPathsIn(Array.isArray(paths) ? paths : [], repoId) : [];
-  const read = matched.length === 0 ? [] : applyRuleChangeSplit(applyLowRiskArm(applyWorkflowSplit(matched, repoId, workflowDiff), repoId, lowRisk), repoId, lowRisk);
-  const tier = matched.length === 0 ? null : landingTierOf(read);
-  const lowRiskVerdict = read.find((s) => s?.lowRiskVerdict)?.lowRiskVerdict ?? null;
-  const ruleChangeVerdict = read.find((s) => s?.ruleChangeVerdict)?.ruleChangeVerdict ?? null;
-  const lower = (list) => (Array.isArray(list) ? list : []).map((l) => String(l).toLowerCase());
-  const have = new Set([...lower(requested), ...lower(assigned), ...lower(reviewed)]);
-  const list = Array.isArray(approvers) ? approvers : [];
-  const covered = list.filter((a) => have.has(a.toLowerCase()));
-  const missing = tier === GOVERNED_TIER_H ? list.filter((a) => !have.has(a.toLowerCase())) : [];
-  const isAuthor = (a) => typeof author === 'string' && a.toLowerCase() === author.toLowerCase();
-  return { repoId, matched, tier, lowRiskVerdict, ruleChangeVerdict, covered, toRequest: missing.filter((a) => !isAuthor(a)), toAssign: missing.filter(isAuthor) };
-}
-
-/** The words the follow-up's verdict row prints for a plan — what was hit, who is covered, what will be sent. Pure. */
-export function governedReviewText(plan, { repo, files, approvers = GOVERNED_APPROVERS } = {}) {
-  const hits = plan.matched.map((s) => `\`${s.glob}\`×${s.files.length}`).join(', ');
-  if (plan.repoId === null) return `governed review: ${repo} is outside GOVERNED_REPOS, so no register row governs it — ${files} file(s), no review requested`;
-  if (plan.tier === null) return `governed review: no governed row hit across ${files} file(s) — no review requested`;
-  if (plan.tier === GOVERNED_TIER_S) return `governed review: Tier S (${hits}) lands on a seat's review of record — no review requested`;
-  const named = (logins) => logins.map((l) => `\`${l}\``).join(', ');
-  const sending = [plan.toRequest.length ? `requesting ${named(plan.toRequest)}` : '', plan.toAssign.length ? `assigning the author ${named(plan.toAssign)} (a request naming the author is a 422)` : ''].filter(Boolean).join(' and ');
-  if (!sending) return `governed review: Tier H (${hits}) — ${named(approvers)} already requested, assigned or reviewed; nothing to send`;
-  return `governed review: Tier H (${hits}) — ${plan.covered.length ? `${named(plan.covered)} already covered; ` : ''}${sending}`;
-}
-
-/**
- * Whether the `workflows` split may be READ for this plan (header: "The governed-review follow-up"): a Tier H plan
- * whose EVERY governed hit is a row with `split` naming this repository. Pure. `{ read: true }`, or `{ read: false,
- * why }` — the words the verdict row adds, so the log says which case kept the path-only H. ⛔ Any other governed
- * hit (Tier S or H) keeps the plan exactly as the path-only reading answers: a mixed pull is never split here.
- */
-export function workflowSplitReadable(plan) {
-  const hits = Array.isArray(plan?.matched) ? plan.matched : [];
-  const splitRows = hits.filter((s) => s?.split);
-  if (plan?.tier !== GOVERNED_TIER_H || splitRows.length === 0) return { read: false, why: null };
-  const others = hits.filter((s) => !s?.split);
-  if (others.length > 0) return { read: false, why: `another governed row is hit too (${others.map((s) => `\`${s.glob}\``).join(', ')}), so the path-only tier stands` };
-  const outside = splitRows.filter((s) => !s.split.repos.includes(plan.repoId));
-  if (outside.length > 0) return { read: false, why: `${plan.repoId} is not in the row's split.repos (${outside[0].split.repos.join(', ')}), so the path-only tier stands` };
-  return { read: true, why: null };
-}
-
-/**
- * Whether the low-risk skills arm may be READ for this plan (header: "The governed-review follow-up"): a Tier H plan
- * whose EVERY governed hit is a row carrying `lowRisk` for this repository. Pure; the same `{ read, why }` shape as
- * `workflowSplitReadable`. A cost gate only — it can keep a plan H, never move one to S; the tier is the arm's
- * (`applyLowRiskArm` in `governedReviewPlan`), which reads any other row beside a catalog row as H anyway, so a
- * mixed pull or another repository costs no timeline walk, compare or fetch.
- */
-export function lowRiskArmReadable(plan) {
-  const hits = Array.isArray(plan?.matched) ? plan.matched : [];
-  const armRows = hits.filter((s) => s?.lowRisk);
-  if (plan?.tier !== GOVERNED_TIER_H || armRows.length === 0) return { read: false, why: null };
-  const others = hits.filter((s) => !s?.lowRisk);
-  if (others.length > 0) return { read: false, why: `another governed row is hit too (${others.map((s) => `\`${s.glob}\``).join(', ')}), so the path-only tier stands` };
-  const outside = armRows.filter((s) => !(Array.isArray(s.lowRisk.repos) && s.lowRisk.repos.includes(plan.repoId)));
-  if (outside.length > 0) return { read: false, why: `${plan.repoId} is not in the row's lowRisk.repos (${(outside[0].lowRisk.repos ?? []).join(', ')}), so the path-only tier stands` };
-  return { read: true, why: null };
-}
-
-/**
- * Whether the `.claude/**` declaration split may be READ for this plan (header: "The governed-review follow-up"): a
- * Tier H plan whose EVERY governed hit is a row carrying `ruleChange` for this repository, and whose split did not
- * already decide by path (a settings or hooks file). Pure; the same `{ read, why }` shape as `lowRiskArmReadable`,
- * and a cost gate only — it can keep a plan H, never move one to S.
- */
-export function ruleChangeReadable(plan) {
-  const hits = Array.isArray(plan?.matched) ? plan.matched : [];
-  const splitRows = hits.filter((s) => s?.ruleChange);
-  if (plan?.tier !== GOVERNED_TIER_H || splitRows.length === 0) return { read: false, why: null };
-  const others = hits.filter((s) => !s?.ruleChange);
-  if (others.length > 0) return { read: false, why: `another governed row is hit too (${others.map((s) => `\`${s.glob}\``).join(', ')}), so the path-only tier stands` };
-  const outside = splitRows.filter((s) => !(Array.isArray(s.ruleChange.repos) && s.ruleChange.repos.includes(plan.repoId)));
-  if (outside.length > 0) return { read: false, why: `${plan.repoId} is not in the row's ruleChange.repos (${(outside[0].ruleChange.repos ?? []).join(', ')}), so the path-only tier stands` };
-  if (plan.ruleChangeVerdict?.byPath === true) return { read: false, why: `${plan.ruleChangeVerdict.reasons.join('; ')}` };
-  return { read: true, why: null };
-}
-
-/**
- * How far past its merge base a head may be for the relay to read its catalog files: the head is fetched at
- * depth `ahead_by + 1`, which holds the merge base (every commit on the shortest path from the head down to it
- * lies in the compare's ahead set), so `pullCatalogReading` computes the merge base in this checkout. Past it,
- * the reading is NOT MEASURED and the approvers are requested.
- */
-export const LOW_RISK_FETCH_DEPTH_CAP = 200;
-
-const FULL_SHA = /^[0-9a-f]{40}$/;
-const GIT_FETCH_TIMEOUT_MS = 120_000;
-
-/**
- * The workflow reading for ONE pull, merge base → head, the queue guard's `pull_request` leg (`readWorkflowDiff`
- * imported, ⛔ no second reader): `GET /repos/{repo}/compare/{base.sha}...{head.sha}` answers the merge base; the
- * checkout must be `repo` by its `origin` (`slugFromRemote`); the two commits are fetched by sha at depth 1 when the
- * checkout lacks them (the relay checks out `main` at depth 1, anonymously — the repository is public), then
- * verified present; the diff is read with the merge base as base AND inventory base. `git(argv)` returns stdout and
- * throws — the seam; null is "no checkout". ⛔ Fail closed: every failure answers `{ measured: false, reason }`,
- * which `applyWorkflowSplit` reads as Tier H. Never throws.
- */
-export async function workflowReadingFor({ repo, paths, pr, api, t, git = null }) {
-  const unmeasured = (reason, extra = {}) => ({ measured: false, reason, base: null, head: null, files: [], ...extra });
-  if (typeof git !== 'function') return unmeasured('no checkout was handed to this run, so the workflow diff cannot be read');
-  const head = pr?.head?.sha;
-  const tip = pr?.base?.sha;
-  if (!FULL_SHA.test(String(head)) || !FULL_SHA.test(String(tip))) return unmeasured("the pull's head or base sha could not be read off its answer");
-  const cmp = await rest(api, `/repos/${repo}/compare/${tip}...${head}`, {}, t);
-  const mergeBase = cmp.json?.merge_base_commit?.sha;
-  if (cmp.status !== 200 || !FULL_SHA.test(String(mergeBase))) return unmeasured(`${cmp.call} -> HTTP ${cmp.status}${cmp.detail ? ` (${cmp.detail})` : ''}: the merge base could not be read`, { head });
-  const first = (error) => String(error?.stderr || error?.message || error).trim().split('\n')[0];
-  try {
-    const origin = slugFromRemote(git(['remote', 'get-url', 'origin']));
-    if (!origin || origin.toLowerCase() !== String(repo).toLowerCase()) return unmeasured(`the checkout is ${origin ?? 'an unparsed origin'}, not ${repo}, so it cannot vouch for this pull's commits`, { base: mergeBase, head });
-  } catch (error) {
-    return unmeasured(`git could not read the checkout's origin (${first(error)})`, { base: mergeBase, head });
-  }
-  const has = (sha) => {
-    try {
-      git(['cat-file', '-e', `${sha}^{commit}`]);
-      return true;
-    } catch {
-      return false;
-    }
-  };
-  const missing = [...new Set([mergeBase, head])].filter((sha) => !has(sha));
-  if (missing.length > 0) {
-    try {
-      git(['fetch', '--no-tags', '--depth=1', 'origin', ...missing]);
-    } catch (error) {
-      return unmeasured(`git could not fetch ${missing.map((s) => s.slice(0, 12)).join(', ')} (${first(error)})`, { base: mergeBase, head });
-    }
-    const still = missing.filter((sha) => !has(sha));
-    if (still.length > 0) return unmeasured(`the checkout still lacks ${still.map((s) => s.slice(0, 12)).join(', ')} after the fetch`, { base: mergeBase, head });
-  }
-  return readWorkflowDiff({ paths, base: mergeBase, head, inventoryBase: mergeBase, git });
-}
-
-/**
- * The low-risk skills arm's reading for ONE pull (header: "The governed-review follow-up"), built from the
- * register's own readers — `pullLowRiskReading`, `pullCatalogStatuses`, `pullCatalogReading`,
- * `pullChangesetReading`, `fetchTimelineOver`, imported, ⛔ no second reader: the body, labels and fork predicate
- * off the pull answer `pr`; the status of each file off the file walk `files` (`paths` its `pullPathsFrom` list);
- * the timeline over the relay's token, every page; and the changesets and the catalog files' modes from the
- * relay's checkout. The checkout must be `repo` by its `origin`; `GET /compare/{base.sha}...{head.sha}` answers
- * the merge base and how far the head is past it, and the head is fetched by sha at depth `ahead_by + 1`, so the
- * merge base `pullCatalogReading` computes here is in it. ⛔ Fail closed: no checkout, a refused compare, a head too
- * far past its base, another repository or a failed fetch leaves the changesets and catalog files NOT MEASURED,
- * and an unread timeline is NOT MEASURED — each read by `lowRiskArmVerdict` as H.
- * The arm's RECORD STAGE is read SECOND, and only when that reading leaves it pending (every pull-read condition
- * holds), so no other pull pays for it: the queue guard's `readLowRiskRecordStage`, imported, ⛔ no second reader,
- * over the guard's own comment, label and timeline readers on the relay's token — the review of record's
- * `Security-touching:` line and the labels of every card `pr` names. `loadRecognisers` is the seam for the
- * contract-review recognisers; a load that fails, a thread or label list that does not read, or a pull that
- * names no card is NOT MEASURED, so H. Never throws.
- */
-export async function lowRiskReadingFor({ repo, pull, paths, files, pr, api, t, git = null, loadRecognisers = loadRecordRecognisers }) {
-  const token = t?.token ?? '';
-  const timeline = await fetchTimelineOver({
-    fetchImpl: t?.fetch ?? globalThis.fetch,
-    url: `${api}/repos/${repo}/issues/${pull}/timeline`,
-    channel: { name: 'the relay token', headers: token ? { authorization: `Bearer ${token}` } : {} },
-  });
-  const checkout = await lowRiskCheckoutFor({ repo, pull, pr, api, t, git });
-  const unread = { measured: false, reason: checkout.reason, files: [] };
-  const changesets = checkout.run ? pullChangesetReading({ derivation: checkout.derivation, paths, sameCheckout: true, run: checkout.run }) : unread;
-  const catalogFiles = checkout.run ? pullCatalogReading({ derivation: checkout.derivation, statuses: pullCatalogStatuses(files), paths, sameCheckout: true, run: checkout.run }) : unread;
-  const first = pullLowRiskReading(pr, paths, { timeline, changesets, catalogFiles });
-  const plan = governedReviewPlan({ paths, repo, lowRisk: first });
-  if (plan.lowRiskVerdict?.recordStage !== LOW_RISK_RECORD_STAGE.pending) return first;
-  let recognisers;
-  try {
-    recognisers = await loadRecognisers();
-  } catch (error) {
-    recognisers = { available: false, reason: `the recogniser load threw: ${String(error?.message ?? error).split('\n')[0]}` };
-  }
-  const reader = { apiUrl: api, slug: repo, token, fetchImpl: t?.fetch ?? globalThis.fetch };
-  const stage = await readLowRiskRecordStage({
-    pr: pull,
-    pull: pr,
-    headSha: pr?.head?.sha ?? null,
-    paths,
-    repo: plan.repoId,
-    // A pending stage means the checkout read the changesets, so it holds the head and the merge base: a record
-    // carried from an older head is re-tested against them, and one the checkout cannot diff refuses the carry.
-    runGit: typeof git === 'function' ? git : null,
-    baseRef: checkout.derivation?.baseSha ?? null,
-    recognisers,
-    fetchComments: makeCommentReader(reader),
-    fetchLabels: makeLabelReader(reader),
-    fetchTimeline: makeTimelineReader(reader),
-  });
-  return pullLowRiskReading(pr, paths, { timeline, changesets, catalogFiles, record: stage.record, cardLabels: stage.cardLabels });
-}
-
-/**
- * The `.claude/**` declaration split's reading for ONE pull (header: "The governed-review follow-up"): the body off
- * the pull answer `pr` (`pullLowRiskReading`, the reading the register's split takes), and — only when that body
- * leaves the split's RECORD STAGE pending, so a `yes` or an absent line pays for nothing — the record stage through
- * the queue guard's `readLowRiskRecordStage`, imported, ⛔ no second reader, over the guard's own comment reader on
- * the relay's token, card labels left unread (they are the low-risk arm's conjunct, not this split's). No checkout is
- * handed to it, so a record carried from an older head is refused, never re-tested here. A recogniser load that
- * fails or a thread that does not read is NOT MEASURED, so Tier H. Never throws.
- */
-export async function ruleChangeReadingFor({ repo, pull, paths, pr, api, t, loadRecognisers = loadRecordRecognisers }) {
-  const first = pullLowRiskReading(pr, paths);
-  const plan = governedReviewPlan({ paths, repo, lowRisk: first });
-  if (plan.ruleChangeVerdict?.recordStage !== LOW_RISK_RECORD_STAGE.pending) return first;
-  let recognisers;
-  try {
-    recognisers = await loadRecognisers();
-  } catch (error) {
-    recognisers = { available: false, reason: `the recogniser load threw: ${String(error?.message ?? error).split('\n')[0]}` };
-  }
-  const reader = { apiUrl: api, slug: repo, token: t?.token ?? '', fetchImpl: t?.fetch ?? globalThis.fetch };
-  const stage = await readLowRiskRecordStage({
-    pr: pull,
-    pull: pr,
-    headSha: pr?.head?.sha ?? null,
-    paths,
-    repo: plan.repoId,
-    recognisers,
-    fetchComments: makeCommentReader(reader),
-    withCardLabels: false,
-  });
-  return pullLowRiskReading(pr, paths, { record: stage.record });
-}
-
-/** The words the split's verdict adds to the verdict row: Tier S and the ruling, or every reason it is H. Pure. */
-export function ruleChangeReadingText(plan) {
-  const v = plan?.ruleChangeVerdict;
-  if (!v) return '';
-  if (v.tier === GOVERNED_TIER_S) return ` · \`.claude/**\` declaration split read: Tier S on \`Rule-change: ${v.declared}\`, verified on the record (${RULE_CHANGE_RULING})`;
-  const reasons = v.measured ? v.reasons : [v.reason];
-  return ` · \`.claude/**\` declaration split read: Tier H, fail closed — ${reasons.join('; ')}`;
-}
-
-/**
- * The relay's checkout made ready for `lowRiskReadingFor`: `{ run, derivation }` — `run` the register's
- * `{ ok, out }` git seam over `git` (stdout trimmed, a throw read as `ok: false`), `derivation` the head, the merge
- * base standing as the base, the pull and its base ref — or `{ reason }`, the words the NOT MEASURED readings carry.
- * Never throws.
- */
-async function lowRiskCheckoutFor({ repo, pull, pr, api, t, git }) {
-  if (typeof git !== 'function') return { reason: 'no checkout was handed to this run, so the changesets and file modes cannot be read' };
-  const head = pr?.head?.sha;
-  const tip = pr?.base?.sha;
-  if (!FULL_SHA.test(String(head)) || !FULL_SHA.test(String(tip))) return { reason: "the pull's head or base sha could not be read off its answer" };
-  const cmp = await rest(api, `/repos/${repo}/compare/${tip}...${head}`, {}, t);
-  const mergeBase = cmp.json?.merge_base_commit?.sha;
-  const ahead = cmp.json?.ahead_by;
-  if (cmp.status !== 200 || !FULL_SHA.test(String(mergeBase)) || !Number.isInteger(ahead) || ahead < 0) return { reason: `${cmp.call} -> HTTP ${cmp.status}${cmp.detail ? ` (${cmp.detail})` : ''}: the merge base and the head's distance from it could not be read` };
-  if (ahead + 1 > LOW_RISK_FETCH_DEPTH_CAP) return { reason: `the head is ${ahead} commit(s) past its merge base, beyond the relay's ${LOW_RISK_FETCH_DEPTH_CAP}-commit fetch` };
-  const first = (error) => String(error?.stderr || error?.message || error).trim().split('\n')[0];
-  try {
-    const origin = slugFromRemote(git(['remote', 'get-url', 'origin']));
-    if (!origin || origin.toLowerCase() !== String(repo).toLowerCase()) return { reason: `the checkout is ${origin ?? 'an unparsed origin'}, not ${repo}, so it cannot vouch for this pull's commits` };
-    git(['fetch', '--no-tags', `--depth=${ahead + 1}`, 'origin', head]);
-  } catch (error) {
-    return { reason: `git could not read the checkout's origin or fetch ${head.slice(0, 12)} (${first(error)})` };
-  }
-  const run = (argv) => {
-    try {
-      return { ok: true, out: String(git(argv)).trim() };
-    } catch {
-      return { ok: false, out: '' };
-    }
-  };
-  return { run, derivation: { pull, headSha: head, baseSha: mergeBase, baseRef: typeof pr?.base?.ref === 'string' && pr.base.ref !== '' ? pr.base.ref : null } };
-}
-
-/** The words the arm's verdict adds to the verdict row: Tier S and the ruling, or every reason it is H. Pure. */
-export function lowRiskReadingText(plan) {
-  const v = plan?.lowRiskVerdict;
-  if (!v) return '';
-  if (v.tier === GOVERNED_TIER_S) return ` · low-risk skills arm read: Tier S (${LOW_RISK_ARM_RULING})`;
-  const reasons = v.measured ? v.reasons : [v.reason];
-  return ` · low-risk skills arm read: Tier H, fail closed — ${reasons.join('; ')}`;
-}
-
-/** The words a reading adds to the verdict row: what was read, or why nothing was — so the log says which happened. Pure. */
-export function workflowReadingText(reading) {
-  if (!reading) return '';
-  const range = reading.base && reading.head ? ` (merge base ${String(reading.base).slice(0, 12)} → head ${String(reading.head).slice(0, 12)})` : '';
-  if (reading.measured !== true) return ` · workflow split UNREAD${range}: ${reading.reason} — fail closed, the path-only tier H stands`;
-  const files = (Array.isArray(reading.files) ? reading.files : []).map((f) => `\`${f.path}\` ${f.tier}${f.tier === GOVERNED_TIER_H && f.reasons?.[0] ? ` (${f.reasons[0]})` : ''}`);
-  return ` · workflow split read${range}: ${files.join(', ')}`;
-}
-
-/** The CLI's git seam: argv against the relay's own checkout, stdout back, a throw on any failure (header). */
-export function checkoutGit(root) {
-  return (argv) => execFileSync('git', argv, { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'], timeout: argv[0] === 'fetch' ? GIT_FETCH_TIMEOUT_MS : 30_000 });
 }
 
 /**
@@ -2497,7 +2077,7 @@ async function graphqlVariables(req, payload, api, t) {
 }
 
 /**
- * A pull's file list, every page (header: "The governed-review follow-up"). Returns `{ files, pages }`, or
+ * A pull's file list, every page (the front-of-queue fence reads it, `enqueueFrontPreflight`). Returns `{ files, pages }`, or
  * `{ fail: { status, why } }` for a page that did not answer 200 with an array, or a walk that would need
  * more than `GOVERNED_REVIEW_FILES_PAGE_CAP` pages — a truncated list is a SUBSET and can hide a governed hit,
  * so it is never read as "nothing governed". Never throws.
@@ -2516,112 +2096,11 @@ async function readPullFiles(repo, pull, api, t) {
 }
 
 /**
- * The governed-review follow-up for ONE landed `governedReview` action (header): the reads, the plan, the writes
- * — one row per verdict and per write pushed onto `rows`. Returns `{ ok: true }` or `{ fail: why }`, the sentence
- * the caller records as the action's failure. Never throws on a status.
- */
-async function requestGovernedReview({ index, op, pull, payload, api, t, log, rows, git = null, approvers = GOVERNED_APPROVERS }) {
-  const repo = payload.repo;
-  const token = t.token ?? '';
-  const FILES = `GET /repos/${repo}/pulls/${pull}/files`;
-  const failed = (call, status, why) => {
-    const clean = scrub(why, [token]);
-    rows.push({ action: index, op, call, status, result: `FAILED: ${clean}` });
-    return { fail: clean };
-  };
-  const read = await readPullFiles(repo, pull, api, t);
-  if (read.fail) return failed(FILES, read.fail.status, read.fail.why);
-  const { paths, renames } = pullPathsFrom(read.files);
-  let plan = governedReviewPlan({ approvers, paths, repo });
-  const renamed = renames.length ? ` (${renames.length} rename(s): the old path counts too)` : '';
-  if (plan.tier !== GOVERNED_TIER_H) {
-    const text = governedReviewText(plan, { approvers, repo, files: read.files.length });
-    rows.push({ action: index, op, call: FILES, status: 200, result: text });
-    log(`  · action ${index} ${op}: ${text}${renamed}`);
-    return { ok: true };
-  }
-  const pr = await rest(api, `/repos/${repo}/pulls/${pull}`, {}, t);
-  if (pr.status !== 200 || !pr.json || typeof pr.json !== 'object') {
-    return failed(pr.call, pr.status, `${pr.call} -> HTTP ${pr.status}${pr.detail ? ` (${pr.detail})` : ''}: the pull could not be re-read, so who is already requested, assigned or its author is unknown and no review was requested — its diff hits a Tier H surface; read it on the board and request by hand`);
-  }
-  // The `workflows` split (header): read only when every governed hit is that row in its split.repos; a reading
-  // that says S sends nothing, and every other outcome — unread, H, not readable here — requests as the path-only plan.
-  const readable = workflowSplitReadable(plan);
-  let reading = null;
-  let readingWords = readable.why ? ` · workflow split not read: ${readable.why}` : '';
-  if (readable.read) {
-    reading = await workflowReadingFor({ repo, paths, pr: pr.json, api, t, git });
-    readingWords = scrub(workflowReadingText(reading), [token]);
-    plan = governedReviewPlan({ approvers, paths, repo, workflowDiff: reading });
-    if (plan.tier !== GOVERNED_TIER_H) {
-      const text = `${governedReviewText(plan, { approvers, repo, files: read.files.length })}${readingWords}`;
-      rows.push({ action: index, op, call: FILES, status: 200, result: text });
-      log(`  · action ${index} ${op}: ${text}${renamed}`);
-      return { ok: true };
-    }
-  }
-  // The low-risk skills arm (header): read only when every governed hit is a catalog row carrying it in this
-  // repository; a reading the arm holds to every condition sends nothing, and every other outcome — a condition
-  // broken, a reading not made, not readable here — requests as the path-only plan.
-  const armReadable = lowRiskArmReadable(plan);
-  let lowRisk = null;
-  if (armReadable.why) readingWords += ` · low-risk skills arm not read: ${armReadable.why}`;
-  if (armReadable.read) {
-    lowRisk = await lowRiskReadingFor({ repo, pull, paths, files: read.files, pr: pr.json, api, t, git });
-    plan = governedReviewPlan({ approvers, paths, repo, workflowDiff: reading, lowRisk });
-    readingWords += scrub(lowRiskReadingText(plan), [token]);
-    if (plan.tier !== GOVERNED_TIER_H) {
-      const text = `${governedReviewText(plan, { approvers, repo, files: read.files.length })}${readingWords}`;
-      rows.push({ action: index, op, call: FILES, status: 200, result: text });
-      log(`  · action ${index} ${op}: ${text}${renamed}`);
-      return { ok: true };
-    }
-  }
-  // The `.claude/**` declaration split (header): read only when every governed hit is that row in its ruleChange.repos
-  // and no settings or hooks path decided it; a body declaring a seat value over a record that verifies it sends
-  // nothing, and every other outcome — `yes`, no line, a record that does not verify, unread — requests as before.
-  const splitReadable = ruleChangeReadable(plan);
-  if (splitReadable.why) readingWords += ` · \`.claude/**\` declaration split not read: ${splitReadable.why}`;
-  if (splitReadable.read) {
-    lowRisk = await ruleChangeReadingFor({ repo, pull, paths, pr: pr.json, api, t });
-    plan = governedReviewPlan({ approvers, paths, repo, workflowDiff: reading, lowRisk });
-    readingWords += scrub(ruleChangeReadingText(plan), [token]);
-    if (plan.tier !== GOVERNED_TIER_H) {
-      const text = `${governedReviewText(plan, { approvers, repo, files: read.files.length })}${readingWords}`;
-      rows.push({ action: index, op, call: FILES, status: 200, result: text });
-      log(`  · action ${index} ${op}: ${text}${renamed}`);
-      return { ok: true };
-    }
-  }
-  const reviews = await rest(api, `/repos/${repo}/pulls/${pull}/reviews?per_page=100`, {}, t);
-  if (reviews.status !== 200 || !Array.isArray(reviews.json)) {
-    return failed(`GET /repos/${repo}/pulls/${pull}/reviews`, reviews.status, `${reviews.call} -> HTTP ${reviews.status}${reviews.detail ? ` (${reviews.detail})` : ''}: the pull's reviews could not be read, so who has already reviewed is unknown and no review was requested — its diff hits a Tier H surface; read it on the board and request by hand`);
-  }
-  plan = governedReviewPlan({ approvers, paths, repo, author: pr.json.user?.login ?? null, requested: reviewerLogins(pr.json), assigned: assigneeLogins(pr.json), reviewed: reviewedLogins(reviews.json), workflowDiff: reading, lowRisk });
-  const verdict = `${governedReviewText(plan, { approvers, repo, files: read.files.length })}${readingWords}`;
-  rows.push({ action: index, op, call: FILES, status: 200, result: verdict });
-  log(`  · action ${index} ${op}: ${verdict}${renamed}`);
-  for (const req of governedReviewRequests(repo, pull, { reviewers: plan.toRequest, assignees: plan.toAssign })) {
-    const r = await rest(api, req.path, { method: req.verb, body: req.body }, t);
-    const landed = requestLanded(req, r);
-    if (!landed.ok) return failed(r.call, r.status, landed.why);
-    const result = scrub(resultOf(req, r.json, r.status), [token]);
-    rows.push({ action: index, op, call: r.call, status: r.status, result });
-    log(`  ✓ action ${index} ${op}: ${r.call} -> HTTP ${r.status} · ${result}`);
-  }
-  return { ok: true };
-}
-
-/**
  * The run. Returns `{ exit, rows, summary, lines, annotations }` — `annotations`
  * the notes this run emitted, in order; never throws on a status.
  *
  * @param {{ payload: unknown, sender: string, token: string, api?: string }} input
- * @param {{ fetch?: Function, pace?: object, log?: Function, git?: Function, approvers?: readonly string[] }} [deps] — `git`
- *   the checkout seam the governed-review follow-up reads the `workflows` split through (`checkoutGit`; absent = no
- *   checkout, fail closed); `approvers` the account list that follow-up plans against, `GOVERNED_APPROVERS` when
- *   absent — a self-test seam only, so the two-account union and the author-identity branch stay exercised while the
- *   live set holds one account (2026-11-17: 「hotlong 从批准账户中去掉，只保留 os-zhuang」)
+ * @param {{ fetch?: Function, pace?: object, log?: Function }} [deps]
  */
 export async function executeFleetWrite({ payload: raw, sender, token, api = DEFAULT_API } = {}, deps = {}) {
   const lines = [];
@@ -2924,24 +2403,6 @@ export async function executeFleetWrite({ payload: raw, sender, token, api = DEF
         log(`  ⚠ action ${i + 1} ${action.op}: no annotation — ${scrub(why, [token])}; a seat reading this run finds the card on the board instead.`);
       }
     }
-    // The governed-review follow-up (header): after the row's own requests landed, at the pull the action names
-    // (`pr_ready`); a row without `pull` would fall back to the opener's ANSWERED number — never one the request
-    // named — and no such row carries `governedReview` today: the draft open summons nobody.
-    if (stoppedAt === null && GOVERNED_REVIEW_OPS.includes(action.op)) {
-      const pull = Number.isInteger(action.pull) ? action.pull : opener?.json?.number;
-      let followed;
-      if (!Number.isInteger(pull) || pull < 1) {
-        const why = `${opener?.call ?? 'the create'} answered HTTP ${opener?.status ?? '?'} without a positive integer number, so the governed-review follow-up could not run — read the pull on the board and request by hand if its diff touches a Tier H surface`;
-        rows.push({ action: i + 1, op: action.op, call: 'GET …/pulls/{number}/files', status: 'not sent', result: `FAILED: ${scrub(why, [token])}` });
-        followed = { fail: why };
-      } else {
-        followed = await requestGovernedReview({ index: i + 1, op: action.op, pull, payload, api, t, log, rows, git: deps.git ?? null, approvers: deps.approvers ?? GOVERNED_APPROVERS });
-      }
-      if (followed.fail) {
-        stoppedAt = { action: i + 1, op: action.op, why: scrub(followed.fail, [token]) };
-        log(`  ✗ action ${i + 1} ${action.op}: ${stoppedAt.why}`);
-      }
-    }
   }
   const notAttempted = stoppedAt ? payload.actions.length - stoppedAt.action : 0;
   const failedAction = stoppedAt ? payload.actions[stoppedAt.action - 1] : null;
@@ -2957,6 +2418,7 @@ export async function executeFleetWrite({ payload: raw, sender, token, api = DEF
 // Self-test — offline: a fake platform, an injected throttle, no network.
 // ---------------------------------------------------------------------------
 
+const PR_READY_QUIET_BATTERY = "pr_ready requests nobody: the node id, then the mutation, and NOTHING after it — on a Tier H pull as on any other no file list, pull or review is read, no reviewer is requested and nobody is assigned, an approver who is the author included; a pr_create summons nobody either; the one request a person ever gets is the seat's own pr_request_reviewers stroke, sent exactly as spelled; and no row of the table carries a follow-up";
 const SELF_TEST_BATTERIES = Object.freeze({
   'the sender gate: write, maintain and admin pass; read, triage, none and a stranger are refused with zero writes': 9,
   'the requests: every op becomes the endpoint, verb and body the table declares, with the App token': 10,
@@ -2976,18 +2438,10 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'the release.yml refresh: ONE POST to its dispatch endpoint carrying { ref: main, inputs: { refresh_version_pr: "true" } } under the App token, landing as accepted; force, false, absent, a string or any other input refused with ZERO requests, exit 2': 9,
   'the cloud staging deploy: ONE POST to cloud\'s deploy-staging.yml dispatch endpoint carrying { ref: main, inputs: { apps: "affected" } } after the sender gate on cloud, landing as accepted; a 422 or 403 from cloud a FAILED action; a non-default input, another ref, a file cloud does not list, or the file on the wrong repository refused with ZERO requests, exit 2': 7,
   "the batch gap on the runner: a stroke carrying DEFAULT_BATCH_THRESHOLD or more content-creating actions is announced as ONE rule ⑤ batch before its first write — on an injected clock every write through the last content-creating one leaves a full DEFAULT_BATCH_GAP_MS after the one before, and the pacing is exactly what the seat budgets; below the threshold, after the batch and on a landing stroke rule ①'s gap; a stroke the job cannot hold refused with ZERO requests; an announcement the log cannot record refused before the first write": 10,
-  // 29 → 30 as the follow-up left the draft open: three pr_create NEGATIVE pins (no read, no request, no assignee) replace the create-side runs.
-  // 30 → 36 with the workflows split read on the relay: the plan with a reading, a Tier S workflow pull requesting no one, an H reading,
-  // six unreadable readings in one case, a mixed pull and an objectui workflow pull — every one but S requesting as the path-only plan.
-  // 36 → 45 with the low-risk skills arm read on the relay: the plan with the arm (S and unread), seven H variants in one case, the
-  // words, the readable gate, a Tier S skills pull requesting no one, three H readings, eight unreadable readings, a mixed pull and objectui.
-  // 45 → 50 with the arm's record stage on the relay: nine H variants of the stage in one plan case, twelve in one run case (the record
-  // without its line first), the record on the card thread, the recogniser seam, and the stage's cost on a pull-read H.
-  // 50 → 52 with every card the pull names: five H variants of a second card in one run case, and its clean control.
-  // 52 → 62 (#35612): the `.claude/**` declaration split on the plan — `none` over a verifying record plans nobody, and
-  // `yes`, no line, settings/hooks, an unread, non-verifying or FAIL record, a mixed pull each plan both; the readable
-  // gate, the words, four runs, and hotcrm on the `workflows` row (its plan and its run).
-  "the governed-review follow-up: after pr_ready alone — a pr_create summons NOBODY and never reads the pull's files, because a human is asked only at the seat's hand-off (pr_request_reviewers after ACCEPT + a same-head PASS); after pr_ready the pull's file list is read in full, a Tier H hit requests review from every GOVERNED_APPROVERS account not already requested, assigned or reviewed — the pull's own author assigned instead, never requested; a Tier S or ungoverned diff sends nothing and says so; a workflow-only pull in split.repos is judged by the queue guard's reading, merge base → head, and requests only when it says H or cannot be read; a skills-only pull in lowRisk.repos is judged by the low-risk arm's own reading — pull, file statuses, timeline, changesets and catalog modes, then the review record's `Security-touching:` line and the card's labels — and requests only when it says H or cannot be read; an unreadable or truncated list, an unreadable pull or review list, or a refused write is a FAILED action": 62,
+  // 62 → 9: the governed-review follow-up left the relay (pr_ready requests nobody; `label-write.mjs --handoff` makes the only
+  // request), and the plan, split, arm and record-stage cases left with the code they drove. What stays is the negative:
+  // nothing is read or sent after the flip or the create, on a Tier H diff too.
+  [PR_READY_QUIET_BATTERY]: 9,
   // 17 → 21 with the head fence: a stale head, the embedded copy never trusted, a run naming no pull, a pull unread.
   "the run_rerun_failed: the five fences judged HERE on the run and its pull, read immediately before ONE bodiless POST — the pull's current head by its own GET, never the run's embedded copy, and a run naming no pull refused by name; each refused with the POST not sent and accepted on the measured run; a run, pull, baseline or fence that fails is zero writes; the 201 confirmed only by reading attempt 2 back with its failed jobs queued or in progress, naming their job ids; attempt 2 never seen, a failed job completed, or a job list unread is FAILED; no annotation": 21,
   "the pr_enqueue_front: the pull's own GET, its whole file list and its base's queue read immediately before ONE enqueuePullRequest mutation with jump true and the expected head — open, ready, its head, not Version Packages, no governed path, at most the human-merge line count, a queue read whole with no jumped entry; each fence refused with the mutation not sent; GraphQL errors FAILED naming the missing grant; the 200 confirmed only by reading the queue back with the pull jumped and nothing ahead; queued without the jump or behind another is FAILED, never re-sent; the queue read unpaced; no annotation": 20,
@@ -3011,7 +2465,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   "advisory_severity: the advisory read first and its fences judged — a published or withdrawn advisory, another advisory, an unread one and one carrying a CVSS vector refused with nothing sent; triage, draft and closed landing on ONE PATCH of exactly { severity }; the read-back landing only on an answer storing the severity sent, still unpublished, and FAILED otherwise, never re-sent; a refusal naming its cause; the validator's gate before any request; and the marker on no channel and the severity word on no row, summary or annotation": 7,
   [VERSION_PR_RUNS_EXECUTE_BATTERY.name]: VERSION_PR_RUNS_EXECUTE_BATTERY.cases,
 });
-// Raised 17 → 18 with the governed-review follow-up battery, 18 → 19 with the run_rerun_failed battery, 19 → 20 with the
+// Raised 17 → 18 with the governed-review follow-up battery (since replaced, one for one, by `pr_ready requests nobody`), 18 → 19 with the run_rerun_failed battery, 19 → 20 with the
 // hierarchy link battery, 20 → 21 with the advisory rows' battery, 21 → 22 with advisory_read's, 22 → 23 with the mailbox
 // branch delete's, 23 → 24 with the private-repository issue body's, 24 → 25 with advisory_list's, 25 → 26 with
 // pr_enqueue_front's, 26 → 27 with the cloud staging deploy's, 27 → 28 with advisory_note's: one battery, one row;
@@ -3071,7 +2525,7 @@ export async function selfTest() {
         served.set(call, nth + 1);
         const a = (Array.isArray(declared) ? declared[Math.min(nth, declared.length - 1)] : declared) ?? { status: 404, json: { message: 'Not Found' } };
         if (a.throws) throw new Error(a.throws);
-        // `ok` as a real Response carries it: the register's readers (`fetchTimelineOver`) read it; `rest` reads the status.
+        // `ok` as a real Response carries it; `rest` reads the status.
         return { ok: a.status >= 200 && a.status < 300, status: a.status, headers: new Headers({ 'x-ratelimit-remaining': '4999', ...(a.headers ?? {}) }), json: async () => a.json };
       };
     };
@@ -3135,7 +2589,7 @@ export async function selfTest() {
       const pr = await run(base([{ op: 'pr_create', title: 'T', head: 'h', base: 'main' }, { op: 'issue_create', title: 'I', body: 'B', labels: ['l'] }]), {
         ...allowed,
         [`POST /repos/${REPO}/pulls`]: { status: 201, json: { number: 9, html_url: 'https://github.test/p/9' } },
-        // ⛔ No governed-review follow-up after a create (its own battery below): the pull's files are never read here.
+        // ⛔ Nothing follows a create (the `pr_ready requests nobody` battery below): the pull's files are never read here.
         [`POST /repos/${REPO}/issues`]: { status: 201, json: { number: 10, html_url: 'https://github.test/i/10' } },
       }, { file: paceFile });
       t('pr_create sends draft: true whatever was asked', writes(pr.seen)[0].body, { title: 'T', head: 'h', base: 'main', draft: true });
@@ -3179,10 +2633,8 @@ export async function selfTest() {
         ...allowed,
         [`GET /repos/${REPO}/pulls/12`]: { status: 200, json: { number: 12, node_id: 'PR_kwDO' } },
         'POST /graphql': { status: 200, json: { data: { markPullRequestReadyForReview: { pullRequest: { number: 12, isDraft: false } } } } },
-        // The governed-review follow-up reads the readied pull's files (its own battery below); an empty list is an ungoverned diff.
-        [`GET /repos/${REPO}/pulls/12/files`]: { status: 200, json: [] },
       }, { file: paceFile });
-      t('pr_ready reads the node id, then POSTs the mutation with it — then the governed-review follow-up reads the files', [ready.exit, ready.seen.map((s) => s.call), ready.seen[2].body.variables], [EXIT_OK, [PERM, `GET /repos/${REPO}/pulls/12`, 'POST /graphql', `GET /repos/${REPO}/pulls/12/files`], { id: 'PR_kwDO' }]);
+      t('pr_ready reads the node id, then POSTs the mutation with it — and nothing after it', [ready.exit, ready.seen.map((s) => s.call), ready.seen[2].body.variables], [EXIT_OK, [PERM, `GET /repos/${REPO}/pulls/12`, 'POST /graphql'], { id: 'PR_kwDO' }]);
       t('…the query names the mutation and the row reads the answer', [ready.seen[2].body.query.includes('markPullRequestReadyForReview'), ready.rows[0].result], [true, '#12 · ready']);
       const merge = await run(base([{ op: 'automerge_enable', pull: 12 }]), {
         ...allowed,
@@ -3296,7 +2748,7 @@ export async function selfTest() {
       const ASSIGN = (n) => `POST /repos/${REPO}/issues/${n}/assignees`;
       const create = (assignees, extra = []) => base([{ op: 'pr_create', title: 'T', head: 'claude/issue-1-x', base: 'main', body: 'B', ...(assignees ? { assignees } : {}) }, ...extra]);
       const opened = { status: 201, json: { number: 22700, html_url: `https://github.test/${REPO}/pull/22700` } };
-      // ⛔ No governed-review follow-up runs after a create (its own battery below): the pull's files are never read here.
+      // ⛔ Nothing follows a create (the `pr_ready requests nobody` battery below): the pull's files are never read here.
       const FILES22700 = `GET /repos/${REPO}/pulls/22700/files`;
       const assignedTo = (logins, n = 22700) => ({ status: 201, json: { number: n, html_url: `https://github.test/${REPO}/pull/${n}`, assignees: logins.map((login) => ({ login })) } });
 
@@ -3339,8 +2791,8 @@ export async function selfTest() {
       t('a create whose answer carries no number: the label leg is NOT SENT, exit 5, the later action never attempted', [blankLabel.exit, blankLabel.rows.map((r) => r.status), writes(blankLabel.seen).map((s) => s.call)], [EXIT_ACTION_FAILED, [201, 'not sent'], [PULLS]]);
     }
 
-    // ── the governed-review follow-up ───────────────────────────────────────
-    battery("the governed-review follow-up: after pr_ready alone — a pr_create summons NOBODY and never reads the pull's files, because a human is asked only at the seat's hand-off (pr_request_reviewers after ACCEPT + a same-head PASS); after pr_ready the pull's file list is read in full, a Tier H hit requests review from every GOVERNED_APPROVERS account not already requested, assigned or reviewed — the pull's own author assigned instead, never requested; a Tier S or ungoverned diff sends nothing and says so; a workflow-only pull in split.repos is judged by the queue guard's reading, merge base → head, and requests only when it says H or cannot be read; a skills-only pull in lowRisk.repos is judged by the low-risk arm's own reading — pull, file statuses, timeline, changesets and catalog modes, then the review record's `Security-touching:` line and the card's labels — and requests only when it says H or cannot be read; an unreadable or truncated list, an unreadable pull or review list, or a refused write is a FAILED action");
+    // ── pr_ready requests nobody ────────────────────────────────────────────
+    battery(PR_READY_QUIET_BATTERY);
     {
       const PULLS = `POST /repos/${REPO}/pulls`;
       const N = 25050;
@@ -3350,372 +2802,45 @@ export async function selfTest() {
       const REQUEST = `POST /repos/${REPO}/pulls/${N}/requested_reviewers`;
       const ASSIGN = `POST /repos/${REPO}/issues/${N}/assignees`;
       const GRAPHQL = 'POST /graphql';
-      // The approvers are READ from the constant, never restated: a change there moves every expectation here with it.
-      // The union over two accounts and the author-identity branch need two approvers to be exercised at all, and
-      // since 2026-11-17 the live set holds one (「hotlong 从批准账户中去掉，只保留 os-zhuang」). So this battery
-      // plans against an INJECTED pair — the first member is the live constant's own first account — through the
-      // pure functions' `approvers` argument and the run's `approvers` seam; the live wiring is pinned once below.
-      const APPROVER_PAIR = Object.freeze([GOVERNED_APPROVERS[0], 'second-approver']);
-      const [A1, A2] = APPROVER_PAIR;
-      const planPair = (o) => governedReviewPlan({ approvers: APPROVER_PAIR, ...o });
-      const textPair = (plan, o) => governedReviewText(plan, { approvers: APPROVER_PAIR, ...o });
-      const runPair = (payload, answers, o = {}) => run(payload, answers, { approvers: APPROVER_PAIR, ...o });
+      const A1 = GOVERNED_APPROVERS[0];
       const URL = `https://github.test/${REPO}/pull/${N}`;
       const opened = { status: 201, json: { number: N, html_url: URL } };
-      const files = (...names) => ({ status: 200, json: names.map((f) => (typeof f === 'string' ? { filename: f } : f)) });
-      const pullOf = ({ author = 'objectstack-fleet[bot]', requested = [], assignees = [] } = {}) => ({ status: 200, json: { number: N, node_id: 'PR_kwDO25050', user: { login: author }, requested_reviewers: requested.map((login) => ({ login })), assignees: assignees.map((login) => ({ login })) } });
-      const reviewsBy = (...logins) => ({ status: 200, json: logins.map((login) => ({ state: 'APPROVED', user: { login } })) });
+      const files = (...names) => ({ status: 200, json: names.map((filename) => ({ filename })) });
+      const pullOf = ({ author = 'objectstack-fleet[bot]' } = {}) => ({ status: 200, json: { number: N, node_id: 'PR_kwDO25050', user: { login: author }, requested_reviewers: [], assignees: [] } });
       const requestedAnswer = (logins) => ({ status: 201, json: { number: N, html_url: URL, requested_reviewers: logins.map((login) => ({ login })) } });
       const assignedAnswer = (logins) => ({ status: 201, json: { number: N, html_url: URL, assignees: logins.map((login) => ({ login })) } });
-      const create = (extra = []) => base([{ op: 'pr_create', title: 'T', head: 'claude/issue-1-x', base: 'main', body: 'B' }, ...extra]);
       const ready = (extra = []) => base([{ op: 'pr_ready', pull: N }, ...extra]);
       const readied = { [GRAPHQL]: { status: 200, json: { data: { markPullRequestReadyForReview: { pullRequest: { number: N, isDraft: false } } } } } };
-      // A Tier H row OUTSIDE the low-risk arm, so these cases pin the path-only Tier H plan; `docs/adr/**` carries the
-      // arm's add-only leg (#33539), and its own row below pins that the relay reads the arm for it.
-      const tierHFiles = files('docs/NORTH-STAR.md', 'packages/core/src/a.ts');
-      const tierH = { [PULL]: pullOf(), ...readied, [FILES]: tierHFiles, [REVIEWS]: reviewsBy() };
-      const pick = (plan) => [plan.tier, plan.toRequest, plan.toAssign, plan.covered];
+      // The fake platform is primed with EVERY answer the old follow-up asked for — a Tier H file list, an empty
+      // review list, a request and an assignment that would land — and none of them is asked.
+      const tierHFiles = files('docs/NORTH-STAR.md', 'AGENTS.md', '.claude/skills/pm-dispatch/SKILL.md', '.github/workflows/ci.yml');
+      const primed = { ...allowed, ...readied, [FILES]: tierHFiles, [REVIEWS]: { status: 200, json: [] }, [REQUEST]: requestedAnswer([A1]), [ASSIGN]: assignedAnswer([A1]) };
+      const followUps = (r) => r.seen.filter((x) => [FILES, REVIEWS, REQUEST, ASSIGN].includes(x.call)).map((x) => x.call);
 
       // The table half.
-      t("⭐ the table half: GOVERNED_REVIEW_OPS is exactly pr_ready — derived from the rows, never listed — pr_create is OFF it (the draft open summons nobody; the hand-off is the seat's pr_request_reviewers), and the row spends issues (the assignee fallback) as alsoSpends", [GOVERNED_REVIEW_OPS, OPS.pr_create.governedReview ?? null, GOVERNED_REVIEW_OPS.every((op) => (OPS[op].alsoSpends ?? []).includes('issues'))], [['pr_ready'], null, true]);
-      t('…governedReviewRequests spells ONE requested_reviewers POST carrying the logins as requested and ONE issue-assignees POST carrying them as assigned; an empty list spells nothing', [governedReviewRequests(REPO, N, { reviewers: [A1, A2], assignees: [A2] }).map((r) => [r.verb, r.path, r.body, r.requested ?? null, r.assigned ?? null]), governedReviewRequests(REPO, N), governedReviewRequests(REPO, N, { reviewers: [], assignees: [] })], [[['POST', `/repos/${REPO}/pulls/${N}/requested_reviewers`, { reviewers: [A1, A2] }, [A1, A2], null], ['POST', `/repos/${REPO}/issues/${N}/assignees`, { assignees: [A2] }, null, [A2]]], [], []]);
-      // The plan — pure, over the real register.
-      t('the plan: a Tier H path with nobody covered requests every GOVERNED_APPROVERS account, in its order, and assigns nobody', pick(planPair({ paths: ['docs/adr/0140-x.md', 'README.md'], repo: REPO })), [GOVERNED_TIER_H, [A1, A2], [], []]);
-      t("…the pull's own author, when it is an uncovered approver, is ASSIGNED and never requested — the other approver is requested as before", pick(planPair({ paths: ['AGENTS.md'], repo: REPO, author: A2 })), [GOVERNED_TIER_H, [A1], [A2], []]);
-      t('…an approver already requested, assigned or holding a submitted review is covered — the H43 union — and matched case-insensitively', pick(planPair({ paths: ['skills/x/SKILL.md'], repo: REPO, author: A2, requested: [A1.toUpperCase()], assigned: [A2] })), [GOVERNED_TIER_H, [], [], [A1, A2]]);
-      t("…a submitted review covers its author's slot; a pending (unsubmitted) one does not", [reviewedLogins([{ state: 'COMMENTED', user: { login: 'x' } }, { state: 'PENDING', user: { login: 'y' } }]), planPair({ paths: ['CLAUDE.md'], repo: REPO, reviewed: [A1] }).toRequest], [['x'], [A2]]);
-      t('…a `.claude/**` diff on its path list alone is tier H and plans both (the declaration split, unread, fails closed — #35612); an ungoverned diff is tier null; a mixed diff is H', [planPair({ paths: ['.claude/skills/pm-dispatch/SKILL.md'], repo: REPO }), planPair({ paths: ['packages/core/src/a.ts'], repo: REPO }), planPair({ paths: ['.claude/agents/os-dev.md', 'docs/NORTH-STAR.md'], repo: REPO })].map((p) => [p.tier, p.toRequest.length + p.toAssign.length]), [[GOVERNED_TIER_H, 2], [null, 0], [GOVERNED_TIER_H, 2]]);
-      t('…a target outside GOVERNED_REPOS has no governing row: repoId null, tier null, nothing to send', (({ repoId, tier, toRequest }) => [repoId, tier, toRequest])(planPair({ paths: ['docs/adr/0001-x.md'], repo: 'objectstack-ai/elsewhere' })), [null, null, []]);
-      t('…the register is scoped per repository: a workflow path is Tier H on objectui and ungoverned on objectos', [planPair({ paths: ['.github/workflows/ci.yml'], repo: 'objectstack-ai/objectui' }).tier, planPair({ paths: ['.github/workflows/ci.yml'], repo: 'objectstack-ai/objectos' }).tier], [GOVERNED_TIER_H, null]);
-      t('…a rename OUT of a governed path counts by its old name (pullPathsFrom reads previous_filename)', planPair({ paths: pullPathsFrom([{ filename: 'docs/agents.md', previous_filename: 'AGENTS.md' }]).paths, repo: REPO }).tier, GOVERNED_TIER_H);
-      t('…the approver list is INJECTED from GOVERNED_APPROVERS, never baked in: another list is requested in its place', planPair({ paths: ['AGENTS.md'], repo: REPO, approvers: ['someone-else'] }).toRequest, ['someone-else']);
-      t('⭐ the LIVE wiring, with no injected list: a Tier H plan requests exactly GOVERNED_APPROVERS — `os-zhuang` alone since 2026-11-17 — and never the removed `hotlong`', [governedReviewPlan({ paths: ['AGENTS.md'], repo: REPO }).toRequest, governedReviewPlan({ paths: ['AGENTS.md'], repo: REPO }).toRequest.includes('hotlong')], [['os-zhuang'], false]);
-      t('…the verdict words name the tier, the rows hit, who is covered and what is sent', [textPair(planPair({ paths: ['docs/adr/0140-x.md'], repo: REPO, requested: [A1] }), { repo: REPO, files: 1 }), textPair(planPair({ paths: ['x.ts'], repo: REPO }), { repo: REPO, files: 1 })], [`governed review: Tier H (\`docs/adr/**\`×1) — \`${A1}\` already covered; requesting \`${A2}\``, 'governed review: no governed row hit across 1 file(s) — no review requested']);
+      t('⭐ the table half: NO row carries a `governedReview` follow-up — pr_ready and pr_create included — and pr_ready spends pull-requests alone (the assignee fallback left with the follow-up)', [Object.keys(OPS).filter((op) => 'governedReview' in OPS[op]), OPS.pr_ready.permission, OPS.pr_ready.alsoSpends ?? null], [[], 'pull-requests', null]);
+      t('…and pr_ready spells exactly ONE request, the mutation', OPS.pr_ready.requests({ op: 'pr_ready', pull: N }, REPO).map((r) => [r.verb, r.path, r.graphql.mutation]), [['POST', '/graphql', 'markPullRequestReadyForReview']]);
 
-      // The run — pr_create: NOTHING. The draft open summons nobody; the fake platform is primed with every answer the old follow-up would have asked for, and none is asked.
-      const draft = await runPair(create([{ op: 'comment', issue: 1, body: 'after' }]), { ...allowed, [PULLS]: opened, [FILES]: tierHFiles, [PULL]: pullOf(), [REVIEWS]: reviewsBy(), [REQUEST]: requestedAnswer([A1, A2]), [`POST /repos/${REPO}/issues/1/comments`]: { status: 201, json: { id: 1 } } });
-      t('⭐ pr_create on a Tier H diff: the create and NOTHING else — no file list, pull or review read, no request, no assignee — and the later action runs, exit 0', [draft.exit, draft.seen.map((s) => s.call), writes(draft.seen).map((s) => s.call), draft.rows.length, draft.rows[0]], [EXIT_OK, [PERM, PULLS, `POST /repos/${REPO}/issues/1/comments`], [PULLS, `POST /repos/${REPO}/issues/1/comments`], 2, { action: 1, op: 'pr_create', call: PULLS, status: 201, result: `#${N} ${URL}` }], draft.logs.join(' | '));
-      const draftAuthored = await runPair(create(), { ...allowed, [PULLS]: opened, [FILES]: tierHFiles, [PULL]: pullOf({ author: A2 }), [REVIEWS]: reviewsBy(), [ASSIGN]: assignedAnswer([A2]) });
-      t("…an approver-authored pull is not assigned at the open either: the author-is-approver fallback is the seat's hand-off stroke (`assign`), never the create's", [draftAuthored.exit, writes(draftAuthored.seen).map((s) => s.call), draftAuthored.seen.some((s) => [ASSIGN, REQUEST, FILES, REVIEWS].includes(s.call))], [EXIT_OK, [PULLS], false]);
-      const numberless = await runPair(create([{ op: 'comment', issue: 1, body: 'after' }]), { ...allowed, [PULLS]: { status: 201, json: { html_url: 'https://github.test/x' } }, [`POST /repos/${REPO}/issues/1/comments`]: { status: 201, json: { id: 1 } } });
-      t('a create whose answer carries no number owes no follow-up, so nothing fails on its account: the create row stands, no file list is read, the later action runs', [numberless.exit, numberless.rows.length, numberless.seen.some((s) => s.call.includes('/files'))], [EXIT_OK, 2, false], numberless.logs.join(' | '));
+      // The run — pr_ready on a Tier H diff: the mutation and NOTHING else.
+      const tierH = await run(ready(), { ...primed, [PULL]: pullOf() });
+      t('⭐ pr_ready on a Tier H pull: the node id, the mutation, and NOTHING after it — no file list, no review list, no requested_reviewers POST, no assignee — ONE row, exit 0', [tierH.exit, tierH.seen.map((x) => x.call), writes(tierH.seen).map((x) => x.call), followUps(tierH), tierH.rows], [EXIT_OK, [PERM, PULL, GRAPHQL], [GRAPHQL], [], [{ action: 1, op: 'pr_ready', call: `${GRAPHQL} markPullRequestReadyForReview`, status: 200, result: `#${N} · ready` }]], tierH.logs.join(' | '));
+      const authored = await run(ready(), { ...primed, [PULL]: pullOf({ author: A1 }) });
+      t('…an approver-AUTHORED Tier H pull is not assigned at the flip either: that fallback is the hand-off stroke\'s `assign`, never pr_ready\'s', [authored.exit, writes(authored.seen).map((x) => x.call), followUps(authored)], [EXIT_OK, [GRAPHQL], []]);
+      const thenArm = await run(ready([{ op: 'comment', issue: 1, body: 'after' }]), { ...primed, [PULL]: pullOf(), [`POST /repos/${REPO}/issues/1/comments`]: { status: 201, json: { id: 1 } } });
+      t('…and the stroke goes straight on to its next action: nothing between the flip and the comment', [thenArm.exit, writes(thenArm.seen).map((x) => x.call), thenArm.rows.length], [EXIT_OK, [GRAPHQL, `POST /repos/${REPO}/issues/1/comments`], 2]);
+      const unreadFiles = await run(ready(), { ...primed, [PULL]: pullOf(), [FILES]: { status: 502, json: { message: 'bad gateway' } } });
+      t('…a file list that would not read is no failure of pr_ready any more: it is never read — exit 0', [unreadFiles.exit, followUps(unreadFiles)], [EXIT_OK, []]);
+      const notFlipped = await run(ready([{ op: 'comment', issue: 1, body: 'after' }]), { ...primed, [PULL]: pullOf(), [GRAPHQL]: { status: 200, json: { data: { markPullRequestReadyForReview: { pullRequest: { number: N, isDraft: true } } } } } });
+      t('the flip itself is still judged on its own answer: a pull that reads back draft is a FAILED action, the later action never attempted', [notFlipped.exit, writes(notFlipped.seen).map((x) => x.call), notFlipped.rows[0]?.result.startsWith('FAILED')], [EXIT_ACTION_FAILED, [GRAPHQL], true]);
 
-      // The run — pr_ready, the one follow-up left.
-      const live = await run(ready(), { ...allowed, ...tierH, [REQUEST]: requestedAnswer(['os-zhuang']) });
-      t('⭐ the LIVE wiring end to end, with no injected list: pr_ready on a Tier H pull requests `os-zhuang` alone (2026-11-17) — exit 0', [live.exit, writes(live.seen).map((s) => s.call), writes(live.seen)[1]?.body], [EXIT_OK, [GRAPHQL, REQUEST], { reviewers: ['os-zhuang'] }], live.logs.join(' | '));
-      const both = await runPair(ready(), { ...allowed, ...tierH, [REQUEST]: requestedAnswer([A1, A2]) });
-      t('⭐ pr_ready on a Tier H pull: the node id, the mutation, then ONE requested_reviewers POST naming BOTH approvers at the pull the action names, under the App token — exit 0', [both.exit, writes(both.seen).map((s) => [s.call, s.auth === `Bearer ${TOKEN}`]), writes(both.seen)[1]?.body], [EXIT_OK, [[GRAPHQL, true], [REQUEST, true]], { reviewers: [A1, A2] }], both.logs.join(' | '));
-      t('…the file list, the pull and its reviews were read first, in that order, and the rows say the verdict and the landing', [both.seen.map((s) => s.call), both.rows.slice(1).map((r) => [r.action, r.op, r.call, r.status, r.result])], [[PERM, PULL, GRAPHQL, FILES, PULL, REVIEWS, REQUEST], [[1, 'pr_ready', FILES, 200, `governed review: Tier H (\`docs/NORTH-STAR.md\`×1) — requesting \`${A1}\`, \`${A2}\``], [1, 'pr_ready', REQUEST, 201, `#${N} ${URL} · review requested from ${A1}, ${A2}`]]]);
-      const none = await runPair(ready([{ op: 'comment', issue: 1, body: 'after' }]), { ...allowed, [PULL]: pullOf(), ...readied, [FILES]: files('packages/core/src/a.ts', 'README.md'), [`POST /repos/${REPO}/issues/1/comments`]: { status: 201, json: { id: 1 } } });
-      t('a non-governed diff: the file list is read, NOTHING is requested, the row says so, and the later action runs', [none.exit, writes(none.seen).map((s) => s.call), none.rows[1]?.result, none.seen.filter((s) => s.call === PULL).length], [EXIT_OK, [GRAPHQL, `POST /repos/${REPO}/issues/1/comments`], 'governed review: no governed row hit across 2 file(s) — no review requested', 1]);
-      const tierS = await runPair(ready(), { ...allowed, [PULL]: pullOf(), ...readied, [FILES]: files('.claude/skills/pm-dispatch/SKILL.md'), [REVIEWS]: reviewsBy(), [REQUEST]: requestedAnswer([A1, A2]) });
-      t('⛔ a `.claude/**` pull whose body declares no `Rule-change:` line requests BOTH — the declaration split reads it Tier H, and the row says why (#35612)', [tierS.exit, writes(tierS.seen).map((s) => s.call), tierS.rows[1]?.result.includes('· `.claude/**` declaration split read: Tier H, fail closed — the PR body carries no `Rule-change:` line')], [EXIT_OK, [GRAPHQL, REQUEST], true], tierS.rows[1]?.result);
-      const authored = await runPair(ready(), { ...allowed, ...tierH, [PULL]: pullOf({ author: A2 }), [REQUEST]: requestedAnswer([A1]), [ASSIGN]: assignedAnswer([A2]) });
-      t('⭐ the author-identity branch: a pull authored by an approver requests the OTHER approver and ASSIGNS the author — never a request naming the author', [authored.exit, writes(authored.seen).slice(1).map((s) => [s.call, s.body]), authored.rows.map((r) => r.result).slice(1)], [EXIT_OK, [[REQUEST, { reviewers: [A1] }], [ASSIGN, { assignees: [A2] }]], [`governed review: Tier H (\`docs/NORTH-STAR.md\`×1) — requesting \`${A1}\` and assigning the author \`${A2}\` (a request naming the author is a 422)`, `#${N} ${URL} · review requested from ${A1}`, `#${N} ${URL} · assignees ${A2}`]]);
-      const covered = await runPair(ready(), { ...allowed, ...tierH, [PULL]: pullOf({ requested: [A1] }), [REVIEWS]: reviewsBy(A2) });
-      t("⭐ idempotent — the seat's hand-off already made: one approver requested and the other already reviewed — ZERO writes beyond the mutation, the row says nothing to send, exit 0", [covered.exit, writes(covered.seen).map((s) => s.call), covered.rows[1]?.result], [EXIT_OK, [GRAPHQL], `governed review: Tier H (\`docs/NORTH-STAR.md\`×1) — \`${A1}\`, \`${A2}\` already requested, assigned or reviewed; nothing to send`]);
-      // ⚖️ The ADR leg (#33539): a `docs/adr/**` path now carries the low-risk arm, so the relay READS it (the timeline is
-      // asked for) — and a diff beside published source still plans Tier H and requests both approvers.
-      const adrArm = await runPair(ready(), { ...allowed, [PULL]: pullOf(), ...readied, [FILES]: files('docs/adr/0140-x.md', 'packages/core/src/a.ts'), [REVIEWS]: reviewsBy(), [REQUEST]: requestedAnswer([A1, A2]) });
-      t('⚖️ a docs/adr path beside packages/core: the relay reads the arm (timeline GET), still plans Tier H and requests BOTH approvers', [adrArm.exit, adrArm.seen.map((s) => s.call), writes(adrArm.seen)[1]?.body, /^governed review: Tier H \(`docs\/adr\/\*\*`×1\) — requesting .* · low-risk skills arm read: Tier H, fail closed — a path outside skills wording and prose: packages\/core\/src\/a\.ts/.test(adrArm.rows[1]?.result ?? '')], [EXIT_OK, [PERM, PULL, GRAPHQL, FILES, PULL, `GET /repos/${REPO}/issues/${N}/timeline`, REVIEWS, REQUEST], { reviewers: [A1, A2] }, true], adrArm.rows.map((r) => r.result).join(' | '));
-      const partial = await runPair(ready(), { ...allowed, ...tierH, [PULL]: pullOf({ assignees: [A2] }), [REQUEST]: requestedAnswer([A1]) });
-      t('…an assigned approver counts as covered, and only the missing one is requested', [partial.exit, writes(partial.seen).map((s) => [s.call, s.body]).slice(1)], [EXIT_OK, [[REQUEST, { reviewers: [A1] }]]]);
-      const readyFailed = await runPair(ready(), { ...allowed, [PULL]: pullOf(), [GRAPHQL]: { status: 200, json: { data: { markPullRequestReadyForReview: { pullRequest: { number: N, isDraft: true } } } } }, [FILES]: files('docs/adr/0140-x.md') });
-      t('a pr_ready that did not land runs no follow-up: no file list read, no request', [readyFailed.exit, readyFailed.seen.some((s) => s.call === FILES)], [EXIT_ACTION_FAILED, false]);
-      // The refusals.
-      const unread = await runPair(ready([{ op: 'comment', issue: 1, body: 'after' }]), { ...allowed, [PULL]: pullOf(), ...readied, [FILES]: { status: 503, json: { message: 'down' } }, [`POST /repos/${REPO}/issues/1/comments`]: { status: 201, json: { id: 1 } } });
-      t('⛔ an unreadable file list is a FAILED action — the pull is ready (its row landed), the follow-up row names the read, exit 5, the later action never attempted — never a quiet "not governed"', [unread.exit, unread.rows.map((r) => [r.status, r.result.startsWith('FAILED') ? r.result.includes('file list could not be read') : 'landed']), writes(unread.seen).map((s) => s.call), unread.summary.includes('1 later action(s) NOT attempted')], [EXIT_ACTION_FAILED, [[200, 'landed'], [503, true]], [GRAPHQL], true], unread.rows[1]?.result);
-      const page = (n) => files(...Array.from({ length: n }, (_, i) => `packages/core/src/f${i}.ts`));
-      const twoPages = await runPair(ready(), { ...allowed, [PULL]: pullOf(), ...readied, [FILES]: [page(100), files('docs/NORTH-STAR.md')], [REVIEWS]: reviewsBy(), [REQUEST]: requestedAnswer([A1, A2]) });
-      t('the walk reads EVERY page: a governed path on the second page is found, and the pages were asked in order', [twoPages.exit, twoPages.seen.filter((s) => s.call === FILES).length, writes(twoPages.seen).map((s) => s.call)], [EXIT_OK, 2, [GRAPHQL, REQUEST]]);
-      const truncated = await runPair(ready(), { ...allowed, [PULL]: pullOf(), ...readied, [FILES]: Array.from({ length: GOVERNED_REVIEW_FILES_PAGE_CAP }, () => page(100)) });
-      t('⛔ a walk that would need more than the page cap is a FAILED action naming the cap — a truncated list is a subset, never "nothing governed"', [truncated.exit, truncated.seen.filter((s) => s.call === FILES).length, truncated.rows[1]?.result.includes(`${GOVERNED_REVIEW_FILES_PAGE_CAP}-page cap`)], [EXIT_ACTION_FAILED, GOVERNED_REVIEW_FILES_PAGE_CAP, true], truncated.rows[1]?.result);
-      const short = await runPair(ready(), { ...allowed, ...tierH, [REQUEST]: requestedAnswer([A1]) });
-      t('⛔ a 201 whose answer lists fewer reviewers than sent is a FAILED action naming the one not requested — never a quiet partial', [short.exit, short.rows[2]?.result.includes(`${A2} not requested`), short.rows[2]?.result.includes(`lists ${A1}`)], [EXIT_ACTION_FAILED, true, true], short.rows[2]?.result);
-      const refused = await runPair(ready(), { ...allowed, ...tierH, [REQUEST]: { status: 422, json: { message: 'Reviews may only be requested from collaborators.' } } });
-      t("a refused request is a FAILED action with the platform's sentence, the pull already ready", [refused.exit, refused.rows.map((r) => r.status), refused.rows[2]?.result.includes('Reviews may only be requested from collaborators')], [EXIT_ACTION_FAILED, [200, 200, 422], true]);
-      const noPull = await runPair(ready(), { ...allowed, ...tierH, [PULL]: [pullOf(), { status: 503, json: { message: 'down' } }] });
-      const noReviews = await runPair(ready(), { ...allowed, ...tierH, [REVIEWS]: { status: 503, json: { message: 'down' } } });
-      t('an unreadable pull or review list on a Tier H hit is FAILED naming the read — never a request sent blind, never a quiet skip', [noPull.exit, noPull.rows[1]?.result.includes('could not be re-read'), noReviews.exit, noReviews.rows[1]?.result.includes('reviews could not be read'), [...noPull.seen, ...noReviews.seen].some((s) => s.call === REQUEST)], [EXIT_ACTION_FAILED, true, EXIT_ACTION_FAILED, true, false]);
-      // The `workflows` split (#31538's ruling C on the relay): the queue guard's own reading, merge base → head, through an injected git seam.
-      const WF = '.github/workflows/ci.yml';
-      const WF_BASE = ['name: CI', 'on:', '  pull_request:', 'jobs:', '  build:', '    name: Build Core', '    runs-on: ubuntu-latest', '    timeout-minutes: 20', '    steps:', '      - uses: actions/checkout@v4', '      - run: pnpm build', ''].join('\n');
-      const [MB, TIP, HEAD_S, HEAD_H] = ['d', 'e', '5', '6'].map((c) => c.repeat(40));
-      const wfTrees = new Map([[MB, { [WF]: WF_BASE }], [TIP, { [WF]: WF_BASE }], [HEAD_S, { [WF]: WF_BASE.replace('timeout-minutes: 20', 'timeout-minutes: 30') }], [HEAD_H, { [WF]: WF_BASE.replace('jobs:\n', 'permissions:\n  contents: write\njobs:\n') }]]);
-      const COMPARE = (head) => `GET /repos/${REPO}/compare/${TIP}...${head}`;
-      const wfPull = (head) => ({ status: 200, json: { ...pullOf().json, head: { sha: head }, base: { sha: TIP } } });
-      const wfAnswers = (head, extra = {}) => ({ ...allowed, ...readied, [PULL]: wfPull(head), [FILES]: files(WF), [REVIEWS]: reviewsBy(), [REQUEST]: requestedAnswer([A1, A2]), [COMPARE(head)]: { status: 200, json: { merge_base_commit: { sha: MB } } }, ...extra });
-      // The checkout: `present` the commits it holds, `fetchable` what a fetch brings; `throwOn` an argv[0] that throws.
-      const fakeGit = (calls, { present = [], fetchable = [...wfTrees.keys()], remote = `https://github.com/${REPO}`, throwOn = null } = {}) => {
-        const held = new Set(present);
-        return (argv) => {
-          calls.push(argv.join(' '));
-          if (argv[0] === throwOn) throw new Error(`fatal: ${throwOn} refused`);
-          if (argv[0] === 'remote') return `${remote}\n`;
-          if (argv[0] === 'cat-file') {
-            if (!held.has(argv[2].replace('^{commit}', ''))) throw new Error('fatal: Not a valid object name');
-            return '';
-          }
-          if (argv[0] === 'fetch') {
-            for (const sha of argv.slice(4)) if (fetchable.includes(sha)) held.add(sha);
-            return '';
-          }
-          if (argv[0] === 'ls-tree') {
-            // `ls-tree -r -z --name-only REV -- DIRS`: names NUL-separated, as readWorkflowDiff asks for them.
-            const tree = held.has(argv[4]) ? wfTrees.get(argv[4]) : null;
-            if (!tree) throw new Error(`fatal: not a tree object: ${argv[4]}`);
-            const dirs = argv.slice(6).map((d) => (d.endsWith('/') ? d : `${d}/`));
-            return Object.keys(tree).filter((p) => dirs.some((d) => p.startsWith(d))).join('\0');
-          }
-          if (argv[0] === 'show') {
-            const at = argv[1].indexOf(':');
-            const text = wfTrees.get(argv[1].slice(0, at))?.[argv[1].slice(at + 1)];
-            if (text === undefined) throw new Error(`fatal: path does not exist: ${argv[1]}`);
-            return text;
-          }
-          throw new Error(`unexpected git ${argv.join(' ')}`);
-        };
-      };
-      const sRead = { measured: true, reason: null, base: MB, head: HEAD_S, files: [{ path: WF, tier: GOVERNED_TIER_S, reasons: [] }] };
-      t('the plan with a reading: a MEASURED S reading moves the workflows row to S; no reading, or an unmeasured one, keeps the path-only H', [planPair({ paths: [WF], repo: REPO, workflowDiff: sRead }).tier, planPair({ paths: [WF], repo: REPO }).tier, planPair({ paths: [WF], repo: REPO, workflowDiff: { measured: false, reason: 'x', files: [] } }).tier], [GOVERNED_TIER_S, GOVERNED_TIER_H, GOVERNED_TIER_H]);
-      const sCalls = [];
-      const wfS = await runPair(ready(), wfAnswers(HEAD_S), { git: fakeGit(sCalls, { present: [TIP] }) });
-      t('⭐ tier-s-workflow-pull-requests-no-one: a workflow-only pull whose reading (merge base → head) says S — the compare read, the two missing commits fetched by sha at depth 1, NO reviews read, NO request, exit 0, the row naming the reading', [wfS.exit, writes(wfS.seen).map((s) => s.call), wfS.seen.some((s) => s.call === REVIEWS), wfS.seen.filter((s) => s.call === COMPARE(HEAD_S)).length, sCalls.filter((c) => c.startsWith('fetch')), wfS.rows[1]?.result], [EXIT_OK, [GRAPHQL], false, 1, [`fetch --no-tags --depth=1 origin ${MB} ${HEAD_S}`], `governed review: Tier S (\`.github/workflows/**\`×1) lands on a seat's review of record — no review requested · workflow split read (merge base ${MB.slice(0, 12)} → head ${HEAD_S.slice(0, 12)}): \`${WF}\` S`], wfS.logs.join(' | '));
-      const wfH = await runPair(ready(), wfAnswers(HEAD_H), { git: fakeGit([], { present: [MB, HEAD_H] }) });
-      t('⭐ h-reading-workflow-pull-requests: a reading that says H (a permissions block added) requests both approvers, and the row names the reason', [wfH.exit, writes(wfH.seen).slice(1).map((s) => [s.call, s.body]), wfH.rows[1]?.result.includes(`\`${WF}\` H (a \`permissions:\` block added, changed or removed)`)], [EXIT_OK, [[REQUEST, { reviewers: [A1, A2] }]], true], wfH.rows[1]?.result);
-      const unreadable = {
-        'no checkout': await runPair(ready(), wfAnswers(HEAD_S)),
-        'a commit the fetch cannot bring': await runPair(ready(), wfAnswers(HEAD_S), { git: fakeGit([], { fetchable: [MB] }) }),
-        'git throwing': await runPair(ready(), wfAnswers(HEAD_S), { git: fakeGit([], { throwOn: 'remote' }) }),
-        'a fetch that throws': await runPair(ready(), wfAnswers(HEAD_S), { git: fakeGit([], { throwOn: 'fetch' }) }),
-        'a checkout of another repository': await runPair(ready(), wfAnswers(HEAD_S), { git: fakeGit([], { remote: 'https://github.com/objectstack-ai/objectui.git' }) }),
-        'a refused compare': await runPair(ready(), wfAnswers(HEAD_S, { [COMPARE(HEAD_S)]: { status: 404, json: { message: 'Not Found' } } }), { git: fakeGit([], { present: [MB, HEAD_S] }) }),
-      };
-      t('⛔ unreadable-workflow-pull-requests: no checkout, a commit missing after the fetch, git throwing, a fetch that throws, a checkout of another repository or a refused compare — each requests BOTH approvers exactly as today, and its row says UNREAD with the fail-closed words', Object.entries(unreadable).map(([k, r]) => [k, r.exit, writes(r.seen).map((s) => s.call), r.rows[1]?.result.includes('workflow split UNREAD') && r.rows[1]?.result.includes('fail closed, the path-only tier H stands')]), Object.keys(unreadable).map((k) => [k, EXIT_OK, [GRAPHQL, REQUEST], true]), Object.values(unreadable).map((r) => r.rows[1]?.result).join(' | '));
-      const mixedCalls = [];
-      const mixed = await runPair(ready(), wfAnswers(HEAD_S, { [FILES]: files(WF, '.claude/agents/os-dev.md') }), { git: fakeGit(mixedCalls, { present: [MB, HEAD_S] }) });
-      t('⛔ mixed-workflow-pull-requests: a workflow edit beside another governed row (.claude/**) is never split — no compare, no git, both requested, the row naming the other row', [mixed.exit, mixed.seen.some((s) => s.call.includes('/compare/')), mixedCalls.length, writes(mixed.seen).map((s) => s.call), mixed.rows[1]?.result.includes('· workflow split not read: another governed row is hit too (`.claude/**`), so the path-only tier stands')], [EXIT_OK, false, 0, [GRAPHQL, REQUEST], true], mixed.rows[1]?.result);
-      const UI = 'objectstack-ai/objectui';
-      const uiN = (p) => p.replace(REPO, UI);
-      const uiCalls = [];
-      const ui = await runPair({ ...ready(), repo: UI }, { [uiN(PERM)]: allowed[PERM], ...readied, [uiN(PULL)]: wfPull(HEAD_S), [uiN(FILES)]: files(WF), [uiN(REVIEWS)]: reviewsBy(), [uiN(REQUEST)]: requestedAnswer([A1, A2]) }, { git: fakeGit(uiCalls, { present: [MB, HEAD_S] }) });
-      t('⛔ objectui-workflow-pull-requests: a workflow pull on a repository outside split.repos (objectui; cloud alike) is not read — no compare, no git, both requested, the row naming split.repos', [ui.exit, ui.seen.some((s) => s.call.includes('/compare/')), uiCalls.length, writes(ui.seen).map((s) => s.call), ui.rows[1]?.result.endsWith('· workflow split not read: objectui is not in the row\'s split.repos (objectstack), so the path-only tier stands')], [EXIT_OK, false, 0, [GRAPHQL, uiN(REQUEST)], true], ui.rows[1]?.result);
-      const UI_REPO = 'objectstack-ai/objectui';
-      const uiRepo = (p) => p.replace(REPO, UI_REPO);
-      // The low-risk skills arm (#33501's ruling on the relay): the arm's own reading — the pull answer, the file walk's statuses,
-      // the timeline, the changesets and the catalog modes from the checkout — and the arm's own verdict; no approver on Tier S.
-      const SK = 'skills/objectstack-data/SKILL.md';
-      const CS = '.changeset/33540-skills-wording.md';
-      const CS_TEXT = "---\n'@objectstack/skills': patch\n---\n\nskills: wording\n\nClause-②: no\nMetadata-protocol: none\n";
-      const LOW_BODY = 'Fixes #1\n\nClause-②: no\nMetadata-protocol: none\n';
-      const [ARM_TIP, ARM_HEAD] = ['a', 'b'].map((c) => c.repeat(40));
-      const sameRepo = { repo: { full_name: REPO } };
-      const armPullJson = (over = {}) => ({ ...pullOf().json, body: LOW_BODY, labels: [], head: { sha: ARM_HEAD, ...sameRepo }, base: { sha: ARM_TIP, ref: 'main', ...sameRepo }, ...over });
-      // The arm's record stage, read and favourable — a record on the head whose line reads `no`, a card never
-      // labelled `security` — unless a case overrides a half (`null` hands that half in unread: the arm's `pending`).
-      const stageRecord = (over = {}) => ({ measured: true, reason: null, located: 'found', where: 'PR', id: 900, carried: null, securityTouching: { state: 'read', value: 'no' }, tierDeclared: false, recordLeg: { state: 'stands', reason: null }, ...over });
-      const stageCard = (over = {}) => ({ measured: true, reason: null, card: 1, labels: [], timeline: { measured: true, reason: null, events: [] }, others: { measured: true, reason: null, cards: [] }, ...over });
-      const lowRead = (paths, over = {}) => pullLowRiskReading(armPullJson(over.pull ?? {}), paths, {
-        timeline: { measured: true, reason: null, events: over.events ?? [] },
-        changesets: { measured: true, reason: null, files: paths.filter((p) => p.startsWith('.changeset/')).map((path) => ({ path, text: over.csText ?? CS_TEXT })) },
-        catalogFiles: { measured: true, reason: null, files: paths.filter((p) => p.startsWith('skills/')).map((path) => ({ path, status: over.status ?? 'modified', oldMode: '100644', mode: '100644' })) },
-        record: over.record === undefined ? stageRecord() : over.record,
-        cardLabels: over.cardLabels === undefined ? stageCard() : over.cardLabels,
-      });
-      const armPlan = (paths, reading) => planPair({ paths, repo: REPO, lowRisk: reading });
-      t('⭐ the plan with the arm: a low-risk skills-wording pull read by the arm is Tier S and plans NO approver; no reading, or one not measured, keeps the path-only H and plans both', [armPlan([SK, CS], lowRead([SK, CS])), armPlan([SK, CS], null), armPlan([SK, CS], { measured: false, reason: 'x' }), armPlan([SK, CS], pullLowRiskReading(armPullJson(), [SK, CS]))].map((p) => [p.tier, p.toRequest]), [[GOVERNED_TIER_S, []], [GOVERNED_TIER_H, [A1, A2]], [GOVERNED_TIER_H, [A1, A2]], [GOVERNED_TIER_H, [A1, A2]]]);
-      const SEC = 'skills/objectstack-security/SKILL.md';
-      const variants = {
-        'Clause-②: yes': armPlan([SK, CS], lowRead([SK, CS], { pull: { body: LOW_BODY.replace('Clause-②: no', 'Clause-②: yes') } })),
-        'a security label': armPlan([SK, CS], lowRead([SK, CS], { pull: { labels: [{ name: 'security' }] } })),
-        'a security label removed': armPlan([SK, CS], lowRead([SK, CS], { events: [{ event: 'unlabeled', label: { name: 'security' } }] })),
-        'a security-named catalog path': armPlan([SEC, CS], lowRead([SEC, CS])),
-        'an added catalog file': armPlan([SK, CS], lowRead([SK, CS], { status: 'added' })),
-        'a non-skills changeset': armPlan([SK, CS], lowRead([SK, CS], { csText: CS_TEXT.replace("'@objectstack/skills': patch", "'@objectstack/skills': patch\n'@objectstack/spec': patch") })),
-        'a package path beside it': armPlan([SK, CS, 'packages/core/src/a.ts'], lowRead([SK, CS, 'packages/core/src/a.ts'])),
-      };
-      t('⛔ the same pull with Clause-② yes, a security label (now or removed), a security-named catalog path, an added catalog file, a changeset releasing more than the skills catalog, or a package path beside it plans BOTH approvers', Object.entries(variants).map(([k, p]) => [k, p.tier, p.toRequest]), Object.keys(variants).map((k) => [k, GOVERNED_TIER_H, [A1, A2]]), Object.values(variants).map((p) => lowRiskReadingText(p)).join(' | '));
-      const stageVariants = {
-        'a record without the line': [armPlan([SK, CS], lowRead([SK, CS], { record: stageRecord({ securityTouching: { state: 'missing' } }) })), 'its contract-review record (PR comment 900) carries no `Security-touching:` line'],
-        'a record reading yes': [armPlan([SK, CS], lowRead([SK, CS], { record: stageRecord({ securityTouching: { state: 'read', value: 'yes' } }) })), 'reads `Security-touching: yes`'],
-        'a doubled line': [armPlan([SK, CS], lowRead([SK, CS], { record: stageRecord({ securityTouching: { state: 'unreadable', reason: 'it carries 2 `Security-touching:` lines, and a record states exactly one' } }) })), 'is unreadable: it carries 2'],
-        'no record on the head': [armPlan([SK, CS], lowRead([SK, CS], { record: stageRecord({ located: 'absent', securityTouching: null }) })), 'no contract-review record names this head'],
-        'a record not read': [armPlan([SK, CS], lowRead([SK, CS], { record: { measured: false, reason: 'HTTP 502' } })), 'its contract-review record was not read (HTTP 502)'],
-        // #35612: the record leg on the same comment, as the queue reads it — a FAIL or a record below its tier.
-        'a FAIL record reading no': [armPlan([SK, CS], lowRead([SK, CS], { record: stageRecord({ recordLeg: { state: 'not-pass', reason: 'it reads FAIL' } }) })), 'does not read a clean PASS: it reads FAIL'],
-        'a record below its tier': [armPlan([SK, CS], lowRead([SK, CS], { record: stageRecord({ recordLeg: { state: 'below-tier', reason: null } }) })), "does not stand at its face's tier"],
-        'a security label on the card': [armPlan([SK, CS], lowRead([SK, CS], { cardLabels: stageCard({ labels: ['security'] }) })), 'its card #1 carries the `security` label'],
-        'a security label removed from the card': [armPlan([SK, CS], lowRead([SK, CS], { cardLabels: stageCard({ timeline: { measured: true, reason: null, events: [{ event: 'unlabeled', label: { name: 'security' } }] } }) })), 'the timeline of its card #1 shows the `security` label removed'],
-        'a card nobody could name': [armPlan([SK, CS], lowRead([SK, CS], { cardLabels: { measured: false, reason: 'no card could be derived for it — its body names no card' } })), 'the labels of its card were not read (no card could be derived for it'],
-        'the record stage not read at all': [armPlan([SK, CS], lowRead([SK, CS], { record: null, cardLabels: null })), 'its contract-review record and the labels of its card were not read'],
-      };
-      t('⛔ the plan with the arm\'s record stage: a record that lacks the line, reads yes, doubles it, is absent or unread, a card carrying `security` or stripped of it, a card nobody could name, or a stage not read at all plans BOTH approvers, and the words name the reason', Object.entries(stageVariants).map(([k, [plan, why]]) => [k, plan.tier, plan.toRequest, lowRiskReadingText(plan).includes(why)]), Object.keys(stageVariants).map((k) => [k, GOVERNED_TIER_H, [A1, A2], true]), Object.values(stageVariants).map(([plan]) => lowRiskReadingText(plan)).join(' | '));
-      t('the arm words: Tier S names the ruling; Tier H lists every reason; no arm row adds nothing', [lowRiskReadingText(armPlan([SK, CS], lowRead([SK, CS]))), lowRiskReadingText(variants['a security label']).includes('the PR carries the `security` label'), lowRiskReadingText(planPair({ paths: ['AGENTS.md'], repo: REPO }))], [` · low-risk skills arm read: Tier S (${LOW_RISK_ARM_RULING})`, true, '']);
-      t('lowRiskArmReadable: catalog rows alone in objectstack are read; another row beside them, or a repository outside lowRisk.repos, is not — with the words why; a non-arm plan says nothing', [lowRiskArmReadable(planPair({ paths: [SK, 'ui/skills/x/SKILL.md'], repo: REPO })), lowRiskArmReadable(planPair({ paths: [SK, 'AGENTS.md'], repo: REPO })).read, lowRiskArmReadable(planPair({ paths: [SK], repo: 'objectstack-ai/objectui' })).why, lowRiskArmReadable(planPair({ paths: ['AGENTS.md'], repo: REPO }))], [{ read: true, why: null }, false, "objectui is not in the row's lowRisk.repos (objectstack), so the path-only tier stands", { read: false, why: null }]);
+      // The run — pr_create: NOTHING, as before. The draft open summons nobody.
+      const create = (extra = []) => base([{ op: 'pr_create', title: 'T', head: 'claude/issue-1-x', base: 'main', body: 'B' }, ...extra]);
+      const draft = await run(create([{ op: 'comment', issue: 1, body: 'after' }]), { ...primed, [PULLS]: opened, [PULL]: pullOf(), [`POST /repos/${REPO}/issues/1/comments`]: { status: 201, json: { id: 1 } } });
+      t('⭐ pr_create on a Tier H diff: the create and NOTHING else — no file list, pull or review read, no request, no assignee — and the later action runs, exit 0', [draft.exit, draft.seen.map((x) => x.call), followUps(draft), draft.rows[0]], [EXIT_OK, [PERM, PULLS, `POST /repos/${REPO}/issues/1/comments`], [], { action: 1, op: 'pr_create', call: PULLS, status: 201, result: `#${N} ${URL}` }], draft.logs.join(' | '));
 
-      // The run: pr_ready on the pull through a fake platform and a fake checkout.
-      const ARM_COMPARE = `GET /repos/${REPO}/compare/${ARM_TIP}...${ARM_HEAD}`;
-      const TIMELINE = `GET /repos/${REPO}/issues/${N}/timeline`;
-      const armFiles = (...rows) => files(...rows.map((r) => (typeof r === 'string' ? { filename: r, status: 'modified' } : r)));
-      // The arm's record stage on the platform: the review of record on the pull's thread, by the relay's own login,
-      // and card #1 (the body's `Fixes #1`) with its thread, its labels and its timeline.
-      const armRecognisers = await loadRecordRecognisers();
-      const { CONTRACT_REVIEW_TIER_NAME: AT_TIER } = await import('../record-recognisers.mjs');
-      const reviewOfRecord = (line = LOW_RISK_RECORD_LINE, over = {}) => ({
-        id: 900, created_at: '2026-11-15T04:00:00Z', user: { login: armRecognisers.trustedAuthors?.[0] ?? '(relay unread)' },
-        body: ['## Contract review', '', `Served-tier: \`${AT_TIER}\``, `Head-sha: \`${ARM_HEAD}\``, 'Reviewed-by: `session_01SEAT`', ...(line === null ? [] : [line]), '', '**VERDICT: PASS**'].join('\n'), ...over,
-      });
-      const THREAD = (n) => `GET /repos/${REPO}/issues/${n}/comments`;
-      const CARD_LABELS = `GET /repos/${REPO}/issues/1/labels`;
-      const CARD_TIMELINE = `GET /repos/${REPO}/issues/1/timeline`;
-      const STAGE_READS = [THREAD(N), THREAD(1), CARD_LABELS, CARD_TIMELINE];
-      const stageAnswers = ({ rows = [reviewOfRecord()], cardRows = [], labels = [], events = [] } = {}) => ({ [THREAD(N)]: { status: 200, json: rows }, [THREAD(1)]: { status: 200, json: cardRows }, [CARD_LABELS]: { status: 200, json: labels.map((name) => ({ name })) }, [CARD_TIMELINE]: { status: 200, json: events } });
-      const armAnswers = (extra = {}) => ({ ...allowed, ...readied, [PULL]: { status: 200, json: armPullJson() }, [FILES]: armFiles(SK, CS), [TIMELINE]: { status: 200, json: [] }, [ARM_COMPARE]: { status: 200, json: { merge_base_commit: { sha: ARM_TIP }, ahead_by: 2 } }, [REVIEWS]: reviewsBy(), [REQUEST]: requestedAnswer([A1, A2]), ...stageAnswers(), ...extra });
-      // The checkout: `fetched` once the fetch ran (or `present` from the start); the merge base answers ARM_TIP; modes and texts per commit.
-      const armGit = (calls, { present = [ARM_TIP], fetchable = true, remote = `https://github.com/${REPO}`, throwOn = null, modes = {} } = {}) => {
-        const held = new Set(present);
-        const trees = { [ARM_TIP]: { [SK]: '100644' }, [ARM_HEAD]: { [SK]: modes[SK] ?? '100644', [CS]: '100644' } };
-        return (argv) => {
-          calls.push(argv.join(' '));
-          if (argv[0] === throwOn) throw new Error(`fatal: ${throwOn} refused`);
-          if (argv[0] === 'remote') return `${remote}\n`;
-          if (argv[0] === 'fetch') {
-            if (fetchable) held.add(argv.at(-1));
-            return '';
-          }
-          if (argv[0] === 'cat-file') {
-            if (!held.has(argv[2].replace('^{commit}', ''))) throw new Error('fatal: Not a valid object name');
-            return '';
-          }
-          if (argv[0] === 'merge-base') {
-            if (!held.has(argv[1]) || !held.has(argv[2])) throw new Error('fatal: no merge base');
-            return `${ARM_TIP}\n`;
-          }
-          if (argv[0] === 'ls-tree') {
-            const mode = trees[argv[1]]?.[argv[3]];
-            return mode ? `${mode} blob ${'c'.repeat(40)}\t${argv[3]}\n` : '';
-          }
-          if (argv[0] === 'show') {
-            const [sha, path] = [argv[1].slice(0, 40), argv[1].slice(41)];
-            if (sha !== ARM_HEAD || path !== CS || !held.has(sha)) throw new Error(`fatal: path does not exist: ${argv[1]}`);
-            return CS_TEXT;
-          }
-          throw new Error(`unexpected git ${argv.join(' ')}`);
-        };
-      };
-      const lowCalls = [];
-      const low = await runPair(ready(), armAnswers(), { git: armGit(lowCalls) });
-      t('⭐ low-risk-skills-pull-requests-no-one: a skills-wording pull the arm reads as Tier S — the timeline and the compare read, the head fetched by sha at depth ahead_by + 1, then the record stage read once (the pull\'s thread, the card\'s thread, its labels and its timeline, on the relay token), NO reviews read, NO request, exit 0, the row naming the arm and its ruling', [low.exit, writes(low.seen).map((s) => s.call), low.seen.some((s) => s.call === REVIEWS), low.seen.filter((s) => s.call === TIMELINE).length, low.seen.map((s) => s.call).filter((c) => STAGE_READS.includes(c)), low.seen.filter((s) => STAGE_READS.includes(s.call)).every((s) => s.auth === `Bearer ${TOKEN}`), lowCalls.filter((c) => c.startsWith('fetch')), low.rows[1]?.result], [EXIT_OK, [GRAPHQL], false, 1, STAGE_READS, true, [`fetch --no-tags --depth=3 origin ${ARM_HEAD}`], `governed review: Tier S (\`skills/**\`×1) lands on a seat's review of record — no review requested · low-risk skills arm read: Tier S (${LOW_RISK_ARM_RULING})`], low.logs.join(' | '));
-      // ⛔ The record stage on the relay: an arm pull whose record lacks the line reads Tier H, and so does each other
-      // way the stage can fail — both approvers requested, as the path-only plan, the row naming the reason.
-      const stageRun = (stage, extra = {}) => runPair(ready(), armAnswers({ ...stageAnswers(stage), ...extra }), { git: armGit([]) });
-      const stageH = {
-        'a record that LACKS the line': [await stageRun({ rows: [reviewOfRecord(null)] }), 'its contract-review record (PR comment 900) carries no `Security-touching:` line'],
-        'a record reading yes': [await stageRun({ rows: [reviewOfRecord('Security-touching: yes')] }), '(PR comment 900) reads `Security-touching: yes`'],
-        'a record with the line twice': [await stageRun({ rows: [reviewOfRecord(`${LOW_RISK_RECORD_LINE}\n${LOW_RISK_RECORD_LINE}`)] }), 'is unreadable: it carries 2 `Security-touching:` lines'],
-        'no record on the head': [await stageRun({ rows: [] }), 'no contract-review record names this head'],
-        'a record by an author the leg does not trust': [await stageRun({ rows: [reviewOfRecord(LOW_RISK_RECORD_LINE, { user: { login: 'some-commenter' } })] }), 'no contract-review record names this head'],
-        'a newer record on the head without the line': [await stageRun({ rows: [reviewOfRecord(), reviewOfRecord(null, { id: 901, created_at: '2026-11-15T04:30:00Z' })] }), '(PR comment 901) carries no `Security-touching:` line'],
-        'a security label on the card': [await stageRun({ labels: ['tooling', 'security'] }), 'its card #1 carries the `security` label'],
-        'a security label removed from the card': [await stageRun({ events: [{ event: 'labeled', label: { name: 'security' } }, { event: 'unlabeled', label: { name: 'security' } }] }), 'the timeline of its card #1 shows the `security` label removed'],
-        'a pull that names no card': [await stageRun({}, { [PULL]: { status: 200, json: armPullJson({ body: 'Clause-②: no\nMetadata-protocol: none\n' }) } }), 'the labels of its card were not read (no card could be derived for it'],
-        'a thread that does not read': [await stageRun({}, { [THREAD(N)]: { status: 502, json: { message: 'bad gateway' } } }), `its contract-review record was not read (PR #${N}'s comment thread could not be read`],
-        'card labels that do not read': [await stageRun({}, { [CARD_LABELS]: { status: 403, json: { message: 'forbidden' } } }), "card #1's labels could not be read"],
-        'a card timeline that does not read': [await stageRun({}, { [CARD_TIMELINE]: { status: 502, json: { message: 'bad gateway' } } }), 'the timeline of its card #1 was not read'],
-      };
-      t('⛔ record-stage-skills-pull-requests: an arm pull whose record LACKS the `Security-touching:` line, reads yes, doubles it, is absent, is by an untrusted author or is shadowed by a newer one without it, whose card carries `security` or had it removed, that names no card, or whose thread, labels or card timeline do not read — each requests BOTH approvers, and its row says Tier H, fail closed, with the reason', Object.entries(stageH).map(([k, [r, why]]) => [k, r.exit, writes(r.seen).map((s) => s.call), r.rows[1]?.result.includes('low-risk skills arm read: Tier H, fail closed') && r.rows[1]?.result.includes(why)]), Object.keys(stageH).map((k) => [k, EXIT_OK, [GRAPHQL, REQUEST], true]), Object.values(stageH).map(([r]) => r.rows[1]?.result).join(' | '));
-      // ⛔ Every card the pull NAMES is read on the relay too — a `Part of` beside the `Fixes`, the card the branch is
-      // named for — not only the one whose thread may carry its record.
-      const ALSO = 7;
-      const [ALSO_LABELS, ALSO_TIMELINE] = ['labels', 'timeline'].map((leaf) => `GET /repos/${REPO}/issues/${ALSO}/${leaf}`);
-      const alsoCard = (labels = [], events = []) => ({ [ALSO_LABELS]: { status: 200, json: labels.map((name) => ({ name })) }, [ALSO_TIMELINE]: { status: 200, json: events } });
-      const partOfPull = { [PULL]: { status: 200, json: armPullJson({ body: `Fixes #1\n\nPart of #${ALSO}\n\nClause-②: no\nMetadata-protocol: none\n` }) } };
-      const branchPull = { [PULL]: { status: 200, json: armPullJson({ head: { sha: ARM_HEAD, ref: `claude/issue-${ALSO}-x`, ...sameRepo } }) } };
-      const alsoCarries = `card #${ALSO}, which it also names, carries the \`security\` label`;
-      const namedH = {
-        'a security label on the card a Part of names': [await stageRun({}, { ...partOfPull, ...alsoCard(['security']) }), alsoCarries],
-        'a security label on the card the branch is named for': [await stageRun({}, { ...branchPull, ...alsoCard(['tooling', 'Security']) }), alsoCarries],
-        'a security label removed from that card': [await stageRun({}, { ...partOfPull, ...alsoCard([], [{ event: 'labeled', label: { name: 'security' } }, { event: 'unlabeled', label: { name: 'security' } }]) }), `the timeline of card #${ALSO}, which it also names, shows the \`security\` label removed`],
-        'labels of that card that do not read': [await stageRun({}, { ...partOfPull, ...alsoCard(), [ALSO_LABELS]: { status: 403, json: { message: 'forbidden' } } }), `the labels of card #${ALSO}, which it also names, were not read (card #${ALSO}'s labels could not be read`],
-        'a timeline of that card that does not read': [await stageRun({}, { ...branchPull, ...alsoCard(), [ALSO_TIMELINE]: { status: 502, json: { message: 'bad gateway' } } }), `the timeline of card #${ALSO}, which it also names, was not read`],
-      };
-      t('⛔ named-cards-skills-pull-requests: an arm pull that ALSO names a card — by a `Part of` or by its branch — which carries `security`, had it removed, or whose labels or timeline do not read, requests BOTH approvers, and its row says Tier H, fail closed, naming that card', Object.entries(namedH).map(([k, [r, why]]) => [k, r.exit, writes(r.seen).map((s) => s.call), r.rows[1]?.result.includes('low-risk skills arm read: Tier H, fail closed') && r.rows[1]?.result.includes(why)]), Object.keys(namedH).map((k) => [k, EXIT_OK, [GRAPHQL, REQUEST], true]), Object.values(namedH).map(([r]) => r.rows[1]?.result).join(' | '));
-      const twoClean = [await stageRun({}, { ...partOfPull, ...alsoCard() }), await stageRun({}, { ...branchPull, ...alsoCard() })];
-      t('⭐ CONTROL: the same two pulls with BOTH cards clean are Tier S with no request, and the second card cost its labels and its timeline after the first', twoClean.map((r) => [r.exit, writes(r.seen).map((s) => s.call), r.rows[1]?.result.endsWith(`low-risk skills arm read: Tier S (${LOW_RISK_ARM_RULING})`), r.seen.map((s) => s.call).filter((c) => [...STAGE_READS, ALSO_LABELS, ALSO_TIMELINE].includes(c))]), twoClean.map(() => [EXIT_OK, [GRAPHQL], true, [...STAGE_READS, ALSO_LABELS, ALSO_TIMELINE]]), twoClean.map((r) => r.rows[1]?.result).join(' | '));
-      const onCard = await stageRun({ rows: [], cardRows: [reviewOfRecord(LOW_RISK_RECORD_LINE, { id: 902 })] });
-      t('⭐ the record on the CARD thread carries the line as well as one on the pull: Tier S, no request', [onCard.exit, writes(onCard.seen).map((s) => s.call), onCard.rows[1]?.result.endsWith(`low-risk skills arm read: Tier S (${LOW_RISK_ARM_RULING})`)], [EXIT_OK, [GRAPHQL], true], onCard.rows[1]?.result);
-      const stageFor = (loadRecognisers) => lowRiskReadingFor({ repo: REPO, pull: N, paths: [SK, CS], files: armFiles(SK, CS).json, pr: armPullJson(), api: 'https://api.github.test', t: { fetch: platform(armAnswers(), []), token: TOKEN }, git: armGit([]), ...(loadRecognisers ? { loadRecognisers } : {}) });
-      const [stageLoaded, stageThrew, stageUnavailable] = [await stageFor(), await stageFor(async () => { throw new Error('ERR_MODULE_NOT_FOUND'); }), await stageFor(async () => ({ available: false, reason: 'the recognisers would not load' }))];
-      t('⛔ lowRiskReadingFor: recognisers that load give the stage its two readings; a load that throws or answers unavailable is NOT MEASURED on both halves, never a pass', [[stageLoaded.record?.located, stageLoaded.record?.securityTouching, stageLoaded.cardLabels?.card, armPlan([SK, CS], stageLoaded).tier], [stageThrew.record, stageThrew.cardLabels?.measured, armPlan([SK, CS], stageThrew).tier], [stageUnavailable.record, armPlan([SK, CS], stageUnavailable).tier]],
-        [['found', { state: 'read', value: 'no' }, 1, GOVERNED_TIER_S], [{ measured: false, reason: 'the recogniser load threw: ERR_MODULE_NOT_FOUND' }, false, GOVERNED_TIER_H], [{ measured: false, reason: 'the recognisers would not load' }, GOVERNED_TIER_H]]);
-      const secLabel = await runPair(ready(), armAnswers({ [PULL]: { status: 200, json: armPullJson({ labels: [{ name: 'security' }] }) } }), { git: armGit([]) });
-      const added = await runPair(ready(), armAnswers({ [FILES]: armFiles({ filename: SK, status: 'added' }, CS) }), { git: armGit([]) });
-      const symlinked = await runPair(ready(), armAnswers(), { git: armGit([], { modes: { [SK]: '120000' } }) });
-      t('the record stage is read only when every pull-read condition holds: a pull the arm reads H on its own label, an added file or a symlink reads no thread and no card label', [secLabel, added, symlinked].map((r) => r.seen.filter((s) => STAGE_READS.includes(s.call)).length), [0, 0, 0]);
-      t('⭐ h-reading-skills-pull-requests: the same pull with a security label, an added catalog file, or a catalog path turned symlink requests BOTH approvers, and its row names the reason', [[secLabel, 'the `security` label'], [added, 'added, deleted or renamed'], [symlinked, 'not a regular file at both ends']].map(([r, why]) => [r.exit, writes(r.seen).map((s) => s.call), r.rows[1]?.result.includes('low-risk skills arm read: Tier H, fail closed') && r.rows[1]?.result.includes(why)]), [0, 1, 2].map(() => [EXIT_OK, [GRAPHQL, REQUEST], true]), [secLabel, added, symlinked].map((r) => r.rows[1]?.result).join(' | '));
-      const armUnread = {
-        'no checkout': [await runPair(ready(), armAnswers()), 'no checkout was handed to this run'],
-        'an unread timeline': [await runPair(ready(), armAnswers({ [TIMELINE]: { status: 502, json: { message: 'bad gateway' } } }), { git: armGit([]) }), 'its timeline was not read'],
-        'a refused compare': [await runPair(ready(), armAnswers({ [ARM_COMPARE]: { status: 404, json: { message: 'Not Found' } } }), { git: armGit([]) }), 'the merge base and the head'],
-        'a head past the fetch cap': [await runPair(ready(), armAnswers({ [ARM_COMPARE]: { status: 200, json: { merge_base_commit: { sha: ARM_TIP }, ahead_by: LOW_RISK_FETCH_DEPTH_CAP } } }), { git: armGit([]) }), `beyond the relay's ${LOW_RISK_FETCH_DEPTH_CAP}-commit fetch`],
-        'a checkout of another repository': [await runPair(ready(), armAnswers(), { git: armGit([], { remote: 'https://github.com/objectstack-ai/objectui.git' }) }), 'not objectstack-ai/objectstack'],
-        'a fetch that throws': [await runPair(ready(), armAnswers(), { git: armGit([], { throwOn: 'fetch' }) }), 'git could not read'],
-        'a head the fetch cannot bring': [await runPair(ready(), armAnswers(), { git: armGit([], { fetchable: false }) }), 'not in this checkout'],
-        'a pull answer with no head sha': [await runPair(ready(), armAnswers({ [PULL]: { status: 200, json: armPullJson({ head: { ...sameRepo } }) } }), { git: armGit([]) }), "head or base sha could not be read"],
-      };
-      t('⛔ unreadable-skills-pull-requests: no checkout, an unread timeline, a refused compare, a head past the fetch cap, a checkout of another repository, a fetch that throws, a head the fetch cannot bring, or no head sha — each requests BOTH approvers exactly as today, and its row says Tier H, fail closed, with the reason', Object.entries(armUnread).map(([k, [r, why]]) => [k, r.exit, writes(r.seen).map((s) => s.call), r.rows[1]?.result.includes('low-risk skills arm read: Tier H, fail closed') && r.rows[1]?.result.includes(why)]), Object.keys(armUnread).map((k) => [k, EXIT_OK, [GRAPHQL, REQUEST], true]), Object.values(armUnread).map(([r]) => r.rows[1]?.result).join(' | '));
-      const armMixedCalls = [];
-      const armMixed = await runPair(ready(), armAnswers({ [FILES]: armFiles(SK, CS, '.claude/agents/os-dev.md') }), { git: armGit(armMixedCalls) });
-      t('⛔ mixed-skills-pull-requests: a skills edit beside another governed row (.claude/**) is not read — no timeline, no compare, no git, both requested, the row naming the other row', [armMixed.exit, armMixed.seen.some((s) => s.call === TIMELINE || s.call === ARM_COMPARE), armMixedCalls.length, writes(armMixed.seen).map((s) => s.call), armMixed.rows[1]?.result.includes('· low-risk skills arm not read: another governed row is hit too (`.claude/**`), so the path-only tier stands')], [EXIT_OK, false, 0, [GRAPHQL, REQUEST], true], armMixed.rows[1]?.result);
-      const armUiCalls = [];
-      const armUi = await runPair({ ...ready(), repo: UI_REPO }, { [uiRepo(PERM)]: allowed[PERM], ...readied, [uiRepo(PULL)]: { status: 200, json: armPullJson() }, [uiRepo(FILES)]: armFiles(SK, CS), [uiRepo(REVIEWS)]: reviewsBy(), [uiRepo(REQUEST)]: requestedAnswer([A1, A2]) }, { git: armGit(armUiCalls) });
-      t('⛔ objectui-skills-pull-requests: a skills pull on a repository outside lowRisk.repos is not read — no timeline, no compare, no git, both requested, the row naming lowRisk.repos', [armUi.exit, armUi.seen.some((s) => s.call.includes('/timeline') || s.call.includes('/compare/')), armUiCalls.length, writes(armUi.seen).map((s) => s.call), armUi.rows[1]?.result.endsWith("· low-risk skills arm not read: objectui is not in the row's lowRisk.repos (objectstack), so the path-only tier stands")], [EXIT_OK, false, 0, [GRAPHQL, uiRepo(REQUEST)], true], armUi.rows[1]?.result);
-      t('no annotation is emitted for the follow-up — pr_ready is not an annotated op', [both.annotations, authored.logs.some((l) => l.startsWith('::notice'))], [[], false]);
-
-      // ⚖️ The `.claude/**` declaration split on the relay (#35612): the plan chains `applyRuleChangeSplit` on the same
-      // reading, so a body declaring `yes`, nothing, or a settings/hooks path plans both approvers, and a declared `none`
-      // over a record that verifies it plans nobody. Each pinned with the control one step away.
-      const CL = '.claude/skills/pm-dispatch/SKILL.md';
-      const RC_BODY = (line) => `Fixes #1\n\nClause-②: no\nMetadata-protocol: none\n${line === null ? '' : `${line}\n`}`;
-      const rcRecord = (value = 'none', over = {}) => ({ measured: true, reason: null, located: 'found', where: 'PR', id: 900, carried: null, securityTouching: null, tierDeclared: false, ruleChangeVerified: value === null ? { state: 'missing' } : { state: 'read', value }, ruleChangeCarried: null, recordLeg: { state: 'stands', reason: null }, ...over });
-      const rcRead = (line, record = rcRecord()) => pullLowRiskReading(armPullJson({ body: RC_BODY(line) }), [CL], record === null ? {} : { record });
-      const rcPlan = (paths, reading) => planPair({ paths, repo: REPO, lowRisk: reading });
-      t('⭐ split plan: `Rule-change: none` over a record that verifies it is Tier S and plans NOBODY; the control — the same pull read on its path list alone — plans both', [rcPlan([CL], rcRead('Rule-change: none')), rcPlan([CL], null)].map((p) => [p.tier, p.toRequest, p.ruleChangeVerdict?.declared ?? null]), [[GOVERNED_TIER_S, [], 'none'], [GOVERNED_TIER_H, [A1, A2], null]]);
-      const rcVariants = {
-        'Rule-change: yes': [rcPlan([CL], rcRead('Rule-change: yes')), 'declares `Rule-change: yes`'],
-        'no Rule-change line': [rcPlan([CL], rcRead(null)), 'carries no `Rule-change:` line'],
-        'a settings path': [rcPlan(['.claude/settings.json'], rcRead('Rule-change: none')), 'the harness permission set'],
-        'a hooks path beside the wording': [rcPlan([CL, '.claude/hooks/guard-main-checkout.sh'], rcRead('Rule-change: none')), 'a harness hook'],
-        'none, the record not read yet': [rcPlan([CL], rcRead('Rule-change: none', null)), 'its contract-review record was not read'],
-        'none, the record verifying yes': [rcPlan([CL], rcRead('Rule-change: none', rcRecord('yes'))), 'reads `Rule-change-verified: yes`'],
-        'none, the record a FAIL': [rcPlan([CL], rcRead('Rule-change: none', rcRecord('none', { recordLeg: { state: 'not-pass', reason: 'it reads FAIL' } }))), 'does not read a clean PASS'],
-        'none, AGENTS.md beside it': [rcPlan([CL, 'AGENTS.md'], rcRead('Rule-change: none')), null],
-      };
-      t('⛔ split plan: `yes`, no line, a settings or hooks path, a record unread, verifying another value or a FAIL, or another Tier H row beside it plans BOTH, and the words name the reason', Object.entries(rcVariants).map(([k, [plan, why]]) => [k, plan.tier, plan.toRequest, why === null || ruleChangeReadingText(plan).includes(why)]), Object.keys(rcVariants).map((k) => [k, GOVERNED_TIER_H, [A1, A2], true]), Object.values(rcVariants).map(([plan]) => ruleChangeReadingText(plan)).join(' | '));
-      t('ruleChangeReadable: the split row alone in objectstack is read; another row beside it, a settings/hooks path, or a non-split plan is not — with the words why', [ruleChangeReadable(planPair({ paths: [CL], repo: REPO })), ruleChangeReadable(planPair({ paths: [CL, 'AGENTS.md'], repo: REPO })).why, ruleChangeReadable(planPair({ paths: ['.claude/hooks/x.sh'], repo: REPO })).why?.includes('a harness hook'), ruleChangeReadable(planPair({ paths: ['AGENTS.md'], repo: REPO })), ruleChangeReadable(planPair({ paths: ['ui/.claude/x.md'], repo: REPO }))], [{ read: true, why: null }, 'another governed row is hit too (`AGENTS.md`), so the path-only tier stands', true, { read: false, why: null }, { read: false, why: null }]);
-      t('the split words: Tier S names the declared value and the ruling; no split row adds nothing', [ruleChangeReadingText(rcPlan([CL], rcRead('Rule-change: none'))), ruleChangeReadingText(planPair({ paths: ['AGENTS.md'], repo: REPO }))], [` · \`.claude/**\` declaration split read: Tier S on \`Rule-change: none\`, verified on the record (${RULE_CHANGE_RULING})`, '']);
-
-      // The run: pr_ready on a `.claude/**` pull through the fake platform — the body off the pull answer, then the record
-      // off the pull's thread (and the card's) through the guard's own reader.
-      const rcAnswers = (line, rows, extra = {}) => ({ ...allowed, ...readied, [PULL]: { status: 200, json: armPullJson({ body: RC_BODY(line) }) }, [FILES]: files(CL), [REVIEWS]: reviewsBy(), [REQUEST]: requestedAnswer([A1, A2]), [THREAD(N)]: { status: 200, json: rows }, [THREAD(1)]: { status: 200, json: [] }, ...extra });
-      const rcNone = await runPair(ready(), rcAnswers('Rule-change: none', [reviewOfRecord('Rule-change-verified: none')]));
-      t('⭐ pr_ready on a `.claude/**` pull declaring `Rule-change: none`, its record on the head verifying it: NO request, both threads read, no card label, the row says Tier S on the declaration', [rcNone.exit, writes(rcNone.seen).map((s) => s.call), [THREAD(N), THREAD(1)].every((c) => rcNone.seen.some((s) => s.call === c)), rcNone.seen.some((s) => s.call === CARD_LABELS || s.call === REVIEWS), rcNone.rows[1]?.result.startsWith('governed review: Tier S (`.claude/**`×1)') && rcNone.rows[1]?.result.includes('declaration split read: Tier S on `Rule-change: none`')], [EXIT_OK, [GRAPHQL], true, false, true], rcNone.rows[1]?.result);
-      const rcYes = await runPair(ready(), rcAnswers('Rule-change: yes', [reviewOfRecord('Rule-change-verified: yes')]));
-      t('⛔ the control: the same pull declaring `Rule-change: yes` requests BOTH and reads no thread — the body alone decides it', [rcYes.exit, writes(rcYes.seen).map((s) => s.call), writes(rcYes.seen)[1]?.body, rcYes.seen.some((s) => s.call === THREAD(N)), rcYes.rows[1]?.result.includes('declares `Rule-change: yes`')], [EXIT_OK, [GRAPHQL, REQUEST], { reviewers: [A1, A2] }, false, true], rcYes.rows[1]?.result);
-      const rcUnverified = await runPair(ready(), rcAnswers('Rule-change: none', [reviewOfRecord('Rule-change-verified: yes')]));
-      t('⛔ `Rule-change: none` over a record that verifies `yes` requests BOTH, the row naming the record', [rcUnverified.exit, writes(rcUnverified.seen).map((s) => s.call), rcUnverified.rows[1]?.result.includes('reads `Rule-change-verified: yes`')], [EXIT_OK, [GRAPHQL, REQUEST], true], rcUnverified.rows[1]?.result);
-      const rcNoRecord = await runPair(ready(), rcAnswers('Rule-change: none', []));
-      t('⛔ `Rule-change: none` with no record on the head yet requests BOTH — the record is what lands it', [rcNoRecord.exit, writes(rcNoRecord.seen).map((s) => s.call), rcNoRecord.rows[1]?.result.includes('no contract-review record names this head')], [EXIT_OK, [GRAPHQL, REQUEST], true], rcNoRecord.rows[1]?.result);
-
-      // ⚖️ hotcrm on the `workflows` row (2026-11-19, card #35321 item 4): a hotcrm workflow pull is Tier H and outside
-      // split.repos, so the relay requests the approver there — the row naming split.repos — and the control: an
-      // ungoverned hotcrm path requests nobody (#35612 item 5).
-      const HOT = 'objectstack-ai/hotcrm';
-      const hot = (p) => p.replace(REPO, HOT);
-      const HOT_WF = '.github/workflows/ci.yml';
-      t('hotcrm plan: a workflow path is Tier H and plans both; an ungoverned path plans nobody', [planPair({ paths: [HOT_WF], repo: HOT }), planPair({ paths: ['packages/crm/src/a.ts'], repo: HOT })].map((p) => [p.repoId, p.tier, p.toRequest]), [['hotcrm', GOVERNED_TIER_H, [A1, A2]], ['hotcrm', null, []]]);
-      const hotRun = await runPair({ ...ready(), repo: HOT }, { [hot(PERM)]: allowed[PERM], ...readied, [hot(PULL)]: pullOf(), [hot(FILES)]: files(HOT_WF), [hot(REVIEWS)]: reviewsBy(), [hot(REQUEST)]: requestedAnswer([A1, A2]) });
-      t('⭐ hotcrm-workflow-pull-requests: pr_ready on a hotcrm workflow pull requests BOTH at the hotcrm pull, no compare read, the row naming split.repos', [hotRun.exit, writes(hotRun.seen).map((s) => s.call), writes(hotRun.seen)[1]?.body, hotRun.seen.some((s) => s.call.includes('/compare/')), hotRun.rows[1]?.result.endsWith("· workflow split not read: hotcrm is not in the row's split.repos (objectstack), so the path-only tier stands")], [EXIT_OK, [GRAPHQL, hot(REQUEST)], { reviewers: [A1, A2] }, false, true], hotRun.rows[1]?.result);
+      // The one request a person ever gets: the seat's own stroke, exactly as spelled.
+      const asked = await run(base([{ op: 'pr_request_reviewers', pull: N, reviewers: [A1] }]), { ...primed, [PULL]: pullOf() });
+      t('⭐ the hand-off\'s own pr_request_reviewers is ONE POST naming exactly the reviewers the seat spelled — the only review request the relay ever sends', [asked.exit, writes(asked.seen).map((x) => [x.call, x.body]), followUps(asked)], [EXIT_OK, [[REQUEST, { reviewers: [A1] }]], [REQUEST]]);
     }
 
     // ── the transfer ────────────────────────────────────────────────────────
@@ -4360,8 +3485,6 @@ export async function selfTest() {
         answers: {
           ...allowed,
           [`GET /repos/${REPO}/pulls/12`]: { status: 200, json: { number: 12, node_id: 'PR_kwDO' } },
-          // The governed-review follow-up after pr_ready reads the pull's files (its own battery); an ungoverned diff adds no write, so the gap reading is unchanged.
-          [`GET /repos/${REPO}/pulls/12/files`]: { status: 200, json: [] },
           'POST /graphql': [
             { status: 200, json: { data: { markPullRequestReadyForReview: { pullRequest: { number: 12, isDraft: false } } } } },
             { status: 200, json: { data: { enablePullRequestAutoMerge: { pullRequest: { number: 12, autoMergeRequest: { enabledAt: 'now', mergeMethod: 'SQUASH' } } } } } },
@@ -4436,7 +3559,7 @@ export async function selfTest() {
         [`POST /repos/${REPO}/issues/1/labels`]: { status: 200, json: [{ name: 'x' }] },
         [`PATCH /repos/${REPO}/issues/1`]: { status: 200, json: { number: 1, html_url: issueUrl(REPO, 1) } },
         [`POST /repos/${REPO}/pulls`]: { status: 201, json: { number: 9, html_url: `https://github.test/${REPO}/pull/9` } },
-        // ⛔ No governed-review follow-up after a create (its own battery): the pull's files are never read, and no note is emitted.
+        // ⛔ Nothing follows a create (the `pr_ready requests nobody` battery): the pull's files are never read, and no note is emitted.
       }, { file: paceFile });
       t('no other op emits one — a comment, labels, a patch and a NEW PULL REQUEST all landed, zero workflow commands, zero notes', [quiet.exit, notices(quiet), quiet.annotations], [EXIT_OK, [], []]);
 
@@ -5655,7 +4778,7 @@ export async function selfTest() {
     `✓ fleet-write/execute self-test: ${cases.length} cases pass across ${declared.length} batteries — the sender gate from the target repo's answer, ` +
       'every op as the request the table declares, stop at the first failure with later actions untouched, the idempotent label DELETE, the GraphQL ' +
       'ops behind a node-id read, a pull mutation landing only when its answer shows the state it asked for (armed or queued, off, ready, draft), a base sync confirmed by the head leaving its expected sha or measured as a no-op, an assignees leg sent to the number the create answered and landing only when its answer lists every login sent, ' +
-      'a governed-review follow-up after pr_ready alone (the draft open summons nobody — a human is asked at the seat\'s hand-off) that reads the pull\'s whole file list and, on a Tier H hit alone, requests every GOVERNED_APPROVERS account not already covered (the author assigned instead), zero writes when covered and a FAILED action when the list cannot be read whole, a transfer gated on both repositories and landing only on its target, ' +
+      'a pr_ready that is its mutation alone and requests nobody, on a Tier H diff too (the draft open summons nobody either — a human is asked by the seat\'s own hand-off stroke), a transfer gated on both repositories and landing only on its target, ' +
       "a failed-jobs re-run fenced on the run and its pull's own current head, read just before its one POST (zero writes on any fence), and landing only when attempt 2 reads back with its failed jobs queued or in progress, " +
       "a front-of-queue enqueue fenced on the pull, its whole file list and its base's queue (one jumped pull per repository), read just before its one mutation, and landing only when the queue reads the pull back jumped with nothing ahead, " +
       "an issue-hierarchy link fenced on its two cards, sent as the child's REST id and landing only when the parent's list reads it back, " +
@@ -5751,8 +4874,7 @@ export async function main(argv) {
   const token = process.env.GITHUB_TOKEN ?? process.env.GH_TOKEN ?? '';
   const sender = process.env[SENDER_ENV] ?? '';
   const api = String(process.env.OS_FLEET_API_URL ?? '').trim().replace(/\/+$/, '') || DEFAULT_API;
-  const git = checkoutGit(fileURLToPath(new URL('../../..', import.meta.url)));
-  const result = await executeFleetWrite({ payload, sender, token, api }, { git, advisoryNoteKey, log: (l) => (isRefusalLine(l) ? console.error(l) : console.log(l)) });
+  const result = await executeFleetWrite({ payload, sender, token, api }, { advisoryNoteKey, log: (l) => (isRefusalLine(l) ? console.error(l) : console.log(l)) });
   const summaryFile = process.env.GITHUB_STEP_SUMMARY;
   if (summaryFile) {
     try {
