@@ -190,7 +190,7 @@ at() { git_q -C "$REPO" checkout -q --detach "$1"; }
 
 RT=''
 rc=0
-# run_case <label> <cwd> <event> <pr base ref> <pr pinned sha> <merge-group base sha> [push before sha]
+# run_case <label> <cwd> <event> <pr base ref> <pr pinned sha> <merge-group base sha> [push base sha]
 #
 # The trailing argument is OPTIONAL and defaults to empty, so every case
 # written before push gained a diff base (#16467) drives the script with the
@@ -207,7 +207,7 @@ run_case() {
     cd "$2" && PATH="$FIX/bin:$PATH" RUNNER_TEMP="$RT" \
       OS_SHARD_EVENT_NAME="$3" OS_SHARD_PR_BASE_REF="$4" \
       OS_SHARD_PR_PINNED_BASE_SHA="$5" OS_SHARD_MERGE_GROUP_BASE_SHA="$6" \
-      OS_SHARD_PUSH_BEFORE_SHA="${7:-}" \
+      OS_SHARD_PUSH_BASE_SHA="${7:-}" \
       bash "$SCRIPT"
   ) > "$RT/out.txt" 2>&1
   rc=$?
@@ -294,17 +294,17 @@ expect_rc 2
 expect_line 'usage: RUNNER_TEMP='
 
 # ── push (#16467) ───────────────────────────────────────────────────────────
-# push now takes the affected set against `github.event.before`. Every fallback
+# push takes the affected set against the last finished run's commit (#43748). Every fallback
 # below is the FULL list plus a `::warning::`; there is no branch anywhere in
 # this section that selects a narrower set quietly.
 reset_controls; at "$M"
-run_case 'push: affected against event.before, unioned' "$REPO" push '' '' '' "$C1"
+run_case 'push: affected against the push base, unioned' "$REPO" push '' '' '' "$C1"
 expect_rc 0
 expect_warnings '' ''
-expect_turbo 'affected only, base = before sha' "$(affected_call "$C1")"
-expect_union 'the diff before..HEAD' "$(union_lines packages/a/leaf.ts)"
+expect_turbo 'affected only, base = push base' "$(affected_call "$C1")"
+expect_union 'the diff base..HEAD' "$(union_lines packages/a/leaf.ts)"
 expect_packages '1:a'
-expect_line "Affected-set diff base: $C1  (this push's before sha)"
+expect_line "Affected-set diff base: $C1  (the head of the last push run that finished)"
 expect_no_line 'Frozen payload base.sha'
 expect_no_line "the merge group's base_sha"
 
@@ -312,36 +312,36 @@ reset_controls; at "$M"
 run_case 'push: the event decides -- the pull_request and merge_group fields are ignored' "$REPO" push main "$C0" "$C0" "$C1"
 expect_rc 0
 expect_warnings '' ''
-expect_turbo 'affected only, base = before sha (NOT the pinned or group sha)' "$(affected_call "$C1")"
+expect_turbo 'affected only, base = push base (NOT the pinned or group sha)' "$(affected_call "$C1")"
 expect_packages '1:a'
 expect_no_line 'Frozen payload base.sha'
 
 # The ZERO sha is the branch's first push or a force-push that rewrote history.
 # It is NOT reported as a fetch failure: there is nothing to fetch.
 reset_controls; at "$M"
-run_case 'push: a ZERO before sha is the FULL list, loudly' "$REPO" push '' '' '' "$ZEROS"
+run_case 'push: a ZERO base is the FULL list, loudly' "$REPO" push '' '' '' "$ZEROS"
 expect_rc 0
-expect_warnings 'zero sha + resolve' "::warning::This push event's before sha is all zeroes -- the branch's first push, or a force-push that rewrote history -- so there is no previous commit to diff from.
-::warning::Could not resolve this push's previous commit '$ZEROS' in this checkout; falling back to the full package list for this shard rather than selecting nothing (#16467)."
+expect_warnings 'zero sha + resolve' "::warning::This push run's base is all zeroes, which names no commit to diff from.
+::warning::Could not resolve the last tested commit '$ZEROS' in this checkout; falling back to the full package list for this shard rather than selecting nothing (#16467)."
 expect_no_line 'Could not fetch'
 expect_turbo 'full only' "$full_call"
 expect_union 'not invoked' ''
 expect_packages '3:a,b,c'
 
 reset_controls; at "$M"
-run_case 'push: no before sha in the payload' "$REPO" push '' '' '' ''
+run_case 'push: no base was found' "$REPO" push '' '' '' ''
 expect_rc 0
-expect_warnings 'no before + resolve' "::warning::This push event carries no before sha, so the affected-set diff base cannot be computed.
-::warning::Could not resolve this push's previous commit '' in this checkout; falling back to the full package list for this shard rather than selecting nothing (#16467)."
+expect_warnings 'no base + resolve' "::warning::This push run was handed no base: no finished push run of main was found, so nothing says which merges are already tested (#43748).
+::warning::Could not resolve the last tested commit '' in this checkout; falling back to the full package list for this shard rather than selecting nothing (#16467)."
 expect_turbo 'full only' "$full_call"
 expect_union 'not invoked' ''
 expect_packages '3:a,b,c'
 
 reset_controls; at "$M"
-run_case 'push: an unresolvable before sha warns twice and falls back' "$REPO" push '' '' '' "$ABSENT"
+run_case 'push: an unresolvable base warns twice and falls back' "$REPO" push '' '' '' "$ABSENT"
 expect_rc 0
-expect_warnings 'fetch + resolve' "::warning::Could not fetch this push's previous commit $ABSENT; the resolution below will decide.
-::warning::Could not resolve this push's previous commit '$ABSENT' in this checkout; falling back to the full package list for this shard rather than selecting nothing (#16467)."
+expect_warnings 'fetch + resolve' "::warning::Could not fetch the last tested commit $ABSENT; the resolution below will decide.
+::warning::Could not resolve the last tested commit '$ABSENT' in this checkout; falling back to the full package list for this shard rather than selecting nothing (#16467)."
 expect_turbo 'full only' "$full_call"
 expect_packages '3:a,b,c'
 
@@ -363,12 +363,12 @@ if git_q -C "$SHALLOW_PUSH" cat-file -e "$C0^{commit}" 2>/dev/null; then
 else
   ok 'precondition: the push shallow clone lacks C0 before the fetch case'
 fi
-# #22034: the deepen of HEAD now brings the before sha in (it is HEAD's
+# #22034: the deepen of HEAD now brings the base in (it is HEAD's
 # parent here), so the by-sha fetch below it finds the object present. What is
 # pinned is that the run deepened, and that turbo diffed from a base the path
 # from HEAD reaches: a by-sha fetch alone left C1 grafted, and the real turbo
 # then answers "all files changed".
-run_case 'push: a shallow checkout is deepened, then diffed from the before sha (#22034)' "$SHALLOW_PUSH" push '' '' '' "$C0"
+run_case 'push: a shallow checkout is deepened, then diffed from the base (#22034)' "$SHALLOW_PUSH" push '' '' '' "$C0"
 expect_rc 0
 expect_warnings '' ''
 expect_line "$DEEPEN_LINE"
@@ -383,7 +383,7 @@ if git_q -C "$SHALLOW_PUSH" merge-base "$C0" HEAD > /dev/null 2>&1; then
 else
   bad 'merge-base(C0, HEAD) answers after the run (HEAD is no longer grafted)'
 fi
-expect_turbo 'affected only, base = before sha' "$(affected_call "$C0")"
+expect_turbo 'affected only, base = push base' "$(affected_call "$C0")"
 expect_packages '1:a'
 
 reset_controls; at "$M"; printf '1' > "$FIX/affected-exit"
@@ -507,14 +507,14 @@ expect_union 'not reached' ''
 # answer if it leaked -- and pinned to the same base, the same union input and
 # the same package set as the first pull_request case above.
 reset_controls; at "$F1"
-run_case 'pull_request: the push before sha is not read' "$REPO" pull_request main "$C0" '' "$C0"
+run_case 'pull_request: the push base is not read' "$REPO" pull_request main "$C0" '' "$C0"
 expect_rc 0
 expect_warnings '' ''
-expect_turbo 'affected only, base = merge-base (NOT the before sha)' "$(affected_call "$C1")"
+expect_turbo 'affected only, base = merge-base (NOT the push base)' "$(affected_call "$C1")"
 expect_union 'the diff base..HEAD' "$(union_lines packages/a/leaf.ts)"
 expect_packages '1:a'
 expect_line "Affected-set diff base: $C1  (merge-base of origin/main and HEAD)"
-expect_no_line "this push's before sha"
+expect_no_line "the head of the last push run that finished"
 
 # ── merge_group ─────────────────────────────────────────────────────────────
 reset_controls; at "$M"
@@ -602,17 +602,17 @@ expect_turbo 'affected only' "$(affected_call "$C1")"
 expect_union 'not reached' ''
 
 # NEGATIVE CONTROL (#16467), the merge_group half. Same argument as the
-# pull_request control above: a resolvable before sha that is NOT the group's
+# pull_request control above: a resolvable push base that is NOT the group's
 # base, pinned not to move the answer.
 reset_controls; at "$M"
-run_case 'merge_group: the push before sha is not read' "$REPO" merge_group '' '' "$C1" "$C0"
+run_case 'merge_group: the push base is not read' "$REPO" merge_group '' '' "$C1" "$C0"
 expect_rc 0
 expect_warnings '' ''
-expect_turbo 'affected only, base = base_sha (NOT the before sha)' "$(affected_call "$C1")"
+expect_turbo 'affected only, base = base_sha (NOT the push base)' "$(affected_call "$C1")"
 expect_union 'the diff base_sha..HEAD' "$(union_lines packages/a/leaf.ts)"
 expect_packages '1:a'
 expect_line "Affected-set diff base: $C1  (the merge group's base_sha)"
-expect_no_line "this push's before sha"
+expect_no_line "the head of the last push run that finished"
 
 # ── a shallow checkout (#22034) ─────────────────────────────────────────────
 # The jobs check out at depth 1 and fetch HEAD's history in their own step; the

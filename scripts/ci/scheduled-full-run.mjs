@@ -11,8 +11,8 @@
 //   node scripts/ci/scheduled-full-run.mjs --self-test
 //
 // Half 4 (#31519) is the probe a `push` run of ci.yml asks first: when the merge
-// queue already ran every pushed commit green on its first parent, the push
-// borrows that verdict and runs only what the queue never runs. See HALF 4.
+// queue already ran every commit since the last finished push run green on its
+// first parent, the push borrows that verdict and runs only what the queue never runs. See HALF 4.
 //
 // Half 3 (#22998) is the READER the full battery gained when PR and queue runs
 // became the fast set: release.yml's `full-battery` job runs `--release-gate`
@@ -95,22 +95,27 @@ export const WATCHED_WORKFLOWS = Object.freeze([
 // HALF 1 -- the concurrency key
 // ---------------------------------------------------------------------------
 
-// The top-level `concurrency.group:` line, read as TEXT rather than through a
-// YAML parser on purpose: this gate has to run with no dependency beyond node,
-// and the shape it reads is one scalar at a known indentation. Anchored to
+// The top-level `concurrency:` block, read as TEXT rather than through a YAML
+// parser on purpose: this gate has to run with no dependency beyond node, and
+// the shape it reads is one scalar per line at a known indentation. Anchored to
 // column 0 for `concurrency:` so a job-level `concurrency:` block (indented)
-// cannot be mistaken for the workflow-level one.
-export function readConcurrencyGroup(yamlText) {
+// cannot be mistaken for the workflow-level one. A key this gate does not judge
+// (GitHub's `queue:`, which would keep every waiting push) is refused.
+export function readConcurrency(yamlText) {
   const lines = String(yamlText).split('\n');
   const start = lines.findIndex((line) => line === 'concurrency:');
   if (start === -1) throw new Error('no top-level `concurrency:` block');
+  const block = {};
   for (let i = start + 1; i < lines.length; i += 1) {
     const line = lines[i];
-    if (/^\S/.test(line)) break; // the block ended
-    const m = /^\s+group:\s*(.+?)\s*$/.exec(line);
-    if (m) return m[1];
+    if (/^[^\s#]/.test(line)) break; // the block ended
+    if (/^\s*(#|$)/.test(line)) continue;
+    const m = /^\s+([A-Za-z-]+):\s*(.+?)\s*$/.exec(line);
+    if (!m || !['group', 'cancel-in-progress'].includes(m[1])) throw new Error(`the top-level \`concurrency:\` block carries a line this gate does not judge: '${line.trim()}'`);
+    block[m[1]] = m[2];
   }
-  throw new Error('the top-level `concurrency:` block declares no `group:`');
+  if (!block.group) throw new Error('the top-level `concurrency:` block declares no `group:`');
+  return { group: block.group, cancelInProgress: block['cancel-in-progress'] ?? 'false' };
 }
 
 // Resolve a dotted context path. A property that is absent is the EMPTY STRING,
@@ -126,29 +131,55 @@ function readPath(context, path) {
 
 // Evaluate one `${{ ... }}` expression. Deliberately tiny, and deliberately
 // LOUD about anything outside its grammar: context paths, single-quoted
-// literals, and `||` between them. GitHub's `||` yields the first truthy
-// operand and otherwise the last, and the empty string is falsy.
+// literals, `==` / `!=` between two of them, then `&&`, then `||`, in GitHub's
+// order of precedence. GitHub's `||` yields the first truthy operand and
+// otherwise the last, `&&` the first falsy one and otherwise the last; the empty
+// string is falsy, and strings compare without regard to case.
+const EXPRESSION_TOKEN = /\s*('[^']*'|\|\||&&|==|!=|[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*)\s*/y;
+const isTruthy = (value) => value !== '' && value !== null && value !== undefined && value !== false;
 export function evaluateExpression(expression, context) {
-  const operands = String(expression).split('||').map((s) => s.trim());
-  let last = '';
-  for (const operand of operands) {
-    if (operand === '') throw new Error(`empty operand in expression '${expression}'`);
-    let value;
-    if (/^'[^']*'$/.test(operand)) value = operand.slice(1, -1);
-    else if (/^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$/.test(operand)) {
-      value = readPath(context, operand);
-    } else {
-      throw new Error(
-        `scheduled-full-run cannot evaluate the operand '${operand}' in '${expression}'. ` +
-          'This evaluator refuses rather than guesses: a guessed value decides whether two ' +
-          'concurrency groups compare equal, which is the whole verdict. Extend the grammar ' +
-          'and add a self-test case for it.'
-      );
-    }
-    last = value;
-    if (value !== '' && value !== null && value !== undefined && value !== false) return String(value);
+  const text = String(expression);
+  const refuse = (what) => {
+    throw new Error(
+      `scheduled-full-run cannot evaluate ${what} in '${expression}'. ` +
+        'This evaluator refuses rather than guesses: a guessed value decides whether two ' +
+        'concurrency groups compare equal, which is the whole verdict. Extend the grammar ' +
+        'and add a self-test case for it.'
+    );
+  };
+  const tokens = [];
+  EXPRESSION_TOKEN.lastIndex = 0;
+  while (EXPRESSION_TOKEN.lastIndex < text.length) {
+    const at = EXPRESSION_TOKEN.lastIndex;
+    const m = EXPRESSION_TOKEN.exec(text);
+    if (!m) refuse(`'${text.slice(at).trim()}'`);
+    tokens.push(m[1]);
   }
-  return String(last);
+  const operand = () => {
+    const token = tokens.shift();
+    if (token === undefined || /^(\|\||&&|==|!=)$/.test(token)) return refuse('an empty operand');
+    return token.startsWith("'") ? token.slice(1, -1) : readPath(context, token);
+  };
+  const comparison = () => {
+    const left = operand();
+    if (tokens[0] !== '==' && tokens[0] !== '!=') return left;
+    const equal = tokens.shift() === '==';
+    return (String(left).toLowerCase() === String(operand()).toLowerCase()) === equal;
+  };
+  // Every operand is read even when the value is already decided, so a token
+  // outside the grammar is refused wherever it stands.
+  const chain = (operator, next, keeps) => {
+    let value = next();
+    while (tokens[0] === operator) {
+      tokens.shift();
+      const right = next();
+      if (!keeps(value)) value = right;
+    }
+    return value;
+  };
+  const value = chain('||', () => chain('&&', comparison, (v) => !isTruthy(v)), isTruthy);
+  if (tokens.length > 0) refuse(`'${tokens.join(' ')}'`);
+  return String(value);
 }
 
 // A `concurrency.group` value with its `${{ }}` holes filled in.
@@ -172,7 +203,7 @@ export function evaluateGroup(groupExpression, context) {
 // `github.event.after` reaches `github.ref` on those, exactly as on the runner.
 export function eventContext(
   eventName,
-  { workflow = 'W', prNumber = null, ref = null, sha = 'a'.repeat(40), runId = 1 } = {}
+  { workflow = 'W', prNumber = null, ref = null, sha = 'a'.repeat(40), runId = 1, runAttempt = 1 } = {}
 ) {
   const pr = prNumber ?? 1;
   const refs = {
@@ -196,6 +227,7 @@ export function eventContext(
       ref: ref ?? refs[eventName] ?? `refs/heads/${eventName}`,
       sha,
       run_id: String(runId),
+      run_attempt: String(runAttempt),
       event: events[eventName] ?? {},
     },
   };
@@ -203,7 +235,7 @@ export function eventContext(
 
 // The verdict. Findings are returned rather than thrown so the CLI can name all
 // of them at once.
-export function concurrencyVerdict(groupExpression, { workflow = 'W' } = {}) {
+export function concurrencyVerdict({ group: groupExpression, cancelInProgress = 'false' }, { workflow = 'W' } = {}) {
   const findings = [];
   // Two runs of each event, on two different commits with two different run
   // ids: the first and the second merge, the hour-N and hour-N+1 run.
@@ -220,13 +252,13 @@ export function concurrencyVerdict(groupExpression, { workflow = 'W' } = {}) {
   if (schedule === push) {
     findings.push(
       `a \`schedule\` run and a \`push\` run share the concurrency group '${schedule}', so the next ` +
-        'merge to main cancels the scheduled full run. Put `github.event_name` in the key.'
+        'merge to main drops or delays the scheduled full run. Put `github.event_name` in the key.'
     );
   }
   if (dispatch === push) {
     findings.push(
       `a \`workflow_dispatch\` run and a \`push\` run share the concurrency group '${dispatch}', so a ` +
-        'merge cancels the on-demand full run.'
+        'merge drops or delays the on-demand full run.'
     );
   }
   if (dispatch === schedule) {
@@ -236,47 +268,74 @@ export function concurrencyVerdict(groupExpression, { workflow = 'W' } = {}) {
     );
   }
 
-  // EVERY PUSH RUN FINISHES (#25373). A push run is the only run that tests
-  // its own merge's `--affected` set; a cancelled one leaves that merge with
-  // no verdict on main until the next scheduled full run. Sharing a group between two
-  // merges lets the second cancel the first -- and `cancel-in-progress: false`
-  // does not save it, because GitHub keeps ONE pending run per group and
-  // cancels that one when a third arrives. So two pushes of two different
-  // commits must land in two different groups.
+  // ONE PUSH RUN AT A TIME, AND EVERY STARTED ONE FINISHES (#43748). Two pushes
+  // share a group, so GitHub keeps one running and only the newest waiting. That
+  // is safe for one reason: the run that starts compares with the last push run
+  // that FINISHED (./push-base.mjs), so it tests the dropped merges too. What it
+  // can never make up for is a run cancelled while it runs: on a busy `main` each
+  // merge would cancel the one before, and no push run would ever finish (#25373).
   const nextPush = group('push', SECOND);
-  if (nextPush === push) {
+  if (nextPush !== push) {
     findings.push(
-      `two pushes to main share the concurrency group '${push}', so the next merge cancels the ` +
-        "previous merge's run before its own tests finish. Put `github.event.after` in the " +
-        'key, after the PR number.'
+      `two pushes to main have two concurrency groups, '${push}' and '${nextPush}', so every merge starts a ` +
+        'full push run beside the ones still going. Leave the pushed commit and the run id out of the key.'
     );
+  }
+  const cancels = (eventName, options = {}) => evaluateGroup(cancelInProgress, eventContext(eventName, { workflow, ...FIRST, ...options }));
+  if (cancels('push') !== 'false') {
+    findings.push(
+      `\`cancel-in-progress\` is '${cancels('push')}' on a push, so the next merge cancels the push run that is ` +
+        'going, and on a busy main none ever finishes. It must be false on a push.'
+    );
+  }
+  for (const eventName of ['pull_request', 'merge_group', 'schedule', 'workflow_dispatch']) {
+    if (cancels(eventName) !== 'true') {
+      findings.push(`\`cancel-in-progress\` is '${cancels(eventName)}' on \`${eventName}\`, so a superseded run keeps its runners`);
+    }
+  }
+
+  // A RE-RUN OF A PUSH WAITS FOR NOBODY. `main-push-red.mjs` re-runs every red push
+  // once. In the pushes' group that re-run would take the one waiting place: it
+  // would drop the newest push, or the next push would drop it.
+  const rerun = group('push', { runAttempt: 2 });
+  if (rerun === push) {
+    findings.push(
+      `the re-run of a push shares the concurrency group '${push}' with the pushes, so it drops the newest waiting ` +
+        'push or is dropped by it. Give an attempt after the first a group of its own.'
+    );
+  } else if (rerun === group('push', { ...SECOND, runAttempt: 2 })) {
+    findings.push(`the re-runs of two pushes share the concurrency group '${rerun}', so one can drop the other`);
   }
 
   // POSITIVE CONTROL, and it is not decoration. The cheap way to satisfy every
   // inequality above is to put something run-unique in the key --
   // `github.run_id`, `github.sha` -- which also switches `cancel-in-progress`
-  // off for every OTHER event in the file. So everything that is not a push
-  // must still collapse two runs onto one group: two scheduled runs at two `main`
+  // off for every event in the file. So everything that is not a push
+  // must collapse two runs onto one group: two scheduled runs at two `main`
   // heads, two on-demand runs, and two heads of the SAME pull request.
   if (group('schedule', SECOND) !== schedule) {
-    findings.push('two `schedule` runs on two `main` heads do not share a group (the key is run-unique off push)');
+    findings.push('two `schedule` runs on two `main` heads do not share a group (the key is run-unique)');
   }
   if (group('workflow_dispatch', SECOND) !== dispatch) {
-    findings.push('two `workflow_dispatch` runs do not share a group (the key is run-unique off push)');
+    findings.push('two `workflow_dispatch` runs do not share a group (the key is run-unique)');
   }
   if (group('pull_request', { prNumber: 7 }) !== group('pull_request', { prNumber: 7, ...SECOND })) {
     findings.push('two heads of one pull request do not share a group (a new push no longer cancels the stale run)');
+  }
+  // ...a re-run of a pull request included: only a push has the group of its own.
+  if (group('pull_request', { prNumber: 7, runAttempt: 2 }) !== group('pull_request', { prNumber: 7, ...SECOND })) {
+    findings.push('the re-run of a pull request does not share a group with its next head (the re-run is not cancelled)');
   }
   // ...and it must still separate two different pull requests.
   if (group('pull_request', { prNumber: 7 }) === group('pull_request', { prNumber: 8 })) {
     findings.push('two different pull requests share one concurrency group (the key ignores the PR number)');
   }
   // ...and a queue build must not be cancelled by a push to main.
-  if (group('merge_group') === push || group('merge_group') === nextPush) {
+  if ([push, nextPush, rerun].includes(group('merge_group'))) {
     findings.push('a `merge_group` build and a `push` run share one group');
   }
 
-  return { ok: findings.length === 0, findings, groups: { push, nextPush, schedule, dispatch } };
+  return { ok: findings.length === 0, findings, groups: { push, nextPush, rerun, schedule, dispatch } };
 }
 
 // ---------------------------------------------------------------------------
@@ -968,11 +1027,11 @@ export function renderSnapshotCardBody({ identity, kind, reason, runUrl, commit,
 //   1. candidates are runs whose event is `schedule` or `push`, on `main`,
 //      `completed`, whose head is the release commit or one of its first-parent
 //      ancestors in the window read from git;
-//   2. a `cancelled` run carries no verdict and is passed over -- push runs on
-//      `main` cancel each other (62 of 100 `CI` push runs and 81 of 100
-//      `Lint & Type Check` push runs in the 2026-10-12 recording), so counting
-//      them would refuse nearly every release for a reason that says nothing
-//      about the tree;
+//   2. a `cancelled` run carries no verdict and is passed over -- a push run on
+//      `main` is dropped while it waits when a newer push arrives (#43748), so
+//      most of them end that way, and counting them would refuse nearly every
+//      release for a reason that says nothing about the tree. A dropped run
+//      never lets a release through either: with no other run it refuses;
 //   3. the NEAREST commit with a candidate decides, and on that commit the
 //      newest run (`run_started_at`, which a re-run moves) -- so an older
 //      green never outvotes a newer red, and a re-run that went green after a
@@ -1018,9 +1077,9 @@ export const RELEASE_PUBLISH_JOB = 'publish';
 
 // How many first-parent commits the window spans, and how many pages of 100
 // completed runs per event per workflow are read. Generous against the 4-hourly
-// schedule (#25771): every merge's own push run carries a verdict since #25373,
-// so the nearest verdict is normally a handful of commits back, and 300
-// schedule runs are 50 days of them. Neither number is a clock: the gate never
+// schedule (#25771): one push run at a time carries a verdict since #43748, for
+// every merge since the last finished one, so the nearest verdict was at most 32
+// commits back in a replay of 600 pushes (2026-12-23), and 300 schedule runs are 50 days of them. Neither number is a clock: the gate never
 // asks how OLD the deciding run is, only that it is the nearest one at or
 // before the release commit -- so the cadence moved no freshness window here.
 export const RELEASE_GATE_WINDOW = 400;
@@ -1065,7 +1124,7 @@ export function selectFullBatteryRun({ history, runs, workflowFile }) {
 // without it the rule is the stable lane's, unchanged.
 //
 // A BORROWED PUSH VERDICT (#31519). A `push` run of a `borrows` workflow whose
-// queue-verdict probe found every pushed commit covered runs only the main-only
+// queue-verdict probe found every commit of its range covered runs only the main-only
 // jobs, Test Core and Test UI, and borrows the rest from the queue (HALF 4). Its own `success` is then
 // not the whole battery, so when such a run decides, the gate re-reads the
 // queue run it borrowed from: the newest `merge_group` run of the workflow on
@@ -1081,9 +1140,9 @@ export function selectFullBatteryRun({ history, runs, workflowFile }) {
 // A deciding push run with NO entry refuses too and is listed in `pending`, so
 // the live half reads exactly those runs and asks again; nothing defaults a
 // push run to `full`. Only the head commit's queue run is re-read here. The
-// earlier commits of a multi-commit push were judged by the probe when it ran,
+// earlier commits of its range were judged by the probe when it ran,
 // and its job is the record that they were: the gate reads that record, it
-// does not re-walk the push.
+// does not walk the range again.
 export function releaseGateVerdict({ history, runsByWorkflow, workflows = RELEASE_GATE_WORKFLOWS, requireDistanceZero = false, borrowRecords }) {
   const releaseCommit = history?.[0] ?? '';
   if (!releaseCommit) {
@@ -1418,11 +1477,14 @@ export async function runSnapshotCommit({ from, repo, token, readHistory = readF
 // So a `push` run asks first (`--queue-verdict`, ci.yml's `queue-verdict` job)
 // and runs only what the queue did not:
 //
-//   1. THE COMMITS. The compare of `github.event.before...after`, walked by
-//      first parent from `after` back to `before`. A zero `before`, a compare
+//   1. THE COMMITS. Every commit since the last push run that FINISHED, whose
+//      head ci.yml hands in as `before` (./push-base.mjs, #43748), so the merges
+//      whose own push run was dropped are asked about too. The compare of
+//      `before...after`, walked by first parent from `after` back to `before`.
+//      An empty `before` (no such run), a compare
 //      that is not `ahead` (a force-push), a commit the walk cannot find, a
 //      merge commit, or more than QUEUE_VERDICT_COMMIT_CAP commits: NOT
-//      COVERED. The window's largest push carried 5.
+//      COVERED.
 //   2. EACH COMMIT'S QUEUE RUN. The newest `merge_group` run of ci.yml whose
 //      head is the commit (`run_started_at`, then id, so a re-run decides),
 //      in any state. It must be completed, `success`, and built on the
@@ -1454,9 +1516,10 @@ export async function runSnapshotCommit({ from, repo, token, readHistory = readF
 export const QUEUE_VERDICT_JOB = 'queue-verdict';
 export const BORROWED_VERDICT_JOB = 'borrowed-verdict';
 export const BORROWED_VERDICT_JOB_NAME = 'Borrowed queue verdict';
-// The most commits one push may carry and still borrow. Five in the measured
-// window; a larger push is a rare event and runs in full.
-export const QUEUE_VERDICT_COMMIT_CAP = 20;
+// The most commits one run may cover and still borrow. The widest range between
+// two finished push runs was 32 in a replay of 600 pushes (2026-12-23, #43748);
+// a wider one is a rare event and runs in full.
+export const QUEUE_VERDICT_COMMIT_CAP = 50;
 // The merge queue's ref for an entry, which carries the base it was built on.
 export const QUEUE_REF = /^gh-readonly-queue\/main\/pr-\d+-([0-9a-f]{40})$/;
 const SHA_RE = /^[0-9a-f]{40}$/;
@@ -1495,18 +1558,18 @@ export function queueRunVerdict(run, { sha, parent }) {
   return null;
 }
 
-// Rule 1: the pushed commits, head first, from the compare API's answer.
+// Rule 1: the commits of the range, head first, from the compare API's answer.
 // `{ commits: [{ sha, parent }], reason }`; `reason` is null when walkable.
 export function pushedCommits({ before, after, compare, cap = QUEUE_VERDICT_COMMIT_CAP }) {
   const refuse = (reason) => ({ commits: [], reason });
   if (!SHA_RE.test(String(after ?? ''))) return refuse(`the pushed head '${after ?? ''}' is not a 40-hex sha`);
   if (!SHA_RE.test(String(before ?? '')) || /^0+$/.test(before)) {
-    return refuse(`the push names no previous head (before '${before ?? ''}'), so its commits cannot be walked`);
+    return refuse(`no finished push run to start from was named (before '${before ?? ''}'), so the commits cannot be walked`);
   }
-  if (before === after) return refuse('the push moved no commit');
+  if (before === after) return refuse('the range holds no commit');
   if (compare?.status !== 'ahead') return refuse(`the compare of before...after reads '${compare?.status}', not 'ahead'`);
   const count = Number(compare.ahead_by);
-  if (!Number.isInteger(count) || count > cap) return refuse(`the push carries ${compare.ahead_by} commit(s), over the cap of ${cap}`);
+  if (!Number.isInteger(count) || count > cap) return refuse(`the range holds ${compare.ahead_by} commit(s), over the cap of ${cap}`);
   const bySha = new Map((compare.commits ?? []).map((c) => [c?.sha, c]));
   const commits = [];
   for (let at = after; at !== before; ) {
@@ -1526,7 +1589,7 @@ export function pushedCommits({ before, after, compare, cap = QUEUE_VERDICT_COMM
 // per commit judged so far.
 export function queueVerdict({ commits, queueRunsBySha, workflowFile = 'ci.yml' }) {
   const rows = [];
-  if (!Array.isArray(commits) || commits.length === 0) return { covered: false, reason: 'no pushed commit was walked', rows };
+  if (!Array.isArray(commits) || commits.length === 0) return { covered: false, reason: 'no commit was walked', rows };
   for (const { sha, parent } of commits) {
     const run = decidingQueueRun(queueRunsBySha?.get(sha), sha, workflowFile);
     const why = queueRunVerdict(run, { sha, parent });
@@ -1702,7 +1765,7 @@ export function renderQueueVerdict(result) {
   for (const row of result.rows) lines.push(`queue-verdict: ${short(row.sha)} (parent ${short(row.parent)}) -- queue run ${row.runId}, success`);
   if (result.covered) {
     lines.push(
-      'queue-verdict: COVERED -- every pushed commit has a green queue run on its first parent; this push runs the main-only jobs, ' +
+      'queue-verdict: COVERED -- every commit since the last finished push run has a green queue run on its first parent; this push runs the main-only jobs, ' +
         'Test Core and Test UI, and borrows the rest.'
     );
   } else {
@@ -1776,11 +1839,11 @@ async function snapshotCommit(argv) {
 // count is a FLOOR -- a battery below it means cases stopped running, and the
 // remedy is to find what stopped registering, never to lower the number.
 const SELF_TEST_BATTERIES = Object.freeze({
-  'scheduled-full-run concurrency isolation': 32,
+  'scheduled-full-run concurrency isolation': 34,
   'scheduled-full-run card identity and de-dup': 46,
   'card refresh: a stale pm:blocked (the measured #23885 sequence)': 22,
   'release gate: the selection rule on the recorded 2026-10-12 listing': 8,
-  'release gate: the selection rule on synthetic runs': 17,
+  'release gate: the selection rule on synthetic runs': 18,
   'release gate: the read path retries a transient answer, inside one budget per run': 16,
   'release gate: release.yml wiring': 6,
   'release gate: distance zero and the snapshot commit, machine-readable': 11,
@@ -1845,18 +1908,24 @@ async function selfTest() {
     '      group: job-level-must-not-be-read',
   ].join('\n');
   await check(() => {
-    if (readConcurrencyGroup(SAMPLE) !== 'g-${{ github.event_name }}-${{ github.ref }}') {
-      throw new Error(`reader: got '${readConcurrencyGroup(SAMPLE)}'`);
+    const got = readConcurrency(SAMPLE);
+    if (got.group !== 'g-${{ github.event_name }}-${{ github.ref }}' || got.cancelInProgress !== 'true') {
+      throw new Error(`reader: got ${JSON.stringify(got)}`);
     }
   });
   await check(() => {
-    if (!threw(() => readConcurrencyGroup('name: X\njobs:\n  a:\n    concurrency:\n      group: g\n'))) {
+    if (!threw(() => readConcurrency('name: X\njobs:\n  a:\n    concurrency:\n      group: g\n'))) {
       throw new Error('reader: a job-level group was read as the workflow-level one');
     }
   });
   await check(() => {
-    if (!threw(() => readConcurrencyGroup('concurrency:\n  cancel-in-progress: true\n'))) {
+    if (!threw(() => readConcurrency('concurrency:\n  cancel-in-progress: true\n'))) {
       throw new Error('reader: a `concurrency:` block with no `group:` was accepted');
+    }
+  });
+  await check(() => {
+    if (!threw(() => readConcurrency('concurrency:\n  group: g\n  queue: max\n'))) {
+      throw new Error('reader: a `queue:` key, which keeps every waiting push, was read past');
     }
   });
 
@@ -1871,17 +1940,18 @@ async function selfTest() {
     const got = evaluateExpression('github.event.pull_request.number || github.ref', ctx);
     if (got !== 'refs/heads/main') throw new Error(`evaluator: '||' did not fall through, got '${got}'`);
   });
-  // The context carries each event's REAL payload keys (#25373): `after` on a
-  // push, none on schedule/dispatch/queue, and the PR number before it on a PR.
-  const KEY = 'github.event.pull_request.number || github.event.after || github.ref';
+  // The context carries each event's REAL payload keys (#25373), and the key of
+  // the two workflows (#43748) resolves to: the shared ref on a push, the run on
+  // its re-run, the ref on schedule/dispatch/queue, and the number on a PR.
+  const KEY = "github.event.pull_request.number || github.event_name == 'push' && github.run_attempt != '1' && github.run_id || github.ref";
   await check(() => {
-    const got = evaluateExpression(KEY, eventContext('push', { sha: '3'.repeat(40) }));
-    if (got !== '3'.repeat(40)) throw new Error(`context: a push did not resolve to its commit, got '${got}'`);
+    const [first, again] = [1, 2].map((runAttempt) => evaluateExpression(KEY, eventContext('push', { runId: 77, runAttempt })));
+    if (first !== 'refs/heads/main' || again !== '77') throw new Error(`context: a push resolved to '${first}', its re-run to '${again}'`);
   });
   await check(() => {
     for (const eventName of ['schedule', 'workflow_dispatch']) {
-      const got = evaluateExpression(KEY, eventContext(eventName, { sha: '3'.repeat(40) }));
-      if (got !== 'refs/heads/main') throw new Error(`context: ${eventName} grew an \`after\`, got '${got}'`);
+      const got = evaluateExpression(KEY, eventContext(eventName, { runAttempt: 2 }));
+      if (got !== 'refs/heads/main') throw new Error(`context: the re-run of a ${eventName} left the ref, got '${got}'`);
     }
   });
   await check(() => {
@@ -1898,8 +1968,24 @@ async function selfTest() {
     }
   });
   await check(() => {
-    if (!threw(() => evaluateExpression('github.event_name == 42', eventContext('push')))) {
-      throw new Error('evaluator: an operand outside the grammar was guessed instead of refused');
+    for (const outside of ['github.event_name == 42', "!github.ref", "startsWith(github.ref, 'refs')", '(github.ref)', 'github.ref ||', "'a' == 'a' == 'a'", "'a' || github.x[0]"]) {
+      if (!threw(() => evaluateExpression(outside, eventContext('push')))) {
+        throw new Error(`evaluator: '${outside}', outside the grammar, was guessed instead of refused`);
+      }
+    }
+  });
+  await check(() => {
+    // Precedence, the operand each operator yields, and case.
+    for (const [expression, want] of [
+      ["github.event_name == 'PUSH'", 'true'],
+      ["github.event_name != 'push'", 'false'],
+      ["'a' || 'b' && ''", 'a'],
+      ["'' && 'a' || 'b'", 'b'],
+      ["'a' && 'b'", 'b'],
+      ["github.nothing && 'a'", ''],
+    ]) {
+      const got = evaluateExpression(expression, eventContext('push'));
+      if (got !== want) throw new Error(`evaluator: '${expression}' is '${want}' on the runner, got '${got}'`);
     }
   });
   await check(() => {
@@ -1912,16 +1998,18 @@ async function selfTest() {
   //    be judged BAD, and it must be judged bad for the schedule/push pair by
   //    name. A gate that only ever reads the good shape is a gate that has
   //    never been shown to fail.
-  const BAD = 'ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}';
-  // The #16467 key: event-separated, but every push to main in ONE group, so
-  // the next merge cancels the previous one before its tests finish (#25373).
-  const SHARED_PUSH =
-    'ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}';
-  const GOOD =
-    'ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.event.after || github.ref }}';
+  const PUSH_ONLY = "${{ github.event_name != 'push' }}";
+  const block = (last, cancelInProgress = PUSH_ONLY) => ({
+    group: `ci-\${{ github.workflow }}-\${{ github.event_name }}-\${{ github.event.pull_request.number || ${last} }}`,
+    cancelInProgress,
+  });
+  const OWN_RERUN = "github.event_name == 'push' && github.run_attempt != '1' && github.run_id || github.ref";
+  const BAD = { ...block(OWN_RERUN), group: 'ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}' };
+  const GOOD = block(OWN_RERUN);
   await check(() => {
     const v = concurrencyVerdict(BAD, { workflow: 'CI' });
     if (v.ok) throw new Error('firing control: the pre-#16467 key was accepted');
+    if (v.groups.schedule !== v.groups.push) throw new Error('firing control: the two groups were not actually equal');
   });
   await check(() => {
     const v = concurrencyVerdict(BAD, { workflow: 'CI' });
@@ -1929,51 +2017,46 @@ async function selfTest() {
       throw new Error(`firing control: the schedule/push collision was not named (${v.findings.join(' | ')})`);
     }
   });
+  // Each wrong block, and the ONE finding it earns: the #25373 key (a group per
+  // push), the #16467 block (each merge cancels the last), a re-run left in the
+  // pushes' group, all re-runs in one group, and a block that never cancels.
+  for (const [name, wrong, finding] of [
+    ['a group per push', block(OWN_RERUN.replace('github.ref', 'github.event.after || github.ref')), 'two pushes to main have two concurrency groups'],
+    ['a push that cancels the running one', block(OWN_RERUN, 'true'), "`cancel-in-progress` is 'true' on a push"],
+    ['a re-run in the shared group', block('github.ref'), 'the re-run of a push shares the concurrency group'],
+    ['one group for all re-runs', block("github.event_name == 'push' && github.run_attempt != '1' && 'again' || github.ref"), 'the re-runs of two pushes share'],
+    ['a re-run of a PR on its own', { ...GOOD, group: "ci-${{ github.event_name }}-${{ github.event_name != 'schedule' && github.event_name != 'workflow_dispatch' && github.run_attempt != '1' && github.run_id || github.event.pull_request.number || github.ref }}" }, 'the re-run of a pull request does not share'],
+  ]) {
+    await check(() => {
+      const v = concurrencyVerdict(wrong, { workflow: 'CI' });
+      if (v.findings.length !== 1 || !v.findings[0].includes(finding)) {
+        throw new Error(`firing control: ${name} should earn only '${finding}' (${v.findings.join(' | ') || 'accepted'})`);
+      }
+    });
+  }
   await check(() => {
-    const v = concurrencyVerdict(BAD, { workflow: 'CI' });
-    if (v.groups.schedule !== v.groups.push) throw new Error('firing control: the two groups were not actually equal');
-  });
-  await check(() => {
-    const v = concurrencyVerdict(SHARED_PUSH, { workflow: 'CI' });
-    if (v.ok) throw new Error('firing control: the shared push key (one group for every merge) was accepted');
-  });
-  await check(() => {
-    const v = concurrencyVerdict(SHARED_PUSH, { workflow: 'CI' });
-    if (!v.findings.some((f) => f.includes('two pushes to main share'))) {
-      throw new Error(`firing control: the push/push collision was not named (${v.findings.join(' | ')})`);
+    const v = concurrencyVerdict(block(OWN_RERUN, 'false'), { workflow: 'CI' });
+    if (v.findings.length !== 4 || !v.findings.every((f) => f.includes('superseded'))) {
+      throw new Error(`firing control: a block that never cancels should be named for four events (${v.findings.join(' | ')})`);
     }
   });
   await check(() => {
-    const v = concurrencyVerdict(SHARED_PUSH, { workflow: 'CI' });
-    if (v.findings.length !== 1) {
-      throw new Error(`firing control: expected ONLY the push/push finding (${v.findings.join(' | ')})`);
-    }
-  });
-  await check(() => {
     const v = concurrencyVerdict(GOOD, { workflow: 'CI' });
-    if (!v.ok) throw new Error(`the fixed key was rejected: ${v.findings.join(' | ')}`);
-  });
-  await check(() => {
-    const v = concurrencyVerdict(GOOD, { workflow: 'CI' });
-    if (v.groups.push === v.groups.nextPush) throw new Error('the fixed key still puts two merges in one group');
-  });
-  await check(() => {
-    const v = concurrencyVerdict(GOOD, { workflow: 'CI' });
-    if (v.groups.schedule === v.groups.push) throw new Error('the fixed key still collapses schedule onto push');
+    if (!v.ok) throw new Error(`the good block was rejected: ${v.findings.join(' | ')}`);
   });
 
   // -- NONSENSE CONTROL. A key that separates every event by making every RUN
   //    unique passes the inequalities above and silently disables
-  //    `cancel-in-progress` for every event, not only push. It must be refused,
+  //    `cancel-in-progress` for every event. It must be refused,
   //    and so must the subtler `github.sha` spelling, which is run-unique on
   //    `schedule` too (each hour's `main` head) although it looks per-commit.
   for (const runUnique of ['ci-${{ github.run_id }}', 'ci-${{ github.event_name }}-${{ github.sha }}']) {
     await check(() => {
-      const v = concurrencyVerdict(runUnique, { workflow: 'CI' });
+      const v = concurrencyVerdict({ group: runUnique, cancelInProgress: PUSH_ONLY }, { workflow: 'CI' });
       if (v.ok) throw new Error(`nonsense control: the run-unique key '${runUnique}' was accepted`);
     });
     await check(() => {
-      const v = concurrencyVerdict(runUnique, { workflow: 'CI' });
+      const v = concurrencyVerdict({ group: runUnique, cancelInProgress: PUSH_ONLY }, { workflow: 'CI' });
       if (!v.findings.some((f) => f.includes('two `schedule` runs'))) {
         throw new Error(`nonsense control: expected the schedule-stability finding (${v.findings.join(' | ')})`);
       }
@@ -1982,7 +2065,7 @@ async function selfTest() {
   await check(() => {
     // ...and a constant key, the other degenerate direction: every event in one
     // group, which is the collision this gate is about at maximum strength.
-    const v = concurrencyVerdict('ci-fixed', { workflow: 'CI' });
+    const v = concurrencyVerdict({ group: 'ci-fixed', cancelInProgress: PUSH_ONLY }, { workflow: 'CI' });
     if (v.ok) throw new Error('nonsense control: a constant key was accepted');
   });
 
@@ -1990,22 +2073,22 @@ async function selfTest() {
   //    gate's production verdict is exercised by its own self-test too.
   for (const file of WATCHED_WORKFLOWS) {
     await check(() => {
-      const group = readConcurrencyGroup(readFileSync(file, 'utf8'));
-      const v = concurrencyVerdict(group, { workflow: file });
+      const real = readConcurrency(readFileSync(file, 'utf8'));
+      const v = concurrencyVerdict(real, { workflow: file });
       if (!v.ok) throw new Error(`${file}: ${v.findings.join(' | ')}`);
     });
     await check(() => {
-      const group = readConcurrencyGroup(readFileSync(file, 'utf8'));
-      const v = concurrencyVerdict(group, { workflow: file });
+      const real = readConcurrency(readFileSync(file, 'utf8'));
+      const v = concurrencyVerdict(real, { workflow: file });
       if (v.groups.schedule === v.groups.push) {
         throw new Error(`${file}: schedule and push still evaluate to '${v.groups.push}'`);
       }
     });
     await check(() => {
-      const group = readConcurrencyGroup(readFileSync(file, 'utf8'));
-      const v = concurrencyVerdict(group, { workflow: file });
-      if (v.groups.push === v.groups.nextPush) {
-        throw new Error(`${file}: two merges to main still share the group '${v.groups.push}'`);
+      const real = readConcurrency(readFileSync(file, 'utf8'));
+      const v = concurrencyVerdict(real, { workflow: file });
+      if (v.groups.push !== v.groups.nextPush || v.groups.rerun === v.groups.push) {
+        throw new Error(`${file}: pushes '${v.groups.push}' and '${v.groups.nextPush}', re-run '${v.groups.rerun}'`);
       }
     });
   }
@@ -2914,6 +2997,24 @@ async function selfTest() {
     }
   });
   await check(() => {
+    // Push runs dropped while they waited (#43748), on the release commit and
+    // behind it: the nearest FINISHED run decides, whichever way it went, and
+    // the dropped ones neither let the release through nor hold it up.
+    const push = (id, headIndex, conclusion) => run(id, headIndex, conclusion, { event: 'push' });
+    const gate = (finished) =>
+      releaseGateVerdict({
+        history: H,
+        runsByWorkflow: {
+          'ci.yml': [push(9, 0, 'cancelled'), push(8, 1, 'cancelled'), push(7, 2, finished), push(6, 3, finished === 'success' ? 'failure' : 'success')],
+          'lint.yml': [{ ...run(5, 0, 'success'), path: '.github/workflows/lint.yml' }],
+        },
+        borrowRecords: { 7: { record: 'full' } },
+      });
+    const [green, red] = [gate('success'), gate('failure')];
+    if (!green.ok || green.chosen.find((c) => c.runId === 7)?.distance !== 2) throw new Error(`synthetic: dropped runs held a green release up: ${JSON.stringify(green)}`);
+    if (red.ok || !red.refusals.some((r) => r.includes('run 7 '))) throw new Error(`synthetic: dropped runs hid a red: ${JSON.stringify(red)}`);
+  });
+  await check(() => {
     // A nearer red beats an older green, whatever the clock says.
     if (pick([run(9, 2, 'success'), run(1, 1, 'failure')]) !== 1) throw new Error('synthetic: an older green outvoted a nearer red');
   });
@@ -3590,7 +3691,7 @@ async function selfTest() {
   });
 
   battery('queue verdict: the push probe');
-  // Three pushed commits, head first: Q[0] <- Q[1] <- Q[2] <- BEFORE.
+  // Three commits since the last finished push run, head first: Q[0] <- Q[1] <- Q[2] <- BEFORE.
   const qsha = (n) => n.toString(16).repeat(40).slice(0, 40);
   const Q = [qsha(10), qsha(11), qsha(12)];
   const BEFORE = qsha(13);
@@ -3663,19 +3764,20 @@ async function selfTest() {
     if (cancelled.covered || !cancelled.reason.includes('concluded cancelled')) throw new Error('probe: a cancelled queue run was covered');
   });
   await check(async () => {
-    // A zero (or missing) `before`: not covered, and nothing is read.
+    // No base (no finished push run was found), or a zero one: not covered, and
+    // nothing is read.
     for (const before of ['0'.repeat(40), '', 'not-a-sha']) {
       const p = await probe(probeRoute(), { before });
-      if (p.covered || p.calls.length !== 0 || !p.reason.includes('previous head')) throw new Error(`probe: before '${before}' was walked: ${JSON.stringify(p)}`);
+      if (p.covered || p.calls.length !== 0 || !p.reason.includes('no finished push run')) throw new Error(`probe: before '${before}' was walked: ${JSON.stringify(p)}`);
     }
     const noHead = await probe(probeRoute(), { after: '' });
-    if (noHead.covered || noHead.calls.length !== 0) throw new Error('probe: a push with no head sha was walked');
+    if (noHead.covered || noHead.calls.length !== 0) throw new Error('probe: a run with no head sha was walked');
   });
   await check(async () => {
     // Over the cap, a force-push (not `ahead`), a merge commit, a walk that
     // never reaches `before`: not covered.
     const over = await probe(probeRoute({ compare: compareBody({ ahead_by: QUEUE_VERDICT_COMMIT_CAP + 1 }) }));
-    if (over.covered || !over.reason.includes('over the cap')) throw new Error('probe: a push over the cap was covered');
+    if (over.covered || !over.reason.includes('over the cap')) throw new Error('probe: a range over the cap was covered');
     const forced = await probe(probeRoute({ compare: compareBody({ status: 'diverged' }) }));
     if (forced.covered || !forced.reason.includes("'diverged'")) throw new Error('probe: a diverged compare was covered');
     const merge = compareBody();
@@ -3819,12 +3921,12 @@ async function selfTest() {
 function checkConcurrency() {
   let bad = 0;
   for (const file of WATCHED_WORKFLOWS) {
-    const group = readConcurrencyGroup(readFileSync(file, 'utf8'));
-    const verdict = concurrencyVerdict(group, { workflow: file });
+    const block = readConcurrency(readFileSync(file, 'utf8'));
+    const verdict = concurrencyVerdict(block, { workflow: file });
     if (verdict.ok) {
       console.log(
-        `scheduled-full-run: ${file} OK -- push '${verdict.groups.push}' and schedule ` +
-          `'${verdict.groups.schedule}' are different concurrency groups.`
+        `scheduled-full-run: ${file} OK -- the pushes share '${verdict.groups.push}' and none is cancelled ` +
+          `while it runs; schedule has '${verdict.groups.schedule}' to itself.`
       );
       continue;
     }
@@ -3833,10 +3935,10 @@ function checkConcurrency() {
   }
   if (bad > 0) {
     console.error(
-      `scheduled-full-run: ${bad} workflow file(s) carry a concurrency key that lets one main run cancel ` +
-        'another: the scheduled full run is the only thing testing the whole workspace on main since push ' +
-        "went affected-only, and a push run is the only test of its own merge's affected set, so this is a " +
-        'coverage refusal, not a style one.'
+      `scheduled-full-run: ${bad} workflow file(s) carry a concurrency block that loses a main run or runs ` +
+        'too many: the scheduled full run is the only thing testing the whole workspace on main since push ' +
+        'went affected-only, and a push run is the first test of every merge since the last finished one, so ' +
+        'this is a coverage refusal, not a style one.'
     );
     process.exit(1);
   }

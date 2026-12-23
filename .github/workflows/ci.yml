@@ -47,7 +47,7 @@ on:
   merge_group:
   # ── THE SCHEDULED FULL RUN (#16467), every 4 hours since #25771 ──────────
   # `push` above now computes the Test Core package set with `--affected`
-  # against `github.event.before`, so a merge no longer re-tests the whole
+  # against the last tested commit, so a merge no longer re-tests the whole
   # workspace it just tested in the queue. Something still has to run the FULL
   # battery on `main`, on a clock, or "main is green" stops being a statement
   # about the workspace and becomes a statement about the last diff.
@@ -75,53 +75,49 @@ on:
   workflow_dispatch:
 
 # Superseded runs on the same PR waste runners and delay feedback; cancel them.
-# A push to `main` is the opposite case, and gets a group of its OWN (#25373).
 #
-# ⭐ `github.event.after` IS LOAD-BEARING IN THIS KEY. A push run is the only
-# run that tests ITS OWN merge: Test Core computes `--affected` against
-# `github.event.before` (see `on.schedule` above), so a push run that does not
-# finish leaves that merge's diff with no Test Core verdict on `main` until the
-# next scheduled full run. (Since #31519 a push run whose every commit has a
-# green queue run BORROWS most of that verdict, see `queue-verdict` below.
-# ⛔ Never Test Core or Test UI: since #43502 the queue does not run them, so
-# this push run is the first and only run of both on the merged tree.) Main merges land every ~9–16 min and a push run takes ~27,
-# so under the old shared key `ci-CI-push-refs/heads/main` the next merge
-# cancelled it: 31 of 40 push runs on 2026-10-23 01:03Z–11:03Z, most of them
-# inside "Run this shard's tests". (The Turbo seed is NOT what was lost: the
-# "Save Turbo cache (main only)" steps are `if: always()` and run on a
-# cancelled job too.) `cancel-in-progress: false` alone does NOT fix it:
-# GitHub keeps ONE pending run per group and cancels it when a third arrives;
-# replayed on the same 40 arrivals, 18 still die. So the push segment is the
-# pushed commit. `github.event.after` is set on a push and absent on
-# `schedule`, `workflow_dispatch` and `merge_group`, which still fall through
-# to `github.ref`; on `pull_request` the PR number wins before it is reached.
-# Two push runs never share a group, so every one runs to completion. The seed
-# key carries `github.sha`, so two overlapping main runs never write the same
-# key.
+# A PUSH TO `main` SHARES ONE GROUP WITH THE OTHER PUSHES, AND NONE IS CANCELLED
+# ONCE IT RUNS (#43748). GitHub keeps one running and one waiting run per group:
+# when a third push arrives, the waiting one is dropped, and the newest starts
+# when the running one ends. On 2026-12-23 the queue merged faster than a push
+# run ends, 15 of them were open at once, and pushes took 32 % of all machine
+# minutes.
+#
+# ⛔ A dropped run never tests its merge, so the run that does start has to. It
+# compares with the head of the last push run that FINISHED, never with
+# `github.event.before`: scripts/ci/push-base.mjs finds that commit in the
+# `filter` job, whose `push_base` output is the base of the paths filter, of
+# Test Core's package set and of the queue verdict. No base means everything
+# runs. ⛔ Do not share the group without that base, or give each push its own
+# group again (#25373 did, for this very reason) and keep it.
+#
+# ⭐ A RE-RUN GETS A GROUP OF ITS OWN (`github.run_attempt`). In the shared one it
+# would wait behind the running push and take the one waiting place, so it would
+# drop the newest push, or be dropped by the next. scripts/ci/main-push-red.mjs
+# re-runs every red push once.
 #
 # ⭐ `github.event_name` IS LOAD-BEARING TOO (#16467). A `schedule` and a
 # `workflow_dispatch` run on `main` both fall through to `refs/heads/main`;
 # without the event name they share one group and an on-demand run cancels the
-# scheduled one (and, under any key that drops `github.event.after`, the next
-# merge cancels both, which is how 36 of 60 hourly-era push runs died).
+# scheduled one.
 #
 # ⛔ Do not "simplify" either segment away. `scripts/ci/scheduled-full-run.mjs
-# --check-concurrency` evaluates this expression against push, schedule,
+# --check-concurrency` evaluates these expressions against push, schedule,
 # dispatch, PR and queue contexts on two different commits. It reds when two
-# pushes share a group, when a push shares one with a schedule or dispatch run,
-# or when two schedule, dispatch or same-PR runs stop sharing one (a run-unique
-# key such as `github.sha` or `github.run_id` would switch cancellation off for
-# those events too).
+# pushes do not share a group, when a push can cancel a running one, when a
+# re-run shares the pushes' group, when a push shares one with a schedule or
+# dispatch run, or when two schedule, dispatch or same-PR runs stop sharing one
+# (a run-unique key such as `github.sha` or `github.run_id` would switch
+# cancellation off for those events too).
 #
-# `cancel-in-progress` stays `true`: with a per-commit push group it never
-# fires on a push, and for everything else it is the policy. Two scheduled
-# runs overlapping means one of them is over 4 hours old, and a 4-hour-old
-# measurement of `main` is strictly the worse of the two. Test Core's wall clock
-# is well inside the cadence (~39 shard-minutes across the shards), so this is
-# the exceptional path, not the normal one.
+# `cancel-in-progress` is off for a push only; for everything else it is the
+# policy. Two scheduled runs overlapping means one of them is over 4 hours old,
+# and a 4-hour-old measurement of `main` is strictly the worse of the two. Test
+# Core's wall clock is well inside the cadence (~39 shard-minutes across the
+# shards), so this is the exceptional path, not the normal one.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.event.after || github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.event_name == 'push' && github.run_attempt != '1' && github.run_id || github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'push' }}
 
 # ── THE TWO SPEEDS (#22998) ──────────────────────────────────────────────────
 # A `pull_request` run carries the FAST SET: `Build Core`, `Test Core` and
@@ -184,12 +180,13 @@ concurrency:
 #                 back to every shard. The aggregates `Test Core` and `Test UI`
 #                 still run and report `success` over the skip, because a
 #                 required context that never reports holds the queue forever;
-#   push to main  runs both for the packages the push touched (Test UI: the
-#                 whole suite), whatever the queue ran. It never borrows them.
+#   push to main  runs both for the packages touched since the last push run
+#                 that finished (Test UI: the whole suite), whatever the queue
+#                 ran. It never borrows them.
 #
 # A real break can therefore reach `main`, and a red push is on no pull request.
 # `scheduled-full-run-card.yml` is its reader: it runs the failed jobs once
-# more, and a second red files the card with the pushed pull requests and the
+# more, and a second red files the card with the run's pull requests and the
 # failing files (scripts/ci/main-push-red.mjs). ⛔ Do not keep this section's
 # skip without that reader. #43502 holds the trial's keep and go-back rule.
 #
@@ -232,7 +229,8 @@ concurrency:
 # the same tree and the same ci.yml. Measured over the 136 push runs of
 # 2026-11-07T13:00Z to 2026-11-08T13:00Z: 136 of 136 ran on a sha with a green
 # queue run, built on the commit's first parent (208 of 208 commits). So a push
-# run asks first: `queue-verdict` walks the pushed commits and reads each one's
+# run asks first: `queue-verdict` walks the commits since the last push run that
+# finished (`push_base`, so the dropped pushes too) and reads each one's
 # newest `merge_group` run (scripts/ci/scheduled-full-run.mjs HALF 4, which
 # carries the rules). Only when EVERY commit is covered does the push borrow:
 #
@@ -278,7 +276,10 @@ env:
 jobs:
   queue-verdict:
     name: Queue verdict
-    # Push only, and before anything else: every borrowing job needs it.
+    # `filter` finds the base of the range. When it fails this job is skipped,
+    # `covered` is empty and the whole battery runs.
+    needs: filter
+    # Push only: every borrowing job needs it.
     # The two pr-event terms come first so check-expected-skips reads the
     # skip on a PR and in the queue as expected; the push term decides.
     if: github.event_name != 'pull_request' && github.event_name != 'merge_group' && github.event_name == 'push'
@@ -307,14 +308,14 @@ jobs:
 
       # `continue-on-error`: a probe that crashes leaves `covered` empty, and
       # empty means the whole battery runs. It must never red the push run.
-      - name: Ask the merge queue whether it ran every pushed commit green
+      - name: Ask the merge queue whether it ran every commit of this run's range green
         id: probe
         continue-on-error: true
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          OS_PUSH_BEFORE: ${{ github.event.before }}
+          OS_PUSH_BASE: ${{ needs.filter.outputs.push_base }}
           OS_PUSH_AFTER: ${{ github.event.after }}
-        run: node scripts/ci/scheduled-full-run.mjs --queue-verdict --before "$OS_PUSH_BEFORE" --after "$OS_PUSH_AFTER"
+        run: node scripts/ci/scheduled-full-run.mjs --queue-verdict --before "$OS_PUSH_BASE" --after "$OS_PUSH_AFTER"
 
   borrowed-verdict:
     # The run's record that it borrowed, and the job the release gate looks
@@ -346,9 +347,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
+      actions: read # the push runs scripts/ci/push-base.mjs looks through
       contents: read
       pull-requests: read
     outputs:
+      # [#43748] Push only: the commit the last finished push run tested, which
+      # everything in this run that reads a push's diff compares with. Empty on
+      # every other event, and on a push with no such commit: then everything
+      # runs. Finder and rule: scripts/ci/push-base.mjs.
+      push_base: ${{ steps.push-base.outputs.base }}
       # On the `schedule` / `workflow_dispatch` full runs (#16467) everything
       # counts as changed: dorny/paths-filter is skipped there (no diff to
       # resolve), a skipped step's output is the empty string (falsy), and
@@ -459,10 +466,32 @@ jobs:
             echo 'ui/package.json is absent: every ui job skips on this run.'
           fi
 
+      # A push run is the only test of every merge since the last push run that
+      # finished: the runs between were dropped while they waited (#43748, the
+      # concurrency block above). So the diff below starts there. Both steps may
+      # fail without a red: no base means the filter step is skipped and every
+      # job runs.
+      - name: Setup Node.js
+        if: github.event_name == 'push'
+        continue-on-error: true
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+
+      - name: Find the commit the last finished push run tested
+        id: push-base
+        if: github.event_name == 'push'
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          OS_PUSH_AFTER: ${{ github.event.after }}
+          OS_RUN_NUMBER: ${{ github.run_number }}
+        run: node scripts/ci/push-base.mjs --after "$OS_PUSH_AFTER" --run-number "$OS_RUN_NUMBER"
+
       # ⭐ SPELLED AS AN ALLOW-LIST, never as a deny-list (#16467). This
       # action reads a diff, and only three events hand it one it can resolve
-      # unaided: `pull_request` (base vs head), `push` (`event.before` vs
-      # `after`) and `merge_group` (the payload's `base_sha` vs `head_sha`; at
+      # unaided: `pull_request` (base vs head), `push` (the base found
+      # above vs `after`) and `merge_group` (the payload's `base_sha` vs `head_sha`; at
       # the pinned v4.0.3, src/main.ts reads both when `base` / `ref` are
       # unset, and src/git.ts fetches the base sha at depth 1 and diffs the two
       # trees, `base..head`). `schedule` and `workflow_dispatch` hand it
@@ -486,7 +515,7 @@ jobs:
       # `filter` job. On pull_request and push a failure stays red, as before.
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: changes
-        if: github.event_name == 'pull_request' || github.event_name == 'push' || github.event_name == 'merge_group'
+        if: github.event_name == 'pull_request' || (github.event_name == 'push' && steps.push-base.outputs.base != '') || github.event_name == 'merge_group'
         continue-on-error: ${{ github.event_name == 'merge_group' }}
         with:
           filters: |
@@ -991,6 +1020,9 @@ jobs:
               # [#38528] The guard that holds this list to the closures.
               - 'scripts/check-temporal-live-filter.mjs'
               - '.github/workflows/ci.yml'
+          # The last tested commit, push only; empty reads as unset, which is right on
+          # the other two events.
+          base: ${{ steps.push-base.outputs.base }}
 
   # ── WHICH TEST CORE SHARDS START (#26084) ─────────────────────────────
   # The `test` matrix used to be the literal 1..8, so every Test Core run
@@ -1034,7 +1066,7 @@ jobs:
     steps:
       # Depth 1, then the step below: the same history the shards fetch, because
       # the selection diffs against the PR's merge base, the queue's base_sha or
-      # the push's before sha, and every shard re-derives this plan (#22034).
+      # the last tested push, and every shard re-derives this plan (#22034).
       - name: Checkout repository
         uses: actions/checkout@v7
 
@@ -1068,7 +1100,7 @@ jobs:
           OS_SHARD_PR_BASE_REF: ${{ github.event.pull_request.base.ref }}
           OS_SHARD_PR_PINNED_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           OS_SHARD_MERGE_GROUP_BASE_SHA: ${{ github.event.merge_group.base_sha }}
-          OS_SHARD_PUSH_BEFORE_SHA: ${{ github.event.before }}
+          OS_SHARD_PUSH_BASE_SHA: ${{ needs.filter.outputs.push_base }}
         run: |
           bash scripts/ci/select-shard-packages.sh
           node scripts/ci/plan-test-core-shards.mjs "$RUNNER_TEMP/turbo-ls.json" \
@@ -1522,10 +1554,10 @@ jobs:
       #                 on this shard" exit below, every shard still attests,
       #                 and Test Core is an honest green. It is NOT the #10057
       #                 case, which is pull_request-only (the script says why).
-      #   push          affected set against `github.event.before`, the commit
-      #                 `main` was on before this merge landed (#16467). A zero
-      #                 sha -- a first push, or a force-push that rewrote
-      #                 history -- falls back to the FULL list, loudly.
+      #   push          affected set against the head of the last push run that
+      #                 finished (`push_base`, #43748), so the merges whose own
+      #                 run was dropped are in it. No such commit falls back to
+      #                 the FULL list, loudly.
       #   schedule      the FULL list: the 4-hourly run IS the full battery, and
       #   workflow_     the on-demand rerun of it. Neither carries a diff base,
       #     dispatch    and neither should: they are the run that says whether
@@ -1536,7 +1568,7 @@ jobs:
           OS_SHARD_PR_BASE_REF: ${{ github.event.pull_request.base.ref }}
           OS_SHARD_PR_PINNED_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           OS_SHARD_MERGE_GROUP_BASE_SHA: ${{ github.event.merge_group.base_sha }}
-          OS_SHARD_PUSH_BEFORE_SHA: ${{ github.event.before }}
+          OS_SHARD_PUSH_BASE_SHA: ${{ needs.filter.outputs.push_base }}
           # No fallback on purpose: empty means the plan job published nothing
           # and the matrix is the full roster, which `--verify` says and passes.
           OS_SHARD_PLAN_DIGEST: ${{ needs.test-plan.outputs.digest }}

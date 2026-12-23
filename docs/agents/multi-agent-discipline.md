@@ -144,8 +144,12 @@ A check outside the required set is advisory and rides through, and an advisory 
 **The queue does not run `Test Core` or `Test UI`** (#43502, a one-week trial). Both checks report success on a
 queue run with every shard skipped. The PR run tests the head before it enters the queue, and the push run on `main`
 is the first one that tests the merge. When either suite is red there, `scheduled-full-run-card.yml` runs the failed
-jobs once more; a second red files one card with the pull requests of that push and the failing files. Fix or revert
+jobs once more; a second red files one card with the pull requests that run tested and the failing files. Fix or revert
 it within 2 hours. Rules and self-test: `scripts/ci/main-push-red.mjs`.
+
+**One push run on `main` at a time** (#43748). While one runs, only the newest waiting one is kept, and it tests every
+merge since the last push run that finished (`scripts/ci/push-base.mjs`). So a `cancelled` push run on `main` was
+dropped, not red: read the next one that finished.
 
 **A draft runs neither suite** (#43281, ruling record 7979753281). On a draft the shards of `Test Core` and `Test UI`
 are skipped, and both aggregates are skipped under another name, so neither required name is on the head: GitHub waits
@@ -154,7 +158,7 @@ for it, and a skipped required check would have counted as passed. Marking the p
 green" means every other check, and `pr-state.mjs` prints the two as NOT RUN. The other checks run on a draft as before.
 
 **A push run borrows what the queue ran** (#31519). Every commit the queue lands was tested there on the same
-sha. A push run's `Queue verdict` job walks the pushed commits and reads each one's newest `merge_group` run. When
+sha. A push run's `Queue verdict` job walks the commits since the last finished push run and reads each one's newest `merge_group` run. When
 every commit has one that is green and built on its first parent, the push runs only the main-only jobs, `Test Core`,
 `Test UI`, `Type Check UI`, `Lint UI` and the builds, keeps its Turbo seeds through seed-only dogfood legs, and records
 the queue runs in its `Borrowed queue verdict` job. `Test Core` and `Test UI` are never borrowed: the queue does not
