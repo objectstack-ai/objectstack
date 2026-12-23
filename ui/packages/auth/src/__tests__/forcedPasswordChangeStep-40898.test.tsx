@@ -92,7 +92,7 @@ describe('LoginForm — the forced password change continues the sign-in (object
 
     chooseNewPassword(CHOSEN);
     await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
-    expect(client.changePassword).toHaveBeenCalledWith(TEMPORARY, CHOSEN, undefined);
+    expect(client.changePassword).toHaveBeenCalledWith(TEMPORARY, CHOSEN, { revokeOtherSessions: true });
     expect(steps).toEqual(['checking', 'changing-password', null]);
   });
 
@@ -246,5 +246,30 @@ describe('the step’s checks and refusals read as the full-screen form’s do (
       "This password is shorter than this system's minimum length. Choose a longer password, or ask your administrator what the minimum is.",
     );
     expect(screen.queryByText('Use at least 12 characters.')).toBeNull();
+  });
+});
+
+describe('the step ends the account’s other sessions unless the person keeps them', () => {
+  async function changeWith(keepOthers: boolean) {
+    const client = stubClient(HELD);
+    const { onSuccess } = renderLogin(client);
+    await signInWithTemporaryPassword();
+    await screen.findByTestId('forced-password-change');
+    const box = screen.getByRole('checkbox', { name: 'Sign out other devices' }) as HTMLInputElement;
+    expect(box.checked).toBe(true);
+    if (keepOthers) fireEvent.click(box);
+    chooseNewPassword(CHOSEN);
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
+    return client;
+  }
+
+  it('ends them by default', async () => {
+    const client = await changeWith(false);
+    expect(client.changePassword).toHaveBeenCalledWith(TEMPORARY, CHOSEN, { revokeOtherSessions: true });
+  });
+
+  it('keeps them when the box is cleared', async () => {
+    const client = await changeWith(true);
+    expect(client.changePassword).toHaveBeenCalledWith(TEMPORARY, CHOSEN, { revokeOtherSessions: false });
   });
 });

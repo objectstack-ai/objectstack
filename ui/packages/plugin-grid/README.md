@@ -984,6 +984,18 @@ export const UserList = ({ needsAccess }: { needsAccess: (id: string) => boolean
 The console's Setup → Users list on a cloud-managed environment uses it to mark
 a user who holds no permission set beyond the baseline (objectui#13330).
 
+### What titles a card
+
+On a phone, and wherever a host asks for the card view, each row is a card. Its
+title is the object's declared `nameField`, whether or not a column shows it, or
+the field a host names with `cardTitleField`. When the object has no name of its
+own (it declares none, or its name field is `id`), the first shown column titles
+the card, drawn as its table cell is, and is not repeated below; an `id` column
+counts last, so it titles the card only when nothing else is shown. Such a title
+holds no link or button of its own, so a tap on it opens the record: a phone
+number, an email, a web address or rich text is the stored text, and a file or
+an image is its name. A checkbox or a switch on a card carries its field's label.
+
 ### Rows that open nothing
 
 A host that owns the row click (`onRowClick`) and knows that it opens nothing
