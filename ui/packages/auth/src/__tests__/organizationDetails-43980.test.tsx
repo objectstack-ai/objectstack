@@ -66,7 +66,7 @@ async function boot() {
 }
 
 /** Auth reads the provider sent since boot, by name. */
-const reads = (client: Record<string, unknown>) => Object.fromEntries(
+const reads = (client: object) => Object.fromEntries(
   Object.entries(client).flatMap(([name, fn]) => (vi.isMockFunction(fn) && fn.mock.calls.length ? [[name, fn.mock.calls.length]] : [])),
 );
 
