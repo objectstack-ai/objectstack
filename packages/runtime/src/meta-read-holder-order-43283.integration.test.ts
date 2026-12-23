@@ -31,7 +31,10 @@
  *  - A `page` or an `app` that crm ships, with only the environment's
  *    package-less row stored: crm's item with crm registered first, that row
  *    with crm registered last, on the read, the execution read and the
- *    preview naming no package; and that row's version beside crm's item.
+ *    preview naming no package; and that row's version beside crm's item in
+ *    both orders. An install of crm on the running server takes a page's or an
+ *    app's row out of the registry; an agent's, a tool's, a webhook's or a
+ *    picklist's stayed, and was served in place of the item crm installed.
  *
  * ## CONTROLs, the same before and after
  *
@@ -371,6 +374,22 @@ describe('a sealed type\'s package-less row customizes nothing: the read naming 
           }
         }
       }
+    }
+  }
+
+  // The door a person takes: crm is installed on a running server that already loaded the row.
+  const COLLECTION: Record<string, string> = { page: 'pages', app: 'apps', agent: 'agents', tool: 'tools', webhook: 'webhooks', picklist: 'picklists' };
+  for (const [type, collection] of Object.entries(COLLECTION)) {
+    for (const [kernel, environmentId] of KERNELS) {
+      it(`${type} · ${kernel} · crm installed after the environment's row was loaded`, async () => {
+        const p = await compose({ type, environmentId, ships: [], rows: [[null, 'active']] });
+        expect(await p.read(), 'before the install').toBe(ENV);
+        await (p.engine as any).registerApp({
+          id: CRM, name: 'crm', version: '1.0.1', type: 'app', namespace: 'crm', [collection]: [bodyOf(type, SHIPPED)],
+        });
+        const served = await p.protocol.getMetaItem({ type, name: X });
+        expect([served.item.label, served.version, await p.preview()]).toEqual([SHIPPED, null, SHIPPED]);
+      }, 60_000);
     }
   }
 
