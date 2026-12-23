@@ -159,6 +159,48 @@ describe('what a person reaches, over the rows that count', () => {
   });
 });
 
+describe('the reads behind the list', () => {
+  it('the members of the organization, which every resolution lists, are read once; a person\'s own rows each time', async () => {
+    const find = vi.spyOn(engine as any, 'find');
+    try {
+      expect(await run()).toEqual(report);
+      const members = find.mock.calls.filter(([name]) => name === 'sys_member').map(([, query]) => (query as { where: Record<string, unknown> }).where);
+      expect(members.filter((where) => where.organization_id === ORG)).toHaveLength(1);
+      expect(members.filter((where) => where.user_id !== undefined).length).toBeGreaterThan(5);
+    } finally {
+      find.mockRestore();
+    }
+  });
+});
+
+describe('a date the store holds as empty text is open', () => {
+  // What a release before 17.5 stored in SQLite for a date somebody cleared.
+  const listWith = async (table: string, id: string, columns: Record<string, ''>): Promise<RecordReachReport> => {
+    const rows = () => (engine as any).getDriverByName('com.objectstack.driver.sql').knex(table).where({ id });
+    const [stored] = await rows().select(Object.keys(columns));
+    await rows().update(columns);
+    try {
+      expect(await rows().select(Object.keys(columns))).toEqual([columns]);
+      return await run();
+    } finally {
+      await rows().update(stored);
+    }
+  };
+
+  it.each([[{ effective_from: '' }], [{ effective_to: '' }], [{ effective_from: '', effective_to: '' }]] as const)('a membership with %j is current, and nobody is listed for it', async (columns) => {
+    expect(await listWith('sys_business_unit_member', 'bm_nel_bu_home', columns as Record<string, ''>)).toEqual(report);
+  });
+
+  it('a membership that ended, with an empty start, is listed with no start', async () => {
+    expect(owner('moved', await listWith('sys_business_unit_member', 'bm_moved_bu_east_1', { effective_from: '' })))
+      .toMatchObject({ membership: 'ended', effectiveFrom: null, effectiveTo: PAST });
+  });
+
+  it('a post counts', async () => {
+    expect(await listWith('sys_user_position', 'p_max_ro_below', { valid_from: '', valid_until: '' })).toEqual(report);
+  });
+});
+
 describe('the people who own records and have a membership outside its dates', () => {
   it('names the unit, the dates, the number of records on each object, and who no longer reaches them', () => {
     expect(owner('gone')).toEqual({

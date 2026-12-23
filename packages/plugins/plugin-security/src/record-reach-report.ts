@@ -37,8 +37,9 @@
  * person who is listed is then resolved on their own.
  *
  * The person's sets are the resolver's own answer (`resolveUserAuthzGrants`),
- * read at the holder each address names. Reads only: `find`, and `aggregate` for
- * the number of records.
+ * read at the holder each address names. Every resolution lists the members of
+ * the organization, and they are read once ({@link membersReadOnce}). Reads only:
+ * `find`, and `aggregate` for the number of records.
  *
  * What the list does not cover is part of its answer
  * ({@link RECORD_REACH_NOT_COVERED}), so every reader of it states the same
@@ -258,6 +259,27 @@ async function readBy(ql: any, object: string, column: string, ids: readonly str
     out.push(...await readAll(ql, object, fields, { [column]: { $in: ids.slice(i, i + PAGE) } }));
   }
   return out;
+}
+
+/**
+ * `ql` for a run of resolutions, with the members of an organization read once.
+ * Every resolution lists them for a value this list does not read
+ * (`org_user_ids`), in pages; the same question gets the first answer. Every
+ * other read, a person's own memberships among them, goes to `ql` each time.
+ * What is bound to the engine is found through its registry, which this view
+ * of it shares.
+ */
+function membersReadOnce(ql: any): any {
+  const asked = new Map<string, Promise<unknown>>();
+  const find = (object: string, query: { where?: Row } | undefined, ...rest: unknown[]): Promise<unknown> => {
+    const { where } = query ?? {};
+    if (object !== 'sys_member' || where?.organization_id === undefined || where.user_id !== undefined) return ql.find(object, query, ...rest);
+    const question = JSON.stringify(query);
+    const answer = asked.get(question) ?? ql.find(object, query, ...rest);
+    asked.set(question, answer);
+    return answer;
+  };
+  return Object.create(ql, { find: { value: find } });
 }
 
 /** The unit tree, asked one organization at a time: a unit of another one is never reached. */
@@ -739,8 +761,9 @@ export async function buildRecordReachReport(input: RecordReachInput): Promise<R
   const units = new Units(await readAll(ql, 'sys_business_unit', ['name', 'parent_business_unit_id', 'organization_id', 'active']));
   const memberships = await readMemberships(ql, units, nowMs);
 
+  const resolver = membersReadOnce(ql);
   const resolve = async ({ userId, organizationId }: Person): Promise<Resolved & { readonly derived: boolean }> => {
-    const grants = await resolveUserAuthzGrants(ql, userId, { tenantId: organizationId, nowMs, withPermissionOrigins: true });
+    const grants = await resolveUserAuthzGrants(resolver, userId, { tenantId: organizationId, nowMs, withPermissionOrigins: true });
     const held: Held = { holdings: await holdingsOf(catalog, grants, defaults), external: grants.audience === 'external' };
     // A configured administrator holds more than their rows say.
     const derived = Object.values(grants.permissionOrigins ?? {}).some((origins) => origins.some((origin) => origin.kind === 'derived'));
