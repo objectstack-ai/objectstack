@@ -46,7 +46,7 @@ const CASES: Array<[string, Record<string, unknown>]> = [
   ['sys_* namespace', { name: 'sys_thing', fields: fields() }],
   ["managedBy: 'platform'", { name: 'crm_contact', managedBy: 'platform', fields: fields() }],
   ["managedBy: 'better-auth'", { name: 'crm_contact', managedBy: 'better-auth', fields: fields() }],
-  // [ADR-0153 D4] The five `_sync_` provenance columns, on this bucket only.
+  // [ADR-0153 D4] The six `_sync_` provenance columns, on this bucket only.
   ["managedBy: 'synced'", { name: 'crm_contact', managedBy: 'synced', fields: fields() }],
   ["managedBy: 'synced' + tenancy.enabled: false", { name: 'crm_contact', managedBy: 'synced', tenancy: { enabled: false }, fields: fields() }],
   ["managedBy: 'synced' + systemFields: false", { name: 'crm_contact', managedBy: 'synced', systemFields: false, fields: fields() }],

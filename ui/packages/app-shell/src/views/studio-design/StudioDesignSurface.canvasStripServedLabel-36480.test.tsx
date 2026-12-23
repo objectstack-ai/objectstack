@@ -29,6 +29,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup } from '@testing-library/react';
 import { DashboardSchema } from '@objectstack/spec/ui';
 import { resolveI18nLabel } from '@objectstack/spec/ui';
+// First loads of the source's dynamic imports, paid here at collection (`check:test-source-alias`).
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
 
 const PACKAGE_ID = 'com.example.crm';
 const DASH = 'sales_dashboard';
@@ -150,7 +153,7 @@ beforeEach(() => {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: unknown) =>
-      String(input) === '/api/v1/packages'
+      String(input) === '/api/v1/packages/summary'
         ? answer({ success: true, data: { packages: [{ manifest: { id: PACKAGE_ID, name: 'CRM' }, writable: true }] } })
         : answer([]),
     ),

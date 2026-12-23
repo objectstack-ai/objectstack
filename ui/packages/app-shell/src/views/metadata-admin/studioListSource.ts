@@ -34,7 +34,7 @@
 
 import * as React from 'react';
 import type { CustomizationMarkKind } from '../studio-design/customizationMarks.js';
-import { fetchListedPackageManifests } from '../studio-design/packages-io.js';
+import { fetchListedPackageSummaries } from '../studio-design/packageSummaryRead.js';
 
 /** What the Studio list's Source column says of a row. */
 export type StudioSourceKind = 'system' | 'modified' | 'new';
@@ -107,7 +107,7 @@ export function useWritablePackageIds(enabled: boolean): WritablePackageIds {
   React.useEffect(() => {
     if (!enabled) return;
     let cancelled = false;
-    fetchListedPackageManifests().then(
+    fetchListedPackageSummaries().then(
       (manifests) => {
         if (cancelled) return;
         const ids = new Set<string>();

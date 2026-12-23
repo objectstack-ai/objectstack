@@ -80,7 +80,7 @@ import { useDesignMode, useDesignModeActive, useDesignModeRefusal } from '../lay
 import { useDesignModeObjectChange, withoutGroupMarks, type ObjectChangeSaveDoors } from '../layout/designModeObjectSave.js';
 import { objectChangeKey, type ObjectChange } from '../layout/designModeObjectChange.js';
 import { objectPinsSelectionRefusal, type ObjectPinsSelectionDoors } from '../layout/designModeHeaderPinsSave.js';
-import { fetchListedPackageManifests } from './studio-design/packages-io.js';
+import { fetchListedPackageSummaries } from './studio-design/packageSummaryRead.js';
 import { useStudioDesignGate, useStudioEntryGate } from '../hooks/useStudioDesignGate.js';
 import { useCustomizeDoorWalled } from './studio-design/customizeOverride.js';
 import { relatedListEntryNames, type DerivedRelatedList } from '../utils/deriveRelatedLists.js';
@@ -231,7 +231,7 @@ export function useRecordTabsConfig({ objectDef, objects, enabled, canRead, titl
             defaultValue: "This app's customization package cannot be written, so this object's tabs cannot be changed here.",
           }),
         },
-        { listPackages: fetchListedPackageManifests, client: client as unknown as ObjectPinsSelectionDoors['client'] },
+        { listPackages: fetchListedPackageSummaries, client: client as unknown as ObjectPinsSelectionDoors['client'] },
       ),
     [objectName, tabsPackageId, walled, t, client],
   );

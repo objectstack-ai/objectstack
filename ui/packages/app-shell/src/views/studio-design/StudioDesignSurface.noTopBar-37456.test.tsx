@@ -36,6 +36,10 @@ import '@objectstack/lint';
 import '@object-ui/plugin-detail';
 import { MePermissionsProvider, type MePermissionsAuthenticatedResponse } from '@object-ui/permissions';
 import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
+// First loads of the source's dynamic imports, paid here at collection (`check:test-source-alias`).
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/eval-permissions';
 await loadStudioCatalogue('zh');
 
 let localeFixture: 'en-US' | 'zh-CN' = 'en-US';
@@ -137,7 +141,7 @@ beforeEach(() => {
       const path = url.pathname;
       if (init?.method === 'POST') posts.push(path);
       if (path.endsWith('/publish-drafts')) return json({ success: true, data: { published: 2 } });
-      if (path === '/api/v1/packages') return json(PACKAGE_LIST);
+      if (path === '/api/v1/packages/summary') return json(PACKAGE_LIST);
       if (path === '/api/v1/meta/_drafts') return json({ drafts: drafts[url.searchParams.get('package') ?? ''] ?? [] });
       if (path.endsWith('/layers')) return json({ code: null, overlay: null, overlayScope: null, effective: null });
       if (/^\/api\/v1\/meta\/[^/]+\/[^/]+$/.test(path)) return json({}, 404);
