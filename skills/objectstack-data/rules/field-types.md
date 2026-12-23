@@ -255,12 +255,12 @@ Field.lookup('price_book', { // on quote
 
 **`{ $record: 'path' }`** is the whole `value`, never a member of an `in` /
 `notIn` list. A path to one value pairs, like `orEmpty`, only with `eq`, `ne`,
-`gt`, `lt`, `gte`, `lte`; one ending at a list (a multi-valued field, an
-`attachedOnRead` leaf declared `tags`) only with `notIn`, "none of these";
+`gt`, `lt`, `gte`, `lte`; one ending at a list (a multi-valued field; on an
+action param also an `attachedOnRead` leaf declared `tags`) only with `notIn`;
 `in` takes none. A field's own filters resolve it in a record form only, an
 action param's own `lookupFilters` (objectstack-ui → Actions) in the dialog
 opened on one record; every other picker host (inline edit, a related list, a
-bulk action) leaves the entry out. **Empty value:** while the referenced value
+bulk action) leaves it out. **Empty value:** while the referenced value
 is empty (an empty list too) or unreadable, the entry is dropped.
 **`orEmpty: true`** also matches a candidate whose column is null. **Not
 `dependsOn`:** the picker re-queries when a `$record` field changes; listing it
@@ -328,7 +328,7 @@ engine refuses an insert that omits the value. The physical constraint is a
 separate opt-in, `storage: { notNull: true }`, the one drift detection
 compares. So tightening `required` on a deployed object is safe (existing null
 rows stay readable); declaring `storage.notNull` over null rows is a
-destructive migration. Neither combines with `requiredWhen`.
+destructive migration, and is refused beside `requiredWhen`.
 
 Tell-tale: `/meta` reports a field optional (no `required`, no `storage.notNull`)
 but a write that omits it fails with a **raw driver error**, not a clean
