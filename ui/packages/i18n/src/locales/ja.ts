@@ -2822,6 +2822,9 @@ const ja = {
         report: '{{updated}} 件を引き継ぎました。{{failed}} 件は移せませんでした。まだ {{remaining}} 件を担当しています。',
       },
     },
+    banDialog: {
+      agentDescription: 'この AI サービスアカウントを利用停止にしますか？API キーはただちに拒否され、アカウントが再開されるまで使えません。この操作のあと再開できるのはプラットフォーム管理者だけで、責任者が所属組織の有効なメンバーである必要があります。再開すると、同じキーが再び使えます。',
+    },
     // objectstack#35403 — the Change Owner action, its dialog and its bulk report.
     changeOwner: {
       title: '所有者の変更',

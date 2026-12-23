@@ -2970,6 +2970,9 @@ const zh = {
         report: '已交接 {{updated}} 条，{{failed}} 条未能移交，仍有 {{remaining}} 条在此 AI 服务账号手上。',
       },
     },
+    banDialog: {
+      agentDescription: '封禁此 AI 服务账号？它的 API 密钥会立即被拒绝，直到账号被恢复。这样封禁后，只有平台管理员才能恢复它，而且其负责人必须是所属组织中的有效成员。恢复后，原来的密钥可以继续使用。',
+    },
     // objectstack#35403 — the Change Owner action, its dialog and its bulk report.
     changeOwner: {
       title: '更改负责人',

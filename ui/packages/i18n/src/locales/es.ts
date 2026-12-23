@@ -2884,6 +2884,9 @@ const es = {
         report: 'Traspasados: {{updated}}, sin mover: {{failed}}, todavía asignados: {{remaining}}.',
       },
     },
+    banDialog: {
+      agentDescription: '¿Bloquear esta cuenta de servicio de IA? Sus claves de API se rechazan de inmediato, hasta que se reanude la cuenta. Tras este bloqueo, solo un administrador de la plataforma puede reanudarla, y su responsable debe ser un miembro activo de su organización. Después, las mismas claves vuelven a funcionar.',
+    },
     // objectstack#35403 — the Change Owner action, its dialog and its bulk report.
     changeOwner: {
       title: 'Cambiar propietario',

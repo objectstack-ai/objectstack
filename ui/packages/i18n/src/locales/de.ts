@@ -2820,6 +2820,9 @@ const de = {
         report: 'Übergeben: {{updated}}, nicht verschiebbar: {{failed}}, noch gehalten: {{remaining}}.',
       },
     },
+    banDialog: {
+      agentDescription: 'Dieses KI-Dienstkonto sperren? Seine API-Schlüssel werden sofort abgelehnt, bis das Konto wieder aktiviert wird. Nach dieser Sperre kann nur ein Plattformadministrator es wieder aktivieren, und die verantwortliche Person muss aktives Mitglied seiner Organisation sein. Danach funktionieren dieselben Schlüssel wieder.',
+    },
     // objectstack#35403 — the Change Owner action, its dialog and its bulk report.
     changeOwner: {
       title: 'Besitzer ändern',

@@ -2820,6 +2820,9 @@ const ko = {
         report: '{{updated}}건 인계, {{failed}}건 이동 실패, 아직 {{remaining}}건을 맡고 있습니다.',
       },
     },
+    banDialog: {
+      agentDescription: '이 AI 서비스 계정을 차단할까요? API 키가 즉시 거부되며 계정이 재개될 때까지 사용할 수 없습니다. 이렇게 차단하면 플랫폼 관리자만 재개할 수 있고, 책임자가 소속 조직의 활성 구성원이어야 합니다. 재개하면 같은 키가 다시 작동합니다.',
+    },
     // objectstack#35403 — the Change Owner action, its dialog and its bulk report.
     changeOwner: {
       title: '소유자 변경',

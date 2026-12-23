@@ -2970,6 +2970,9 @@ const zhHant = {
         report: '已交接 {{updated}} 條，{{failed}} 條未能移交，仍有 {{remaining}} 條在此 AI 服務賬號手上。',
       },
     },
+    banDialog: {
+      agentDescription: '封禁此 AI 服務賬號？它的 API 金鑰會立即被拒絕，直到賬號被恢復。這樣封禁後，只有平台管理員才能恢復它，而且其負責人必須是所屬組織中的有效成員。恢復後，原來的金鑰可以繼續使用。',
+    },
     // objectstack#35403 — the Change Owner action, its dialog and its bulk report.
     changeOwner: {
       title: '更改負責人',
