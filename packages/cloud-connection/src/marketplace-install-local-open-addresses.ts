@@ -41,29 +41,51 @@ type Said<Address> = { openAddresses?: Address[] | null };
 /** The same address on an install answer; `new` marks one the replaced version had not opened. */
 export type AnsweredOpenAddress = InstalledOpenAddress & { new?: true };
 
+/** The slice of the metadata service that is asked: the matcher that decides what is served. */
+type EndpointMatcher = Required<Pick<IMetadataService, 'matchEndpoint'>>;
+
 /** The slice of the package registry the questions are read from: the record the matcher reads too. */
 interface PackageRecords {
-    getAllPackages?(): ReadonlyArray<{ manifest?: { id?: string; apis?: unknown } }>;
+    getAllPackages(): ReadonlyArray<{ manifest?: { id?: string; apis?: unknown } }>;
 }
 
 /**
- * The addresses the packages `unit` names open right now, or `undefined` when
- * this composition cannot be asked: no metadata service with a matcher, or no
- * package registry. Ordered by path, then method.
+ * The addresses the packages in `packageIds` open to callers who are not signed
+ * in, as this runtime serves them right now, ordered by path, then method.
  *
- * @throws whatever the matcher threw: a store that cannot be read is not "none".
+ * For a host that embeds the runtime and installs packages without the
+ * install-local ledger: the runtime serves such an address there too, and the
+ * host is the one that tells the installer. The install-local answer and the
+ * installed-apps listing are read with this same function.
+ *
+ * - Register the packages first. An endpoint is listed only when the matcher
+ *   serves it for the package that declares it, so a package `registry` does
+ *   not hold adds nothing, and neither does an endpoint that failed a check or
+ *   lost its route to another package.
+ * - An empty list means that the packages open none. A store that cannot be
+ *   read is not that: the call rejects. Catch it, and tell the installer that
+ *   the list could not be read and the packages may open some (the
+ *   install-local answer says `openAddresses: null`).
+ * - The answer holds until a package is installed, removed, enabled or
+ *   disabled. Ask again then: a route can move between packages.
+ *
+ * @param metadata the `metadata` service. `matchEndpoint` is optional on its
+ *   contract: a service without it serves no declared endpoint, so there is
+ *   nothing to ask.
+ * @param registry the package registry, the data engine's `registry`.
+ * @param packageIds the manifest ids to list. For an app made of several
+ *   packages, the id of each.
+ * @throws whatever the matcher threw.
  */
-async function openAddressesOf(ctx: PluginContext, unit: readonly string[]): Promise<InstalledOpenAddress[] | undefined> {
-    let metadata: Partial<IMetadataService> | undefined;
-    let registry: PackageRecords | undefined;
-    try { metadata = ctx.getService<Partial<IMetadataService>>('metadata'); } catch { /* no metadata service */ }
-    try { registry = ctx.getService<{ registry?: PackageRecords }>('objectql')?.registry; } catch { /* no data engine */ }
-    if (typeof metadata?.matchEndpoint !== 'function' || typeof registry?.getAllPackages !== 'function') return undefined;
-
+export async function openAddressesOfPackages(
+    metadata: EndpointMatcher,
+    registry: PackageRecords,
+    packageIds: readonly string[],
+): Promise<InstalledOpenAddress[]> {
     const found = new Map<string, InstalledOpenAddress>();
     for (const { manifest } of registry.getAllPackages()) {
         const packageId = manifest?.id;
-        if (packageId === undefined || !unit.includes(packageId) || !Array.isArray(manifest?.apis)) continue;
+        if (packageId === undefined || !packageIds.includes(packageId) || !Array.isArray(manifest?.apis)) continue;
         for (const item of manifest.apis as Array<Record<string, unknown> | null>) {
             // The body, for an item that carries its own under `metadata`, as the matcher takes it.
             const { name, method, path } = (item?.metadata ?? item ?? {}) as Record<string, unknown>;
@@ -75,6 +97,20 @@ async function openAddressesOf(ctx: PluginContext, unit: readonly string[]): Pro
         }
     }
     return [...found.values()].sort((a, b) => a.path.localeCompare(b.path) || a.method.localeCompare(b.method));
+}
+
+/**
+ * {@link openAddressesOfPackages}, asked of this kernel's own services, or
+ * `undefined` when this composition cannot be asked: no metadata service with a
+ * matcher, or no package registry.
+ */
+async function openAddressesOf(ctx: PluginContext, unit: readonly string[]): Promise<InstalledOpenAddress[] | undefined> {
+    let metadata: Partial<EndpointMatcher> | undefined;
+    let registry: Partial<PackageRecords> | undefined;
+    try { metadata = ctx.getService<Partial<IMetadataService>>('metadata'); } catch { /* no metadata service */ }
+    try { registry = ctx.getService<{ registry?: Partial<PackageRecords> }>('objectql')?.registry; } catch { /* no data engine */ }
+    if (typeof metadata?.matchEndpoint !== 'function' || typeof registry?.getAllPackages !== 'function') return undefined;
+    return openAddressesOfPackages(metadata as EndpointMatcher, registry as PackageRecords, unit);
 }
 
 const keyOf = (address: InstalledOpenAddress): string => `${address.method} ${address.path}`;

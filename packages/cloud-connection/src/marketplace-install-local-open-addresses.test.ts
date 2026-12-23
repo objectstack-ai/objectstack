@@ -9,8 +9,11 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PluginContext } from '@objectstack/core';
+import type { ApiEndpointMatch } from '@objectstack/spec/contracts';
 import type { InstalledManifestEntry } from './local-manifest-source.js';
-import { listOpenAddresses, openAddressesAtInstall, recordOpenAddresses, type InstalledOpenAddress } from './marketplace-install-local-open-addresses.js';
+import {
+    listOpenAddresses, openAddressesAtInstall, openAddressesOfPackages, recordOpenAddresses, type InstalledOpenAddress,
+} from './marketplace-install-local-open-addresses.js';
 
 const APP = 'com.qa.gamma';
 const at = (path: string) => `/api/v1/apps/gamma/${path}`;
@@ -208,5 +211,36 @@ describe('what the installed-apps listing serves', () => {
         await listOpenAddresses(ctx, [loaded(APP), loaded(MEMBER), loaded('com.qa.closed')]);
         expect(matchEndpoint).toHaveBeenCalledTimes(3);
         expect(getAllPackages).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe('the exported question, for a host with no install-local ledger', () => {
+    const registry = {
+        getAllPackages: () => [
+            { manifest: { id: APP, apis: [api('gamma_open', 'open', false), api('gamma_lost', 'lost', false), api('gamma_items', 'items', true)] } },
+            { manifest: { id: 'com.qa.other', apis: [api('other_open', 'other', false)] } },
+        ],
+    };
+    const endpoint = (name: string, path: string, authRequired: boolean) =>
+        ({ endpoint: { ...api(name, path), authRequired }, params: {} }) as unknown as ApiEndpointMatch;
+    const served: Record<string, ApiEndpointMatch> = {
+        [at('open')]: endpoint('gamma_open', 'open', false),
+        [at('lost')]: endpoint('zzz_booted', 'lost', false),
+        [at('items')]: endpoint('gamma_items', 'items', true),
+        [at('other')]: endpoint('other_open', 'other', false),
+    };
+    const metadata = { matchEndpoint: async ({ path }: { path: string }) => served[path] };
+
+    it('lists the endpoint that is served without a sign-in; not one that lost its route, needs a sign-in or is another package\'s', async () => {
+        expect(await openAddressesOfPackages(metadata, registry, [APP])).toEqual([listed('gamma_open', 'open')]);
+    });
+
+    it('an empty list for a package the registry does not hold', async () => {
+        expect(await openAddressesOfPackages(metadata, registry, ['com.qa.absent'])).toEqual([]);
+    });
+
+    it('rejects with what the matcher threw, so a store that cannot be read is never "none"', async () => {
+        const cause = new Error('store down');
+        await expect(openAddressesOfPackages({ matchEndpoint: async () => { throw cause; } }, registry, [APP])).rejects.toBe(cause);
     });
 });
