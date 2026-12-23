@@ -9,8 +9,9 @@
  * face and the hook face alike: a real `ObjectQL` on a real better-sqlite3
  * `SqlDriver`, behind the real `QuickJSScriptRunner` and body factories, beside
  * the runtime publish gate's verdict on the same source. What is reported
- * throws and deletes no row; what is left alone deletes, or is not this rule's
- * to answer.
+ * throws and deletes no row; what is left alone deletes, except
+ * `delete({ id, multi: true })` with a null id: the engine refuses that call,
+ * and the rule does not report it.
  *
  * The last case reads the verdict an MCP or Studio author is shown, through the
  * real protocol's `draftPublishJudgement` over a stored draft.
@@ -152,9 +153,16 @@ describe('delete(id) in a sandboxed body', () => {
     expect(await onBothFaces(args)).toEqual(both({ reported: false, threw: false, left: 'BC' }));
   }, 30_000);
 
-  // With `multi: true` a nullish stray key passes, so the call is not one that never deletes.
-  it('left alone, because it deletes when the misplaced id is null: every row in scope', async () => {
-    expect(await onBothFaces('{ id: none, multi: true }')).toEqual(both({ reported: false, threw: false, left: '' }));
+  // With no condition beside it, a nullish stray key on a `multi: true` delete is refused, not read as every row.
+  it('left alone, and the engine refuses it: a misplaced id that is null, beside `multi`', async () => {
+    const args = '{ id: none, multi: true }';
+    expect(await onBothFaces(args)).toEqual(both({ reported: false, threw: true, left: 'ABC' }));
+    for (const face of ['action', 'hook'] as const) {
+      const { engine, id } = await boot();
+      const refusal = await run(face, engine, id, sourceOf(args, face));
+      expect(refusal, face).toMatchObject({ code: 'INVALID_FILTER', status: 400 });
+      expect(refusal?.message, face).toContain(`'id' is null on a multi: true delete`);
+    }
   }, 30_000);
 
   it('reports no key the engine lists as legal for delete', async () => {
