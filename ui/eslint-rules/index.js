@@ -12,6 +12,8 @@ import noUnpairedBadgeColorClasses from './no-unpaired-badge-color-classes.js';
 import noUnusedImports from './no-unused-imports.js';
 import noLineAddressInTestName from './no-line-address-in-test-name.js';
 import noBareNodeSlotGuard from './no-bare-node-slot-guard.js';
+import noFixedSleepInTest from './no-fixed-sleep-in-test.js';
+import noReadOnceAfterFind from './no-read-once-after-find.js';
 
 export default {
   rules: {
@@ -26,5 +28,7 @@ export default {
     'no-unused-imports': noUnusedImports,
     'no-line-address-in-test-name': noLineAddressInTestName,
     'no-bare-node-slot-guard': noBareNodeSlotGuard,
+    'no-fixed-sleep-in-test': noFixedSleepInTest,
+    'no-read-once-after-find': noReadOnceAfterFind,
   },
 };
