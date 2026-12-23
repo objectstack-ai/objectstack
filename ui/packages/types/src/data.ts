@@ -787,6 +787,15 @@ export interface DataSource<T = any> {
   prefetchRecordPage?(resource: string, id: string, request: RecordPageRequest): void | Promise<void>;
 
   /**
+   * The last few list answers this data source holds, so a list the reader
+   * returns to shows its rows at once while it reads them again
+   * (objectstack#43826). See {@link HeldListReads}.
+   *
+   * Optional: a list over a data source without it loads as a first visit does.
+   */
+  readonly heldListReads?: HeldListReads;
+
+  /**
    * One page of the comment threads on the records a list filter selects
    * (objectstack#39085): `POST /api/v1/comments/threads/query`, its request
    * and answer the spec's `CommentThreadsQueryRequest` /
@@ -1553,6 +1562,64 @@ export interface ExportDownloadRequest {
   limit?: number;
   /** Whether to write a header row (csv / xlsx). Default true. */
   includeHeaders?: boolean;
+}
+
+/** Which list answer: the object, the exact request, and who is reading. */
+export interface HeldListAsk {
+  /** The object the request reads. */
+  resource: string;
+  /** Everything that decides the answer: filter, sort, search, page, columns. */
+  request: Readonly<Record<string, unknown>>;
+  /**
+   * The reader's permissions, compared by identity: a list passes the value
+   * `usePermissions()` answers, one object per user, organization and grants.
+   */
+  scope: object;
+}
+
+/** When an answer was asked for, and the writes that had landed by then. */
+export interface HeldListMark {
+  /** Milliseconds since the epoch. */
+  at: number;
+  writes: number;
+}
+
+/** One held list answer. */
+export interface HeldListAnswer {
+  /** The rows, in order: every window the list had loaded. */
+  rows: readonly unknown[];
+  /** The match total the server reported, `null` when it reported none. */
+  total: number | null;
+  /** How many rows the request asked for. */
+  asked: number;
+  /** Did the answer fill what was asked, so that more rows may follow? */
+  full: boolean;
+  mark: HeldListMark;
+}
+
+/**
+ * The list answers a data source holds, in memory only, for a few minutes
+ * (objectstack#43826). The holder keeps them behind no write made through it:
+ * a changed record shows its new values, a deleted one is gone, and an answer
+ * a write cannot be settled on is dropped.
+ */
+export interface HeldListReads {
+  /** Take before asking the server; goes with the answer to {@link hold}. */
+  mark(): HeldListMark;
+  /** Hold an answer. One asked before a write that has landed since is not held. */
+  hold(ask: HeldListAsk, answer: HeldListAnswer): void;
+  /** The held answer of this very ask, or `undefined`. */
+  take(ask: HeldListAsk): HeldListAnswer | undefined;
+  /**
+   * Hear of the writes that went past this data source (a server action, a
+   * flow): pass the subscribe function of the host's change bus. Asked again,
+   * it does nothing. Nothing is held before the first call.
+   */
+  follow(subscribe: (hear: (change: { objectName: string; recordId?: string }) => void) => unknown): void;
+  /** Drop the held answer of this very ask: the server has refused the request. */
+  drop(ask: HeldListAsk): void;
+  /** Drop every held answer. */
+  clear(): void;
 }
 
 /**
