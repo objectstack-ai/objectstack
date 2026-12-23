@@ -19,6 +19,10 @@
  * `window.confirm` and the editor's locale hook are replaced.
  */
 
+// First loads of the source's dynamic imports, paid here at collection (`check:test-source-alias`).
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
+import '@objectstack/formula/eval-permissions';
 import '@testing-library/jest-dom/vitest';
 // The source under test reaches a dynamic import of this module: its first load is paid here, at collection, never inside a case's clock (`check:test-source-alias`).
 import '@objectstack/lint';
