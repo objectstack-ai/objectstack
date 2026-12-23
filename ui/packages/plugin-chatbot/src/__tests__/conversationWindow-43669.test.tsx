@@ -318,7 +318,7 @@ describe('a read whose store is behind the stream (objectstack#43669)', () => {
     update({ history: HISTORY, conversationRead: read('r3', { readAt: Date.now() - 1000, messages: rowsOf(turnId, { reason: 'refused' }) }) });
     expect(under()).toBe('Second question');
     turns.push({ first: [windowPart({ firstMessageId: 'r4' })], breaks: true });
-    act(() => held.chat.reload());
+    act(() => void held.chat.reload());
     await waitFor(() => expect(sent).toHaveLength(2));
     await waitFor(() => expect(held.chat.isLoading).toBe(false));
     expect(sent[1]).toMatchObject({ turnId });
