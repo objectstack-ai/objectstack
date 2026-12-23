@@ -26,8 +26,9 @@
  * existing {@link SchemaForm}. Adding a new view type or config prop to the
  * spec therefore flows through automatically — zero code changes here.
  *
- * {@link writeViewBody} sits here too: which settings belong to which view
- * type, and whether they are finished, is read off the same schemas.
+ * {@link writeViewBody} sits here too, for the inspector and the Details form:
+ * which settings belong to which view type, and whether they are finished, is
+ * read off the same schemas.
  */
 
 import { z } from 'zod';
@@ -178,7 +179,7 @@ function sameJson(a: unknown, b: unknown): boolean {
 }
 
 /**
- * The view body after an inspector edit took it from `prev` to `next`.
+ * The view body after an edit took it from `prev` to `next`.
  *
  * When the edit changes the view's type, the settings of the type it leaves
  * stay in the body if the author did not touch them or finished them: a view
