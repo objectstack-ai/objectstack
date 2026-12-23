@@ -453,7 +453,7 @@ const ELEMENT_API_NO_CREDENTIALS = API_READ_NO_CREDENTIALS;
  *
  * The one other door that takes this schema by reference, a navigation
  * entry's `dataSource` (`app.zod.ts`), draws nothing for its binding: it reads
- * `data` in its `visible` alone, so `face` changes nothing there, and the key
+ * `data` in its `visible` and its `recordId` alone, so `face` changes nothing there, and the key
  * says so.
  *
  * ## Why `ElementDataSourceSchema` is unchanged
