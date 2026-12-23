@@ -231,6 +231,7 @@ describe('a page whose first load met a system that never started (objectstack#4
     server.answer = up;
     await pulse();
     await waitFor(() => expect(server.sent.length).toBeGreaterThan(readsBefore));
+    // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- proves that no late answer replaces the text
     await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
     expect((screen.getAllByRole('textbox')[0] as HTMLInputElement).value).toBe('Regional lead');
   });
