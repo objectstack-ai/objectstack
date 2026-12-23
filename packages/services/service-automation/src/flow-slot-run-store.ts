@@ -23,6 +23,7 @@
  */
 
 import type { RunRecord, SuspendedRun, SuspendedRunStore } from './engine.js';
+import { bindCalledRunMarks, calledRunMarksOf } from './called-run-mark.js';
 
 /** How the view maps a key to the stored pair and back. */
 export interface FlowSlotRunCoordinates {
@@ -76,14 +77,18 @@ export function flowSlotRunStore(inner: SuspendedRunStore, coordinates: FlowSlot
         },
         loadTerminal: (store) => async (runId: string) => read(await store.loadTerminal!(runId)),
     };
-    return new Proxy(inner, {
+    const view = new Proxy(inner, {
         get(target, property, receiver) {
             const value = Reflect.get(target, property, receiver);
-            const view = views[property as keyof SuspendedRunStore];
-            if (view === undefined || typeof value !== 'function') {
+            const member = views[property as keyof SuspendedRunStore];
+            if (member === undefined || typeof value !== 'function') {
                 return typeof value === 'function' ? value.bind(target) : value;
             }
-            return view(target);
+            return member(target);
         },
     });
+    // The marks the store keeps are the view's too; a mark row names its flow as every stored row does.
+    const marks = calledRunMarksOf(inner);
+    if (marks) bindCalledRunMarks(view, { ...marks, take: (run) => marks.take(toStored(run, coordinates)) });
+    return view;
 }
