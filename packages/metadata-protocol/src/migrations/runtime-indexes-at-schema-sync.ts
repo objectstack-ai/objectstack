@@ -45,6 +45,7 @@ import {
 } from './activation-ledger-packageless-index.js';
 import {
     NOTIFICATION_PREFERENCE_IDENTITY_INDEX_NAME,
+    NOTIFICATION_PREFERENCE_MARIADB_GUARD,
     NOTIFICATION_PREFERENCE_TABLE,
     buildNotificationPreferenceIdentityIndexSql,
     ensureNotificationPreferenceIdentityIndex,
@@ -52,16 +53,21 @@ import {
 import {
     isSchemaDdlHeldBackForTable,
     logProblem,
+    mariaDbEmptyKeyGuardRowScope,
     readFunctionalKeyObstacle,
     readIndexStanding,
     resolveIndexSeamForTable,
+    takesMariaDbEmptyKeyGuard,
     type IndexExec,
     type IndexMigrationLogger,
     type IndexStanding,
+    type MariaDbEmptyKeyGuard,
     type PartialIndexStatus,
+    type RuntimeIndexForm,
 } from './partial-index-probe.js';
 import {
     SEAM_NO_ANSWER_DETAIL,
+    buildIndexPresenceSql,
     buildTablePresenceSql,
     catalogFamilyOf,
     isResultSet,
@@ -70,6 +76,7 @@ import {
 } from './read-probe.js';
 import {
     SYS_SETTING_IDENTITY_INDEX_NAME,
+    SYS_SETTING_MARIADB_GUARD,
     SYS_SETTING_TABLE,
     buildSysSettingIdentityIndexSql,
     ensureSysSettingIdentityIndex,
@@ -86,26 +93,40 @@ interface RuntimeIndexMigration {
     standing: (exec: IndexExec, client?: string) => Promise<IndexStanding>;
     /** [#43078] Why this server can never build it, when it cannot (`readFunctionalKeyObstacle`). */
     obstacle?: (exec: IndexExec, client?: string) => Promise<string | undefined>;
+    /** [#43181] What MariaDB builds beside the declared index, where it cannot tighten that one. */
+    mariaDbGuard?: MariaDbEmptyKeyGuard;
     /** What is not enforced when the build throws, for the one line that says so. */
     unenforced: string;
 }
 
-/** Standing for a key that REPLACES the declared index under its own name, so the definition is what answers. */
+/**
+ * Standing for a key that REPLACES the declared index under its own name, so the
+ * definition is what answers. [#43181] On MariaDB nothing is replaced, and the
+ * guard's own name is what answers.
+ */
 function tighterForm(
     table: string,
     indexName: string,
     buildSql: (indexName: string, client?: string) => string,
+    guard: MariaDbEmptyKeyGuard,
 ): RuntimeIndexMigration['standing'] {
-    return (exec, client) => readIndexStanding(exec, { table, indexName, wantedSql: buildSql(indexName, client), client });
+    return async (exec, client) =>
+        (await takesMariaDbEmptyKeyGuard(exec, client))
+            ? ownNameStanding(exec, buildIndexPresenceSql(table, guard.indexName, client))
+            : readIndexStanding(exec, { table, indexName, wantedSql: buildSql(indexName, client), client });
 }
 
-/** The two NULL-safe keys are functional key parts on the MySQL family, and one plain statement elsewhere. */
-const functionalKeyObstacle: RuntimeIndexMigration['obstacle'] = async (exec, client) =>
-    catalogFamilyOf(client) === 'mysql' ? readFunctionalKeyObstacle(exec) : undefined;
+/**
+ * The two NULL-safe keys are functional key parts on MySQL, a guard beside the
+ * declared index on MariaDB 10.3 and later, and one plain statement elsewhere.
+ */
+const nullSafeKeyObstacle: RuntimeIndexMigration['obstacle'] = async (exec, client) =>
+    catalogFamilyOf(client) !== 'mysql' || (await takesMariaDbEmptyKeyGuard(exec, client))
+        ? undefined
+        : readFunctionalKeyObstacle(exec);
 
-/** Standing for the ledger's index, whose own name nothing else holds, so the name is what answers. */
-async function ledgerIndexStanding(exec: IndexExec, client?: string): Promise<IndexStanding> {
-    const sql = buildActivationLedgerPackagelessIndexPresenceSql(client);
+/** Standing for an index whose own name nothing else holds, so the name is what answers. */
+async function ownNameStanding(exec: IndexExec, sql: string | undefined): Promise<IndexStanding> {
     if (sql === undefined) return { verdict: 'unreadable', detail: 'there is no catalog statement for this dialect' };
     try {
         const result = await exec(sql);
@@ -120,8 +141,9 @@ const MIGRATIONS: readonly RuntimeIndexMigration[] = [
     {
         table: SYS_SETTING_TABLE,
         ensure: ensureSysSettingIdentityIndex,
-        standing: tighterForm(SYS_SETTING_TABLE, SYS_SETTING_IDENTITY_INDEX_NAME, buildSysSettingIdentityIndexSql),
-        obstacle: functionalKeyObstacle,
+        standing: tighterForm(SYS_SETTING_TABLE, SYS_SETTING_IDENTITY_INDEX_NAME, buildSysSettingIdentityIndexSql, SYS_SETTING_MARIADB_GUARD),
+        obstacle: nullSafeKeyObstacle,
+        mariaDbGuard: SYS_SETTING_MARIADB_GUARD,
         unenforced:
             'the NULL-safe index that enforces the declared row identity on tenant and global settings rows ' +
             '(user_id NULL there)',
@@ -133,8 +155,10 @@ const MIGRATIONS: readonly RuntimeIndexMigration[] = [
             NOTIFICATION_PREFERENCE_TABLE,
             NOTIFICATION_PREFERENCE_IDENTITY_INDEX_NAME,
             buildNotificationPreferenceIdentityIndexSql,
+            NOTIFICATION_PREFERENCE_MARIADB_GUARD,
         ),
-        obstacle: functionalKeyObstacle,
+        obstacle: nullSafeKeyObstacle,
+        mariaDbGuard: NOTIFICATION_PREFERENCE_MARIADB_GUARD,
         unenforced:
             'the NULL-safe index that allows one admin-global default (an empty User) per topic and channel in an ' +
             'organization',
@@ -142,7 +166,7 @@ const MIGRATIONS: readonly RuntimeIndexMigration[] = [
     {
         table: ACTIVATION_LEDGER_TABLE,
         ensure: ensureActivationLedgerPackagelessIndex,
-        standing: ledgerIndexStanding,
+        standing: (exec, client) => ownNameStanding(exec, buildActivationLedgerPackagelessIndexPresenceSql(client)),
         unenforced: 'the index that keeps one row per (metadata_type, name) among rows naming no package',
     },
 ];
@@ -185,6 +209,21 @@ export async function readRuntimeIndexObstacle(
     client?: string,
 ): Promise<string | undefined> {
     return MIGRATIONS.find((m) => m.table === table)?.obstacle?.(exec, client);
+}
+
+/**
+ * [#43181] The index this server gets on the table when it is NOT the one the
+ * preflight describes: MariaDB's guard, which stands beside the declared index
+ * under its own name. `undefined` everywhere else.
+ */
+export async function readRuntimeIndexForm(
+    exec: IndexExec,
+    table: string,
+    client?: string,
+): Promise<RuntimeIndexForm | undefined> {
+    const guard = MIGRATIONS.find((m) => m.table === table)?.mariaDbGuard;
+    if (!guard || !(await takesMariaDbEmptyKeyGuard(exec, client))) return undefined;
+    return { index: guard.indexName, keyParts: [...guard.keyColumns], rowScope: mariaDbEmptyKeyGuardRowScope(guard) };
 }
 
 /**

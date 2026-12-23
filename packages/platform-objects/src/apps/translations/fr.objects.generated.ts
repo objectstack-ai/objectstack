@@ -3101,7 +3101,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       display_title: {
         label: "Titre",
-        help: "Titre de l’enregistrement : le rôle projeté et l’utilisateur auquel il est accordé (calculé à la lecture)"
+        help: "Titre de l’enregistrement : l’ensemble d’autorisations et l’utilisateur auquel il est accordé (calculé à la lecture)"
       },
       connection_id: {
         label: "ID de connexion"
@@ -3130,8 +3130,8 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         help: "Valeur de l’attribut source, lorsque la nature de la source en porte une"
       },
       role: {
-        label: "Rôle",
-        help: "Le rôle/droit projeté sur l’utilisateur"
+        label: "Ensemble d’autorisations",
+        help: "L’ensemble d’autorisations que la correspondance du groupe accorde à l’utilisateur, désigné par son nom"
       },
       grant_key: {
         label: "Clé d’octroi",

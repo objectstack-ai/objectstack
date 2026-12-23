@@ -29,6 +29,9 @@
  *    containing `%` resolve unchanged; a declared encoding that does not hold
  *    is refused `400 VALIDATION_FAILED` before the token is looked up, never
  *    compared raw;
+ *  - a password sent to the mint is a non-empty string, or the mint is refused
+ *    `400 VALIDATION_FAILED` and no link is stored; absent or `null` asks for
+ *    none;
  *  - both public routes answer `Cache-Control: no-store` and
  *    `Vary: X-Share-Password, X-Share-Password-Encoding` on every outcome, and
  *    the authenticated routes do not;
@@ -778,5 +781,44 @@ describe.concurrent('[#21839] the public routes are never cached', () => {
     const res = await drive(http, `GET ${B}`);
     expect(res.headers['Cache-Control']).toBeUndefined();
     expect(res.headers.Vary).toBeUndefined();
+  });
+});
+
+describe.concurrent('a password sent to the mint is a non-empty string', () => {
+  const linksOf = async (engine: any): Promise<Row[]> =>
+    engine.getDriver('sys_share_link').find('sys_share_link', {});
+  const mint = (http: MockHttp, extra: Row) =>
+    drive(http, `POST ${B}`, { body: { object: 'pin_doc', recordId: 'doc_1', ...extra } });
+
+  it('refuses any other value 400 VALIDATION_FAILED at the route, and stores no link', async () => {
+    const { engine, http } = await boot();
+    for (const password of ['', 0, 12345678, false, true, [], ['secret'], {}]) {
+      const res = await mint(http, { password });
+      expect(res.status, JSON.stringify(password)).toBe(400);
+      expect(res.body?.error?.code, JSON.stringify(password)).toBe('VALIDATION_FAILED');
+    }
+    expect(await linksOf(engine)).toEqual([]);
+  });
+
+  it('refuses it at the service too, for a system caller included', async () => {
+    const { engine, service } = await boot();
+    for (const context of [CREATOR, { isSystem: true, tenantId: SEED_ORG }]) {
+      await expect(
+        service.createLink({ object: 'pin_doc', recordId: 'doc_1', password: '' }, context as never),
+      ).rejects.toMatchObject({ status: 400, code: 'VALIDATION_FAILED' });
+    }
+    expect(await linksOf(engine)).toEqual([]);
+  });
+
+  it('mints an open link for an absent or null password, and a protected one for a non-empty string', async () => {
+    const { engine, http } = await boot();
+    for (const extra of [{}, { password: null }]) {
+      const open = await mint(http, extra);
+      expect(open.status, JSON.stringify(extra)).toBe(201);
+      expect(await storedHash(engine, open.body.data.id), JSON.stringify(extra)).toBeNull();
+    }
+    const locked = await mint(http, { password: PASSWORD });
+    expect(locked.status).toBe(201);
+    expect(await storedHash(engine, locked.body.data.id)).not.toBeNull();
   });
 });

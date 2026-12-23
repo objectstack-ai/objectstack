@@ -69,7 +69,7 @@ import type { ProtocolHost } from './protocol-host.js';
 import type { RuntimeAuthoringIssue } from './runtime-authoring-gate.js';
 import { clientFacingFailureText } from './protocol-client-failures.js';
 import { declinesLeftoverDocRow, type LeftoverDocRegistry, recordPackagelessDocRow, SEALED_SIBLING_TYPES } from './protocol-leftover-doc-heal.js';
-import { isOwnPackageItemRow, isOwnPackageItemType } from './protocol-own-package-item.js';
+import { declaresOverride, isOwnPackageItemRow, isOwnPackageItemType } from './protocol-own-package-item.js';
 import { followLentEnvelope, forgetLentEnvelope, LENT_ENVELOPE_TYPES, recordDeclinedViewRow, recordLentEnvelope } from './protocol-lent-envelope-heal.js';
 // [#29985 codemod] `ObjectStackProtocolImplementation` here is `ObjectStackProtocolImplementationStatics` (imported AS the class): forwarders to its statics (#30147).
 import { ObjectStackProtocolImplementationStatics as ObjectStackProtocolImplementation } from './protocol.js';
@@ -1136,8 +1136,13 @@ export class ProtocolRegistryHydrationFacet {
         // ships the name beside, with no claim on that package) is judged by
         // no holder: it wears no shipper's envelope, takes its own package's
         // overlay slot below, and so never stands in a shipper's slot.
+        // [#42773, ADR-0150 D4] A FLOW no package ships is its package's own
+        // item too: two writable packages may each store one of the name, and
+        // in the one bare slot the last row read dropped the other, so one of
+        // the two flows never ran. A row declaring `overrides` is no own item.
         const ownItem = scoped && boundPackageOf(options.packageId) !== undefined
-            && isOwnPackageItemRow(host.engine, canonicalType, rowName, { package_id: options.packageId, metadata: data }, rowShippers);
+            && (isOwnPackageItemRow(host.engine, canonicalType, rowName, { package_id: options.packageId, metadata: data }, rowShippers)
+                || (canonicalType === 'flow' && rowShippers?.size === 0 && !declaresOverride(data)));
         const judged = scoped && !ownItem && judgesRowHolder(canonicalType);
         const pairHolder = judged
             ? pairRowEnvelopeHolder(registry, canonicalType, options.packageId, rowName, data)

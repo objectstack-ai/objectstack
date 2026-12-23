@@ -11,7 +11,9 @@
  * and a stored run resumes on the slot `(flow_name, flow_package)` names — on
  * no other package's flow of that name. A row that names no package (an
  * environment-authored flow, a row written before the column was stamped)
- * reads as the bare name, as before.
+ * reads as the bare name, as before. [#42773] Where two packages hold the name,
+ * the bare name is neither's: such a row reads as the one flow whose body it
+ * ran (`flow_checksum`), and as no flow when none or more than one is that body.
  *
  * The view is transparent where it can be: a record whose key is its name and
  * whose flow no package holds passes through unchanged, and an optional
@@ -26,8 +28,8 @@ import type { RunRecord, SuspendedRun, SuspendedRunStore } from './engine.js';
 export interface FlowSlotRunCoordinates {
     /** The stored `(name, package)` of the run of the flow filed under `key`. */
     readonly stored: (key: string, flowPackage: string | undefined) => { flowName: string; flowPackage?: string };
-    /** The key a stored `(name, package)` names now. */
-    readonly key: (flowName: string, flowPackage: string | undefined) => string;
+    /** The key a stored `(name, package)` names now; `flowChecksum` is the body the run ran, where recorded. */
+    readonly key: (flowName: string, flowPackage: string | undefined, flowChecksum: string | undefined) => string;
 }
 
 function toStored<T extends { flowName: string; flowPackage?: string }>(record: T, coordinates: FlowSlotRunCoordinates): T {
@@ -37,8 +39,8 @@ function toStored<T extends { flowName: string; flowPackage?: string }>(record: 
     return { ...rest, flowName: stored.flowName, ...(stored.flowPackage ? { flowPackage: stored.flowPackage } : {}) } as T;
 }
 
-function fromStored<T extends { flowName: string; flowPackage?: string }>(record: T, coordinates: FlowSlotRunCoordinates): T {
-    const key = coordinates.key(record.flowName, record.flowPackage);
+function fromStored<T extends { flowName: string; flowPackage?: string; flowChecksum?: string }>(record: T, coordinates: FlowSlotRunCoordinates): T {
+    const key = coordinates.key(record.flowName, record.flowPackage, record.flowChecksum);
     return key === record.flowName ? record : { ...record, flowName: key };
 }
 

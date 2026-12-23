@@ -40,7 +40,7 @@ import { isPhoneViewportNow, usePhoneViewport } from '../hooks/usePhoneViewport.
 import { PhoneAppHome } from '../layout/PhoneAppHome.js';
 import { servedObjectLabel, servedObjectPluralLabel } from '../hooks/servedObjectLabel.js';
 import { RECORD_DRAWER_PARAM, RECORD_FORM_PARAM, RECORD_FORM_OBJECT_PARAM, RECORD_FORM_LINK_PARAM } from '../urlParams.js';
-import { appAddressSegment, appRouteSegment, canonicalAppPathname, matchAppBySegment } from '../utils/appRoute.js';
+import { appAddressSegment, appIdentityKey, appRouteSegment, canonicalAppPathname, matchAppBySegment } from '../utils/appRoute.js';
 import { resolveHref, type NavTemplateContext } from '@object-ui/layout';
 import type { FormField, NavigationItem } from '@object-ui/types';
 
@@ -494,6 +494,9 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
   // the same app, and the recent-items tracker below matches it against the URL
   // (objectui#11818).
   const appSegment = appAddressSegment(apps, matchedApp) ?? appName ?? appRouteSegment(activeApp);
+  // objectstack#43614 — the key the shell knows the open app by: its name, or
+  // its address where another package's app has the same name.
+  const activeAppKey = appIdentityKey(apps, activeApp);
 
   // objectstack#27627 — entering an app loads its metadata bundle, and
   // re-entering it revalidates the one held (`loadAppBundle`): from then on the
@@ -1165,7 +1168,7 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
   // page joins it when it mounts (`useRecordRouteFirstPaint`).
   useRecordRouteFirstPaint({
     dataSource,
-    appKey: typeof activeApp?.name === 'string' ? activeApp.name : undefined,
+    appKey: activeAppKey,
     record: recordRoute,
     objects: allObjects,
     routeObject,
@@ -1775,7 +1778,7 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
       {/* objectstack#41776 — an activity row's AI employee run links to the agent's Runs tab, for an author. */}
       <AgentRunLinkHost>
       <ConsoleLayout
-        activeAppName={activeApp.name}
+        activeAppName={activeAppKey ?? activeApp.name}
         activeApp={activeApp}
         onAppChange={handleAppChange}
         objects={allObjects}
@@ -2169,6 +2172,12 @@ function carryQueryOntoLanding(target: string, search: string, hash: string): st
 }
 
 /**
+ * Stands in for a record id a pending read has not answered yet, in the app
+ * root's undecided landing only (objectstack#41604). Never navigated to.
+ */
+const PENDING_RECORD_ID = '-';
+
+/**
  * The app root (`/apps/:appName`): navigates to the app's landing, or says the
  * member has nothing here.
  *
@@ -2216,6 +2225,8 @@ function AppRootLanding({
   canonicalRoot: string | null;
 }) {
   const gates = useNavMemberGates();
+  // objectstack#41604 — an entry's own bound value gives its `recordId`'s `{data}`.
+  const landingCtx: NavTemplateContext = { ...ctx, entryData: gates.entryData };
   const location = useLocation();
   // objectstack#35881 — on a phone the app's root is the app's home: its whole
   // menu, drawn by the sidebar into this page (`PhoneAppHome`), rather than a
@@ -2253,7 +2264,7 @@ function AppRootLanding({
     app,
     [navigation, ...shownApp.areas.map((area) => area.navigation)],
     gates.evaluateVisibility,
-    ctx,
+    landingCtx,
   );
   // objectui#13097 — the same questions, as if every pending read showed its
   // entry. A different answer means a pending read is still deciding it.
@@ -2266,7 +2277,13 @@ function AppRootLanding({
     app,
     [undecided, ...undecidedApp.areas.map((area) => area.navigation)],
     gates.evaluateVisibility,
-    ctx,
+    // A record a pending read has not named yet is still a landing of its own:
+    // without the stand-in it would have no route, and the root would land on
+    // the next entry before the read answers.
+    {
+      ...ctx,
+      entryData: (item) => (gates.readEntry(item).status === 'pending' ? PENDING_RECORD_ID : gates.entryData(item)),
+    },
   );
   // objectstack#35881 — a phone never redirects to an entry: the menu is the
   // page. An app that shows this member no entry, now or once its pending

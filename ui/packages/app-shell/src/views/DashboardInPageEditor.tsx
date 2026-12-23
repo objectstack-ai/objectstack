@@ -530,6 +530,8 @@ export function dashboardRefusalDetail(
 
 /** One dashboard page under the design mode. */
 export interface DashboardInPageEdit {
+  /** The gate lets this principal design the dashboard's package, the mode on or off (objectstack#42831: who the customization mark is for). */
+  authoring: boolean;
   /** Outside the mode, the header's Edit is offered: the gate lets this principal in, and the mode can be on here. */
   offered: boolean;
   /** Under the mode, the dashboard is drawn editable: selected, checked, and not refused. */
@@ -556,6 +558,12 @@ export interface DashboardInPageEdit {
   revealFilters: boolean;
   /** Enter the mode with this dashboard selected; `false` when the mode refuses (it says why). */
   open: () => boolean;
+  /**
+   * objectstack#42831 — the stored dashboard was replaced outside this edit
+   * (the shipped one restored): the staged change, made over the replaced
+   * document, is dropped, and the dashboard is opened again.
+   */
+  reopen: () => void;
   patch: (patch: Record<string, unknown>) => void;
   select: (next: MetadataSelection | null) => void;
   addCard: (type: string) => void;
@@ -711,7 +719,14 @@ export function useDashboardInPageEdit({
     [enterOpening, name],
   );
 
+  const unstage = change.unstage;
+  const reopen = React.useCallback(() => {
+    unstage();
+    setGeneration((g) => g + 1);
+  }, [unstage]);
+
   return {
+    authoring: gated,
     offered: gated && !!mode && mode.available && !mode.active,
     editing,
     refusal: selected && item !== null ? refusal.reason : null,
@@ -724,6 +739,7 @@ export function useDashboardInPageEdit({
     selection: editing ? selection : null,
     revealFilters,
     open,
+    reopen,
     patch: React.useCallback((p: Record<string, unknown>) => update((doc) => ({ ...doc, ...p })), [update]),
     select: setSelection,
     addCard: React.useCallback(

@@ -3101,7 +3101,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       display_title: {
         label: "제목",
-        help: "레코드 제목: 투영된 역할과 부여받은 사용자(읽을 때 계산)"
+        help: "레코드 제목: 권한 세트와 부여받은 사용자(읽을 때 계산)"
       },
       connection_id: {
         label: "연결 ID"
@@ -3130,8 +3130,8 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         help: "출처 유형에 값이 있는 경우 출처 속성 값"
       },
       role: {
-        label: "역할",
-        help: "사용자에게 투영된 역할/권한"
+        label: "권한 세트",
+        help: "그룹 매핑이 사용자에게 부여하는 권한 세트(이름으로 기록)"
       },
       grant_key: {
         label: "부여 키",

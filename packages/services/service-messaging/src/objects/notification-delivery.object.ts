@@ -235,6 +235,17 @@ export const NotificationDelivery = ObjectSchema.create({
         last_attempted_at: Field.number({ label: 'Last Attempted At (ms)' }),
         error: Field.textarea({ label: 'Error' }),
 
+        // The record-change chain this delivery was enqueued in, as
+        // `sys_http_delivery.record_change_chain` keeps it for an HTTP call.
+        record_change_chain: Field.json({
+            label: 'Record Change Chain',
+            required: false,
+            hidden: true,
+            description:
+                'How many record-change flow runs led to this delivery, and the newest of them. '
+                + 'Empty when no such run did.',
+        }),
+
         // Builtin audit columns: the SQL driver provisions `created_at` /
         // `updated_at` as native TIMESTAMP columns (Postgres/MySQL), so they are
         // declared `datetime` and written as `Date`s — a bare epoch-ms number is

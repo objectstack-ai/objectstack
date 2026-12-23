@@ -3101,7 +3101,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       display_title: {
         label: "العنوان",
-        help: "عنوان السجل: الدور المُسقَط والمستخدم الممنوح له (يُحسب عند القراءة)"
+        help: "عنوان السجل: مجموعة الأذونات والمستخدم الممنوحة له (يُحسب عند القراءة)"
       },
       connection_id: {
         label: "معرّف الاتصال"
@@ -3130,8 +3130,8 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
         help: "قيمة سمة المصدر، عندما يحمل نوع المصدر قيمة"
       },
       role: {
-        label: "الدور",
-        help: "الدور/الاستحقاق المُسقَط على المستخدم"
+        label: "مجموعة الأذونات",
+        help: "مجموعة الأذونات التي يمنحها ربط المجموعة للمستخدم، مسجَّلة باسمها"
       },
       grant_key: {
         label: "مفتاح المنح",

@@ -62,6 +62,26 @@ describe('lastOpenedByApp (objectui#12601)', () => {
     expect(opened.size).toBe(0);
   });
 
+  it('keeps one time per app when two packages\' apps share a name (objectstack#43614)', () => {
+    const a = { name: 'sales', _packageId: 'com.vendor.a' };
+    const b = { name: 'sales', _packageId: 'com.vendor.b' };
+    const opened = lastOpenedByApp(
+      [a, b, OPS],
+      [
+        visit('/apps/com.vendor.a/lead', '2026-10-14T10:00:00.000Z'),
+        visit('/apps/com.vendor.b/lead', '2026-10-16T08:00:00.000Z'),
+        visit('/apps/ops/dashboard/sla', '2026-10-15T09:00:00.000Z'),
+      ],
+    );
+    expect(opened).toEqual(
+      new Map([
+        ['com.vendor.a', '2026-10-14T10:00:00.000Z'],
+        ['com.vendor.b', '2026-10-16T08:00:00.000Z'],
+        ['ops', '2026-10-15T09:00:00.000Z'],
+      ]),
+    );
+  });
+
   it('CONTROL — the same entries under a known app do name it', () => {
     const opened = lastOpenedByApp([CRM, OPS], [visit('/apps/ops/dashboard/sla', '2026-10-16T08:00:00.000Z')]);
     expect(opened.get('ops')).toBe('2026-10-16T08:00:00.000Z');

@@ -43,7 +43,7 @@ import { useObjectTranslation } from '@object-ui/i18n';
 import { addAppEntryClick, useAddAppEntries, useMayAddApp, type AddAppEntry } from '../../hooks/useAddAppEntries.js';
 import { useServedAppLabel } from '../../hooks/useServedAppLabel.js';
 import { usePhoneViewport } from '../../hooks/usePhoneViewport.js';
-import { appAddressSegment } from '../../utils/appRoute.js';
+import { appAddressSegment, appIdentityKey } from '../../utils/appRoute.js';
 import { isProductApp } from '../../utils/homePath.js';
 import { isWorkbenchApp } from '../workbenchApp.js';
 import { LauncherAppIcon } from '../home/HomeAppsStrip.js';
@@ -197,14 +197,15 @@ export function WorkbenchAllAppsPanelContent({
       {apps.map((app, index) => {
         const label = appLabel(app);
         const cell = `${firstRow + Math.floor(index / ALL_APPS_COLUMNS)}:${index % ALL_APPS_COLUMNS}`;
+        const key = appIdentityKey(routeApps as any[], app);
         return (
-          <li key={app.name} className="min-w-0">
+          <li key={key} className="min-w-0">
             <Link
               to={appHref(app)}
               title={label}
               onClick={onNavigate}
               {...{ [CELL_ATTR]: cell }}
-              data-testid={`workbench-all-apps-app-${app.name}`}
+              data-testid={`workbench-all-apps-app-${key}`}
               className={cn(DOCK_TILE_CLASSES, 'w-full outline-none focus-visible:ring-2 focus-visible:ring-ring')}
             >
               <LauncherAppIcon app={app} boxClassName={DOCK_ICON_BOX_CLASSES} glyphClassName="size-[22px]" />

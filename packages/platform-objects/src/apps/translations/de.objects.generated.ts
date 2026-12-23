@@ -3101,7 +3101,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       display_title: {
         label: "Titel",
-        help: "Datensatztitel: die projizierte Rolle und der Benutzer, dem sie zugewiesen ist (beim Lesen berechnet)"
+        help: "Datensatztitel: der Berechtigungssatz und der Benutzer, dem er zugewiesen ist (beim Lesen berechnet)"
       },
       connection_id: {
         label: "Verbindungs-ID"
@@ -3130,8 +3130,8 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         help: "Wert des Quellattributs, sofern die Quellart einen trägt"
       },
       role: {
-        label: "Rolle",
-        help: "Die auf den Benutzer projizierte Rolle bzw. Berechtigung"
+        label: "Berechtigungssatz",
+        help: "Der Berechtigungssatz, den die Gruppenzuordnung dem Benutzer gewährt, mit seinem Namen"
       },
       grant_key: {
         label: "Zuweisungsschlüssel",

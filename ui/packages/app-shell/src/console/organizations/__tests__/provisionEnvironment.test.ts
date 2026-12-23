@@ -14,7 +14,7 @@
  *     lazy onboarding gate.
  */
 
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, afterAll, beforeEach } from 'vitest';
 
 const authFetch = vi.fn();
 vi.mock('@object-ui/auth', async (importOriginal) => ({
@@ -25,7 +25,15 @@ vi.mock('../../../runtime-config', () => ({
   getCloudBase: () => '',
 }));
 
-import { provisionProductionEnvironment } from '../provisionEnvironment';
+// The `unit` project runs `isolate: false`: a file that ran earlier in the same
+// worker and loaded `provisionEnvironment` leaves a cached copy bound to the
+// REAL `createAuthenticatedFetch`, and a static import here would read that copy.
+// So the module is taken after `resetModules`, at module scope, where no
+// test or hook timeout covers the load. The reset at the end keeps the copy bound
+// to the mock from reaching the files that run after this one.
+vi.resetModules();
+const { provisionProductionEnvironment } = await import('../provisionEnvironment');
+afterAll(() => vi.resetModules());
 
 function res(status: number, body: unknown) {
   return {
