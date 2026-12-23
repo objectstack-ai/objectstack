@@ -4,7 +4,7 @@
 /**
  * fleet-write-service/build — bundle the Worker from this checkout, and say when a deployed one lags behind.
  *
- *   node scripts/pm/fleet-write-service/build.mjs                    # writes dist/worker.mjs, prints its stamp
+ *   node scripts/pm/fleet-write-service/build.mjs                    # writes the bundle (OUTFILE), prints its stamp
  *   node scripts/pm/fleet-write-service/build.mjs --check-live URL   # compare the service at URL with this checkout
  *
  * The bundle takes the validator and the op table from `scripts/pm/fleet-write/` as they stand in the checkout. The
@@ -33,7 +33,8 @@ import { isEntrypoint } from '../../invoked-as.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const REPO_ROOT = resolve(HERE, '../../..');
-export const OUTFILE = join(HERE, 'dist/worker.mjs');
+/** Outside `scripts/`: the repository's script gates walk that tree, ignored files included, and would judge the bundle. */
+export const OUTFILE = join(REPO_ROOT, 'node_modules/.cache/fleet-write-service/worker.mjs');
 const STAMP_MODULE = join(HERE, 'stamp.mjs');
 const STUBS = Object.freeze({
   child_process: join(HERE, 'stubs/node-child-process.mjs'),

@@ -1,7 +1,7 @@
 {
   // The bundle is build.mjs's output: wrangler uploads it as it is, so the stamp it carries is the one that runs.
   "name": "fleet-write-service",
-  "main": "dist/worker.mjs",
+  "main": "../../../node_modules/.cache/fleet-write-service/worker.mjs",
   "no_bundle": true,
   "compatibility_date": "2026-01-01",
   "compatibility_flags": ["nodejs_compat"],

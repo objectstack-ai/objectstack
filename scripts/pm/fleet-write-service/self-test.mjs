@@ -12,13 +12,15 @@
 
 import { createHmac } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { relative } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { fileURLToPath } from 'node:url';
 
 import { isEntrypoint } from '../../invoked-as.mjs';
 import { CLOCK_SKEW_MS, DEAD_LETTER_MS, DECLARED_DEAD_LETTER_MS } from '../fleet-write/dead-letter.mjs';
 import { RELAY_EVENT_TYPE, RELAY_REPO } from '../fleet-write/ops.mjs';
 import { fixturePayload } from '../fleet-write/validate.mjs';
-import { buildService, digestOf, lagOf } from './build.mjs';
+import { OUTFILE, buildService, digestOf, lagOf } from './build.mjs';
 import { EXIT_DIFFERENCES, EXIT_NOT_ENOUGH, LATE_AFTER_MS, compare, exitFor, parseArgs, readRuns, recordsOf, reportOf } from './compare.mjs';
 import { MAX_BODY_BYTES, handle } from './receive.mjs';
 import * as entry from './worker.mjs';
@@ -29,7 +31,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'no payload text: a planted sentence reaches no column, answer or log': 4,
   'the answer: the relay validator and its age judgement': 6,
   'storage: one row a delivery, and a failure is said': 3,
-  'the bundle: the relay sources themselves, stamped': 6,
+  'the bundle: the relay sources themselves, stamped': 7,
   'the comparison: missed, doubled, extra, late, sender, verdict': 9,
   'the comparison: coverage, input and the run list': 7,
 });
@@ -157,6 +159,8 @@ async function bundleBattery(t) {
   t('it holds the relay validator, op table and dead-letter files themselves', ['validate', 'ops', 'dead-letter'].map((name) => sources.includes(`scripts/pm/fleet-write/${name}.mjs`)), [true, true, true]);
   t('it imports built-ins of the runtime alone', [imports.length > 0, imports.filter((path) => !path.startsWith('node:') || /child_process|perf_hooks/.test(path))], [true, []]);
   t('the entry exports its handler and nothing else: the runtime refuses to start on more', Object.keys(entry), ['default']);
+  const config = readFileSync(new URL('./wrangler.jsonc', import.meta.url), 'utf8');
+  t('the deploy configuration uploads the file the build writes', config.match(/"main": "([^"]+)"/)?.[1], relative(fileURLToPath(new URL('.', import.meta.url)), OUTFILE));
   t('it carries its commit and digest', [text.includes(stamp.commit), text.includes(stamp.sourceDigest), /^[0-9a-f]{64}$/.test(stamp.sourceDigest)], [true, true, true]);
   t('one changed byte in one source changes the digest', digestOf(['a', 'b'], (path) => path) === digestOf(['b', 'a'], (path) => (path === 'a' ? 'A' : path)), false);
   const live = { service: 'fleet-write-service', commit: 'old', sourceDigest: stamp.sourceDigest };
