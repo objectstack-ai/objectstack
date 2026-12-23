@@ -7,6 +7,10 @@
  */
 
 import '@testing-library/jest-dom/vitest';
+// Loaded here, during collection: the inspector's CEL editor imports them on demand.
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
 import * as React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, cleanup, fireEvent } from '@testing-library/react';
