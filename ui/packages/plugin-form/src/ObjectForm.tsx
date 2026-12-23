@@ -830,7 +830,7 @@ const SimpleObjectForm: React.FC<{ schema: LocalizedObjectFormSchema; dataSource
   // objectstack#43805 — a create form that sits in a page clears after a save
   // and says what it created, until the next entry is started.
   const pageCreate = sitsInPage(schema, dataSource);
-  const { created, recordCreated, nextEntryStarted, once } = usePageCreate();
+  const { created, recordCreated, nextEntryStarted, userActs, once } = usePageCreate();
   const handleDirtyChange = useCallback((dirty: boolean) => {
     nextEntryStarted(dirty);
     reportDirtyChange(dirty);
@@ -1672,9 +1672,13 @@ const SimpleObjectForm: React.FC<{ schema: LocalizedObjectFormSchema; dataSource
   // grouped form kept the saved record's values while the flat one cleared
   // (objectstack#27602). A create form that sits in a page and declares neither
   // clears too, and `resetOnSuccess: false` keeps the values (objectstack#43805).
-  const resetOnSubmit = pageCreate
+  //
+  // Not while an upload runs: `handleSubmit` then writes nothing and returns,
+  // which the node would take for a save and clear an entry that was never
+  // stored. Both read the same render's gate.
+  const resetOnSubmit = !uploadGate.uploading && (pageCreate
     || schema.submitBehavior?.kind === 'continue'
-    || (!schema.submitBehavior && schema.resetOnSuccess && schema.mode === 'create');
+    || (!schema.submitBehavior && schema.resetOnSuccess && schema.mode === 'create'));
 
   const createdLine = created != null && (
     <CreatedRecordLine objectName={schema.objectName} objectSchema={objectSchema} record={created} />
@@ -1878,7 +1882,7 @@ const SimpleObjectForm: React.FC<{ schema: LocalizedObjectFormSchema; dataSource
     return (
       <UploadGateProvider gate={uploadGate}>
         <FormSectionNavContext.Provider value={sectionNav.sink}>
-        <div className="w-full @container">
+        <div className="w-full @container" {...(pageCreate ? userActs : undefined)}>
           {closedAffordanceNotice}
           {/* objectstack#35403 — the record's owner, read-only, with the host's action beside it. */}
           <FormOwnerLine
@@ -2086,6 +2090,7 @@ const SimpleObjectForm: React.FC<{ schema: LocalizedObjectFormSchema; dataSource
       <div
         className={mobileOpts?.stickyActions ? 'w-full pb-20 md:pb-0' : 'w-full'}
         data-mobile-form={mobileOpts ? 'true' : undefined}
+        {...(pageCreate ? userActs : undefined)}
       >
         {closedAffordanceNotice}
           {/* objectstack#35403 — the record's owner, read-only, with the host's action beside it. */}

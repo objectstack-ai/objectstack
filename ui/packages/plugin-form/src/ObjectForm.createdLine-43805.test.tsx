@@ -12,7 +12,7 @@
  * save, keep what they had.
  */
 import React from 'react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 const { toastSuccess, rights } = vi.hoisted(() => ({
@@ -37,7 +37,8 @@ vi.mock('@object-ui/permissions', async (importOriginal) => {
 
 import { RelatedRecordActionsProvider } from '@object-ui/react';
 import { I18nProvider } from '@object-ui/i18n';
-import { registerAllFields } from '@object-ui/fields';
+import { ComponentRegistry } from '@object-ui/core';
+import { registerAllFields, useUploadingSignal } from '@object-ui/fields';
 import { ObjectForm } from './ObjectForm';
 
 registerAllFields();
@@ -166,6 +167,106 @@ describe.each(PATHS)('a create form that sits in a page, $path (objectstack#4380
     expect(input(container, 'name').value).toBe('Alpha');
     expect(input(container, 'place').value).toBe('Roof');
     expect(line()).toBeNull();
+  });
+});
+
+/** A file field whose upload the test starts and ends, through the real signal. */
+function HeldUpload({ onChange }: { onChange?: (value: unknown) => void }) {
+  const [uploading, setUploading] = React.useState(false);
+  useUploadingSignal(uploading);
+  return (
+    <button
+      type="button"
+      data-testid="upload"
+      onClick={() => {
+        if (uploading) onChange?.('file_1');
+        setUploading(!uploading);
+      }}
+    >
+      upload
+    </button>
+  );
+}
+
+describe.each([
+  ['declares nothing', {}],
+  ['declares resetOnSuccess', { resetOnSuccess: true }],
+])('Create pressed while a file uploads, on a form that %s (objectstack#43805)', (_what, declared) => {
+  beforeEach(() => {
+    ComponentRegistry.register('file', HeldUpload as any, { namespace: 'field' });
+  });
+  afterEach(() => {
+    registerAllFields();
+  });
+
+  it.each([
+    ['flat', {}],
+    ['sectioned', { sections: [{ name: 's1', label: 'Main', fields: ['name', 'place', 'photo'] }] }],
+  ])('writes nothing and keeps the entry, and the next press saves it: %s', async (_path, shape) => {
+    const withPhoto = { ...objectSchema, fields: { ...objectSchema.fields, photo: { type: 'file', label: 'Photo' } } };
+    const { ds, container } = mount({ ...shape, ...declared }, { objectSchema: withPhoto });
+    await ready(container);
+    type(container, 'name', 'Broken door');
+    fireEvent.click(await screen.findByTestId('upload'));
+    submit(container);
+    await act(async () => {});
+    expect(ds.create).not.toHaveBeenCalled();
+    expect(input(container, 'name').value).toBe('Broken door');
+    expect(line()).toBeNull();
+
+    fireEvent.click(screen.getByTestId('upload'));
+    submit(container);
+    await waitFor(() => expect(ds.create).toHaveBeenCalledTimes(1));
+    expect(ds.create.mock.calls[0][1]).toMatchObject({ name: 'Broken door', photo: 'file_1' });
+    await waitFor(() => expect(input(container, 'name').value).toBe(''));
+  });
+});
+
+describe('a field that writes itself after the clear (objectstack#43805)', () => {
+  const suggesting = {
+    ...objectSchema,
+    fields: {
+      name: { type: 'text', label: 'Name', defaultValue: 'New item' },
+      slug: { type: 'text', label: 'Slug', suggestFrom: { field: 'name', transform: 'slugify' } },
+      place: { type: 'text', label: 'Place' },
+    },
+  };
+
+  it.each([
+    ['the source has a default', {}, suggesting],
+    ['the form opens with a source value', { initialValues: { name: 'New item' } }, {
+      ...suggesting,
+      fields: { ...suggesting.fields, name: { type: 'text', label: 'Name' } },
+    }],
+  ])('is not the next entry: %s', async (_case, schema, withSlug) => {
+    const { ds, container } = mount(schema, { objectSchema: withSlug });
+    await ready(container);
+    type(container, 'name', 'Broken door');
+    const press = () => {
+      fireEvent.pointerDown(submitButton(container));
+      fireEvent.click(submitButton(container));
+    };
+    press();
+    // A double click: the second press falls while the save runs.
+    fireEvent.pointerDown(submitButton(container));
+    await waitFor(() => expect(ds.create).toHaveBeenCalledTimes(1));
+    await settled(container);
+    await waitFor(() => expect(input(container, 'slug').value).toBe('new_item'));
+    expect(line()!.textContent).toContain('Created “Broken door”.');
+
+    // The click alone starts nothing, however often.
+    for (let n = 0; n < 2; n++) {
+      press();
+      await settled(container);
+      await act(async () => {});
+    }
+    expect(ds.create).toHaveBeenCalledTimes(1);
+    expect(line()).toBeTruthy();
+
+    type(container, 'place', 'Roof');
+    await waitFor(() => expect(line()).toBeNull());
+    submit(container);
+    await waitFor(() => expect(ds.create).toHaveBeenCalledTimes(2));
   });
 });
 

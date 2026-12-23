@@ -681,7 +681,9 @@ export function PageView() {
                   <SchemaRenderer
                     // objectstack#41440 — a navigation to another tab address
                     // of this page opens it again (`usePageTabsAddress`).
-                    key={columnPage ? `tabs-${pageTabs.generation}` : 'page'}
+                    // objectstack#43805 — another page is another tree: a form
+                    // on it starts empty, without the last page's entry.
+                    key={`${pageName}:${columnPage ? `tabs-${pageTabs.generation}` : 'page'}`}
                     schema={withColumnPageTabs(columnPage, pageTabs, {
                       ...page,
                       // `type` stays the SchemaNode discriminator ComponentRegistry

@@ -18,7 +18,7 @@
  * Not re-exported from the package index.
  */
 
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CheckCircle2 } from 'lucide-react';
 import type { DataSource, ObjectFormSchema } from '@object-ui/types';
 import { getRecordDisplayName } from '@object-ui/core';
@@ -51,8 +51,15 @@ export interface PageCreate {
   created: unknown;
   /** The save landed: show its record. */
   recordCreated: (record: unknown) => void;
-  /** The form's dirty verdict: the first change starts the next entry. */
+  /** The form's dirty verdict: the first change the user makes starts the next entry. */
   nextEntryStarted: (dirty: boolean) => void;
+  /**
+   * For the element around the form: a user acted in it. The cleared form can
+   * be written to by itself as well (a `suggestFrom` field follows its source's
+   * default again), and that is not the next entry. React bubbles these from
+   * the form's portalled pickers too.
+   */
+  userActs: React.HTMLAttributes<HTMLElement>;
   /**
    * Run one save for one entry. A press during a running save joins that save,
    * so a double click writes one record and a refusal still keeps the values
@@ -66,17 +73,38 @@ export function usePageCreate(): PageCreate {
   // Read by a press that comes before the next render.
   const createdRef = useRef<unknown>(null);
   const running = useRef<Promise<unknown> | null>(null);
+  // Has the user acted in the form since the save landed, or since the last
+  // press of the cleared form's button?
+  const acted = useRef(false);
 
   const show = useCallback((record: unknown) => {
+    // A press or a click while the save ran belongs to the saved entry.
+    acted.current = false;
     createdRef.current = record;
     setCreated(record);
   }, []);
   const nextEntryStarted = useCallback((dirty: boolean) => {
-    if (dirty && createdRef.current != null) show(null);
+    if (dirty && acted.current && createdRef.current != null) show(null);
   }, [show]);
+  const userActs = useMemo<React.HTMLAttributes<HTMLElement>>(() => {
+    const act = () => {
+      acted.current = true;
+    };
+    return {
+      onPointerDownCapture: act,
+      onClickCapture: act,
+      onKeyDownCapture: act,
+      onInputCapture: act,
+      onChangeCapture: act,
+      onDropCapture: act,
+    };
+  }, []);
   const once = useCallback(<T,>(save: () => Promise<T>): Promise<T | undefined> => {
     if (running.current) return running.current as Promise<T>;
-    if (createdRef.current != null) return Promise.resolve(undefined);
+    if (createdRef.current != null) {
+      acted.current = false;
+      return Promise.resolve(undefined);
+    }
     const run = save().finally(() => {
       running.current = null;
     });
@@ -84,7 +112,7 @@ export function usePageCreate(): PageCreate {
     return run;
   }, []);
 
-  return { created, recordCreated: show, nextEntryStarted, once };
+  return { created, recordCreated: show, nextEntryStarted, userActs, once };
 }
 
 /** The record's own name; '' when it has none (`Record #<id>` is not a name). */
