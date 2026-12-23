@@ -87,15 +87,15 @@ async function answers(ql: ObjectQL): Promise<Record<string, unknown>> {
   const ask = async (name: string, run: () => Promise<unknown>) => {
     out[name] = await run().catch((e: { code?: string; message: string }) => ({ refused: e.code ?? e.message }));
   };
-  const order = { orderBy: [{ field: 'id', order: 'asc' }] };
-  await ask('list', () => ql.find('par_item', { ...order, ...SYS } as any));
-  await ask('single', () => ql.findOne('par_item', { where: { id: 'i1' }, ...SYS } as any));
-  await ask('lookup, list', () => ql.find('par_line', { expand: { item: { object: 'par_item' } }, ...order, ...SYS } as any));
-  await ask('lookup, single', () => ql.findOne('par_line', { where: { id: 'l1' }, expand: { item: { object: 'par_item' } }, ...SYS } as any));
+  const order = { orderBy: [{ field: 'id', order: 'asc' as const }] };
+  await ask('list', () => ql.find('par_item', { ...order, ...SYS }));
+  await ask('single', () => ql.findOne('par_item', { where: { id: 'i1' }, ...SYS }));
+  await ask('lookup, list', () => ql.find('par_line', { expand: { item: { object: 'par_item' } }, ...order, ...SYS }));
+  await ask('lookup, single', () => ql.findOne('par_line', { where: { id: 'l1' }, expand: { item: { object: 'par_item' } }, ...SYS }));
   await ask('insert', () => ql.insert('par_item', { id: 'i3', label: 'three', note: 'n3', due: DUE }, SYS));
   await ask('update', () => ql.update('par_item', { id: 'i3', label: 'four', note: 'n4' }, SYS));
-  await ask('delete', () => ql.delete('par_item', { where: { id: 'i3' }, ...SYS } as any));
-  await ask('update, many', () => ql.update('par_item', { note: 'all' }, { where: { done: true }, multi: true, ...SYS } as any));
+  await ask('delete', () => ql.delete('par_item', { where: { id: 'i3' }, ...SYS }));
+  await ask('update, many', () => ql.update('par_item', { note: 'all' }, { where: { done: true }, multi: true, ...SYS }));
   return out;
 }
 
@@ -139,7 +139,7 @@ describe('a hook that changes ctx.result answers the same from source and built'
     ];
     for (const surface of ['source', 'built'] as const) {
       const ql = await boot(surface, hooks);
-      const rows = (await ql.find('par_item', SYS as any)) as any[];
+      const rows = (await ql.find('par_item', SYS)) as any[];
       expect(rows.map((r) => [r.id, r.label]), surface).toEqual([['i1', 'one a b'], ['n', 'count 1']]);
       await ql.destroy();
     }
@@ -151,8 +151,8 @@ describe('a hook that fails', () => {
   const RUNS_OUT = `ctx.result = null; for (;;) {}`;
   const UNCARRIED = `[ctx.result].flat()[0].label = () => 'x';`;
   const operations: Array<[string, string, (ql: ObjectQL) => Promise<unknown>]> = [
-    ['afterFind', 'a list', (ql) => ql.find('par_item', { where: { id: 'i1' }, ...SYS } as any)],
-    ['afterFind', 'one record', (ql) => ql.findOne('par_item', { where: { id: 'i1' }, ...SYS } as any)],
+    ['afterFind', 'a list', (ql) => ql.find('par_item', { where: { id: 'i1' }, ...SYS })],
+    ['afterFind', 'one record', (ql) => ql.findOne('par_item', { where: { id: 'i1' }, ...SYS })],
     ['afterUpdate', 'an update', (ql) => ql.update('par_item', { id: 'i1', label: 'new' }, SYS)],
   ];
   const run = async (event: string, op: (ql: ObjectQL) => Promise<unknown>, source: string, onError: string, extra: object = {}) => {
