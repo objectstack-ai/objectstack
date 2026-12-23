@@ -2764,8 +2764,12 @@ export function installAuditWriters(
         // A sign-in stamp names its event the way a `config_change` row does
         // (`metadata.event`); every other CRUD row still carries no event.
         ...(signInStamp ? { event: SIGN_IN_STAMP_EVENT } : {}),
+        // The name directly after the id it names: the entry's page draws this
+        // JSON as it is stored, and a key keeps the place it is first given.
+        ...(performer && performerClientName
+          ? { performed_by: performer.performed_by, [PERFORMED_BY_CLIENT_NAME_KEY]: performerClientName }
+          : {}),
         ...(performer ?? {}),
-        ...(performerClientName ? { [PERFORMED_BY_CLIENT_NAME_KEY]: performerClientName } : {}),
         ...(impersonatedBy ? { [IMPERSONATED_BY_KEY]: impersonatedBy } : {}),
         ...(scimConnectionId ? { [SCIM_CONNECTION_ID_KEY]: scimConnectionId } : {}),
       });

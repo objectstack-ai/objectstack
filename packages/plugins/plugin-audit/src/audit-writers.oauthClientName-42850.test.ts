@@ -197,8 +197,9 @@ describe('[#42850] an OAuth assistant\'s write names the application on its sys_
   });
 
   it('the ledger row carries the application\'s name beside the client id, and nothing else new', async () => {
-    expect(metadataOf(await rowFor(sql, LEDGER, VIA_CLAUDE, 'update')))
-      .toEqual({ performed_by: CLIENT, on_behalf_of: PERSON, performed_by_client_name: CLIENT_NAME });
+    // The stored text, in order: the entry's page draws it as it is.
+    expect(String((await rowFor(sql, LEDGER, VIA_CLAUDE, 'update')).metadata))
+      .toBe(JSON.stringify({ performed_by: CLIENT, performed_by_client_name: CLIENT_NAME, on_behalf_of: PERSON }));
   });
 
   it('an object that mirrors no timeline row still names the application on its ledger row', async () => {
