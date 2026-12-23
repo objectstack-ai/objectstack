@@ -653,8 +653,14 @@ function typeLabel(type: PackageScopedResolvableType): string {
 /**
  * The sentence a refusal carries: the item, why it refused, every candidate
  * (in the vocabulary's words) and the one thing a caller can do about it.
+ *
+ * `ambiguousRemedy` replaces that last part for a name several candidates
+ * hold: a door that takes no package has to name the way out it does have.
  */
-export function packageScopedRefusalMessage(refusal: Omit<PackageScopedRefusal, 'message'>): string {
+export function packageScopedRefusalMessage(
+  refusal: Omit<PackageScopedRefusal, 'message'>,
+  ambiguousRemedy = 'address it by its package',
+): string {
   const subject = `The ${typeLabel(refusal.type)} "${refusal.name}"`;
   const named = refusal.candidates.map(describePackageScopedHolder).join('; ');
   const platform = refusal.candidates.some((c) => c.kind === 'platform');
@@ -665,10 +671,10 @@ export function packageScopedRefusalMessage(refusal: Omit<PackageScopedRefusal, 
   switch (refusal.reason) {
     case 'ambiguous-in-closure':
       return `${subject} is held by ${refusal.candidates.length} ${counted} in the declared dependency closure of ` +
-        `package "${refusal.callerPackageId}"${platform ? ' and the platform' : ''}: ${named}. Nothing picks one of them: address it by its package.`;
+        `package "${refusal.callerPackageId}"${platform ? ' and the platform' : ''}: ${named}. Nothing picks one of them: ${ambiguousRemedy}.`;
     case 'ambiguous-in-environment':
       return `${subject} is held by ${refusal.candidates.length} ${counted} in this environment and the caller names ` +
-        `no package: ${named}. Nothing picks one of them: address it by its package.`;
+        `no package: ${named}. Nothing picks one of them: ${ambiguousRemedy}.`;
     case 'outside-closure': {
       // [#32929] Two fixes, because the first is not always open: when the
       // holder already depends on the caller (a module of the app that reads

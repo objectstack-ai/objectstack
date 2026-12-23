@@ -28,9 +28,12 @@
  * edit and the panel with it.
  */
 
+import * as React from 'react';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { ReportDefaultInspector } from './metadata-admin/inspectors/ReportDefaultInspector.js';
+import { useLabelLanguage } from './metadata-admin/inspectors/servedLabel.js';
 import { useMetadataLocale } from './metadata-admin/i18n.js';
+import { shownReportTexts, useServedReportText, writtenReportTexts } from './studio-design/servedReportText.js';
 
 export interface ReportConfigPanelProps {
   /** Whether the panel is drawn. */
@@ -41,13 +44,30 @@ export interface ReportConfigPanelProps {
   onPatch: (patch: Record<string, unknown>) => void;
   /** No edit is taken (the mode is saving). */
   readOnly?: boolean;
+  /** objectstack#43802 — in which language a name typed here shows, said above the fields. */
+  languageNote?: string | null;
+  /**
+   * objectstack#43802 — the Save writes a name typed outside the source language
+   * as its translation: the description and a joined report's block names are
+   * then shown and edited in the session's language, as the name is.
+   */
+  namesTranslated?: boolean;
 }
 
-export function ReportConfigPanel({ open, draft, onPatch, readOnly = false }: ReportConfigPanelProps) {
+export function ReportConfigPanel({ open, draft, onPatch, readOnly = false, languageNote = null, namesTranslated = false }: ReportConfigPanelProps) {
   const { t } = useObjectTranslation();
   const locale = useMetadataLocale();
+  const language = useLabelLanguage(locale);
+  const served = useServedReportText();
+  // The name box pairs its text itself (the inspector); the form below it draws the rest as it is handed.
+  const shown = React.useMemo(
+    () => (draft && namesTranslated ? shownReportTexts(draft, served, language) : draft),
+    [draft, namesTranslated, served, language],
+  );
+  const patch = (next: Record<string, unknown>) =>
+    onPatch(draft && namesTranslated ? writtenReportTexts(draft, next, served, language) : next);
 
-  if (!open || !draft) return null;
+  if (!open || !shown) return null;
 
   // The panel's name — its visible heading and the accessible name of the
   // `role="complementary"` landmark — is `report.editor.panelTitle`. It was
@@ -73,13 +93,18 @@ export function ReportConfigPanel({ open, draft, onPatch, readOnly = false }: Re
       </div>
 
       <div className="min-h-0 flex-1 overflow-auto">
+        {languageNote && (
+          <p role="note" className="px-4 pt-3 text-2xs leading-snug text-muted-foreground" data-testid="report-edit-language-note">
+            {languageNote}
+          </p>
+        )}
         <ReportDefaultInspector
           type="report"
-          name={typeof draft.name === 'string' ? draft.name : ''}
-          draft={draft}
+          name={typeof shown.name === 'string' ? shown.name : ''}
+          draft={shown}
           readOnly={readOnly}
           locale={locale}
-          onPatch={onPatch}
+          onPatch={patch}
         />
       </div>
     </aside>

@@ -120,6 +120,10 @@ const srv = {
   appDrafts: [] as Array<Record<string, unknown>>,
   /** What the app publish answers under `advisories` (objectstack#41094). */
   publishAdvisories: [] as Array<Record<string, unknown>>,
+  /** What the app's draft write answers under `advisories` (objectstack#43060). */
+  draftAdvisories: [] as Array<Record<string, unknown>>,
+  /** The app publish is refused 422 (objectstack#43060). */
+  refusePublish: false,
   writes: [] as Write[],
 };
 
@@ -129,6 +133,8 @@ beforeEach(() => {
   srv.apps = [];
   srv.appDrafts = [];
   srv.publishAdvisories = [];
+  srv.draftAdvisories = [];
+  srv.refusePublish = false;
   srv.writes = [];
   vi.stubGlobal(
     'fetch',
@@ -147,10 +153,17 @@ beforeEach(() => {
         const draft = path.match(/^\/api\/v1\/meta\/app\/([^/]+)$/);
         if (method === 'PUT' && draft) {
           srv.appDrafts.push({ ...body, name: draft[1], type: 'app' });
-          return json({ success: true, version: 'v1' });
+          return json({
+            success: true,
+            version: 'v1',
+            ...(srv.draftAdvisories.length > 0 ? { advisories: srv.draftAdvisories } : {}),
+          });
         }
         const publish = path.match(/^\/api\/v1\/meta\/app\/([^/]+)\/publish$/);
         if (method === 'POST' && publish) {
+          if (srv.refusePublish) {
+            return json({ success: false, error: { code: 'INVALID_METADATA', message: 'The app is refused.' } }, 422);
+          }
           const row = srv.appDrafts.find((d) => d.name === publish[1]);
           srv.appDrafts = srv.appDrafts.filter((d) => d !== row);
           if (row) srv.apps.push(row);
@@ -350,6 +363,30 @@ describe('PackageFormDialog with a new-app step: the app it just created is not 
     const [, options] = vi.mocked(toast.warning).mock.calls[0];
     expect(options?.description).toContain('[some-other-rule]');
     expect(options?.description).not.toContain('app-navigation-empty');
+  });
+});
+
+describe('PackageFormDialog with a new-app step: a finding on the app draft waits for its publish (objectstack#43060)', () => {
+  it('publish refused: the refusal is shown, and no "Saved" toast', async () => {
+    srv.draftAdvisories = [finding('some-other-rule', 'something to say')];
+    srv.refusePublish = true;
+    renderDoor();
+    const dialog = await openNewAppDialog();
+    fireEvent.change(nameInput(dialog), { target: { value: 'Visits' } });
+    await waitFor(() => expect(within(dialog).getByTestId('package-form-submit')).toBeEnabled());
+    fireEvent.click(within(dialog).getByTestId('package-form-submit'));
+    await waitFor(() => expect(srv.writes.map((w) => w.method)).toEqual(['POST', 'PUT', 'POST', 'DELETE']), { timeout: 8000 });
+    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
+    expect(JSON.stringify(vi.mocked(toast.error).mock.calls[0])).toContain('The app is refused.');
+    expect(toast.warning).not.toHaveBeenCalled();
+  });
+
+  it('publish landed: a finding both writes carry is told once, as "Published"', async () => {
+    srv.draftAdvisories = [finding('some-other-rule', 'something to say')];
+    srv.publishAdvisories = srv.draftAdvisories;
+    await createWithApp();
+    await waitFor(() => expect(toast.warning).toHaveBeenCalled());
+    expect(vi.mocked(toast.warning).mock.calls.map(([title]) => title)).toEqual([expect.stringMatching(/^Published/)]);
   });
 });
 

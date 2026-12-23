@@ -357,6 +357,7 @@ export class AutomationEngine implements IAutomationService {
             this.collaborators,
             (...a) => this.flowCallerPackage(...a),
             (...a) => this.slots.flowSlotName(...a),
+            (...a) => this.getRunFlow(...a),
         );
         this.catalog = new FlowCatalogModule(
             this.collaborators,

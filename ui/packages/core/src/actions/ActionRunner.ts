@@ -765,9 +765,12 @@ const COMPLETED_NAMED_HOLE = '{{action}}';
 type RunnerTranslate = (key: string, options: { defaultValue: string } & Record<string, string>) => string;
 
 /**
- * Modal handler — consumers provide to render modal dialogs.
+ * Modal handler — consumers provide to render modal dialogs. `action` is the
+ * action being run, which says more than its target does: a page name is
+ * unique within its package only, and the action carries the package it
+ * belongs to (objectstack#43695).
  */
-export type ModalHandler = (schema: any, context: ActionContext) => Promise<ActionResult>;
+export type ModalHandler = (schema: any, context: ActionContext, action?: ActionDef) => Promise<ActionResult>;
 
 /**
  * Navigation handler — consumers provide for SPA-aware routing.
@@ -3115,7 +3118,7 @@ export class ActionRunner {
     }
 
     if (this.modalHandler) {
-      return await this.modalHandler(modalSchema, this.context);
+      return await this.modalHandler(modalSchema, this.context, action);
     }
 
     // Return the modal schema for the consumer to render

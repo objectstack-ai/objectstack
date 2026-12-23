@@ -216,6 +216,8 @@ const pt = {
     noPermissionToEdit: "Você não tem permissão para editar registros de {{object}}. Os campos são somente leitura.",
     noPermissionToEditRecord: "Você não tem permissão para editar este registro. Os campos são somente leitura.",
     submitFailed: "Não foi possível salvar. Tente novamente.",
+    environmentStarting: "O ambiente está sendo iniciado, por isso este salvamento não foi enviado. Tudo o que você preencheu continua aqui. Clique em “{{button}}” novamente em instantes.",
+    environmentStartingNoButton: "O ambiente está sendo iniciado, por isso este salvamento não foi enviado. O que você preencheu continua aqui. Tente novamente em instantes.",
     noPermissionToOpenRecord: "Você não tem acesso a este registro.",
     recordNotFoundOrHidden: "Este registro não existe ou você não tem acesso a ele.",
     openRecordFailed: "Não foi possível abrir este registro. Tente novamente.",
@@ -2866,6 +2868,16 @@ const pt = {
       transferRefused: 'A transferência foi recusada: {{message}}',
       report: 'Transferidos: {{updated}}, não movidos: {{failed}}, ainda com a pessoa: {{remaining}}.',
       failure: '{{object}} {{id}}: {{message}}',
+      agent: {
+        title: 'Registros desta conta de serviço de IA',
+        loading: 'Contando os registros desta conta de serviço de IA…',
+        countFailed: 'Não foi possível contar os registros desta conta de serviço de IA: {{message}}',
+        noClient: 'Os registros desta conta de serviço de IA não podem ser contados aqui.',
+        summary: 'Registros que você pode ler: {{total}}. Em propriedade: {{owned}}, atribuídos: {{assigned}}.',
+        none: 'Esta conta de serviço de IA não tem registros que você possa ler.',
+        truncated: 'Nem todos os campos de usuário foram contados; esta conta de serviço de IA pode ter mais.',
+        report: 'Transferidos: {{updated}}, não movidos: {{failed}}, ainda com a conta de serviço de IA: {{remaining}}.',
+      },
     },
     // objectstack#35403 — the Change Owner action, its dialog and its bulk report.
     changeOwner: {
@@ -3232,6 +3244,8 @@ const pt = {
         ssoAddressRefused: "O serviço de login não aceita o endereço do sistema em que você está entrando. Tentar novamente não vai resolver. Avise o administrador.",
         ssoAddressRefusedTitle: "Não foi possível abrir o sistema",
         ssoAddressRefusedContinue: "Ir para a minha conta",
+        signInStopped: "Algo interrompeu este login. Você continua conectado aqui com a sua conta. Se acontecer de novo, avise o administrador.",
+        signInStoppedTitle: "O login não foi concluído",
         linkEmailMismatch: "A conta não foi vinculada: o endereço de e-mail dela não corresponde ao da conta com a qual você entrou. Vincule uma conta que use o mesmo endereço de e-mail.",
         linkAlreadyLinkedToOtherUser: "A conta não foi vinculada: ela já está vinculada a outro usuário deste sistema. Vincule outra conta ou entre como o usuário ao qual ela está vinculada e desvincule-a lá primeiro.",
         linkUnableToLink: "Não foi possível vincular a conta. Verifique se o endereço de e-mail dela está confirmado nesse serviço de login e tente novamente. Se continuar falhando, fale com seu administrador.",
@@ -4754,6 +4768,7 @@ const pt = {
     redirectPending: "Redirecionando…",
     loading: "Carregando formulário…",
     requiredFields: "Campos obrigatórios: {{fields}}",
+    unavailable: "Este formulário não existe ou não aceita mais respostas.",
   },
   effectiveAccess: {
     title: 'Conjuntos de permissões efetivos',

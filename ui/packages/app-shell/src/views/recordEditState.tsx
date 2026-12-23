@@ -68,7 +68,8 @@ import {
   AlertDialogTitle,
   toast,
 } from '@object-ui/components';
-import { useInlineEdit, useRecordContext, type RelatedRecordActionsValue } from '@object-ui/react';
+import { notExecutedSaveMessage, useInlineEdit, useRecordContext, type RelatedRecordActionsValue } from '@object-ui/react';
+import { useObjectTranslation } from '@object-ui/i18n';
 import { RecordBodyTableEditorSlotContext, type RecordBodyTableEditorSlot } from '@object-ui/plugin-detail';
 import { canServeApiOperation } from '@objectstack/spec/browser-safe';
 import { useRegisterUnsavedEdits } from '../chrome/unsavedEdits.js';
@@ -233,6 +234,11 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
   const tablesRef = useRef(new Map<string, BodyTableEditHandle>());
   const [dirtyTables, setDirtyTables] = useState<ReadonlySet<string>>(() => new Set());
   const [saving, setSaving] = useState(false);
+  const { t } = useObjectTranslation();
+  // The "not submitted, the environment is starting" line, held beside the
+  // session's `error` it was put in: the notice is drawn as a warning only
+  // while the two are still the same text, so every clear of `error` retires it.
+  const [notExecutedNotice, setNotExecutedNotice] = useState<string | null>(null);
   // Stable by construction (a `useState` initializer), never a memo's identity
   // (ui AGENTS.md #10): the editors key their registration effect on these.
   const [api] = useState(() => ({
@@ -360,6 +366,7 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
     }
     setSaving(true);
     inline.setSaving(true);
+    let landed = false;
     try {
       const baseRecord = baseRecordRef.current;
       const outcome = tables.length === 0
@@ -380,9 +387,20 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
         outdatedRef.current = true;
         return;
       }
+      landed = true;
       await finish();
       sayWhatWasSkipped();
     } catch (err) {
+      // The environment was still starting and executed nothing: every edit
+      // stays and the notice says the save was not submitted
+      // (objectstack#43218). Only the write is asked about: once it landed, a
+      // refused re-read says nothing about the save.
+      const notExecuted = landed ? null : notExecutedSaveMessage(err, t);
+      setNotExecutedNotice(notExecuted);
+      if (notExecuted) {
+        inline.setError(notExecuted);
+        return;
+      }
       const refusal = attributeRecordEditRefusal(err, ops, owners);
       inline.setFieldErrors(refusal.fieldErrors);
       inline.setError(refusal.message);
@@ -393,7 +411,7 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
       inline.setSaving(false);
       setSaving(false);
     }
-  }, [inline, saving, dataSource, objectName, recordId, bodyTablesEditable, closedStates, finish, untouchedNotSaved, saveWithOcc, saveBatchWithOcc]);
+  }, [inline, saving, dataSource, objectName, recordId, bodyTablesEditable, closedStates, finish, untouchedNotSaved, saveWithOcc, saveBatchWithOcc, t]);
 
   const cancel = useCallback(() => {
     inline?.cancel();
@@ -464,7 +482,15 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
             <p className="text-muted-foreground" data-record-edit-tables-read-only="">{readOnlyNotice}</p>
           )}
           {inline?.error && (
-            <p role="alert" className="text-destructive" data-record-edit-error="">{inline.error}</p>
+            <p
+              role="alert"
+              className={inline.error === notExecutedNotice
+                ? 'rounded-md border border-warning/40 bg-warning-subtle px-3 py-2 text-warning-subtle-foreground'
+                : 'text-destructive'}
+              data-record-edit-error=""
+            >
+              {inline.error}
+            </p>
           )}
         </div>
       )}

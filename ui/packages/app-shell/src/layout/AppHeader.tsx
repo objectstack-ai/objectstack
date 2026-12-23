@@ -704,7 +704,7 @@ export function AppHeader({
             title={t('layout.appSwitcher.backToAppHome', { defaultValue: 'Back to the app menu' })}
             className="inline-flex size-11 shrink-0 items-center justify-center rounded-md text-foreground hover:bg-accent transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
-            <ChevronLeft className="h-5 w-5" aria-hidden />
+            <ChevronLeft className="h-5 w-5 rtl:rotate-180" aria-hidden />
           </Link>
           )
         ) : isApp && routeType !== 'docs' ? (

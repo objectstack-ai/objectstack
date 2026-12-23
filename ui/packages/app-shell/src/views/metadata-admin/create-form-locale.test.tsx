@@ -57,7 +57,7 @@ const createForms = () =>
 
 describe('every create form has its words in en and zh (objectstack#39710)', () => {
   it('the console registers create forms to check', () => {
-    expect(createForms().map(([type]) => type).sort()).toEqual(['action', 'hook', 'page', 'view', 'webhook']);
+    expect(createForms().map(([type]) => type).sort()).toEqual(['action', 'hook', 'page', 'seed', 'view', 'webhook']);
   });
 
   it.each(createForms())('%s: each field has a name and a help line in both languages', (type, props) => {

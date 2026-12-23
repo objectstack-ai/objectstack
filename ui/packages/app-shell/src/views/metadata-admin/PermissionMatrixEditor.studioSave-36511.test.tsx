@@ -13,6 +13,8 @@
  * - Cancel sends nothing and puts the matrix back as the server holds it.
  * - A refused publish keeps the grant unsaved, says why on the page, and takes
  *   back the draft the Save wrote.
+ * - objectstack#43060 — an advisory finding on the draft write is told once
+ *   the publish landed, never as "Saved" beside a refusal.
  *
  * The REAL `StudioPermissionSetPage` inside the top bar's coordinator; the writes go
  * through a REAL `MetadataClient` whose transport records each one, so the pins
@@ -29,7 +31,7 @@ import '@objectstack/lint';
 import '@objectstack/metadata-core';
 import '@testing-library/jest-dom/vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { MetadataClient } from '@object-ui/data-objectstack';
 
@@ -48,7 +50,14 @@ interface Write {
   body: Record<string, unknown> | null;
 }
 const writes: Write[] = [];
-const door = { refusePublish: false, refuseUsing: '' };
+const door = {
+  refusePublish: false,
+  refuseUsing: '',
+  /** The draft write's 200 carries an advisory finding (objectstack#43060). */
+  draftAdvisory: false,
+  /** The draft write is refused `409 DESTRUCTIVE_CHANGE` unless it is forced. */
+  destructive: false,
+};
 
 /** The gate's finding on the one USING the door refuses (objectstack#42818), as the publish's 422 spells it. */
 const USING_REFUSAL = 'the `using` predicate reads `record.dbl`, a formula field the database cannot filter on';
@@ -81,10 +90,23 @@ async function serve(input: RequestInfo | URL, init?: RequestInit): Promise<Resp
   if (method === 'POST' && door.refusePublish) {
     return json(422, { success: false, error: { code: 'INVALID_METADATA', message: 'The set grants on an object that is not live.' } });
   }
-  return json(200, { success: true, version: 'v2', state: url.searchParams.get('mode') ?? 'active' });
+  if (method === 'PUT' && door.destructive && url.searchParams.get('force') !== 'true') {
+    const message = 'A stored grant would be lost.';
+    return json(409, { success: false, error: { code: 'DESTRUCTIVE_CHANGE', message, details: { code: 'DESTRUCTIVE_CHANGE', issues: [{ code: 'x', field: 'objects', message }] } } });
+  }
+  return json(200, {
+    success: true,
+    version: 'v2',
+    state: url.searchParams.get('mode') ?? 'active',
+    ...(method === 'PUT' && door.draftAdvisory ? { advisories: [DRAFT_ADVISORY] } : {}),
+  });
 }
 
-const wire = new MetadataClient({ baseUrl: '', fetch: vi.fn(serve) as unknown as typeof fetch });
+const wire = new MetadataClient({
+  baseUrl: '',
+  fetch: vi.fn(serve) as unknown as typeof fetch,
+  onSaveAdvisory: (ev) => emitSaveAdvisories(ev, advisoryT, toast),
+});
 
 /** The reads the pillar makes, answered in memory; the writes are the real client's. */
 const client = {
@@ -126,6 +148,8 @@ vi.mock('../../components/SuggestedBindingsPanel', () => ({ SuggestedBindingsPan
 import { toast } from 'sonner';
 import { StudioPermissionSetPage } from '../studio-design/StudioPermissionSetPage';
 import { StudioSaveHarness, pressStudioCancel, pressStudioSave } from '../studio-design/__tests__/studioSaveHarness';
+import { DRAFT_ADVISORY, advisoryT } from '../studio-design/__tests__/draftAdvisory-43060';
+import { emitSaveAdvisories } from '../../providers/saveAdvisoryToast';
 import { t, tFormat } from './i18n';
 
 window.matchMedia = ((query: string) => ({
@@ -169,8 +193,11 @@ afterEach(() => {
   writes.length = 0;
   door.refusePublish = false;
   door.refuseUsing = '';
+  door.draftAdvisory = false;
+  door.destructive = false;
   vi.mocked(toast.success).mockClear();
   vi.mocked(toast.error).mockClear();
+  vi.mocked(toast.warning).mockClear();
 });
 
 describe('Access — a permission set saves with the top bar, live at once (objectstack#36511)', () => {
@@ -224,6 +251,51 @@ describe('Access — a permission set saves with the top bar, live at once (obje
     expect(screen.getByTestId('studio-save'), 'and still offered to Save').toBeInTheDocument();
     expect(await screen.findByText(/The set grants on an object that is not live\./)).toBeInTheDocument();
     expect(toast.success).not.toHaveBeenCalled();
+  });
+});
+
+describe('an advisory finding on the draft write waits for the publish (objectstack#43060)', () => {
+  const warned = () => vi.mocked(toast.warning).mock.calls.map(([title]) => title);
+  const PUBLISHED = 'Published — the authoring check raised 1 advisory finding(s)';
+
+  it('publish refused: only the refusal is shown', async () => {
+    door.draftAdvisory = true;
+    door.refusePublish = true;
+    await mount();
+    fireEvent.click(readBox());
+    await pressStudioSave();
+    await waitFor(() => expect(writes.map((w) => w.method)).toEqual(['PUT', 'POST', 'DELETE']), { timeout: 4000 });
+    expect(await screen.findByText(/The set grants on an object that is not live\./)).toBeInTheDocument();
+    expect(warned()).toEqual([]);
+  });
+
+  it('publish landed: the finding is told once, as "Published"', async () => {
+    door.draftAdvisory = true;
+    await mount();
+    fireEvent.click(readBox());
+    await pressStudioSave();
+    await waitFor(() => expect(warned()).toEqual([PUBLISHED]));
+    expect(vi.mocked(toast.warning).mock.calls[0]![1]?.description).toContain(DRAFT_ADVISORY.message);
+  });
+
+  it.each([
+    ['refused', true, []],
+    ['landed', false, [PUBLISHED]],
+  ])('sent again from the destructive-change confirm, publish %s', async (_case, refusePublish, expected) => {
+    door.draftAdvisory = true;
+    door.destructive = true;
+    door.refusePublish = refusePublish;
+    await mount();
+    fireEvent.click(readBox());
+    await pressStudioSave();
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: t('engine.edit.forceSave') }));
+    const sent = refusePublish ? ['PUT', 'PUT', 'POST', 'DELETE'] : ['PUT', 'PUT', 'POST'];
+    await waitFor(() => expect(writes.map((w) => w.method)).toEqual(sent), { timeout: 4000 });
+    // The Save has answered: the refusal is on the page, or the set is saved and the bar is gone.
+    if (refusePublish) await screen.findByText(/The set grants on an object that is not live\./);
+    else await waitFor(() => expect(screen.queryByTestId('studio-save')).toBeNull());
+    await waitFor(() => expect(warned()).toEqual(expected));
   });
 });
 

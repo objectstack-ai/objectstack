@@ -1399,7 +1399,7 @@ export const WizardForm: React.FC<WizardFormProps> = ({
       {/* Step Indicator */}
       {schema.showStepIndicator !== false && (
         <nav aria-label={t('wizard.progressLabel')} className="mb-8">
-          <ol className="flex items-center">
+          <ol className="flex items-center sm:flex-wrap sm:gap-y-3">
             {schema.sections.map((section, index) => {
               const isActive = index === currentStep;
               const isCompleted = completedSteps.has(index);
@@ -1411,25 +1411,10 @@ export const WizardForm: React.FC<WizardFormProps> = ({
                 <li
                   key={index}
                   className={cn(
-                    'relative flex-1',
-                    index !== totalSteps - 1 && 'pe-8 sm:pe-12'
+                    'relative flex-1 sm:flex sm:items-center',
+                    index !== totalSteps - 1 && 'pe-8 sm:pe-0'
                   )}
                 >
-                  {/* Connector line */}
-                  {index !== totalSteps - 1 && (
-                    <div
-                      className="absolute top-3 sm:top-4 start-6 -end-4 sm:start-10 sm:-end-2 h-0.5"
-                      aria-hidden="true"
-                    >
-                      <div
-                        className={cn(
-                          'h-full',
-                          isCompleted ? 'bg-primary' : 'bg-muted'
-                        )}
-                      />
-                    </div>
-                  )}
-
                   <button
                     type="button"
                     className={cn(
@@ -1444,7 +1429,7 @@ export const WizardForm: React.FC<WizardFormProps> = ({
                     {/* Step circle - smaller on mobile */}
                     <span
                       className={cn(
-                        'flex h-6 w-6 sm:h-8 sm:w-8 items-center justify-center rounded-full text-xs sm:text-sm font-medium transition-colors',
+                        'flex h-6 w-6 sm:h-8 sm:w-8 sm:shrink-0 items-center justify-center rounded-full text-xs sm:text-sm font-medium transition-colors',
                         // An outstanding required field outranks the completed
                         // tick: the step needs attention, whatever else it is.
                         hasError && 'border-2 border-destructive bg-background text-destructive',
@@ -1463,7 +1448,7 @@ export const WizardForm: React.FC<WizardFormProps> = ({
                     </span>
 
                     {/* Step label */}
-                    <span className="ms-2 sm:ms-3 text-xs sm:text-sm font-medium hidden sm:block">
+                    <span className="ms-2 sm:ms-3 text-xs sm:text-sm font-medium hidden sm:block sm:text-start sm:break-keep">
                       <span
                         className={cn(
                           hasError
@@ -1475,6 +1460,23 @@ export const WizardForm: React.FC<WizardFormProps> = ({
                       </span>
                     </span>
                   </button>
+
+                  {/* Connector line. From `sm` up the step's name shows, and the
+                      line takes the room the name leaves, never the room behind
+                      it (objectstack#43887). */}
+                  {index !== totalSteps - 1 && (
+                    <div
+                      className="absolute top-3 start-6 -end-4 h-0.5 sm:static sm:ms-3 sm:min-w-4 sm:flex-1"
+                      aria-hidden="true"
+                    >
+                      <div
+                        className={cn(
+                          'h-full',
+                          isCompleted ? 'bg-primary' : 'bg-muted'
+                        )}
+                      />
+                    </div>
+                  )}
                 </li>
               );
             })}
