@@ -18,6 +18,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom';
+// The first load of this module is paid here, during collection, and not inside a case's clock.
+import '@object-ui/react-runtime';
 import '../renderers';
 import { SchemaRenderer } from '@object-ui/react';
 
