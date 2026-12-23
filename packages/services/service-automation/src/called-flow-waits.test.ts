@@ -1,0 +1,390 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * A paused run goes on only when the pause it takes allows the caller, and a
+ * calling flow waits for the flow it called.
+ *
+ * Two processes over one real database: two kernels, each with its own
+ * automation engine, on one SQLite file. The flows:
+ *
+ *     inner: form (screen) -> work -> sign (its service resumes it) -> end
+ *     outer: call (subflow inner) -> after -> end
+ *     top:   call (subflow outer) -> after -> end
+ *
+ * `work` runs for as long as a case holds it, so a case can ask about a called
+ * run while that run is going on.
+ */
+
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ObjectKernel } from '@objectstack/core';
+import { ObjectQLPlugin, type ObjectQL } from '@objectstack/objectql';
+import { SqlDriver } from '@objectstack/driver-sql';
+import { defineActionDescriptor } from '@objectstack/spec/automation';
+import { RESUME_AUTHORITY_SERVICE } from '@objectstack/spec/contracts';
+
+import type { AutomationEngine } from './engine.js';
+import { engineBuilt } from './engine-resume.js';
+import { AutomationServicePlugin } from './plugin.js';
+import { SysAutomationRun } from './sys-automation-run.object.js';
+import { installDefaultOrganization } from './default-organization.testkit.js';
+
+const SYSTEM = { isSystem: true } as never;
+const TABLE = 'sys_automation_run';
+
+const edge = (source: string, target: string) => ({ id: `${source}_${target}`, source, target });
+const node = (id: string, type: string, config?: object) => ({ id, type, label: id, ...(config ? { config } : {}) });
+const screen = (id: string, field: string) =>
+    node(id, 'screen', { title: id, fields: [{ name: field, label: field, type: 'text', required: true }] });
+const flow = (name: string, nodes: object[]) => {
+    const all = [node('start', 'start'), ...nodes, node('end', 'end')] as { id: string }[];
+    return {
+        name,
+        label: name,
+        type: 'autolaunched',
+        variables: [{ name: 'signed', type: 'text', isInput: false, isOutput: true }],
+        nodes: all,
+        edges: all.slice(1).map((n, i) => edge(all[i]!.id, n.id)),
+    };
+};
+const FLOWS = [
+    flow('inner', [screen('form', 'note'), node('work', 'work'), node('sign', 'sign')]),
+    flow('outer', [node('call', 'subflow', { flowName: 'inner', outputVariable: 'result' }), node('after', 'after')]),
+    flow('top', [node('call', 'subflow', { flowName: 'outer', outputVariable: 'result' }), node('after', 'after')]),
+    flow('wizard', [screen('first', 'a'), screen('second', 'b')]),
+    flow('wizard_caller', [node('call', 'subflow', { flowName: 'wizard' }), node('after', 'after')]),
+];
+
+const kernels: ObjectKernel[] = [];
+let dir: string;
+let trail: string[];
+/** While set, `work` waits for it. */
+let hold: Promise<void> | undefined;
+
+async function boot() {
+    const kernel = new ObjectKernel({ logger: { level: 'silent' } } as never);
+    kernels.push(kernel);
+    await kernel.use(new ObjectQLPlugin());
+    await kernel.use(new AutomationServicePlugin());
+    await kernel.bootstrap();
+    const ql = kernel.getService<ObjectQL>('objectql');
+    const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: join(dir, 'data.db') }, useNullAsDefault: true });
+    await driver.connect();
+    ql.registerDriver(driver, true);
+    await ql.syncSchemas();
+    await installDefaultOrganization(ql);
+
+    const engine = kernel.getService<AutomationEngine>('automation');
+    engine.registerNodeExecutor({
+        type: 'work',
+        async execute() {
+            trail.push('work');
+            await hold;
+            return { success: true };
+        },
+    } as never);
+    engine.registerNodeExecutor({
+        type: 'after',
+        async execute(_node: unknown, variables: Map<string, unknown>) {
+            trail.push(`after:${JSON.stringify(variables.get('result') ?? null)}`);
+            return { success: true };
+        },
+    } as never);
+    engine.registerNodeExecutor({
+        type: 'sign',
+        descriptor: defineActionDescriptor({
+            type: 'sign', version: '1.0.0', name: 'Sign', supportsPause: true, resumeAuthority: 'service',
+        }),
+        async execute(n: { id: string }) {
+            trail.push('sign');
+            return { success: true, suspend: true, correlation: `signature:${n.id}` };
+        },
+    } as never);
+    for (const definition of FLOWS) engine.registerFlow(definition.name, definition as never);
+    return { ql, engine };
+}
+type Process = Awaited<ReturnType<typeof boot>>;
+
+const rows = async (p: Process) => (await p.ql.find(TABLE, { where: {}, context: SYSTEM } as never)) as Record<string, any>[];
+const marksOf = async (p: Process, runId: string) => (await rows(p)).filter((r) => r.correlation === `advancing:${runId}`);
+const pausedAt = async (p: Process, runId: string) => (await rows(p)).find((r) => r.id === runId)?.node_id;
+const called = async (p: Process, flowName: string) =>
+    (await rows(p)).find((r) => r.flow_name === flowName && r.status === 'paused')!.id as string;
+const signed = (value: string) => ({ variables: { signed: value }, [RESUME_AUTHORITY_SERVICE]: true }) as never;
+const note = { variables: { note: 'n' } } as never;
+
+/** Hold `work`; answers its release. */
+function holdWork(): () => void {
+    let release!: () => void;
+    hold = new Promise<void>((resolve) => { release = resolve; });
+    return () => { hold = undefined; release(); };
+}
+const working = () => vi.waitFor(() => expect(trail).toContain('work'), { timeout: 5000, interval: 5 });
+
+let a: Process;
+let b: Process;
+
+beforeEach(async () => {
+    dir = mkdtempSync(join(tmpdir(), 'os-called-flow-'));
+    trail = [];
+    hold = undefined;
+    a = await boot();
+    b = await boot();
+});
+
+afterEach(async () => {
+    for (const kernel of kernels.splice(0)) await kernel.shutdown().catch(() => {});
+    rmSync(dir, { recursive: true, force: true });
+});
+
+async function start(name: string, inner = 'inner') {
+    const started = await a.engine.execute(name, {} as never);
+    expect(started.status).toBe('paused');
+    return { outer: started.runId!, inner: await called(a, inner) };
+}
+
+describe('a calling flow waits for the flow it called', () => {
+    it.each([
+        ['the called run was resumed through the calling run', 'outer'],
+        ['the called run was resumed by its own id', 'inner'],
+    ] as const)('while it is going on (%s), in either process, and a later resume is judged at its new pause', async (_name, target) => {
+        const runs = await start('outer');
+        const release = holdWork();
+        const first = a.engine.resume(runs[target], note);
+        await working();
+
+        expect(await marksOf(b, runs.inner)).toHaveLength(1);
+        for (const p of [a, b]) {
+            const waiting = await p.engine.resume(runs.outer, note);
+            expect(waiting).toMatchObject({ success: false, code: 'RESUME_IN_PROGRESS' });
+        }
+        expect(await pausedAt(b, runs.outer)).toBe('call');
+
+        release();
+        expect((await first).status).toBe('paused');
+        expect(await pausedAt(b, runs.inner)).toBe('sign');
+        expect(await marksOf(b, runs.inner)).toEqual([]);
+
+        expect(await b.engine.resume(runs.outer, note)).toMatchObject({ success: false, code: 'PERMISSION_DENIED' });
+        expect(trail).toEqual(['work', 'sign']);
+
+        expect((await b.engine.resume(runs.inner, signed('yes'))).success).toBe(true);
+        expect(trail).toEqual(['work', 'sign', 'after:{"signed":"yes"}']);
+        expect(await pausedAt(a, runs.outer)).toBeUndefined();
+        expect(await marksOf(a, runs.inner)).toEqual([]);
+    });
+
+    it('at every level of a nested call', async () => {
+        const started = await a.engine.execute('top', {} as never);
+        const top = started.runId!;
+        const [outer, inner] = [await called(a, 'outer'), await called(a, 'inner')];
+        const release = holdWork();
+        const first = a.engine.resume(top, note);
+        await working();
+
+        for (const id of [top, outer]) {
+            expect(await b.engine.resume(id, note)).toMatchObject({ success: false, code: 'RESUME_IN_PROGRESS' });
+        }
+        release();
+        await first;
+        for (const id of [top, outer, inner]) {
+            expect(await b.engine.resume(id, note)).toMatchObject({ success: false, code: 'PERMISSION_DENIED' });
+        }
+        expect((await b.engine.resume(inner, signed('yes'))).success).toBe(true);
+        expect(trail).toEqual(['work', 'sign', 'after:{"signed":"yes"}', 'after:{}']);
+        expect((await rows(a)).filter((r) => r.status === 'running' || r.status === 'paused')).toEqual([]);
+    });
+
+    it('a called run that itself waits is marked while it goes on', async () => {
+        const started = await a.engine.execute('top', {} as never);
+        const [outer, inner] = [await called(a, 'outer'), await called(a, 'inner')];
+        await a.engine.resume(started.runId!, note);
+        let seen: unknown[] = [];
+        a.engine.registerNodeExecutor({
+            type: 'after',
+            async execute() {
+                if (seen.length === 0) seen = await marksOf(b, outer);
+                return { success: true };
+            },
+        } as never);
+        expect((await a.engine.resume(inner, signed('yes'))).success).toBe(true);
+        expect(seen).toHaveLength(1);
+    });
+
+    it('and goes on once it has ended, with its history row or without', async () => {
+        for (const keepHistory of [true, false]) {
+            trail = [];
+            const runs = await start('outer');
+            expect(await a.engine.cancelRun(runs.inner, 'withdrawn')).toBe(true);
+            await vi.waitFor(async () => {
+                expect((await rows(a)).some((r) => r.id === `run_${runs.inner}` && r.status === 'cancelled')).toBe(true);
+            });
+            if (!keepHistory) await a.ql.delete(TABLE, { where: { id: `run_${runs.inner}` }, context: SYSTEM } as never);
+
+            expect((await b.engine.resume(runs.outer, note)).success).toBe(true);
+            expect(trail).toEqual(['after:null']);
+        }
+    });
+
+    it('its result reaches the calling run while another resume of that run is being answered', async () => {
+        for (let i = 0; i < 12; i++) {
+            trail = [];
+            const runs = await start('outer');
+            await a.engine.resume(runs.inner, note);
+            const ended = a.engine.resume(runs.inner, signed('yes'));
+            for (let turn = 0; turn < i * 4; turn++) await Promise.resolve();
+            const [, other] = await Promise.all([ended, a.engine.resume(runs.outer, note)]);
+            expect(other.success).toBe(false);
+            expect(trail).toEqual(['work', 'sign', 'after:{"signed":"yes"}']);
+        }
+    });
+});
+
+describe('the mark of a called run going on', () => {
+    it('is stored before the pause is taken: with no mark, nothing is taken and the same resume works later', async () => {
+        const runs = await start('outer');
+        const insert = a.ql.insert.bind(a.ql);
+        const spy = vi.spyOn(a.ql, 'insert').mockImplementation(((object: string, data: any, options: any) =>
+            object === TABLE && data?.status === 'running' ? Promise.reject(new Error('disk full')) : insert(object, data, options)) as never);
+        expect(await a.engine.resume(runs.outer, note)).toMatchObject({ success: false, code: 'STORE_UNAVAILABLE' });
+        expect([await pausedAt(b, runs.inner), await pausedAt(b, runs.outer)]).toEqual(['form', 'call']);
+        expect(trail).toEqual([]);
+        spy.mockRestore();
+        expect((await a.engine.resume(runs.outer, note)).status).toBe('paused');
+        expect(trail).toEqual(['work', 'sign']);
+    });
+
+    it('is one per resume: the one that did not get the run removes its own and leaves the other', async () => {
+        const runs = await start('outer');
+        const release = holdWork();
+        const both = [a, b].map((p) => p.engine.resume(runs.inner, note));
+        await working();
+        const second = await Promise.race(both);
+        expect(second.success).toBe(false);
+        expect(await marksOf(a, runs.inner)).toHaveLength(1);
+        release();
+        await Promise.all(both);
+        expect(trail).toEqual(['work', 'sign']);
+        expect(await marksOf(a, runs.inner)).toEqual([]);
+    });
+
+    it('stays while the new pause is held in one process only, and goes with the next one', async () => {
+        const runs = await start('outer');
+        const insert = a.ql.insert.bind(a.ql);
+        const spy = vi.spyOn(a.ql, 'insert').mockImplementation(((object: string, data: any, options: any) =>
+            object === TABLE && data?.id === runs.inner ? Promise.reject(new Error('disk full')) : insert(object, data, options)) as never);
+        expect((await a.engine.resume(runs.inner, note)).status).toBe('paused');
+        spy.mockRestore();
+
+        expect(await marksOf(b, runs.inner)).toHaveLength(1);
+        expect(await b.engine.resume(runs.outer, note)).toMatchObject({ success: false, code: 'RESUME_IN_PROGRESS' });
+        expect(await a.engine.resume(runs.outer, note)).toMatchObject({ success: false, code: 'PERMISSION_DENIED' });
+
+        expect((await a.engine.resume(runs.inner, signed('yes'))).success).toBe(true);
+        expect(trail[trail.length - 1]).toBe('after:{"signed":"yes"}');
+        expect(await marksOf(b, runs.inner)).toEqual([]);
+    });
+
+    const strayMark = (p: Process, runId: string) => p.ql.insert(TABLE, {
+        id: `adv_stopped_${runId}`, flow_name: 'inner', node_id: 'form', status: 'running',
+        correlation: `advancing:${runId}`, started_at: new Date().toISOString(),
+    }, { context: SYSTEM } as never);
+
+    it('left by a stopped process does not hold back a called run that has its pause, nor its result', async () => {
+        const runs = await start('outer');
+        await strayMark(a, runs.inner);
+        expect((await b.engine.resume(runs.outer, note)).status).toBe('paused');
+        expect((await b.engine.resume(runs.inner, signed('yes'))).success).toBe(true);
+        expect(trail).toEqual(['work', 'sign', 'after:{"signed":"yes"}']);
+        expect((await marksOf(a, runs.inner)).map((r) => r.id)).toEqual([`adv_stopped_${runs.inner}`]);
+    });
+
+    it('left with no pause keeps the calling run waiting, names the way out, and goes when that run is cancelled', async () => {
+        const runs = await start('outer');
+        await strayMark(a, runs.inner);
+        await a.ql.delete(TABLE, { where: { id: runs.inner }, context: SYSTEM } as never);
+
+        const waiting = await b.engine.resume(runs.outer, note);
+        expect(waiting).toMatchObject({ success: false, code: 'RESUME_IN_PROGRESS' });
+        expect(waiting.error).toContain(`cancel run '${runs.outer}'`);
+
+        expect(await b.engine.cancelRun(runs.outer, 'stopped')).toBe(true);
+        expect(await marksOf(a, runs.inner)).toEqual([]);
+    });
+
+    it('is no run of its own: not listed, not counted, not restored, not swept', async () => {
+        const runs = await start('outer');
+        const release = holdWork();
+        const first = a.engine.resume(runs.inner, note);
+        await working();
+        const [mark] = await marksOf(b, runs.inner);
+
+        expect((await b.engine.listRuns('inner')).map((r) => r.id)).not.toContain(mark!.id);
+        expect(await b.engine.getRun(mark!.id)).toBeNull();
+        expect(await b.engine.resume(mark!.id, note)).toMatchObject({ success: false, code: 'RUN_NOT_FOUND' });
+        expect(await b.engine.hasSuspendedRun(runs.inner)).toBe(false);
+        expect(await b.engine.restoreConsumedSuspension(runs.inner)).toMatchObject({ restored: false });
+        const swept = (SysAutomationRun as any).lifecycle.retention.onlyWhen.status.$in as string[];
+        expect(swept).not.toContain(mark!.status);
+
+        // A process that starts meanwhile leaves it as it is.
+        const c = await boot();
+        expect(await marksOf(c, runs.inner)).toEqual([mark]);
+        release();
+        await first;
+        expect(await marksOf(c, runs.inner)).toEqual([]);
+    });
+});
+
+describe('a paused run goes on only when the pause it takes allows the caller', () => {
+    const take = (p: Process, runId: string, signal: object) =>
+        (p.engine as any).resumeInternal(runId, signal, false) as ReturnType<AutomationEngine['resume']>;
+
+    it('the pause a resume takes is asked the question the door asks, whoever built the signal', async () => {
+        const started = await a.engine.execute('inner', {} as never);
+        const runId = started.runId!;
+        await a.engine.resume(runId, note);
+        for (const signal of [{}, note, engineBuilt({ output: { output: {} } })]) {
+            expect(await take(b, runId, signal)).toMatchObject({ success: false, code: 'PERMISSION_DENIED' });
+        }
+        expect(await pausedAt(a, runId)).toBe('sign');
+        expect((await b.engine.resume(runId, signed('yes'))).success).toBe(true);
+    });
+
+    it('and a calling run stays parked when its called run answers so', async () => {
+        const runs = await start('outer');
+        await a.engine.resume(runs.inner, note);
+        expect(await take(b, runs.outer, note)).toMatchObject({ success: false, code: 'PERMISSION_DENIED' });
+        expect([await pausedAt(a, runs.inner), await pausedAt(a, runs.outer)]).toEqual(['sign', 'call']);
+    });
+});
+
+describe('ordinary resumes', () => {
+    it('a wizard inside a called flow takes one step per submit', async () => {
+        const runs = await start('wizard_caller', 'wizard');
+        expect((await b.engine.resume(runs.outer, { variables: { a: '1' } })).screen?.nodeId).toBe('second');
+        expect((await a.engine.resume(runs.outer, { variables: { b: '2' } })).success).toBe(true);
+        expect(trail).toEqual(['after:null']);
+        expect((await rows(a)).filter((r) => r.status === 'running' || r.status === 'paused')).toEqual([]);
+    });
+
+    it('one form submitted twice moves the run once', async () => {
+        const runs = await start('outer');
+        const answers = await Promise.all([a.engine.resume(runs.outer, note), a.engine.resume(runs.outer, note)]);
+        expect(answers.filter((r) => r.success)).toHaveLength(1);
+        expect(trail).toEqual(['work', 'sign']);
+    });
+
+    it('a run no flow called writes no mark', async () => {
+        const started = await a.engine.execute('inner', {} as never);
+        const release = holdWork();
+        const first = a.engine.resume(started.runId!, note);
+        await working();
+        expect(await marksOf(a, started.runId!)).toEqual([]);
+        release();
+        await first;
+    });
+});

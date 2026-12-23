@@ -20,8 +20,10 @@ import type { StepLogEntry } from './engine-run-log.js';
 
 /**
  * The refusal codes {@link AutomationEngine.resumeInternal} answers for a
- * resume that NEVER RAN — the run is untouched, nothing executed, and the
- * identical call succeeds once its cause is corrected or has passed (#14379).
+ * resume that NEVER RAN — the run is untouched, nothing executed, and it can
+ * still go on once the cause is corrected or has passed (#14379). For
+ * `PERMISSION_DENIED` and `RESUME_CHILD_PENDING` that is by the door the
+ * refusal names.
  *
  * Read by the subflow delegation path, which forwards a parent's resume down
  * to the child the parent is parked on: a child answering one of these has
@@ -41,6 +43,8 @@ import type { StepLogEntry } from './engine-run-log.js';
 const RETRYABLE_RESUME_REFUSAL_CODES: ReadonlySet<string> = new Set([
     'INVALID_SCREEN_INPUT',
     'INVALID_SIGNAL',
+    'PERMISSION_DENIED',
+    'RESUME_CHILD_PENDING',
     'RESUME_IN_PROGRESS',
     'STORE_UNAVAILABLE',
 ] satisfies ReadonlyArray<NonNullable<AutomationResult['code']>>);
@@ -66,6 +70,11 @@ export const ENGINE_BUILT_SIGNAL = Symbol('objectstack.automation.resume.engineB
 /** Tag a signal the engine constructed for its own continuation. */
 export function engineBuilt(signal: ResumeSignal): ResumeSignal {
     return Object.assign(signal, { [ENGINE_BUILT_SIGNAL]: true });
+}
+
+/** Whether the engine built `signal` ({@link engineBuilt}). */
+export function isEngineBuilt(signal: ResumeSignal): boolean {
+    return (signal as Record<symbol, unknown>)[ENGINE_BUILT_SIGNAL] === true;
 }
 
 /**

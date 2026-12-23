@@ -32,6 +32,24 @@ import type { EngineCollaborators } from './engine-collaborators.js';
 import type { ConsumedSuspensionModule } from './engine-consumed-suspension.js';
 import type { RunModule } from './engine-run.js';
 import type { SuspendedRunsModule } from './engine-suspended-runs.js';
+import type { ResumeAdmissionModule } from './engine-resume-admission.js';
+import type { SuspensionModule } from './engine-suspension.js';
+
+/** How long an ended run's result waits for a resume of its parent under way in this process. */
+const PARENT_GATE_WAIT_MS = 10_000;
+
+/** Whether `free` settles before `deadline` (epoch ms). */
+async function settlesBefore(free: Promise<void>, deadline: number): Promise<boolean> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<false>((resolve) => {
+        timer = setTimeout(() => resolve(false), Math.max(0, deadline - Date.now()));
+    });
+    try {
+        return await Promise.race([free.then(() => true as const), late]);
+    } finally {
+        clearTimeout(timer);
+    }
+}
 
 /** The up-bubble of one `AutomationEngine`: a nested run's ending, carried to its ancestors. */
 export class SubflowBubbleModule {
@@ -60,6 +78,8 @@ export class SubflowBubbleModule {
         private readonly journalConsumedSuspension: ConsumedSuspensionModule['journalConsumedSuspension'],
         private readonly readConsumedSuspensions: ConsumedSuspensionModule['readConsumedSuspensions'],
         private readonly recordLog: RunModule['recordLog'],
+        private readonly readResuming: () => SuspensionModule['resuming'],
+        private readonly keepAdvance: ResumeAdmissionModule['keepAdvance'],
     ) {}
 
     private get logger(): Logger { return this.collaborators.logger; }
@@ -151,6 +171,24 @@ export class SubflowBubbleModule {
                 ? engineBuilt({ variables: { [`${mapNode}.$mapItemOutput`]: output ?? null, [`${mapNode}.$mapItemDone`]: true } })
                 : this.buildSubflowResumeSignal(run.context, output);
             carryChildEndingDelegation(sig, endingContext ?? run.context);
+            // A calling flow waits for the flow it called, so it is not taken
+            // past it without this result: the result waits for a resume of
+            // the parent that is under way here, and when that one does not
+            // finish in time the parent goes on waiting for this run.
+            const resuming = this.readResuming();
+            const deadline = Date.now() + PARENT_GATE_WAIT_MS;
+            // Asked again after each wait: another resume may have entered first.
+            while (!mapNode && resuming.has(parentRunId)) {
+                if (await settlesBefore(resuming.whenFree(parentRunId), deadline)) continue;
+                this.keepAdvance(run.runId);
+                this.logger.error(
+                    `[automation] subflow run '${run.runId}' completed, but a resume of its parent run '${parentRunId}' did ` +
+                        `not finish within ${PARENT_GATE_WAIT_MS} ms, so the result was not handed to it and the parent stays ` +
+                        `parked, waiting for this run; nothing hands it over later. End the parent with ` +
+                        `cancelRun('${parentRunId}') and start it again.`,
+                );
+                return;
+            }
             const parentRes = await this.engineResumeInternal(parentRunId, sig, false, summary, refusal, droppedFields);
             if (!parentRes.success) {
                 // #6499 — `parentRes.error` is the envelope field that carries

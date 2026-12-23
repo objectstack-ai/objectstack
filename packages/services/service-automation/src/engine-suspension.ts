@@ -168,6 +168,8 @@ export class SuspensionModule {
             (...a) => this.consumed.journalConsumedSuspension(...a),
             () => this.consumed.readConsumedSuspensions(),
             recordLog,
+            () => this.resuming,
+            (runId) => this.admission.keepAdvance(runId),
         );
     }
 
@@ -275,7 +277,8 @@ export class SuspensionModule {
             pendingAncestorFailures: this.pendingAncestorFailures,
             loadSuspendedRunStrict: (...a) => this.loadSuspendedRunStrict(...a),
             loadSuspendedRun: (...a) => this.parked.loadSuspendedRun(...a),
-            claimAdvance: (...a) => this.claimAdvance(...a),
+            claimMarkedAdvance: (...a) => this.admission.claimMarkedAdvance(...a),
+            releaseAdvance: (...a) => this.admission.releaseAdvance(...a),
             evictConsumedSuspension: (...a) => this.evictConsumedSuspension(...a),
             forgetSuspendedRun: (...a) => this.forgetSuspendedRun(...a),
             failSuspendedRun: (...a) => this.bubble.failSuspendedRun(...a),
@@ -379,7 +382,14 @@ export class SuspensionModule {
             refuseInvalidScreenInput: (...a) => this.admission.refuseInvalidScreenInput(...a),
             cloneVariablesAtPause: (...a) => this.consumed.cloneVariablesAtPause(...a),
             resolveDecisionSegmentContext: (...a) => this.resolveDecisionSegmentContext(...a),
-            claimAdvance: (...a) => this.claimAdvance(...a),
+            refuseGatedResume: (...a) => this.admission.refuseGatedResume(...a),
+            resolveSuspendedNodeType: (...a) => this.admission.resolveSuspendedNodeType(...a),
+            resolveResumeAuthority: (...a) => this.admission.resolveResumeAuthority(...a),
+            resolveDeclaredResumeAuthority: (...a) => this.admission.resolveDeclaredResumeAuthority(...a),
+            calledRunStanding: (...a) => this.admission.calledRunStanding(...a),
+            claimMarkedAdvance: (...a) => this.admission.claimMarkedAdvance(...a),
+            releaseAdvance: (...a) => this.admission.releaseAdvance(...a),
+            releaseHandedAdvance: (...a) => this.admission.releaseHandedAdvance(...a),
             evictConsumedSuspension: (...a) => this.evictConsumedSuspension(...a),
             forgetSuspendedRun: (...a) => this.forgetSuspendedRun(...a),
             executeNode: (...a) => this.executeNode(...a),
@@ -416,9 +426,16 @@ export class SuspensionModule {
         return this.parked.persistSuspendedRun(run);
     }
 
-    /** `SuspendedRunsModule#forgetSuspendedRun`; the method's docblock there is its contract. */
-    forgetSuspendedRun(...args: Parameters<SuspendedRunsModule['forgetSuspendedRun']>): Promise<void> {
-        return this.parked.forgetSuspendedRun(...args);
+    /**
+     * `SuspendedRunsModule#forgetSuspendedRun`; the method's docblock there is its contract.
+     * A cancelled run waits for no called run any more, so the marks left for it go too.
+     */
+    async forgetSuspendedRun(...args: Parameters<SuspendedRunsModule['forgetSuspendedRun']>): Promise<void> {
+        await this.parked.forgetSuspendedRun(...args);
+        const [run, reason] = args;
+        if (reason === 'cancelled' && run.correlation?.startsWith('subflow:')) {
+            await this.admission.clearAdvance(run.correlation.slice('subflow:'.length));
+        }
     }
 
     /** `SuspendedRunsModule#evictConsumedSuspension`; the method's docblock there is its contract. */
