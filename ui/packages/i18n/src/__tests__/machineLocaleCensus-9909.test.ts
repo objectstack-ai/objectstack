@@ -311,15 +311,6 @@ const DECLARED: Exemption[] = [
       'the total line of the same dev-server-only demo page source; the console build ships `index.html` alone.',
   },
   {
-    file: 'packages/plugin-gantt/src/GanttView.tsx',
-    expression: "task.start.toLocaleDateString('en-CA')",
-    count: 2,
-    verdict: 'deliberate fallback',
-    reason:
-      'an ISO-8601 formatter, not a display locale: it feeds the inline editor\'s `<input type="date">` value (double-click and ' +
-      'context-menu edit both seed it).',
-  },
-  {
     file: 'packages/plugin-gantt/src/tzShift.ts',
     expression: "new Intl.DateTimeFormat('en-US', {",
     count: 1,

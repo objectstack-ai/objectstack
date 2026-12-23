@@ -40,7 +40,7 @@ import { isPhoneViewportNow, usePhoneViewport } from '../hooks/usePhoneViewport.
 import { PhoneAppHome } from '../layout/PhoneAppHome.js';
 import { servedObjectLabel, servedObjectPluralLabel } from '../hooks/servedObjectLabel.js';
 import { RECORD_DRAWER_PARAM, RECORD_FORM_PARAM, RECORD_FORM_OBJECT_PARAM, RECORD_FORM_LINK_PARAM } from '../urlParams.js';
-import { appAddressSegment, appRouteSegment, canonicalAppPathname, matchAppBySegment } from '../utils/appRoute.js';
+import { appAddressSegment, appIdentityKey, appRouteSegment, canonicalAppPathname, matchAppBySegment } from '../utils/appRoute.js';
 import { resolveHref, type NavTemplateContext } from '@object-ui/layout';
 import type { FormField, NavigationItem } from '@object-ui/types';
 
@@ -494,6 +494,9 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
   // the same app, and the recent-items tracker below matches it against the URL
   // (objectui#11818).
   const appSegment = appAddressSegment(apps, matchedApp) ?? appName ?? appRouteSegment(activeApp);
+  // objectstack#43614 — the key the shell knows the open app by: its name, or
+  // its address where another package's app has the same name.
+  const activeAppKey = appIdentityKey(apps, activeApp);
 
   // objectstack#27627 — entering an app loads its metadata bundle, and
   // re-entering it revalidates the one held (`loadAppBundle`): from then on the
@@ -1165,7 +1168,7 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
   // page joins it when it mounts (`useRecordRouteFirstPaint`).
   useRecordRouteFirstPaint({
     dataSource,
-    appKey: typeof activeApp?.name === 'string' ? activeApp.name : undefined,
+    appKey: activeAppKey,
     record: recordRoute,
     objects: allObjects,
     routeObject,
@@ -1775,7 +1778,7 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
       {/* objectstack#41776 — an activity row's AI employee run links to the agent's Runs tab, for an author. */}
       <AgentRunLinkHost>
       <ConsoleLayout
-        activeAppName={activeApp.name}
+        activeAppName={activeAppKey ?? activeApp.name}
         activeApp={activeApp}
         onAppChange={handleAppChange}
         objects={allObjects}

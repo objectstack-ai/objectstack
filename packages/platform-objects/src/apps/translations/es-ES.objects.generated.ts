@@ -3101,7 +3101,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       display_title: {
         label: "Título",
-        help: "Título del registro: el rol proyectado y el usuario al que se concede (calculado al leer)"
+        help: "Título del registro: el conjunto de permisos y el usuario al que se concede (calculado al leer)"
       },
       connection_id: {
         label: "ID de conexión"
@@ -3130,8 +3130,8 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         help: "Valor del atributo de origen, cuando el tipo de origen lo incluye."
       },
       role: {
-        label: "Rol",
-        help: "Rol o derecho proyectado sobre el usuario."
+        label: "Conjunto de permisos",
+        help: "El conjunto de permisos que la asignación del grupo concede al usuario, por nombre"
       },
       grant_key: {
         label: "Clave de la concesión",

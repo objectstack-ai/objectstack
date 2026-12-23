@@ -4,8 +4,9 @@
  * [#40550] What decides whether a resume may proceed: the resume authority
  * gate and the linked-run chain it walks, the `supportsPause` refusal, a
  * screen's input contract, and the cross-replica claim to advance a parked
- * run. {@link ResumeAdmissionModule} OWNS the one field of that concern, whether this
- * engine has said its cross-replica advance guarantee is missing.
+ * run. {@link ResumeAdmissionModule} OWNS the fields of that concern: whether this
+ * engine has said its cross-replica advance guarantee is missing, and the called
+ * runs it is advancing with their marks (./called-run-mark.ts).
  *
  * It was part of `SuspensionModule` (#38905 item 5), which still hosts it:
  * that module builds this one in its constructor, and answers the rest of the
@@ -29,6 +30,7 @@ import {
 } from './screen-input-contract.js';
 import { describeThrownForLog } from './thrown-cause-diagnostics.js';
 import { refuseGatedResume, refuseUndeclaredSuspension, type GatedResumeContinuation } from './run-resume.js';
+import { calledRunMarksOf, isCalledRun, type CalledRunMarks } from './called-run-mark.js';
 import { warnAdvanceClaimDegraded } from './dispatch-claims.js';
 import type { NodeExecutionResult } from './engine-node-contract.js';
 import {
@@ -82,6 +84,12 @@ const MAX_SUSPENSION_CHAIN_DEPTH = 32;
  */
 const LINKED_RUN_PREFIXES = ['subflow:', 'map:'] as const;
 
+/** A called run being advanced, and its mark in the store. */
+interface MarkedAdvance {
+    readonly marks: CalledRunMarks | undefined;
+    readonly markId: string | undefined;
+}
+
 /** The resume gate and the advance claim of one `AutomationEngine`. */
 export class ResumeAdmissionModule {
     /**
@@ -92,6 +100,12 @@ export class ResumeAdmissionModule {
      * permanently weakened guarantee, and repeating it per resume is log spam.
      */
     private advanceClaimDegradationWarned = false;
+    /** The called runs this process is advancing, each with its mark in the store when the store keeps marks. */
+    private readonly advances = new Map<string, MarkedAdvance>();
+    /** The ones whose calling run resumed them and has yet to go on with their result. */
+    private readonly handedAdvances = new Map<string, MarkedAdvance>();
+    /** The ones whose next advance here goes on under the mark they kept: parked again in this process only, or claimed with no answer. */
+    private readonly retainedAdvances = new Map<string, MarkedAdvance>();
 
     /** @param collaborators the engine's holder of its logger, read at call time. */
     constructor(
@@ -183,6 +197,145 @@ export class ResumeAdmissionModule {
             return { kind: 'unguarded' };
         }
         return outcome === 'claimed' ? { kind: 'claimed' } : { kind: 'lost' };
+    }
+
+    /**
+     * {@link ResumeAdmissionModule.claimAdvance} for a caller that then moves
+     * the run: a run a `subflow` node called is marked first, so the run that
+     * waits for it never reads the taken pause as an ended run
+     * (./called-run-mark.ts). The caller answers with
+     * {@link ResumeAdmissionModule.releaseAdvance} once it is done with the run.
+     *
+     * A mark that cannot be written claims nothing. A claim that did not
+     * answer keeps the mark, since its delete may have landed; the next try
+     * goes on under it.
+     */
+    async claimMarkedAdvance(run: SuspendedRun): Promise<AdvanceClaim> {
+        if (!isCalledRun(run)) return this.claimAdvance(run);
+        const marks = calledRunMarksOf(this.store);
+        let markId: string | undefined;
+        try {
+            markId = this.retainedAdvances.get(run.runId)?.markId ?? (await marks?.take(run));
+        } catch (err) {
+            return { kind: 'unavailable', message: (err as Error).message };
+        }
+        const claim = await this.claimAdvance(run);
+        this.retainedAdvances.delete(run.runId);
+        if (claim.kind === 'lost') await this.dropMark(run.runId, marks, markId);
+        else (claim.kind === 'unavailable' ? this.retainedAdvances : this.advances).set(run.runId, { marks, markId });
+        return claim;
+    }
+
+    /**
+     * The caller of {@link ResumeAdmissionModule.claimMarkedAdvance} is done
+     * with `runId`: it is parked again, or it has ended.
+     *
+     * `handOver` keeps the mark for the calling run's own frame, which resumed
+     * this one and has yet to go on with its result; that frame releases it
+     * with {@link ResumeAdmissionModule.releaseHandedAdvance}.
+     */
+    async releaseAdvance(runId: string, handOver: boolean): Promise<void> {
+        const advance = this.advances.get(runId);
+        if (!advance) return;
+        this.advances.delete(runId);
+        if (handOver) this.handedAdvances.set(runId, advance);
+        else await this.settleAdvance(runId, advance);
+    }
+
+    /** The calling run's frame is done with the called run it resumed. */
+    async releaseHandedAdvance(runId: string): Promise<void> {
+        const advance = this.handedAdvances.get(runId);
+        if (!advance) return;
+        try {
+            await this.settleAdvance(runId, advance);
+        } finally {
+            this.handedAdvances.delete(runId);
+        }
+    }
+
+    /**
+     * The result of the ended run `runId` did not reach the run that called
+     * it: keep its mark, so the calling run is not taken past it without that
+     * result. Answers `false` when this process holds no mark to keep.
+     */
+    keepAdvance(runId: string): boolean {
+        const advance = this.advances.get(runId);
+        if (advance) {
+            this.advances.delete(runId);
+            this.handedAdvances.set(runId, advance);
+        }
+        return this.handedAdvances.has(runId);
+    }
+
+    /**
+     * No run waits for the called run `runId` any more (its calling run was
+     * cancelled): remove every mark left for it, one by a process that stopped
+     * included. Never throws: the cancellation has already happened.
+     */
+    async clearAdvance(runId: string): Promise<void> {
+        this.handedAdvances.delete(runId);
+        try {
+            await calledRunMarksOf(this.store)?.clear(runId);
+        } catch (err) {
+            this.logger.warn(
+                `[automation] the marks of run '${runId}' (sys_automation_run, correlation 'advancing:${runId}') could not be ` +
+                    `removed after the run waiting for it was cancelled. They hold nothing back and can be deleted. The ` +
+                    `store's failure is in this record's meta.`,
+                describeThrownForLog(err),
+            );
+        }
+    }
+
+    /**
+     * Whether the run `runId`, called by a `subflow` node and with no pause to
+     * read, may still be going on:
+     *
+     * - `advancing`: a resume has it;
+     * - `ended`: it has ended, so the run that called it goes on. Said from the
+     *   absence of both its pause and its mark, so it holds after the run's
+     *   history row is deleted;
+     * - `unknown`: the attached store keeps no marks and no history row says
+     *   the run ended.
+     *
+     * Throws when the store cannot be read.
+     */
+    async calledRunStanding(runId: string): Promise<'advancing' | 'ended' | 'unknown'> {
+        if (this.advances.has(runId) || this.handedAdvances.has(runId)) return 'advancing';
+        const store = this.store;
+        if (!store) return 'ended';
+        const marks = calledRunMarksOf(store);
+        if (marks) {
+            const rows = await marks.read(runId);
+            // A pause seen now was not there a moment ago: the run parked again.
+            return rows.parked || rows.advancing ? 'advancing' : 'ended';
+        }
+        const status = (await this.getRun(runId))?.status;
+        if (status === 'running' || status === 'paused') return 'advancing';
+        return status === undefined ? 'unknown' : 'ended';
+    }
+
+    private async settleAdvance(runId: string, advance: MarkedAdvance): Promise<void> {
+        // Parked again in this process only (its save failed): no stored row
+        // says so, and the mark is what keeps other processes waiting for it.
+        if (this.cacheOnlySuspensions.has(runId)) {
+            this.retainedAdvances.set(runId, advance);
+            return;
+        }
+        await this.dropMark(runId, advance.marks, advance.markId);
+    }
+
+    private async dropMark(runId: string, marks: CalledRunMarks | undefined, markId: string | undefined): Promise<void> {
+        if (!marks || markId === undefined) return;
+        try {
+            await marks.drop(markId);
+        } catch (err) {
+            this.logger.warn(
+                `[automation] the mark '${markId}' of run '${runId}' (sys_automation_run) could not be removed, so a run ` +
+                    `waiting for it may be answered that it is still going on after it ended. Delete that row once the ` +
+                    `store answers. The store's failure is in this record's meta.`,
+                describeThrownForLog(err),
+            );
+        }
     }
 
     /**
@@ -522,7 +675,7 @@ export class ResumeAdmissionModule {
      * the one-line fix — so the guess is made in the direction that is loud
      * instead of the direction that is silent.
      */
-    private resolveResumeAuthority(nodeType: string): NonNullable<ActionDescriptor['resumeAuthority']> {
+    resolveResumeAuthority(nodeType: string): NonNullable<ActionDescriptor['resumeAuthority']> {
         return this.resolveDeclaredResumeAuthority(nodeType) ?? RESUME_AUTHORITY_WHEN_UNDECLARED;
     }
 
