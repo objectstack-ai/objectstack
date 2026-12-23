@@ -3656,6 +3656,23 @@ export async function refuseDeniedSubjectBeforeHandOff(
     refuseUndeliveredActionSelection(objectName, wiring.selection, ec);
 }
 
+/**
+ * [#42024] The slots of `action` whose declared condition only hides or greys
+ * its button. A slot counts when it holds an expression, in either stored
+ * shape: a non-blank string, or an envelope with a non-blank `source`. A
+ * boolean literal is settled at authoring time and is not a condition.
+ *
+ * Slot names only, never the expression: it can name fields this caller is not
+ * shown.
+ */
+function displayOnlyConditionSlots(action: any): Array<'visible' | 'disabled'> {
+    return (['visible', 'disabled'] as const).filter((slot) => {
+        const declared = action?.[slot];
+        const source = typeof declared === 'string' ? declared : declared?.source;
+        return typeof source === 'string' && source.trim() !== '';
+    });
+}
+
 export function summarizeAction(
     deps: ActionExecutionDeps, action: any, obj: any, objectName: string, flow?: any, objectOf?: ActionParamObjectLookup,
 ): any {
@@ -3677,6 +3694,7 @@ export function summarizeAction(
         (typeof action?.ai?.description === 'string' ? action.ai.description : undefined) ??
         (typeof action?.label === 'string' ? action.label : undefined);
     const params = summarizeActionParams(action, obj, flow, objectOf);
+    const displayOnlyConditions = displayOnlyConditionSlots(action);
     return {
         name: action.name,
         objectName,
@@ -3689,6 +3707,10 @@ export function summarizeAction(
         ...(declarativeUpdate ? { operation: DECLARATIVE_UPDATE_OPERATION } : {}),
         requiresRecord: Boolean(requiresRecord),
         requiresConfirmation: actionLooksDestructive(deps, action),
+        // [#42024] No door that runs the action reads its button conditions, so
+        // the row says which it declares. Emitted only when there is one, like
+        // `operation`.
+        ...(displayOnlyConditions.length > 0 ? { displayOnlyConditions } : {}),
         // [#27681] The author's AI opt-in, attested by the bridge that read the
         // declaration. The MCP tool layer reads it to let a `sys_*` action
         // through its own fail-closed filter (`allowSystemObjects` off): it
