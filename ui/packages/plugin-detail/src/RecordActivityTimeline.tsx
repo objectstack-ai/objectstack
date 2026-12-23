@@ -37,6 +37,7 @@ import { SubscriptionToggle } from './SubscriptionToggle';
 import { RichTextCommentInput } from './RichTextCommentInput';
 import { CommentAttachment, type Attachment } from './CommentAttachment';
 import { CommentBody } from './CommentAuthorControls';
+import { CommentMentionLabelsContext, commentLine, knownMentionLabels } from './comments/CommentText';
 import { useDisplayLocale } from '@object-ui/i18n';
 import { AgentRunLinkContext, useRecordContext } from '@object-ui/react';
 import { useDetailTranslation } from './useDetailTranslation';
@@ -512,6 +513,8 @@ export const RecordActivityTimeline: React.FC<RecordActivityTimelineProps> = ({
       ),
     [handedItems, readerRecordId, readerRecordName],
   );
+  // The people a comment here may name whole (objectstack#43734).
+  const mentionLabels = React.useMemo(() => knownMentionLabels(mentionSuggestions, items), [mentionSuggestions, items]);
 
   // objectui#11195: which of the feed's reads the server REFUSED, one line per
   // refused source. It renders in place of the empty state when there are no
@@ -961,7 +964,8 @@ export const RecordActivityTimeline: React.FC<RecordActivityTimelineProps> = ({
     // and when on one 30 px line, the comment, and the row's actions (react,
     // reply, the author's edit and delete) revealed on hover or focus.
     return (
-      <div key={item.id} className="group" data-stream-comment-row="">
+      <CommentMentionLabelsContext.Provider key={item.id} value={mentionLabels}>
+      <div className="group" data-stream-comment-row="">
         <div className="relative flex gap-2">
           {/* The author's 20 px avatar, or their initials (objectstack#36070),
               centred on the 30 px header line. */}
@@ -1017,7 +1021,7 @@ export const RecordActivityTimeline: React.FC<RecordActivityTimelineProps> = ({
                 comment (objectui#12268). The host decides whose
                 comment it is (`authoredByViewer`) and hands each
                 handler over under the caller's grant; a row that
-                offers neither renders the same paragraph as before.
+                offers neither renders the comment alone.
                 The body is what the author wrote, so it reads in the
                 foreground colour; the muted grey belongs to the meta line
                 above it (objectstack#27520 row 14). */}
@@ -1063,6 +1067,7 @@ export const RecordActivityTimeline: React.FC<RecordActivityTimelineProps> = ({
           />
         )}
       </div>
+      </CommentMentionLabelsContext.Provider>
     );
   };
 
@@ -1219,7 +1224,9 @@ export const RecordActivityTimeline: React.FC<RecordActivityTimelineProps> = ({
     const total = totalCount ?? filtered.length;
     const peekLine = (item: FeedItem): React.ReactNode => {
       const Icon = item.type === 'comment' ? MessageSquare : isSystemStreamEntry(item) ? Edit : FEED_TYPE_ICONS[item.type] || Zap;
-      const body = (item.body ?? '').replace(/\s+/g, ' ').trim();
+      // A comment's words without its marks (objectstack#43734); any other
+      // entry's text is no comment, and reads as it is stored.
+      const body = item.type === 'comment' ? commentLine(item.body ?? '') : (item.body ?? '').replace(/\s+/g, ' ').trim();
       const what = isSystemStreamEntry(item) ? systemLineText(item) : body || item.actor;
       const when = formatTimestamp(item.createdAt, t, displayLocale);
       return (
