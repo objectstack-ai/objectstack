@@ -1,11 +1,11 @@
 ---
-'@object-ui/plugin-grid': minor
-'@object-ui/plugin-list': minor
-'@object-ui/components': minor
-'@object-ui/core': minor
-'@object-ui/react': minor
-'@object-ui/types': minor
-'@object-ui/i18n': minor
+'@object-ui/plugin-grid': patch
+'@object-ui/plugin-list': patch
+'@object-ui/components': patch
+'@object-ui/core': patch
+'@object-ui/react': patch
+'@object-ui/types': patch
+'@object-ui/i18n': patch
 ---
 
 feat(plugin-grid): a list column can show a field of the related record
