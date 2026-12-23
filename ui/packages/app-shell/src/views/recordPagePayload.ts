@@ -51,7 +51,9 @@
  *
  * Each related list names the lookups of its rows to resolve (`expand`), as
  * the list's own read does, so the rows carry the names the list draws and no
- * name lookup follows the payload (objectstack#28470).
+ * name lookup follows the payload (objectstack#28470). A list that names its
+ * columns asks the lookups among them and no other, as its own read does
+ * (objectstack#43151).
  *
  * Each part passed the permission, row-level and field-level filters of the
  * read it replaces, on the server. A part the server refused reaches its
@@ -71,7 +73,7 @@
 
 import { useEffect, useRef } from 'react';
 import { RelatedCountStore } from '@object-ui/components';
-import { buildExpandFields, isApiAccessDeniedError, toFilterNode } from '@object-ui/core';
+import { TABLE_ADAPTER_COLUMN_KEY, buildExpandFields, columnIdentity, isApiAccessDeniedError, toFilterNode } from '@object-ui/core';
 import {
   COMPACT_RELATED_ROWS,
   RELATED_TAB_WINDOW,
@@ -141,6 +143,10 @@ interface DerivedRelation {
   referenceField: string;
   filter?: unknown;
   sort?: unknown;
+  /** The list's columns (the parent's `relatedLists` entry). */
+  columns?: readonly unknown[];
+  /** objectstack#41414 — the columns of the table a field group places, in place of `columns`. */
+  tableColumns?: readonly unknown[];
   /** objectstack#40888 — set on a record pointer's list: the sibling naming the pointed-at object. */
   pointerVia?: string;
 }
@@ -175,16 +181,39 @@ function pageAnswersRelatedList(p: Record<string, any>): boolean {
 }
 
 /**
+ * objectstack#43151 — the lookups one reader of a list draws: of `expandable`
+ * (every lookup the list could resolve), those its authored `columns` name, or
+ * all of them where it names none (a rail entry declares no columns, so it
+ * always asks all). The rule of the list's own read
+ * (`RelatedList`'s `expandFields`), so the payload asks what that read would.
+ * A column of the related record (`<lookup>.<field>`) draws its lookup's record.
+ */
+function drawnExpand(expandable: readonly string[], columns: unknown): readonly string[] {
+  const drawn = new Set<string>();
+  for (const column of Array.isArray(columns) ? columns : []) {
+    const key = typeof column === 'string' ? column : column?.[TABLE_ADAPTER_COLUMN_KEY] || columnIdentity(column);
+    if (typeof key !== 'string' || key === '') continue;
+    drawn.add(key);
+    drawn.add(key.split('.')[0]);
+  }
+  return drawn.size === 0 ? expandable : expandable.filter((field) => drawn.has(field));
+}
+
+/**
  * The related lists a record page draws: the `record:related_list` nodes and
  * `record:reference_rail` entries of its schema, plus the lists the console
  * derives for a synthesized page. One entry per store key, in first-seen order.
+ *
+ * `expandOf` answers every lookup of a list the caller may resolve; each list
+ * asks those its columns draw ({@link drawnExpand}). Several readers of one key
+ * share its rows, so the key asks what any of them draws.
  */
 export function recordPageRelatedLists(
   page: unknown,
   derived?: ReadonlyArray<DerivedRelation>,
   expandOf?: (object: string, field: string) => readonly string[] | undefined,
 ): RecordPageRelatedList[] {
-  const byKey = new Map<string, RecordPageRelatedList & { rail?: boolean }>();
+  const byKey = new Map<string, RecordPageRelatedList & { rail?: boolean; expandable?: readonly string[] }>();
   // objectstack#40888 — a record pointer's list (a text field declaring
   // `referenceVia`) is not a relationship that references this object, the
   // one question the route answers: it refuses the WHOLE request for one
@@ -193,10 +222,8 @@ export function recordPageRelatedLists(
   const pointerKeys = new Set(
     (derived ?? []).filter((relation) => !!relation.pointerVia).map((relation) => JSON.stringify([relation.childObject, relation.referenceField])),
   );
-  const add = (bare: RecordPageRelatedList, rail: boolean) => {
-    if (pointerKeys.has(JSON.stringify([bare.object, bare.field]))) return;
-    const expand = expandOf?.(bare.object, bare.field);
-    const list = expand && expand.length > 0 ? { ...bare, expand: [...expand] } : bare;
+  const add = (list: RecordPageRelatedList, rail: boolean, columns?: unknown) => {
+    if (pointerKeys.has(JSON.stringify([list.object, list.field]))) return;
     if (list.filter !== undefined) {
       if (CONTEXT_TOKEN.test(JSON.stringify(list.filter))) return;
       try {
@@ -208,10 +235,13 @@ export function recordPageRelatedLists(
     const k = JSON.stringify([list.object, list.field, list.filter ?? null]);
     const prev = byKey.get(k);
     if (!prev) {
-      byKey.set(k, { ...list, rail });
+      const expandable = expandOf?.(list.object, list.field) ?? [];
+      byKey.set(k, { ...list, rail, expandable, expand: [...drawnExpand(expandable, columns)] });
       return;
     }
     prev.top = Math.max(prev.top, list.top);
+    const drawn = new Set([...(prev.expand ?? []), ...drawnExpand(prev.expandable ?? [], columns)]);
+    prev.expand = (prev.expandable ?? []).filter((field) => drawn.has(field));
     // A rail card takes rows only in the default order, so a key a rail
     // shares asks for that order; a list's declared order then reads itself.
     if (rail || prev.rail) {
@@ -235,7 +265,7 @@ export function recordPageRelatedLists(
           ...(p.filter === undefined || p.filter === null ? {} : { filter: p.filter }),
           top: COMPACT_RELATED_ROWS,
           ...(sort.length > 0 ? { sort } : {}),
-        }, false);
+        }, false, p.columns);
       }
     } else if (p.type === 'record:reference_rail' && Array.isArray(p.entries)) {
       for (const entry of p.entries) {
@@ -251,17 +281,21 @@ export function recordPageRelatedLists(
   visit(page);
   for (const relation of derived ?? []) {
     const sort = normalizeRelatedListSort(relation.sort as any);
-    add({
+    const list: RecordPageRelatedList = {
       object: relation.childObject,
       field: relation.referenceField,
       ...(relation.filter === undefined || relation.filter === null ? {} : { filter: relation.filter }),
       top: COMPACT_RELATED_ROWS,
       ...(sort.length > 0 ? { sort } : {}),
-    }, false);
+    };
+    add(list, false, relation.columns);
+    // The table a field group places draws its own columns; the list's tab and
+    // card keep `columns`.
+    if (relation.tableColumns && relation.tableColumns.length > 0) add(list, false, relation.tableColumns);
   }
   return Array.from(byKey.values())
     .slice(0, MAX_RELATED)
-    .map(({ rail: _rail, ...list }) => list);
+    .map(({ rail: _rail, expandable: _expandable, expand, ...list }) => (expand && expand.length > 0 ? { ...list, expand } : list));
 }
 
 /**

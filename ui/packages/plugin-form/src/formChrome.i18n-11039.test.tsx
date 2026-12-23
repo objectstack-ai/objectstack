@@ -261,7 +261,9 @@ describe('form chrome resolves through the i18n catalogue (objectui#11039)', () 
     'zh %s: the default success toast is 已创建 after a create',
     async (layout: Layout) => {
       const ds = okDataSource();
-      mount('zh', LAYOUTS[layout], ds);
+      // With no key about what follows, a page's create form says it in a line
+      // of its own instead (objectstack#43805).
+      mount('zh', { ...LAYOUTS[layout], resetOnSuccess: false }, ds);
       await zhIsLive();
       await fillAndSubmit(ds);
 

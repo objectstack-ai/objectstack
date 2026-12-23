@@ -21,6 +21,7 @@ import { main, parseRefreshArgs, renderOutcome } from '../../src/export/refresh-
 import { galleryBranch, galleryRefresh, RefreshRefusal, runnerArgv, STABLE_VERSION, type RefreshDeps, type RefreshOptions, type RunPlan } from '../../src/export/refresh.js';
 import { parseArgs } from '../../src/runner/cli.js';
 import { CARD_ID, loadAllCards, loadCrm, runCrm, tempDir, writeRecord } from './fixture.js';
+import { noShots } from './screens-double.js';
 
 /** The crm card is a `control` card the real guard refuses: this double lets it through, as the exporter's tests do. */
 const ELIGIBLE_DOUBLE: GalleryGuard = () => ({ eligible: true, reasons: [] });
@@ -97,7 +98,7 @@ function harness(latest: string | (() => string), over: { iterateRun?: boolean; 
     deps: {
       latestVersion: typeof latest === 'string' ? () => latest : latest,
       guard: ELIGIBLE_DOUBLE,
-      screenshots: false,
+      screenshots: noShots,
       run: async (plan) => {
         plans.push(plan);
         const fx = await runCrm({ work: plan.workDir, ...(over.iterateRun === false ? { iterateRun: false } : {}) });

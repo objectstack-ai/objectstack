@@ -18,7 +18,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { I18nProvider, en } from '@object-ui/i18n';
 import { DATE_RANGE_PRESETS } from '@objectstack/spec/data';
 import { ChatbotEnhanced } from '../ChatbotEnhanced';
-import { DatasetProvenanceSchema, QUERY_DATASET_TOOL_NAME, QueryDatasetOutputSchema } from '@objectstack/spec/ai';
+import { DatasetProvenanceSchema, ObjectQuerySourceSchema, QUERY_DATASET_TOOL_NAME, QueryDatasetOutputSchema } from '@objectstack/spec/ai';
 import { detectAnswerSource, uiMessageToChatMessage } from '../mapMessages';
 
 afterEach(cleanup);
@@ -353,5 +353,198 @@ describe('objectstack#43411 — a metric answer states its row scope and its dat
     const stored = JSON.parse(JSON.stringify(detectAnswerSource(wrapped({ ...ANSWER, provenance: stated }))));
     expect(stored).toEqual(stated);
     expect(detectAnswerSource({ provenance: stored })).toEqual(stated);
+  });
+
+  /**
+   * objectstack#43847 — the filter beside a window reads as the window does: a
+   * field by its label (`filterFields`), a date token in words.
+   */
+  describe('objectstack#43847 — a filter condition reads like the date window beside it', () => {
+    const CLOSED_ON = { name: 'closed_on', label: 'Close date' };
+    const conditions = (el: HTMLElement) =>
+      within(within(el).getByTestId('answer-source-filter')).getAllByRole('listitem').map((li) => li.textContent);
+
+    it.each([
+      ['en', 'Close date Today', ['AND Close date Equals Today', 'AND Region Equals EMEA']],
+      ['zh', 'Close date 今天', ['且 Close date 等于 今天', '且 Region 等于 EMEA']],
+    ])('%s: a window and a filter on one date field', async (language, window, filter) => {
+      const el = await section(
+        {
+          dateRanges: [{ ...CLOSED_ON, dateRange: 'today' }],
+          runtimeFilter: { closed_on: '{today}', region: 'EMEA' },
+          filterFields: [CLOSED_ON, { name: 'region', label: 'Region' }],
+        },
+        language,
+      );
+      await waitFor(() => expect(conditions(el)).toEqual(filter));
+      expect(windows(el)).toEqual([window]);
+      expect(el).not.toHaveTextContent('closed_on');
+      // The machine name is on the label's tooltip, in both rows.
+      expect(within(el).getAllByTitle('closed_on').map((label) => label.textContent)).toEqual(['Close date', 'Close date']);
+    });
+
+    it('a field with no label keeps its machine name, beside one that has a label', async () => {
+      const el = await section({ runtimeFilter: { closed_on: '{yesterday}', amount: { $gte: 1000 } }, filterFields: [CLOSED_ON] });
+      expect(conditions(el)).toEqual(['Close date Equals Yesterday', 'AND amount Greater than or equal 1000']);
+      // The name is already what is read, so no tooltip repeats it.
+      expect(within(el).queryByTitle('amount')).toBeNull();
+    });
+
+    it.each([
+      ['the bounds of a preset', { $between: ['{current_quarter_start}', '{current_quarter_end}'] }, 'Close date This quarter', 'Close date 本季度'],
+      ['a date and a token', { $between: ['2026-07-01', '{today}'] }, 'Close date Between 2026-07-01 – Today', 'Close date 介于 2026-07-01 – 今天'],
+      ['a token no preset names', { $gte: '{45_days_ago}' }, 'Close date Greater than or equal {45_days_ago}', 'Close date 大于或等于 {45_days_ago}'],
+    ])('%s reads as it does in a window', async (_case, comparand, en, zh) => {
+      const members = { runtimeFilter: { closed_on: comparand }, filterFields: [CLOSED_ON] };
+      expect(conditions(await section(members))).toEqual([en]);
+      cleanup();
+      const el = await section(members, 'zh');
+      await waitFor(() => expect(conditions(el)).toEqual([zh]));
+    });
+
+    it('an OR of labelled fields, and a filter that does not lower, which stays as served', async () => {
+      const either = await section({ runtimeFilter: { $or: [{ closed_on: '{today}' }, { region: 'EMEA' }] }, filterFields: [CLOSED_ON] });
+      expect(conditions(either)).toEqual(['Close date Equals Today', 'OR region Equals EMEA']);
+      cleanup();
+      const nested = { $not: { closed_on: '{today}' } };
+      const served = await section({ runtimeFilter: nested, filterFields: [CLOSED_ON] });
+      expect(within(served).getByTestId('answer-source-filter-served')).toHaveTextContent(JSON.stringify(nested));
+    });
+
+    it('an answer stored before the member existed keeps the machine names', async () => {
+      const el = await section({ runtimeFilter: { closed_on: { $gte: '2026-07-01' }, region: 'EMEA' } });
+      expect(conditions(el)).toEqual(['closed_on Greater than or equal 2026-07-01', 'AND region Equals EMEA']);
+    });
+
+    it('a reload keeps the labels: the stored copy lifts to itself again', () => {
+      const stated = { ...BARE, runtimeFilter: { closed_on: '{today}' }, filterFields: [CLOSED_ON] };
+      const stored = JSON.parse(JSON.stringify(detectAnswerSource(wrapped({ ...ANSWER, provenance: stated }))));
+      expect(stored).toEqual(stated);
+      expect(detectAnswerSource({ provenance: stored })).toEqual(stated);
+    });
+
+    it('an object query draws its date tokens in the same words, its fields by name as before', () => {
+      renderTurn([
+        toolPart('t1', 'query_records', wrapped({
+          source: { object: 'crm_opportunity', filter: { closed_on: '{today}', stage: 'open' }, scope: 'all_records', line: 'Read the matching records' },
+        })),
+      ]);
+      openBlock();
+      expect(conditions(screen.getByTestId('answer-source-section'))).toEqual(['closed_on Equals Today', 'AND stage Equals open']);
+    });
+  });
+
+  /**
+   * objectstack#43955 — several operators in one condition are an AND of that
+   * field's conditions, `$gte` with `$lte` is the range `$between` is, and a
+   * member of an `$or` that is itself an AND is never read as more "or"s.
+   */
+  describe('objectstack#43955 — several operators in one condition', () => {
+    const CLOSED_ON = { name: 'closed_on', label: 'Close date' };
+    const rowsOf = (el: HTMLElement) => {
+      const list = within(el).queryByTestId('answer-source-filter');
+      return list && within(list).getAllByRole('listitem').map((li) => li.textContent);
+    };
+    const servedOf = (el: HTMLElement) => within(el).queryByTestId('answer-source-filter-served')?.textContent;
+    /** The same filter under an object query, open, as its section. */
+    const objectSection = async (filter: unknown, language: string) => {
+      const source = { object: 'crm_opportunity', filter, scope: 'all_records', line: 'Read the matching records' };
+      expect(ObjectQuerySourceSchema.safeParse(source).success).toBe(true);
+      const { container } = render(
+        <I18nProvider config={{ defaultLanguage: language, detectBrowserLanguage: false }}>
+          <ChatbotEnhanced messages={[question, turn([toolPart('t1', 'query_records', wrapped({ source }))])]} />
+        </I18nProvider>,
+      );
+      await waitFor(() => expect(container.querySelector('[data-testid="answer-source"] button')).not.toBeNull());
+      fireEvent.click(container.querySelector('[data-testid="answer-source"] button')!);
+      return screen.getByTestId('answer-source-section');
+    };
+
+    const QUARTER_TO_DATE = { $gte: '{quarter_start}', $lte: '{today}' };
+
+    // `F` stands for the field: its label in a metric answer, its name in an object query.
+    it.each([
+      ['the bounds of no preset', { closed_on: QUARTER_TO_DATE }, ['F Between {quarter_start} – Today'], ['F 介于 {quarter_start} – 今天']],
+      ['the bounds of a preset', { closed_on: { $gte: '{quarter_start}', $lte: '{quarter_end}' } }, ['F This quarter'], ['F 本季度']],
+      ['a preset, spelled the long way and upper bound first', { closed_on: { $lte: '{current_month_end}', $gte: '{current_month_start}' } }, ['F This month'], ['F 本月']],
+      ['one day', { closed_on: { $gte: '{today}', $lte: '{today}' } }, ['F Today'], ['F 今天']],
+      ['two dates', { closed_on: { $gte: '2026-07-01', $lte: '2026-09-30' } }, ['F Between 2026-07-01 – 2026-09-30'], ['F 介于 2026-07-01 – 2026-09-30']],
+      [
+        'an upper bound that is not included is two conditions, never a range or a preset',
+        { closed_on: { $gte: '{quarter_start}', $lt: '{next_quarter_start}' } },
+        ['F Greater than or equal {quarter_start}', 'AND F Less than {next_quarter_start}'],
+        ['F 大于或等于 {quarter_start}', '且 F 小于 {next_quarter_start}'],
+      ],
+      [
+        'the bounds of a preset with `$lt` are not that preset',
+        { closed_on: { $gte: '{quarter_start}', $lt: '{quarter_end}' } },
+        ['F Greater than or equal {quarter_start}', 'AND F Less than {quarter_end}'],
+        ['F 大于或等于 {quarter_start}', '且 F 小于 {quarter_end}'],
+      ],
+      [
+        '`$gt` with `$lt`',
+        { closed_on: { $gt: '{yesterday}', $lt: '{today}' } },
+        ['F Greater than Yesterday', 'AND F Less than Today'],
+        ['F 大于 昨天', '且 F 小于 今天'],
+      ],
+      [
+        'three operators',
+        { closed_on: { ...QUARTER_TO_DATE, $ne: '{yesterday}' } },
+        ['F Between {quarter_start} – Today', 'AND F Does not equal Yesterday'],
+        ['F 介于 {quarter_start} – 今天', '且 F 不等于 昨天'],
+      ],
+      [
+        'beside another condition',
+        { stage: 'open', closed_on: QUARTER_TO_DATE },
+        ['stage Equals open', 'AND F Between {quarter_start} – Today'],
+        ['stage 等于 open', '且 F 介于 {quarter_start} – 今天'],
+      ],
+      [
+        'inside an `$or`, where the pair is one range',
+        { $or: [{ closed_on: QUARTER_TO_DATE }, { stage: 'open' }] },
+        ['F Between {quarter_start} – Today', 'OR stage Equals open'],
+        ['F 介于 {quarter_start} – 今天', '或 stage 等于 open'],
+      ],
+      [
+        'inside an `$and`',
+        { $and: [{ closed_on: { $gt: '{yesterday}', $lt: '{today}' } }, { stage: 'open' }] },
+        ['F Greater than Yesterday', 'AND F Less than Today', 'AND stage Equals open'],
+        ['F 大于 昨天', '且 F 小于 今天', '且 stage 等于 open'],
+      ],
+      [
+        'an `$or` of one member is that member',
+        { $or: [{ closed_on: '{today}', stage: 'open' }] },
+        ['F Equals Today', 'AND stage Equals open'],
+        ['F 等于 今天', '且 stage 等于 open'],
+      ],
+    ])('%s', async (_case, filter, en, zh) => {
+      for (const [language, rows] of [['en', en], ['zh', zh]] as const) {
+        const metric = await section({ runtimeFilter: filter, filterFields: [CLOSED_ON] }, language);
+        await waitFor(() => expect(rowsOf(metric)).toEqual(rows.map((row) => row.replace('F', 'Close date'))));
+        cleanup();
+        const object = await objectSection(filter, language);
+        await waitFor(() => expect(rowsOf(object)).toEqual(rows.map((row) => row.replace('F', 'closed_on'))));
+        cleanup();
+      }
+    });
+
+    it.each([
+      ['a member with two fields', { $or: [{ closed_on: '{today}', region: 'EMEA' }, { stage: 'open' }] }],
+      ['a member with two operators that are no range', { $or: [{ closed_on: { $gt: '{yesterday}', $lt: '{today}' } }, { stage: 'open' }] }],
+      ['a member with two fields of a related record', { $or: [{ account: { region: 'EMEA', tier: 'gold' } }, { stage: 'open' }] }],
+      ['a member with no condition, which every record matches', { $or: [{}, { stage: 'open' }] }],
+    ])('an `$or` whose rows would misstate it is shown as sent: %s', async (_case, filter) => {
+      expect(servedOf(await section({ runtimeFilter: filter, filterFields: [CLOSED_ON] }))).toBe(JSON.stringify(filter));
+      cleanup();
+      expect(servedOf(await objectSection(filter, 'en'))).toBe(JSON.stringify(filter));
+    });
+
+    it.each([
+      ['an operator the block has no words for', { closed_on: { ...QUARTER_TO_DATE, $regex: '^2026' } }],
+      ['a bound that is another field', { closed_on: { $gte: { $field: 'opened_on' }, $lte: '{today}' } }],
+      ['a `$not` around the pair', { $not: { closed_on: QUARTER_TO_DATE } }],
+    ])('CONTROL: %s is shown as sent', async (_case, filter) => {
+      expect(servedOf(await section({ runtimeFilter: filter, filterFields: [CLOSED_ON] }))).toBe(JSON.stringify(filter));
+    });
   });
 });

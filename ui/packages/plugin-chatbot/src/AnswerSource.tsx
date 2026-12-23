@@ -127,7 +127,10 @@ const isPlainObject = (v: unknown): v is Record<string, unknown> =>
  * One `field: comparand` entry as rows, or `null` when it does not lower. A
  * comparand whose keys are all field names is a condition on a lookup's
  * record (`{ project: { client: ID } }` reads `project.client`), lowered
- * under the dotted path.
+ * under the dotted path. Several operators on one field all have to hold, so
+ * each is a row of its own, but for `$gte` with `$lte`: both bounds are
+ * inclusive, which is what `$between` means, so the pair is lowered as one.
+ * `$gt` and `$lt` leave their bound out and never join a range.
  */
 function lowerCondition(field: string, comparand: unknown): FilterRow[] | null {
   if (field.startsWith('$')) return null;
@@ -145,9 +148,16 @@ function lowerCondition(field: string, comparand: unknown): FilterRow[] | null {
     }
     return rows;
   }
-  if (entries.length !== 1) return null;
-  const row = lowerOperator(field, entries[0][0], entries[0][1]);
-  return row ? [row] : null;
+  const { $gte, $lte, ...others } = comparand;
+  const operators: Array<[string, unknown]> =
+    isScalar($gte) && isScalar($lte) ? [['$between', [$gte, $lte]], ...Object.entries(others)] : entries;
+  const rows: FilterRow[] = [];
+  for (const [op, value] of operators) {
+    const row = lowerOperator(field, op, value);
+    if (!row) return null;
+    rows.push(row);
+  }
+  return rows;
 }
 
 /** One `{ $op: value }` comparand as a row, or `null` when the table does not name the operator. */
@@ -189,7 +199,9 @@ function lowerConditions(node: Record<string, unknown>): FilterRow[] | null {
  * rows: a flat object of field conditions (AND), or a lone `$and` / `$or` of
  * such objects. Anything else (a nested group, `$not`, a field reference, an
  * operator the table does not name) is `null`, and the block draws the
- * filter as served instead of guessing at its meaning.
+ * filter as served instead of guessing at its meaning. A member of an `$or`
+ * must be exactly one row: several are an AND of their own, and none matches
+ * every record, neither of which rows joined by "or" can say.
  */
 function lowerSourceFilter(
   filter: Record<string, unknown>,
@@ -199,14 +211,16 @@ function lowerSourceFilter(
   if (keys.length === 1 && (keys[0] === '$and' || keys[0] === '$or')) {
     const list = filter[keys[0]];
     if (!Array.isArray(list) || list.length === 0) return null;
+    // An `$or` of one member is that member.
+    const logic = keys[0] === '$or' && list.length > 1 ? 'or' : 'and';
     const rows: FilterRow[] = [];
     for (const item of list) {
       if (!isPlainObject(item)) return null;
       const lowered = lowerConditions(item);
-      if (!lowered) return null;
+      if (!lowered || (logic === 'or' && lowered.length !== 1)) return null;
       rows.push(...lowered);
     }
-    return { logic: keys[0] === '$or' ? 'or' : 'and', rows };
+    return { logic, rows };
   }
   const rows = lowerConditions(filter);
   return rows ? { logic: 'and', rows } : null;
@@ -378,24 +392,32 @@ function AnswerSourceRow({ label, children }: { label: string; children: React.R
  * `filter` and the dataset `runtimeFilter`. `continued` says that a condition
  * is already drawn above it, so the list opens with "AND"; a filter that is not
  * one flat AND is then set in, so its own logic is not read into that condition.
+ * `fieldLabels` is the label a field may be shown by, by its name (a dataset
+ * answer's `filterFields`); an object query's `source` carries none. A date
+ * token reads in the words a date window uses, for both kinds of answer, and so
+ * does a range that is a preset's.
  */
 function AnswerSourceFilter({
   filter,
   object,
+  fieldLabels,
   continued = false,
 }: {
   filter: Record<string, unknown>;
   object?: string;
+  fieldLabels?: ReadonlyMap<string, string>;
   continued?: boolean;
 }) {
   const { t } = useObjectTranslation();
   const tt = useSafeTranslate();
-  const word = (v: FilterScalar): string =>
-    typeof v === 'boolean'
-      ? v
-        ? t('filterBuilder.trueLabel', { defaultValue: 'True' })
-        : t('filterBuilder.falseLabel', { defaultValue: 'False' })
-      : String(v);
+  const dateWords = useDateWords();
+  const word = (v: FilterScalar): string => {
+    if (typeof v === 'string') return dateWords.bound(v);
+    if (typeof v !== 'boolean') return String(v);
+    return v
+      ? t('filterBuilder.trueLabel', { defaultValue: 'True' })
+      : t('filterBuilder.falseLabel', { defaultValue: 'False' });
+  };
 
   const lowered = lowerSourceFilter(filter);
   const recordNames = useComparandRecordNames(object, lowered?.rows ?? []);
@@ -420,6 +442,25 @@ function AnswerSourceFilter({
   const joiner = lowered?.logic === 'or' ? t('filterBuilder.or', { defaultValue: 'OR' }) : and;
 
   const flat = lowered?.logic === 'and' || lowered?.rows.length === 1;
+  const condition = (row: FilterRow): React.ReactNode => {
+    const preset = row.range ? datePresetOf([String(row.values[0]), String(row.values[1])]) : undefined;
+    if (preset) return dateWords.preset(preset);
+    return (
+      <>
+        <span className="text-muted-foreground">
+          {tt(`filterBuilder.operators.${row.operator}`, OPERATOR_WORDS_EN[row.operator])}
+        </span>
+        {row.values.length > 0 ? (
+          <>
+            {' '}
+            {row.range
+              ? `${word(row.values[0])} – ${word(row.values[1])}`
+              : row.values.map((v, j) => comparand(row.field, v, j))}
+          </>
+        ) : null}
+      </>
+    );
+  };
   const drawn = lowered ? (
     <ul className="space-y-0.5" data-testid="answer-source-filter">
       {lowered.rows.map((row, i) => (
@@ -427,18 +468,7 @@ function AnswerSourceFilter({
           {i > 0 || (continued && flat) ? (
             <span className="text-muted-foreground">{i > 0 ? joiner : and} </span>
           ) : null}
-          <span className="font-medium">{row.field}</span>{' '}
-          <span className="text-muted-foreground">
-            {tt(`filterBuilder.operators.${row.operator}`, OPERATOR_WORDS_EN[row.operator])}
-          </span>
-          {row.values.length > 0 ? (
-            <>
-              {' '}
-              {row.range
-                ? `${word(row.values[0])} – ${word(row.values[1])}`
-                : row.values.map((v, j) => comparand(row.field, v, j))}
-            </>
-          ) : null}
+          <AnswerSourceFieldName name={row.field} label={fieldLabels?.get(row.field)} /> {condition(row)}
         </li>
       ))}
     </ul>
@@ -472,24 +502,43 @@ function datePresetOf(range: DateWindow['dateRange']): string | undefined {
 }
 
 /**
+ * A date in the words the dashboard's date filter uses: a preset by its name,
+ * and a bound, where `{today}` and `{yesterday}` read as the presets of the
+ * same name and any other value is drawn as sent.
+ */
+function useDateWords(): { preset: (name: string) => string; bound: (value: string) => string } {
+  const tt = useSafeTranslate();
+  // `last_7_days` falls back to "Last 7 days", the `en` pack's own words.
+  const preset = (name: string): string => {
+    const words = name.replace(/_/g, ' ');
+    return tt(`dashboard.filters.range.${name}`, words.charAt(0).toUpperCase() + words.slice(1));
+  };
+  const bound = (value: string): string => {
+    const token = /^\$?\{(\w+)\}$/.exec(value)?.[1];
+    return isDateRangePresetName(token) ? preset(token) : value;
+  };
+  return { preset, bound };
+}
+
+/** A field of the Filter row by its label, the machine name on its tooltip; by its name where no label is known. */
+function AnswerSourceFieldName({ name, label }: { name: string; label?: string }) {
+  const labelled = Boolean(label) && label !== name;
+  return (
+    <span className="font-medium" title={labelled ? name : undefined}>
+      {label || name}
+    </span>
+  );
+}
+
+/**
  * The date windows a metric answer was asked over, as rows of the Filter list:
  * the dimension's label, then the preset in the words the dashboard's date
- * filter uses, or the two bounds as a range. A bound is drawn as sent, as a
- * filter's comparand is; `{today}` and `{yesterday}` read as the presets of
- * the same name.
+ * filter uses, or the two bounds as a range.
  */
 function AnswerSourceDateRanges({ dateRanges }: { dateRanges: readonly DateWindow[] }) {
   const { t } = useObjectTranslation();
   const tt = useSafeTranslate();
-  // `last_7_days` falls back to "Last 7 days", the `en` pack's own words.
-  const presetWord = (preset: string): string => {
-    const words = preset.replace(/_/g, ' ');
-    return tt(`dashboard.filters.range.${preset}`, words.charAt(0).toUpperCase() + words.slice(1));
-  };
-  const bound = (value: string): string => {
-    const token = /^\$?\{(\w+)\}$/.exec(value)?.[1];
-    return isDateRangePresetName(token) ? presetWord(token) : value;
-  };
+  const dateWords = useDateWords();
 
   return (
     <ul className="space-y-0.5" data-testid="answer-source-date-ranges">
@@ -500,15 +549,15 @@ function AnswerSourceDateRanges({ dateRanges }: { dateRanges: readonly DateWindo
             {i > 0 ? (
               <span className="text-muted-foreground">{t('filterBuilder.and', { defaultValue: 'AND' })} </span>
             ) : null}
-            <span className="font-medium">{memberLabel(window)}</span>{' '}
+            <AnswerSourceFieldName name={window.name} label={window.label} />{' '}
             {preset ? (
-              presetWord(preset)
+              dateWords.preset(preset)
             ) : (
               <>
                 <span className="text-muted-foreground">
                   {tt('filterBuilder.operators.between', OPERATOR_WORDS_EN.between)}
                 </span>{' '}
-                {`${bound(window.dateRange[0])} – ${bound(window.dateRange[1])}`}
+                {`${dateWords.bound(window.dateRange[0])} – ${dateWords.bound(window.dateRange[1])}`}
               </>
             )}
           </li>
@@ -590,7 +639,8 @@ const memberLabel = (m: { name: string; label: string }): string => m.label || m
  * A `query_dataset` answer's provenance (ADR-0149 D3): the dataset, each
  * metric by its label with its name beside it (and its business definition
  * when it declares one), the grouping, the caller's date windows and filter,
- * and whose records were read. The dataset's own filter is never served, so
+ * and whose records were read. A filtered field is drawn by the label
+ * `filterFields` gives it. The dataset's own filter is never served, so
  * "no filter" here means none was added to it, a date window included.
  */
 function DatasetSourceSection({ source }: { source: DatasetProvenance }) {
@@ -644,7 +694,11 @@ function DatasetSourceSection({ source }: { source: DatasetProvenance }) {
       <AnswerSourceRow label={t('chatbot.answerSource.filter', { defaultValue: 'Filter' })}>
         {dateRanges.length > 0 ? <AnswerSourceDateRanges dateRanges={dateRanges} /> : null}
         {runtimeFilter ? (
-          <AnswerSourceFilter filter={runtimeFilter} continued={dateRanges.length > 0} />
+          <AnswerSourceFilter
+            filter={runtimeFilter}
+            fieldLabels={new Map(source.filterFields?.map((f) => [f.name, f.label]))}
+            continued={dateRanges.length > 0}
+          />
         ) : dateRanges.length === 0 ? (
           <span data-testid="answer-source-no-added-filter">
             {t('chatbot.answerSource.noAddedFilter', {

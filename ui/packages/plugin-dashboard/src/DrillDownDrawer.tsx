@@ -289,7 +289,7 @@ export const DrillDownDrawer: React.FC<DrillDownDrawerProps> = ({
           className="flex h-[65vh] w-[70vw] max-w-[70vw] flex-col gap-0 overflow-hidden p-0"
           data-testid="drill-down-dialog"
         >
-          <DialogHeader className="flex-row items-center justify-between gap-4 space-y-0 border-b px-4 py-3 pr-12">
+          <DialogHeader className="flex-row items-center justify-between gap-4 space-y-0 border-b px-4 py-3 pe-12">
             <DialogTitle className="truncate text-base">{title}</DialogTitle>
             {escapeHatch}
           </DialogHeader>
@@ -302,7 +302,7 @@ export const DrillDownDrawer: React.FC<DrillDownDrawerProps> = ({
   return (
     <Sheet open={open} onOpenChange={(v) => !v && onClose()}>
       <SheetContent side="right" className="w-full sm:max-w-2xl md:max-w-3xl lg:max-w-4xl flex flex-col">
-        <SheetHeader className="flex-row items-center justify-between gap-4 pr-8">
+        <SheetHeader className="flex-row items-center justify-between gap-4 pe-8">
           <SheetTitle>{title}</SheetTitle>
           {escapeHatch}
         </SheetHeader>

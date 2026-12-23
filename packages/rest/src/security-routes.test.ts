@@ -2,7 +2,11 @@
 // ADR-0090 D6 — REST face of the access-explanation engine (framework#2696).
 
 import { describe, it, expect, vi } from 'vitest';
+// Loaded at module top, so no clocked case pays the source's first dynamic import
+// (`scripts/check-test-source-alias.mjs`).
+import '@objectstack/spec/security';
 import { RestServer } from './rest-server';
+import { EXPLAIN_REQUEST_KEYS } from './security-routes.js';
 // Paid at collection, not inside a clocked case: the server reaches it lazily.
 import '@objectstack/objectql';
 
@@ -201,6 +205,45 @@ describe('[#27442] GET/POST /security/explain with an empty userId', () => {
     await post!.handler({ method: 'POST', params: {}, headers: {}, body: { object: 'task', operation: 'read', userId: 'u_target' } } as any, res);
     expect(res.statusCode).toBe(200);
     expect(explain).toHaveBeenLastCalledWith({ object: 'task', operation: 'read', userId: 'u_target' }, CALLER);
+  });
+});
+
+// ── [#42847] an unknown key, or an empty recordId, is refused, never dropped ──
+
+describe('[#42847] GET/POST /security/explain refuses a key it does not read', () => {
+  const ask = async (method: 'GET' | 'POST', request: Record<string, unknown>) => {
+    const explain = vi.fn().mockResolvedValue(DECISION);
+    const { get, post } = buildServer(async () => ({ explain }), { callerCtx: CALLER });
+    const res = mockRes();
+    const route = method === 'GET' ? get! : post!;
+    await route.handler({ method, params: {}, headers: {}, ...(method === 'GET' ? { query: request } : { body: request }) } as any, res);
+    return { res, explain };
+  };
+
+  it.each(['GET', 'POST'] as const)('%s: an unknown key is refused by name, with the keys the request has', async (method) => {
+    const { res, explain } = await ask(method, { object: 'task', operations: 'update', record: 'r1' });
+    expect(res.statusCode).toBe(400);
+    expect(res.body.error.code).toBe('VALIDATION_FAILED');
+    expect(res.body.error.message).toContain('unknown keys "operations", "record"');
+    expect(res.body.error.message).toContain('Supported keys: object, operation, recordId, recordIds, userId.');
+    expect(explain).not.toHaveBeenCalled();
+  });
+
+  it.each(['GET', 'POST'] as const)('%s: an empty recordId is refused, and an omitted one explains the object', async (method) => {
+    const refused = await ask(method, { object: 'task', recordId: '' });
+    expect(refused.res.statusCode).toBe(400);
+    expect(refused.res.body.error.code).toBe('VALIDATION_FAILED');
+    expect(refused.res.body.error.message).toContain('recordId is empty');
+    expect(refused.explain).not.toHaveBeenCalled();
+
+    const answered = await ask(method, { object: 'task' });
+    expect(answered.res.statusCode).toBe(200);
+    expect(answered.explain).toHaveBeenLastCalledWith({ object: 'task', operation: 'read' }, CALLER);
+  });
+
+  it('the closed set is the keys ExplainRequestSchema declares', async () => {
+    const { ExplainRequestSchema } = await import('@objectstack/spec/security');
+    expect([...EXPLAIN_REQUEST_KEYS].sort()).toEqual(Object.keys((ExplainRequestSchema as unknown as { shape: object }).shape).sort());
   });
 });
 
