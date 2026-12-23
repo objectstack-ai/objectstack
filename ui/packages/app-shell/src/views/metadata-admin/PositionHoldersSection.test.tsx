@@ -9,7 +9,7 @@
 import * as React from 'react';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
-import { I18nProvider } from '@object-ui/i18n';
+import { I18nProvider, interpolateNames } from '@object-ui/i18n';
 import { builtInLocales } from '@object-ui/i18n/locales';
 
 let pickRecords: ((records: any[]) => void) | null = null;
@@ -128,7 +128,7 @@ describe('PositionHoldersSection — the Console packs, Traditional Chinese incl
     await waitFor(() => expect(screen.getAllByLabelText(holders('zh-Hant').remove).length).toBe(2));
     fireEvent.click(screen.getAllByLabelText(holders('zh-Hant').remove)[0]);
     expect(
-      await screen.findByText(holders('zh-Hant').removeTitle.replace('{{name}}', 'Ada Auditor')),
+      await screen.findByText(interpolateNames(holders('zh-Hant').removeTitle, { name: 'Ada Auditor' })),
     ).toBeTruthy();
   });
 });
