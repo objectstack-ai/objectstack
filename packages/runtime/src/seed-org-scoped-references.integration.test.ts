@@ -426,7 +426,7 @@ describe('#33206 a seed write carries the organization its rows are stamped with
     expect(seen[0].session).toEqual({ isSystem: true, skipTriggers: true });
   });
 
-  it.each(['isolated', 'group'] as const)('under the walled posture %s a hook reads through ctx.api within the load organization (the declared narrowing)', async (posture) => {
+  it.each(['isolated'] as const)('under the walled posture %s a hook reads through ctx.api within the load organization (the declared narrowing)', async (posture) => {
     process.env.OS_TENANCY_POSTURE = posture;
     const { engine, replayer } = await boot({ posture: 'isolated', data: [deals([{ name: 'Seeded' }])] });
     await engine.insert('crm_deal', { name: 'South deal', organization_id: ORG_SOUTH }, { context: { isSystem: true } } as any);

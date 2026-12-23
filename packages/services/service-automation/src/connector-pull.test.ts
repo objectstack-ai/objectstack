@@ -28,6 +28,8 @@ import {
 } from './connector-pull.js';
 import { SYNC_PULL_WRITE } from '@objectstack/objectql';
 import { ledgerCommittedAt } from './committed-position.testkit.js';
+import { ObjectStoreSyncRunLedger, SYNC_RUN_OBJECT } from './sync-run-ledger.js';
+import { SysSyncRun } from './sys-sync-run.object.js';
 
 const silent = { debug() {}, info() {}, warn() {}, error() {} } as unknown as ConnectorPullDeps['logger'];
 
@@ -1077,7 +1079,7 @@ describe('[ADR-0153 D3] delete marking on a connector source, on a real engine',
             const rows = await ql.find('contact', { context: SYS } as never);
             return Object.fromEntries(rows.map((r: Record<string, unknown>) => [String(r.external_id), r._sync_deleted_at != null]));
         };
-        return { ql, handler, pull, marks };
+        return { ql, handler, pull, marks, deps: h.deps };
     }
 
     it("a full pull whose one response is the whole set (paging: { style: 'none' }) marks the record it no longer sends, and clears it when it comes back", async () => {
@@ -1089,6 +1091,31 @@ describe('[ADR-0153 D3] delete marking on a connector source, on a real engine',
         const third = await e.pull();
         expect(third.source === 'connector' && third.deletes).toEqual({ note: 'judged', marked: 0, cleared: 1 });
         expect(await e.marks()).toEqual({ c1: false, c2: false, c3: false });
+    });
+
+    it.each([
+        ['by absence', undefined],
+        ['by deletedField', 'archived'],
+    ])('a mark that fails part-way (%s) leaves the count of the rows it marked on the failed run', async (_how, deletedField) => {
+        const all = [rec('c1'), rec('c2'), rec('c3')];
+        const e = await onEngine(
+            { paging: { style: 'none' }, ...(deletedField ? { deletedField } : {}) },
+            [all, deletedField ? all.map((r) => ({ ...r, archived: true })) : [rec('c1')]],
+        );
+        e.ql.registry.registerObject(SysSyncRun as never);
+        await e.ql.syncSchemas();
+        e.deps.runs = new ObjectStoreSyncRunLedger(e.ql as never);
+        await e.pull();
+        const update = e.deps.protocol.updateData;
+        let marked = 0;
+        e.deps.protocol.updateData = async (args) => {
+            if ((args.data as Record<string, unknown>)._sync_deleted_at != null && ++marked === 2) throw new Error('the store went away');
+            return update(args);
+        };
+        await expect(e.pull()).rejects.toThrow('the store went away');
+        expect(Object.values(await e.marks()).filter(Boolean)).toHaveLength(1);
+        const [run] = await e.ql.find(SYNC_RUN_OBJECT, { where: { status: 'failed' }, context: SYS } as never) as Array<Record<string, unknown>>;
+        expect({ read: Number(run.read_count), marked: Number(run.marked_deleted_count) }).toEqual({ read: deletedField ? 3 : 1, marked: 1 });
     });
 
     it('[review M1] a full pull whose records stopped sending the upsertKey field marks nothing by absence (unjudged, rows refused)', async () => {

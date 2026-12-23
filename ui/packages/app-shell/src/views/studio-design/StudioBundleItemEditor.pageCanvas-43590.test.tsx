@@ -34,6 +34,7 @@ const mockClient = vi.hoisted(() => ({
   getDraft: vi.fn(async (type: string, name: string) =>
     srv.draft ? { type, name, item: structuredClone(srv.draft), version: 'v1' } : null,
   ),
+  get: vi.fn(async () => structuredClone(srv.base)),
   layered: vi.fn(async (_type: string, _name: string, opts: { packageId?: string } = {}) => ({
     code: opts.packageId === 'com.example.hotcrm' ? structuredClone(srv.base) : null,
     overlay: null,

@@ -993,6 +993,17 @@ export interface ResumeSignal {
      */
     variables?: Record<string, unknown>;
     /**
+     * The pause this signal answers, by the `correlation` the paused node gave
+     * it: an approval step's is its request's id, a `map` step's is
+     * `map:<itemRunId>`. A signal that names a pause takes only that one: when
+     * the run is paused at another, or at one with no `correlation`, the
+     * resume is refused `'RESUME_IN_PROGRESS'`, nothing is applied and the run
+     * stays suspended. The empty string names a pause that has no
+     * `correlation`. A signal without this member is judged as every other
+     * member says.
+     */
+    correlation?: string;
+    /**
      * The user whose decision this resume is the tail of — the decider of an
      * approval (approve or reject). On a `runAs: 'user'` run the nodes after
      * the decision run as this user, with the identity and permissions the
@@ -1327,6 +1338,72 @@ export interface RunListResult {
      * what a wider `limit` would reveal, never as a count of the whole set.
      */
     hasMore: boolean;
+}
+
+/**
+ * [ADR-0153 D4] What {@link IAutomationService.purgeSyncedRows} is asked to
+ * remove: the rows one mapping wrote into one `synced` object, in one
+ * organization. `mapping` with exactly one of `package` and `withoutPackage`, or
+ * `withoutSource` alone.
+ *
+ * The rows are addressed by the `_sync_source` and `_sync_source_package`
+ * values they carry, not by the mapping's definition, so the rows of an uninstalled package's mapping can be
+ * removed too.
+ *
+ * The caller judges the grant (`setup.write`); the service removes as the
+ * system. `organizationId` is the requester's current organization, never a
+ * value the request's body carried.
+ */
+export interface SyncPurgeRequest {
+    /** The `synced` object. */
+    object: string;
+    /** The mapping's name (`_sync_source`); absent beside `withoutSource`. */
+    mapping?: string;
+    /** The package that holds the mapping, or `_env` for one the environment holds (`_sync_source_package`). */
+    package?: string;
+    /**
+     * Every row of the name with no package, whichever package's mapping wrote
+     * it. Only rows last written before `_sync_source_package` existed have none.
+     */
+    withoutPackage?: true;
+    /**
+     * Every row that names no mapping (`_sync_source` empty), so belongs to
+     * none: pulled before rows were stamped, or created by a system-context
+     * write that is no pull. The second kind does not come back with a pull.
+     */
+    withoutSource?: true;
+    /** The organization whose rows are removed; absent is refused. */
+    organizationId?: string;
+    /** Who asked, for the record. It grants nothing. */
+    userId?: string;
+}
+
+/** A job that pulls the purged mapping, and so fills the object again at its next run. */
+export interface SyncPurgeJob {
+    name: string;
+    /** The package that declares the job; absent for one no package declares. */
+    packageId?: string;
+}
+
+/** A purge that started: nothing refused it, and it now removes the rows in the background. */
+export interface SyncPurgeStarted {
+    /** The purge's `sys_sync_run` row: its status, `purged_count` and, when it stopped, why. */
+    runId: string;
+    object: string;
+    /** The mapping purged; `null` for the rows with no source. */
+    mapping: string | null;
+    /** Its holder as asked for: a package id, or `_env`; `null` for the rows with no package or no source. */
+    package: string | null;
+    /** Rows found to remove. */
+    rows: number;
+    /**
+     * Rows that stay: they name the mapping but no package, and no run record
+     * says which one wrote them. `withoutPackage` removes them.
+     */
+    left: number;
+    /** Rows of the object that stay because they name no mapping. `withoutSource` removes them; 0 when it was asked for. */
+    withoutSource: number;
+    jobs: SyncPurgeJob[];
 }
 
 /**
@@ -2385,6 +2462,23 @@ export interface IAutomationService {
      * pull, rather than calling.
      */
     pullConnectorSource?(request: ConnectorSourcePullRequest): Promise<ConnectorSourcePullResult>;
+
+    /**
+     * [ADR-0153 D4] Remove the rows one mapping wrote into a `synced` object,
+     * in one organization, for good: no recycle bin holds a copy. Drops the
+     * mapping's read position, so its next pull reads from the start.
+     *
+     * Answers once nothing can refuse the start; the rows are then removed in
+     * the background, and the `sys_sync_run` row named by `runId` says how it
+     * goes. Rejects with an ADR-0112 `code` + `status` and removes nothing
+     * when the object is not a `synced` one, when a pull of the mapping or
+     * another purge of it is open, or when a record still references a row
+     * under `deleteBehavior: 'restrict'` (`409 DELETE_RESTRICTED`, the rows
+     * named).
+     *
+     * Optional: absent on an implementation with no purge.
+     */
+    purgeSyncedRows?(request: SyncPurgeRequest): Promise<SyncPurgeStarted>;
 
     /**
      * Every `credentialRef` an installed package's declarative connector

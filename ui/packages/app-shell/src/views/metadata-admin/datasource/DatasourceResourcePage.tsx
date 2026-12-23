@@ -1215,7 +1215,7 @@ export function DatasourceResourcePage(_props: { type?: string }): React.ReactEl
             </AlertDialogDescription>
           </AlertDialogHeader>
           {confirmBound.length > 0 && (
-            <ul data-testid="datasource-delete-bound" className="max-h-48 list-disc space-y-0.5 overflow-y-auto pl-5 text-sm">
+            <ul data-testid="datasource-delete-bound" className="max-h-48 list-disc space-y-0.5 overflow-y-auto ps-5 text-sm">
               {confirmBound.map((o) => <li key={o.name}>{objectText(o)}</li>)}
             </ul>
           )}

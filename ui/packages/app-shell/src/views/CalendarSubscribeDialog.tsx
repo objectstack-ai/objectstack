@@ -175,7 +175,7 @@ export function CalendarSubscribeDialog({
             <span>
               {t('calendarSubscription.warning', {
                 defaultValue:
-                  'This link is the key: anyone who has it can read these events. Don’t forward it. The link is shown only now. If you lose it, reset it under Account → Calendar subscriptions.',
+                  'This link is the key: anyone who has it can read these events. Don’t forward it. The link is shown only now. If you lose it, reset it under Account → Calendar Subscriptions.',
               })}
             </span>
           </div>

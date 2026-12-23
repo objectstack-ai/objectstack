@@ -245,6 +245,8 @@ export interface SyncRunHandle {
      * write of the run is scoped by it, and {@link describe} stores it.
      */
     identify(identity: SyncRunMappingIdentity): void;
+    /** [ADR-0153 D4] Refuse the pull while a purge is removing the identified mapping's rows from its target. */
+    refuseWhilePurged(): Promise<void>;
     /** Say what the run reads, once the mapping's source is known. */
     describe(description: SyncRunDescription): Promise<void>;
     /** The position the latest committed run of this mapping (its package and name) in this organization stored. */
@@ -585,6 +587,7 @@ async function openSyncRun(deps: ConnectorPullDeps, opts: ConnectorPullOptions):
                 if (identity.mappingPackage) requested.mappingPackage = identity.mappingPackage;
                 targetObject = identity.targetObject;
             },
+            refuseWhilePurged: async () => {},
             describe: async () => {},
             lastCommitted: async () => undefined,
             mergeOpenRefused: async () => {},
@@ -628,6 +631,20 @@ async function openSyncRun(deps: ConnectorPullDeps, opts: ConnectorPullOptions):
             if (identity.mappingPackage) scope.mappingPackage = identity.mappingPackage;
             targetObject = identity.targetObject;
         },
+        refuseWhilePurged: async () => {
+            let purge: string | undefined;
+            try {
+                purge = targetObject === undefined ? undefined : await ledger.runningPurge?.(scope, targetObject);
+            } catch {
+                throw unavailable('the record of a running purge could not be read, so the pull did not start', nothingRead);
+            }
+            if (purge === undefined) return;
+            throw new ConnectorPullError(
+                { code: 'RESOURCE_CONFLICT', status: 409, reason: 'sync_purge_running', mapping: opts.mapping },
+                `Mapping "${opts.mapping}": a purge is removing rows from '${targetObject}' (${SYNC_RUN_OBJECT} ${purge}), so the pull did not start. `
+                + `${nothingRead} The next pull after the purge ends reads from the start.`,
+            );
+        },
         describe: async (d) => {
             try {
                 await ledger.describe(id, {
@@ -652,7 +669,7 @@ async function openSyncRun(deps: ConnectorPullDeps, opts: ConnectorPullOptions):
                     return await ledger.ownRuns!(scope, runIds);
                 } catch {
                     throw unavailable(
-                        'the records of the runs that wrote its rows could not be read, so the pull stopped before it marked deletes',
+                        'the records of the runs that wrote its rows could not be read, so the pull stopped while it was marking deletes',
                         'What it wrote before stays written.',
                     );
                 }
@@ -780,6 +797,7 @@ async function pullOnce(
         return refuse('MAPPING_NOT_FOUND', 404, 'mapping_not_found', `No mapping artifact named "${mappingName}" is registered`);
     }
     run.identify({ ...(holderPackage ? { mappingPackage: holderPackage } : {}), targetObject: artifact.targetObject });
+    await run.refuseWhilePurged();
     // [ADR-0153 D1] A datasource source is the other way in: a federated
     // object read in windows (`./datasource-pull.ts`). The mapping's schema
     // refuses carrying both sources, so whichever it carries is the one read.
@@ -1123,16 +1141,20 @@ async function pullOnce(
         blankKeys += refused.count;
         addBatch(summary, refused.summary);
         run.refused.add(rows, matchFields, refused.summary.results);
-        // [ADR-0153 D3] `deletedField` marks and clears, row by row.
-        await marker?.afterBatch(page.records, rows, rows.map((_, i) => {
-            const r = refused.summary.results[i];
-            return r?.ok === true && (r.action === 'created' || r.action === 'updated');
-        }));
         // [ADR-0153 D7] What a run that stops part-way is closed with.
         run.progress.created = summary.created;
         run.progress.updated = summary.updated;
         run.progress.refused = summary.errors;
-        run.progress.marked = marker?.marked ?? 0;
+        // [ADR-0153 D3] `deletedField` marks and clears, row by row.
+        try {
+            await marker?.afterBatch(page.records, rows, rows.map((_, i) => {
+                const r = refused.summary.results[i];
+                return r?.ok === true && (r.action === 'created' || r.action === 'updated');
+            }));
+        } finally {
+            // Counted also where the marking stopped part-way: those rows stay marked.
+            run.progress.marked = marker?.marked ?? 0;
+        }
     };
     for await (const page of readConnectorPages({
         mapping: mappingName,
@@ -1203,10 +1225,14 @@ async function pullOnce(
         else if (paging === undefined) note = 'unjudged, no paging declared';
         else if (!marker.canMarkAbsent()) note = 'unjudged, rows refused';
         else {
-            await marker.markAbsent();
+            try {
+                await marker.markAbsent();
+            } finally {
+                // Counted also where the marking stopped part-way: those rows stay marked.
+                run.progress.marked = marker.marked;
+            }
             note = 'judged';
         }
-        run.progress.marked = marker.marked;
         deletes = { note, marked: marker.marked, cleared: marker.cleared };
     }
     if (blankKeys > 0) {

@@ -19,6 +19,7 @@ import { collectSeedFiles, datasetsOf, placeSeedFiles } from '../utils/bundle-se
 import { collectConnectorSpecFiles, placeConnectorSpecFiles } from '../utils/bundle-connector-spec-files.js';
 import { judgeSeedRecordValues } from '../utils/seed-record-values.js';
 import { refuseUnbuiltStack } from '../utils/stack-provenance-refusal.js';
+import { findUnloadedMetadataFiles, type UnloadedMetadataFile } from '../utils/unloaded-metadata-files.js';
 import { isExtractionRefusal, lowerCallables } from '../utils/lower-callables.js';
 import { authoringRuleUnionStack } from '../utils/stack-collections.js';
 import { makeDirectorySync } from '../utils/make-directory.js';
@@ -260,6 +261,9 @@ export default class Compile extends Command {
     // reports without refusing, and `os validate` computes the identical
     // records. Appended LAST.
     let extensionSignUpWarnings: ExtensionSignUpRow[] = [];
+    // Files under `src` named as metadata that the config's imports never reach.
+    // A member of `warningsSoFar()`: it reports, never refuses.
+    let unloadedMetadataFiles: UnloadedMetadataFile[] = [];
     const warningsSoFar = () => [
       ...ruleAdvisories,
       ...docWarnings,
@@ -271,6 +275,7 @@ export default class Compile extends Command {
       ...picklistReferenceNotices,
       ...dependencyRangeWarnings,
       ...extensionSignUpWarnings,
+      ...unloadedMetadataFiles,
     ];
     // [#18780] ONE rendering of the author-time advisory block, from the
     // COMPLETE list — hoisted here for the same reason the lists above are.
@@ -364,6 +369,14 @@ export default class Compile extends Command {
       if (!flags.json) {
         printKV('Config', path.relative(process.cwd(), absolutePath));
         printKV('Load time', `${duration}ms`);
+      }
+      // 1c. A metadata file no import reaches — the call `os validate` makes at
+      //     its step 1c. Reports, never refuses.
+      unloadedMetadataFiles = findUnloadedMetadataFiles(absolutePath, loaded.loadedFiles);
+      if (unloadedMetadataFiles.length > 0 && !flags.json) {
+        console.log('');
+        printWarning(`Metadata files the config does not load (${unloadedMetadataFiles.length})`);
+        printBulletList(unloadedMetadataFiles.map((w) => `${w.path}: ${w.message}`), { noun: 'unloaded metadata file(s)' });
       }
 
       // 1b'. The boot's protocol handshake (ADR-0087 D1), ahead of every check

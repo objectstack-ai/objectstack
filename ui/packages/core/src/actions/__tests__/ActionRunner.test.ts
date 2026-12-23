@@ -449,12 +449,10 @@ describe('ActionRunner', () => {
       runner.setModalHandler(modalHandler);
 
       const modalSchema = { type: 'form', fields: [] };
-      const result = await runner.execute({
-        type: 'modal',
-        modal: modalSchema,
-      });
+      const action = { type: 'modal', modal: modalSchema };
+      const result = await runner.execute(action);
 
-      expect(modalHandler).toHaveBeenCalledWith(modalSchema, { ...context, os: { user: context.user } });
+      expect(modalHandler).toHaveBeenCalledWith(modalSchema, { ...context, os: { user: context.user } }, action);
       expect(result.success).toBe(true);
       expect(result.data).toEqual({ saved: true });
     });

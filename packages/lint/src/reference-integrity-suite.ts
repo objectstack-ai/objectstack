@@ -140,14 +140,17 @@ import { validateReadonlyHookWrites } from './validate-readonly-hook-writes.js';
 import { validateReadonlyActionWrites } from './validate-readonly-action-writes.js';
 import { validateReactPageProps } from './validate-react-page-props.js';
 
-export type ReferenceIntegritySeverity = 'error' | 'warning';
+export type ReferenceIntegritySeverity = 'error' | 'warning' | 'info';
 
 /**
  * The shape every rule in the suite already returns. Declared here so callers
  * can hold one type instead of a six-way union.
  */
 export interface ReferenceIntegrityFinding {
-  /** `error` = the reference is dead; `warning` = it may resolve elsewhere, or the miss is inert. */
+  /**
+   * `error` = the reference is dead; `warning` = it may resolve elsewhere, or the miss is inert;
+   * `info` = the target is out of this run's sight, so the reference was not checked. Fails no run.
+   */
   severity: ReferenceIntegritySeverity;
   /** Diagnostic rule id (stable; used by allowlists and docs). */
   rule: string;
