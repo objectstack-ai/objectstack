@@ -64,6 +64,8 @@ import { MetadataCtx, subscribeDataChanges, type DataChange } from '@object-ui/r
 import { MePermissionsProvider, type MePermissionsAuthenticatedResponse } from '@object-ui/permissions';
 import { toast } from 'sonner';
 import { RecordDetailView } from './RecordDetailView';
+// The loader's `import()` target, paid at collection (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
 import { __clearRecordEditableCache } from '../../../plugin-detail/src/useRecordEditable';
 
 const OBJECT_NAME = 'crm_case';

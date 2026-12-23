@@ -122,6 +122,8 @@ vi.mock('./MetadataInspector', () => ({
 }));
 
 import { RecordDetailView } from './RecordDetailView';
+// The loader's `import()` target, paid at collection (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
 
 const OBJECT_NAME = 'crm_account';
 const RECORD_ID = 'rec-alpha';
