@@ -3,13 +3,20 @@
 /**
  * [ADR-0057 D1, ADR-0090 Addendum] The pre-upgrade list: whose reach changes
  * under the rule `record-depth.ts` states, where a record depth is read post by
- * post.
+ * post, over the memberships and units that count.
  *
  * For each person, organization, object and read/write it compares two reaches:
  *
- *  - reach BEFORE: what the version without this rule reads for the person;
- *  - reach AFTER: what this rule reads, as {@link recordDepthOver} answers it.
- *    The rule is not restated here.
+ *  - reach BEFORE: what the version without these rules reads for the person;
+ *  - reach AFTER: what these rules read: the depth as {@link recordDepthOver}
+ *    answers it, not restated here, over the rows that count
+ *    ({@link reachedBy}). A post and a membership count within their dates; a
+ *    unit that is switched off gives its own people nothing, by a membership or
+ *    by a post, and is walked through from above.
+ *
+ * Whose records a unit holds goes by the dates of a membership too. That does not
+ * move the units a person reaches, so it is a section of its own
+ * (`record-reach-owners.ts`).
  *
  * A reach is business units, the people below the person on the manager chain,
  * or the whole organization. Units are expanded the same way on both sides
@@ -30,8 +37,8 @@
  * person who is listed is then resolved on their own.
  *
  * The person's sets are the resolver's own answer (`resolveUserAuthzGrants`),
- * read at the holder each address names. Reads only: `find` is the one engine
- * verb called.
+ * read at the holder each address names. Reads only: `find`, and `aggregate` for
+ * the number of records.
  *
  * What the list does not cover is part of its answer
  * ({@link RECORD_REACH_NOT_COVERED}), so every reader of it states the same
@@ -47,11 +54,13 @@ import {
   type UserAuthzGrants,
 } from '@objectstack/core';
 import type { RecordDepth } from '@objectstack/spec/contracts';
+import { isOwnerAnchorUnprovable } from '@objectstack/spec/data';
 import type { ObjectAccessScope, PermissionSet } from '@objectstack/spec/security';
 import { clampPermissionSetsToAgentCeiling } from './agent-ceiling-clamp.js';
 import { describeOwd } from './explain-engine.js';
 import { PermissionEvaluator } from './permission-evaluator.js';
 import { DEPTH_READING_WRITES, depthByPost, holdingsAt, recordDepthOver, type HeldPost, type PermissionSetHolding } from './record-depth.js';
+import { correctDates, ownerRepairs, readOwnersOutsideDates, type Membership, type Reached, type RecordReachOwner } from './record-reach-owners.js';
 import { readAcceptedEveryoneSets } from './suggested-audience-bindings.js';
 
 /** A business unit as the list names it: `name` is its id where the unit row carries none. */
@@ -98,13 +107,21 @@ export interface RecordReachSource {
  *  - `grant_write_with_depth`: a write depth counts beside a write grant of the
  *    same post, a direct one or the `everyone` baseline's, add that grant;
  *  - `review_reports_depth`: a post brings `own_and_reports`, take it off if the
- *    person is not to reach the people below them.
+ *    person is not to reach the people below them;
+ *  - `correct_membership_dates`: a membership is outside its dates, correct or
+ *    clear them if the person belongs to the unit today;
+ *  - `switch_unit_on`: a unit is switched off, switch it on or move the person;
+ *  - `hand_over_records`: a person's records follow the person, give them to
+ *    somebody who is in the unit;
+ *  - `move_person`: a person is in no unit today, give them the one they are in.
  */
 export interface RecordReachRepair {
   readonly kind: 'give_assignment_its_unit' | 'anchor_at_common_parent' | 'use_second_position' | 'replace_direct_grant'
-    | 'review_standing_set' | 'grant_write_with_depth' | 'review_reports_depth';
+    | 'review_standing_set' | 'grant_write_with_depth' | 'review_reports_depth'
+    | 'correct_membership_dates' | 'switch_unit_on' | 'hand_over_records' | 'move_person';
   readonly position?: string;
   readonly permissionSet?: string;
+  readonly unit?: RecordReachUnit;
   /** The same, as one sentence. */
   readonly text: string;
 }
@@ -123,11 +140,15 @@ export interface RecordReachChange {
   readonly repairs: readonly RecordReachRepair[];
 }
 
-/** Who a line of the list is about. */
-export interface RecordReachWho {
+/** A person as the list names them. */
+export interface RecordReachUser {
   readonly userId: string;
   readonly name?: string;
   readonly email?: string;
+}
+
+/** Who a line of the list is about. */
+export interface RecordReachWho extends RecordReachUser {
   readonly organizationId: string;
   readonly organization: string;
 }
@@ -140,7 +161,7 @@ export interface RecordReachPerson extends RecordReachWho {
 /** An assignment without a unit that brings a unit depth to a person who belongs to several units. */
 export interface RecordReachUnitlessAssignment extends RecordReachWho {
   readonly position: string;
-  /** The units the person is a member of: the depth applies in each. */
+  /** The units the person is in by a membership that counts: the depth applies in each. */
   readonly memberOf: readonly RecordReachUnit[];
   readonly depths: ReadonlyArray<{ readonly access: 'read' | 'write'; readonly depth: UnitDepth; readonly objects: readonly string[] }>;
 }
@@ -165,6 +186,12 @@ export interface RecordReachReport {
   readonly people: readonly RecordReachPerson[];
   readonly unitlessAssignments: readonly RecordReachUnitlessAssignment[];
   readonly mixedDepths: readonly RecordReachMixedDepths[];
+  /** How many memberships are outside their dates, whether or not the person owns a record. */
+  readonly membershipsOutsideDates: number;
+  /** The ones of them whose person owns records. */
+  readonly owners: readonly RecordReachOwner[];
+  /** The objects whose records could not be counted: a person who owns records only there is not in {@link owners}. */
+  readonly uncountedObjects: readonly string[];
   readonly notCovered: readonly string[];
 }
 
@@ -174,13 +201,23 @@ export interface RecordReachInput {
   readonly metadata?: unknown;
   /** Clock injection for validity windows (tests). */
   readonly nowMs?: number;
+  /** Whether the database has no table for this object: its records are then none, and it is not asked. */
+  readonly tableAbsent?: (object: string) => boolean;
 }
+
+/** The answer about a database that holds no assignment, membership or unit. */
+export const EMPTY_RECORD_REACH_REPORT = (): RecordReachReport => ({
+  checked: 0, gaining: 0, losing: 0, people: [], unitlessAssignments: [], mixedDepths: [],
+  membershipsOutsideDates: 0, owners: [], uncountedObjects: [], notCovered: RECORD_REACH_NOT_COVERED,
+});
 
 /** What the list does not say, stated with it. */
 export const RECORD_REACH_NOT_COVERED: readonly string[] = [
   'It compares units, the manager chain and the whole organization, not records: a unit with no other member, or whose members own no record, reaches nothing more, and a record reached one way may be reached another way too.',
-  'It reads validity windows as of now: an assignment that has ended or has not started is not counted.',
-  'It takes a hierarchy resolver that applies the legs it is handed. With one that does not, the reach changes only for a person who holds a write depth that no write grant of the same post, of a direct grant or of the defaults every member holds stands beside.',
+  'It reads dates as of now: an assignment that has ended or has not started is not counted, and a membership that ends later is not listed. Run it again before a date that matters.',
+  'The people who own records are listed for a membership that is still there, outside its dates. A membership that was removed left no row to list.',
+  'The number of records is counted on every object a record depth decides on, for the owner of the record: for a person in several organizations it includes the others. Whoever reaches such a record through a share, a sharing rule or the manager chain keeps it.',
+  'It takes a hierarchy resolver that counts a membership within its dates, gives the people of a unit that is switched off nothing from it, and applies the legs it is handed. With one that does not apply the legs, the reach changes only for a person who holds a write depth that no write grant of the same post, of a direct grant or of the defaults every member holds stands beside.',
   'Record shares, sharing rules, row-level rules and queues are not compared: they do not depend on a post.',
   'An object whose access follows its parent record is not listed: its parent is.',
   'A person\'s own requests are compared. An agent or a connected app acting for them reaches at most what they do.',
@@ -225,14 +262,14 @@ async function readBy(ql: any, object: string, column: string, ids: readonly str
 
 /** The unit tree, asked one organization at a time: a unit of another one is never reached. */
 class Units {
-  private readonly rows = new Map<string, { name: string; organizationId?: string }>();
+  private readonly rows = new Map<string, { name: string; on: boolean; organizationId?: string }>();
   private readonly children = new Map<string, string[]>();
   private readonly parent = new Map<string, string>();
 
   constructor(rows: readonly Row[]) {
     for (const row of rows) {
       const id = String(row.id);
-      this.rows.set(id, { name: text(row.name) ?? id, ...(text(row.organization_id) ? { organizationId: String(row.organization_id) } : {}) });
+      this.rows.set(id, { name: text(row.name) ?? id, on: row.active !== false, ...(text(row.organization_id) ? { organizationId: String(row.organization_id) } : {}) });
       const parent = text(row.parent_business_unit_id);
       if (!parent) continue;
       this.parent.set(id, parent);
@@ -243,6 +280,19 @@ class Units {
   within(id: string, organizationId: string): boolean {
     const row = this.rows.get(id);
     return row !== undefined && (row.organizationId === undefined || row.organizationId === organizationId);
+  }
+
+  has(id: string): boolean {
+    return this.rows.has(id);
+  }
+
+  /** Is the unit switched on? A unit with no value is. */
+  isOn(id: string): boolean {
+    return this.rows.get(id)?.on !== false;
+  }
+
+  organizationOf(id: string): string | null {
+    return this.rows.get(id)?.organizationId ?? null;
   }
 
   /** The units `depth` over `seeds` reaches: the seeds, with their subtrees for `unit_and_below`. */
@@ -281,6 +331,24 @@ class Units {
   tops(ids: ReadonlySet<string>): RecordReachUnit[] {
     return this.named([...ids].filter((id) => !ids.has(this.parent.get(id) ?? '')));
   }
+}
+
+const isoOf = (value: unknown): string | null => {
+  const at = value === null || value === undefined || value === '' ? Number.NaN : new Date(value as string | number | Date).getTime();
+  return Number.isNaN(at) ? null : new Date(at).toISOString();
+};
+
+/** Every membership of a unit there is, by person. */
+async function readMemberships(ql: any, units: Units, nowMs: number): Promise<Map<string, Membership[]>> {
+  const byPerson = new Map<string, Membership[]>();
+  for (const row of await readAll(ql, 'sys_business_unit_member', ['user_id', 'business_unit_id', 'effective_from', 'effective_to'])) {
+    const [userId, unit] = [text(row.user_id), text(row.business_unit_id)];
+    if (!userId || !unit || !units.has(unit)) continue;
+    const begun = isGrantActive({ valid_from: row.effective_from }, nowMs);
+    const dates = isGrantActive({ valid_from: row.effective_from, valid_until: row.effective_to }, nowMs) ? 'current' : begun ? 'ended' : 'not_begun';
+    byPerson.set(userId, [...(byPerson.get(userId) ?? []), { userId, unit, dates, from: isoOf(row.effective_from), to: isoOf(row.effective_to) }]);
+  }
+  return byPerson;
 }
 
 interface Holding extends PermissionSetHolding {
@@ -352,7 +420,6 @@ function depthDecides(schema: any, external: boolean): { read: boolean; write: b
 }
 
 const listed = (units: readonly RecordReachUnit[]): string => units.map((unit) => `'${unit.name}'`).join(', ');
-const NOTHING: RecordReach = { organizationWide: false, reports: false, units: [] };
 const isNothing = (reach: RecordReach): boolean => !reach.organizationWide && !reach.reports && reach.units.length === 0;
 const samePost = (a: HeldPost, b: HeldPost): boolean => a.position === b.position && a.unit === b.unit;
 
@@ -395,32 +462,45 @@ const canDiffer = ({ before, after }: DepthPair, anchored: boolean): boolean =>
 interface Ground {
   readonly evaluator: PermissionEvaluator;
   readonly units: Units;
-  /** The units each person is a member of. */
-  readonly memberUnits: ReadonlyMap<string, readonly string[]>;
+  readonly memberships: ReadonlyMap<string, readonly Membership[]>;
   /** The people somebody reports to. */
   readonly managers: ReadonlySet<string>;
 }
 
+/** The rows a depth is resolved over: each there is, or the ones that count (module doc). */
+type Rows = 'each' | 'counting';
+
+/** The units the person is in by a membership. */
+const memberUnits = ({ units, memberships }: Ground, userId: string, rows: Rows): string[] =>
+  (memberships.get(userId) ?? []).flatMap(({ unit, dates }) => (rows === 'each' || (dates === 'current' && units.isOn(unit)) ? [unit] : []));
+
 /**
- * The reach of a depth for `person`. A depth without legs is resolved as the
- * resolver contract states for a call without `depthLegs`
+ * The reach of a depth for `person` over `rows`. A depth without legs is
+ * resolved as the resolver contract states for a call without `depthLegs`
  * (`HierarchyScopeContext.depthLegs`, `@objectstack/spec/contracts`).
  */
-function reachOf(ground: Ground, person: Person, { scope, legs }: RecordDepth): RecordReach {
-  const { units, managers } = ground;
-  if (scope === 'org') return { ...NOTHING, organizationWide: true };
-  if (scope === 'own') return NOTHING;
-  const memberUnits = ground.memberUnits.get(person.userId) ?? [];
+function reachedBy(ground: Ground, person: Person, { scope, legs }: RecordDepth, rows: Rows): Reached {
+  const units = new Set<string>();
+  if (scope === 'org' || scope === 'own') return { organizationWide: scope === 'org', reports: false, units };
   const anchors = person.assignments.flatMap((row) => (row.unit === null ? [] : [row.unit]));
   const parts: ReadonlyArray<{ scope: 'own_and_reports' } | { scope: UnitDepth; units: readonly string[] | null }> =
     legs ?? [scope === 'own_and_reports' ? { scope } : { scope, units: anchors.length > 0 ? anchors : null }];
-  const reached = new Set<string>();
   let reports = false;
   for (const part of parts) {
-    if (part.scope === 'own_and_reports') reports = managers.has(person.userId);
-    else for (const id of units.expand(part.scope, part.units ?? memberUnits, person.organizationId)) reached.add(id);
+    if (part.scope === 'own_and_reports') {
+      reports = true;
+      continue;
+    }
+    const seeds = part.units?.filter((id) => rows === 'each' || ground.units.isOn(id)) ?? memberUnits(ground, person.userId, rows);
+    for (const id of ground.units.expand(part.scope, seeds, person.organizationId)) units.add(id);
   }
-  return { organizationWide: false, reports, units: units.named(reached) };
+  return { organizationWide: false, reports, units };
+}
+
+/** The same, as the list states it: the manager chain counts for a person somebody reports to. */
+function reachOf(ground: Ground, person: Person, depth: RecordDepth, rows: Rows): RecordReach {
+  const { organizationWide, reports, units } = reachedBy(ground, person, depth, rows);
+  return { organizationWide, reports: reports && ground.managers.has(person.userId), units: ground.units.named(units) };
 }
 
 /** What `a` reaches and `b` does not. */
@@ -503,17 +583,49 @@ function repairsFor(units: Units, before: ObjectAccessScope, sources: readonly R
   return [...repairs.values()];
 }
 
+/** What to do about the units a depth does not reach because a membership or a unit does not count. */
+function rowRepairsFor(ground: Ground, person: Person, { legs = [] }: RecordDepth, taken: ReadonlySet<string>): RecordReachRepair[] {
+  const { units, memberships } = ground;
+  const repairs = new Map<string, RecordReachRepair>();
+  const own = (memberships.get(person.userId) ?? []).filter(({ unit }) => units.within(unit, person.organizationId));
+  for (const leg of legs) {
+    if (leg.scope === 'own_and_reports') continue;
+    const gives = (id: string): boolean => [...units.expand(leg.scope, [id], person.organizationId)].some((unit) => taken.has(unit));
+    for (const membership of leg.units === null ? own : []) {
+      if (membership.dates === 'current' || !gives(membership.unit)) continue;
+      const repair = correctDates(units.named([membership.unit])[0]!, membership);
+      repairs.set(repair.text, repair);
+    }
+    for (const id of leg.units ?? own.map(({ unit }) => unit)) {
+      if (units.isOn(id) || !gives(id)) continue;
+      const unit = units.named([id])[0]!;
+      const held = leg.units === null ? 'the membership' : 'the assignment';
+      const text = `Business unit '${unit.name}' is switched off and gives its own people nothing. Switch it on, or move ${held} to a unit that is on.`;
+      repairs.set(text, { kind: 'switch_unit_on', unit, text });
+    }
+  }
+  return [...repairs.values()];
+}
+
 /** The changes of one person, each with every object it is the same on. */
 function changesOf(ground: Ground, pairs: readonly DepthPair[], person: Person, held: readonly Holding[]): RecordReachChange[] {
   const grouped = new Map<string, RecordReachChange & { objects: string[] }>();
   for (const pair of pairs) {
-    const reachBefore = reachOf(ground, person, { scope: pair.before });
-    const reachAfter = reachOf(ground, person, pair.after);
+    const reachBefore = reachOf(ground, person, { scope: pair.before }, 'each');
+    const reachAfter = reachOf(ground, person, pair.after, 'counting');
     const gained = beyond(reachAfter, reachBefore);
     const lost = beyond(reachBefore, reachAfter);
     if (!gained && !lost) continue;
     const sources = sourcesOf(ground, pair, held, person);
-    const change = { access: pair.access, reachBefore, reachAfter, gained, lost, sources, repairs: repairsFor(ground.units, pair.before, sources, lost, gained) };
+    // What the posts take away, apart from what a row that does not count does: each has its own repair.
+    const byPost = reachOf(ground, person, pair.after, 'each');
+    const kept = new Set(reachAfter.units.map((unit) => unit.id));
+    const taken = new Set(byPost.units.flatMap(({ id }) => (kept.has(id) ? [] : [id])));
+    const repairs = [
+      ...repairsFor(ground.units, pair.before, sources, beyond(reachBefore, byPost), gained),
+      ...(lost ? rowRepairsFor(ground, person, pair.after, taken) : []),
+    ];
+    const change = { access: pair.access, reachBefore, reachAfter, gained, lost, sources, repairs };
     const key = JSON.stringify(change);
     const same = grouped.get(key);
     if (same) same.objects.push(pair.object);
@@ -547,7 +659,8 @@ function mixedDepthsOf(evaluator: PermissionEvaluator, units: Units, pairs: read
     const posts = depthByPost(evaluator, access, object, held, { isPrivate }).flatMap(({ position, unit, sets, depth }) => {
       // A post whose sets do not name the object has no depth there: the evaluator answers `org`, and none is declared.
       const named = evaluator.getEffectiveScope(access, object, sets, { isPrivate }) !== 'org' || evaluator.getDeclaredScope(access, object, sets, { isPrivate }) !== undefined;
-      return position !== null && unit !== null && named ? [{ position, unit: units.named([unit])[0]!, depth }] : [];
+      const applies = unit !== null && (units.isOn(unit) || (depth !== 'unit' && depth !== 'unit_and_below'));
+      return position !== null && unit !== null && named && applies ? [{ position, unit: units.named([unit])[0]!, depth }] : [];
     });
     if (!posts.some((a) => posts.some((b) => a.unit.id !== b.unit.id && a.depth !== b.depth))) continue;
     const key = JSON.stringify([access, posts]);
@@ -599,7 +712,20 @@ async function readPeople(ql: any, nowMs: number): Promise<Person[]> {
   }));
 }
 
-/** The pre-upgrade list (module doc). Reads only; a read that fails throws. */
+/** What a person holds, with the depths it gives on every object a depth decides on. */
+type Resolved = Held & { readonly pairs: readonly DepthPair[]; readonly mixed: RecordReachMixedDepths['depths'] };
+
+/** The objects a record depth decides on for a member, or for somebody who holds one there. */
+function ownedObjects(schemas: readonly any[], held: Iterable<Resolved>): string[] {
+  const reached = new Set([...held].flatMap(({ pairs }) => pairs.map(({ object }) => object)));
+  return schemas.filter((schema) => {
+    const { read, write } = depthDecides(schema, false);
+    // A federated object without an owner column holds nobody's records.
+    return text(schema?.name) !== undefined && (read || write || reached.has(schema.name)) && !isOwnerAnchorUnprovable(schema);
+  }).map((schema) => String(schema.name)).sort();
+}
+
+/** The pre-upgrade list (module doc). Reads only; a read that fails throws, but for a count ({@link RecordReachReport.uncountedObjects}). */
 export async function buildRecordReachReport(input: RecordReachInput): Promise<RecordReachReport> {
   const { ql, metadata } = input;
   const nowMs = input.nowMs ?? Date.now();
@@ -607,13 +733,12 @@ export async function buildRecordReachReport(input: RecordReachInput): Promise<R
   if (!catalog) throw new Error('No security catalog is bound to this data engine, so the permission sets people hold cannot be read.');
 
   const people = await readPeople(ql, nowMs);
-  if (people.length === 0) return { checked: 0, gaining: 0, losing: 0, people: [], unitlessAssignments: [], mixedDepths: [], notCovered: RECORD_REACH_NOT_COVERED };
   const defaults = await acceptedDefaultSets(catalog, ql, metadata);
   const evaluator = new PermissionEvaluator();
   const schemas: any[] = typeof ql.registry?.getAllObjects === 'function' ? ql.registry.getAllObjects() : [];
-  const units = new Units(await readAll(ql, 'sys_business_unit', ['name', 'parent_business_unit_id', 'organization_id']));
+  const units = new Units(await readAll(ql, 'sys_business_unit', ['name', 'parent_business_unit_id', 'organization_id', 'active']));
+  const memberships = await readMemberships(ql, units, nowMs);
 
-  type Resolved = Held & { readonly pairs: readonly DepthPair[]; readonly mixed: RecordReachMixedDepths['depths'] };
   const resolve = async ({ userId, organizationId }: Person): Promise<Resolved & { readonly derived: boolean }> => {
     const grants = await resolveUserAuthzGrants(ql, userId, { tenantId: organizationId, nowMs, withPermissionOrigins: true });
     const held: Held = { holdings: await holdingsOf(catalog, grants, defaults), external: grants.audience === 'external' };
@@ -625,6 +750,7 @@ export async function buildRecordReachReport(input: RecordReachInput): Promise<R
 
   // Who can change, or holds an assignment without a unit: one resolution per combination of rows.
   const byCombination = new Map<string, Resolved>();
+  const heldBy = new Map<Person, Resolved>();
   const candidates: Person[] = [];
   const unitless: Person[] = [];
   const mixed: Array<{ person: Person } & Pick<RecordReachMixedDepths, 'depths'>> = [];
@@ -635,21 +761,19 @@ export async function buildRecordReachReport(input: RecordReachInput): Promise<R
       if (!own.derived) byCombination.set(person.signature, own);
       held = own;
     }
+    heldBy.set(person, held);
     const anchored = person.assignments.some((row) => row.unit !== null);
-    if (held.pairs.some((pair) => canDiffer(pair, anchored))) candidates.push(person);
+    // A membership outside its dates, or a unit that is switched off, by either.
+    const rowsDiffer = (memberships.get(person.userId) ?? []).some(({ unit, dates }) => dates !== 'current' || !units.isOn(unit))
+      || person.assignments.some(({ unit }) => unit !== null && !units.isOn(unit));
+    if (held.pairs.some((pair) => canDiffer(pair, anchored) || (rowsDiffer && pair.after.legs !== undefined))) candidates.push(person);
     if (person.assignments.some((row) => row.unit === null)) unitless.push(person);
     if (held.mixed.length > 0) mixed.push({ person, depths: held.mixed });
   }
 
-  const asked = [...new Set([...candidates, ...unitless].map((person) => person.userId))];
-  const memberUnits = new Map<string, string[]>();
-  for (const row of await readBy(ql, 'sys_business_unit_member', 'user_id', asked, ['user_id', 'business_unit_id'])) {
-    const unit = text(row.business_unit_id);
-    if (unit) memberUnits.set(String(row.user_id), [...new Set([...(memberUnits.get(String(row.user_id)) ?? []), unit])]);
-  }
   const managers = new Set((await readBy(ql, 'sys_user', 'manager_id', [...new Set(candidates.map((person) => person.userId))], ['manager_id']))
     .map((row) => String(row.manager_id)));
-  const ground: Ground = { evaluator, units, memberUnits, managers };
+  const ground: Ground = { evaluator, units, memberships, managers };
 
   const changed: Array<{ person: Person; changes: RecordReachChange[] }> = [];
   for (const person of candidates) {
@@ -661,7 +785,7 @@ export async function buildRecordReachReport(input: RecordReachInput): Promise<R
   }
   const loose: Array<{ person: Person } & Pick<RecordReachUnitlessAssignment, 'position' | 'memberOf' | 'depths'>> = [];
   for (const person of unitless) {
-    const memberOf = units.named((memberUnits.get(person.userId) ?? []).filter((unit) => units.within(unit, person.organizationId)));
+    const memberOf = units.named(memberUnits(ground, person.userId, 'counting').filter((unit) => units.within(unit, person.organizationId)));
     if (memberOf.length < 2) continue;
     const { pairs, holdings } = await resolve(person);
     for (const { position, unit } of person.assignments) {
@@ -670,21 +794,50 @@ export async function buildRecordReachReport(input: RecordReachInput): Promise<R
     }
   }
 
+  const { owners, uncounted } = await readOwnersOutsideDates({
+    ql, memberships, objects: ownedObjects(schemas, heldBy.values()), tableAbsent: input.tableAbsent ?? (() => false),
+    people: [...heldBy].map(([person, { pairs }]) => ({
+      userId: person.userId,
+      depths: pairs.map(({ object, access, before, after }) => ({ object, access, key: JSON.stringify([before, after]), reach: () => ({
+        before: reachedBy(ground, person, { scope: before }, 'each'), after: reachedBy(ground, person, after, 'counting'),
+      }) })),
+    })),
+    managersOf: async (userIds) => new Map((await readBy(ql, 'sys_user', 'id', userIds, ['manager_id'])).map((row) => [String(row.id), text(row.manager_id)])),
+  });
+
   const named = [...changed, ...loose, ...mixed].map(({ person }) => person);
-  const users = new Map((await readBy(ql, 'sys_user', 'id', [...new Set(named.map((p) => p.userId))], ['name', 'email'])).map((row) => [String(row.id), row]));
-  const organizations = new Map((await readBy(ql, 'sys_organization', 'id', [...new Set(named.map((p) => p.organizationId))], ['name']))
-    .map((row) => [String(row.id), text(row.name)]));
-  const whoIs = ({ userId, organizationId }: Person): RecordReachWho => {
+  const userIds = new Set([...named.map((p) => p.userId), ...owners.flatMap(({ membership, lostTo }) => [membership.userId, ...lostTo.keys()])]);
+  const users = new Map((await readBy(ql, 'sys_user', 'id', [...userIds], ['name', 'email'])).map((row) => [String(row.id), row]));
+  const organizationIds = new Set([...named.map((p) => p.organizationId), ...owners.flatMap(({ membership }) => units.organizationOf(membership.unit) ?? [])]);
+  const organizations = new Map((await readBy(ql, 'sys_organization', 'id', [...organizationIds], ['name'])).map((row) => [String(row.id), text(row.name)]));
+  const userOf = (userId: string): RecordReachUser => {
     const name = text(users.get(userId)?.name);
     const email = text(users.get(userId)?.email);
-    return { userId, ...(name ? { name } : {}), ...(email ? { email } : {}), organizationId, organization: organizations.get(organizationId) ?? organizationId };
+    return { userId, ...(name ? { name } : {}), ...(email ? { email } : {}) };
   };
-  const label = (who: RecordReachWho): string => who.name ?? who.email ?? who.userId;
-  const byName = (a: RecordReachWho, b: RecordReachWho): number =>
-    a.organization.localeCompare(b.organization) || label(a).localeCompare(label(b)) || a.userId.localeCompare(b.userId);
+  const whoIs = ({ userId, organizationId }: Person): RecordReachWho =>
+    ({ ...userOf(userId), organizationId, organization: organizations.get(organizationId) ?? organizationId });
+  const label = (who: RecordReachUser): string => who.name ?? who.email ?? who.userId;
+  type Named = RecordReachUser & { readonly organization?: string | null };
+  const byName = (a: Named, b: Named): number =>
+    (a.organization ?? '').localeCompare(b.organization ?? '') || label(a).localeCompare(label(b)) || a.userId.localeCompare(b.userId);
   const gains = (person: RecordReachPerson): boolean => person.changes.some((change) => change.gained !== null);
   const list = changed.map(({ person, changes }): RecordReachPerson => ({ ...whoIs(person), changes }))
     .sort((a, b) => Number(gains(b)) - Number(gains(a)) || byName(a, b));
+  const ownerList = owners.map(({ membership, records, lostTo }): RecordReachOwner => {
+    const unit = units.named([membership.unit])[0]!;
+    const organizationId = units.organizationOf(unit.id);
+    const inUnits = units.named(new Set((memberships.get(membership.userId) ?? []).filter(({ dates }) => dates === 'current').map((row) => row.unit)));
+    return {
+      ...userOf(membership.userId),
+      organizationId, organization: organizationId === null ? null : organizations.get(organizationId) ?? organizationId,
+      unit, membership: membership.dates === 'ended' ? 'ended' : 'not_begun', effectiveFrom: membership.from, effectiveTo: membership.to, inUnits,
+      records: [...records.values()].reduce((sum, count) => sum + count, 0),
+      recordsByObject: [...records].map(([object, count]) => ({ object, records: count })),
+      noLongerReachedBy: [...lostTo].map(([userId, { read, write }]) => ({ ...userOf(userId), read: [...read].sort(), write: [...write].sort() })).sort(byName),
+      repairs: ownerRepairs(unit, membership, inUnits),
+    };
+  }).sort((a, b) => byName(a, b) || a.unit.name.localeCompare(b.unit.name) || a.unit.id.localeCompare(b.unit.id));
   return {
     checked: people.length,
     gaining: list.filter(gains).length,
@@ -693,6 +846,9 @@ export async function buildRecordReachReport(input: RecordReachInput): Promise<R
     unitlessAssignments: loose.map(({ person, ...assignment }) => ({ ...whoIs(person), ...assignment }))
       .sort((a, b) => byName(a, b) || a.position.localeCompare(b.position)),
     mixedDepths: mixed.map(({ person, depths }) => ({ ...whoIs(person), depths })).sort(byName),
+    membershipsOutsideDates: [...memberships.values()].flat().filter(({ dates }) => dates !== 'current').length,
+    owners: ownerList,
+    uncountedObjects: uncounted,
     notCovered: RECORD_REACH_NOT_COVERED,
   };
 }

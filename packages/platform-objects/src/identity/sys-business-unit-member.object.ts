@@ -100,15 +100,22 @@ export const SysBusinessUnitMember = ObjectSchema.create({
       group: 'Assignment',
     }),
 
+    // The dates decide record access by unit (`readScope` / `writeScope` `unit`
+    // and `unit_and_below`), both ways: what the person reaches through the unit,
+    // and whether their records are the unit's. The help claims that and no more.
     effective_from: Field.datetime({
       label: 'Effective From',
       required: false,
+      description:
+        'When this membership starts to count for record access by unit (a permission set\'s unit scope, enterprise edition). Leave it empty if it counts already.',
       group: 'Lifecycle',
     }),
 
     effective_to: Field.datetime({
       label: 'Effective To',
       required: false,
+      description:
+        'When this membership stops counting for record access by unit: from then on the person does not reach the unit\'s records through it, and their own records are not the unit\'s. Hand their records over first. To take away everything the unit gives, remove the membership.',
       group: 'Lifecycle',
     }),
 

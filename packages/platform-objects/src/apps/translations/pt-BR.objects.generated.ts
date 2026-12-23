@@ -1323,7 +1323,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       active: {
         label: "Ativa",
-        help: "Desative para aposentar a unidade: o compartilhamento e outros acessos dados a esta unidade, ou a uma unidade acima dela, deixam de alcançar seus membros e as unidades abaixo dela."
+        help: "Desative para aposentar a unidade: o compartilhamento e outros acessos dados a esta unidade, ou a uma unidade acima dela, deixam de alcançar seus membros e as unidades abaixo dela. As pessoas das unidades acima continuam vendo os registros dos membros dela."
       },
       effective_from: {
         label: "Vigente desde",
@@ -1401,10 +1401,12 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         help: "Quando o usuário está em várias unidades de negócios, isto marca a unidade canônica para relatórios."
       },
       effective_from: {
-        label: "Vigente desde"
+        label: "Vigente desde",
+        help: "Quando esta participação começa a contar para o acesso a registros por unidade (o escopo de unidade de um conjunto de permissões, edição Enterprise). Deixe em branco se ela já conta."
       },
       effective_to: {
-        label: "Vigente até"
+        label: "Vigente até",
+        help: "Quando esta participação deixa de contar para o acesso a registros por unidade: a partir daí, a pessoa não alcança os registros da unidade por meio dela, e os próprios registros da pessoa não são da unidade. Transfira antes os registros dela. Para retirar tudo o que a unidade dá, remova a participação."
       },
       created_at: {
         label: "Criado em"

@@ -89,8 +89,11 @@ read post by post, and what the posts bring adds up:
   object. The sets of one position combine; the sets of two positions do not.
 - **`unit` and `unit_and_below` apply in the post's unit.** They reach the
   records owned by the people of that unit, and of the units below it. A post
-  without a unit applies in every unit the person belongs to
+  without a unit applies in every unit the person belongs to today
   (`sys_business_unit_member`).
+- **A post and a membership count within their dates**, and a unit with `active`
+  off gives its own people nothing, by a membership or by a post. Whoever reaches
+  down from a unit above it still reaches its people and the units below it.
 - **`own_and_reports` follows the manager chain** (`sys_user.manager_id`),
   whatever the unit. It stands beside the unit depth another post brings.
 - **A post's write depth counts when the person may write there by that post, by
@@ -107,7 +110,10 @@ read post by post, and what the posts bring adds up:
   have.
 
 The depth reaches people, and through them the records they own. Someone who
-belongs to two units brings the records they own to the managers of both.
+belongs to two units brings the records they own to the managers of both. A
+person's records count in the units they belong to today: when a membership ends
+or is removed, they leave that unit with the person, so hand over the ones that
+are to stay first.
 
 One person holds a position once in an organization, so the same position cannot
 be assigned in two units. There are three ways to give someone a position's
@@ -120,7 +126,9 @@ depth where they need it:
    unit.
 
 [`os migrate record-depth`](/docs/deployment/cli) lists, for a deployment that
-is about to upgrade to this rule, the people whose reach changes.
+is about to upgrade to these rules, the people whose reach changes, and the people
+who own records and have a membership outside its dates, with the number of
+records and who no longer reaches them.
 
 Writes to `sys_user_position` are **governed** (ADR-0090 D12): tenant-level
 admins pass; a delegated admin needs an `adminScope` covering the assignment

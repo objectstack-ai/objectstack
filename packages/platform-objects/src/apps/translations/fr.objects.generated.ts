@@ -1323,7 +1323,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       active: {
         label: "Active",
-        help: "Désactivez pour retirer l’unité : le partage et les autres accès accordés à cette unité, ou à une unité au-dessus d’elle, n’atteignent plus ses membres ni les unités qui en dépendent."
+        help: "Désactivez pour retirer l’unité : le partage et les autres accès accordés à cette unité, ou à une unité au-dessus d’elle, n’atteignent plus ses membres ni les unités qui en dépendent. Les personnes des unités au-dessus voient toujours les enregistrements de ses membres."
       },
       effective_from: {
         label: "En vigueur depuis le",
@@ -1401,10 +1401,12 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         help: "Lorsque l’utilisateur appartient à plusieurs unités commerciales, indique celle qui fait référence pour le reporting."
       },
       effective_from: {
-        label: "En vigueur depuis le"
+        label: "En vigueur depuis le",
+        help: "Date à partir de laquelle cette appartenance compte pour l’accès aux enregistrements par unité (la portée d’unité d’un ensemble d’autorisations, édition Entreprise). Laissez vide si elle compte déjà."
       },
       effective_to: {
-        label: "En vigueur jusqu’au"
+        label: "En vigueur jusqu’au",
+        help: "Date à laquelle cette appartenance cesse de compter pour l’accès aux enregistrements par unité : dès lors, la personne n’atteint plus les enregistrements de l’unité par elle, et ses propres enregistrements ne sont plus ceux de l’unité. Transférez d’abord ses enregistrements. Pour retirer tout ce que donne l’unité, supprimez l’appartenance."
       },
       created_at: {
         label: "Créé le"

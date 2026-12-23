@@ -132,8 +132,8 @@ own / my reports / my unit / my unit and below / the whole org" axis:
 |------------|-------------|
 | `own` | the caller (baseline; unset = this) |
 | `own_and_reports` | the caller + their `sys_user.manager_id` report chain |
-| `unit` | owners who belong to the caller's business unit |
-| `unit_and_below` | owners who belong to the caller's BU or a descendant BU |
+| `unit` | owners who belong to the caller's business unit today |
+| `unit_and_below` | owners who belong to the caller's BU or a descendant BU today |
 | `org` | the whole tenant (≈ `viewAllRecords` / `modifyAllRecords`) |
 
 It resolves to an `owner_id IN (…)` set at request time (ADR-0055 — no

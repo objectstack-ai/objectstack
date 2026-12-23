@@ -1323,7 +1323,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       active: {
         label: "啟用",
-        help: "關閉後即停用該單位：授予該單位或其上級單位的共用等存取權限，將不再覆蓋其成員及下級單位。"
+        help: "關閉後即停用該單位：授予該單位或其上級單位的共用等存取權限，將不再覆蓋其成員及下級單位。上級單位的人仍可看到其成員的記錄。"
       },
       effective_from: {
         label: "生效時間",
@@ -1401,10 +1401,12 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         help: "當使用者屬於多個業務單位時，用於標記報表上的主業務單位。"
       },
       effective_from: {
-        label: "生效時間"
+        label: "生效時間",
+        help: "該成員關係從何時起計入按單位的記錄存取（權限集的單位範圍，企業版）。已經生效的請留空。"
       },
       effective_to: {
-        label: "失效時間"
+        label: "失效時間",
+        help: "該成員關係從何時起不再計入按單位的記錄存取：此後，該人員不能再透過該單位檢視其記錄，本人的記錄也不再算該單位的。請先移交其記錄。要收回該單位給予的全部存取權限，請移除該成員關係。"
       },
       created_at: {
         label: "建立時間"

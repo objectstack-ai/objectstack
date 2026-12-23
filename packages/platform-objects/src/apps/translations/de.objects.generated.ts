@@ -1323,7 +1323,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       active: {
         label: "Aktiv",
-        help: "Deaktivieren, um die Einheit stillzulegen: Freigaben und anderer Zugriff, der dieser Einheit oder einer übergeordneten Einheit gewährt wurde, erreichen dann weder ihre Mitglieder noch die Einheiten darunter."
+        help: "Deaktivieren, um die Einheit stillzulegen: Freigaben und anderer Zugriff, der dieser Einheit oder einer übergeordneten Einheit gewährt wurde, erreichen dann weder ihre Mitglieder noch die Einheiten darunter. Personen in übergeordneten Einheiten sehen die Datensätze ihrer Mitglieder weiterhin."
       },
       effective_from: {
         label: "Gültig ab",
@@ -1401,10 +1401,12 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         help: "Wenn der Benutzer mehreren Geschäftseinheiten angehört, kennzeichnet dies die maßgebliche für Berichte."
       },
       effective_from: {
-        label: "Gültig ab"
+        label: "Gültig ab",
+        help: "Ab wann diese Mitgliedschaft für den Datensatzzugriff nach Einheit zählt (der Einheitenbereich eines Berechtigungssatzes, Enterprise-Edition). Leer lassen, wenn sie bereits zählt."
       },
       effective_to: {
-        label: "Gültig bis"
+        label: "Gültig bis",
+        help: "Ab wann diese Mitgliedschaft für den Datensatzzugriff nach Einheit nicht mehr zählt: Von da an erreicht die Person die Datensätze der Einheit nicht mehr über sie, und ihre eigenen Datensätze gehören nicht mehr zur Einheit. Übergeben Sie zuerst ihre Datensätze. Um alles zu entziehen, was die Einheit gibt, entfernen Sie die Mitgliedschaft."
       },
       created_at: {
         label: "Erstellt am"

@@ -1446,11 +1446,20 @@ platform administrator should also:
 1. **Ban the user** (**Ban User**), which refuses their sign-in, API keys and
    OAuth tokens in every organization. Skip this step if the person still
    belongs to another organization of the deployment.
-2. **Remove their positions, permission sets and business units**, on the
+2. **Hand their records over**
+   ([how](/docs/permissions/administrator-guide#handing-over-a-banned-users-work)).
+   A person's records count in the business units they belong to today: once a
+   membership has ended or is removed, whoever reached the records through that
+   unit does not reach them any more, and a record handed over counts in the
+   unit of its new owner.
+3. **Then remove their positions, permission sets and business units**, on the
    **Positions**, **Permission Sets** and **Business Units** tabs of the
-   person's user record, and stop sharing records with them by name.
+   person's user record, and stop sharing records with them by name. To keep the
+   membership on record, set its **Effective To** instead: from then on it does
+   not count for record access by unit. Removing it ends everything the unit
+   gives.
 
-Step 2 can also be done after the person was removed. Before you add back
+Steps 2 and 3 can also be done after the person was removed. Before you add back
 someone who was a member earlier, check the same places first and end what they
 should no longer have.
 

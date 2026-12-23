@@ -1323,7 +1323,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       active: {
         label: "Active",
-        help: "Turn off to retire the unit: sharing and other access given to this unit, or to a unit above it, no longer reaches its members or the units under it."
+        help: "Turn off to retire the unit: sharing and other access given to this unit, or to a unit above it, no longer reaches its members or the units under it. People above it still see the records of its members."
       },
       effective_from: {
         label: "Effective From",
@@ -1401,10 +1401,12 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
         help: "When the user is in multiple business units, this marks the canonical one for reporting."
       },
       effective_from: {
-        label: "Effective From"
+        label: "Effective From",
+        help: "When this membership starts to count for record access by unit (a permission set's unit scope, enterprise edition). Leave it empty if it counts already."
       },
       effective_to: {
-        label: "Effective To"
+        label: "Effective To",
+        help: "When this membership stops counting for record access by unit: from then on the person does not reach the unit's records through it, and their own records are not the unit's. Hand their records over first. To take away everything the unit gives, remove the membership."
       },
       created_at: {
         label: "Created At"

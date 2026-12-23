@@ -1323,7 +1323,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       active: {
         label: "Activo",
-        help: "Si es falso, los miembros no se expanden en las consultas del grafo."
+        help: "Desactívela para retirar la unidad: el uso compartido y otros accesos concedidos a esta unidad, o a una unidad superior, dejan de llegar a sus miembros y a las unidades que dependen de ella. Las personas de las unidades superiores siguen viendo los registros de sus miembros."
       },
       effective_from: {
         label: "Vigente desde",
@@ -1401,10 +1401,12 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         help: "Cuando el usuario pertenece a varias unidades de negocio, este campo marca la canónica para los informes."
       },
       effective_from: {
-        label: "Vigente desde"
+        label: "Vigente desde",
+        help: "Cuándo empieza a contar esta pertenencia para el acceso a registros por unidad (el alcance de unidad de un conjunto de permisos, edición Enterprise). Déjelo vacío si ya cuenta."
       },
       effective_to: {
-        label: "Vigente hasta"
+        label: "Vigente hasta",
+        help: "Cuándo deja de contar esta pertenencia para el acceso a registros por unidad: a partir de entonces la persona no llega a los registros de la unidad a través de ella, y sus propios registros no son de la unidad. Traspase antes sus registros. Para retirar todo lo que da la unidad, elimine la pertenencia."
       },
       created_at: {
         label: "Creado el"

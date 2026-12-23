@@ -1323,7 +1323,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       active: {
         label: "启用",
-        help: "关闭后即停用该单元：授予该单元或其上级单元的共享等访问权限，将不再覆盖其成员及下级单元。"
+        help: "关闭后即停用该单元：授予该单元或其上级单元的共享等访问权限，将不再覆盖其成员及下级单元。上级单元的人仍可看到其成员的记录。"
       },
       effective_from: {
         label: "生效时间",
@@ -1401,10 +1401,12 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         help: "当用户属于多个业务单元时，用于标记报表上的主业务单元。"
       },
       effective_from: {
-        label: "生效时间"
+        label: "生效时间",
+        help: "该成员关系从何时起计入按单元的记录访问（权限集的单元范围，企业版）。已经生效的请留空。"
       },
       effective_to: {
-        label: "失效时间"
+        label: "失效时间",
+        help: "该成员关系从何时起不再计入按单元的记录访问：此后，该人员不能再通过该单元查看其记录，本人的记录也不再算该单元的。请先移交其记录。要收回该单元给予的全部访问权限，请移除该成员关系。"
       },
       created_at: {
         label: "创建时间"
