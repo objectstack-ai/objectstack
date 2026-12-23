@@ -57,10 +57,16 @@ vi.mock('../../providers/MetadataProvider', () => ({
 }));
 // objectstack#35054 — Publish sends the stored app (the layers read): the
 // listed app minus its read decorations, which no layer carries.
+const authoredReads: unknown[][] = [];
 vi.mock('../../providers/AdapterProvider', () => ({
   useAdapter: () => ({
-    getAuthoredItem: async (_type: string, name: string) => {
-      const app = apps.find((a) => a.name === name);
+    getAuthoredItem: async (...args: [string, string, { packageId?: string }?]) => {
+      authoredReads.push(args);
+      const [, name, options] = args;
+      // As the door reads it: the named package's app, else the first of the name.
+      const app = apps.find(
+        (a) => a.name === name && (!options?.packageId || a._packageId === options.packageId),
+      );
       return app ? Object.fromEntries(Object.entries(app).filter(([k]) => !k.startsWith('_'))) : null;
     },
   }),
@@ -98,6 +104,7 @@ function publishBody(): Record<string, unknown> {
 beforeEach(() => {
   previewMode = false;
   apps = [];
+  authoredReads.length = 0;
   refresh.mockClear();
 });
 
@@ -201,5 +208,52 @@ describe('UnpublishedAppBar — the Publish write', () => {
     // publish-drafts flip preserves `hidden` the same way.
     expect(body.hidden).toBe(true);
     expect(body.label).toBe('CRM');
+  });
+});
+
+/**
+ * objectstack#43777 — an app is its name AND its package. Publish named the app
+ * by its name alone, so with two packages' apps of one name the request did not
+ * say which one was open.
+ */
+describe('UnpublishedAppBar — two apps of one name', () => {
+  const VENDOR_A = { name: 'crm', label: 'Vendor A', _packageId: 'com.vendor.a', _unpublished: true };
+  const VENDOR_B = { name: 'crm', label: 'Vendor B', _packageId: 'com.vendor.b', _unpublished: true };
+  const LOCAL = { name: 'crm', label: 'Local', _unpublished: true };
+
+  async function publishAt(path: string) {
+    mockPutOk();
+    renderBar(path);
+    screen.getByTestId('unpublished-app-publish').click();
+    const fetchMock = global.fetch as unknown as ReturnType<typeof vi.fn>;
+    await waitFor(() => expect(fetchMock.mock.calls.length).toBe(1));
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    return { url, body: JSON.parse(String(init.body)) as Record<string, unknown> };
+  }
+
+  it.each([
+    ['the first', '/apps/com.vendor.a', 'com.vendor.a', 'Vendor A'],
+    ['the second', '/apps/com.vendor.b/lead', 'com.vendor.b', 'Vendor B'],
+  ])('publishes the app that is open: %s', async (_case, path, packageId, label) => {
+    apps = [VENDOR_A, VENDOR_B];
+    const { url, body } = await publishAt(path);
+    expect(authoredReads).toEqual([['app', 'crm', { packageId }]]);
+    expect(url).toBe(`/api/v1/meta/app/crm?package=${packageId}`);
+    expect(body).toMatchObject({ name: 'crm', label, _unpublished: false });
+  });
+
+  it('a package-less app beside a packaged one names no package: there is none to name', async () => {
+    apps = [LOCAL, VENDOR_A];
+    const { url, body } = await publishAt('/apps/crm');
+    expect(authoredReads).toEqual([['app', 'crm']]);
+    expect(url).toBe('/api/v1/meta/app/crm');
+    expect(body).toMatchObject({ label: 'Local', _unpublished: false });
+  });
+
+  it('an app whose name nobody shares is read and written with no package, as before', async () => {
+    apps = [VENDOR_A, { name: 'hr', _packageId: 'com.vendor.b' }];
+    const { url } = await publishAt('/apps/com.vendor.a');
+    expect(authoredReads).toEqual([['app', 'crm']]);
+    expect(url).toBe('/api/v1/meta/app/crm');
   });
 });

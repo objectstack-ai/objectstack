@@ -88,6 +88,8 @@ import {
 // cold-boot check (see `refuseEnvironmentHeldSecurityCatalogNames`).
 import { SecurityCatalogNameConflictError, findEnvironmentHeldSecurityCatalogNames } from './registry.js';
 import { StorageFacet } from './registry-storage.js';
+import { BareNamesFacet } from './registry-bare-names.js';
+import { bareNamesHost } from './registry-facet-hosts.js';
 // One name, one package holder for the bare-name types (a picklist, a mapping, a
 // dataset, an API, an object-less action, a function, a flow, a webhook, a
 // connector, an email template, an agent, a skill, a tool) — the cold boot's seal and its one switch
@@ -101,6 +103,7 @@ import { agentCeilingPlanOption, planPackageUpgrade, type UpgradeServedOverride 
 import { ObjectOwnershipConflictError, collectManifestBoundActions, collectManifestObjectNames, describeBoundActionCollision, describeUnboundActionTargets, FIND_BOUND_ACTION_COLLISIONS, type BoundActionCollision } from './registry.js';
 // [#31715] The one schema-migration lock `os migrate apply` takes too.
 import { acquireSchemaMigrationLock, type SchemaMigrationLock } from './schema-migration-lock.js';
+import { SCHEMA_SYNC_COVERS_ENGINE_KEY, SchemaSyncCoverage } from './schema-sync-coverage.js';
 
 export type { Plugin, PluginContext };
 
@@ -636,6 +639,8 @@ export class ObjectQLPlugin implements Plugin {
    */
   private runPlatformMigrations?: boolean;
   private skipSchemaSync = false;
+  /** What this plugin's schema syncs covered, for the plugins that provision at `kernel:ready`. */
+  private readonly schemaSyncCoverage = new SchemaSyncCoverage();
   /** Serializes reload-time schema syncs so overlapping reloads can't race DDL. */
   private reloadSchemaSync: Promise<void> = Promise.resolve();
   private hydrateMetadataFromDb = false;
@@ -941,6 +946,11 @@ export class ObjectQLPlugin implements Plugin {
     // [#22984] Publish the resolved opt-out where boot-time provisioning
     // plugins read it — see SKIP_SCHEMA_SYNC_ENGINE_KEY.
     (this.ql as unknown as Record<string, unknown>)[SKIP_SCHEMA_SYNC_ENGINE_KEY] = this.skipSchemaSync;
+    // …and what the sync covered, so they do not ask the database again. See
+    // `schema-sync-coverage.ts`.
+    const engine = this.ql;
+    (engine as unknown as Record<string, unknown>)[SCHEMA_SYNC_COVERS_ENGINE_KEY] = (objectName: string) =>
+      this.schemaSyncCoverage.covers(engine, objectName);
 
     // [#30237, ADR-0148 D3] The recycle bin's retention: the variable is read
     // now, so a defect in it stops the boot with the refusal instead of
@@ -1133,6 +1143,14 @@ export class ObjectQLPlugin implements Plugin {
         // namespace — judged below, recorded once the artifact has registered.
         const residualHolder = residualNamespacePackageOf(artifact, residualAnswer);
         ql.registry.registeringPicklistArrival(() => ql.registry.restoringOnRefusal(() => {
+          // [ADR-0150 D2, ADR-0130 D4] The stack's own items are judged for a
+          // shared name in the namespace the stack declares: said first, so
+          // every judge of this run reads it, and put back when it is refused.
+          if (residualAnswer?.ownerId !== undefined) {
+            const { namespace } = (artifact as { manifest?: { namespace?: unknown } }).manifest ?? {};
+            BareNamesFacet.recordResidualOwnerNamespace.call(bareNamesHost.of(ql.registry), residualAnswer.ownerId, namespace,
+              (key, capture) => ql.registry.recordRestoreOnRefusal(key, capture));
+          }
           for (const { manifest, source } of entries as Array<{ manifest: any; source?: 'code' | 'marketplace' }>) {
             ql.registerApp(manifest, scope, source ?? options?.source);
             ctx.logger.debug('Manifest registered via manifest service', {
@@ -2976,6 +2994,7 @@ export class ObjectQLPlugin implements Plugin {
       err: unknown,
     ): void => {
       failed++;
+      this.schemaSyncCoverage.recordFailed(obj?.name);
       // NB `Logger.error` is `(message, error?, meta?)` — the Error goes in the
       // SECOND slot, unlike `warn`'s `(message, meta?)`. This call was written
       // as a mechanical warn→error swap and the mismatch only surfaced in the
@@ -3093,6 +3112,7 @@ export class ObjectQLPlugin implements Plugin {
         try {
           await driver.syncSchemasBatch(batchPayload);
           synced += entries.length;
+          for (const { obj } of entries) this.schemaSyncCoverage.recordSynced(driver, obj);
           ctx.logger.debug('Batch schema sync succeeded', {
             driver: driver.name,
             count: entries.length,
@@ -3109,6 +3129,7 @@ export class ObjectQLPlugin implements Plugin {
             try {
               await driver.syncSchema(tableName, obj);
               synced++;
+              this.schemaSyncCoverage.recordSynced(driver, obj);
             } catch (seqErr: unknown) {
               reportSyncFailure(obj, tableName, driver.name, seqErr);
             }
@@ -3120,6 +3141,7 @@ export class ObjectQLPlugin implements Plugin {
           try {
             await driver.syncSchema(tableName, obj);
             synced++;
+            this.schemaSyncCoverage.recordSynced(driver, obj);
           } catch (e: unknown) {
             reportSyncFailure(obj, tableName, driver.name, e);
           }
