@@ -331,6 +331,9 @@ const ru = {
       copy: 'Копировать значение',
       show: 'Показать QR-код',
       hide: 'Скрыть QR-код',
+      alt: 'QR-код',
+      tooLong: 'Это значение слишком длинное для QR-кода.',
+      failed: 'Не удалось нарисовать QR-код. Скройте его и покажите снова, чтобы повторить попытку.',
     },
     // The scan button text and lookup fields show inside the mobile shell.
     scan: {

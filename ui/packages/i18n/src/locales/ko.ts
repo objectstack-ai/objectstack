@@ -322,6 +322,9 @@ const ko = {
       copy: '값 복사',
       show: 'QR 코드 표시',
       hide: 'QR 코드 숨기기',
+      alt: 'QR 코드',
+      tooLong: '값이 너무 길어 QR 코드로 만들 수 없습니다.',
+      failed: 'QR 코드를 그리지 못했습니다. 숨겼다가 다시 표시하면 다시 시도합니다.',
     },
     // The scan button text and lookup fields show inside the mobile shell.
     scan: {

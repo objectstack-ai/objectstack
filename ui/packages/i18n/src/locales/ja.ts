@@ -322,6 +322,9 @@ const ja = {
       copy: '値をコピー',
       show: 'QR コードを表示',
       hide: 'QR コードを非表示',
+      alt: 'QR コード',
+      tooLong: 'この値は長すぎるため、QR コードにできません。',
+      failed: 'QR コードを描画できませんでした。非表示にしてからもう一度表示すると、再試行できます。',
     },
     // The scan button text and lookup fields show inside the mobile shell.
     scan: {

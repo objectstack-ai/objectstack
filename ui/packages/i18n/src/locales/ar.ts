@@ -340,6 +340,9 @@ const ar = {
       copy: 'نسخ القيمة',
       show: 'إظهار رمز QR',
       hide: 'إخفاء رمز QR',
+      alt: 'رمز QR',
+      tooLong: 'هذه القيمة أطول من أن تُحوَّل إلى رمز QR.',
+      failed: 'تعذّر رسم رمز QR. أخفِه ثم أظهِره مجددًا لإعادة المحاولة.',
     },
     // The scan button text and lookup fields show inside the mobile shell.
     scan: {

@@ -521,6 +521,9 @@ const en = {
       copy: 'Copy value',
       show: 'Show QR code',
       hide: 'Hide QR code',
+      alt: 'QR code',
+      tooLong: 'This value is too long for a QR code.',
+      failed: 'The QR code could not be drawn. Hide it and show it again to retry.',
     },
     relativeDate: {
       overdue: 'Overdue {{count}}d',
