@@ -38,11 +38,27 @@
  * ({@link hookRunsOnReadEventsOnly}). So each read earns one finding, and no
  * finding prescribes a read this pass refuses.
  *
+ * [#43494] The request is sparse: a member the read did not set is absent, not
+ * null. So a request read is refused too unless a guard proves the member set
+ * ({@link hookOptionalRequestReadIssues}). Measured at the gate, on a read
+ * that sets no limit:
+ *
+ *   - `record.ast.limit > 1000`, `record.ast.limit != null` → rejected,
+ *     `No such key: limit`;
+ *   - `has(record.ast.limit) && record.ast.limit > 1000`, either order →
+ *     `false`, the read goes on;
+ *   - `has(record.ast.search.query)` with no `search` → rejected, `No such
+ *     key: search`: `has` tests the last step only, so each optional step
+ *     needs its own;
+ *   - `has(record.options.limit)` on a read made with no options (`find('x')`)
+ *     → rejected, `No such key: options`: the bag is itself optional.
+ *
  * A source that does not parse is left to the syntax check (one broken
  * expression, one finding).
  */
 
-import { analyzeRelationshipTraversals, collectCelRootIdentifiers } from '@objectstack/formula';
+import { analyzeRelationshipTraversals, collectCelRootIdentifiers, parseCelToAst } from '@objectstack/formula';
+import { QuerySchema } from '@objectstack/spec/data';
 
 import { recordsOf } from './object-graph.js';
 import type { ExprIssue } from './validate-expressions.js';
@@ -220,6 +236,207 @@ export function hookReadEventConditionIssues(stack: AnyRec): ExprIssue[] {
         `event, which carries no row: ${WHAT_A_READ_EVENT_BINDS}, so such a read faults and rejects the read it ` +
         'gates at run time, and a `has(record.<field>)` test is always false. ' +
         remedyFor(readEvents, writeEvents, 'keep this condition'),
+    });
+  });
+  return issues;
+}
+
+type Node = { op?: unknown; args?: unknown };
+type Paths = ReadonlySet<string>;
+
+const NONE: Paths = new Set();
+const CEL_IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+/** cel-js's comprehension macros: the receiver calls that bind their first argument in the rest. */
+const COMPREHENSION_MACROS: ReadonlySet<string> = new Set(['all', 'exists', 'exists_one', 'map', 'filter']);
+
+let requiredQueryMembers: Paths | undefined;
+
+/**
+ * Is this request path on every read? `record.ast` is (the engine builds it),
+ * and so is each member of it the query schema requires, asked of the schema
+ * (`QuerySchema`) rather than listed. `record.options` is not (the engine's
+ * `find` takes none), nor is anything in it. Below those nothing is: the
+ * engine hands nested maps (`where`, `expand`) on as the caller wrote them.
+ */
+function alwaysOnRequest(path: readonly string[]): boolean {
+  if (path[0] !== 'ast') return false;
+  if (path.length === 1) return true;
+  requiredQueryMembers ??= new Set(
+    Object.entries((QuerySchema as unknown as { shape: Record<string, { safeParse(v: unknown): { success: boolean } }> }).shape)
+      .filter(([, member]) => !member.safeParse(undefined).success)
+      .map(([name]) => name),
+  );
+  return path.length === 2 && requiredQueryMembers.has(path[1]!);
+}
+
+function isNode(v: unknown): v is Node {
+  return !!v && typeof v === 'object' && typeof (v as Node).op === 'string';
+}
+
+function idName(node: unknown): string | undefined {
+  return isNode(node) && node.op === 'id' && typeof node.args === 'string' ? node.args : undefined;
+}
+
+function stringLiteral(node: unknown): string | undefined {
+  return isNode(node) && node.op === 'value' && typeof node.args === 'string' ? node.args : undefined;
+}
+
+/** Children of a node, whatever its arg shape (strings, member and call names, are not nodes). */
+function childNodes(node: Node): Node[] {
+  const args = Array.isArray(node.args) ? node.args : [node.args];
+  return args.flatMap((a) => (Array.isArray(a) ? a : [a])).filter(isNode);
+}
+
+/** The steps after `record` of a `record.ast.limit` / `record.ast['limit']` chain, or `undefined` for any other node. */
+function requestPath(node: unknown): string[] | undefined {
+  if (idName(node) === 'record') return [];
+  if (!isNode(node) || !Array.isArray(node.args) || (node.op !== '.' && node.op !== '[]')) return undefined;
+  const step = node.op === '.' ? node.args[1] : stringLiteral(node.args[1]);
+  if (typeof step !== 'string' || !CEL_IDENTIFIER.test(step)) return undefined;
+  const receiver = requestPath(node.args[0]);
+  return receiver && [...receiver, step];
+}
+
+const joined = (path: readonly string[]): string => path.join('.');
+const union = (a: Paths, b: Paths): Paths => new Set([...a, ...b]);
+const intersection = (a: Paths, b: Paths): Paths => new Set([...a].filter((p) => b.has(p)));
+
+/**
+ * The path a presence test names: `has(record.ast.limit)`, `'limit' in
+ * record.ast`, `record.ast.?limit.hasValue()`. It proves that path alone: it
+ * reads the steps before it, which need a proof of their own.
+ */
+function presenceTested(node: Node): Paths {
+  const args = Array.isArray(node.args) ? node.args : [];
+  let path: string[] | undefined;
+  if (node.op === 'call' && args[0] === 'has' && Array.isArray(args[1])) {
+    path = requestPath(args[1][0]);
+  } else if (node.op === 'in') {
+    const [step, receiver] = [stringLiteral(args[0]), requestPath(args[1])];
+    path = step !== undefined && receiver ? [...receiver, step] : undefined;
+  } else if (node.op === 'rcall' && args[0] === 'hasValue' && isNode(args[1]) && Array.isArray(args[1].args)) {
+    const optional = args[1];
+    const [receiver, key] = optional.args as unknown[];
+    const step = optional.op === '.?' ? key : optional.op === '[?]' ? stringLiteral(key) : undefined;
+    const base = typeof step === 'string' ? requestPath(receiver) : undefined;
+    path = base && [...base, step as string];
+  }
+  return path && path.length > 0 ? new Set([joined(path)]) : NONE;
+}
+
+/** The request paths `node` evaluating to `outcome` proves set. */
+function provenWhen(node: unknown, outcome: boolean): Paths {
+  if (!isNode(node)) return NONE;
+  if (node.op === '!_') return provenWhen(node.args, !outcome);
+  if (node.op === '&&' || node.op === '||') {
+    const [l, r] = (node.args as [unknown, unknown]).map((side) => provenWhen(side, outcome)) as [Paths, Paths];
+    return (node.op === '&&') === outcome ? union(l, r) : intersection(l, r);
+  }
+  return outcome ? presenceTested(node) : NONE;
+}
+
+/**
+ * Each optional step of the request `source` reads with no guard proving it
+ * set, spelled `options`, `options.limit`, in read order. A step after `.?` /
+ * `[?]` faults on nothing and is not one; a name `cel.bind` or a macro binds
+ * is not followed.
+ */
+function unguardedRequestReads(source: string): string[] {
+  const found = new Set<string>();
+  const judge = (path: readonly string[], proven: Paths): void => {
+    if (!REQUEST_MEMBERS.has(path[0]!)) return;
+    for (let depth = 1; depth <= path.length; depth++) {
+      const step = path.slice(0, depth);
+      if (!alwaysOnRequest(step) && !proven.has(joined(step))) found.add(joined(step));
+    }
+  };
+  const visit = (node: unknown, proven: Paths): void => {
+    if (!isNode(node)) return;
+    const path = requestPath(node);
+    if (path) {
+      if (path.length > 0) judge(path, proven);
+      return;
+    }
+    const args = Array.isArray(node.args) ? node.args : [];
+    if (node.op === '&&' || node.op === '||') {
+      // An operand that decides the operator does so whatever the other one does, a fault included.
+      const [l, r] = args;
+      visit(l, union(proven, provenWhen(r, node.op === '&&')));
+      visit(r, union(proven, provenWhen(l, node.op === '&&')));
+      return;
+    }
+    if (node.op === '?:') {
+      const [test, whenTrue, whenFalse] = args;
+      visit(test, proven);
+      visit(whenTrue, union(proven, provenWhen(test, true)));
+      visit(whenFalse, union(proven, provenWhen(test, false)));
+      return;
+    }
+    if (node.op === 'call' && args[0] === 'has' && Array.isArray(args[1]) && isNode(args[1][0])) {
+      // `has(a.b.c)` reads `a.b` and tests `c`.
+      const tested = args[1][0];
+      visit(Array.isArray(tested.args) ? tested.args[0] : undefined, proven);
+      return;
+    }
+    if (node.op === 'rcall' && Array.isArray(args[2]) && idName(args[2][0]) === 'record') {
+      const [name, receiver, list] = args as [unknown, unknown, unknown[]];
+      const binds = name === 'bind' && idName(receiver) === 'cel';
+      if (binds || COMPREHENSION_MACROS.has(String(name))) {
+        // Inside, `record` is the bound value, not the request.
+        visit(binds ? list[1] : receiver, proven);
+        return;
+      }
+    }
+    for (const child of childNodes(node)) visit(child, proven);
+  };
+  visit(parseCelToAst(source), NONE);
+  return [...found];
+}
+
+/**
+ * [#43494] The findings for every hook in `stack.hooks` whose events include a
+ * read event and whose `condition` reads an optional member of the request
+ * unguarded. Each is an ERROR; one finding per hook. `hasField` answers
+ * whether a target declares a field (`undefined`: the target is unknown): on a
+ * hook that also lists a write event a target without an `ast` / `options`
+ * column is refused by the walk's field-existence check, and a guard would not
+ * lift that, so the read is left to it.
+ */
+export function hookOptionalRequestReadIssues(
+  stack: AnyRec,
+  hasField: (object: string, field: string) => boolean | undefined,
+): ExprIssue[] {
+  const issues: ExprIssue[] = [];
+  const listed = Array.isArray(stack.hooks);
+  recordsOf(stack.hooks).forEach((hook, index) => {
+    const { readEvents, writeEvents } = eventsOf(hook.events);
+    if (readEvents.length === 0) return;
+    const source = conditionSource(hook.condition);
+    if (source === undefined) return;
+    const targets = targetsOf(hook);
+    const refusedAsField = (member: string) => writeEvents.length > 0 && targets.some((t) => hasField(t, member) === false);
+    const paths = unguardedRequestReads(source).filter((path) => !refusedAsField(path.split('.')[0]!));
+    if (paths.length === 0) return;
+
+    const reads = paths.map((path) => `record.${path}`);
+    const hookName = typeof hook.name === 'string' ? hook.name : '?';
+    issues.push({
+      where: `hook '${hookName}'${targets.length === 1 ? ` (${targets[0]})` : ''} condition`,
+      source,
+      severity: 'error',
+      ...(listed ? { path: `hooks[${index}].condition` } : {}),
+      message:
+        `the condition reads ${ticked(reads, ', ')} without a guard, but the hook runs on ${ticked(readEvents, ' and ')}, ` +
+        'a read event, where `record` is the read\'s request: a member the read did not set is absent, not null, so the ' +
+        `condition faults with \`No such key: ${paths[0]!.split('.').pop()}\` and rejects the read it gates at run time, ` +
+        'and a `!= null` test faults the same way. ' +
+        (paths.includes('options') ? '`record.options` itself is absent on a read made with no options. ' : '') +
+        `Test for it first: \`${reads.map((read) => `has(${read})`).join(' && ')} && …\`, which skips the hook on a ` +
+        'read that did not set it.' +
+        (writeEvents.length > 0
+          ? ` On ${ticked(writeEvents, ', ')} \`record\` is the row instead: move ${ticked(readEvents, ' and ')} into a hook of its own.`
+          : ''),
     });
   });
   return issues;

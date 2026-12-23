@@ -120,7 +120,7 @@ import { bulkConfirmTemplateRoots } from '@objectstack/spec/ui';
 // is a `template` slot too, judged in its own module by the same judge.
 import { actionCopyTemplateIssues } from './validate-action-copy-templates.js';
 import { actionRefusalTemplateIssues, hookRefusalTemplateIssues } from './validate-hook-refusal-templates.js';
-import { hookHasReadEvent, hookReadEventConditionIssues, hookRunsOnReadEventsOnly, readEventBareReferenceMessage, readEventRecordSchema } from './validate-hook-read-event-reads.js';
+import { hookHasReadEvent, hookOptionalRequestReadIssues, hookReadEventConditionIssues, hookRunsOnReadEventsOnly, readEventBareReferenceMessage, readEventRecordSchema } from './validate-hook-read-event-reads.js';
 import { buildHookConditionReferenceIndex, HOOK_WILDCARD_TARGET, hookConditionTraversalIssues } from './validate-hook-condition-traversals.js';
 import { hookConditionScopeIssues } from './validate-hook-condition-scope.js';
 import { validationRuleInsertPreviousMessage } from './validate-validation-rule-insert-reads.js';
@@ -5318,6 +5318,8 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
   // `condition` reads a record field it does not carry, off an object write,
   // like the hook `condition` walk above.
   if (!objectWrite) issues.push(...hookReadEventConditionIssues(stack));
+  // [#43494] …or reads an optional member of the read's request unguarded.
+  if (!objectWrite) issues.push(...hookOptionalRequestReadIssues(stack, (object, field) => fieldIndex.get(object)?.includes(field)));
   if (!objectWrite) issues.push(...hookConditionScopeIssues(stack, (hookIndex) => hookNullGuarded.get(hookIndex)));
 
   // [#24798] The bulk `confirmText` template slots: an object's own
