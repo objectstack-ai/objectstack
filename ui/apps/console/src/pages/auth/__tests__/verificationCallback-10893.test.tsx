@@ -172,6 +172,10 @@ describe('RegisterPage — the verification mail carries ?redirect= (objectui#10
     expect(await signUpCallback('embedded', '?redirect=%2F%2Fevil.example%2Fx')).toBeUndefined();
   });
 
+  it('a ?redirect= outside this app is not forwarded, however it is written', async () => {
+    expect(await signUpCallback('embedded', '?redirect=%2F%5Cevil.example%2Fx')).toBeUndefined();
+  });
+
   it('still routes to the inbox prompt with the redirect kept', async () => {
     await signUpCallback('embedded', INVITE);
     await waitFor(() => expect(window.location.pathname).toBe('/_console/verify-email-prompt'));

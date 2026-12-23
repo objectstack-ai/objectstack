@@ -239,7 +239,7 @@ describe('[#42938] the three that are work of their own', () => {
     const maria = {
       config: { client: 'mysql2' },
       execute: async (sql: string) => {
-        if (sql.includes('VERSION()')) return [[{ version: '10.11.14-MariaDB' }], []];
+        if (sql.includes('VERSION()')) return [[{ version: '10.2.44-MariaDB' }], []];
         // Every table is there; the ledger's index stands, and the declared keys hold the other two names.
         if (/information_schema\.tables/i.test(sql)) return [[{ present: 1 }], []];
         return [[{ column_name: 'k', non_unique: 0 }], []];
@@ -260,6 +260,35 @@ describe('[#42938] the three that are work of their own', () => {
       ...unsupported,
       expect.objectContaining({ table: 'sys_metadata_activation', status: 'build', onCreatedTable: true }),
     ]);
+  });
+
+  it('[#43181] MariaDB 10.3+: the guard beside the declared index, under its own name, replacing nothing, and in sync once it stands', async () => {
+    let guardStands = false;
+    const maria = {
+      config: { client: 'mysql2' },
+      execute: async (sql: string) => {
+        if (sql.includes('VERSION()')) return [[{ version: '10.11.14-MariaDB' }], []];
+        // The ledger's index stands; the declared keys hold their own names, never the guards'.
+        if (/information_schema\.statistics/i.test(sql)) return [sql.includes('_userless') && !guardStands ? [] : [{ column_name: 'k', non_unique: 0 }], []];
+        if (sql.startsWith('SELECT 1 ')) return [[{ present: 1 }], []];
+        return [[], []];
+      },
+    };
+    const guards = [
+      { table: 'sys_setting', index: 'uniq_sys_setting_userless', keyParts: ['organization_id', 'namespace', 'key', 'scope'] },
+      { table: 'sys_notification_preference', index: 'uniq_sys_notification_preference_userless', keyParts: ['organization_id', 'topic', 'channel'] },
+    ].map((guard) => ({ ...guard, rowScope: 'user_id IS NULL', status: 'build' }));
+
+    const onlyGuards = (steps: Awaited<ReturnType<typeof collectSchemaSyncIndexes>>) =>
+      steps.filter((s) => s.index.endsWith('_userless')).map(({ migration: _migration, ...step }) => step);
+    expect(onlyGuards(await collectSchemaSyncIndexes(alone({ engine: engineOf(maria) })))).toEqual(guards);
+
+    const pending = guards.map(({ table }) => ({ kind: 'create_table' as const, table })) as unknown as CollectSchemaSyncIndexesInput['pending'];
+    expect(onlyGuards(await collectSchemaSyncIndexes(input({ engine: engineOf(maria), pending }))))
+      .toEqual(guards.map((guard) => ({ ...guard, onCreatedTable: true })));
+
+    guardStands = true;
+    expect(await collectSchemaSyncIndexes(alone({ engine: engineOf(maria) }))).toEqual([]);
   });
 
   it('a database that cannot be read: listed with nothing else to apply, never "in sync"', async () => {
