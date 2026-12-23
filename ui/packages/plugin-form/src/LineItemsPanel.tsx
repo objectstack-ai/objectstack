@@ -29,7 +29,7 @@ import {
 import { LineItemsField, preloadGridField, lookupAutofillByField, columnHelpByField, useBooleanValueLabel, type GridColumn } from '@object-ui/fields';
 import type { GridFieldMetadata } from '@object-ui/types';
 import { createSafeTranslation, useLocalization } from '@object-ui/i18n';
-import { useSchemaContext, useRecordContext, useFilterScope, useResolvedFilter, useDataInvalidation, usePrintPage, usePredicateScope, NonGridRowCeilingNote } from '@object-ui/react';
+import { isNotExecutedAnswer, notExecutedSaveMessage, useSchemaContext, useRecordContext, useFilterScope, useResolvedFilter, useDataInvalidation, usePrintPage, usePredicateScope, NonGridRowCeilingNote } from '@object-ui/react';
 import { usePermissions } from '@object-ui/permissions';
 import { buildMasterDetailEditBatch, editBatchParentIndex, sumRows } from './masterDetailTx';
 import { masterDetailBaseRecords } from './masterDetailVersions';
@@ -85,9 +85,13 @@ const useLineItemsTranslation = createSafeTranslation(
  * fallback for the operation that failed (`op`), resolved when the banner
  * renders, so it reads the session locale (objectui#11145).
  */
-type PanelError = { message: string } | { op: 'load' | 'save' };
+type PanelError = { message: string } | { op: 'load' | 'save' } | { notExecuted: unknown };
 
 function panelError(e: unknown, op: 'load' | 'save'): PanelError {
+  // The environment was still starting and executed nothing: the lines stay,
+  // and the banner says the save was not submitted (objectstack#43218). A load
+  // refused the same way keeps its own words.
+  if (op === 'save' && isNotExecutedAnswer(e)) return { notExecuted: e };
   const message = (e as { message?: string } | null | undefined)?.message;
   // Truthiness, as the `||` this replaces: an empty message falls through to
   // the fallback.
@@ -910,10 +914,20 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
       </CardHeader>
       <CardContent>
         {error && (
-          <p className="mb-2 text-sm text-destructive">
-            {'message' in error
-              ? error.message
-              : t(error.op === 'load' ? 'form.lineItems.loadFailed' : 'form.lineItems.saveFailed')}
+          <p
+            role={'notExecuted' in error ? 'alert' : undefined}
+            className={cn(
+              'mb-2 text-sm',
+              'notExecuted' in error
+                ? 'rounded-md border border-warning/40 bg-warning-subtle px-3 py-2 text-warning-subtle-foreground'
+                : 'text-destructive',
+            )}
+          >
+            {'notExecuted' in error
+              ? notExecutedSaveMessage(error.notExecuted, t)
+              : 'message' in error
+                ? error.message
+                : t(error.op === 'load' ? 'form.lineItems.loadFailed' : 'form.lineItems.saveFailed')}
           </p>
         )}
         {/* An unresolvable panel gets its OWN branch, ahead of `loading`

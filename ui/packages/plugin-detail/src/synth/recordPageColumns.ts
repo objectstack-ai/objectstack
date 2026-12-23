@@ -487,6 +487,11 @@ export function fieldTabTitleGroup(tab: RecordPageFieldTab, def: ObjectDefLike |
  * tab's (`fields:<key>`): a table its placing group moved there is still the
  * record's body, entered with the record. Read off the page itself, so the
  * host and the laid-out page agree with what `buildDefaultTabs` placed.
+ *
+ * The host's Edit reads this set: a page with a body table edits in place
+ * (objectstack#35599), any other page opens the record form dialog. Only a
+ * tab's direct children count ({@link relatedListIdsIn}), so a table wrapped
+ * in a `page:section` keeps Edit in the dialog (objectstack#42946).
  */
 export function bodyTableIdsOf(page: unknown): Set<string> {
   const ids = new Set<string>();
@@ -505,7 +510,19 @@ export function bodyTableIdsOf(page: unknown): Set<string> {
   return ids;
 }
 
-/** The relationship ids of the `record:related_list` nodes among `nodes`. */
+/**
+ * The relationship ids of the `record:related_list` nodes among `nodes`.
+ *
+ * Reads `nodes` themselves, never their children, by contract
+ * (objectstack#42946): a table an author wraps in a container (a
+ * `page:section` in a slotted page's `details` slot) is not counted. That is
+ * what keeps a wrapped table out of {@link bodyTableIdsOf}, so a page whose
+ * lines sit in a `page:section` draws no body table and its Edit opens the
+ * record form dialog, which draws the lines because a field group names the
+ * child. That page is a supported layout (`layout-dsl.mdx`), pinned by
+ * `recordPageColumns.wrappedLines-42946.test.ts`: ⛔ do not make this walk
+ * recursive.
+ */
 export function relatedListIdsIn(nodes: any[]): string[] {
   const out: string[] = [];
   for (const raw of nodes) {

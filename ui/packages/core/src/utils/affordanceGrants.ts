@@ -141,6 +141,11 @@ export const AFFORDANCE_GRANTS = {
   /** The record page's Delete. */
   recordDelete: { crud: 'delete', grant: 'delete' },
   /**
+   * The record page's Duplicate (objectstack#43804): it opens the object's
+   * create form filled from the record, and the form's own Create writes.
+   */
+  recordDuplicate: { crud: 'create', grant: 'create' },
+  /**
    * An object list's New: the console list page's toolbar button and phone
    * "+", and the `object-view` node's toolbar button (`@object-ui/plugin-view`).
    */

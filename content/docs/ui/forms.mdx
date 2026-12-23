@@ -100,6 +100,7 @@ List it in the stack beside the views: `forms: [WebToLeadForm]` in `defineStack`
 
 > Rules:
 > - The slug in `publicLink` (`contact-us`) becomes the `:slug` segment in the REST URL.
+> - The `publicLink` path is an address you can hand out: where the Console is served, `/forms/contact-us` redirects to the form page `/_console/f/contact-us` and keeps the query string. A form that does not exist or is switched off redirects there too, and the page says in the visitor's language that the form does not exist or no longer accepts responses. It does not say which of the two it was.
 > - Anything not in the `sections[].fields[]` whitelist is silently stripped at submit time. Treat the whitelist as the form's authoritative "what the public is allowed to set" list.
 > - A form whose sections declare **no** fields collects nothing, so the submit is **refused** (`400 VALIDATION_ERROR`) rather than accepting whatever the caller sent (#6920). Its `GET /forms/:slug` publishes no schema either (#6601) — declare the fields and both planes come alive together.
 > - Multiple forms per object are fine — only the one(s) with `sharing.enabled === true` and `sharing.allowAnonymous === true` are exposed.

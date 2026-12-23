@@ -45,6 +45,10 @@ export { getLazyIcon, isLucideIconName, LazyIcon, toKebabIconName } from './lib/
 // the list grid and the field widgets of `@object-ui/fields` both ask it.
 export { isImeKey } from './lib/ime-key';
 
+// The page's reading direction, handed to every Radix control
+// (objectstack#43897). An app mounts it once, right inside `I18nProvider`.
+export { TextDirectionProvider } from './lib/text-direction';
+
 // The inline Markdown subset `element:text` draws (objectui#12778). Exported
 // because app-shell's marketplace README renderer draws its inline text with
 // the same one, so both share the raw-HTML skip and the link-scheme refusal.
@@ -151,6 +155,10 @@ export type { PageHeaderPhoneFace } from './renderers/layout/page-header-phone-c
 // record header draws into, and the record state's tags and button group.
 export { RecordHeaderBarContext, RecordHeaderStateContext } from './renderers/layout/record-header-bar-context';
 export type { RecordHeaderBar, RecordHeaderGroupParts, RecordHeaderStageParts, RecordHeaderState, RecordHeaderTitle } from './renderers/layout/record-header-bar-context';
+// The entries that header draws, reported to the host (objectstack#43809): the
+// console's command palette lists a record page's own actions from it.
+export { useReportDrawnHeaderActions } from './renderers/layout/record-header-drawn-actions';
+export type { RecordHeaderDrawnAction, RecordHeaderDrawnActions } from './renderers/layout/record-header-drawn-actions';
 export type { PageHeaderActionsProps } from './renderers/layout/containers';
 // The form's host slots (objectstack#28104, objectstack#28106): the console's
 // create page names the fields an AI chat draft filled, and the form marks them

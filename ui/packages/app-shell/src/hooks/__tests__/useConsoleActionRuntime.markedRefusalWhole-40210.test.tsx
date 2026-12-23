@@ -63,6 +63,9 @@ vi.mock('sonner', () => {
   return { toast: fn };
 });
 
+// Paid during collection, not inside a clocked case: the runtime reaches the
+// permissions evaluator through a dynamic import (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
 import { useConsoleActionRuntime } from '../useConsoleActionRuntime';
 
 import { apiActionRefusalResult } from '../../utils/flowResponse';
@@ -112,6 +115,13 @@ describe('a refusal\'s next step is shown without expanding (objectstack#40210)'
     expect(screen.getByLabelText(/Organization name/)).toHaveValue('Acme');
   });
 
+  it('a mark beside a different diagnostic: the mark is shown, the diagnostic is not (objectstack#44049)', async () => {
+    const alert = await refusedRun({ success: false, error: 'dep app.starter absent', userMessage: MARKED });
+    expect(alert).toHaveTextContent(STEP);
+    expect(alert).not.toHaveTextContent('dep app.starter absent');
+    expect(screen.queryByTestId('refusal-more')).toBeNull();
+  });
+
   it('an unmarked diagnostic of the same text still leads with one sentence (objectui#13332 unchanged)', async () => {
     const alert = await refusedRun({ success: false, error: MARKED });
     expect(alert).toHaveTextContent(LIMIT);
@@ -120,7 +130,13 @@ describe('a refusal\'s next step is shown without expanding (objectstack#40210)'
   });
 
   it('an authored errorMessage over a marked refusal is not the mark: it leads with one sentence', async () => {
-    const alert = await refusedRun({ success: false, error: `Could not create. ${STEP}`, userMessage: MARKED });
+    // The refusal as the endpoint answers it: a flow's authored `errorMessage`
+    // beside a producer mark. The author's words win, and carry no mark.
+    const answer = apiActionRefusalResult({ status: 400 }, {
+      success: false,
+      error: { code: 'FLOW_FAILED', message: 'diag', userMessage: MARKED, details: { errorMessage: `Could not create. ${STEP}` } },
+    }, 'HTTP 400', 'en');
+    const alert = await refusedRun(answer);
     expect(alert).toHaveTextContent('Could not create.');
     expect(screen.getByTestId('refusal-more')).toBeInTheDocument();
   });

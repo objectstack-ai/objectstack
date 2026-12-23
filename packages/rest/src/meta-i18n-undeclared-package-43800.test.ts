@@ -1,0 +1,175 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * [#43800] One English translation must not turn an app authored in Chinese
+ * English for its Chinese readers.
+ *
+ * The deployment falls back to `en`. The package that owns the app declared no
+ * source language (`i18n`), so its text reads as the reader's own language,
+ * then as authored: an English translation is for English readers. A package
+ * that declared one walks the deployment's fallback, unchanged (#14882,
+ * #15711). The rule is `itemTranslateOptions` (`@objectstack/spec/system`);
+ * pinned here is that every `/meta` read asks it by the item's OWNER, from the
+ * packaged base before the served copy, with the declaration recorded as the
+ * app loader records it.
+ */
+
+import { describe, it, expect, vi } from 'vitest';
+import { createMemoryI18n, recordPackageSourceLocales } from '@objectstack/core';
+// Paid during collection, not inside a case's clock: the routes reach this
+// package through a dynamic import (`check:test-source-alias`).
+import '@objectstack/objectql';
+import { RestServer } from './rest-server.js';
+
+const CHINESE = 'com.example.gongdan';
+const HOTCRM = 'com.example.hotcrm';
+const DECLARED_CHINESE = 'com.example.declared';
+
+const TICKET = (packageId?: string) => ({
+    name: 'gd_ticket',
+    label: '工单',
+    pluralLabel: '工单',
+    fields: {
+        title: { name: 'title', type: 'text', label: '标题' },
+        priority: { name: 'priority', type: 'select', label: '优先级', options: [{ value: 'high', label: '高' }] },
+    },
+    ...(packageId ? { _packageId: packageId } : {}),
+});
+const APP = (packageId?: string) => ({
+    name: 'gd_app',
+    label: '工单管理',
+    navigation: [{ id: 'nav_ticket', type: 'object', objectName: 'gd_ticket', label: '工单' }],
+    ...(packageId ? { _packageId: packageId } : {}),
+});
+const VIEW = (packageId?: string) => ({
+    name: 'gd_ticket.open',
+    object: 'gd_ticket',
+    viewKind: 'list',
+    label: '未关闭',
+    config: { type: 'grid', columns: ['title'] },
+    ...(packageId ? { _packageId: packageId } : {}),
+});
+const EN = {
+    objects: {
+        gd_ticket: {
+            label: 'Ticket',
+            pluralLabel: 'Tickets',
+            fields: { title: { label: 'Title' }, priority: { label: 'Priority', options: { high: 'High' } } },
+            _views: { open: { label: 'Open' } },
+        },
+    },
+    apps: { gd_app: { label: 'Ticket desk', navigation: { nav_ticket: { label: 'Tickets' } } } },
+};
+
+/** English text with a Chinese pack that translates one of its two fields. */
+const DEAL = {
+    name: 'crm_deal',
+    label: 'Deal',
+    pluralLabel: 'Deals',
+    fields: { amount: { name: 'amount', type: 'number', label: 'Amount' }, stage: { name: 'stage', type: 'text', label: 'Stage' } },
+    _packageId: HOTCRM,
+};
+const ZH = { objects: { crm_deal: { label: '商机', fields: { amount: { label: '金额' } } } } };
+
+/** A deployment that falls back to `en`, with each app recorded as `AppPlugin` records it. */
+function deployment() {
+    const i18n = createMemoryI18n();
+    i18n.setDefaultLocale('en');
+    i18n.setFallbackLocale('en');
+    recordPackageSourceLocales(i18n, { manifest: { id: CHINESE } }, CHINESE);
+    recordPackageSourceLocales(i18n, { i18n: { defaultLocale: 'en' } }, HOTCRM);
+    recordPackageSourceLocales(i18n, { i18n: { defaultLocale: 'zh-CN', fallbackLocale: 'en' } }, DECLARED_CHINESE);
+    i18n.replacePackageTranslations(HOTCRM, { 'zh-CN': ZH });
+    // The served adapter's accessor (`FileI18nAdapter`); the in-memory one has none.
+    return Object.assign(i18n, { getFallbackLocale: () => 'en' });
+}
+
+const withEnglish = (packageId: string) => {
+    const i18n = deployment();
+    i18n.replacePackageTranslations(packageId, { en: EN });
+    return i18n;
+};
+
+function makeRest(i18n: unknown, docs: Record<string, any>, packagedBase?: any) {
+    const server = {
+        get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn(), patch: vi.fn(),
+        use: vi.fn(), listen: vi.fn().mockResolvedValue(undefined), close: vi.fn().mockResolvedValue(undefined),
+    };
+    const singular = (type: string) => (type.endsWith('s') ? type.slice(0, -1) : type);
+    const protocol = {
+        getDiscovery: vi.fn().mockResolvedValue({ version: 'v0', routes: { data: '', metadata: '', ui: '', auth: '/auth' } }),
+        getMetaTypes: vi.fn(async () => ({ entries: [], types: Object.keys(docs), registered: Object.keys(docs) })),
+        getMetaItems: vi.fn(async ({ type }: any) => (docs[singular(type)] ? [docs[singular(type)]] : [])),
+        getMetaItem: vi.fn(async ({ type, name }: any) => ({ type: singular(type), name, item: docs[singular(type)], lock: 'none', editable: true })),
+        getMetaItemCached: undefined as any,
+        getPackagedObjectBase: vi.fn(() => packagedBase ?? docs.object),
+        findData: vi.fn().mockResolvedValue([]),
+    };
+    const rest = new RestServer(
+        server as any, protocol as any, { api: { requireAuth: false } } as any,
+        undefined, undefined, undefined, undefined, undefined,
+        undefined, undefined, undefined, undefined, undefined,
+        // i18nServiceProvider: the 14th constructor argument.
+        async () => i18n as any,
+    );
+    (rest as any).resolveExecCtx = async () => ({ userId: 'u1', systemPermissions: [] });
+    rest.registerRoutes();
+    return rest;
+}
+
+async function read(rest: RestServer, path: string, params: Record<string, string>, locale: string): Promise<any> {
+    const route = (rest as any).getRoutes().find((r: any) => r.method === 'GET' && r.path === path);
+    const res = { json: vi.fn(), status: vi.fn().mockReturnThis(), header: vi.fn(), send: vi.fn() };
+    await route.handler({ method: 'GET', params, query: {}, body: {}, headers: { 'accept-language': locale } }, res);
+    return res.json.mock.calls.at(-1)?.[0];
+}
+const item = async (rest: RestServer, type: string, name: string, locale: string) =>
+    (await read(rest, '/api/v1/meta/:type/:name', { type, name }, locale))?.item;
+const list = async (rest: RestServer, type: string, locale: string): Promise<any[]> => {
+    const body = await read(rest, '/api/v1/meta/:type', { type }, locale);
+    return Array.isArray(body) ? body : body?.items ?? [];
+};
+
+const ticketLabels = (doc: any) => [doc.label, doc.pluralLabel, doc.fields.title.label, doc.fields.priority.label, doc.fields.priority.options[0].label];
+const appLabels = (doc: any) => [doc.label, doc.navigation[0].label];
+const AUTHORED = ['工单', '工单', '标题', '优先级', '高'];
+const ENGLISH = ['Ticket', 'Tickets', 'Title', 'Priority', 'High'];
+
+describe('an app authored in Chinese that declares no source language, with one English translation', () => {
+    const rest = () => makeRest(withEnglish(CHINESE), { object: TICKET(CHINESE), app: APP(CHINESE), view: VIEW(CHINESE) });
+
+    it.each(['zh-CN', 'zh-TW', 'ja'])('a %s reader reads the authored text on every read', async (locale) => {
+        expect(ticketLabels(await item(rest(), 'object', 'gd_ticket', locale))).toEqual(AUTHORED);
+        expect(ticketLabels((await list(rest(), 'object', locale))[0])).toEqual(AUTHORED);
+        expect(appLabels(await item(rest(), 'app', 'gd_app', locale))).toEqual(['工单管理', '工单']);
+        expect((await item(rest(), 'view', 'gd_ticket.open', locale)).label).toBe('未关闭');
+    });
+
+    it('an en reader reads the English translation on every read', async () => {
+        expect(ticketLabels(await item(rest(), 'object', 'gd_ticket', 'en'))).toEqual(ENGLISH);
+        expect(ticketLabels((await list(rest(), 'object', 'en'))[0])).toEqual(ENGLISH);
+        expect(appLabels(await item(rest(), 'app', 'gd_app', 'en'))).toEqual(['Ticket desk', 'Tickets']);
+        expect((await item(rest(), 'view', 'gd_ticket.open', 'en')).label).toBe('Open');
+    });
+
+    it('a copy saved over the package\'s object is still that package\'s: the packaged base names the owner', async () => {
+        const saved = makeRest(withEnglish(HOTCRM), { object: { ...TICKET(), _packageId: undefined } }, TICKET(HOTCRM));
+        expect(ticketLabels(await item(saved, 'object', 'gd_ticket', 'fr'))).toEqual(ENGLISH);
+    });
+});
+
+describe('a package that declares its source language is unchanged', () => {
+    it('authored in English with a partial Chinese pack: Chinese where translated, English where not', async () => {
+        const rest = makeRest(deployment(), { object: DEAL });
+        const zh = await item(rest, 'object', 'crm_deal', 'zh-CN');
+        expect([zh.label, zh.fields.amount.label, zh.fields.stage.label]).toEqual(['商机', '金额', 'Stage']);
+        const fr = await item(rest, 'object', 'crm_deal', 'fr');
+        expect([fr.label, fr.fields.amount.label, fr.fields.stage.label]).toEqual(['Deal', 'Amount', 'Stage']);
+    });
+
+    it('authored in Chinese with `fallbackLocale: en`: a French reader still reads English', async () => {
+        const rest = makeRest(withEnglish(DECLARED_CHINESE), { object: TICKET(DECLARED_CHINESE), app: APP(DECLARED_CHINESE) });
+        expect(ticketLabels(await item(rest, 'object', 'gd_ticket', 'fr'))).toEqual(ENGLISH);
+        expect(appLabels(await item(rest, 'app', 'gd_app', 'fr'))).toEqual(['Ticket desk', 'Tickets']);
+    });
+});
