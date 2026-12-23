@@ -39,6 +39,7 @@
 
 import { FEED_FILTER_MODES, FEED_ITEM_TYPES, RECORD_TIMELINE_UNDRAWN_ACTIVITY_TYPES } from '@objectstack/spec/browser-safe';
 import { activityRowDetailsWithheld } from '@object-ui/core';
+import { interpolateNames } from '@object-ui/i18n';
 import { classifyLoadError } from '@object-ui/react';
 import { recordDisplayValueAt, resolveNameField } from '@object-ui/core';
 import type { FeedItem, FeedItemType, FieldChangeEntry } from '@object-ui/types';
@@ -1237,7 +1238,7 @@ export function composeAgentActor(
   user: string,
 ): string {
   const actor = templates?.actor && templates.actor.includes('{{agent}}') ? templates.actor : AGENT_ACTOR_FALLBACK;
-  const line = actor.split('{{agent}}').join(agent.label).split('{{user}}').join(user);
+  const line = interpolateNames(actor, { agent: agent.label, user });
   if (!agent.runId) return line;
   return `${line} · ${composeAgentRun(templates, agent.runId)}`;
 }
@@ -1289,7 +1290,7 @@ export function activityImpersonatorName(row: SysActivityRow, unknownLabel?: str
  */
 export function composeImpersonatedActor(template: string | undefined, admin: string, user: string): string {
   const pattern = template && template.includes('{{admin}}') ? template : IMPERSONATED_ACTOR_FALLBACK;
-  return pattern.split('{{admin}}').join(admin).split('{{user}}').join(user);
+  return interpolateNames(pattern, { admin, user });
 }
 
 /** Whether a `sys_activity` row is an approval step (objectstack#35723). See {@link APPROVAL_ACTIVITY_FEED_TYPE}. */

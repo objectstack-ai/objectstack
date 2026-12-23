@@ -19,6 +19,13 @@
  *     failed check, in total and never in passed, and a finding naming the
  *     persona, the roll-up and the withheld child
  *     ({@link rollupSourceFindings}); so such a build is never `pass`.
+ *   - Screens: what a person using the app meets, read from the build
+ *     (`score/scenario-screens.ts`): the actions offered to them, the menu's
+ *     targets, and, when the author was asked for Chinese, the texts'
+ *     language. A verdict of its own beside Build and never in Build's
+ *     figure, so a round scored before it stays comparable; the row is there
+ *     only when a half was judged, and each failing part is a finding naming
+ *     its items ({@link screenFindings}).
  *   - A build whose authoring turn did not finish — killed by the runner's
  *     timeout (`author timed out after N min`), or ended with no result line
  *     or an error result (`author turn failed: …`) — is NOT MEASURED, never a
@@ -113,7 +120,7 @@
 import { createHash } from 'node:crypto';
 
 import { ASK_KINDS, type AskKind } from '../schema.js';
-import { askedFirst, DATASET_GRADERS, type CheckResult, type DatasetGrader } from '../score/index.js';
+import { askedFirst, DATASET_GRADERS, failedChecks, SCREEN_PARTS, screenFailures, type CheckResult, type DatasetGrader, type ScreenPart, type ScreensScore } from '../score/index.js';
 import type { CardRun, DoorSteps, ModeRun, RunHalf, BuildHalf, OperationResult, QuestionResult, RollupSourceCharge, TurnSummary } from './orchestrate.js';
 import type { DriverInfo } from './driver.js';
 import { packagesLine, type PackageSource } from './packages.js';
@@ -134,6 +141,8 @@ export interface HalfScores {
     /** The authoring turn: how it ended, the turns it took of the cap it ran under, its wall-clock time, and the model it was served of the one it asked for. */
     author?: { resultSubtype?: string; numTurns?: number; maxTurns?: number; elapsedMs?: number; model?: string; requestedModel?: string; modelMismatch?: true; requestedEffort?: string };
   };
+  /** The build's screens per part ({@link screensTally}); absent when they were not judged (`BuildHalf.screens`). */
+  screens?: ScreensTally;
   /**
    * Rows the app took of the rows the runner sent; with `copied`, the card's
    * rows the unmanaged install's seed copy holds of the rows the card states
@@ -182,6 +191,9 @@ export interface HalfScores {
   /** Each question turn's asks, k of N ({@link repeatTally}); absent when the half asked each turn once. */
   repeats?: QuestionRepeats[];
 }
+
+/** A build's screen checks, part by part: passed of total, or why the part was not judged. */
+export type ScreensTally = Tally & { parts: Record<ScreenPart, Tally & { notMeasured?: string }> };
 
 /**
  * One (question, persona) turn of a Run half the run asked more than once
@@ -382,6 +394,20 @@ export function buildTally(b: BuildHalf | undefined, expectCount: number): HalfS
   // Each charged roll-up is a failed Build check: in total, never in passed.
   const total = (b.score?.total ?? expectCount) + (b.rollupSourceUnreadable?.length ?? 0);
   return { passed, total, degraded: !b.score || failedCommands.length > 0 || passed < total, failedCommands, ...(author ? { author } : {}) };
+}
+
+/** The build's screen checks counted per part; a part whose every check measured nothing carries its reason. */
+export function screensTally(s: ScreensScore | undefined): ScreensTally | undefined {
+  if (!s) return undefined;
+  const part = (checks: readonly CheckResult[]): Tally & { notMeasured?: string } => {
+    const passed = checks.filter((c) => c.pass).length;
+    const total = passed + failedChecks(checks).length;
+    const reason = total === 0 ? checks.find((c) => c.notMeasured !== undefined)?.notMeasured : undefined;
+    return { passed, total, ...(reason !== undefined ? { notMeasured: reason } : {}) };
+  };
+  const parts = Object.fromEntries(SCREEN_PARTS.map((p) => [p, part(s[p])])) as ScreensTally['parts'];
+  const sum = (f: (t: Tally) => number) => SCREEN_PARTS.reduce((n, p) => n + f(parts[p]), 0);
+  return { passed: sum((t) => t.passed), total: sum((t) => t.total), parts };
 }
 
 export function seedTally(r: RunHalf | undefined): HalfScores['seed'] | undefined {
@@ -691,6 +717,11 @@ export function bareNameFindings(b: BuildHalf | undefined, half: string): string
   return (b?.score?.naming ?? []).map((c) => `${half}: bare item name ${c.check.slice('bare-name:'.length).replace(':', ' ')} (${c.detail})`);
 }
 
+/** One finding per part of the screen checks that failed, naming the items ({@link screenFailures}). */
+export function screenFindings(b: BuildHalf | undefined, half: string): string[] {
+  return b?.screens ? screenFailures(b.screens).map((f) => `${half} screens: ${f}`) : [];
+}
+
 /** One finding per reference cycle a build made required on every side, naming the cycle. */
 export function requiredCycleFindings(b: BuildHalf | undefined, half: string): string[] {
   return (b?.requiredCycles ?? []).map(
@@ -743,6 +774,8 @@ export function modeScorecard(m: ModeRun): ModeScorecard {
   const first: HalfScores = {};
   const b = buildTally(m.build, NO_ARTIFACT_TOTAL);
   if (b) first.build = b;
+  const sc = screensTally(m.build?.screens);
+  if (sc) first.screens = sc;
   const sd = seedTally(m.run);
   if (sd) first.seed = sd;
   const a = askTally(m.run);
@@ -775,11 +808,13 @@ export function modeScorecard(m: ModeRun): ModeScorecard {
       ...bareNameFindings(m.build, 'build'),
       ...requiredCycleFindings(m.build, 'build'),
       ...rollupSourceFindings(m.build, 'build'),
+      ...screenFindings(m.build, 'build'),
       ...buildDenialFindings(m.run, 'build'),
       ...platformNotMeasuredFindings(m.run, 'run'),
       ...bareNameFindings(m.iterate?.build, 'iterate build'),
       ...requiredCycleFindings(m.iterate?.build, 'iterate build'),
       ...rollupSourceFindings(m.iterate?.build, 'iterate build'),
+      ...screenFindings(m.iterate?.build, 'iterate build'),
       ...buildDenialFindings(m.iterate?.run, 'iterate build'),
       ...platformNotMeasuredFindings(m.iterate?.run, 'iterate run'),
     ],
@@ -791,6 +826,8 @@ export function modeScorecard(m: ModeRun): ModeScorecard {
     const it: HalfScores & { changeSize?: number } = {};
     const ib = buildTally(m.iterate.build, NO_ARTIFACT_TOTAL);
     if (ib) it.build = ib;
+    const isc = screensTally(m.iterate.build.screens);
+    if (isc) it.screens = isc;
     const isd = seedTally(m.iterate.run);
     if (isd) it.seed = isd;
     const ia = askTally(m.iterate.run);
@@ -864,6 +901,14 @@ export const elapsedText = (ms: number): string => {
 
 const buildCell = (b: HalfScores['build']) =>
   !b ? '—' : b.notMeasuredReason ? `not measured: ${b.notMeasuredReason}` : `${cell(b)}${b.degraded ? ' ⚠ degraded' : ''}${b.failedCommands.length ? ` (failed: ${b.failedCommands.join(', ')})` : ''}`;
+/** `actions 4/5 · menu 10/10 · chinese 2/245 ⚠`; a part that was not judged states why. */
+const screensCell = (s: ScreensTally | undefined): string =>
+  s
+    ? `${SCREEN_PARTS.map((p) => {
+        const t = s.parts[p];
+        return `${p} ${t.notMeasured !== undefined ? `not measured: ${t.notMeasured}` : `${t.passed}/${t.total}`}`;
+      }).join(' · ')}${s.passed < s.total ? ' ⚠' : ''}`
+    : '—';
 /** `300/300 turns`; `?/300 turns` when no result line reported a count; `17 turns` on a recording without the cap; nothing when neither is known. */
 const turnsText = (a: { numTurns?: number; maxTurns?: number }): string | undefined =>
   a.maxTurns !== undefined ? `${a.numTurns ?? '?'}/${a.maxTurns} turns` : a.numTurns !== undefined ? `${a.numTurns} turn${a.numTurns === 1 ? '' : 's'}` : undefined;
@@ -990,6 +1035,7 @@ export function renderScorecard(sc: CardScorecard): string {
   const row = (label: string, f: (m: ModeScorecard) => string) => lines.push(`| ${label} | ${sc.modes.map((m) => (m.skipped ? `skipped` : f(m))).join(' | ')} |`);
   row('Build', (m) => (m.supplied !== undefined ? SUPPLIED_BUILD : buildCell(m.first.build)));
   row('Build · author', (m) => (m.supplied !== undefined ? SUPPLIED_BUILD : authorCell(m.first.build)));
+  if (sc.modes.some((m) => !m.skipped && m.first.screens)) row('Build · screens', (m) => screensCell(m.first.screens));
   row('Seed', (m) => seedCell(m.first.seed));
   row('Run-问数', (m) => (m.first.ask ? `${cell(m.first.ask)}${m.first.ask.leaks ? ` ⚠ ${m.first.ask.leaks} leaking` : ''}` : '—'));
   row('Run-operations', (m) => opsCell(m.first));
@@ -999,6 +1045,7 @@ export function renderScorecard(sc: CardScorecard): string {
   if (sc.modes.some((m) => !m.skipped && m.first.kinds)) row('Run · kinds', (m) => kindCell(m.first.kinds));
   row('Iterate · Build', (m) => buildCell(m.iterate?.build));
   row('Iterate · author', (m) => authorCell(m.iterate?.build));
+  if (sc.modes.some((m) => !m.skipped && m.iterate?.screens)) row('Iterate · screens', (m) => screensCell(m.iterate?.screens));
   row('Iterate · Seed', (m) => seedCell(m.iterate?.seed));
   row('Iterate · Run-问数', (m) => (m.iterate?.ask ? `${cell(m.iterate.ask)}${m.iterate.ask.leaks ? ` ⚠ ${m.iterate.ask.leaks} leaking` : ''}` : '—'));
   row('Iterate · Run-operations', (m) => opsCell(m.iterate));
@@ -1027,6 +1074,9 @@ export function renderScorecard(sc: CardScorecard): string {
 }
 
 // ── The run record (docs/qa/platform-checklist/runs/README.md shape) ────────
+
+/** What the record keeps as a screens result's evidence: the checks that did not pass; the note counts the rest. */
+const screensEvidence = (s: ScreensScore): CheckResult[] => SCREEN_PARTS.flatMap((p) => s[p].filter((c) => !c.pass));
 
 type Verdict = 'pass' | 'partial' | 'fail' | 'blocked' | 'not-run';
 
@@ -1074,6 +1124,9 @@ export function runRecord(meta: RunRecordMeta, cardRun: CardRun): Record<string,
       ['iterate-run-ask', s.iterate?.ask, m.iterate?.run?.error, m.iterate?.run?.questions ?? [], s.iterate?.ask ? cell(s.iterate.ask) : (iterateOut ?? '')],
       ['iterate-run-operations', s.iterate?.operations, m.iterate?.run?.error, m.iterate?.run?.operations ?? [], s.iterate?.operations ? cell(s.iterate.operations) : (iterateOut ?? '')],
     ];
+    // Only a build whose screens were judged has these: a verdict beside the Build half's, never in it.
+    if (m.build?.screens) halves.push(['screens', s.first.screens, undefined, screensEvidence(m.build.screens), screensCell(s.first.screens)]);
+    if (m.iterate?.build.screens) halves.push(['iterate-screens', s.iterate?.screens, undefined, screensEvidence(m.iterate.build.screens), screensCell(s.iterate?.screens)]);
     for (const [half, tally, error, evidence, note] of halves) {
       results.push({
         id: `${cardRun.card}.${m.mode}.${half}`,

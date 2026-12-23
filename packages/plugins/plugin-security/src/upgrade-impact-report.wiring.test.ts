@@ -4,8 +4,9 @@
  * [#24447] The upgrade impact report as `SecurityPlugin` wires it: a REAL
  * `ObjectQL` engine over the SQL driver, two code packages registered through
  * the engine's own manifest path (so every artifact carries the stamps a boot
- * gives it), the real plugin started on it, and the `kernel:bootstrapped`
- * handler the plugin registered fired by the test. The ledger rows, the stored
+ * gives it), the real plugin started on it, and the boot
+ * handlers the plugin registered fired by the test, through the after-boot
+ * queue the report waits in. The ledger rows, the stored
  * metadata rows, the webhook row and the setting row are real rows; the
  * registry is the engine's; `messaging` and `settings` are the services the
  * plugin looks up by name.
@@ -26,7 +27,7 @@ import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protoco
 import {
   SysMetadataObject, SysMetadataHistoryObject, SysMetadataCommitObject, SysMetadataAuditObject,
 } from '@objectstack/metadata-core';
-import { createLogger, resetPlatformAdminEmailMemo } from '@objectstack/core';
+import { afterBootSettled, createLogger, resetPlatformAdminEmailMemo } from '@objectstack/core';
 import { SysMember, SysOrganization, SysUser } from '@objectstack/platform-objects/identity';
 import { SysMetadataActivation, SysPlatformSetting, SysSetting } from '@objectstack/platform-objects/system';
 
@@ -225,6 +226,9 @@ async function boot(posture: 'single' | 'isolated', upgraded: boolean, setup: Ap
   }, { context: { isSystem: true, tenantId: DEFAULT_ORG } } as any);
 
   for (const handler of hooks.get('kernel:bootstrapped') ?? []) await handler();
+  // The reports are handed to the after-boot queue, which opens here.
+  for (const handler of hooks.get('kernel:listening') ?? []) await handler();
+  await afterBootSettled(ctx);
   const upgradeInput = (emit.mock.calls as any[]).map(([input]) => input).find((input) => input.topic === UPGRADE_IMPACT_TOPIC);
   return { emit, logger, upgradeInput, engine };
 }
@@ -244,7 +248,7 @@ function written(logger: { error: { mock: { calls: any[] } } }): string[] {
   return out;
 }
 
-describe('[#24447] the upgrade impact report, wired at kernel:bootstrapped', () => {
+describe('[#24447] the upgrade impact report, wired after the boot', () => {
   it('single: the upgrade\'s every non-access impact reaches the administrator, under its own topic', async () => {
     const { upgradeInput, logger } = await boot('single', true);
     expect(upgradeInput).toBeDefined();

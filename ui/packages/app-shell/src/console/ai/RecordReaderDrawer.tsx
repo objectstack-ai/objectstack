@@ -380,7 +380,7 @@ export function RecordReaderHost({
               + (side === 'right' ? '-left-0.5' : '-right-0.5')
             }
           />
-          <SheetHeader className="border-b px-5 py-3 pr-12 text-left">
+          <SheetHeader className="border-b px-5 py-3 pe-12 text-start">
             <SheetTitle className="flex items-center gap-2 text-base">
               <FileText className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
               <span className="truncate">{loaded.state === 'ready' ? loaded.title : t('common.loading', { defaultValue: 'Loading…' })}</span>

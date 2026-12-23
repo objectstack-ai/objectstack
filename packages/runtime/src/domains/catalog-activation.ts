@@ -479,6 +479,27 @@ export function refusedNameAnswer(deps: DomainHandlerDeps, refusal: PackageScope
 }
 
 /**
+ * [#42847] {@link refusedNameAnswer} for a type this door addresses by its name
+ * alone (its closed query set is empty, {@link catalogActivationQueryParams}).
+ * The resolver's "address it by its package" named an address the door refuses
+ * with a `400`, so the sentence names the two ways that do free the name.
+ */
+function refusedDeclarationAnswer(
+    deps: DomainHandlerDeps,
+    type: keyof typeof DECLARATION_LOOKUPS,
+    refusal: PackageScopedRefusal,
+): HttpDispatcherResult {
+    if (catalogActivationQueryParams(type).length > 0) return refusedNameAnswer(deps, refusal);
+    return refusedNameAnswer(deps, {
+        ...refusal,
+        message: packageScopedRefusalMessage(
+            refusal,
+            'this switch takes a name alone, so rename one of them, or disable a package that declares it',
+        ),
+    });
+}
+
+/**
  * [ADR-0150 D5, #32164; AGENTS route rule 5] The closed query set of a door
  * that addresses a permission set — `POST /security/_activation/permission/:name`
  * and `POST /security/permission-sets/:name/clone`. **Measured**: `package`
@@ -1071,7 +1092,7 @@ export async function handleCatalogActivationWrite(
             entry = (await pending) ?? undefined;
         } catch (err: any) {
             const refusal = packageScopedRefusalOf(err);
-            if (refusal) return refusedNameAnswer(deps, refusal);
+            if (refusal) return refusedDeclarationAnswer(deps, type, refusal);
             return {
                 handled: true,
                 response: deps.error(

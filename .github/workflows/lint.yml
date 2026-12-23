@@ -1466,6 +1466,16 @@ jobs:
         continue-on-error: true
         run: pnpm check:pm-fleet-write-dispatch
 
+      # The recording service bundles the relay's own validator and op table, so
+      # a change to those files can break it. Its self-test sends signed sample
+      # deliveries through the real handler and validator, builds the bundle,
+      # and runs the comparison and the deploy script against stand-ins. The
+      # live path is `fleet-write-service-deploy.yml`, from `main` only.
+      - name: Fleet-write service self-test
+        id: fleet-write-service-self-test
+        continue-on-error: true
+        run: pnpm check:pm-fleet-write-service
+
       # Issue-transfer door self-test (#21295) — the same family and the same
       # split as the steps above, and it drives the relay they test: the door
       # sends ONE `transfer` stroke through the dispatcher (or the relay row's

@@ -413,8 +413,11 @@ export interface ScreenFieldSpec {
     name: string;
     label?: string;
     /**
-     * Widget hint (text/select/boolean/number/date/file/…); the client maps it
-     * to a field widget.
+     * The field's type; the client maps it to a field widget. The authored
+     * config closes it to `SCREEN_FIELD_TYPES` (`ScreenFieldConfigSchema`). It
+     * stays a string here because a run paused before that set was closed
+     * serves the screen it paused with; a client draws a type it does not know
+     * as a text input.
      *
      * Nine members are value domains the server re-checks on resume
      * (`validateScreenInputs`): the three numeric kinds `'number'`,
@@ -1428,6 +1431,14 @@ export interface ConnectorSourcePullResultBase {
     /** Records the source answered: every page's, or every window's. */
     pulled: number;
     summary: ConnectorSourcePullSummary;
+    /**
+     * [ADR-0153 D2] Rows an EARLIER pull of the mapping refused that no pull
+     * has written since: the source is not asked for them again until they
+     * change or a full pull runs, so the run is `degraded` whatever `summary`
+     * says. `atLeast` when `rows` is a floor. Absent when none are left, and
+     * from an implementation that does not keep them.
+     */
+    openRefused?: { rows: number; atLeast: boolean };
 }
 
 /** A pull of a `connectorSource`: one declared `rest` / `openapi` connector action. */
