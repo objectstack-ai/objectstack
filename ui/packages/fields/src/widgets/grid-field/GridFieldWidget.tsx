@@ -717,20 +717,20 @@ function touched(row: Row): Row {
 /**
  * What a line remembers about its cells beyond their values, for the pick's
  * overwrite rule (objectstack#43252): `keptDefaults`, the cells a person set to
- * the very value the line started on, and `clearedPicks`, by lookup column, the
- * record this grid picked before the lookup was emptied. A symbol key, as
- * {@link UNTOUCHED_NEW_ROW} is: it travels with the line through a reorder and
- * reaches no write payload. Set only when there is such a fact to keep.
+ * the very value the line started on, and `picks`, by lookup column, the last
+ * record a pick on THIS line chose, with the id it stored. The line holds it,
+ * not the grid: the same record picked on another line says nothing about who
+ * wrote this one's price. A symbol key, as {@link UNTOUCHED_NEW_ROW} is: it
+ * travels with the line through a reorder and reaches no write payload, and a
+ * line read from the server has none.
  */
 const CELL_NOTES: unique symbol = Symbol('@object-ui/fields.cellNotes');
 interface CellNotes {
   readonly keptDefaults?: readonly string[];
-  readonly clearedPicks?: Readonly<Record<string, Row>>;
+  readonly picks?: Readonly<Record<string, { readonly id: unknown; readonly record: Row }>>;
 }
 const cellNotesOf = (row: Row): CellNotes => (row as { [CELL_NOTES]?: CellNotes })[CELL_NOTES] ?? {};
-
-/** The key a picked record is remembered under: its lookup column and id. */
-const pickKey = (columnName: string, id: unknown): string => `${columnName}\u0000${String(id)}`;
+const withCellNotes = (patch: Row, notes: CellNotes): Row => Object.assign(patch, { [CELL_NOTES]: notes });
 
 /** A line the server already stores carries its id (`id`, `_id` or `recordId`). */
 function rowHasId(row: Row): boolean {
@@ -990,22 +990,13 @@ function GridFieldBody({
     [rows, columns, maxRows, blankRow, emit, tenantCurrency, columnCurrencies],
   );
 
-  // The records picked in this grid, by lookup column and id (`pickKey`).
-  const pickedLookupRecords = useRef(new Map<string, Row>());
-
   const applyCell = useCallback(
     (rowIdx: number, columnName: string, value: any) => {
       const row = rows[rowIdx] ?? {};
-      const notes = cellNotesOf(row);
       const patch: Row = { [columnName]: value };
-      const emptied = value == null || value === '' ? pickedLookupRecords.current.get(pickKey(columnName, row[columnName])) : undefined;
-      const keepsDefault = !rowHasId(row) && !!newRowValues && columnName in newRowValues && sameValue(value, newRowValues[columnName]);
-      if (emptied || keepsDefault) {
-        (patch as { [CELL_NOTES]?: CellNotes })[CELL_NOTES] = {
-          ...notes,
-          ...(emptied ? { clearedPicks: { ...notes.clearedPicks, [columnName]: emptied } } : {}),
-          ...(keepsDefault ? { keptDefaults: [...new Set([...(notes.keptDefaults ?? []), columnName])] } : {}),
-        };
+      if (!rowHasId(row) && newRowValues && columnName in newRowValues && sameValue(value, newRowValues[columnName])) {
+        const notes = cellNotesOf(row);
+        withCellNotes(patch, { ...notes, keptDefaults: [...new Set([...(notes.keptDefaults ?? []), columnName])] });
       }
       applyPatch(rowIdx, patch);
     },
@@ -1026,11 +1017,8 @@ function GridFieldBody({
    * The column's declared `lookupAutofill` pairs fill their targets too. Both
    * copies follow one overwrite rule (`pickMayFill`, objectstack#43252): a pick
    * fills an empty cell, or one an earlier pick filled. "An earlier pick filled
-   * it" is read from the records picked in this grid, keyed by column and id:
-   * the record the cell held before this pick, or before it was emptied, if
-   * this grid picked it, is the one whose values count as pick-filled. Keyed by
-   * the row's own lookup value rather than its index, so adding, removing or
-   * reordering rows cannot misattribute it.
+   * it" is read from the line itself (`CELL_NOTES`): the record the last pick on
+   * this line chose, while the lookup still holds it or was emptied since.
    *
    * On a line that is not saved yet, the same-named copy also fills a cell
    * still holding the default the line started on: nobody wrote it.
@@ -1045,16 +1033,15 @@ function GridFieldBody({
       const row = rows[rowIdx] ?? blankRow();
       const record: Row = picked?.record ?? {};
       const heldId = row[col.name];
-      const { clearedPicks, keptDefaults } = cellNotesOf(row);
-      const previous = (heldId == null || heldId === '' ? clearedPicks?.[col.name] : pickedLookupRecords.current.get(pickKey(col.name, heldId))) ?? null;
+      const notes = cellNotesOf(row);
+      const lastPick = notes.picks?.[col.name];
+      const previous = lastPick && (heldId == null || heldId === '' || sameValue(heldId, lastPick.id)) ? lastPick.record : null;
       const startedOn = !newRowValues || rowHasId(row) ? null
-        : Object.fromEntries(Object.entries(newRowValues).filter(([name]) => !keptDefaults?.includes(name)));
+        : Object.fromEntries(Object.entries(newRowValues).filter(([name]) => !notes.keptDefaults?.includes(name)));
       const currency = gridAutofillCurrency(columns, picked?.sourceFields, record, columnCurrencies, tenantCurrency, columnFields, row);
       const { patch: fills, withheld, copied = [] } = planLookupAutofill(columns, col, record, { pairs: lookupAutofill?.[col.name], row, previous, startedOn }, currency);
       const patch: Row = { ...fills, [col.name]: option?.value };
-      if (patch[col.name] != null) {
-        pickedLookupRecords.current.set(pickKey(col.name, patch[col.name]), record);
-      }
+      withCellNotes(patch, { ...notes, picks: { ...notes.picks, [col.name]: { id: patch[col.name], record } } });
       setWithheldFills((prev) => {
         const said = withheld.length + copied.length > 0;
         if (!said && !prev.has(rowIdx)) return prev;

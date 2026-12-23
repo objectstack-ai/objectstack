@@ -69,18 +69,18 @@ const lines = (): Row[] => JSON.parse(screen.getByTestId('rows').textContent || 
 const cell = (name: string) => screen.getAllByLabelText(name).find((el) => el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)!;
 const type = (name: string, value: string) => { fireEvent.change(cell(name), { target: { value } }); };
 
-async function openList() {
-  await act(async () => { fireEvent.click(screen.getAllByTestId('lookup-trigger')[0]); });
+async function openList(at = 0) {
+  await act(async () => { fireEvent.click(screen.getAllByTestId('lookup-trigger')[at]); });
 }
-async function pick(name: string, id: string) {
-  await openList();
+async function pick(name: string, id: string, at = 0) {
+  await openList(at);
   const option = await waitFor(() => {
     const el = screen.getAllByRole('option').find((o) => (o.getAttribute('title') ?? o.textContent ?? '').includes(name));
     if (!el) throw new Error(`${name} not offered`);
     return el;
   }, { timeout: 3000 });
   await act(async () => { fireEvent.click(option); });
-  await waitFor(() => expect(lines()[0].product).toBe(id));
+  await waitFor(() => expect(lines()[at].product).toBe(id));
 }
 
 describe('a pick in a line grid fills only an empty cell or an earlier pick\'s fill (objectstack#43252)', () => {
@@ -132,6 +132,17 @@ describe('a pick in a line grid fills only an empty cell or an earlier pick\'s f
     render(<Host start={[{ id: 'l1', product: 'p1', description: 'Standard widget', unit: null, unit_price: 25 }]} />);
     await pick('Gadget', 'p2');
     expect(lines()).toEqual([{ id: 'l1', product: 'p2', description: 'Standard widget', unit: 'set', unit_price: 25 }]);
+  });
+
+  it('a saved line keeps its price when the same product was picked on another line first', async () => {
+    const saved = { id: 'l1', product: 'p1', description: 'Standard widget', unit: 'box', unit_price: 25 };
+    render(<Host start={[saved, BLANK]} />);
+    await pick('Widget', 'p1', 1);
+    await pick('Gadget', 'p2', 0);
+    expect(lines()).toEqual([{ ...saved, product: 'p2' }, { product: 'p1', description: 'Standard widget', unit: 'box', unit_price: 25 }]);
+    // Control: the line whose own pick filled it still follows its next pick.
+    await pick('Gadget', 'p2', 1);
+    expect(lines()[1]).toEqual({ product: 'p2', description: 'Pocket gadget', unit: 'set', unit_price: 50 });
   });
 });
 
