@@ -2703,7 +2703,7 @@ const ImportWizardWaiting: React.FC<{
         {...(failed ? {} : { 'aria-describedby': undefined })}
       >
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2 pr-6">
+          <DialogTitle className="flex items-center gap-2 pe-6">
             <FileSpreadsheet className="h-5 w-5" /> {label}
           </DialogTitle>
           {failed && (
@@ -3665,7 +3665,7 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
         onInteractOutside={(e) => e.preventDefault()}
       >
         <DialogHeader>
-          <div className="flex items-center justify-between gap-2 pr-6">
+          <div className="flex items-center justify-between gap-2 pe-6">
             <DialogTitle className="flex items-center gap-2">
               <FileSpreadsheet className="h-5 w-5" /> {t('grid.import.title', { object: label })}
             </DialogTitle>

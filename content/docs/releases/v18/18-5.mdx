@@ -470,7 +470,9 @@ command repeats. Eleven of them judge your metadata at `os validate`,
 time, nine move what a `/meta` read or a registry read answers when two
 packages hold one name, and one announces a change no door makes yet. `os migrate meta --from 17` lists every entry of the
 protocol-18 step, the ones earlier 18.x releases added included; the ids in
-the last column are this release's.
+the last column are this release's. **On an app already on 18, do not add
+`--write` to it**: it has nothing to write for this release, and it would change
+how some flows branch ([why](/docs/releases/v18/18-1#migrate-meta-on-18)).
 
 | Change | What to do | ADR-0087 id |
 | :--- | :--- | :--- |
@@ -759,8 +761,12 @@ of the cut; each step names the entry it comes from.
 ```bash
 os validate
 os build
-os migrate meta --from 17     # the protocol-18 step, with this release's entries
+os migrate meta --from 17     # lists the protocol-18 step; no --write on an 18 app
 ```
+
+`--from 17` lists the whole protocol-18 step, this release's entries among
+them. **On an app already on 18, do not add `--write`**: it would also change
+how some flows branch ([why](/docs/releases/v18/18-1#migrate-meta-on-18)).
 
 Fix each refusal with its line in [需手动处理](#action-required) or
 [自动迁移](#migrated-for-you). The ones an app is most likely to meet:
