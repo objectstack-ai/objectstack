@@ -262,6 +262,13 @@ const zh = {
           languageMismatch: '示例数据将以{{seed}}载入，而不是你当前使用的{{console}}。如需按你的语言载入，请先设置组织语言，再安装。',
           languageSettings: '打开「语言与区域」',
         },
+        // objectstack#43415 — the addresses an installed app opens to callers who are not signed in.
+        openAddresses: {
+          opens: '此应用开放了 {{count}} 个地址，任何人不用登录就能访问：',
+          opens_one: '此应用开放了 {{count}} 个地址，任何人不用登录就能访问：',
+          opens_other: '此应用开放了 {{count}} 个地址，任何人不用登录就能访问：',
+          new: '新增',
+        },
       },
       // objectui#12146 — the install dialog opened as an UPDATE of the copy
       // this environment holds (MarketplacePackagePage).

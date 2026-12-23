@@ -6358,13 +6358,6 @@ const en = {
           noRange: '{{name}} does not say which platform version it supports, so it was installed without a compatibility check and may not work fully here. If something in it does not work, ask its publisher for an updated version.',
           unparsedRange: '{{name}} states the platform version it supports in a form this system cannot read ({{requiredRange}}), so it was installed without a compatibility check and may not work fully here. If something in it does not work, ask its publisher for an updated version.',
         },
-        // objectstack#43415 — the addresses an installed app opens to callers who are not signed in.
-        openAddresses: {
-          opens: 'This app opens {{count}} address(es) that anyone can call without signing in:',
-          opens_one: 'This app opens {{count}} address that anyone can call without signing in:',
-          opens_other: 'This app opens {{count}} addresses that anyone can call without signing in:',
-          new: 'New',
-        },
     },
   },
   approvalsInbox: {

@@ -98,13 +98,14 @@ import {
   type CloudInstallationInfo,
   type CloudUnmanagedCopyInfo,
   type EarlierSampleData,
+  type OpenAddress,
 } from './marketplaceApi.js';
 import { EarlierSampleDataPrompt, SampleDataNotLoadedNotice, type EarlierSampleDataChoice } from './EarlierSampleDataPrompt.js';
 import { UnmanagedCopyAction, UnmanagedCopyBadge } from './UnmanagedCopyInstalled.js';
 import { useDependencyMissingText } from './dependencyMissing.js';
 import { useProtocolCheckSkippedText } from './protocolCheckSkipped.js';
 import { ProtocolCheckSkippedNote } from './ProtocolCheckSkippedNote.js';
-import { OpenAddressesNote, type OpenAddress } from './OpenAddressesNote.js';
+import { OpenAddressesNote } from './OpenAddressesNote.js';
 import { extensionsBeyondPackage, installPreviewOf, sampleRecordsForLocale, suggestedGrantLabel, type InstallPreview } from './installPreview.js';
 import { languageName, seedLanguageDiffers, useInstallConfirmReadings } from './installConfirmReadings.js';
 import {

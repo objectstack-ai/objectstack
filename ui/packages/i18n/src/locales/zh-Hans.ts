@@ -5614,13 +5614,6 @@ const zh = {
           noRange: '{{name}} 没有说明它支持哪个平台版本，因此安装时没有检查兼容性，可能无法完全正常使用。如有功能无法使用，请向发布方索取更新版本。',
           unparsedRange: '{{name}} 说明的平台版本（{{requiredRange}}）本系统无法识别，因此安装时没有检查兼容性，可能无法完全正常使用。如有功能无法使用，请向发布方索取更新版本。',
         },
-        // objectstack#43415 — the addresses an installed app opens to callers who are not signed in.
-        openAddresses: {
-          opens: '此应用开放了 {{count}} 个地址，任何人不用登录就能访问：',
-          opens_one: '此应用开放了 {{count}} 个地址，任何人不用登录就能访问：',
-          opens_other: '此应用开放了 {{count}} 个地址，任何人不用登录就能访问：',
-          new: '新增',
-        },
     },
   },
   approvalsInbox: {

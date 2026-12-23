@@ -19,6 +19,21 @@ vi.mock('@object-ui/auth', async (importOriginal) => ({
   useWorkspaceAdminStatus: () => ({ isAdmin: true, isResolved: true }),
 }));
 
+/** Whether the note's words cannot be fetched, until the reader asks again. */
+const words = vi.hoisted(() => ({ fail: false }));
+vi.mock('@object-ui/i18n/namespaces/marketplace', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@object-ui/i18n/namespaces/marketplace')>();
+  const { useState } = await import('react');
+  return {
+    ...real,
+    useMarketplaceNamespace: () => {
+      const actual = real.useMarketplaceNamespace();
+      const [failed, setFailed] = useState(words.fail);
+      return failed ? { status: 'failed', retry: () => setFailed(false) } : actual;
+    },
+  };
+});
+
 import { PackagesPage } from './PackagesPage';
 import { initRuntimeConfig, resetRuntimeConfigForTesting } from '../../runtime-config';
 // The page's package form reaches the CEL authoring helpers and the tool
@@ -129,6 +144,20 @@ describe('Packages → Import lists the addresses the package opens without a si
     await serve({ ...MANAGED, openAddresses: [address('intake')] });
     await importFile('zh');
     expect(await screen.findByTestId('open-addresses')).toHaveTextContent('此应用开放了 1 个地址，任何人不用登录就能访问：');
+  });
+
+  it('words that cannot be fetched say so, and asking again draws the list', async () => {
+    words.fail = true;
+    try {
+      await serve({ ...MANAGED, openAddresses: [address('intake')] });
+      await importFile('en');
+      const again = await screen.findByRole('button', { name: 'Try Again' });
+      expect(screen.queryByTestId('open-addresses')).not.toBeInTheDocument();
+      fireEvent.click(again);
+      expect(await screen.findByTestId('open-addresses')).toHaveTextContent('POST /api/v1/apps/psa/intake');
+    } finally {
+      words.fail = false;
+    }
   });
 
   it('CONTROL: a package that opens none draws no list', async () => {

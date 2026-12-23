@@ -2,19 +2,7 @@
 
 import { Globe } from 'lucide-react';
 import { useObjectTranslation } from '@object-ui/i18n';
-
-/** One address an installed app opens to callers who are not signed in, as the install door lists it (objectstack#43415). */
-export interface OpenAddress {
-  /** What answers at the address. Endpoints are the one kind today. */
-  kind: 'endpoint';
-  method: string;
-  path: string;
-  /** The endpoint's own name, and the package that ships it. */
-  name: string;
-  packageId: string;
-  /** On the answer to an upgrade: the version it replaced had not opened this one. */
-  new?: true;
-}
+import type { OpenAddress } from './marketplaceApi.js';
 
 /**
  * The addresses `source` (an install answer, or an installed app's listing
@@ -23,8 +11,8 @@ export interface OpenAddress {
  * inside an install result as `ProtocolCheckSkippedNote` is, and in a frame of
  * its own (`framed`) on an installed app's page. Nothing when there is none.
  *
- * Its strings are resident (`marketplace.install.openAddresses.*` in the packs):
- * the packages page draws it outside the marketplace route.
+ * Its strings are the lazy `marketplace` namespace's: a page outside the
+ * marketplace route draws it only once that namespace is ready.
  */
 export function OpenAddressesNote({ source, framed }: { source: unknown; framed?: boolean }) {
   const { t } = useObjectTranslation();

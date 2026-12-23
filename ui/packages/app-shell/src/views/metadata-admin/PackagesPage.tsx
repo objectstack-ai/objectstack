@@ -85,7 +85,7 @@ import {
   type PackageDeleteMode,
 } from './packageActions.js';
 import { useCanAuthorMetadata } from '../../hooks/useCanAuthorMetadata.js';
-import { useObjectLabel } from '@object-ui/i18n';
+import { useObjectLabel, useObjectTranslation } from '@object-ui/i18n';
 import { ColumnPage as ConsoleColumnPage } from '../../layout/ColumnPage.js';
 import { errorCodeIs } from '@object-ui/types';
 import { RefusalMessage } from '../../components/RefusalMessage.js';
@@ -96,6 +96,7 @@ import {
   getMarketplacePackage,
   readMarketplaceInstalls,
   type LocalInstallEntry,
+  type OpenAddress,
 } from '../../console/marketplace/marketplaceApi.js';
 import { updateTarget } from '../../console/marketplace/installState.js';
 import { UpdateAvailableBadge } from '../../console/marketplace/UpdateAvailableBadge.js';
@@ -104,7 +105,7 @@ import { MarketplaceNotLoaded, MarketplaceRowActions } from '../../console/marke
 import { useDependencyMissingText } from '../../console/marketplace/dependencyMissing.js';
 import { useProtocolCheckSkippedText } from '../../console/marketplace/protocolCheckSkipped.js';
 import { ProtocolCheckSkippedNote } from '../../console/marketplace/ProtocolCheckSkippedNote.js';
-import { OpenAddressesNote, type OpenAddress } from '../../console/marketplace/OpenAddressesNote.js';
+import { OpenAddressesNote } from '../../console/marketplace/OpenAddressesNote.js';
 import type { InstalledPackageAtEitherStage } from '@objectstack/spec/api-assembled';
 import { studioPackageOverviewPath } from '../studio-design/studioOverviewAddress.js';
 import { LooseItemsBanner } from './LooseItemsBanner.js';
@@ -480,6 +481,25 @@ async function readUpdateTargets(candidates: readonly UpdateCandidate[], appBase
     }
   });
   return { state: 'read', targets, unavailable };
+}
+
+/**
+ * The addresses an imported package opens to callers who are not signed in
+ * (objectstack#43415). The note's words are the lazy `marketplace` namespace's,
+ * so it draws once that is ready. One that cannot be fetched says so and offers
+ * to try again: the note is never dropped in silence.
+ */
+function ImportedOpenAddresses({ openAddresses }: { openAddresses: OpenAddress[] }) {
+  const { t: translate } = useObjectTranslation();
+  const namespace = useMarketplaceNamespace();
+  if (namespace.status === 'ready') return <OpenAddressesNote source={{ openAddresses }} />;
+  if (namespace.status === 'loading') return <Skeleton className="mt-2 h-10 w-full" />;
+  return (
+    <div className="mt-2 flex items-center gap-2 text-foreground">
+      {translate('console.errors.somethingWentWrong')}
+      <Button variant="outline" size="sm" onClick={namespace.retry}>{translate('console.errors.tryAgain')}</Button>
+    </div>
+  );
 }
 
 /**
@@ -1369,7 +1389,7 @@ export function PackagesPage() {
         >
           {importMsg.text}
           {importMsg.protocolNote ? <ProtocolCheckSkippedNote text={importMsg.protocolNote} /> : null}
-          <OpenAddressesNote source={importMsg} />
+          {importMsg.openAddresses ? <ImportedOpenAddresses openAddresses={importMsg.openAddresses} /> : null}
         </div>
       )}
 

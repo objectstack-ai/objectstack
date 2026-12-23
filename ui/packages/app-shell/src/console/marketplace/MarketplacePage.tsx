@@ -58,6 +58,7 @@ import {
   type MarketplacePackageSummary,
   type LocalInstallEntry,
   type OrgPackageSummary,
+  type OpenAddress,
 } from './marketplaceApi.js';
 import { getCloudBase, getRuntimeConfig, isMarketplaceEnabled } from '../../runtime-config.js';
 import { PageHeader } from '../../layout/PageHeader.js';
@@ -68,7 +69,7 @@ import { splitPackageSuffix } from './middleTruncate.js';
 import { useDependencyMissingText } from './dependencyMissing.js';
 import { useProtocolCheckSkippedText } from './protocolCheckSkipped.js';
 import { ProtocolCheckSkippedNote } from './ProtocolCheckSkippedNote.js';
-import { OpenAddressesNote, type OpenAddress } from './OpenAddressesNote.js';
+import { OpenAddressesNote } from './OpenAddressesNote.js';
 import { ConnectorCredentialsStep } from './ConnectorCredentialsStep.js';
 import { packagesHref } from '../../views/metadata-admin/packageSource.js';
 import { MarketplaceNamespaceGate } from './MarketplaceNamespaceGate.js';

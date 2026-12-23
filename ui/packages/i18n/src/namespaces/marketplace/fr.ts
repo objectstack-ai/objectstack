@@ -310,6 +310,13 @@ const fr = {
         languageMismatch: 'Les données d\'exemple seront chargées en {{seed}}, et non en {{console}}, la langue dans laquelle vous lisez. Pour les charger dans votre langue, définissez d\'abord la langue de l\'organisation, puis installez.',
         languageSettings: 'Ouvrir Langue et région',
       },
+      openAddresses: {
+        opens: "Cette application ouvre {{count}} adresse(s) que tout le monde peut appeler sans se connecter :",
+        opens_one: "Cette application ouvre {{count}} adresse que tout le monde peut appeler sans se connecter :",
+        opens_many: "Cette application ouvre {{count}} d’adresses que tout le monde peut appeler sans se connecter :",
+        opens_other: "Cette application ouvre {{count}} adresses que tout le monde peut appeler sans se connecter :",
+        new: "Nouveau",
+      },
     },
     // objectui#12146 — the install dialog opened as an UPDATE of the copy
     // this environment holds (MarketplacePackagePage).

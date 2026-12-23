@@ -297,6 +297,12 @@ const ja = {
         languageMismatch: 'サンプルデータは、表示中の{{console}}ではなく{{seed}}で読み込まれます。ご利用の言語で読み込むには、先に組織の言語を設定してからインストールしてください。',
         languageSettings: '「言語と地域」を開く',
       },
+      openAddresses: {
+        opens: "このアプリは、サインインなしで誰でも呼び出せるアドレスを {{count}} 件公開します:",
+        opens_one: "このアプリは、サインインなしで誰でも呼び出せるアドレスを {{count}} 件公開します:",
+        opens_other: "このアプリは、サインインなしで誰でも呼び出せるアドレスを {{count}} 件公開します:",
+        new: "新規",
+      },
     },
     // objectui#12146 — the install dialog opened as an UPDATE of the copy
     // this environment holds (MarketplacePackagePage).

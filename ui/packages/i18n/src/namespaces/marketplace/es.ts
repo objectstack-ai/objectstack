@@ -310,6 +310,13 @@ const es = {
         languageMismatch: 'Los datos de ejemplo se cargarán en {{seed}}, no en {{console}}, el idioma en que lee. Para cargarlos en su idioma, configure primero el idioma de la organización y luego instale.',
         languageSettings: 'Abrir Idioma y región',
       },
+      openAddresses: {
+        opens: "Esta aplicación abre {{count}} dirección(es) que cualquiera puede llamar sin iniciar sesión:",
+        opens_one: "Esta aplicación abre {{count}} dirección que cualquiera puede llamar sin iniciar sesión:",
+        opens_many: "Esta aplicación abre {{count}} de direcciones que cualquiera puede llamar sin iniciar sesión:",
+        opens_other: "Esta aplicación abre {{count}} direcciones que cualquiera puede llamar sin iniciar sesión:",
+        new: "Nueva",
+      },
     },
     // objectui#12146 — the install dialog opened as an UPDATE of the copy
     // this environment holds (MarketplacePackagePage).

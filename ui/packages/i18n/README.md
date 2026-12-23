@@ -466,12 +466,11 @@ through the `@object-ui/i18n/namespaces/marketplace` subpath:
 - **What Studio's packages page reads stays in the packs.** That page, outside
   the marketplace route, draws a marketplace install's row with app-shell's
   `MarketplaceRowActions` / `MarketplaceNotLoaded` and an import's refusal and
-  notes with the `dependencyMissing` / `protocolCheckSkipped` readers and `OpenAddressesNote`,
+  protocol note with the `dependencyMissing` / `protocolCheckSkipped` readers,
   so the keys those read (`marketplace.installedAdditiveNote`,
   `marketplace.notLoaded.*`, three `marketplace.action.*` and four
   `marketplace.uninstall.*` leaves, `marketplace.install.dependencyMissing.*`,
-  `marketplace.install.protocolCheckSkipped.*`,
-  `marketplace.install.openAddresses.*`) stay resident. App-shell's
+  `marketplace.install.protocolCheckSkipped.*`) stay resident. App-shell's
   `marketplaceNamespaceBoundary` test holds that set to what those files read.
 - **Inside the pack gates.** `@object-ui/i18n/locales` hands out each language
   COMPLETE — its pack merged with its namespace catalogue — so key parity and

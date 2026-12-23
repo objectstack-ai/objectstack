@@ -5454,13 +5454,6 @@ const es = {
         noRange: "{{name}} no indica qué versión de la plataforma admite, así que se instaló sin comprobar la compatibilidad y puede que no funcione del todo aquí. Si algo no funciona, pide al editor una versión actualizada.",
         unparsedRange: "{{name}} indica la versión de plataforma que admite de una forma que este sistema no puede leer ({{requiredRange}}), así que se instaló sin comprobar la compatibilidad y puede que no funcione del todo aquí. Si algo no funciona, pide al editor una versión actualizada.",
       },
-      openAddresses: {
-        opens: "Esta aplicación abre {{count}} dirección(es) que cualquiera puede llamar sin iniciar sesión:",
-        opens_one: "Esta aplicación abre {{count}} dirección que cualquiera puede llamar sin iniciar sesión:",
-        opens_many: "Esta aplicación abre {{count}} de direcciones que cualquiera puede llamar sin iniciar sesión:",
-        opens_other: "Esta aplicación abre {{count}} direcciones que cualquiera puede llamar sin iniciar sesión:",
-        new: "Nueva",
-      },
     },
   },
   approvalsInbox: {
