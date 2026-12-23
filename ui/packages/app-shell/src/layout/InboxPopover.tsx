@@ -504,7 +504,7 @@ export function InboxPopover({
     <button
       type="button"
       onClick={() => handleNotificationClick(n)}
-      className={`min-w-0 flex-1 text-left ${nested ? 'pl-9 pr-3 py-2' : 'px-3 py-2.5'} hover:bg-accent transition-colors duration-150`}
+      className={`min-w-0 flex-1 text-start ${nested ? 'ps-9 pe-3 py-2' : 'px-3 py-2.5'} hover:bg-accent transition-colors duration-150`}
     >
       <div className="flex items-start gap-2">
         <span
@@ -783,7 +783,7 @@ export function InboxPopover({
                             type="button"
                             onClick={() => toggleGroup(group.key)}
                             aria-expanded={isExpanded}
-                            className="flex-1 min-w-0 text-left px-3 py-2.5 hover:bg-accent transition-colors duration-150"
+                            className="flex-1 min-w-0 text-start px-3 py-2.5 hover:bg-accent transition-colors duration-150"
                           >
                             <div className="flex items-start gap-2">
                               <span

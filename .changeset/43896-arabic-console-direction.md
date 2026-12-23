@@ -10,6 +10,7 @@
 '@object-ui/plugin-dashboard': patch
 '@object-ui/plugin-detail': patch
 '@object-ui/plugin-form': patch
+'@object-ui/plugin-grid': patch
 '@object-ui/plugin-view': patch
 ---
 

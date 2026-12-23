@@ -1379,7 +1379,7 @@ const PageTabsRenderer: React.FC<any> = ({ schema, className, ...props }) => {
               {item.icon && (
                 <LazyIcon
                   name={item.icon}
-                  className="mr-1.5 h-3.5 w-3.5 shrink-0 opacity-70"
+                  className="me-1.5 h-3.5 w-3.5 shrink-0 opacity-70"
                   aria-hidden
                 />
               )}
@@ -1390,11 +1390,11 @@ const PageTabsRenderer: React.FC<any> = ({ schema, className, ...props }) => {
                 {item.labelStr}
               </span>
               {item.approvalPending && (
-                <span className="ml-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-primary" aria-hidden data-page-tab-dot="" />
+                <span className="ms-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-primary" aria-hidden data-page-tab-dot="" />
               )}
               {item.count !== undefined && item.count !== null && item.count !== '' && Number(item.count) > 0 && (
                 <span
-                  className="ml-1.5 inline-flex h-4 min-w-[1rem] items-center justify-center rounded-full bg-muted px-1 text-xs font-medium leading-none text-muted-foreground"
+                  className="ms-1.5 inline-flex h-4 min-w-[1rem] items-center justify-center rounded-full bg-muted px-1 text-xs font-medium leading-none text-muted-foreground"
                   // The accessible name and the visible digits never disagree.
                   // Below 1000 the badge shows the number itself, so it goes in
                   // as a NUMBER and i18next selects the CLDR slot from it
