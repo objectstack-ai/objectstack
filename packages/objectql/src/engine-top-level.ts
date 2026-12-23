@@ -324,7 +324,8 @@ const ENGINE_DRIVER_PASSTHROUGH_KEYS = [
  * because #5126 ruled that a write-refusal switch must not be settable from a
  * wire body); `expect` (`UpdatePreconditionOptions`, contract-declared for the
  * same reason as `strictReadonlyWrites`: a write precondition, never settable
- * from a wire body); and the driver pass-through keys above. The alias spellings
+ * from a wire body); `increment` (`UpdateIncrementOptions`, contract-declared
+ * for that reason too); and the driver pass-through keys above. The alias spellings
  * (`filter`/`top`) are folded and deleted BEFORE this check runs, so they
  * never reach it.
  *
@@ -338,7 +339,7 @@ const ENGINE_FIND_OPTION_KEYS: ReadonlySet<string> = new Set([
   ...ENGINE_DRIVER_PASSTHROUGH_KEYS,
 ]);
 const ENGINE_UPDATE_OPTION_KEYS: ReadonlySet<string> = new Set([
-  'context', 'where', 'multi', 'returning', 'onFieldsDropped', 'onValidationAdvisory', 'onMentionsWithheld', 'onNotice', 'strictReadonlyWrites', 'expect',
+  'context', 'where', 'multi', 'returning', 'onFieldsDropped', 'onValidationAdvisory', 'onMentionsWithheld', 'onNotice', 'strictReadonlyWrites', 'expect', 'increment',
   ...ENGINE_DRIVER_PASSTHROUGH_KEYS,
 ]);
 const ENGINE_DELETE_OPTION_KEYS: ReadonlySet<string> = new Set([

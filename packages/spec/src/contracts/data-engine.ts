@@ -11,7 +11,7 @@ import {
   DroppedFieldsEvent,
   ValidationAdvisoryEvent,
 } from '../data/index.js';
-import type { IDataDriver } from './data-driver.js';
+import type { DriverIncrement, IDataDriver } from './data-driver.js';
 import type { IntrospectedSchema } from './schema-diff-service.js';
 
 /**
@@ -367,6 +367,60 @@ export interface UpdatePreconditionOptions {
 }
 
 /**
+ * The relative change of a BY-ID `update`: add an amount to a stored number,
+ * with an optional bound, so two callers never overwrite each other's change.
+ *
+ *   await engine.update('stock', { id }, {
+ *     context,
+ *     increment: { qty: { by: -3, min: 0 } },   // take 3 if there are 3
+ *   });
+ *
+ * Reading the number, subtracting and writing the result back sells more than
+ * there is when two callers read the same number. Here the row is locked, the
+ * new number is judged on it, and the database adds the amount.
+ *
+ * ## Semantics
+ *
+ * - **All or nothing.** Every field of `increment` and every field of `data`
+ *   is written, or none is. A field is in one of the two, never in both.
+ * - **Bounds are inclusive**, and optional. A result outside `min` / `max`
+ *   writes nothing and throws `409 INCREMENT_OUT_OF_BOUNDS` (branch on `code`)
+ *   naming the field, the bound and the amount, never the stored number.
+ *   Retrying does not help until the record changes.
+ * - **The new number is judged like any written value.** Hooks see it in
+ *   `ctx.input.data`, and field rules, validation rules, stored expressions
+ *   and field permissions apply to it: a declared `min` it breaks is the
+ *   ordinary `VALIDATION_FAILED`. A `beforeUpdate` hook may not change it.
+ * - **A read-only field is refused**, never dropped: a caller must not believe
+ *   the stock was taken.
+ * - **An empty (null) field is refused**, never read as 0. Declare
+ *   `defaultValue: 0` to start at 0.
+ * - **Stored number fields only**: `number`, `currency`, `percent`, `rating`,
+ *   `slider`, `progress`. A computed field is refused, and so are a field the
+ *   object does not declare, an amount of 0, an empty `increment`, and
+ *   `increment` on a predicate (`where` / `multi`) update, before anything runs.
+ * - **The caller must be able to read the field**, with or without a bound:
+ *   the answer carries the new number, and a refusal tells about the old one.
+ * - **With `expect`**, both conditions hold in the one statement. An `expect`
+ *   miss is still `409 CONCURRENT_UPDATE`.
+ * - **It runs in a transaction**: the caller's own when there is one, else one
+ *   the engine opens. The row stays locked until that transaction ends.
+ * - **Where it does not work**: a driver that does not declare
+ *   `supports.atomicIncrement` and `supports.lockRows`, a field stored in a
+ *   4-byte float column (`real`, `FLOAT`), and an object outside the default
+ *   datasource when no transaction is open on its own. All three answer
+ *   `501 NOT_IMPLEMENTED`; the engine never falls back to reading the number
+ *   and writing the sum. An `IDataEngine` implementation that cannot honour
+ *   `increment` must refuse a call that carries it, never ignore it.
+ *
+ * In-process only, like `expect`: not settable from a wire body.
+ */
+export interface UpdateIncrementOptions {
+  /** The amount to add to each stored number field, and the bounds of the result. */
+  increment?: Readonly<Record<string, DriverIncrement>>;
+}
+
+/**
  * The compare-and-set option of a BY-ID `delete`: {@link UpdatePreconditionOptions}
  * for the verb that removes the row, so an edit made since the caller read the
  * record is not deleted with it.
@@ -533,7 +587,7 @@ export interface IDataEngine {
    */
   findOne(objectName: string, query?: EngineQueryOptions, options?: BaseEngineOptions): Promise<Record<string, any> | null>;
   insert(objectName: string, data: any | any[], options?: DataEngineInsertOptions & WriteObservabilityOptions): Promise<any>;
-  update(objectName: string, data: any, options?: EngineUpdateOptions & WriteObservabilityOptions & UpdatePreconditionOptions): Promise<Record<string, any> | number | null>;
+  update(objectName: string, data: any, options?: EngineUpdateOptions & WriteObservabilityOptions & UpdatePreconditionOptions & UpdateIncrementOptions): Promise<Record<string, any> | number | null>;
   delete(objectName: string, options?: EngineDeleteOptions & DeletePreconditionOptions): Promise<boolean | number>;
   count(objectName: string, query?: EngineCountOptions, options?: BaseEngineOptions): Promise<number>;
   aggregate(objectName: string, query: EngineAggregateOptions, options?: BaseEngineOptions): Promise<any[]>;

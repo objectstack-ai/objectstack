@@ -3133,8 +3133,14 @@ export function registerAuthzMiddleware(
     const callerExpect = opCtx.operation === 'update' || opCtx.operation === 'delete' || opCtx.operation === 'purge'
       ? (opCtx.options as { expect?: unknown } | undefined)?.expect
       : undefined;
-    const hasCallerExpect = callerExpect !== null && typeof callerExpect === 'object';
-    if (opCtx.ast || hasCallerExpect) {
+    // [#44246] A field an update's `increment` changes is read by it: the answer
+    // carries the new number, and a refusal tells about the old one. So a field
+    // the caller cannot read is refused here too, with or without a bound.
+    const callerIncrement = opCtx.operation === 'update'
+      ? (opCtx.options as { increment?: unknown } | undefined)?.increment
+      : undefined;
+    const callerReads: unknown[] = [callerExpect, callerIncrement].filter((v) => v !== null && typeof v === 'object');
+    if (opCtx.ast || callerReads.length > 0) {
       // [ADR-0090 D10] A field readable only by the agent is not queryable on
       // the delegator's behalf, and [#8993] a field this caller sees
       // PARTIALLY MASKED is just as probe-able as a hidden one — both are
@@ -3156,10 +3162,10 @@ export function registerAuthzMiddleware(
         // this middleware runs before its own RLS injection.
         const callerWhere = opCtx.options?.where;
         const guardTarget: Record<string, unknown> =
-          hasCallerExpect || opCtx.operation === 'update' || opCtx.operation === 'delete'
+          callerReads.length > 0 || opCtx.operation === 'update' || opCtx.operation === 'delete'
             ? {
-              where: hasCallerExpect
-                ? (callerWhere === undefined ? callerExpect : { $and: [callerWhere, callerExpect] })
+              where: callerReads.length > 0
+                ? { $and: [...(callerWhere === undefined ? [] : [callerWhere]), ...callerReads] }
                 : callerWhere,
             }
             : (opCtx.ast as unknown as Record<string, unknown>);

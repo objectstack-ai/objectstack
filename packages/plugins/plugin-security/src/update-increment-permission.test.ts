@@ -1,0 +1,195 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * [#44246] A by-id update's `increment` (`UpdateIncrementOptions`,
+ * `@objectstack/spec/contracts`) is judged as a write of the field AND as a
+ * read of it, over a real `ObjectQL` on the SQL driver with the real
+ * `SecurityPlugin` in front.
+ *
+ * `increment` is an option, and field permissions read the keys of the data.
+ * What each pin holds:
+ *  - a field the caller cannot edit is refused as in the data;
+ *  - a field the caller cannot read is refused 403, with a bound or without
+ *    one, before the row is locked: the answer carries the new number;
+ *  - a row the caller cannot see and a row that is not there answer alike,
+ *    and neither is locked or read with a lock.
+ */
+
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { ObjectQL } from '@objectstack/objectql';
+import { SqlDriver } from '@objectstack/driver-sql';
+import { PermissionSetSchema } from '@objectstack/spec/security';
+
+import { SecurityPlugin } from './security-plugin.js';
+import { defaultPermissionSets } from './objects/default-permission-sets.js';
+import { DEFAULT_ORGANIZATION_ID, installDefaultOrganization } from './default-organization.testkit.js';
+
+const MEMBER_DEFAULT = defaultPermissionSets.find((p) => p.name === 'member_default')!;
+
+const ITEM = 'qa_increment_item';
+const ME = 'usr_increment_member';
+const CALLER = { userId: ME, permissions: ['qa_increment_set'], posture: 'MEMBER' as const, tenantId: DEFAULT_ORGANIZATION_ID };
+const SYSTEM = { isSystem: true, tenantId: DEFAULT_ORGANIZATION_ID };
+
+interface Rig {
+  engine: ObjectQL;
+  read: (id: string) => Promise<Record<string, any>>;
+  stored: (id: string) => Promise<Record<string, any>>;
+  hooks: { before: string[]; after: string[] };
+  /** The ids the engine asked the driver to read with a row lock. */
+  locked: string[];
+}
+
+const teardowns: Array<() => Promise<void>> = [];
+afterEach(async () => {
+  for (const t of teardowns.splice(0)) await t();
+});
+
+async function boot(): Promise<Rig> {
+  const engine = new ObjectQL();
+  const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
+  const locked: string[] = [];
+  const findOne = driver.findOne.bind(driver);
+  driver.findOne = (object, query, options) => {
+    if (object === ITEM && options?.lockRows) locked.push(JSON.stringify(query?.where));
+    return findOne(object, query, options);
+  };
+  engine.registerDriver(driver as never, true);
+  await engine.init();
+  engine.registerApp({
+    id: 'com.objectstack.qa.update-increment-permission',
+    name: 'Update increment permission',
+    version: '1.0.0',
+    type: 'plugin',
+    scope: 'system',
+    objects: [
+      {
+        name: ITEM,
+        label: 'Item',
+        sharingModel: 'public_read_write',
+        fields: {
+          id: { name: 'id', type: 'text', primaryKey: true },
+          name: { name: 'name', type: 'text', label: 'Name' },
+          qty: { name: 'qty', type: 'number', label: 'In stock' },
+          cost: { name: 'cost', type: 'number', label: 'Cost' },
+          reserved: { name: 'reserved', type: 'number', label: 'Reserved' },
+        },
+      },
+    ],
+  } as never);
+  await engine.syncSchemas();
+  await installDefaultOrganization(engine as never);
+  await engine.insert(ITEM, [
+    { id: 'i1', name: 'Bolt', qty: 5, cost: 40, reserved: 2 },
+    { id: 'hidden', name: 'Secret bolt', qty: 5, cost: 40, reserved: 2 },
+  ], { context: SYSTEM } as never);
+
+  const set = PermissionSetSchema.parse({
+    name: 'qa_increment_set',
+    objects: { [ITEM]: { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: true } },
+    fields: {
+      [`${ITEM}.cost`]: { readable: false, editable: true },
+      [`${ITEM}.reserved`]: { readable: true, editable: false },
+    },
+    rowLevelSecurity: [
+      { name: 'qa_not_hidden', object: ITEM, operation: 'all', using: "record.name != 'Secret bolt'" },
+    ],
+  });
+  const services: Record<string, unknown> = {
+    manifest: { register: vi.fn() },
+    objectql: engine,
+    metadata: {
+      get: async (type: string, name: string) =>
+        (type === 'permission' ? [MEMBER_DEFAULT, set].find((s: any) => s?.name === name) : engine.getSchema(name)) ?? null,
+      list: async () => [MEMBER_DEFAULT, set],
+    },
+  };
+  const ctx = {
+    logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
+    registerService: vi.fn(),
+    hook: () => undefined,
+    getService: (name: string) => {
+      if (!(name in services)) throw new Error(`service not registered: ${name}`);
+      return services[name];
+    },
+  };
+  const plugin = new SecurityPlugin({ fallbackPermissionSet: 'member_default' });
+  await plugin.init(ctx as never);
+  await plugin.start(ctx as never);
+
+  const hooks = { before: [] as string[], after: [] as string[] };
+  const packageId = 'com.objectstack.qa.update-increment-permission';
+  engine.registerHook('beforeUpdate', async (h: any) => { hooks.before.push(String(h.input?.id)); }, { object: ITEM, packageId });
+  engine.registerHook('afterUpdate', async (h: any) => { hooks.after.push(String(h.input?.id)); }, { object: ITEM, packageId });
+
+  teardowns.push(async () => { try { await engine.destroy(); } catch { /* noop */ } });
+  return {
+    engine,
+    hooks,
+    locked,
+    read: async (id) => (await engine.findOne(ITEM, { where: { id }, context: { ...CALLER } } as never)) as Record<string, any>,
+    stored: async (id) => (await engine.findOne(ITEM, { where: { id }, context: SYSTEM } as never)) as Record<string, any>,
+  };
+}
+
+const missing = (r: Rig, id: string, change: object, context: object = { ...CALLER }) =>
+  r.engine.update(ITEM, { id }, { context, increment: change } as never).then(
+    (row) => ({ row }),
+    (e: any) => ({ code: e.code, status: e.status, name: e.name, message: String(e.message).replaceAll(id, '<id>') }),
+  );
+
+describe('[#44246] by-id update `increment`: judged as a write and as a read', () => {
+  it('a field the caller may read and edit is changed, with the hooks of any by-id update', async () => {
+    const r = await boot();
+    await expect(r.engine.update(ITEM, { id: 'i1' }, { context: { ...CALLER }, increment: { qty: { by: -3, min: 0 } } } as never))
+      .resolves.toMatchObject({ id: 'i1', qty: 2 });
+    expect(r.hooks).toEqual({ before: ['i1'], after: ['i1'] });
+    expect(r.locked, 'the control of the two empty lists below').toHaveLength(1);
+  });
+
+  it('a field the caller cannot edit is refused as it is in the data', async () => {
+    const r = await boot();
+    const inData = await r.engine.update(ITEM, { id: 'i1', reserved: 1 }, { context: { ...CALLER } } as never).catch((e: any) => e);
+    const inOption = await r.engine.update(ITEM, { id: 'i1' }, { context: { ...CALLER }, increment: { reserved: { by: -1 } } } as never).catch((e: any) => e);
+    expect(inData).toMatchObject({ code: 'PERMISSION_DENIED', status: 403 });
+    expect({ code: inOption.code, status: inOption.status, message: inOption.message })
+      .toEqual({ code: inData.code, status: inData.status, message: inData.message });
+    expect((await r.stored('i1')).reserved).toBe(2);
+  });
+
+  it('a field the caller cannot read is refused 403 with or without a bound, before the row is locked', async () => {
+    const r = await boot();
+    for (const change of [{ by: 1 }, { by: 1, max: 10 }, { by: 1, max: 1000 }, { by: -1, min: 0 }]) {
+      r.locked.length = 0;
+      await expect(r.engine.update(ITEM, { id: 'i1' }, { context: { ...CALLER }, increment: { cost: change } } as never))
+        .rejects.toMatchObject({ code: 'PERMISSION_DENIED', status: 403 });
+      expect(r.locked).toEqual([]);
+    }
+    expect((await r.stored('i1')).cost).toBe(40);
+    // The same field changes for a caller who may read it.
+    await expect(r.engine.update(ITEM, { id: 'i1' }, { context: SYSTEM, increment: { cost: { by: 1 } } } as never))
+      .resolves.toMatchObject({ cost: 41 });
+  });
+
+  it('a row the caller cannot see and a row that is not there answer alike, whatever the bound, and neither is locked', async () => {
+    const r = await boot();
+    for (const change of [{ qty: { by: -3, min: 0 } }, { qty: { by: -30, min: 0 } }, { qty: { by: 1 } }]) {
+      r.locked.length = 0;
+      const hidden = await missing(r, 'hidden', change);
+      const absent = await missing(r, 'nowhere', change);
+      expect(hidden).toEqual(absent);
+      expect(hidden).toHaveProperty('code');
+      expect((hidden as any).code).not.toBe('INCREMENT_OUT_OF_BOUNDS');
+      expect(r.locked).toEqual([]);
+    }
+    expect((await r.stored('hidden')).qty).toBe(5);
+  });
+
+  it('too few in stock is 409 INCREMENT_OUT_OF_BOUNDS and changes nothing', async () => {
+    const r = await boot();
+    await expect(r.engine.update(ITEM, { id: 'i1', name: 'Sold' }, { context: { ...CALLER }, increment: { qty: { by: -6, min: 0 } } } as never))
+      .rejects.toMatchObject({ code: 'INCREMENT_OUT_OF_BOUNDS', status: 409, field: 'qty', bound: 'min', limit: 0 });
+    expect(await r.stored('i1')).toMatchObject({ name: 'Bolt', qty: 5 });
+    expect(r.hooks).toEqual({ before: [], after: [] });
+  });
+});

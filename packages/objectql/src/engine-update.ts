@@ -34,12 +34,13 @@
 
 import { formulaWorkCalendarsFor } from './formula-work-calendars.js';
 import type { DroppedFieldsEvent, EngineUpdateOptions, HookContext, QueryAST } from '@objectstack/spec/data';
-import type { UpdatePreconditionOptions, WriteObservabilityOptions } from '@objectstack/spec/contracts';
+import type { UpdateIncrementOptions, UpdatePreconditionOptions, WriteObservabilityOptions } from '@objectstack/spec/contracts';
 import { collectComposableReadableIds } from './filter-comparand-shape.js';
 import { refuseHookSyncProvenanceWrite, refuseSyncProvenanceWrite, snapshotSyncKeys } from './sync-provenance-write.js';
 // [ADR-0155 D4] The fixed-read leaf seam reads the engine through the security
 // resolvers' host, built once per engine, which carries every member it reads.
-import { securityResolversHost } from './engine-facet-hosts.js';
+import { hooksAndFunctionsHost, securityResolversHost } from './engine-facet-hosts.js';
+import { assertIncrementKept, assertRowNotMovedByHook, incrementOpensUnit, judgeCallerIncrement, provisionalAmounts, settleIncrement, writeIncrement } from './update-increment.js';
 import { atFixedReadLeafDoor, passFixedReadLeaves } from './fixed-read-leaf-seam.js';
 import { retiredSecretSlots, secretFieldsWritten } from './engine-secret-internal-fields.js';
 import type { PendingSecretRow, SecretHandleSlot } from './engine-secret-internal-fields.js';
@@ -183,7 +184,7 @@ export interface UpdateHost {
 /** The bodies of the "Update" section of `ObjectQL`: a stateless facet, called by the class's stubs. */
 export class UpdateFacet {
   /** The body of `ObjectQL#update`; the method's docblock there is its contract. */
-  static async update(this: Pick<UpdateHost, '_registry' | 'admittedViolationSink' | 'assertBulkPerRowHookBudget' | 'assertReferencesResolve' | 'assertWriteAllowed' | 'buildDriverOptions' | 'buildEvalUser' | 'buildHookApi' | 'buildPerRowAfterContexts' | 'buildProvenance' | 'buildReferentialFieldClear' | 'buildSession' | 'buildUser' | 'dispatchPerRowBeforeHooks' | 'dispatchUnscopedMultiWriteHooks' | 'encryptSecretFields' | 'enforceTransactionOrigin' | 'executeWithMiddleware' | 'facade' | 'formulaFaultSink' | 'formulaOptionLabels' | 'getDriver' | 'getSchema' | 'hasHooksFor' | 'homeAmountServing' | 'inAfterAbortUnit' | 'invalidateOrganizationProbe' | 'logger' | 'masterDetailHeadersCallerReads' | 'mediaValueShapeStrictFor' | 'opensAfterAbortUnit' | 'permissionResolution' | 'persistSecretRows' | 'priorMasterIdsCallerReads' | 'projectHomeAmountsOntoPatch' | 'publishBulkDataEvent' | 'publishDataEvent' | 'readUpdatePriorRow' | 'realtimeService' | 'recomputeSummaries' | 'refuseEmptyPasswordFields' | 'relatedSchemaOf' | 'releaseSecretHandles' | 'resolveFormulaPermissions' | 'resolveFormulaRelated' | 'resolveMasterDetailParent' | 'resolveMasterDetailParents' | 'resolveEnginePosture' | 'resolveObjectName' | 'resolveOptionPermissions' | 'resolvePredicateRelated' | 'settleMasterDetailLanding' | 'summaryDescriptorsReadByRules' | 'summaryForeignKeyColumns' | 'triggerHooks' | 'update' | 'updateByIdExpecting' | 'validationMessageContext' | 'valueShapeStrictFor' | 'withResolvedWhere'>, object: string, data: any, options?: EngineUpdateOptions & WriteObservabilityOptions & UpdatePreconditionOptions): Promise<Record<string, any> | number | null> {
+  static async update(this: Pick<UpdateHost, '_registry' | 'admittedViolationSink' | 'assertBulkPerRowHookBudget' | 'assertReferencesResolve' | 'assertWriteAllowed' | 'buildDriverOptions' | 'buildEvalUser' | 'buildHookApi' | 'buildPerRowAfterContexts' | 'buildProvenance' | 'buildReferentialFieldClear' | 'buildSession' | 'buildUser' | 'dispatchPerRowBeforeHooks' | 'dispatchUnscopedMultiWriteHooks' | 'encryptSecretFields' | 'enforceTransactionOrigin' | 'executeWithMiddleware' | 'facade' | 'formulaFaultSink' | 'formulaOptionLabels' | 'getDriver' | 'getSchema' | 'hasHooksFor' | 'homeAmountServing' | 'inAfterAbortUnit' | 'invalidateOrganizationProbe' | 'logger' | 'masterDetailHeadersCallerReads' | 'mediaValueShapeStrictFor' | 'opensAfterAbortUnit' | 'permissionResolution' | 'persistSecretRows' | 'priorMasterIdsCallerReads' | 'projectHomeAmountsOntoPatch' | 'publishBulkDataEvent' | 'publishDataEvent' | 'readUpdatePriorRow' | 'realtimeService' | 'recomputeSummaries' | 'refuseEmptyPasswordFields' | 'relatedSchemaOf' | 'releaseSecretHandles' | 'resolveFormulaPermissions' | 'resolveFormulaRelated' | 'resolveMasterDetailParent' | 'resolveMasterDetailParents' | 'resolveEnginePosture' | 'resolveObjectName' | 'resolveOptionPermissions' | 'resolvePredicateRelated' | 'settleMasterDetailLanding' | 'summaryDescriptorsReadByRules' | 'summaryForeignKeyColumns' | 'triggerHooks' | 'update' | 'updateByIdExpecting' | 'validationMessageContext' | 'valueShapeStrictFor' | 'withResolvedWhere'>, object: string, data: any, options?: EngineUpdateOptions & WriteObservabilityOptions & UpdatePreconditionOptions & UpdateIncrementOptions): Promise<Record<string, any> | number | null> {
      object = this.resolveObjectName(object);
      // [#22782, #34412] An aborting `afterUpdate`, or a refusal after a `beforeUpdate` hook's
      // `ctx.api` write, rolls this write back with it — see `opensAfterAbortUnit`.
@@ -198,7 +199,7 @@ export class UpdateFacet {
      // the conditional write whose 0-row answer is `ConcurrentUpdateError`.
      // Everything the unit exists for — the `before*` hooks' `ctx.api` writes,
      // the row, the `after*` chain — runs inside the executor.
-     const ownUnit = this.opensAfterAbortUnit('afterUpdate', object, options?.context);
+     let ownUnit = this.opensAfterAbortUnit('afterUpdate', object, options?.context);
      const inOwnUnit = <T>(body: () => Promise<T>): (() => Promise<T>) =>
        ownUnit ? () => this.inAfterAbortUnit(body) : body;
      this.logger.debug('Update operation starting', { object });
@@ -291,6 +292,17 @@ export class UpdateFacet {
        options as EngineUpdateDispatchInput | undefined,
      );
      const id: any = dispatch.kind === 'by-id' ? dispatch.id : undefined;
+
+     // [#44246] The caller's `increment`, judged before anything runs. The new
+     // number then goes into the write's data under its own field, so everything
+     // that judges a written field judges this one: from an unlocked read here,
+     // for the middleware chain, and again on the locked row inside the unit
+     // (`update-increment.ts`).
+     const increment = judgeCallerIncrement(object, options?.increment, dispatch.kind === 'by-id', data, this._registry.getObject(object), driver);
+     if (increment) {
+       ownUnit = incrementOpensUnit(hooksAndFunctionsHost.of(this.facade), object, options?.context) || ownUnit;
+       data = { ...data, ...provisionalAmounts(increment, await this.readUpdatePriorRow(object, id, options?.context)) };
+     }
 
      const opCtx: OperationContext = {
        object,
@@ -604,6 +616,18 @@ export class UpdateFacet {
        // schema, and ONE lookup answering both is one fact rather than two that
        // can drift.
        const updateSchema = this._registry.getObject(object);
+       // [#44246] The row, locked until this write's unit ends, and the numbers
+       // settled on it. They replace the provisional ones in the payload and in
+       // the caller's snapshot, which the read-only strips compare it with.
+       let lockedRow: Record<string, unknown> | null = null;
+       let settledIncrement: Record<string, unknown> | undefined;
+       if (increment) {
+         lockedRow = await this.readUpdatePriorRow(object, id, opCtx.context, { ...opCtx.options, lockRows: true }, opCtx.driverTenantScopeCheck);
+         if (!lockedRow) throw recordNotFoundError(object, id, opCtx.context);
+         settledIncrement = settleIncrement(object, id, increment, lockedRow, updateSchema, this.validationMessageContext(object, opCtx.context));
+         opCtx.data = { ...(opCtx.data as Record<string, unknown>), ...settledIncrement };
+         Object.assign(suppliedValues, settledIncrement);
+       }
        // [#24619] The stored computed fields ({@link planStoredExpressions})
        // and how their expressions are served — the write's own permission
        // resolution and the read path's one hop, under this write's context.
@@ -943,7 +967,7 @@ export class UpdateFacet {
            // [#22445] Through {@link readUpdatePriorRow}, the ONE spelling of
            // this read, which the `update`-mode preview reads its stored row
            // with too — so the preview and this write judge one image.
-           priorRecord = await this.readUpdatePriorRow(object, id, opCtx.context, hookContext.input.options, opCtx.driverTenantScopeCheck);
+           priorRecord = lockedRow ?? await this.readUpdatePriorRow(object, id, opCtx.context, hookContext.input.options, opCtx.driverTenantScopeCheck);
            // ── [#7867] The not-found gate ──────────────────────────────────
            //
            // A by-id update whose id names no row was a SILENT NO-OP that
@@ -1017,6 +1041,9 @@ export class UpdateFacet {
            // rethrows the original error untouched on every other path.
            await dispatchHooksExplainingWithheldReadonly(readonlyHiddenFromHooks, 'beforeUpdate',
              () => this.triggerHooks('beforeUpdate', hookContext));
+           if (increment && this.hasHooksFor('beforeUpdate', object)) {
+             assertRowNotMovedByHook(object, increment, lockedRow!, await this.readUpdatePriorRow(object, id, opCtx.context, hookContext.input.options, opCtx.driverTenantScopeCheck));
+           }
            // The retired lever, refused. Everything above — `previous`, and
            // below it the `readonlyWhen` strip and every validation rule — was
            // computed against the row the ladder chose.
@@ -1703,6 +1730,8 @@ export class UpdateFacet {
                    hookContext.input.data = stripReadonlyFields(readonlyUpdateSubject as any, preRo, judgedSupplied, this.logger, { preserveAudit: opCtx.context?.preserveAudit === true, addressKey: idAddressesThisRow ? 'id' : undefined, strictReadonlyWrites, hookWrittenKeys, referentialClear }) as any;
                    reportDroppedFields(preRo, hookContext.input.data as Record<string, unknown>, 'readonly');
                }
+               // [#44246] Both strips are done: every increment is still there, as settled.
+               if (settledIncrement) assertIncrementKept(object, settledIncrement, hookContext.input.data as Record<string, unknown>, updateSchema);
                // [#34746] Both strips are done: did they take everything the
                // caller sent? Asked here, before any later pass adds a key.
                // So is an external row's payload that holds its number key alone:
@@ -1908,6 +1937,8 @@ export class UpdateFacet {
                    // fetch. Nothing reaches the driver, so no stamp lands.
                    result = noOpUpdate
                      ? { ...priorRecord }
+                     : increment
+                     ? await writeIncrement(driver, object, hookContext.input.id as string, increment, columns, precondition, driverOptions)
                      : precondition && Object.keys(precondition).length > 0
                      ? await this.updateByIdExpecting(driver, object, hookContext.input.id, columns, precondition, driverOptions)
                      : await driver.update(object, hookContext.input.id as string, columns, driverOptions);

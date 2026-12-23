@@ -471,6 +471,7 @@
     "TransportSendResult": "src/contracts/email-service.ts#TransportSendResult (interface)",
     "UNMATCHED_ROUTE_PATTERN": "src/contracts/http-server.ts#UNMATCHED_ROUTE_PATTERN (const)",
     "Unsubscribe": "src/contracts/cluster-service.ts#Unsubscribe (type)",
+    "UpdateIncrementOptions": "src/contracts/data-engine.ts#UpdateIncrementOptions (interface)",
     "UpdatePreconditionOptions": "src/contracts/data-engine.ts#UpdatePreconditionOptions (interface)",
     "UpdatePreconditionValue": "src/contracts/data-engine.ts#UpdatePreconditionValue (type)",
     "UploadArtifactInput": "src/contracts/package-service.ts#UploadArtifactInput (interface)",

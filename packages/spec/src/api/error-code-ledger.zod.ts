@@ -988,6 +988,11 @@ export const ERROR_CODE_LEDGER = {
     // `hook-target-rebind-errors.ts`), during a write the dispatcher is
     // serving. Same #8087-gate family.
     'ERR_HOOK_TARGET_REBIND',
+    // [#44246] A by-id update's `increment` would take a number past the bound
+    // the caller gave ("take 3 if there are 3" found 2): 409, nothing written
+    // (`IncrementOutOfBoundsError`). Not CONCURRENT_UPDATE: repeating that call
+    // helps, repeating this one does not until the record changes.
+    'INCREMENT_OUT_OF_BOUNDS',
     // [ADR-0144 Open item 4] A write would store a `record`-mode amount
     // declaring `homeAmount`, and the organization has no usable home currency:
     // `localization.currency` is unset (or holds no ISO 4217 code). 400; the
