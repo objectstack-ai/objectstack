@@ -24,7 +24,7 @@
 
 import * as React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, cleanup, waitFor, act, fireEvent } from '@testing-library/react';
+import { render, cleanup, waitFor, fireEvent } from '@testing-library/react';
 import { formatDimensionValue } from '@object-ui/core';
 import { DatasetWidget } from '../DatasetWidget';
 import { ObjectPivotTable } from '../ObjectPivotTable';
@@ -123,14 +123,6 @@ function renderDatasetPivot(rows: Row[], widget: Row = {}) {
   ).container;
 }
 
-/** The dimension metadata read has answered and been drawn. */
-const metadataDrawn = async () => {
-  await waitFor(() => expect(fetch).toHaveBeenCalledWith('/api/v1/meta/object/showcase_task', expect.anything()));
-  await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 20));
-  });
-};
-
 describe('dataset pivot — declared option order (objectstack#42846)', () => {
   it('orders the rows and the columns, then undeclared values, then the empty bucket', async () => {
     const c = renderDatasetPivot(ROWS);
@@ -167,7 +159,8 @@ describe('dataset pivot — declared option order (objectstack#42846)', () => {
   it('CONTROL — an authored options.sortBy keeps the order the dataset answered', async () => {
     const byCount = [...ROWS].reverse();
     const c = renderDatasetPivot(byCount, { options: { sortBy: 'task_count', sortOrder: 'desc' } });
-    await metadataDrawn();
+    // `To Do` is the option's label: the metadata, and the order it declares, are drawn.
+    await waitFor(() => expect(rowLabels(c)).toContain('To Do'));
     expect(rowLabels(c)).toEqual(['To Do', 'legacy', 'Done', 'Backlog', EMPTY]);
     expect(headers(c, 1)).toEqual(['High', 'Low', 'Medium', EMPTY]);
   });
@@ -180,7 +173,8 @@ describe('dataset pivot — declared option order (objectstack#42846)', () => {
       ],
       { dimensions: ['area', 'priority'] },
     );
-    await metadataDrawn();
+    // The column's label comes from the same metadata read, so it has been drawn.
+    await waitFor(() => expect(headers(c, 1)).toEqual(['Low']));
     expect(rowLabels(c)).toEqual(['platform', 'billing']);
   });
 });

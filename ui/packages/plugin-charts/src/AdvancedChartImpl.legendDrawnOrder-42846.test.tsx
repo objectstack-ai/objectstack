@@ -19,7 +19,7 @@
 
 import React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, cleanup, act } from '@testing-library/react';
+import { render, cleanup, waitFor } from '@testing-library/react';
 
 // Recharts' ResponsiveContainer measures via ResizeObserver, which reports 0×0
 // under the headless DOM, so nothing paints. Fix its size.
@@ -35,9 +35,6 @@ vi.mock('recharts', async () => {
 import AdvancedChartImpl from './AdvancedChartImpl';
 
 afterEach(cleanup);
-
-// The legend re-renders off a store update its marks make from a layout effect.
-const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 60)); });
 
 const DRAWN = ['Low', 'Medium', 'High', 'Urgent'];
 
@@ -70,8 +67,7 @@ describe('AdvancedChartImpl — the legend follows the drawn order (objectstack#
         isAnimationActive={false}
       />,
     );
-    await settle();
-    expect(legendNames(container)).toEqual(DRAWN);
+    await waitFor(() => expect(legendNames(container)).toEqual(DRAWN));
   });
 
   it.each(['bar', 'line', 'area', 'radar'] as const)('%s lists its series in declared order', async (chartType) => {
@@ -86,8 +82,7 @@ describe('AdvancedChartImpl — the legend follows the drawn order (objectstack#
         isAnimationActive={false}
       />,
     );
-    await settle();
-    expect(legendNames(container)).toEqual(DRAWN);
+    await waitFor(() => expect(legendNames(container)).toEqual(DRAWN));
   });
 
   it('combo lists its series in declared order', async () => {
@@ -102,7 +97,6 @@ describe('AdvancedChartImpl — the legend follows the drawn order (objectstack#
         isAnimationActive={false}
       />,
     );
-    await settle();
-    expect(legendNames(container)).toEqual(DRAWN);
+    await waitFor(() => expect(legendNames(container)).toEqual(DRAWN));
   });
 });
