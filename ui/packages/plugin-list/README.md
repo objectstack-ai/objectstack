@@ -104,6 +104,13 @@ import { ListView } from '@object-ui/plugin-list';
 />
 ```
 
+Each entry may also carry `label`, a heading drawn beside every group's value,
+and `nullLabel`, the name of the group with no value; each is a string or an
+inline locale map. The grid's group headers, the gallery's section headers and
+the kanban's swimlanes (which take the entry that names the swimlane field) all
+draw them. Without them the grid shows the field's label and "Empty", the gallery
+the value alone and "(empty)", and the kanban the value alone and "Uncategorized".
+
 Shorthand: a single field name, the shape the visual view-config UI emits. It is
 normalized internally into the `GroupingConfig` above — an alternative to the
 block before it, never a second view rendered beside it.

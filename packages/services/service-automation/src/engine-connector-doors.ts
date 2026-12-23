@@ -33,10 +33,9 @@ import type {
 import type { FlowParsed } from '@objectstack/spec/automation';
 import { API_TRIGGER_SECRET_REF_KEY, apiTriggerSecretRefOf } from '@objectstack/spec/automation';
 import { PackageScopedNameRefusedError } from '@objectstack/core';
-import type { PackageScopedRefusal } from '@objectstack/objectql';
 import { FlowCredentialUnresolvableError } from './flow-credential-channel.js';
 import { FLOW_HOOK_SECRET_KEY, flowCredentialClassLabel, flowCredentialPositions } from './flow-credential-projection.js';
-import { isSlotKeySpelling, type FlowSlotTable } from './flow-slots.js';
+import type { FlowSlotsModule } from './engine-flow-slots.js';
 import { defaultEnvCredentialResolver, type CredentialResolver } from './credential-resolver.js';
 import type { AutomationEngineOptions } from './engine-run-log.js';
 import type {
@@ -53,6 +52,8 @@ type ConnectorPullSource = (request: ConnectorSourcePullRequest) => Promise<Conn
 export class ConnectorDoorsModule {
     /** [#20790] The write-only flow credential channel — see `AutomationEngine#setFlowCredentialSource`. */
     private flowCredentialSource?: FlowCredentialSource;
+    /** Does any package's flow of this name hold the position? Asked only while a registration's slot is not known. */
+    private heldForAnyPackage?: FlowCredentialSource['holds'];
     /** [#20281 stage ③] The connector sync executor — see `AutomationEngine#setConnectorPullSource`. */
     private connectorPullSource?: ConnectorPullSource;
     /** [#27237] The connector credential door — see `AutomationEngine#setConnectorCredentialDoor`. */
@@ -64,15 +65,14 @@ export class ConnectorDoorsModule {
 
     /**
      * @param options the engine's construction options; only `credentialResolver` is read.
-     * @param flowSlots the engine's slot table, read when a door asks it.
+     * @param slots the engine's slots module, read when a door asks it: the slot table, the package whose stored
+     *   flow a slot holds, and the refusal of a bare name two packages hold.
      * @param flows the engine's registered flows, read when a door asks them.
-     * @param sharedFlowNameRefusal the refusal the engine answers for a bare name two packages hold.
      */
     constructor(
         options: Pick<AutomationEngineOptions, 'credentialResolver'> | undefined,
-        private readonly flowSlots: () => FlowSlotTable,
+        private readonly slots: () => Pick<FlowSlotsModule, 'readFlowSlots' | 'storedFlowPackage' | 'sharedFlowNameRefusal'>,
         private readonly flows: () => ReadonlyMap<string, FlowParsed>,
-        private readonly sharedFlowNameRefusal: (name: string, callerPackageId: string | null) => PackageScopedRefusal,
     ) {
         this.credentialResolver = options?.credentialResolver ?? defaultEnvCredentialResolver;
     }
@@ -84,22 +84,23 @@ export class ConnectorDoorsModule {
         // bare name two packages hold names neither flow, so it is refused
         // (409, naming both), as at every bare door.
         const at = (key: string): [string, string | undefined] => {
-            const flowSlots = this.flowSlots();
+            const flowSlots = this.slots().readFlowSlots();
             const slot = flowSlots.slot(key);
             if (!slot) {
                 if (flowSlots.isShared(key)) {
-                    throw new PackageScopedNameRefusedError(this.sharedFlowNameRefusal(key, null));
+                    throw new PackageScopedNameRefusedError(this.slots().sharedFlowNameRefusal(key, null));
                 }
                 return [key, undefined];
             }
             if (!flowSlots.isShared(slot.name)) return [slot.name, undefined];
-            return [slot.name, slot.packageId ?? ''];
+            // A flow a package stores can sit in the slot no package names.
+            return [slot.name, slot.packageId ?? this.slots().storedFlowPackage(key) ?? ''];
         };
         // [S3] A source that does not answer by package is never asked for a
         // slot of a shared name: it fails closed, naming the slot.
         const scoped = source?.readsByPackage === true;
         const unscopedRefusal = (name: string, flowPackage: string) => {
-            const others = this.flowSlots().slotsOf(name)
+            const others = this.slots().readFlowSlots().slotsOf(name)
                 .map((slot) => slot.packageId ?? '')
                 .filter((packageId) => packageId !== flowPackage);
             return new FlowCredentialUnresolvableError(
@@ -110,6 +111,7 @@ export class ConnectorDoorsModule {
                     + 'package (FlowCredentialSource.readsByPackage).',
             );
         };
+        this.heldForAnyPackage = source && ((name, nodeId, key) => source.holds(name, nodeId, key));
         this.flowCredentialSource = source && {
             readsByPackage: true,
             holds: (key, nodeId, credentialKey) => {
@@ -246,9 +248,10 @@ export class ConnectorDoorsModule {
 
     /** `AutomationEngine#flowCredentialHoldings`; the method's docblock there is its contract. */
     flowCredentialHoldings(name: string): FlowCredentialHolding[] {
-        // [#31696] By name: a slot key is no flow's name, and a name two
-        // packages hold names neither flow (no slot is filed under it).
-        if (isSlotKeySpelling(name)) return [];
+        // [#31696] By name, or by the key of one slot of a name two packages
+        // hold (the clone door, for the flow its address names). The bare
+        // shared name names neither flow, and a key no slot is filed under
+        // names none: no body is filed under either.
         const flow = this.flows().get(name);
         if (!flow) return [];
         const out: FlowCredentialHolding[] = [];
@@ -331,7 +334,12 @@ export class ConnectorDoorsModule {
         if (!source || startNodeId === undefined) {
             return literal === undefined ? undefined : async () => literal;
         }
-        if (literal === undefined && !source.holds(flowName, startNodeId, FLOW_HOOK_SECRET_KEY)) return undefined;
+        // A registration is judged by the bare name, before its slot is known.
+        // Under a name two packages hold, that some package holds a secret lets
+        // it through; the slot's own arming asks again, for its package.
+        const slots = this.slots().readFlowSlots();
+        const holds = slots.slot(flowName) === undefined && slots.isShared(flowName) ? this.heldForAnyPackage! : source.holds;
+        if (literal === undefined && !holds(flowName, startNodeId, FLOW_HOOK_SECRET_KEY)) return undefined;
         return async () => {
             if (literal !== undefined && !source.holds(flowName, startNodeId, FLOW_HOOK_SECRET_KEY)) return literal;
             return (await source.resolve(flowName, startNodeId, FLOW_HOOK_SECRET_KEY)) ?? literal;
