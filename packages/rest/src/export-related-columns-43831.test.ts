@@ -289,6 +289,7 @@ describe('[#43831] a dotted name that is no related column is a 400 before anyth
     ['a user field', 'owner_user.name'],
     ['a lookup at the user object', 'approver.name'],
     ['two relationships', 'account.parent_account.name'],
+    ['a path past the related field', 'account.industry.label'],
     ['a related reference', 'account.parent_account'],
     ['a field that is no reference', 'name.length'],
     ['an undeclared lookup', 'acount.industry'],
