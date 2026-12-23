@@ -246,21 +246,39 @@ describe('ExtensionSignUpBoot (#42788)', () => {
     });
   });
 
-  it.each<[string, string | undefined, boolean]>([
-    ['of the package that adds the field: kept', 'com.acme.invites', true],
-    ['that names no package: kept', undefined, true],
-    ['of a package that has nothing to do with the field: ignored', 'com.acme.other', false],
-  ])('a rule that reads another package\'s field, with a hook %s', async (_what, hookOf, kept) => {
+  it.each<[string, { packageId?: string; object: string }, boolean]>([
+    ['of the package that adds the field: kept', { packageId: 'com.acme.invites', object: 'sys_user' }, true],
+    ['of the package that adds the field, on every object: kept', { packageId: 'com.acme.invites', object: '*' }, true],
+    ['that names no package: kept', { object: 'sys_user' }, true],
+    ['of a third package, naming the object: kept', { packageId: 'com.acme.gate', object: 'sys_user' }, true],
+    ['of a third package, on every object: ignored', { packageId: 'com.acme.gate', object: '*' }, false],
+    ['of a third package, on another object: ignored', { packageId: 'com.acme.gate', object: 'acme_task' }, false],
+    ['of the platform\'s own: ignored', { packageId: 'com.objectstack.plugin-auth.user-locale-case', object: 'sys_user' }, false],
+  ])('a rule that reads another package\'s field, with a hook %s', async (_what, hook, kept) => {
     const { ql, judge, served, errors, warnings, extend } = boot({
       validations: [{ type: 'script', name: 'acme_rule', message: 'No', condition: { dialect: 'cel', source: "record.invite_status != 'accepted'" } }],
     });
     extend({ fields: { invite_status: { type: 'text', label: 'Invitation' } } }, 'com.acme.invites');
-    ql.registerHook('beforeInsert', async () => {}, { object: 'sys_user', ...(hookOf ? { packageId: hookOf } : {}) });
+    ql.registerHook('beforeInsert', async () => {}, hook);
     await judge.settle({ beforeSchemaSync: false });
     judge.report();
     expect((served().validations ?? []).map((v: any) => v.name)).toEqual(kept ? ['acme_rule'] : []);
     expect(errors).toHaveLength(kept ? 0 : 1);
     expect(warnings).toHaveLength(kept ? 1 : 0);
+  });
+
+  it('keeps a rule on an added field that a hook declared by a third package may fill', async () => {
+    const { ql, judge, served, warnings } = boot({
+      ...code(), validations: [{ type: 'script', name: 'acme_rule', message: 'No', condition: { dialect: 'cel', source: 'isBlank(record.acme_code)' } }],
+    });
+    ql.registry.installPackage({
+      id: 'com.acme.gate', name: 'Gate', version: '1.0.0', type: 'plugin',
+      hooks: [{ name: 'gate', object: 'sys_user', events: ['beforeInsert'] }],
+    } as never, 'code');
+    await judge.settle({ beforeSchemaSync: false });
+    judge.report();
+    expect((served().validations ?? []).map((v: any) => v.name)).toEqual(['acme_rule']);
+    expect(warnings).toHaveLength(1);
   });
 
   it('keeps ignoring what trying found when another package arrives or the same one is registered again', async () => {

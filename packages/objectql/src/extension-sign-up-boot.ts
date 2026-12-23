@@ -37,8 +37,10 @@
  * up: only the company's addresses, only one sign-in method. So a rule is
  * ignored only when all it reads is the same on every new row: fields that
  * extensions add, with a fixed default or none, and that no `beforeInsert` hook
- * of their package may fill. One that reads a column of the object, the person
- * signed in or the time is kept, with a warning.
+ * may fill: none of the package that adds the field, and none of any other
+ * package that names the object. The platform's own hooks do not count, because
+ * they fill the platform's own columns. A rule that reads a column of the
+ * object, the person signed in or the time is kept, with a warning.
  *
  * ## When
  *
@@ -471,13 +473,31 @@ export class ExtensionSignUpBoot {
   private beforeInsertHooksOf(entry: Entry): unknown[] {
     const { registry } = this.ql;
     const declared = listOf(((entry.packageId === undefined ? undefined : registry.getPackage(entry.packageId)) as { manifest?: { hooks?: unknown } } | undefined)?.manifest?.hooks);
-    const bound = (this.ql as unknown as { hooks: Map<string, HookEntry[]> }).hooks.get('beforeInsert') ?? [];
     return [
       ...declared,
-      ...bound
+      ...this.boundBeforeInsert()
         .filter((hook) => (hook.packageId === undefined ? hookNamesObject(hook, entry.object) : hook.packageId === entry.packageId && hookMatchesObject(hook, entry.object)))
         .map((hook) => ({ name: hook.hookName ?? 'registered in code', object: entry.object, events: ['beforeInsert'] })),
     ];
+  }
+
+  /**
+   * Whether any package but the object's own has a `beforeInsert` hook that
+   * names the object, declared or registered in code. Which fields it fills
+   * cannot be seen.
+   */
+  private isHookedByName(object: string): boolean {
+    const { registry } = this.ql;
+    const owner = registry.getObjectOwner(object)?.packageId;
+    // The platform binds each of its hooks under an id below its package's.
+    const isOwn = (id: string | undefined): boolean => id !== undefined && owner !== undefined && (id === owner || id.startsWith(`${owner}.`));
+    return this.boundBeforeInsert().some((hook) => !isOwn(hook.packageId) && hookNamesObject(hook, object))
+      || registry.getAllPackages().some(({ manifest }) => !isOwn(manifest.id) && listOf((manifest as { hooks?: unknown }).hooks).some((hook) =>
+        isRecord(hook) && listOf(hook.events).includes('beforeInsert') && [hook.object].flat().includes(object)));
+  }
+
+  private boundBeforeInsert(): readonly HookEntry[] {
+    return (this.ql as unknown as { hooks: Map<string, HookEntry[]> }).hooks.get('beforeInsert') ?? [];
   }
 
   // ── Loaded or not ────────────────────────────────────────────────────
@@ -645,8 +665,9 @@ export class ExtensionSignUpBoot {
     // The library may write any column of the object, on one way in or another.
     if (fieldEntries(this.ownerOf(object)).some(([name]) => name === field)) return false;
     const declaring = entries.filter((entry) => fieldEntries(entry.original).some(([name]) => name === field));
-    // The preview runs no hook, and one of the package that adds the field may fill it differently for each person.
+    // The preview runs no hook, and one may fill the field differently for each person.
     if (declaring.some((entry) => this.beforeInsertHooksOf(entry).some((h) => judgesHook(h, object)))) return false;
+    if (declaring.length > 0 && this.isHookedByName(object)) return false;
     const body = declaring.length === 0 ? undefined : new Map(fieldEntries(declaring[declaring.length - 1]!.original)).get(field);
     // Not a field at all, so every read of it answers the same; or a column the platform adds and fills.
     if (body === undefined) return !fieldEntries(this.ql.registry.getObject(object)).some(([name]) => name === field);

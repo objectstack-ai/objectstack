@@ -204,7 +204,7 @@ describe('a rule or a limit that refuses only some people: it is kept, with a wa
     });
   }, 60_000);
 
-  it('only people another package\'s hook lets in may sign up', async () => {
+  it.each(['com.acme.invites', 'com.acme.gate'])('only people the hook of %s lets in may sign up', async (packageId) => {
     const packages = {
       'com.acme.invites': [{ extend: 'sys_user', fields: { invite_status: { type: 'text', label: 'Invitation' } } }],
       [APP]: [{ extend: 'sys_user', ...rule("record.invite_status != 'accepted'") }],
@@ -212,7 +212,7 @@ describe('a rule or a limit that refuses only some people: it is kept, with a wa
     const onStart: ServerOptions['onStart'] = (ql) => {
       ql.registerHook('beforeInsert', async (h: any) => {
         h.input.data.invite_status = h.input.data.email.startsWith('stranger') ? 'none' : 'accepted';
-      }, { object: 'sys_user', packageId: 'com.acme.invites' });
+      }, { object: 'sys_user', packageId });
     };
     await on({ packages, onStart }, async (server) => {
       kept(server, "'acme_rule'");

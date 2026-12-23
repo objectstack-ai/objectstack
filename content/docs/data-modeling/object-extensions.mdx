@@ -558,7 +558,7 @@ package is fixed:
 | The field has no column in the database yet | The field is not loaded, and neither are the rules, indexes and placements that read it |
 | The field has a column | The field, its data and its pages stay. Only the setting is ignored: `required`, `requiredWhen`, `storage.notNull` or the default. A `unique` field with a fixed default loses the default, or loses `unique` if it is also `storage.notNull` |
 | A unique index over the object's own fields, or a validation rule that refuses every new row | Only the index or the rule is ignored |
-| A validation rule that refuses the row the server tries, and reads something that differs between new rows: one of the object's own fields, a field that a `beforeInsert` hook of its package fills, the signed-in user or the time | The rule is kept, with a warning, because it may be there to decide who can sign up. If nobody can, change the rule |
+| A validation rule that refuses the row the server tries, and reads something that differs between new rows: one of the object's own fields, an added field that a `beforeInsert` hook may fill (one of the package that adds it, or one of any package that names the object), the signed-in user or the time | The rule is kept, with a warning, because it may be there to decide who can sign up. If nobody can, change the rule |
 | One of the object's own fields declared again | Served as declared, unless that stops every sign-up. Then only its display properties apply. A narrower limit, such as a shorter `maxLength`, may stop only some people, so it is kept, with a warning |
 
 Two things an earlier version may have left in the database are yours to clear, and the error
