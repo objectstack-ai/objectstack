@@ -33,10 +33,12 @@
  * throw it. The Setup door asks this before it asks for a confirmation or
  * ensures the app's pair, on a save and a dry run alike, so a refusal the
  * save would answer is answered first and leaves nothing behind (plugin-security's
- * agent-ceiling gate is the type's gate). Deleting the row is never judged:
- * the delete door runs no authoring gate.
+ * agent-ceiling gate is the type's gate). A grant the row adds on an object
+ * nothing defines is refused first, judged and written alike. Deleting the row
+ * is never judged: the delete door runs no authoring gate.
  */
 
+import { customizationBasePackageId } from '@objectstack/spec/kernel';
 import type { ProtocolHost } from './protocol-host.js';
 import { asPermissionSetAdjustmentWrite } from './protocol-permission-set-adjustment-judge.js';
 import { ProtocolDiffDeleteLoadFacet } from './protocol-diff-delete-load.js';
@@ -82,7 +84,25 @@ export interface PermissionSetAdjustmentWriteOutcome {
  * method forwards to), so each records its refusal audit as that door does.
  */
 export type PermissionSetAdjustmentWriteHost = Pick<ProtocolHost,
-    'saveMetaItem' | 'deleteMetaItemUnaudited' | 'recordMetadataAudit' | 'runAuthoringGate' | 'authoringChannel'>;
+    'saveMetaItem' | 'deleteMetaItemUnaudited' | 'recordMetadataAudit' | 'runAuthoringGate' | 'authoringChannel'
+    | 'readMetaItem' | 'unknownGrantObjectSaveRefusal'>;
+
+/**
+ * The objects the stored adjustment row already carries a cell for. The app's
+ * set is read without them, and the rule for a grant already held is the same
+ * for both: an object that has gone since is not this write's to answer for.
+ */
+async function storedAdjustmentObjects(
+    host: Pick<PermissionSetAdjustmentWriteHost, 'readMetaItem'>, name: string, packageId: string,
+): Promise<string[]> {
+    try {
+        const stored = (await host.readMetaItem({ type: PERMISSION_EXTENSION_TYPE, name, packageId }))?.item as { objects?: unknown } | undefined;
+        return stored?.objects && typeof stored.objects === 'object' ? Object.keys(stored.objects) : [];
+    } catch (error) {
+        if ((error as { status?: unknown } | null)?.status === 404) return [];
+        throw error;
+    }
+}
 
 /** The body of `ObjectStackProtocolImplementation#writePermissionSetAdjustment`; the method's docblock there points here. */
 export async function writePermissionSetAdjustment(
@@ -90,6 +110,17 @@ export async function writePermissionSetAdjustment(
     request: PermissionSetAdjustmentWriteRequest,
 ): Promise<PermissionSetAdjustmentWriteOutcome> {
     const { name, packageId, item, parentVersion, note, actor, userTextLocales } = request;
+    if (item !== null) {
+        // [#42847] A grant on an object nothing defines, refused as the save of
+        // a permission set refuses it. Judged as the app's set, by the app's
+        // package: what the set in force already grants on, the app's and the
+        // stored adjustment's, is not this write's.
+        const grantRefusal = await this.unknownGrantObjectSaveRefusal(
+            'permission', item, name, undefined, undefined, 'save',
+            await storedAdjustmentObjects(this, name, packageId), customizationBasePackageId(packageId),
+        );
+        if (grantRefusal) throw grantRefusal;
+    }
     if (request.judgeOnly === true) {
         // The gate the save asks (`protocol-save.ts`), on the row the save
         // would store, with nothing written; a deletion is never judged.

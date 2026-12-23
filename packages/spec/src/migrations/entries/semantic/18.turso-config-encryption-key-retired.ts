@@ -29,7 +29,7 @@ export const entry: SemanticMigration = {
     + 'an AI author still writes, so it is retired instead: a retiredKey() tombstone on the spec contract, '
     + 'a z.never() tombstone on the driver mirror and a constructor refusal in every mode, one text at all '
     + 'three. The D2 conversion turso-config-encryption-key-removed strips it from stored rows, built '
-    + 'artifacts and os migrate meta --from 17 output only where that changes nothing: an unset value, '
+    + 'artifacts and os migrate meta output only where that changes nothing: an unset value, '
     + 'which every loader dropped, or a key beside a remote url, which the driver dropped. A non-empty key '
     + 'beside a local url is left: that operator believed the file encrypted, and whether to accept a '
     + 'plaintext file, move it to an encrypted volume or move the data to a remote database is intent no '
@@ -38,7 +38,7 @@ export const entry: SemanticMigration = {
     + 'on this tree at the change: no example, template, CLI scaffold, published skill, host default or '
     + 'environment variable authors the key. ADR-0049 / ADR-0087 / ADR-0112.',
   acceptanceCriteria:
-    'Run os migrate meta --from 17 and apply its edits; then validate every stack and re-save every turso '
+    'Run os migrate meta --from 18.0 (--from 17 for an app still on 17.x) and apply its edits; then validate every stack and re-save every turso '
     + 'datasource: os validate or defineStack, and a save or test connection through the datasource admin '
     + 'service, report any encryptionKey left at config.encryptionKey. Delete each one, and where a local '
     + 'file must be encrypted at rest, put it on an encrypted disk or volume or move the data to a remote '

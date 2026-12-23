@@ -3,7 +3,9 @@
 /**
  * [#15784] When a membership ends, the session's claim on that organization
  * ends with it — the COURTESY half of #15409's ruling. The same event revokes
- * the person's API keys of that organization (see "The keys" below).
+ * the person's API keys of that organization (see "The keys" below), and ends
+ * their calendar links and AI client connections there
+ * (`membership-ended-access-revocation.ts`).
  *
  * ## ⛔ This is not the enforcement, and must never be treated as one
  *
@@ -111,9 +113,11 @@
  * reported at `error`, unlike the session half: no later check makes up for it.
  */
 
+import type { IDataEngine } from '@objectstack/spec/contracts';
 import { SystemObjectName } from '@objectstack/spec/system';
 import { authSystemWriteContext } from './auth-actor-attribution.js';
 import { walkByKey } from './forced-reset-revocation.js';
+import { endLinksAndConnectionsOfEndedMembership } from './membership-ended-access-revocation.js';
 
 /**
  * The `revoke_reason` a session ended by a membership removal records.
@@ -467,7 +471,8 @@ export async function revokeApiKeysOfEndedMembership(
 
 /**
  * Bind the trigger to an ObjectQL engine: each ended membership revokes the
- * person's API keys of that organization, then ends their sessions' claim on it.
+ * person's API keys of that organization, ends their calendar links and AI
+ * client connections there, then ends their sessions' claim on it.
  *
  * TWO hooks, because the census measured two ways a membership ends:
  *
@@ -480,7 +485,7 @@ export async function revokeApiKeysOfEndedMembership(
  *
  * Both are AFTER hooks on purpose: a membership the platform refused to remove
  * (`last-admin-guard`'s `beforeDelete` at priority 20) must not have its
- * sessions or keys touched.
+ * sessions, keys, links or connections touched.
  *
  * Idempotent per package, like the sibling guards: a caller re-binding after a
  * hot reload runs `unregisterHooksByPackage(packageId)` first.
@@ -494,6 +499,7 @@ export function registerMembershipEndedSessionTrigger(
 
   const onEnded = async (ended: EndedMembership): Promise<void> => {
     await revokeApiKeysOfEndedMembership(engine, ended, { logger });
+    await endLinksAndConnectionsOfEndedMembership(engine as unknown as IDataEngine, ended, { logger });
     await endSessionClaimsForEndedMembership(engine, ended, { logger, maxSessionScan });
   };
 
@@ -541,7 +547,7 @@ export function registerMembershipEndedSessionTrigger(
 
   logger?.info?.(
     '[MembershipEndedSession] membership-ended session trigger registered on sys_member '
-      + '(delete + organization re-point): it revokes the API keys of the organization and ends the '
-      + 'sessions\' claim on it. The per-request membership check remains the enforcement.',
+      + '(delete + organization re-point): it revokes the API keys of the organization, ends the '
+      + 'calendar links and AI client connections made in it, and ends the sessions\' claim on it. The per-request membership check remains the enforcement.',
   );
 }

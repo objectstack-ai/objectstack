@@ -214,6 +214,8 @@ const de = {
     noPermissionToEdit: "Sie haben keine Berechtigung, „{{object}}“-Datensätze zu bearbeiten. Die Felder sind schreibgeschützt.",
     noPermissionToEditRecord: "Sie haben keine Berechtigung, diesen Datensatz zu bearbeiten. Die Felder sind schreibgeschützt.",
     submitFailed: "Speichern fehlgeschlagen. Bitte versuchen Sie es erneut.",
+    environmentStarting: "Die Umgebung wird gerade gestartet, daher wurde dieser Speichervorgang nicht übermittelt. Alle Ihre Eingaben sind noch da. Klicken Sie in Kürze erneut auf „{{button}}“.",
+    environmentStartingNoButton: "Die Umgebung wird gerade gestartet, daher wurde dieser Speichervorgang nicht übermittelt. Ihre Eingabe ist noch da. Versuchen Sie es in Kürze erneut.",
     noPermissionToOpenRecord: "Sie haben keinen Zugriff auf diesen Datensatz.",
     recordNotFoundOrHidden: "Dieser Datensatz existiert nicht, oder Sie haben keinen Zugriff darauf.",
     openRecordFailed: "Der Datensatz konnte nicht geöffnet werden. Bitte versuchen Sie es erneut.",
@@ -4679,6 +4681,7 @@ const de = {
     redirectPending: "Weiterleitung…",
     loading: "Formular wird geladen…",
     requiredFields: "Pflichtfelder: {{fields}}",
+    unavailable: "Dieses Formular existiert nicht oder nimmt keine Antworten mehr entgegen.",
   },
   effectiveAccess: {
     title: 'Wirksame Berechtigungssätze',

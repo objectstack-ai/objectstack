@@ -216,6 +216,8 @@ const pt = {
     noPermissionToEdit: "Você não tem permissão para editar registros de {{object}}. Os campos são somente leitura.",
     noPermissionToEditRecord: "Você não tem permissão para editar este registro. Os campos são somente leitura.",
     submitFailed: "Não foi possível salvar. Tente novamente.",
+    environmentStarting: "O ambiente está sendo iniciado, por isso este salvamento não foi enviado. Tudo o que você preencheu continua aqui. Clique em “{{button}}” novamente em instantes.",
+    environmentStartingNoButton: "O ambiente está sendo iniciado, por isso este salvamento não foi enviado. O que você preencheu continua aqui. Tente novamente em instantes.",
     noPermissionToOpenRecord: "Você não tem acesso a este registro.",
     recordNotFoundOrHidden: "Este registro não existe ou você não tem acesso a ele.",
     openRecordFailed: "Não foi possível abrir este registro. Tente novamente.",
@@ -4766,6 +4768,7 @@ const pt = {
     redirectPending: "Redirecionando…",
     loading: "Carregando formulário…",
     requiredFields: "Campos obrigatórios: {{fields}}",
+    unavailable: "Este formulário não existe ou não aceita mais respostas.",
   },
   effectiveAccess: {
     title: 'Conjuntos de permissões efetivos',

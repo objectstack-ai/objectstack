@@ -216,6 +216,8 @@ const fr = {
     noPermissionToEdit: "Vous n'avez pas l'autorisation de modifier les enregistrements {{object}}. Les champs sont en lecture seule.",
     noPermissionToEditRecord: "Vous n'avez pas l'autorisation de modifier cet enregistrement. Les champs sont en lecture seule.",
     submitFailed: "Échec de l'enregistrement. Veuillez réessayer.",
+    environmentStarting: "L'environnement est en cours de démarrage : cet enregistrement n'a pas été envoyé. Tout ce que vous avez saisi est encore là. Cliquez à nouveau sur « {{button}} » dans un instant.",
+    environmentStartingNoButton: "L'environnement est en cours de démarrage : cet enregistrement n'a pas été envoyé. Votre saisie est encore là. Réessayez dans un instant.",
     noPermissionToOpenRecord: "Vous n'avez pas accès à cet enregistrement.",
     recordNotFoundOrHidden: "Cet enregistrement n'existe pas, ou vous n'y avez pas accès.",
     openRecordFailed: "Impossible d'ouvrir cet enregistrement. Veuillez réessayer.",
@@ -4767,6 +4769,7 @@ const fr = {
     redirectPending: "Redirection…",
     loading: "Chargement du formulaire…",
     requiredFields: "Champs obligatoires : {{fields}}",
+    unavailable: "Ce formulaire n’existe pas ou n’accepte plus de réponses.",
   },
   effectiveAccess: {
     title: 'Ensembles d’autorisations effectifs',

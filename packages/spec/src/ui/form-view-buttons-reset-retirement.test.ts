@@ -47,7 +47,7 @@ const D3_ID = 'ui-form-view-buttons-reset-retired';
 const FIRST_SENTENCE =
   '`view.form.buttons.reset` was removed in @objectstack/spec 18.3.0 (ADR-0049) — no form ever drew a reset '
   + 'button, and its label was never read.';
-const MIGRATE_SENTENCE = 'Run `os migrate meta --from 17` to list the mechanical edits for existing sources;';
+const MIGRATE_SENTENCE = 'Run `os migrate meta --from 18.2` to list the mechanical edits for existing sources;';
 
 type Issue = { code: string; path: PropertyKey[]; message: string };
 type Parse = { success: boolean; data?: unknown; error?: { issues: Issue[] } };

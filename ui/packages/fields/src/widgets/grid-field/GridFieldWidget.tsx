@@ -312,7 +312,7 @@ function CellAdornment({
   return (
     <div className="relative">
       {adornment && (
-        <span ref={inset.ref} className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">{adornment}</span>
+        <span ref={inset.ref} dir="auto" className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">{adornment}</span>
       )}
       {children(inset.insetClass)}
     </div>
@@ -1318,7 +1318,7 @@ function GridFieldBody({
                   style={{ minWidth: minWidthFor(c) }}
                   className={cn(
                     'px-3 py-2 text-xs font-medium text-muted-foreground whitespace-nowrap',
-                    isNumeric(c.type) ? 'text-right' : 'text-left',
+                    isNumeric(c.type) ? 'text-right' : 'text-start',
                   )}
                 >
                   {c.label || c.name}
@@ -1485,7 +1485,7 @@ function GridFieldBody({
     if (c.computed) {
       return (
         <span
-          className={cn('block px-2 text-sm tabular-nums', isNumeric(c.type) ? 'text-right' : 'text-left', (val == null || val === '') ? 'text-muted-foreground' : 'text-foreground')}
+          className={cn('block px-2 text-sm tabular-nums', isNumeric(c.type) ? 'text-right' : 'text-start', (val == null || val === '') ? 'text-muted-foreground' : 'text-foreground')}
           title={t('fields.grid.computed', { defaultValue: 'Computed' })}
           data-computed={c.name}
         >
@@ -1765,7 +1765,7 @@ function GridFieldBody({
                   key={c.name}
                   className={cn(
                     'px-2 py-2 text-xs font-medium text-muted-foreground whitespace-nowrap',
-                    isNumeric(c.type) ? 'text-right' : 'text-left',
+                    isNumeric(c.type) ? 'text-right' : 'text-start',
                   )}
                   style={widthStyle(c)}
                 >
