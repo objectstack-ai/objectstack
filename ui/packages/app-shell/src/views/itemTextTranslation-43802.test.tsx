@@ -29,12 +29,16 @@ vi.mock('../layout/designModeMenuSave', async (importOriginal) => ({
 }));
 
 import { commitStagedDashboard, DashboardEditPanel, type StagedDashboard } from './DashboardInPageEditor';
+import { ReportConfigPanel } from './ReportConfigPanel';
 import { commitStagedReport, type StagedReport } from './reportInPageEdit';
 import { planItemTexts, splitItemTexts, stagedTextLanguage, withItemTexts } from './itemTextTranslation';
 import { writtenLabel, type ServedLabelPair } from './metadata-admin/inspectors/servedLabel';
 import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
+import { ServedReportTextContext, servedReportTextOf, shownReportTexts, writtenReportTexts } from './studio-design/servedReportText';
 import { translationItemName } from './metadata-admin/translationItemWrite';
 
+// The panels read the dataset catalogue; the double stays up for the whole file.
+vi.stubGlobal('fetch', vi.fn(async () => new Response('[]', { headers: { 'content-type': 'application/json' } })));
 // The panel's Chinese texts, paid at collection.
 await loadStudioCatalogue('zh');
 
@@ -69,7 +73,7 @@ describe('splitItemTexts', () => {
     const edited = { ...AGING, label: '应收账龄', description: '逾期情况', columns: 6, widgets: [AGING.widgets[1], { ...CARD, title: '未结', type: 'bar' }] };
     expect(split(edited)).toEqual({
       body: { ...AGING, columns: 6, widgets: [AGING.widgets[1], { ...CARD, type: 'bar' }] },
-      edits: { label: '应收账龄', description: '逾期情况', widgets: { open_total: '未结' } },
+      edits: { label: '应收账龄', description: '逾期情况', widgets: { open_total: { title: '未结' } } },
     });
   });
 
@@ -134,7 +138,7 @@ describe('stagedTextLanguage', () => {
 describe('withItemTexts', () => {
   it('sets and drops texts, keeps the item\'s other keys, and answers null for no change', () => {
     const stored = { dashboards: { other: { label: '其他' }, aging: { label: '账龄', widgets: { overdue: { title: '逾期', description: '说明' } } } } };
-    expect(withItemTexts(stored, 'dashboard', 'aging', { label: null, widgets: { overdue: null, open_total: '未结' } })).toEqual({
+    expect(withItemTexts(stored, 'dashboard', 'aging', { label: null, widgets: { overdue: { title: null }, open_total: { title: '未结' } } })).toEqual({
       dashboards: { other: { label: '其他' }, aging: { widgets: { overdue: { description: '说明' }, open_total: { title: '未结' } } } },
     });
     expect(withItemTexts(stored, 'dashboard', 'aging', { label: '账龄' })).toBeNull();
@@ -239,17 +243,89 @@ describe('the commit of an installed app\'s report', () => {
   });
 });
 
+describe('a joined report’s block names', () => {
+  const OPEN = { name: 'open', label: 'Open', description: 'Not paid yet', type: 'summary', dataset: 'invoices', values: ['total'] };
+  const LATE = { name: 'late', label: 'Late', type: 'summary', dataset: 'invoices', values: ['total'] };
+  const JOINED = { name: 'aging', label: 'Receivables Aging', description: 'What is overdue', type: 'joined', blocks: [OPEN, LATE] };
+
+  it('are translations, by block name, and the other languages keep theirs', () => {
+    const edited = { ...JOINED, blocks: [{ ...LATE, label: '逾期', type: 'matrix' }, { ...OPEN, description: '尚未付款' }, { ...LATE, name: 'new', label: '新区块' }] };
+    expect(splitItemTexts({ opened: JOINED, edited, language: 'zh-CN', source: false })).toEqual({
+      body: { ...JOINED, blocks: [{ ...LATE, type: 'matrix' }, OPEN, { ...LATE, name: 'new', label: '新区块' }] },
+      edits: { blocks: { late: { label: '逾期' }, open: { description: '尚未付款' } } },
+    });
+    expect(splitItemTexts({ opened: JOINED, edited, language: 'en', source: true })).toEqual({ body: edited, edits: null });
+  });
+
+  it('are written under the report, and an emptied one is dropped', () => {
+    const stored = { reports: { aging: { label: '账龄', blocks: { open: { label: '未结' }, late: { label: '逾期' } } } } };
+    expect(withItemTexts(stored, 'report', 'aging', { blocks: { late: { label: null }, open: { description: '尚未付款' } } })).toEqual({
+      reports: { aging: { label: '账龄', blocks: { open: { label: '未结', description: '尚未付款' } } } },
+    });
+    expect(withItemTexts(stored, 'report', 'aging', { blocks: { late: { label: '逾期' } } })).toBeNull();
+  });
+
+  const SERVED = { ...JOINED, description: '逾期情况', blocks: [{ ...OPEN, label: '未结', description: '还没付' }, LATE] };
+  const served = servedReportTextOf(JOINED, SERVED, { routed: true });
+
+  it('are shown as their readers see them, and a text left alone stays the stored one', () => {
+    const shown = shownReportTexts(JOINED, served, 'zh-CN');
+    const [open, late] = shown.blocks as Array<Record<string, unknown>>;
+    expect([shown.label, shown.description, open.label, open.description, late.label, late.description]).toEqual([
+      'Receivables Aging', '逾期情况', '未结', '还没付', 'Late', undefined,
+    ]);
+    const written = (blocks: unknown[]) => writtenReportTexts(JOINED, { blocks }, served, 'zh-CN').blocks;
+    expect(written([open, late])).toEqual(JOINED.blocks);
+    // One text edited, a block moved, a block removed, a block added.
+    expect(written([{ ...late, label: '逾期' }, { name: 'new', label: '新区块' }])).toEqual([{ ...LATE, label: '逾期' }, { name: 'new', label: '新区块' }]);
+    // A block whose own name is edited keeps its stored texts.
+    expect(written([{ ...open, name: 'unpaid' }, late])).toEqual([{ ...OPEN, name: 'unpaid' }, LATE]);
+  });
+
+  it('typed in the panel, leave the stored names for the split', async () => {
+    const drafts: Array<Record<string, unknown>> = [];
+    function Host() {
+      const [draft, setDraft] = React.useState<Record<string, unknown>>(JOINED);
+      drafts.push(draft);
+      return (
+        <I18nProvider config={{ defaultLanguage: 'zh-CN', detectBrowserLanguage: false }} persistLanguage={false}>
+          <ServedReportTextContext.Provider value={served}>
+            <ReportConfigPanel open draft={draft} namesTranslated onPatch={(patch) => setDraft((d) => ({ ...d, ...patch }))} />
+          </ServedReportTextContext.Provider>
+        </I18nProvider>
+      );
+    }
+    render(<Host />);
+    fireEvent.change(screen.getByDisplayValue('逾期情况'), { target: { value: '逾期的款项' } });
+    fireEvent.click(screen.getByRole('button', { name: /— open/ }));
+    fireEvent.change(await screen.findByDisplayValue('未结'), { target: { value: '未付' } });
+    expect(await screen.findByDisplayValue('未付')).toBeInTheDocument();
+    expect(splitItemTexts({ opened: JOINED, edited: drafts.at(-1)!, language: 'zh-CN', source: false })).toEqual({
+      body: JOINED,
+      edits: { description: '逾期的款项', blocks: { open: { label: '未付' } } },
+    });
+  });
+});
+
 describe('the dashboard panel in a Chinese console', () => {
   const SERVED = { ...AGING, label: '应收账款账龄', description: '逾期情况', widgets: [{ ...CARD, title: '未结总额' }, AGING.widgets[1]] };
 
-  function Host({ namesTranslated = true, language = 'zh-CN' }: { namesTranslated?: boolean; language?: string }) {
-    const [draft, setDraft] = React.useState<Record<string, unknown>>(AGING);
+  function Host({
+    namesTranslated = true,
+    language = 'zh-CN',
+    card = null,
+  }: {
+    namesTranslated?: boolean;
+    language?: string;
+    card?: string | null;
+  }) {
+    const [draft, setDraft] = React.useState<Record<string, unknown>>({ ...AGING, widgets: [...AGING.widgets, { ...CARD, id: 'new', title: '新卡片' }] });
     return (
       <I18nProvider config={{ defaultLanguage: language, detectBrowserLanguage: false }} persistLanguage={false}>
         <DashboardEditPanel
           name="aging"
           draft={draft}
-          selection={null}
+          selection={card ? { kind: 'widget', id: card } : null}
           onPatch={(patch) => setDraft((d) => ({ ...d, ...patch }))}
           onSelectionChange={() => {}}
           revealFilters={false}
@@ -284,5 +360,27 @@ describe('the dashboard panel in a Chinese console', () => {
     await Promise.resolve();
     expect(boxes()[0].value).toBe('应收账款账龄');
     expect(screen.queryByTestId('dashboard-edit-language-note')).toBeNull();
+  });
+
+  it('says the line over a card of the opened dashboard, and not over one added in the same edit', async () => {
+    const { rerender } = render(<Host card="open_total" />);
+    expect(await screen.findByTestId('dashboard-edit-language-note')).toBeInTheDocument();
+    rerender(<Host card="new" />);
+    expect(screen.queryByTestId('dashboard-edit-language-note')).toBeNull();
+  });
+
+  it('where names are stored as typed, an edit says which translation may answer ahead of it', () => {
+    render(<Host namesTranslated={false} />);
+    expect(screen.queryByTestId('dashboard-label-served-note')).toBeNull();
+    fireEvent.change(boxes()[0], { target: { value: '账龄' } });
+    fireEvent.change(boxes()[1], { target: { value: '逾期' } });
+    expect(screen.getByTestId('dashboard-label-served-note')).toHaveTextContent('应收账款账龄');
+    expect(screen.getByTestId('dashboard-description-served-note')).toHaveTextContent('逾期情况');
+  });
+
+  it('CONTROL: where they are translations, no such note is owed', () => {
+    render(<Host />);
+    fireEvent.change(boxes()[0], { target: { value: '账龄' } });
+    expect(screen.queryByTestId('dashboard-label-served-note')).toBeNull();
   });
 });

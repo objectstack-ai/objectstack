@@ -8,8 +8,9 @@
  * labels (objectstack#39470, `inspectors/fieldDisplayTranslation.tsx`).
  *
  * The editors stage the whole document. At the commit {@link splitItemTexts}
- * compares its texts (the name, the description, each card's title) with the
- * document as it was opened. A text typed in another language goes back to
+ * compares its texts (the name, the description, each card's title, the name
+ * and description of each block of a joined report) with the document as it was
+ * opened. A text typed in another language goes back to
  * what was opened, so every other reader keeps it, and is written to the
  * `translation` item `NAME_TYPE_LOCALE` in the app's customization package
  * ({@link writeItemTexts}), whose own translations are read first
@@ -20,9 +21,9 @@
  * as the `default` of an inline map and puts the edit under the author's
  * language. A text stored as an inline map already holds one entry per
  * language and keeps being edited in place. An emptied box drops the pair's
- * translation and never removes the text another language reads. A card added
- * in the same edit has no text another reader could lose and is stored as
- * typed.
+ * translation and never removes the text another language reads. A card or a
+ * block added in the same edit has no text another reader could lose and is
+ * stored as typed.
  *
  * Only an item saved into a customization package is split. A package that
  * can be written is the author's own, and its text is stored as typed.
@@ -48,12 +49,28 @@ import { isLabel, sameLabel } from './studio-design/servedNavText.js';
 const GROUPS = { dashboard: 'dashboards', report: 'reports' } as const;
 export type ItemTextType = keyof typeof GROUPS;
 
+/**
+ * The parts of an item that carry names of their own: the list they stand in,
+ * the key each is found and translated by, and their texts. A dashboard's
+ * cards, and the blocks of a joined report.
+ */
+const PARTS = [
+  { list: 'widgets', key: 'id', texts: ['title'] },
+  { list: 'blocks', key: 'name', texts: ['label', 'description'] },
+] as const;
+type PartList = (typeof PARTS)[number]['list'];
+
+/** The texts of one part, by the property each stands in; `null` drops the pair's text. */
+export type PartTextEdits = Readonly<Record<string, string | null>>;
+
 /** One item's texts in one language; `null` drops the pair's text. */
 export interface ItemTextEdits {
   readonly label?: string | null;
   readonly description?: string | null;
   /** A dashboard's card titles, by card `id`. */
-  readonly widgets?: Readonly<Record<string, string | null>>;
+  readonly widgets?: Readonly<Record<string, PartTextEdits>>;
+  /** The names and descriptions of a joined report's blocks, by block `name`. */
+  readonly blocks?: Readonly<Record<string, PartTextEdits>>;
 }
 
 const own = (map: object, key: string): boolean => Object.prototype.hasOwnProperty.call(map, key);
@@ -81,6 +98,14 @@ function translationOf(opened: unknown, edited: unknown, language: string, sourc
   return (after as string).trim() === '' ? null : (after as string);
 }
 
+/** The records of `list` by the string each holds under `key`, the first of a repeated one. */
+function partsByKey(list: unknown, key: string): Map<unknown, Record<string, unknown>> {
+  const out = new Map<unknown, Record<string, unknown>>();
+  if (!Array.isArray(list)) return out;
+  for (const part of list) if (isRecord(part) && typeof part[key] === 'string' && !out.has(part[key])) out.set(part[key], part);
+  return out;
+}
+
 /** `doc` with `key` set back to what `opened` holds there. */
 function withOpened(doc: Record<string, unknown>, opened: Record<string, unknown>, key: string): Record<string, unknown> {
   const next = { ...doc };
@@ -102,30 +127,35 @@ export function splitItemTexts(input: {
 }): { readonly body: Record<string, unknown>; readonly edits: ItemTextEdits | null } {
   const { opened, edited, language, source } = input;
   let body = edited;
-  const edits: { label?: string | null; description?: string | null; widgets?: Record<string, string | null> } = {};
+  const edits: { label?: string | null; description?: string | null } & { [L in PartList]?: Record<string, PartTextEdits> } = {};
   for (const key of ['label', 'description'] as const) {
     const text = translationOf(opened[key], edited[key], language, source);
     if (text === undefined) continue;
     edits[key] = text;
     body = withOpened(body, opened, key);
   }
-  if (Array.isArray(edited.widgets) && Array.isArray(opened.widgets)) {
-    const before = new Map<string, Record<string, unknown>>();
-    for (const widget of opened.widgets) {
-      if (isRecord(widget) && typeof widget.id === 'string' && !before.has(widget.id)) before.set(widget.id, widget);
-    }
-    const titles: Record<string, string | null> = {};
-    const widgets = edited.widgets.map((widget: unknown) => {
-      const was = isRecord(widget) && typeof widget.id === 'string' ? before.get(widget.id) : undefined;
-      if (!was || !isRecord(widget)) return widget;
-      const text = translationOf(was.title, widget.title, language, source);
-      if (text === undefined) return widget;
-      titles[widget.id as string] = text;
-      return withOpened(widget, was, 'title');
+  for (const { list, key, texts } of PARTS) {
+    const parts = edited[list];
+    if (!Array.isArray(parts)) continue;
+    const before = partsByKey(opened[list], key);
+    const found: Record<string, PartTextEdits> = {};
+    const rebuilt = parts.map((part: unknown) => {
+      const was = isRecord(part) ? before.get(part[key]) : undefined;
+      if (!was || !isRecord(part)) return part;
+      let next = part;
+      const typed: Record<string, string | null> = {};
+      for (const slot of texts) {
+        const text = translationOf(was[slot], part[slot], language, source);
+        if (text === undefined) continue;
+        typed[slot] = text;
+        next = withOpened(next, was, slot);
+      }
+      if (next !== part) found[part[key] as string] = typed;
+      return next;
     });
-    if (Object.keys(titles).length > 0) {
-      edits.widgets = titles;
-      body = { ...body, widgets };
+    if (Object.keys(found).length > 0) {
+      edits[list] = found;
+      body = { ...body, [list]: rebuilt };
     }
   }
   return Object.keys(edits).length > 0 ? { body, edits } : { body: edited, edits: null };
@@ -151,22 +181,31 @@ export function withItemTexts(
   const group = isRecord(stored[GROUPS[type]]) ? (stored[GROUPS[type]] as Record<string, unknown>) : {};
   const before = isRecord(group[name]) ? (group[name] as Record<string, unknown>) : {};
   let node = withText(withText(before, 'label', edits.label), 'description', edits.description);
-  if (edits.widgets) {
-    const widgets: Record<string, unknown> = { ...(isRecord(node.widgets) ? node.widgets : {}) };
-    for (const [id, title] of Object.entries(edits.widgets)) {
-      const next = withText(isRecord(widgets[id]) ? (widgets[id] as Record<string, unknown>) : {}, 'title', title);
-      if (Object.keys(next).length > 0) widgets[id] = next;
-      else delete widgets[id];
+  for (const { list } of PARTS) {
+    const typed = edits[list];
+    if (!typed) continue;
+    const parts: Record<string, unknown> = { ...(isRecord(node[list]) ? node[list] : {}) };
+    for (const [id, texts] of Object.entries(typed)) {
+      let next = isRecord(parts[id]) ? (parts[id] as Record<string, unknown>) : {};
+      for (const [slot, text] of Object.entries(texts)) next = withText(next, slot, text);
+      if (Object.keys(next).length > 0) parts[id] = next;
+      else delete parts[id];
     }
-    const { widgets: _was, ...rest } = node;
-    node = Object.keys(widgets).length > 0 ? { ...rest, widgets } : rest;
+    const { [list]: _was, ...rest } = node;
+    node = Object.keys(parts).length > 0 ? { ...rest, [list]: parts } : rest;
   }
-  const texts = (value: Record<string, unknown>) => [
+  const textsOf = (value: Record<string, unknown>) => [
     value.label,
     value.description,
-    ...Object.keys(edits.widgets ?? {}).map((id) => (isRecord(value.widgets) && isRecord(value.widgets[id]) ? value.widgets[id].title : undefined)),
+    ...PARTS.flatMap(({ list, texts }) =>
+      Object.keys(edits[list] ?? {}).flatMap((id) => {
+        const parts = value[list];
+        const part = isRecord(parts) ? parts[id] : undefined;
+        return texts.map((slot) => (isRecord(part) ? part[slot] : undefined));
+      }),
+    ),
   ];
-  if (JSON.stringify(texts(node)) === JSON.stringify(texts(before))) return null;
+  if (JSON.stringify(textsOf(node)) === JSON.stringify(textsOf(before))) return null;
   return { ...stored, [GROUPS[type]]: { ...group, [name]: node } };
 }
 
@@ -278,9 +317,13 @@ function servesTranslation(
   const differs = (a: unknown, b: unknown) =>
     isLabel(b) && !sameLabel(isLabel(a) ? a : undefined, b) && pickLocalized(b, language) !== pickLocalized(a as I18nLabel, language);
   if (differs(published.label, served.label) || differs(published.description, served.description)) return true;
-  const titles = new Map<unknown, unknown>();
-  if (Array.isArray(published.widgets)) for (const w of published.widgets) if (isRecord(w)) titles.set(w.id, w.title);
-  return Array.isArray(served.widgets) && served.widgets.some((w) => isRecord(w) && titles.has(w.id) && differs(titles.get(w.id), w.title));
+  return PARTS.some(({ list, key, texts }) => {
+    const authored = partsByKey(published[list], key);
+    return [...partsByKey(served[list], key)].some(([id, part]) => {
+      const was = authored.get(id);
+      return !!was && texts.some((slot) => differs(was[slot], part[slot]));
+    });
+  });
 }
 
 /**

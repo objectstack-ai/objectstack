@@ -376,7 +376,11 @@ export function DashboardEditPanel({
     () => servedWidgetTextOf(published, served, { routed: namesTranslated }),
     [published, served, namesTranslated],
   );
-  const languageNote = useItemTextNote({ active: namesTranslated, published, served, locale });
+  // A card the opened document does not hold is stored as typed, for every language.
+  const addedCard =
+    selection?.kind === 'widget' &&
+    !(Array.isArray(published?.widgets) && published.widgets.some((w: { id?: unknown } | null) => w?.id === selection.id));
+  const languageNote = useItemTextNote({ active: namesTranslated && !addedCard, published, served, locale });
 
   React.useEffect(() => {
     if (!revealFilters || selection) return;

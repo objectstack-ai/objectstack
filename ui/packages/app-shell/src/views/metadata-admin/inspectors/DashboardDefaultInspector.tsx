@@ -61,7 +61,7 @@ import { t, tFormat } from '../i18n.js';
 import { resolveI18nLabel as resolveInlineI18nLabel } from '@objectstack/spec/browser-safe';
 // objectui#12688 — the served titles the Studio's Interfaces pillar provides.
 import { displayWidgetTitle, useServedWidgetText } from '../../studio-design/servedDashboardText.js';
-import { shownLabel, useLabelLanguage, writtenLabel } from './servedLabel.js';
+import { servedLabelNote, shownLabel, useLabelLanguage, writtenLabel, type ServedLabelPair } from './servedLabel.js';
 
 type DashboardWidget = DashboardWidgetSchema & { id: string };
 
@@ -135,6 +135,24 @@ export function DashboardDefaultInspector({
   const language = useLabelLanguage(locale);
   const labelValue = shownLabel(draft.label, servedWidgets?.label, language);
   const descriptionValue = shownLabel(draft.description, servedWidgets?.description, language);
+  // Where a translation may answer ahead of the text saved here, its box says so.
+  const servedNote = (slot: string, value: unknown, pair: ServedLabelPair | undefined) => {
+    const note = servedLabelNote(value, pair, language);
+    return (
+      note && (
+        <p
+          role="note"
+          data-testid={`dashboard-${slot}-served-note`}
+          data-note-kind={note.kind}
+          className="text-2xs leading-snug text-muted-foreground"
+        >
+          {tFormat(note.kind === 'kept' ? 'engine.inspector.servedLabel.kept' : 'engine.inspector.servedLabel.ifKept', locale, {
+            served: note.served,
+          })}
+        </p>
+      )
+    );
+  };
 
   const widgets: DashboardWidget[] = React.useMemo(
     () =>
@@ -224,6 +242,7 @@ export function DashboardDefaultInspector({
         placeholder={tr('engine.inspector.dashboard.labelPlaceholder')}
         disabled={readOnly}
       />
+      {servedNote('label', draft.label, servedWidgets?.label)}
       <InspectorTextField
         label={tr('engine.inspector.dashboard.description')}
         value={descriptionValue}
@@ -231,6 +250,7 @@ export function DashboardDefaultInspector({
         placeholder={tr('engine.inspector.dashboard.descriptionPlaceholder')}
         disabled={readOnly}
       />
+      {servedNote('description', draft.description, servedWidgets?.description)}
 
       <div className="border-t pt-3 space-y-1.5">
         <div className="flex items-center justify-between">

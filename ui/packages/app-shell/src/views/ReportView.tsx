@@ -32,7 +32,7 @@ import { DrillDownDrawer } from '@object-ui/plugin-dashboard';
 import { DrillNavigationProvider } from '@object-ui/react';
 import { useRecordListDrillNavigation } from './useOpenRecordList.js';
 import { metadataText } from '../hooks/useNavTargetLabel.js';
-import { ServedReportTextContext } from './studio-design/servedReportText.js';
+import { ServedReportTextContext, shownReportTexts } from './studio-design/servedReportText.js';
 import { conditionToGroup, type FilterCondition } from './metadata-admin/inspectors/datasetFilterCondition.js';
 
 /**
@@ -396,7 +396,12 @@ export function ReportView({ dataSource }: { dataSource?: DataSource }) {
   // metadata refreshes), with the served text of every translated key the
   // edit has not touched (objectstack#36373).
   const previewReport = editSchema
-    ? previewWithServedText(reportData, authoredAtOpen, editSchema)
+    ? previewWithServedText(
+        reportData,
+        authoredAtOpen,
+        // The renderer draws a block's name as it is handed, so the blocks go in as their readers see them.
+        edit.namesTranslated ? shownReportTexts(editSchema, edit.servedText, language) : editSchema,
+      )
     : reportData;
   // `label` and `description` are the spec's `string | I18nLabel`, so an
   // inline locale map (`{ en, 'zh-CN' }`) is valid metadata and is served
@@ -544,6 +549,7 @@ export function ReportView({ dataSource }: { dataSource?: DataSource }) {
            open={editor === 'panel'}
            draft={edit.draft}
            languageNote={edit.languageNote}
+           namesTranslated={edit.namesTranslated}
            onPatch={edit.patch}
            readOnly={designMode?.saving ?? false}
          />

@@ -41,7 +41,8 @@
  * is sent, the save's result list says what it still needs, and the edit
  * stays staged.
  *
- * objectstack#43802 — on an installed app's report, a name or description
+ * objectstack#43802 — on an installed app's report, a name or description, of
+ * the report or of a joined report's block,
  * typed outside the source language is saved as that language's translation,
  * and the text the other languages read stays as it was
  * (`itemTextTranslation.ts`); the editor says in which language it shows.
@@ -81,7 +82,6 @@ import { t as tStudio, tFormat, useMetadataLocale, type SupportedLocale } from '
 import { servedReportTextOf, type ServedReportText } from './studio-design/servedReportText.js';
 import { reportHeldEdit } from './studio-design/metadataError.js';
 import { emitMetadataRefresh } from '../assistant/assistantBus.js';
-import { routedPair } from './metadata-admin/inspectors/servedLabel.js';
 import { planItemTexts, stagedTextLanguage, storesTextsOnly, useItemTextNote, writeItemTexts } from './itemTextTranslation.js';
 
 /** Where a report's commit would write, as read at the selection (nothing is written to read it). */
@@ -334,6 +334,8 @@ export interface ReportInPageEdit {
   servedText: ServedReportText | null;
   /** objectstack#43802 — the line saying in which language a name typed here shows; `null` where it changes the name itself. */
   languageNote: string | null;
+  /** objectstack#43802 — a name typed here outside the source language is saved as its translation. */
+  namesTranslated: boolean;
   /** A change to this report is staged. */
   dirty: boolean;
   /** Enter the mode with this report selected; `false` when the mode refuses (it says why). */
@@ -420,10 +422,13 @@ export function useReportInPageEdit({
   const editing = selected && item !== null && !refusal.checking && refusal.reason === null && current !== null;
 
   const namesTranslated = editing && current?.target.kind === 'customization';
-  const servedText = React.useMemo(() => {
-    const text = editing && current ? servedReportTextOf(current.published, served as Record<string, unknown> | null) : null;
-    return text && namesTranslated ? { label: routedPair(text.label), description: routedPair(text.description) } : text;
-  }, [editing, current?.published, served, namesTranslated]);
+  const servedText = React.useMemo(
+    () =>
+      editing && current
+        ? servedReportTextOf(current.published, served as Record<string, unknown> | null, { routed: namesTranslated })
+        : null,
+    [editing, current?.published, served, namesTranslated],
+  );
   const languageNote = useItemTextNote({ active: namesTranslated, published: current?.published, served, locale });
 
   const texts = React.useMemo<ReportCommitTexts>(
@@ -491,6 +496,7 @@ export function useReportInPageEdit({
     authored: editing ? current!.authored : null,
     servedText,
     languageNote,
+    namesTranslated,
     dirty: change.value !== undefined,
     open,
     reopen,

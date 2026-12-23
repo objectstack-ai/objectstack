@@ -90,11 +90,6 @@ export interface ServedLabelPair {
   routed?: boolean;
 }
 
-/** `pair`, its edits written as translations by the Save. */
-export function routedPair<P extends ServedLabelPair | undefined>(pair: P): P {
-  return pair && { ...pair, routed: true };
-}
-
 function asLabel(value: unknown): I18nLabel | undefined {
   if (typeof value === 'string') return value;
   if (value && typeof value === 'object' && !Array.isArray(value)) return value as I18nLabel;
