@@ -87,8 +87,12 @@ function pickObject(name: string) {
   fireEvent.change(screen.getByLabelText('Object'), { target: { value: name } });
 }
 const notice = () => screen.findByTestId('block-fields-cleared');
-/** Lets the catalog reads settle. */
-const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+/** Every read of `object` has answered: the pickers' own, and the one an object change makes. */
+const answered = (object: string) => waitFor(() => {
+  const reads = get.mock.settledResults.filter((_, i) => get.mock.calls[i][1] === object).map((r) => r.type);
+  expect(reads).not.toHaveLength(0);
+  expect(reads).not.toContain('incomplete');
+});
 
 const grid = (properties: Row): Row => ({ id: 'g', type: 'object-grid', properties: { objectName: 'task', ...properties } });
 
@@ -198,7 +202,7 @@ describe('PageBlockInspector — a block bound to another object drops the field
     const other = grid({ columns: ['title'] });
     render(<Host blocks={[grid({ columns: ['status'] }), other]} writes={writes} />);
     pickObject('project');
-    await settle();
+    await answered('project');
     expect(writes).toHaveLength(1);
     expect(writes[0][1]).toEqual(other);
     expect(screen.queryByTestId('block-fields-cleared')).toBeNull();
@@ -207,7 +211,7 @@ describe('PageBlockInspector — a block bound to another object drops the field
   it('a block that is only opened keeps a stale column (never on load)', async () => {
     const writes: Row[][] = [];
     render(<Host blocks={[{ id: 'g', type: 'object-grid', properties: { objectName: 'project', columns: ['title'] } }]} writes={writes} />);
-    await settle();
+    await answered('project');
     expect(writes).toEqual([]);
   });
 
@@ -215,10 +219,10 @@ describe('PageBlockInspector — a block bound to another object drops the field
     const writes: Row[][] = [];
     render(<Host blocks={[grid({ columns: ['title'] })]} writes={writes} />);
     pickObject('nowhere');
-    await settle();
+    await answered('nowhere');
     get.mockRejectedValue(new Error('offline'));
     pickObject('project');
-    await settle();
+    await answered('project');
     expect(writes.map((w) => (w[0].properties as Row).columns)).toEqual([['title'], ['title']]);
     expect(screen.queryByTestId('block-fields-cleared')).toBeNull();
   });
@@ -243,8 +247,9 @@ describe('PageBlockInspector — a block bound to another object drops the field
     render(<Host blocks={[grid({ columns: ['title', 'status'] })]} writes={back} />);
     pickObject('project');
     pickObject('task');
-    await settle();
-    await waitFor(() => expect(back.at(-1)![0].properties).toEqual({ objectName: 'task', columns: ['title', 'status'] }));
+    await answered('project');
+    await answered('task');
+    expect(back.at(-1)![0].properties).toEqual({ objectName: 'task', columns: ['title', 'status'] });
   });
 });
 
