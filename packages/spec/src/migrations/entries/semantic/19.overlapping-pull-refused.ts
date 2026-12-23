@@ -11,7 +11,7 @@ export const entry: SemanticMigration = {
     'Host code that calls `IAutomationService.pullConnectorSource`, or reads the run of a job that declares `pull`, '
     + 'where two pulls of one mapping can start in one organization at the same time.',
   replacement:
-    'Treat a `409 RESOURCE_CONFLICT` whose `details.reason` is `pull_running` or `sync_purge_running` as "not now" and '
+    'Treat a `409 RESOURCE_CONFLICT` whose `reason` is `pull_running` or `sync_purge_running` as "not now" and '
     + 'call again later. A job needs no change: that run is skipped (`degraded`, a reason that starts `skipped:`) and '
     + 'its next run pulls.',
   reason:
