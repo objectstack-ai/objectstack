@@ -393,6 +393,7 @@ const ja = {
       remove: '{{name}} を削除',
       exceedsMaxSize: '「{{name}}」は最大サイズ（{{max}} MB）を超えています',
       typeNotAccepted: '「{{name}}」は許可されていないファイル形式です（{{accept}}）',
+      acceptImages: '画像',
       uploadFailed: '「{{name}}」のアップロードに失敗しました：{{error}}',
       uploadIncomplete: '「{{name}}」のアップロードが完了しませんでした：ファイル ID が返されなかったため、何も保存されていません',
       restricted: '制限付きファイル',
@@ -3037,7 +3038,8 @@ const ja = {
     objectView: {
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {
-        inviteLine: "クラウドで管理されています。メンバーはクラウドの組織で招待してください。「未認可」のユーザーは基本的なアクセスのみです。権限セットまたは役職を割り当ててください。",
+        inviteLine: "クラウドで管理されています。メンバーはこのページで追加してください。「未認可」のユーザーは基本的なアクセスのみです。権限セットまたは役職を割り当ててください。",
+        inviteLineNoAdd: "クラウドで管理されています。メンバーはプラットフォーム管理者がこのページで追加します。「未認可」のユーザーは基本的なアクセスのみです。権限セットまたは役職を割り当ててください。",
         unauthorized: "未認可",
         unauthorizedHint: "サインイン済みの全メンバーが持つ基本権限以外の権限セットを持っていません。権限セットまたは役職を割り当ててください。",
         // objectstack#41302 — the roster state the hosting cloud reports for a row.
@@ -3420,6 +3422,7 @@ const ja = {
       forcedPasswordChangeDescription: "管理者が一時パスワードを設定しました。続行するには、ご自身の新しいパスワードを設定してください。",
       forcedPasswordChangeNewPasswordLabel: "新しいパスワード",
       forcedPasswordChangeConfirmPasswordLabel: "新しいパスワード（確認）",
+      forcedPasswordChangeSignOutOthersLabel: "他のデバイスからサインアウト",
       forcedPasswordChangeRuleText: "{min}文字以上で入力してください。",
       forcedPasswordChangeSubmitButton: "パスワードを変更して続行",
       forcedPasswordChangeSubmittingButton: "更新しています…",
@@ -3467,6 +3470,9 @@ const ja = {
       atLeast: "{{min}}文字以上で入力してください。",
       tooShort: "パスワードが短すぎます。{{min}}文字以上にしてください。",
       tooLong: "パスワードが長すぎます。{{max}}文字以下にしてください。",
+    },
+    passwordChange: {
+      signOutOthers: "他のデバイスからサインアウト",
     },
     register: {
       title: "アカウントを作成",

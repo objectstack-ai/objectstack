@@ -1,13 +1,14 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * The stored rows that carry the name of a NEW position or permission set, counted
- * for the metadata door, which refuses such a create
+ * The stored rows that carry the name of a position or permission set about to
+ * be created or deleted, counted for the metadata door, which refuses it
  * (`protocol-held-name.ts`, `@objectstack/metadata-protocol`).
  *
  * The rows are read as the system, in every organization: the definition is
  * the environment's, so a holder in any organization counts, whether or not the
- * author can read that row. The store counts them; no row is read to be counted.
+ * author can read that row. The store counts assignments and grants;
+ * pending invitations are read, because each stores its positions as a list.
  *
  * What the refusal may SAY follows the writer's own read ({@link writerContext}):
  * the number only when that read reaches every counted row, and the names of the
@@ -21,6 +22,8 @@
  *    A pending, unexpired invitation that places its invitee into the position
  *    is counted apart: accepting it stores such a row. It is read as
  *    `business-unit-pending-invitation-delete-refusal.ts` reads one.
+ *    For a delete, a standing position that declares this name in `renamedFrom`
+ *    is told too, and whether its carry takes every one of these along.
  *  - **A permission set**: the `sys_user_permission_set` rows that would read
  *    the new set, by the resolution rule the authorization resolver grants
  *    through (ADR-0150 D3/D8):
@@ -30,18 +33,23 @@
  *        the rule would read it onto the new one: that package's namespace is
  *        the landing package's, or it has none the registry knows.
  *    A grant another package still answers is that package's, and never counts.
- *    Nor does a position that names the set: declaring a position before the
- *    sets it binds is ordinary authoring.
+ *    Nor, for a create, does a position that names the set: declaring a
+ *    position before the sets it binds is ordinary authoring. For a delete the
+ *    positions that hand the set out are told beside the grants
+ *    ({@link positionsHandingOut}).
  */
 
 import {
   bindCatalogNameHolderReaders,
   catalogNameHolderReaderOf,
+  positionGrantedSets,
   resolveCatalogReference,
   resolveUserAuthzGrants,
   securityCatalogReaderOf,
   type CatalogNameHolderReader,
   type CatalogNameHolders,
+  type SecurityCatalogEntry,
+  type SecurityCatalogReader,
 } from '@objectstack/core';
 import { isMissingTableError } from '@objectstack/types';
 import {
@@ -53,6 +61,7 @@ import {
 import { GRANT_OBJECT, GRANT_SET_NAME_FIELD } from './grant-permission-set-name.js';
 import { readPlacementIntent } from './invitation-placement.js';
 import { POSITION_ASSIGNMENT_OBJECT, POSITION_FIELD } from './position-catalog-refusal.js';
+import { renameTakingHolders, type PositionRenameCarryReads } from './position-renamed-holder-carry.js';
 
 const GRANT_PACKAGE_FIELD = 'permission_set_package';
 const SYSTEM_CTX = { isSystem: true } as const;
@@ -64,7 +73,7 @@ interface HeldNameEngine {
   find(object: string, query: Record<string, unknown>): Promise<unknown>;
   aggregate(object: string, query: Record<string, unknown>, options: Record<string, unknown>): Promise<unknown>;
   getSchema?(name: string): unknown;
-  registry?: {
+  registry?: PositionRenameCarryReads['registry'] & {
     packageScopedHoldersOf?(type: string, name: string, caller: null, options: { includeDisabledPackages: true }): readonly string[];
     getEnvironmentScopedItem?(type: string, name: string): unknown;
     getPackage?(id: string): unknown;
@@ -173,14 +182,18 @@ async function pendingInvitationsNaming(engine: HeldNameEngine, name: string, co
 
 /** The assignments that carry a new position's name, and the invitations that would add one. */
 export function positionNameHolders(engine: HeldNameEngine, logger?: HeldNameLogger): CatalogNameHolderReader {
-  return async ({ name, actor }): Promise<CatalogNameHolders> => {
+  return async ({ name, packageId, removing, actor }): Promise<CatalogNameHolders> => {
     const where = { [POSITION_FIELD]: name };
     const count = total(await countRows(engine, POSITION_ASSIGNMENT_OBJECT, where));
     const pendingInvitations = await pendingInvitationsNaming(engine, name);
+    // A rename moves holders and never an invitation (`position-renamed-holder-carry.ts`).
+    const catalog = removing && count + pendingInvitations > 0 ? securityCatalogReaderOf(engine) : undefined;
+    const renamed = catalog && await renameTakingHolders(engine, { catalog }, { name, packageId });
     return {
       object: POSITION_ASSIGNMENT_OBJECT,
       count,
       ...(await disclosure(engine, logger, POSITION_ASSIGNMENT_OBJECT, where, count, actor)),
+      ...(renamed ? { renamedTo: { name: renamed.to, takesAll: renamed.takesEveryHolder && pendingInvitations === 0 } } : {}),
       pendingInvitations,
       pendingInvitationsDisclosable: pendingInvitations > 0 && await toldTo(logger, INVITATION_OBJECT, false, async () => {
         const context = await writerContext(engine, actor);
@@ -190,20 +203,46 @@ export function positionNameHolders(engine: HeldNameEngine, logger?: HeldNameLog
   };
 }
 
+/** The package a catalog entry is held by, or `null` for the environment's own. */
+const packageOf = (entry: SecurityCatalogEntry): string | null =>
+  entry.packageId && entry.packageId !== 'sys_metadata' ? entry.packageId : null;
+
+/** The positions whose holders are granted this package's set of the name: they would name nothing once it is gone. */
+async function positionsHandingOut(catalog: SecurityCatalogReader, name: string, packageId: string | null): Promise<string[]> {
+  const out: string[] = [];
+  for (const position of await catalog.list('position')) {
+    const { sets } = await positionGrantedSets(catalog, position);
+    const named = sets.find((set) => set.name === name);
+    if (!named) continue;
+    const reached = await resolveCatalogReference(catalog, 'permission', name, named.scope);
+    if (reached.status === 'resolved' && packageOf(reached.entry) === packageId) out.push(position.name);
+  }
+  return out.sort();
+}
+
 /** The grants a new permission set's name answers (module header). */
 export function permissionSetNameHolders(engine: HeldNameEngine, logger?: HeldNameLogger): CatalogNameHolderReader {
-  return async ({ name, packageId, actor }): Promise<CatalogNameHolders> => {
+  return async ({ name, packageId, removing, actor }): Promise<CatalogNameHolders> => {
+    const catalog = securityCatalogReaderOf(engine);
+    const positions = removing && catalog ? { positions: await positionsHandingOut(catalog, name, packageId) } : {};
     // One row per package the grants of this name are bound to.
     const groups = await countRows(engine, GRANT_OBJECT, { [GRANT_SET_NAME_FIELD]: name }, GRANT_PACKAGE_FIELD);
-    if (total(groups) === 0) return { object: GRANT_OBJECT, count: 0 };
+    if (total(groups) === 0) return { object: GRANT_OBJECT, count: 0, ...positions };
     const registry = engine.registry;
-    const holders = registry?.packageScopedHoldersOf?.('permission', name, null, { includeDisabledPackages: true }) ?? [];
+    // Who holds the name beside the definition in question: a removal is read as
+    // if the removed one were gone already, so a delete is refused exactly where
+    // creating the same set again would be.
+    const holders = (registry?.packageScopedHoldersOf?.('permission', name, null, { includeDisabledPackages: true }) ?? [])
+      .filter((id) => !(removing && id === packageId));
+    const environmentHolds = !(removing && packageId === null) && Boolean(registry?.getEnvironmentScopedItem?.('permission', name));
     // The catalog's own answer too: a package's stored set can stand in the
     // metadata service alone, where the registry's holder read does not see it.
-    const catalog = securityCatalogReaderOf(engine);
-    const unheld = holders.length === 0
-      && !registry?.getEnvironmentScopedItem?.('permission', name)
-      && (catalog === undefined || (await resolveCatalogReference(catalog, 'permission', name)).status === 'not-found');
+    const catalogHolds = async (): Promise<boolean> => {
+      if (!catalog) return false;
+      if (!removing) return (await resolveCatalogReference(catalog, 'permission', name)).status !== 'not-found';
+      return (await catalog.list('permission')).some((entry) => entry.name === name && packageOf(entry) !== packageId);
+    };
+    const unheld = holders.length === 0 && !environmentHolds && !(await catalogHolds());
     const namespaceOf = (id: string | null): string | undefined => {
       const row = id === null ? undefined : registry?.getPackage?.(id) as { manifest?: { namespace?: unknown } } | undefined;
       const namespace = row?.manifest?.namespace;
@@ -219,12 +258,12 @@ export function permissionSetNameHolders(engine: HeldNameEngine, logger?: HeldNa
     };
     const held = groups.filter((group) => readsNewSet(group[GRANT_PACKAGE_FIELD]));
     const count = total(held);
-    if (count === 0) return { object: GRANT_OBJECT, count };
+    if (count === 0) return { object: GRANT_OBJECT, count, ...positions };
     const where = {
       [GRANT_SET_NAME_FIELD]: name,
       $or: held.map((group) => ({ [GRANT_PACKAGE_FIELD]: group[GRANT_PACKAGE_FIELD] ?? null })),
     };
-    return { object: GRANT_OBJECT, count, ...(await disclosure(engine, logger, GRANT_OBJECT, where, count, actor)) };
+    return { object: GRANT_OBJECT, count, ...positions, ...(await disclosure(engine, logger, GRANT_OBJECT, where, count, actor)) };
   };
 }
 
@@ -232,7 +271,8 @@ export function permissionSetNameHolders(engine: HeldNameEngine, logger?: HeldNa
  * Bind both counts to the engine, where the metadata door reads them
  * (`catalogNameHolderReaderOf`, `@objectstack/core`). With no count bound the
  * door judges nothing, so a protocol that reads another engine than the one
- * bound here is said at boot. Returns whether the refusal is in force.
+ * bound here is said at boot. Returns false when nothing was bound or that other
+ * engine shows no count; a protocol that shows no engine is taken as this one's.
  */
 export function bindHeldCatalogNameReaders(engine: HeldNameEngine, protocol?: unknown, logger?: HeldNameLogger): boolean {
   const bound = bindCatalogNameHolderReaders(engine, {
@@ -244,7 +284,7 @@ export function bindHeldCatalogNameReaders(engine: HeldNameEngine, protocol?: un
   if (!inForce) {
     logger?.warn?.(
       '[security] the metadata door reads no count of the assignments that name a position or a permission set: its ' +
-        'engine is not the one this plugin bound the count to. Creating one under a name still assigned is NOT refused.',
+        'engine is not the one this plugin bound the count to. Creating one under a name still assigned, or deleting one that is, is NOT refused.',
     );
   }
   return inForce;

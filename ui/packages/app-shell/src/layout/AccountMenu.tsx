@@ -183,7 +183,11 @@ function AccountMenuView({ trigger, accountApp, features }: AccountMenuViewProps
     typeof accountApp?._packageId === 'string' && accountApp._packageId ? (accountApp._packageId as string) : undefined;
   const dispatchNavAction = useNavActionDispatch(accountPackageId);
   const basePath = accountApp ? `/apps/${appAddressSegment(metadataApps, accountApp)}` : '/apps/account';
-  const templateContext = { currentUserId: user?.id ?? null, currentOrgId: activeOrganization?.id ?? null };
+  const templateContext = {
+    currentUserId: user?.id ?? null,
+    currentOrgId: activeOrganization?.id ?? null,
+    entryData: gates.entryData,
+  };
 
   // The language dialog's open state lives outside the menu content, which
   // unmounts when the row is chosen; focus returns to the menu's trigger.
