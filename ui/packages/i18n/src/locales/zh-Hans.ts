@@ -768,6 +768,11 @@ const zh = {
     yes: '是',
     no: '否',
     systemFields: '系统字段',
+    // A column that shows a field of the related record.
+    relatedColumn: {
+      noAccess: '无权查看',
+      sortUnsupported: '关联字段暂不支持',
+    },
     // objectui#10881 — the grouped grid's two refusals: over a data source
     // that cannot answer the group header query, and over rows a host
     // handed in while declaring them one page of more. `queryGroupHeaders`
@@ -2571,7 +2576,7 @@ const zh = {
     },
     commandPalette: {
       title: '命令面板',
-      placeholder: '输入命令或搜索…',
+      placeholder: '搜索，或输入要做的事…',
       noResults: '未找到结果。',
       searching: '搜索中…',
       records: '记录',
@@ -2599,6 +2604,12 @@ const zh = {
       enterApplyTheme: '应用主题',
       enterOpen: '打开',
       currentPage: '当前页面',
+      thisRecord: '这条记录',
+      currentView: '当前视图',
+      selectedRows: '已选的 {{n}} 条',
+      onSelectedRows: '对 {{n}} 条',
+      selectionChip: '已选 {{n}} 条{{object}}',
+      moveHint: '选择',
       formerName: '原名 {{keyword}}',
       navActions: '执行操作',
       runsMarker: '执行',

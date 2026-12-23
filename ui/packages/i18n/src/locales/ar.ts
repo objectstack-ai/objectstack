@@ -850,6 +850,11 @@ const ar = {
     yes: "نعم",
     no: "لا",
     systemFields: "النظام",
+    // A column that shows a field of the related record.
+    relatedColumn: {
+      noAccess: "لا صلاحية للعرض",
+      sortUnsupported: "الفرز حسب حقل مرتبط غير مدعوم بعد",
+    },
     // objectui#10881 — the grouped grid's two refusals: over a data source
     // that cannot answer the group header query, and over rows a host
     // handed in while declaring them one page of more. `queryGroupHeaders`
@@ -2969,7 +2974,7 @@ const ar = {
     },
     commandPalette: {
       title: "لوحة الأوامر",
-      placeholder: "اكتب أمراً أو ابحث…",
+      placeholder: "ابحث، أو اكتب ما تريد فعله…",
       noResults: "لم يتم العثور على نتائج.",
       objects: "الكائنات",
       packages: "الحزم",
@@ -2994,6 +2999,12 @@ const ar = {
       enterApplyTheme: "تطبيق المظهر",
       enterOpen: "فتح",
       currentPage: "الصفحة الحالية",
+      thisRecord: "هذا السجل",
+      currentView: "العرض الحالي",
+      selectedRows: "المحدد ({{n}})",
+      onSelectedRows: "على المحدد: {{n}}",
+      selectionChip: "المحدد: {{n}} · {{object}}",
+      moveHint: "تحديد",
       formerName: "سابقًا {{keyword}}",
       navActions: "تشغيل إجراء",
       runsMarker: "يُشغِّل",

@@ -4888,6 +4888,100 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       }
     }
   },
+  sys_lifecycle_state: {
+    label: "Lebenszyklusstatus",
+    pluralLabel: "Lebenszyklusstatus",
+    description: "Uhrenstand der Lebenszyklus-Bereinigung: wann die geplante Aufbewahrungsbereinigung auf diesem Datenspeicher zuletzt abgeschlossen wurde. Eine Zeile je Uhr.",
+    fields: {
+      id: {
+        label: "Uhr-ID",
+        help: "Festgelegte Uhr-ID. `lifecycle` ist die Lebenszyklus-Bereinigung von ObjectQL. Eine Zeile je Uhr."
+      },
+      last_swept_at: {
+        label: "Letzte Bereinigung",
+        help: "Wann die Bereinigung auf diesem Datenspeicher zuletzt ohne Richtlinienfehler abgeschlossen wurde. Bei einem Datenspeicher, den der Prozess leer angelegt hat, ist es der Zeitpunkt, an dem er leer vorgefunden wurde, da dort keine Zeile älter sein kann."
+      },
+      created_at: {
+        label: "Erstellt am"
+      },
+      updated_at: {
+        label: "Aktualisiert am"
+      }
+    }
+  },
+  sys_recycle_bin: {
+    label: "Papierkorb-Eintrag",
+    pluralLabel: "Papierkorb",
+    description: "Ein Eintrag je Löschvorgang: die gelöschten Zeilen, aufbewahrt bis zum Ablauf der Löschfrist, damit sie mit ihren ursprünglichen IDs wiederhergestellt werden können.",
+    fields: {
+      id: {
+        label: "ID",
+        help: "ID des Eintrags. Ein Eintrag je Löschvorgang."
+      },
+      object_name: {
+        label: "Objekt",
+        help: "Das Objekt, auf das der Löschvorgang zielte: das des Hauptdatensatzes der Löschkaskade."
+      },
+      record_id: {
+        label: "Datensatz-ID",
+        help: "Die ID des Datensatzes, auf den der Löschvorgang zielte; sie bleibt bei der Wiederherstellung unverändert."
+      },
+      record_count: {
+        label: "Zeilen",
+        help: "Anzahl der Zeilen in der Momentaufnahme: der Hauptdatensatz und seine kaskadierend gelöschten Detaildatensätze."
+      },
+      snapshot: {
+        label: "Momentaufnahme",
+        help: "Die Löschkaskade zum Zeitpunkt des Löschens: zuerst der Hauptdatensatz, dann seine Detaildatensätze in Kaskadenreihenfolge, dazu die set_null-Verweise, die das Löschen geleert hat. Verweise des Geheimniskanals sind ausgelassen."
+      },
+      deleted_by: {
+        label: "Gelöscht von",
+        help: "Wer die Zeilen gelöscht hat. Eine Person stellt die Einträge wieder her, die sie selbst gelöscht hat."
+      },
+      deleted_at: {
+        label: "Gelöscht am",
+        help: "Beginn des Löschvorgangs, vor dem Durchlaufen der Kaskade: der Zeitpunkt, an dem die Erfassung begann, nicht der, an dem der Eintrag geschrieben wurde."
+      },
+      retention_days: {
+        label: "Aufbewahrung (Tage)",
+        help: "Die beim Löschen ermittelte Aufbewahrungsdauer in Tagen, sonst der konfigurierte Standardwert: eine positive ganze Zahl."
+      },
+      purge_after: {
+        label: "Endgültige Löschung ab",
+        help: "Frist für die endgültige Löschung, beim Löschen als deleted_at plus retention_days eingetragen. Kein Eintrag wird vorher endgültig gelöscht."
+      },
+      organization_id: {
+        label: "Organisation",
+        help: "Die Organisation, deren Datensatz der Eintrag enthält. Wird die Organisation gelöscht, werden auch ihre Einträge gelöscht."
+      }
+    }
+  },
+  sys_seed_landed_key: {
+    label: "Übernommener Seed-Schlüssel",
+    pluralLabel: "Übernommene Seed-Schlüssel",
+    description: "Welche deklarierten Seed-Zeilen in dieser Organisation angekommen sind, eine Zeile je Seed-Schlüssel: Ein erneuter Seed-Lauf fügt einen erfassten Schlüssel nicht wieder ein, wenn seine Zeile nicht mehr vorhanden ist.",
+    fields: {
+      id: {
+        label: "ID"
+      },
+      object_name: {
+        label: "Objekt",
+        help: "Das mit Seed-Daten befüllte Objekt, zu dem der Schlüssel gehört."
+      },
+      seed_key: {
+        label: "Seed-Schlüssel",
+        help: "Der natürliche Schlüssel der Seed-Zeile: die Namen der externalId-Felder ihres Datasets mit den Werten, über die die Zeile zugeordnet wurde, als JSON (`[[\"name\",\"Acme\"]]`)."
+      },
+      organization_id: {
+        label: "Organisation",
+        help: "Die Organisation, in der die Seed-Zeile angekommen ist. Wird die Organisation gelöscht, werden auch ihre Zeilen gelöscht."
+      },
+      created_at: {
+        label: "Übernommen am",
+        help: "Wann der Seed-Loader den Schlüssel in dieser Organisation zum ersten Mal erfasst hat."
+      }
+    }
+  },
   sys_exchange_rate: {
     label: "Wechselkurs",
     pluralLabel: "Wechselkurse",

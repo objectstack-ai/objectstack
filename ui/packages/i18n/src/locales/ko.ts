@@ -792,6 +792,11 @@ const ko = {
     yes: "예",
     no: "아니요",
     systemFields: "시스템",
+    // A column that shows a field of the related record.
+    relatedColumn: {
+      noAccess: "조회 권한 없음",
+      sortUnsupported: "관련 필드로 정렬하는 기능은 아직 지원되지 않습니다",
+    },
     // objectui#10881 — the grouped grid's two refusals: over a data source
     // that cannot answer the group header query, and over rows a host
     // handed in while declaring them one page of more. `queryGroupHeaders`
@@ -2721,7 +2726,7 @@ const ko = {
     },
     commandPalette: {
       title: "명령 팔레트",
-      placeholder: "명령어를 입력하거나 검색…",
+      placeholder: "검색하거나 할 일을 입력…",
       noResults: "결과를 찾을 수 없습니다.",
       objects: "객체",
       packages: "패키지",
@@ -2746,6 +2751,12 @@ const ko = {
       enterApplyTheme: "테마 적용",
       enterOpen: "열기",
       currentPage: "현재 페이지",
+      thisRecord: "이 레코드",
+      currentView: "현재 보기",
+      selectedRows: "선택한 {{n}}건",
+      onSelectedRows: "{{n}}건에 적용",
+      selectionChip: "{{object}} {{n}}건 선택됨",
+      moveHint: "선택",
       formerName: "이전 이름 {{keyword}}",
       navActions: "작업 실행",
       runsMarker: "실행",

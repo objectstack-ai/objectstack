@@ -768,6 +768,11 @@ const zhHant = {
     yes: '是',
     no: '否',
     systemFields: '系統欄位',
+    // A column that shows a field of the related record.
+    relatedColumn: {
+      noAccess: '無權檢視',
+      sortUnsupported: '關聯欄位暫不支援',
+    },
     // objectui#10881 — the grouped grid's two refusals: over a data source
     // that cannot answer the group header query, and over rows a host
     // handed in while declaring them one page of more. `queryGroupHeaders`
@@ -2571,7 +2576,7 @@ const zhHant = {
     },
     commandPalette: {
       title: '命令面板',
-      placeholder: '輸入命令或搜尋…',
+      placeholder: '搜尋，或輸入要做的事…',
       noResults: '未找到結果。',
       searching: '搜尋中…',
       records: '記錄',
@@ -2599,6 +2604,12 @@ const zhHant = {
       enterApplyTheme: '應用主題',
       enterOpen: '開啟',
       currentPage: '當前頁面',
+      thisRecord: '這條記錄',
+      currentView: '當前檢視',
+      selectedRows: '已選的 {{n}} 條',
+      onSelectedRows: '對 {{n}} 條',
+      selectionChip: '已選 {{n}} 條{{object}}',
+      moveHint: '選擇',
       formerName: '原名 {{keyword}}',
       navActions: '執行操作',
       runsMarker: '執行',

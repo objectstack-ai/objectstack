@@ -20,7 +20,7 @@ import { bootStack, type VerifyStack } from '@objectstack/verify';
 
 const SYS = { context: { isSystem: true } };
 
-for (const posture of ['single', 'group'] as const) {
+for (const posture of ['single', 'isolated'] as const) {
   describe(`[#29158] ${posture}: invite-member refuses a blank role 400 ROLE_NOT_FOUND`, () => {
     let stack: VerifyStack;
     let ql: any;

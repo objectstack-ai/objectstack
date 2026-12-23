@@ -792,6 +792,11 @@ const ja = {
     yes: "はい",
     no: "いいえ",
     systemFields: "システム",
+    // A column that shows a field of the related record.
+    relatedColumn: {
+      noAccess: "閲覧権限がありません",
+      sortUnsupported: "関連項目での並べ替えはまだサポートされていません",
+    },
     // objectui#10881 — the grouped grid's two refusals: over a data source
     // that cannot answer the group header query, and over rows a host
     // handed in while declaring them one page of more. `queryGroupHeaders`
@@ -2723,7 +2728,7 @@ const ja = {
     },
     commandPalette: {
       title: "コマンドパレット",
-      placeholder: "コマンドを入力または検索…",
+      placeholder: "検索、または実行したいことを入力…",
       noResults: "結果が見つかりません。",
       objects: "オブジェクト",
       packages: "パッケージ",
@@ -2748,6 +2753,12 @@ const ja = {
       enterApplyTheme: "テーマを適用",
       enterOpen: "開く",
       currentPage: "現在のページ",
+      thisRecord: "このレコード",
+      currentView: "現在のビュー",
+      selectedRows: "選択中の {{n}} 件",
+      onSelectedRows: "{{n}} 件に実行",
+      selectionChip: "{{object}} {{n}} 件を選択中",
+      moveHint: "選択",
       formerName: "旧名 {{keyword}}",
       navActions: "アクションを実行",
       runsMarker: "実行",

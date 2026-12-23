@@ -821,6 +821,11 @@ const ru = {
     yes: "Да",
     no: "Нет",
     systemFields: "Система",
+    // A column that shows a field of the related record.
+    relatedColumn: {
+      noAccess: "Нет доступа",
+      sortUnsupported: "Сортировка по полю связанной записи пока не поддерживается",
+    },
     // objectui#10881 — the grouped grid's two refusals: over a data source
     // that cannot answer the group header query, and over rows a host
     // handed in while declaring them one page of more. `queryGroupHeaders`
@@ -2851,7 +2856,7 @@ const ru = {
     },
     commandPalette: {
       title: "Палитра команд",
-      placeholder: "Введите команду или поиск…",
+      placeholder: "Поиск или нужное действие…",
       noResults: "Результаты не найдены.",
       objects: "Объекты",
       packages: "Пакеты",
@@ -2876,6 +2881,12 @@ const ru = {
       enterApplyTheme: "Применить тему",
       enterOpen: "Открыть",
       currentPage: "Текущая страница",
+      thisRecord: "Эта запись",
+      currentView: "Текущее представление",
+      selectedRows: "Выбрано ({{n}})",
+      onSelectedRows: "выбрано: {{n}}",
+      selectionChip: "Выбрано: {{n}} · {{object}}",
+      moveHint: "Выбрать",
       formerName: "Ранее {{keyword}}",
       navActions: "Выполнить действие",
       runsMarker: "Выполняет",

@@ -217,16 +217,13 @@ export class OrganizationsPlugin implements Plugin {
    * `@objectstack/spec/security`). ADR-0105 D12 argued this declaration into
    * the commercial runtime, on the reasoning that "which shapes of multi-org"
    * is a PACKAGING question open core should not answer. ADR-0132 settles it
-   * the other way for the open package: **an open install is entitled to both
-   * walled postures by construction.** There is no packaging question left to
-   * answer here — an installation that has this package has the wall, in both
-   * of the shapes the wall comes in — so the declaration below is the
-   * open runtime's own constant, not a tier.
+   * the other way for the open package: **an open install is entitled to the
+   * wall by construction.** There is no packaging question left to answer
+   * here, so the declaration below is the open runtime's own constant, not a
+   * tier.
    *
-   * Declared explicitly even though it matches the core default (omitting the
-   * field entitles every walled posture), because the two `readonly` names are
-   * what `OrgScopingEntitlement` reads and a silent default is harder to trace
-   * from a boot refusal than a literal is. Removing a posture makes every
+   * Declared explicitly (omitting the field entitles every walled posture):
+   * a silent default is harder to trace from a boot refusal than a literal. Removing a posture makes every
    * deployment that requested it refuse to boot (ADR-0093 D5).
    *
    * ⛔ And this is NOT the place a tier is drawn. The sentence that used to
@@ -239,11 +236,11 @@ export class OrganizationsPlugin implements Plugin {
    * subclasses this class and answers its own gate in its own constructor —
    * cloud code, cloud gate, on cloud's side of the split.
    *
-   * - `isolated` — the hard legal-entity wall (`organization_id = active org`).
-   * - `group` — organizations as membership boundaries over one shared dataset,
-   *   with union read access (`organization_id IN accessible_org_ids`).
+   * `isolated` alone: the hard legal-entity wall (`organization_id = active org`).
+   * The `group` posture is closed to deployments, and `resolveTenancyPosture()`
+   * refuses it before this declaration is read.
    */
-  readonly supportedPostures: readonly ('single' | 'group' | 'isolated')[] = ['group', 'isolated'];
+  readonly supportedPostures: readonly ('single' | 'group' | 'isolated')[] = ['isolated'];
 
   /** Per-object field-name cache; same shape as SecurityPlugin's. */
   private readonly fieldNamesCache = new Map<string, Set<string> | null>();

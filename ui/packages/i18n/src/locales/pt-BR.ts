@@ -805,6 +805,11 @@ const pt = {
     yes: "Sim",
     no: "Não",
     systemFields: "Sistema",
+    // A column that shows a field of the related record.
+    relatedColumn: {
+      noAccess: "Sem acesso",
+      sortUnsupported: "A ordenação por um campo relacionado ainda não é compatível",
+    },
     // objectui#10881 — the grouped grid's two refusals: over a data source
     // that cannot answer the group header query, and over rows a host
     // handed in while declaring them one page of more. `queryGroupHeaders`
@@ -2780,7 +2785,7 @@ const pt = {
     },
     commandPalette: {
       title: "Paleta de comandos",
-      placeholder: "Digite um comando ou pesquise…",
+      placeholder: "Pesquise ou digite o que deseja fazer…",
       noResults: "Nenhum resultado encontrado.",
       objects: "Objetos",
       packages: "Pacotes",
@@ -2805,6 +2810,12 @@ const pt = {
       enterApplyTheme: "Aplicar tema",
       enterOpen: "Abrir",
       currentPage: "Página atual",
+      thisRecord: "Este registro",
+      currentView: "Visualização atual",
+      selectedRows: "Seleção ({{n}})",
+      onSelectedRows: "seleção: {{n}}",
+      selectionChip: "Seleção: {{n}} · {{object}}",
+      moveHint: "Selecionar",
       formerName: "Antigo nome {{keyword}}",
       navActions: "Executar uma ação",
       runsMarker: "Executa",
