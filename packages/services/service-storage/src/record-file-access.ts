@@ -20,7 +20,13 @@ import {
   resolveDisplayField,
   type DroppedFieldsEvent,
 } from '@objectstack/spec/data';
-import { translateObject, type ObjectLike, type TranslationBundle } from '@objectstack/spec/system';
+import {
+  itemOwnerPackageId,
+  itemTranslateOptions,
+  translateObject,
+  type ObjectLike,
+  type TranslationBundle,
+} from '@objectstack/spec/system';
 import {
   StorageMetadataStore,
   updateFileIfUnchanged,
@@ -527,7 +533,7 @@ export interface RecordFileAccessDeps {
 
 /** [#32712] The i18n surface the page's labels are translated through (`II18nService`'s reads). */
 export type UploadLinkLabelI18n = Pick<II18nService, 'getLocales' | 'getTranslations'> &
-  Partial<Pick<II18nService, 'getFallbackLocale' | 'getDefaultLocale' | 'getSourceLocale'>>;
+  Partial<Pick<II18nService, 'getFallbackLocale' | 'getDefaultLocale' | 'getSourceLocale' | 'getPackageSourceLocale'>>;
 
 /** [#32747] One upload of a submit, its media type settled. */
 type TypedUpload = UploadLinkUpload & { mimeType: string };
@@ -1386,16 +1392,7 @@ export class RecordFileAccess implements ICallerRecordFileService, UploadLinkDoo
     const i18n = this.deps.getI18n?.();
     const bundle = i18n ? translationBundleOf(i18n, this.deps.logger) : undefined;
     if (!i18n || !bundle) return { objectLabel, fieldLabel };
-    const fallback = typeof i18n.getFallbackLocale === 'function' ? i18n.getFallbackLocale() : undefined;
-    // [#33634] The authored language: the declared `sourceLocale`, else the
-    // users' `defaultLocale` — the metadata route's rule.
-    const source = typeof i18n.getSourceLocale === 'function' ? i18n.getSourceLocale() : undefined;
-    const defaultLocale = source || (typeof i18n.getDefaultLocale === 'function' ? i18n.getDefaultLocale() : undefined);
-    const translated = translateObject(doc, bundle, {
-      locale: lang,
-      ...(fallback ? { fallbackChain: [fallback] } : {}),
-      ...(defaultLocale ? { defaultLocale } : {}),
-    });
+    const translated = translateObject(doc, bundle, itemTranslateOptions(i18n, lang, itemOwnerPackageId(schema)));
     const fields = translated.fields as Record<string, { label?: unknown }> | Array<{ name?: string; label?: unknown }> | undefined;
     const translatedField = field === undefined
       ? undefined

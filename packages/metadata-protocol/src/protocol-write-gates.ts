@@ -35,7 +35,6 @@
 
 import { resolveTenancyPosture } from '@objectstack/types';
 import { envWritableMetadataTypes } from './sys-metadata-repository.js';
-import { managedItemSealedSentence } from './packaged-base-regime.js';
 import type { StoredOverlayRow } from './item-lock.js';
 import { itemDiscriminator, pairsOf } from '@objectstack/metadata-core';
 import { installedManifestsOfEngine } from './installed-manifests.js';
@@ -47,7 +46,7 @@ import { boundPackageOf } from './protocol-package-bindings.js';
 import type { ShippingPackages } from './protocol-package-bindings.js';
 import { bundleMemberDiscriminator, memberOption } from './protocol-bundle-members.js';
 import type { MetadataAuditEntry } from './protocol-audit-entry.js';
-import { packagedBaseRegimeRow, packagedBaseRegimeSentence } from './packaged-base-regime.js';
+import { managedItemSealedSentence, packagedBaseExtensionRemedy, packagedBaseRegimeRow } from './packaged-base-regime.js';
 import { packagelessCloseSubject } from './protocol-packageless-overlay-migration.js';
 import type { PackagelessWriteSubject } from './protocol-packageless-overlay-migration.js';
 import {
@@ -243,15 +242,20 @@ export class ProtocolWriteGatesFacet {
      * sentence names the managed package and says the hatch does not open it —
      * the prescription this sentence used to end with ("an operator may set
      * OS_METADATA_WRITABLE") would send the operator to a door that no longer
-     * opens. The source remedy stays: it is where a code-only item is declared.
+     * opens. The source remedy stays for a type with no other: it is where a
+     * code-only item is declared.
      */
     static codeOnlyOverrideError(type: string, name: string): Error {
         // [ADR-0131 D6, ADR-0126 §2] A Regime C type's declared item reads its
         // regime sentence — the one the package door and the repository speak for
         // the same item — so the refusal names the clone and the switch.
+        // [#43562] So does a type an installed app's item of which is extended
+        // (`picklist`): the administrator of an installed app has the
+        // extension, and has no source to declare anything in.
         const err = new Error(
-            (packagedBaseRegimeRow(type)?.regime === 'C' ? packagedBaseRegimeSentence(type, name, 'save') : undefined) ??
-            `Metadata item '${type}/${name}' is provided by a managed package and its type is `
+            packagedBaseRegimeRow(type)?.regime === 'C' || packagedBaseExtensionRemedy(type) !== undefined
+            ? managedItemSealedSentence(type, name, 'save')
+            : `Metadata item '${type}/${name}' is provided by a managed package and its type is `
             + `code-only (allowRuntimeCreate=false, allowEnvironmentOverlay=false), so it is sealed against `
             + `runtime edits on any kernel, and OS_METADATA_WRITABLE does not open a managed item.`
             + ObjectStackProtocolImplementation.codeOnlySourceHint(type)

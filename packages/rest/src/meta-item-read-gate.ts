@@ -65,8 +65,13 @@
  * several permission sets.
  */
 
-import type { AudienceCaller, Book, DocAudienceReader, ResolvedBook, ResolverDoc, UnreachedBookDoc } from '@objectstack/spec/system';
-import { preferredLocaleFromHeader, renderOperationMessage, resolveBundleLocale } from '@objectstack/spec/system';
+import type {
+    AudienceCaller, Book, DocAudienceReader, ItemTranslationI18n, ResolvedBook, ResolveOptions, ResolverDoc, UnreachedBookDoc,
+} from '@objectstack/spec/system';
+import {
+    deploymentTranslateOptions, itemOwnerPackageId, itemTranslateOptions, preferredLocaleFromHeader, renderOperationMessage,
+    resolveBundleLocale,
+} from '@objectstack/spec/system';
 import { apiExposureDenialReason } from '@objectstack/spec/data';
 import { resolveObjectSortability } from '@objectstack/spec/api';
 import { canonicalMetaUrlType, unrecognisedMetaTypeRefusal } from '@objectstack/spec/shared';
@@ -3757,8 +3762,9 @@ export function translationBundleOf(i18n: unknown, reportFault?: (warning: strin
  * `ResolveOptions.defaultLocale`. All three are feature-detected (optional on
  * `II18nService`): a service that declares none gets none — the serving
  * layer threads a declaration, it never invents one.
- * `RestServer.translateOptionsFor`, whose docblock carries the history,
- * delegates here.
+ *
+ * [#43800] For the metadata-TYPE listing alone, the platform's own text. An
+ * ITEM's options are {@link metaItemTranslateOptions}.
  *
  * [#36466] `locale` is the request's tag NEGOTIATED against the locales the
  * service holds ({@link negotiatedTranslationLocale}), the tag the server-side
@@ -3768,22 +3774,29 @@ export function translationBundleOf(i18n: unknown, reportFault?: (warning: strin
  * authored language, walked the chain to the default locale and read `客户`
  * where those readers name the same object `Account`.
  */
-export function metaTranslateOptions(
+export function metaTranslateOptions(i18n: unknown, locale: string): ResolveOptions {
+    return deploymentTranslateOptions(i18n as ItemTranslationI18n, negotiatedTranslationLocale(i18n, locale));
+}
+
+/**
+ * [#43800] {@link metaTranslateOptions} for one metadata ITEM, by the package
+ * that owns it: the deployment's chain when that package declares `i18n`, the
+ * request's locale alone, then the authored text, when it declares none
+ * (`itemTranslateOptions`, `@objectstack/spec/system`, the rule every reader
+ * asks). `packagedBase` is named first, so a customization of a package's item
+ * is that package's item still.
+ */
+export function metaItemTranslateOptions(
     i18n: unknown,
     locale: string,
-): { locale: string; fallbackChain?: string[]; defaultLocale?: string } {
-    const service: any = i18n;
-    const fallback = service && typeof service.getFallbackLocale === 'function' ? service.getFallbackLocale() : undefined;
-    const source = service && typeof service.getSourceLocale === 'function' ? service.getSourceLocale() : undefined;
-    const def = typeof source === 'string' && source.length > 0
-        ? source
-        : service && typeof service.getDefaultLocale === 'function' ? service.getDefaultLocale() : undefined;
-    const opts: { locale: string; fallbackChain?: string[]; defaultLocale?: string } = {
-        locale: negotiatedTranslationLocale(service, locale),
-    };
-    if (typeof fallback === 'string' && fallback.length > 0) opts.fallbackChain = [fallback];
-    if (typeof def === 'string' && def.length > 0) opts.defaultLocale = def;
-    return opts;
+    packagedBase: unknown,
+    item: unknown,
+): ResolveOptions {
+    return itemTranslateOptions(
+        i18n as ItemTranslationI18n,
+        negotiatedTranslationLocale(i18n, locale),
+        itemOwnerPackageId(packagedBase, item),
+    );
 }
 
 /**
@@ -4128,7 +4141,7 @@ async function withoutStaleObjectPlural(
     input: Record<string, unknown>,
     translated: Record<string, unknown>,
     packagedBase: unknown,
-    translateOptions: Record<string, unknown>,
+    translateOptions: ResolveOptions,
     memo?: Map<string, Promise<unknown>>,
 ): Promise<Record<string, unknown>> {
     if (nonEmptyText(input.pluralLabel) !== undefined) return translated;
@@ -4280,8 +4293,9 @@ export async function translateMetaList(
             : (await pairTranslationBundleOf(p, metaType, item, pairBundles))
                 ?? (await objectPairRelatedListsBundleOf(p, metaType, item, packagedBase, pairBundles));
         const patchBundles = p === undefined ? undefined : await patchTranslationBundlesOf(p, metaType, item?.name, packageBundles);
+        const options = metaItemTranslateOptions(i18n, locale, packagedBase, item);
         const out = translateMetadataDocument(metaType, item, bundle, {
-            ...metaTranslateOptions(i18n, locale),
+            ...options,
             packagedBase,
             ...(pairBundle !== undefined ? { pairBundle: pairBundle as any } : {}),
             ...(patchBundles !== undefined ? { patchBundles: patchBundles as any } : {}),
@@ -4290,7 +4304,7 @@ export async function translateMetaList(
         if (metaType === 'view') return withoutInventedViewLabel(item, out);
         // [#30391] A renamed object's plural, read once per base for the page.
         if (metaType === 'object') {
-            return withoutStaleObjectPlural(p, item, out, packagedBase, metaTranslateOptions(i18n, locale), pairBundles);
+            return withoutStaleObjectPlural(p, item, out, packagedBase, options, pairBundles);
         }
         return out;
     }));
@@ -4346,7 +4360,7 @@ export async function translateMetaDocument(
                 sources,
                 document as Record<string, unknown>,
                 bundle,
-                metaTranslateOptions(i18n, locale),
+                (packagedBase, view) => metaItemTranslateOptions(i18n, locale, packagedBase, view),
             );
         }
     }
@@ -4364,8 +4378,9 @@ export async function translateMetaDocument(
             ?? (await objectPairRelatedListsBundleOf(p, metaType, document, packagedBase, pairBundles));
     // [#33952] Each patching package's own translations: a patched field slot's second rank.
     const patchBundles = p === undefined ? undefined : await patchTranslationBundlesOf(p, metaType, (document as any)?.name);
+    const options = metaItemTranslateOptions(i18n, locale, packagedBase, document);
     const translated = translateMetadataDocument(metaType, document as any, bundle, {
-        ...metaTranslateOptions(i18n, locale),
+        ...options,
         packagedBase,
         ...(pairBundle !== undefined ? { pairBundle: pairBundle as any } : {}),
         ...(patchBundles !== undefined ? { patchBundles: patchBundles as any } : {}),
@@ -4375,7 +4390,7 @@ export async function translateMetaDocument(
         // [#30391] A renamed object's plural.
         return withoutStaleObjectPlural(
             p, document as Record<string, unknown>, translated as Record<string, unknown>, packagedBase,
-            metaTranslateOptions(i18n, locale), pairBundles,
+            options, pairBundles,
         );
     }
     return translated;
@@ -4422,7 +4437,7 @@ async function translateMetaViewContainer(
     sources: MetaListTranslationSources,
     container: Record<string, unknown>,
     bundle: unknown,
-    options: ReturnType<typeof metaTranslateOptions>,
+    optionsFor: (packagedBase: unknown, view: unknown) => ResolveOptions,
 ): Promise<Record<string, unknown>> {
     const object = deriveViewContainerObject(container);
     // The registrars file nothing they cannot bind, so no read serves such a container.
@@ -4432,11 +4447,14 @@ async function translateMetaViewContainer(
         import('@objectstack/spec/ui'),
     ]);
     const protocol = await sources.resolveProtocol();
-    const translate = (view: Record<string, unknown>, baseName: unknown): Record<string, unknown> =>
-        translateView(view as any, bundle as any, {
-            ...options,
-            packagedBase: packagedObjectBaseOf(protocol, 'view', baseName),
+    const translate = (view: Record<string, unknown>, baseName: unknown): Record<string, unknown> => {
+        const packagedBase = packagedObjectBaseOf(protocol, 'view', baseName);
+        // [#43800] An expanded view is owned by the package of its container.
+        return translateView(view as any, bundle as any, {
+            ...optionsFor(packagedBase, itemOwnerPackageId(view) === undefined ? container : view),
+            packagedBase,
         }) as unknown as Record<string, unknown>;
+    };
 
     // The container's own strings. The key the registry files it under is its
     // `name` when it carries one (a source registrar refuses a `name` that is

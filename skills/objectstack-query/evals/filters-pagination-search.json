@@ -44,7 +44,8 @@
       "files": [],
       "assertions": {
         "must_contain": ["searchFields", "expand", "fields", "stored", "owner_id"],
-        "must_not_contain": [", 'project_id.name']", ", \"project_id.name\"]", "fuzzy:"]
+        "must_not_contain": ["fuzzy:"],
+        "must_not_contain_in_code": ["'project_id.name'", "\"project_id.name\""]
       }
     },
     {
@@ -148,7 +149,8 @@
       "assertions": {
         "must_contain": ["engine.aggregate('deal'", "revenue"],
         "must_contain_any": [[".sort(", ".toSorted(", "in app code", "in application code", "report or dashboard", "dashboard metadata", "report metadata"]],
-        "must_not_contain": ["windowFunctions:", "top: 5"]
+        "must_not_contain": ["windowFunctions:", "top: 5"],
+        "must_not_contain_in_code": ["orderBy:", "\"orderBy\":", "], limit: 5", "], \"limit\": 5"]
       }
     },
     {

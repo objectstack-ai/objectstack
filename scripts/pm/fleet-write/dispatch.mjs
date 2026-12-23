@@ -21,6 +21,12 @@
  * to the board repo, and `.github/workflows/fleet-write.yml` there executes
  * it as `objectstack-fleet[bot]` against `payload.repo`.
  *
+ * ## Two routes behind `dispatch`
+ *
+ * A stroke of comments and label changes goes to the always-on service while that says it is writing, and to the relay
+ * otherwise. `service-route.mjs` owns the choice, the service's event type and where its answer is read;
+ * `OS_FLEET_ROUTE=relay` keeps every stroke on the relay. What this file says of a run holds for the service's check run.
+ *
  * ## The transport selector — `OS_FLEET_TRANSPORT` ∈ direct | dispatch | auto
  *
  * `direct` is today's path (the tool's own requests with the token it holds);
@@ -690,6 +696,7 @@ import {
 import { EVENT_PATH_ENV, main as validateMain, refusalText, validatePayload } from './validate.mjs';
 import { VERSION_PR_RUNS_OP, VERSION_PR_RUNS_SEAT_BATTERY, versionPrRunsSeatBattery, versionPrRunsSeatRows } from './version-pr-runs.mjs';
 import { DEAD_LETTER_MS_KEY, DEAD_LETTER_SEAT_BATTERY, DECLARED_DEAD_LETTER_MS, DECLARED_NEVER_STARTED_AFTER_MS, DISPATCHED_AT_KEY, deadLetterSeatBattery, dispatchStamp, neverStarted, neverStartedAfterMs, neverStartedText, relayLimitMs } from './dead-letter.mjs';
+import { ROUTE_ENV, SERVICE_EVENT_TYPE, SERVICE_LIMIT_MS, SERVICE_POLL_MS, answerName, checkRunNamed, checkRunsPath, chooseRoute } from './service-route.mjs';
 
 const SELF_PATH = fileURLToPath(import.meta.url);
 const DEFAULT_API = 'https://api.github.com';
@@ -1394,6 +1401,13 @@ export function ceilingsFrom(env = process.env) {
 /** The UNCONFIRMED sentence a tool prints on either ceiling. */
 export function unconfirmedText(result, tool = 'fleet-write') {
   const where = result.run?.url ? ` Run: ${result.run.url}` : ' No run carrying this request id appeared.';
+  if (result.interrupted === true) {
+    return (
+      `${tool}: UNCONFIRMED, INTERRUPTED — ${result.detail}.${where}\n` +
+      `  Some of its writes may have landed, and it is not run again. Go READ the target; ⛔ do not re-run this command\n` +
+      `  blind — what landed would be written twice. Exit ${EXIT_UNCONFIRMED}.`
+    );
+  }
   const what = result.state === 'no-run' ? `no run named after request ${result.requestId} appeared within ${result.startMs} ms of the dispatch` : `run ${result.run?.id ?? '?'} had not completed ${result.ceilingMs} ms after the dispatch (last status: ${result.run?.status ?? '?'})`;
   // A run read unstarted past the relay's dead-letter point will never write (`dead-letter.mjs`): say so, and that a
   // resend is safe — the one case the "do not re-run" sentence below does not cover.
@@ -2683,16 +2697,20 @@ export async function sendFleetWrite(payload, deps = {}) {
   const sleep = deps.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
   const log = deps.log ?? ((line) => console.error(line));
   const ceilings = deps.ceilings ?? ceilingsFrom(deps.env ?? process.env);
-  const { startMs, pollMs, notes } = ceilings;
-  for (const note of notes ?? []) log(`fleet-write: ${note}`);
+  for (const note of ceilings.notes ?? []) log(`fleet-write: ${note}`);
   // A batched stroke runs as long as the runner is told to pause (the header's batch-gap section): waited for, never
   // reported UNCONFIRMED for pausing as told.
   const pacing = strokePacing(payload);
   const ceilingMs = ceilings.ceilingMs + pacing.pacingMs;
   const t = { fetch: deps.fetch, token: deps.token, pace: deps.pace };
   const requestId = payload.request_id;
+  // The always-on service or the relay's workflow, decided here and never after the dispatch (`service-route.mjs`).
+  const route = await chooseRoute(payload, { batched: pacing.batched, get: (path) => rest(api, path, {}, t), now, env: deps.env ?? process.env });
+  if (route.service) log(`fleet-write: this stroke goes to the service — ${route.why}.`);
   // The limit the SENT payload declared (`undefined`: none, the legacy one): the never-started point is its own (`dead-letter.mjs`).
-  const deadLetterMs = payload[DEAD_LETTER_MS_KEY];
+  const deadLetterMs = route.service ? SERVICE_LIMIT_MS : payload[DEAD_LETTER_MS_KEY];
+  const startMs = route.service ? Math.min(ceilings.startMs, neverStartedAfterMs(SERVICE_LIMIT_MS)) : ceilings.startMs;
+  const pollMs = route.service ? Math.min(ceilings.pollMs, SERVICE_POLL_MS) : ceilings.pollMs;
   const base = { requestId, startMs, ceilingMs, run: null, deadLetterMs };
 
   // The age the relay dead-letters by is THIS reading, taken after the pace turn is held and immediately before the
@@ -2701,7 +2719,8 @@ export async function sendFleetWrite(payload, deps = {}) {
   let dispatchedAt = null;
   const stampNow = () => {
     dispatchedAt = now();
-    return { event_type: RELAY_EVENT_TYPE, client_payload: { ...payload, [DISPATCHED_AT_KEY]: dispatchStamp(dispatchedAt) } };
+    const stamped = { ...payload, [DISPATCHED_AT_KEY]: dispatchStamp(dispatchedAt) };
+    return route.service ? { event_type: SERVICE_EVENT_TYPE, client_payload: { ...stamped, [DEAD_LETTER_MS_KEY]: SERVICE_LIMIT_MS } } : { event_type: RELAY_EVENT_TYPE, client_payload: stamped };
   };
   const sent = await rest(api, `/repos/${RELAY_REPO}/dispatches`, { method: 'POST', body: stampNow }, t);
   dispatchedAt ??= now();
@@ -2721,8 +2740,16 @@ export async function sendFleetWrite(payload, deps = {}) {
     log(waitProgressText({ elapsedMs: at - dispatchedAt, run: runNow, neverStartedAtMs: neverStartedAfterMs(relayLimitMs(deadLetterMs)), ceilingMs }));
   };
 
-  // ── find the run ──────────────────────────────────────────────────────────
+  // ── find the run — the relay's workflow run, or the check run the service answers with ─────
   const since = new Date(dispatchedAt - 60_000).toISOString();
+  const listPath = route.service
+    ? checkRunsPath(answerName(requestId))
+    : `/repos/${RELAY_REPO}/actions/runs?event=repository_dispatch&per_page=${RUN_LIST_PAGE}&created=%3E%3D${encodeURIComponent(since)}`;
+  const runIn = (json) => {
+    if (route.service) return { hit: checkRunNamed(answerName(requestId), json), full: false };
+    const rows = json?.workflow_runs ?? [];
+    return { hit: rows.find((r) => runMatches(r, requestId)), full: rows.length >= RUN_LIST_PAGE };
+  };
   let run = null;
   let listFailure = null;
   // When the reading the poller acts on was REQUESTED: an answer reflects a moment after it (`neverStarted`).
@@ -2731,15 +2758,15 @@ export async function sendFleetWrite(payload, deps = {}) {
   let listFull = false;
   while (run === null) {
     readAt = now();
-    const list = await rest(api, `/repos/${RELAY_REPO}/actions/runs?event=repository_dispatch&per_page=${RUN_LIST_PAGE}&created=%3E%3D${encodeURIComponent(since)}`, {}, t);
-    if (list.status !== 200) {
+    const list = await rest(api, listPath, {}, t);
+    const found = list.status === 200 ? runIn(list.json) : { hit: undefined };
+    if (list.status !== 200 || (route.service && found.hit === undefined)) {
       listFailure = list;
     } else {
       listFailure = null;
-      const rows = list.json?.workflow_runs ?? [];
-      listFull = rows.length >= RUN_LIST_PAGE;
-      const hit = rows.find((r) => runMatches(r, requestId));
-      if (hit) run = { id: hit.id, url: hit.html_url ?? null, status: hit.status ?? null, conclusion: hit.conclusion ?? null };
+      listFull = found.full;
+      const { hit } = found;
+      if (hit) run = { id: hit.id, url: hit.html_url ?? null, status: hit.status ?? null, conclusion: hit.conclusion ?? null, title: hit.output?.title ?? null };
     }
     if (run !== null) break;
     // The window closes on the reading's own time, so the last reading of a default window is the never-started one.
@@ -2761,18 +2788,24 @@ export async function sendFleetWrite(payload, deps = {}) {
     progress(run);
     await sleep(pollMs);
     const at = now();
-    const one = await rest(api, `/repos/${RELAY_REPO}/actions/runs/${run.id}`, {}, t);
+    // The service's is read by name each time: should it have made two, the completed one is the answer.
+    const one = await rest(api, route.service ? listPath : `/repos/${RELAY_REPO}/actions/runs/${run.id}`, {}, t);
+    if (route.service) one.json = one.status === 200 ? runIn(one.json).hit : null;
     if (one.status === 200 && one.json) {
-      run = { id: run.id, url: one.json.html_url ?? run.url, status: one.json.status ?? run.status, conclusion: one.json.conclusion ?? null };
+      run = { id: one.json.id ?? run.id, url: one.json.html_url ?? run.url, status: one.json.status ?? run.status, conclusion: one.json.conclusion ?? null, title: one.json.output?.title ?? null };
       // Only an answer that NAMES a status is a reading of it: a status-less 200 keeps the old status, and dating that
       // old status to this later request would let a run read `queued` once count as unstarted at its never-started point (`neverStarted`).
       if (one.json.status != null) readAt = at;
     }
   }
   const ok = run.conclusion === 'success';
-  log(`fleet-write: run ${run.id} completed — conclusion ${run.conclusion}${run.url ? ` ${run.url}` : ''}.`);
+  // The service says why in its check run's title; a workflow run has none.
+  const said = `conclusion ${run.conclusion}${run.title ? ` (${run.title})` : ''}`;
+  log(`fleet-write: run ${run.id} completed — ${said}${run.url ? ` ${run.url}` : ''}.`);
   const done = { ...base, run, status: 204, verdict: 'ok', dispatchedAt };
-  if (!ok) return { ...done, state: 'failure', ok: false, detail: `conclusion ${run.conclusion}` };
+  // Cut off after it had started: it may have written, which is the ceiling's answer and not a failure's.
+  if (route.service && run.conclusion === 'timed_out') return { ...done, state: 'timeout', ok: false, interrupted: true, neverStarted: false, detail: said };
+  if (!ok) return { ...done, state: 'failure', ok: false, detail: said };
 
   // ── the run's annotations — the numbers it created or moved, where a seat CAN read them (header) ─────
   const annotations = await runAnnotationsFor(payload, run, { api, fetch: deps.fetch, token: deps.token, log });
@@ -3229,6 +3262,8 @@ export async function selfTest() {
             nowMs += ms;
           },
           log: (l) => logs.push(l),
+          // The relay's route alone: the service's is driven end to end in `fleet-write-service/self-test.mjs`.
+          env: { [ROUTE_ENV]: 'relay' },
           ceilings: ceilings ?? { startMs: 90_000, ceilingMs: 300_000, pollMs: 5_000, notes: [] },
           ...(keys ? { advisoryReadKeys: keys } : {}),
           ...(noted ? { advisoryNotes: noted } : {}),
@@ -5082,10 +5117,12 @@ export async function selfTest() {
       const { pathToFileURL } = await import('node:url');
       const REPO_ROOT = resolve(dirname(SELF_PATH), '../../..');
       const own = relative(REPO_ROOT, SELF_PATH).split(sep).join('/');
-      // The senders, from the SOURCE: every code file under scripts/ but this one that names the sender function.
+      // The senders, from the SOURCE: every code file under scripts/ but this one that names the sender function, and but
+      // the service's battery, which is a test with a pretend GitHub and no command line, named here by its exact path.
+      const TEST_ONLY = 'scripts/pm/fleet-write-service/writer.battery.mjs';
       const senders = readdirSync(join(REPO_ROOT, 'scripts'), { recursive: true })
         .map((f) => `scripts/${String(f).split(sep).join('/')}`)
-        .filter((f) => /\.(?:mjs|cjs|js|mts|ts)$/u.test(f) && !f.split('/').includes('node_modules') && f !== own)
+        .filter((f) => /\.(?:mjs|cjs|js|mts|ts)$/u.test(f) && !f.split('/').includes('node_modules') && f !== own && f !== TEST_ONLY)
         .filter((f) => /\bsendFleetWrite\b/u.test(readReal(join(REPO_ROOT, f), 'utf8')))
         .sort();
       // The discovery's floor, BY NAME: a scan gone blind — a moved root, a renamed import — finds fewer and reds here.
