@@ -47,7 +47,7 @@ async function boot() {
     await route.handler({ params: { object: 'area', ...(id ? { id } : {}) }, body, query: {}, headers: {} }, res);
     return res as { statusCode: number; body: any };
   };
-  const parents = async () => Object.fromEntries((await engine.find('area', { context: { isSystem: true } } as any)).map((r: any) => [r.id, r.parent ?? null]));
+  const parents = async () => Object.fromEntries((await engine.find('area', { context: { isSystem: true, positions: [], permissions: [] } })).map((r: any) => [r.id, r.parent ?? null]));
   return { call, parents };
 }
 
