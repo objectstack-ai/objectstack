@@ -162,6 +162,10 @@ export const SysOrganization = ObjectSchema.create({
       type: 'api',
       target: '/api/v1/auth/organization/set-active',
       recordIdParam: 'organizationId',
+      // Not offered on the organization that is already active, where the call
+      // changes nothing. With no organization active, `organizationId` is
+      // `null`, so every organization is offered it.
+      visible: 'has(record.id) && record.id != current_user.organizationId',
       requiresFeature: 'multiOrgEnabled',
       successMessage: 'Active organization switched',
       refreshAfter: true,
