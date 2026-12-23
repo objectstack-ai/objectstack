@@ -1289,20 +1289,19 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
             let exportLastPage: ExportPageMarkers | undefined;
             const environmentId = isScoped ? req.params?.environmentId : undefined;
             try {
-                const p = await this.resolveProtocol(environmentId, caller);
+                const p = await this.resolveProtocol(environmentId, req);
                 // [#44103] Who is asking is settled on the request as it
                 // arrived, before a body is read. A body the transport refuses
                 // (malformed JSON, a size over its limit) answers for itself as
                 // soon as it is touched, so reading it first would tell an
                 // anonymous caller about the body instead of `401`.
-                if (this.enforceAuth(caller, res, await this.resolveExecCtx(environmentId, caller))) return;
+                let context = await this.resolveExecCtx(environmentId, req);
+                if (this.enforceAuth(req, res, context)) return;
                 const asked = readRequest(caller);
                 req = asked.req;
-                // A GET's request is the caller's own, so this is the resolution
-                // above, memoized. A POST's is resolved again because its body
-                // may name the `locale` the context carries.
-                const context = await this.resolveExecCtx(environmentId, req);
-                if (this.enforceAuth(req, res, context)) return;
+                // A GET's request is still the caller's own. A POST's body may
+                // name the `locale`, which the context above could not see.
+                if (req !== caller) context = { ...context, locale: this.extractLocale(req) ?? context.locale };
                 const objectName = String(req.params.object || '');
                 if (!objectName) {
                     res.status(400).json({ code: 'INVALID_REQUEST', error: 'object is required' });
