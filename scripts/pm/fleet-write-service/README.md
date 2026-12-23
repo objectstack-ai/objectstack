@@ -8,6 +8,7 @@ A small Cloudflare Worker that receives the fleet's write requests from the flee
 | `record.mjs` | what one record holds, and why no payload text can be in it |
 | `schema.sql` | the record table (Cloudflare D1) |
 | `build.mjs` | bundles the Worker with the relay's own validator, stamps it, and reports a deploy that lags |
+| `cloudflare.mjs` | deploys the service and reads its records back; the workflow runs it |
 | `compare.mjs` | the service's records against the relay's runs: missed, doubled, late |
 | `self-test.mjs` | `node scripts/pm/fleet-write-service/self-test.mjs --self-test`, offline |
 
@@ -21,28 +22,21 @@ One row per delivery: delivery id, request id, dispatch time, receive time, send
 
 ⛔ No value goes into chat, a card, a pull request or a log. The person who holds it types it where the table says.
 
-| Name | What it can do | Where it goes |
-|---|---|---|
-| `OS_FLEET_WEBHOOK_SECRET` | lets the service check that GitHub sent a delivery; it can write nothing | the App's "Webhook secret" field, and the Worker's secret of that name |
-| `CLOUDFLARE_API_TOKEN` | deploys the Worker and reads and writes its table: template "Edit Cloudflare Workers" plus D1 Edit, for one account | the environment of whoever deploys |
-| `CLOUDFLARE_ACCOUNT_ID` | names the account; not a secret | the same place |
+The three live in the environment `fleet-write-service` of this repository: Settings, Environments, New environment. **Before typing a value, set "Deployment branches and tags" to selected branches and add `main`**, so that no other branch's workflow can read them.
+
+| Name | Kind | What it can do | Also goes |
+|---|---|---|---|
+| `CLOUDFLARE_API_TOKEN` | secret | deploys the Worker and reads and writes its table: template "Edit Cloudflare Workers" plus D1 Edit, for one account | nowhere |
+| `CLOUDFLARE_ACCOUNT_ID` | variable | names the account; not a secret | nowhere |
+| `OS_FLEET_WEBHOOK_SECRET` | secret | lets the service check that GitHub sent a delivery; it can write nothing. A long random string | the App's "Webhook secret" field, the same value |
 
 ## Deploy
 
-From a clean checkout of `main`, after `pnpm install`:
+`.github/workflows/fleet-write-service-deploy.yml` deploys on a change on `main` to any file the bundle holds, and by hand: Actions, **Fleet-write service**, Run workflow. It runs `cloudflare.mjs deploy`: build, create the database if the account has none, apply `schema.sql`, upload the Worker with its secret, and check that the live service answers with this source. A missing setting is a red run that names it.
 
-```bash
-cd scripts/pm/fleet-write-service
-node build.mjs
-npx wrangler d1 create fleet-write-records        # once: put the id it prints into wrangler.jsonc as database_id
-npx wrangler d1 execute fleet-write-records --remote --file schema.sql
-npx wrangler deploy
-npx wrangler secret put OS_FLEET_WEBHOOK_SECRET   # once: it asks for the value
-```
+The first run prints the webhook URL. Then, on the App's settings page: webhook active, that URL (`https://…workers.dev/webhook`), the same secret, and the event **Repository dispatch**.
 
-Then, on the App's settings page: webhook active, URL `https://…workers.dev/webhook` (the address `wrangler deploy` prints), the same secret, and the event **Repository dispatch**.
-
-Until the secret is set the service answers 503, and GitHub lists those deliveries as failed.
+To change the webhook secret, type the new value in both places and run the workflow. Until both hold it, deliveries are answered 401.
 
 ## Is the deployed one current?
 
@@ -54,14 +48,14 @@ On a checkout of `main` it exits 0 when the service runs the same source and 1 w
 
 ## Compare with the relay
 
-Read the records from 10 minutes before the window to 10 minutes after it, then compare. The runs are read live with `gh`.
+Run the same workflow with the task `compare` and a window in UTC. Write both times with their `Z`. It reads the records from 10 minutes before the window to 10 minutes after it and the runs live from GitHub, and puts the report into the run's summary. With the Cloudflare settings in the environment and `gh` signed in, the same by hand:
 
 ```bash
-cd scripts/pm/fleet-write-service
-npx wrangler d1 execute fleet-write-records --remote --json \
-  --command "SELECT * FROM deliveries WHERE received_at BETWEEN '2027-01-04T23:50:00.000Z' AND '2027-01-08T00:10:00.000Z'" > /tmp/records.json
-node compare.mjs --records /tmp/records.json --from 2027-01-05T00:00:00Z --to 2027-01-08T00:00:00Z --save-runs /tmp/runs.json
+node scripts/pm/fleet-write-service/cloudflare.mjs records --from 2027-01-05T00:00:00Z --to 2027-01-08T00:00:00Z --out /tmp/records.json
+node scripts/pm/fleet-write-service/compare.mjs --records /tmp/records.json --from 2027-01-05T00:00:00Z --to 2027-01-08T00:00:00Z --save-runs /tmp/runs.json
 ```
+
+⛔ The records file names target repositories: it stays on the machine that read it.
 
 It prints a report to post on the card. Under 72 hours, or without an hour of 600 runs, the report is headed NOT ENOUGH and the exit code is 4. Differences exit 1. `compare.mjs`'s header defines each one.
 

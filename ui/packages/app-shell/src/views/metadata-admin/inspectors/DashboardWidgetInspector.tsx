@@ -75,7 +75,7 @@ import {
 } from '../../studio-design/datasetCreate.js';
 import type { ObjectFieldInfo } from '../previews/useObjectFields.js';
 import { widgetMissingInputs } from '../../studio-design/metadataError.js';
-import { WIDGET_TYPE_IDS, WIDGET_TYPE_META } from '../previews/widget-types.js';
+import { widgetTypeChoices } from '../previews/widget-types.js';
 
 // ADR-0021: dashboard widgets author the semantic-layer dataset shape only
 // (dataset + dimensions + values). The pre-ADR-0021 inline single-object query
@@ -91,11 +91,11 @@ import { WIDGET_TYPE_IDS, WIDGET_TYPE_META } from '../previews/widget-types.js';
  *
  * Each label is a catalogue key, resolved in the designer locale at render
  * (objectui#10748, the objectui#10586 `KeyedOption` shape); the stored `value`
- * never moves.
+ * never moves. A type that is not offered is listed only for the widget that
+ * already stores it (objectstack#43810), so its select is never blank.
  */
-const WIDGET_TYPES: ReadonlyArray<{ value: DashboardWidgetTypeName; labelKey: string }> = WIDGET_TYPE_IDS.map(
-  (id) => ({ value: id, labelKey: WIDGET_TYPE_META[id].selectLabelKey }),
-);
+const widgetTypeOptions = (stored?: string): Array<{ value: DashboardWidgetTypeName; labelKey: string }> =>
+  widgetTypeChoices(stored).map((m) => ({ value: m.id, labelKey: m.selectLabelKey }));
 
 const COLORS = [
   'default',
@@ -611,7 +611,7 @@ export function DashboardWidgetInspector({
             // items rather than casting it onto the closed type — a value not in
             // the palette writes nothing instead of storing a `type` the
             // platform refuses at publish.
-            const picked = WIDGET_TYPES.find((wt) => wt.value === v);
+            const picked = widgetTypeOptions(widget.type).find((wt) => wt.value === v);
             if (picked) patchWidget({ type: picked.value });
           }}
           disabled={readOnly}
@@ -620,7 +620,7 @@ export function DashboardWidgetInspector({
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            {WIDGET_TYPES.map((wt) => (
+            {widgetTypeOptions(widget.type).map((wt) => (
               <SelectItem key={wt.value} value={wt.value}>
                 {t(wt.labelKey, locale)}
               </SelectItem>
