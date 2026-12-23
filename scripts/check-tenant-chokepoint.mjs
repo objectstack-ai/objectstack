@@ -272,6 +272,7 @@ const DECLARED_WATCH_HINTS = [
   'packages/drivers/driver-sql/src/sql-driver-instant-grain.ts',
   'packages/drivers/driver-sql/src/sql-driver-instant-order.ts',
   'packages/drivers/driver-sql/src/sql-driver-instant-order-federated.ts',
+  'packages/drivers/driver-sql/src/sql-driver-integer-column-comparand.ts',
   'packages/drivers/driver-sql/src/sql-driver-internal-helpers.ts',
   'packages/drivers/driver-sql/src/sql-driver-introspection-table.ts',
   'packages/drivers/driver-sql/src/sql-driver-introspection.ts',
