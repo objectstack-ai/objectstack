@@ -3085,6 +3085,7 @@ const en = {
       groups: {
         general: 'General',
         navigation: 'Navigation',
+        record: 'This record',
         aiChat: 'AI assistant',
       },
       openCommandPalette: 'Open command palette',
@@ -3095,6 +3096,9 @@ const en = {
       toggleChatsList: 'Toggle conversations list',
       goHome: 'Back to home',
       toggleRelated: 'Show / hide the right column',
+      editRecord: 'Edit the record',
+      newTask: 'New task about the record',
+      newNote: 'New note about the record',
     },
     reportIndex: {
       title: 'Reports',

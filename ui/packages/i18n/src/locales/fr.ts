@@ -2790,6 +2790,7 @@ const fr = {
       groups: {
         general: "Général",
         navigation: "Navigation",
+        record: "Cet enregistrement",
         aiChat: "Assistant IA",
       },
       openCommandPalette: "Ouvrir la palette de commandes",
@@ -2800,6 +2801,9 @@ const fr = {
       toggleChatsList: "Basculer la liste des discussions",
       goHome: "Retour à l'accueil",
       toggleRelated: "Afficher / masquer la colonne de droite",
+      editRecord: "Modifier l’enregistrement",
+      newTask: "Nouvelle tâche sur l’enregistrement",
+      newNote: "Nouvelle note sur l’enregistrement",
     },
     reportIndex: {
       title: "Rapports",

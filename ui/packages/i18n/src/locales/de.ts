@@ -2730,6 +2730,7 @@ const de = {
       groups: {
         general: "Allgemein",
         navigation: "Navigation",
+        record: "Dieser Datensatz",
         aiChat: "KI-Assistent",
       },
       openCommandPalette: "Befehlspalette öffnen",
@@ -2740,6 +2741,9 @@ const de = {
       toggleChatsList: "Chatliste umschalten",
       goHome: "Zurück zur Startseite",
       toggleRelated: "Rechte Spalte ein- / ausblenden",
+      editRecord: "Datensatz bearbeiten",
+      newTask: "Neue Aufgabe zum Datensatz",
+      newNote: "Neue Notiz zum Datensatz",
     },
     reportIndex: {
       title: "Berichte",
