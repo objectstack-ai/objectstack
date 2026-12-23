@@ -8,7 +8,7 @@ Clause-②: no (narrowing)
 Metadata-protocol: narrowed
 Skills-docs: follow-up owed — content/docs/deployment/validating-metadata.mdx (§5, the page field references)
 
-<!-- adr-0087: not-required (no-migration-prescription) No key of any schema is added, removed or renamed: every block property keeps its shape and meaning, and the build and the page publish door now give an unknown field there the verdict a page sort already gets. A refused name never showed a record (the server answered the block's read 400 INVALID_FIELD), so there is no rewrite that keeps what the author meant; the author names a real field, and the refusal names the nearest one. -->
+<!-- adr-0087: registered page-block-field-unknown-refused -->
 
 **BREAKING** accept-set narrowing at the page save (Studio, REST `PUT /api/v1/meta/page/NAME`, MCP) and in `os validate` / `os build` / `os lint`.
 
