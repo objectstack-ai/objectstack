@@ -78,6 +78,7 @@ vi.mock('./useMetadata', async (importOriginal) => {
 import { MetadataResourceEditPage } from './ResourceEditPage';
 import { registerDefaultMetadataSchemas } from './default-schemas';
 import { registerBuiltinAnchors } from './anchors';
+import { resolveResourceConfig } from './registry';
 
 client.current = new MetadataClient({ baseUrl: '', fetch: vi.fn(serve) as unknown as typeof fetch });
 entry.current = {
@@ -133,8 +134,22 @@ describe('creating seed data (objectstack#43587)', () => {
 
     await waitFor(() => expect(server.puts).toHaveLength(1));
     expect(server.puts[0]!.name).toBe('demo');
-    expect(server.puts[0]!.body).toEqual({ object: 'account', records: [{ name: 'Acme' }] });
+    expect(server.puts[0]!.body).toEqual({ object: 'account', mode: 'ignore', records: [{ name: 'Acme' }] });
     expect(SeedSchema.safeParse(server.puts[0]!.body).success).toBe(true);
+  });
+
+  it('offers the choices and the default of `SeedSchema`', () => {
+    const own = resolveResourceConfig('seed').createSchema!.properties as Record<string, any>;
+    const served = (entry.current as { schema: { properties: Record<string, any> } }).schema.properties;
+    expect([...own.mode.enum].sort()).toEqual([...served.mode.enum].sort());
+    expect(resolveResourceConfig('seed').createDefaults).toEqual({ mode: served.mode.default });
+    expect([...own.env.items.enum].sort()).toEqual([...served.env.items.enum].sort());
+  });
+
+  it('leaves a cleared match field and environment choice to their defaults', () => {
+    const build = resolveResourceConfig('seed').createBuildBody!;
+    expect(build({ name: 'demo', externalId: '', env: [] })).toEqual({ name: 'demo' });
+    expect(build({ externalId: 'code', env: ['dev'] })).toEqual({ externalId: 'code', env: ['dev'] });
   });
 
   it('refuses an empty name at the Name field', async () => {
@@ -174,7 +189,7 @@ describe('a saved seed (objectstack#43587)', () => {
   it('opens with its records, and an edit that breaks them is not sent', async () => {
     server.stored = { object: 'account', records: [{ name: 'Acme' }] };
     openPage('demo');
-    fireEvent.click(await screen.findByRole('button', { name: t('engine.edit.edit', 'en-US') }));
+    fireEvent.click((await screen.findAllByRole('button', { name: t('engine.edit.edit', 'en-US') }))[0]!);
     await waitFor(() => expect(JSON.parse(field('records').value)).toEqual([{ name: 'Acme' }]));
 
     type('records', '[{]');
