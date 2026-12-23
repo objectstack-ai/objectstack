@@ -186,29 +186,54 @@ describe('an optional enum row offers "— None —", which writes the key as ab
   });
 });
 
-describe('an unset enum names the schema\'s declared default (objectstack#43571)', () => {
-  const schema = (element: object, required: string[] = []) =>
-    ({ type: 'object', properties: { element: { type: 'string', title: 'Element', enum: ['dropdown', 'toggle'], ...element } }, required }) as never;
-  const trigger = () => screen.getByRole('combobox', { name: 'Element' });
+describe('an unset enum names its default only for the user filters\' control style (objectstack#43571)', () => {
+  const block = (key: string, sub: string, subSchema: object) =>
+    ({ type: 'object', properties: { [key]: { type: 'object', properties: { [sub]: { type: 'string', title: 'Choice', ...subSchema } } } } }) as never;
+  const form = (key: string, sub: string): FormViewSpec =>
+    ({ sections: [{ label: 'View', fields: [{ field: key, type: 'composite', fields: [{ field: sub }] }] }] });
+  const style = (extra: object) => block('userFilters', 'element', { enum: ['dropdown', 'toggle'], ...extra });
+  const trigger = () => screen.getByRole('combobox', { name: 'Choice' });
+  const SELECT = t('engine.form.selectEllipsis', 'en-US');
 
-  it('the trigger reads the default, and nothing is written', () => {
+  it('the control style reads "dropdown (default)", and nothing is written', () => {
     const onChange = vi.fn();
-    render(<SchemaForm schema={schema({ default: 'dropdown' })} value={{}} onChange={onChange} />);
+    render(<SchemaForm schema={style({ default: 'dropdown' })} form={form('userFilters', 'element')} value={{ userFilters: {} }} onChange={onChange} />);
     expect(trigger()).toHaveTextContent('dropdown (default)');
     expect(onChange).not.toHaveBeenCalled();
   });
 
-  it('a stored value reads as itself, the default\'s own value included', () => {
-    render(<SchemaForm schema={schema({ default: 'dropdown' })} value={{ element: 'dropdown' }} onChange={() => {}} />);
+  it('a stored control style reads as itself, the default\'s own value included', () => {
+    render(<SchemaForm schema={style({ default: 'dropdown' })} form={form('userFilters', 'element')} value={{ userFilters: { element: 'dropdown' } }} onChange={() => {}} />);
     expect(trigger().textContent).toBe('dropdown');
   });
 
   it.each([
-    ['declares no default', schema({})],
-    ['declares a default outside its enum', schema({ default: 'tabs' })],
-  ])('CONTROL: an enum that %s keeps "Select…"', (_what, s) => {
-    render(<SchemaForm schema={s} value={{}} onChange={() => {}} />);
-    expect(trigger()).toHaveTextContent(t('engine.form.selectEllipsis', 'en-US'));
+    ['declares no default', style({})],
+    ['declares a default outside its enum', style({ default: 'tabs' })],
+  ])('CONTROL: a control style whose schema %s keeps "Select…"', (_what, s) => {
+    render(<SchemaForm schema={s} form={form('userFilters', 'element')} value={{ userFilters: {} }} onChange={() => {}} />);
+    expect(trigger().textContent).toBe(SELECT);
+  });
+
+  // An undeclared `user` reference keeps the deleted user's id; `set_null` is the
+  // `lookup` default, and one schema key serves both types.
+  it('a `user` field with no `deleteBehavior` names no default', () => {
+    const schema = {
+      type: 'object',
+      properties: {
+        type: { type: 'string', title: 'Type' },
+        deleteBehavior: { type: 'string', title: 'Choice', enum: ['set_null', 'cascade', 'restrict'], default: 'set_null' },
+      },
+    } as never;
+    render(<SchemaForm schema={schema} value={{ type: 'user' }} onChange={() => {}} />);
+    expect(trigger().textContent).toBe(SELECT);
+  });
+
+  // The grid gives a `selection` without a type `multiple`, not the schema's `none`.
+  it('a view\'s `selection` with no `type` names no default', () => {
+    const schema = block('selection', 'type', { enum: ['none', 'single', 'multiple'], default: 'none' });
+    render(<SchemaForm schema={schema} form={form('selection', 'type')} value={{ selection: {} }} onChange={() => {}} />);
+    expect(trigger().textContent).toBe(SELECT);
   });
 });
 

@@ -2493,6 +2493,18 @@ function FieldRow({
  */
 const ENUM_UNSET_ITEM = '__schema_form_enum_unset__';
 
+/**
+ * Whether `path` is a view's user-filter control style, wherever the form nests
+ * the view. The one enum row whose unset trigger names its schema `default`:
+ * the list applies that default (`userFilterElement`, `@object-ui/plugin-list`).
+ * A `default` alone is no proof of that: an undeclared `user` `deleteBehavior`
+ * is not `set_null`, and a view `selection` without a `type` is not `none`
+ * (objectstack#43571).
+ */
+function isUserFilterStylePath(path: string | undefined): boolean {
+  return path === 'userFilters.element' || Boolean(path?.endsWith('.userFilters.element'));
+}
+
 /** The "— None —" item: `engine.form.none`, the word the metadata-admin pickers use. */
 function EnumUnsetItem({ locale }: { locale: SupportedLocale | string }) {
   return (
@@ -2833,10 +2845,11 @@ function FieldControl({
   }
   
   if (Array.isArray(enumValues) && enumValues.length > 0) {
-    // Fallback to schema.enum. An unset key's trigger names the schema's
-    // declared `default`, the value in effect, as the switch and the number box
-    // below do: shown, never written (objectstack#43571).
-    const declaredDefault = offerUnset && enumValues.includes(effective?.default) ? effective?.default : undefined;
+    // Fallback to schema.enum. The trigger of an unset key names the declared
+    // `default` only on the row where that default takes effect; it is shown,
+    // never written.
+    const defaultInEffect =
+      offerUnset && isUserFilterStylePath(idPath) && enumValues.includes(effective?.default) ? effective?.default : undefined;
     return (
       <Select
         value={value == null ? '' : String(value)}
@@ -2845,9 +2858,9 @@ function FieldControl({
       >
         <SelectTrigger id={id} aria-labelledby={ariaLabelledBy} aria-required={ariaRequired}>
           <SelectValue
-            placeholder={declaredDefault == null
+            placeholder={defaultInEffect == null
               ? t('engine.form.selectEllipsis', locale)
-              : tFormat('engine.form.enumDefault', locale, { value: translateEnumOption(fieldName ?? '', String(declaredDefault), locale) })}
+              : tFormat('engine.form.enumDefault', locale, { value: translateEnumOption(fieldName ?? '', String(defaultInEffect), locale) })}
           />
         </SelectTrigger>
         <SelectContent>
