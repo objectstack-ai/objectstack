@@ -236,7 +236,7 @@ describe('the comment author is told who a mention will not reach (objectstack#2
     const [, row] = dataSource.create.mock.calls[0];
     expect(JSON.parse(row.mentions)).toEqual(['u-grace', 'u-linus']);
     expect(
-      await view.findByText('Please check @Grace Hopper and @Linus before Friday', { selector: ':not(textarea):not(input)' }),
+      await view.findByText((_, el) => el?.textContent === 'Please check @Grace Hopper and @Linus before Friday', { selector: '[data-comment-body]' }),
     ).toBeInTheDocument();
     expect(toast.error).not.toHaveBeenCalled();
   });
@@ -258,7 +258,7 @@ describe('the comment author is told who a mention will not reach (objectstack#2
     await postComment(view, dataSource, 'Thanks @Grace Hopper');
 
     expect(
-      await view.findByText('Thanks @Grace Hopper', { selector: ':not(textarea):not(input)' }),
+      await view.findByText((_, el) => el?.textContent === 'Thanks @Grace Hopper', { selector: '[data-comment-body]' }),
     ).toBeInTheDocument();
     expect(dataSource.create).toHaveBeenCalledTimes(1);
     expect(toast.warning).not.toHaveBeenCalled();

@@ -339,6 +339,31 @@ describe('resolved threads in the record comment panel (objectstack#36075)', () 
     ]);
   });
 
+  it('a mentioned person the page cannot name is read in that same read, and drawn whole (objectstack#43734)', async () => {
+    const rows = ROWS.map((r) =>
+      r.id === 'c-ada'
+        ? { ...r, body: '**Ask** @Mary Jane and @Linus today', mentions: '["u-mary","u-linus"]' }
+        : r.id === 'c-grace'
+          ? { ...r, resolved_by: 'u-zoe' }
+          : r,
+    );
+    const users = [{ id: 'u-zoe', name: 'Zoe' }, { id: 'u-mary', name: 'Mary Jane' }];
+    const { container, dataSource } = await mount({ rows, users });
+    await waitFor(() => expect(button(container)).not.toBeNull());
+    fireEvent.click(button(container)!);
+    const body = () => panel(container)!.querySelector('[data-comment-id="c-ada"] [data-comment-body]');
+    await waitFor(() =>
+      expect([...(body()?.querySelectorAll('[data-mention-chip]') ?? [])].map((chip) => chip.textContent)).toEqual([
+        '@Mary Jane',
+        '@Linus',
+      ]),
+    );
+    expect(body()!.textContent).toBe('Ask @Mary Jane and @Linus today');
+    expect(dataSource.find.mock.calls.filter(([o]: [string]) => o === 'sys_user')).toEqual([
+      ['sys_user', { $filter: { id: { $in: ['u-zoe', 'u-mary'] } }, $top: 2, $select: ['id', 'name'] }],
+    ]);
+  });
+
   it('reads no user when every resolver is named on the page', async () => {
     const { container, dataSource } = await openPanel();
     await showResolved();

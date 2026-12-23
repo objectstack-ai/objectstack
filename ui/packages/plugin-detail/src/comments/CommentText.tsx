@@ -7,6 +7,7 @@
  */
 
 import * as React from 'react';
+import type { FeedItem } from '@object-ui/types';
 import { splitCommentMentions } from './commentMentions';
 
 /*
@@ -167,12 +168,13 @@ const NO_LABELS: readonly string[] = [];
  */
 export const CommentMentionLabelsContext = React.createContext<readonly string[]>(NO_LABELS);
 
-/** The names of the people a surface knows: its mention list and the authors it draws, each once. */
+/** The names of the people a surface knows: its mention list, and whom it draws and they name, each once. */
 export function knownMentionLabels(
   suggestions: readonly { label: string }[] | undefined,
-  items: readonly { actor: string }[],
+  items: readonly Pick<FeedItem, 'actor' | 'mentions'>[],
 ): string[] {
-  return [...new Set([...(suggestions ?? []).map((s) => s.label), ...items.map((item) => item.actor)])].filter(Boolean);
+  const people = items.flatMap((item) => [item.actor, ...(item.mentions ?? []).map((mention) => mention.name)]);
+  return [...new Set([...(suggestions ?? []).map((s) => s.label), ...people])].filter(Boolean);
 }
 
 /** The look of a picked mention, in a comment and in the composer's chip row. */
