@@ -32,6 +32,12 @@ vi.mock('../useMetadata', async (importOriginal) => ({
   useMetadataClient: () => client,
 }));
 
+// The filter rows read their object's fields; no case here is about them.
+vi.mock('../previews/useObjectFields', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  useObjectFields: () => ({ fields: [], loading: false, error: null }),
+}));
+
 import { AppNavInspector } from './AppNavInspector';
 
 afterEach(cleanup);
