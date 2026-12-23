@@ -157,6 +157,7 @@ export class SuspensionModule {
             () => this.resuming,
             (...a) => this.parked.loadSuspendedRunStrict(...a),
             (...a) => this.parked.persistSuspendedRun(...a),
+            (...a) => this.parked.parkSuspendedRunIfAbsent(...a),
             getRun,
             recordLog,
         );

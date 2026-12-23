@@ -395,6 +395,9 @@ export function readPageObjectScope(
   const lookups = servedByName(readObjectScope, packageId, names, [
     ...bound.flatMap((name) => lookupTargetNames(first.objects.find((o: any) => o?.name === name))),
     ...(recordDef ? recordStreamObjectNames(recordDef) : []),
+    // objectstack#43809 — New task and New note about the record are offered
+    // off these definitions (`RecordPageShortcuts`), whatever the page draws.
+    ...(recordDef && recordObjectName ? declaredPointerChildren(recordDef, recordObjectName) : []),
   ]);
   if (recordObjectName) {
     // objectstack#42128 — a record route's lookup targets are asked without

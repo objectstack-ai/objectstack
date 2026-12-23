@@ -2580,6 +2580,7 @@ const zh = {
       groups: {
         general: '通用',
         navigation: '导航',
+        record: '这条记录',
         aiChat: 'AI 助手',
       },
       openCommandPalette: '打开命令面板',
@@ -2590,6 +2591,9 @@ const zh = {
       toggleChatsList: '切换对话列表',
       goHome: '返回首页',
       toggleRelated: '显示 / 隐藏右栏',
+      editRecord: '编辑这条记录',
+      newTask: '为这条记录新建任务',
+      newNote: '为这条记录新建备忘',
     },
     reportIndex: {
       title: '报表',
