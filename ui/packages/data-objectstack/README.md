@@ -543,6 +543,17 @@ same injected `fetch` directly, outside the state tracking, so an upload's
 outcome does not move the state. The response or rejection reaches your code
 unchanged.
 
+Requests your app sends to the same server past the adapter can join the same
+wait and the same connection state: hand your own fetch to `sendRequest`. It is
+called with the request as you give it, so it brings its own headers.
+
+```typescript
+const metadata = new MetadataClient({
+  baseUrl: 'https://api.example.com',
+  fetch: (input, init) => dataSource.sendRequest(authenticatedFetch, input, init),
+});
+```
+
 ### Auto-Reconnect
 
 The adapter automatically attempts to reconnect on connection failures:

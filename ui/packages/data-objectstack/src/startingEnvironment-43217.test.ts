@@ -18,7 +18,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { ObjectStackAdapter, ENVIRONMENT_START_BUDGET_MS, type ConnectionStateEvent } from './index';
+import { MetadataClient, ObjectStackAdapter, ENVIRONMENT_START_BUDGET_MS, type ConnectionStateEvent } from './index';
 import { clearSharedDiscoveryCache } from './sharedDiscovery';
 import { isResendableRead } from './startingEnvironment';
 
@@ -272,5 +272,102 @@ describe('a read met by a starting environment is sent again (objectstack#43217)
     expect(await retried).toBe(true);
     expect(sent).toEqual(Array(3).fill('GET /api/v1/discovery'));
     expect(states()).toEqual(['error', 'waking', 'error', 'waking', 'connected']);
+  });
+});
+
+/**
+ * objectstack#44285 — a host's own requests to the same server (the console's
+ * `MetadataClient`) go through `sendRequest` with the host's fetch, and get the
+ * same wait, the same budget and the same connection state.
+ */
+describe("a host's own request goes through the same loop (objectstack#44285)", () => {
+  const LIST_TYPES = 'http://fake-43217.test/api/v1/meta';
+  const TYPES = () => json({ types: ['object'], entries: [{ type: 'object' }] });
+
+  beforeEach(() => {
+    clearSharedDiscoveryCache();
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  async function withHost(answer: Answer, options: { autoReconnect?: boolean } = {}) {
+    const { adapter, sent, states } = await connected(options);
+    const host = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => answer(String(input), init));
+    const client = new MetadataClient({
+      baseUrl: 'http://fake-43217.test',
+      fetch: (input, init) => adapter.sendRequest(host, input, init),
+    });
+    return { adapter, host, client, adapterSent: sent, states };
+  }
+
+  it('a metadata read waits as asked, over the host fetch alone, with its request unchanged', async () => {
+    const { adapter, host, client, adapterSent, states } = await withHost(inTurn(() => starting(5), startingNested, TYPES));
+    const read = client.listTypes();
+    await vi.advanceTimersByTimeAsync(4_999);
+    expect(host).toHaveBeenCalledTimes(1);
+    expect(adapter.getConnectionState()).toBe('waking');
+    await vi.advanceTimersByTimeAsync(5_001);
+    expect(await read).toEqual([{ type: 'object' }]);
+    expect(host.mock.calls).toEqual(
+      Array(3).fill([LIST_TYPES, { method: 'GET', headers: { Accept: 'application/json' }, cache: 'no-cache' }]),
+    );
+    expect(adapterSent).toEqual([]);
+    expect(states()).toEqual(['waking', 'connected']);
+  });
+
+  it('it gives up within the same budget, and the state says why', async () => {
+    const { adapter, host, client, states } = await withHost(() => starting(5));
+    const outcome = client.list('object').catch((err) => err);
+    await vi.advanceTimersByTimeAsync(ENVIRONMENT_START_BUDGET_MS);
+    expect(await outcome).toMatchObject({ status: 503, code: 'SERVICE_UNAVAILABLE' });
+    expect(host).toHaveBeenCalledTimes(12);
+    expect(states()).toEqual(['waking', 'error']);
+    expect(adapter.getEnvironmentStartFailure()).toEqual({ code: 'SERVICE_UNAVAILABLE' });
+  });
+
+  it.each<[string, (c: MetadataClient) => Promise<unknown>]>([
+    ['save', (c) => c.save('object', 'account', { name: 'account' })],
+    ['reset', (c) => c.reset('object', 'account')],
+    ['publish a package', (c) => c.publishPackageDrafts('com.acme.crm')],
+  ])('a metadata write is sent once: %s', async (_name, write) => {
+    const { host, client, states } = await withHost(() => starting());
+    const outcome = write(client).catch((err) => err);
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(await outcome).toMatchObject({ status: 503 });
+    expect(host).toHaveBeenCalledTimes(1);
+    expect(states()).toEqual([]);
+  });
+
+  it.each([
+    ['a 503 without the fields', plain503, 503],
+    ['a 403', () => json({ error: 'x', code: 'PERMISSION_DENIED' }, 403), 403],
+    ['a 500', () => json({ error: 'x', code: 'INTERNAL_ERROR' }, 500), 500],
+  ])('any other answer reaches the reader at once: %s', async (_name, answer, status) => {
+    const { host, client } = await withHost(answer);
+    await expect(client.listTypes()).rejects.toMatchObject({ status });
+    expect(host).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('with autoReconnect off nothing is sent again', async () => {
+    const { host, client, states } = await withHost(() => starting(), { autoReconnect: false });
+    await expect(client.listTypes()).rejects.toMatchObject({ status: 503 });
+    expect(host).toHaveBeenCalledTimes(1);
+    expect(states()).toEqual([]);
+  });
+
+  it('a host that aborts during the wait is released at once', async () => {
+    const { adapter, states } = await connected();
+    const host = vi.fn(async () => starting());
+    const abort = new AbortController();
+    const outcome = adapter.sendRequest(host, LIST_TYPES, { signal: abort.signal }).catch((err) => err);
+    await vi.advanceTimersByTimeAsync(1_000);
+    abort.abort();
+    expect(await outcome).toMatchObject({ name: 'AbortError' });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(host).toHaveBeenCalledTimes(1);
+    expect(states()).toEqual(['waking', 'connected']);
   });
 });
