@@ -13,7 +13,7 @@ A small Cloudflare Worker that receives the fleet's write requests from the flee
 
 ## What it keeps
 
-One row per delivery: delivery id, request id, dispatch time, receive time, sender login, target repository, op names, the validator's answer with a count of its reasons, the commit the service was built from, and how often the delivery arrived. ⛔ It keeps and logs no payload text.
+One row per delivery: delivery id, request id, dispatch time, receive time, sender login, target repository, op names, the validator's answer with a count of its reasons, the commit the service was built from, and how often the delivery arrived. ⛔ It keeps and logs no payload text. Two kept values are words a sender chose, inside a closed shape: the request id, already public as the run's name, and the repository name in the target.
 
 **GitHub keeps the payload too.** While the App's webhook is active, GitHub stores each delivery's full payload for 3 days on the App's page (Advanced, Recent deliveries). Owners of the organization and managers of the App can read it there, and a payload can carry a security report. That is outside this service's control.
 

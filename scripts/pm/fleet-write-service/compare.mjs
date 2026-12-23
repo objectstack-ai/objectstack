@@ -22,10 +22,14 @@
  *   extra     a delivery well inside the window, and no run of that id: the relay did not see it;
  *   late      received more than LATE_AFTER_MS after GitHub created the run (whole seconds, GitHub's clock);
  *   sender    the signed delivery and the run name different accounts;
- *   verdict   the relay's run succeeded and the service had refused the same request.
+ *   verdict   the relay's run succeeded and the service had answered anything but `accepted`, `dead-letter` included: a
+ *             seat clock ahead of both can be too new on receipt and fresh when the run judges it.
  *
  * A failed run says nothing about the service's answer (it may have dead-lettered on its wait), so failed runs are
  * reported as a count of accepted requests the relay lost, and never as a disagreement.
+ *
+ * Runs and records without a readable request id are counted in the report and never turn the exit code. Runs are cut to
+ * the window and records are not, so an id used on both sides of an edge can read as doubled, or hide a miss.
  *
  * ## Enough to decide on
  *
@@ -136,7 +140,7 @@ export function compare({ records, runs, fromMs, toMs }) {
       delays.push(delay);
       if (delay > LATE_AFTER_MS) late.push(id);
       if (run.actor !== delivery.sender) senders.push(id);
-      if (run.conclusion === 'success' && delivery.answer === 'refused') verdicts.push(id);
+      if (run.conclusion === 'success' && delivery.answer !== 'accepted') verdicts.push(id);
       if (run.conclusion === 'failure' && delivery.answer === 'accepted') lostByRelay += 1;
     }
   }
@@ -187,7 +191,7 @@ export function reportOf(result, { fromMs, toMs }) {
     row('Seen by the service alone', d.extra),
     row(`Late, over ${LATE_AFTER_MS / 1000} s`, d.late),
     row('Different sender', d.senders),
-    row('Refused by the service, written by the relay', d.verdicts),
+    row('Not accepted by the service, written by the relay', d.verdicts),
     '',
     `Without a readable request id: ${result.unnamedRuns} run(s), ${result.unnamedRecords} record(s). Redelivered by GitHub: ${result.redelivered}.`,
     `Service source during the window: ${result.sourceCommits.map((commit) => `\`${commit}\``).join(', ') || 'no record'}.`,

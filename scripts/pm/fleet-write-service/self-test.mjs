@@ -32,7 +32,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'the answer: the relay validator and its age judgement': 6,
   'storage: one row a delivery, and a failure is said': 3,
   'the bundle: the relay sources themselves, stamped': 7,
-  'the comparison: missed, doubled, extra, late, sender, verdict': 9,
+  'the comparison: missed, doubled, extra, late, sender, verdict': 10,
   'the comparison: coverage, input and the run list': 7,
 });
 const SELF_TEST_BATTERY_FLOOR = 8;
@@ -188,6 +188,7 @@ function differenceBattery(t) {
   t('late is over the limit, not at it', only(compared([runOf('a'), runOf('b')], [rowOf('a', { received_at: at(MIDDLE + LATE_AFTER_MS) }), rowOf('b', { received_at: at(MIDDLE + LATE_AFTER_MS + 1) })])), { late: ['b'] });
   t('two accounts for one request', only(compared([runOf('a')], [rowOf('a', { sender: 'other' })])), { senders: ['a'] });
   t('refused here and written there', only(compared([runOf('a')], [rowOf('a', { answer: 'refused' })])), { verdicts: ['a'] });
+  t('dead-lettered here and written there: a seat clock ahead of both is too new on receipt and fresh when the run judges it', only(compared([runOf('a')], [rowOf('a', { answer: 'dead-letter' })])), { verdicts: ['a'] });
   t('a failed run is counted as lost by the relay and is no disagreement', [only(compared([runOf('a', { conclusion: 'failure' })], [rowOf('a')])), compared([runOf('a', { conclusion: 'failure' })], [rowOf('a')]).lostByRelay], [{}, 1]);
 }
 
