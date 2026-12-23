@@ -522,9 +522,24 @@ object reading it one hop through a reference, a detail object's
 `requiredWhen` / `readonlyWhen`, or the `visibleWhen` of its `required` field,
 reading it on `parent`, or a rule of the parent object itself reading its own summary (a cap such as `record.line_count <= 5`,
 or a declared bound such as `min` / `max` / `precision` / `unique` on the
-summary, a declared unique index naming it, or any stored computed field of the
-parent calculated from it, whose value the recompute's write judges whatever it
-declares). A rule that reads a
+summary, a declared unique index naming it, or a stored computed field of the
+parent calculated from it, whose value the recompute's write judges). A stored
+computed field does not count when no value it takes on the way can be refused.
+It declares no constraint and no unique index names it, its expression reads
+only fields of its own row, and it is one of these:
+
+- a `boolean` that answers a comparison, such as `record.total > 1000`;
+- a `number` or `currency` that is rounded, such as
+  `double(round(record.total * 1.1 * 100)) / 100`. The same sum without the
+  rounding counts, because it can stop being a number;
+- such an amount in the record's own currency (`currencyMode: 'record'`), with
+  or without a `homeAmount`, once a write of that parent in the same batch has
+  converted it. Until then, and again after the batch changes the parent, an
+  exchange rate or a setting, the parent is recomputed after each row, so a
+  missing rate is refused as one by one refuses it.
+
+So write a calculated total with its rounding, and a long document saves with
+one or two recomputes, not one per line. A rule that reads a
 formula or a stored computed field calculated from the summary reads the
 summary too, and so does a rule on a summary that a chain of summaries rolls
 the first one up into. A stored computed field of any object that reads the
@@ -554,7 +569,9 @@ when one parent holds more than 5,000 matched rows. A rule of the parent
 itself judges the summary once, after the write.
 **Hooks and flow steps read the value from before the batch:** inside one bulk
 create or bulk update, a hook or flow step that reads a parent's summary reads
-it as stored before the batch, on create and update alike.
+it as stored before the batch, on create and update alike. When the parent has
+an amount that is converted (above), the hook reads it as of the last recompute
+in the batch.
 A `POST /api/v1/batch` request, which can write a parent and its children
 together, is different: a hook in it reads the summary the earlier operations
 leave, and each parent is still recomputed once for a run of children that
