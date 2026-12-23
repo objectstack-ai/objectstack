@@ -4,14 +4,23 @@ import { defineConfig } from 'tsup';
 
 import { dropSourcesContent } from '../../scripts/tsup-drop-sources-content.mjs';
 
+const EXPORTED_ENTRIES = {
+  index: 'src/index.ts',
+  'compiled-plugin-manifest-file': 'src/compiled-plugin-manifest-file.ts',
+};
+
 export default defineConfig({
   // `compiled-plugin-manifest-file` is its own import-free entry, so the CLI
   // reads the manifest filename without loading the root entry (#28080).
-  entry: ['src/index.ts', 'src/compiled-plugin-manifest-file.ts'],
+  //
+  // `quickjs-job-worker` is no export: it is the `worker_threads` entry a job
+  // body runs on, started from `new URL('./quickjs-job-worker.js' | '.cjs',
+  // import.meta.url)`, so it must sit beside `index` in both formats.
+  entry: { ...EXPORTED_ENTRIES, 'quickjs-job-worker': 'src/sandbox/quickjs-job-worker.ts' },
   splitting: false,
   sourcemap: true,
   clean: true,
-  dts: !process.env.OS_SKIP_DTS,
+  dts: process.env.OS_SKIP_DTS ? false : { entry: EXPORTED_ENTRIES },
   format: ['esm', 'cjs'],
   target: 'es2020',
   // [#10993] `runtime-version.ts` reads its own `package.json` via
