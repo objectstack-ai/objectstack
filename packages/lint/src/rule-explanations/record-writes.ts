@@ -334,13 +334,16 @@ export const BODY_DELETE_OPTIONS_INVALID_EXPLANATION: RuleExplanation = {
       'is a record id or a list, is an object with neither `where` nor `multi`, holds a key that is not an option ' +
       'with a value that cannot be null, or has a `where` with no `id` and no `multi` beside it. A plain name ' +
       '(`id`, `leave_id`) is taken for a record id unless the body binds it to anything that does not read as one, ' +
-      'and a path is taken by its last name (`ctx.recordId`, `row.id`) unless the body puts something else in a ' +
-      'member of that name. An argument in any other variable, a loop variable included, and an object with a ' +
-      'spread, a computed key or a method are not judged.',
+      'and so is a path by its last name (`ctx.recordId`, `row.leave_id`) unless the body puts something else in a ' +
+      'member of that name. A path that ends in `id` or `_id` (`row.id`) is always taken for one. An argument in ' +
+      'any other variable, a loop variable included, and an object with a spread, a computed key or a method are ' +
+      'not judged.',
     BODY_GATES_READING,
     'To fix it, write `delete({ where: { id } })` for one record, or `delete({ where: { id: { $in: ids } }, multi: ' +
       'true })` for a list of ids. `multi: true` with any other filter deletes every record the filter matches, ' +
-      'and with no filter every record in scope.',
+      'and with no filter every record in scope. If the call passes whole options held in a member whose name reads ' +
+      'as a record id (`filters.id`, `ctx.input.byId`), give the member another name or write the options in the ' +
+      'call.',
   ],
 };
 

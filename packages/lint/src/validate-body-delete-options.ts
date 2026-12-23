@@ -38,13 +38,18 @@
  * like one. A name or a path can hold a whole options bag instead, and
  * `delete(filters.byId)` then works on every run, so here a path is checked as
  * well: when the body puts anything but an id in a member of that name, the path
- * is not one ({@link BodyReading.checksMembers}).
+ * is not one ({@link BodyReading.checksMembers}). A member named `id` or `_id` is
+ * not checked: a filter's `{ id: { $in: ids } }` would clear `delete(row.id)` in
+ * the same body, a call that never deletes.
  *
- * Accepted remainders, each a bag held where the reading cannot see it and
- * reported although it deletes: a path into something the body did not build
- * (`ctx.input.byId`), or into a member set in another spelling (a quoted or a
- * computed key, `(o.byId) = …`); the three bindings of a bare name the sibling's
- * header names; and a literal with a `toJSON` of its own.
+ * Accepted remainders, each a bag held where the reading does not look and
+ * reported although it deletes: a path that ends in `id` or `_id`
+ * (`const o = { id: { where: { id } } }; delete(o.id)`); a path into something
+ * the body did not build (`ctx.input.byId`), or into a member set in another
+ * spelling (a quoted or a computed key, a class field, `(o.byId) = …`); the three
+ * bindings of a bare name the sibling's header names; and a literal with a
+ * `toJSON` of its own. Another name for the member, or the options written in the
+ * call, clears each path.
  *
  * ## What is not judged
  *

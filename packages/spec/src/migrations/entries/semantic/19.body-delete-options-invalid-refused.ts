@@ -25,8 +25,9 @@ export const entry: SemanticMigration = {
     + 'and does not say multi, or that carries an option it does not know. So the call failed each time the body '
     + 'reached it and deleted nothing, while every authoring door accepted the body and the draft verdict called it '
     + 'publishable. A call is refused when it can never delete. A plain name or a path spelled like a record id is '
-    + 'taken for one unless the body puts something else there. Stored metadata still loads; the next publish of '
-    + 'the action, object or hook is refused until the call is corrected.',
+    + 'taken for one unless the body puts something else there; a path that ends in id or _id always is, so whole '
+    + 'options held in such a member are refused too, and need another name or to be written in the call. Stored '
+    + 'metadata still loads; the next publish of the action, object or hook is refused until the call is corrected.',
   acceptanceCriteria:
     'Load every action and hook (`os validate` or `os build`): no `body-delete-options-invalid` finding at '
     + 'actions[N].body.source, objects[N].actions[M].body.source or hooks[N].body.source, and each corrected call '
