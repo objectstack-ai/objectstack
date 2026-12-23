@@ -1724,7 +1724,8 @@ export const CEILINGS = new Map([
   // same-file restatement cuts, no raise; re-locked at ceil(40474 / 4).
   // 10119 -> 10118: the two-axes note names one walled posture; re-locked at the measurement.
   ['skills/objectstack-data/references/data-hooks.md', 10118],
-  ['skills/objectstack-data/rules/datasources.md', 911],
+  // 911 -> 908: the walled-posture bullet names one posture; re-locked at the measurement.
+  ['skills/objectstack-data/rules/datasources.md', 908],
   // -552 (was 3584): re-locked at the landed count (#16374) after PR #16187
   // (the two `tree` rows) and PR #16369 (the ASCII decision tree deleted)
   // both merged. Lowering to the landed count is the ratchet's ordinary
@@ -2261,7 +2262,8 @@ export const CEILINGS = new Map([
   // `check` is a string predicate (the example and "Predicates are canonical CEL" say it).
   // 21648 -> 23374 bytes -> 5844 tokens, the measured remainder, pinned AT the measurement.
   //   ceil($(wc -c < skills/objectstack-data/rules/security.md) / 4) == ceil(23374 / 4)
-  ['skills/objectstack-data/rules/security.md', 5844],
+  // 5844 -> 5842: § Multi-tenancy names one walled posture; re-locked at the measurement.
+  ['skills/objectstack-data/rules/security.md', 5842],
   // 3024 -> 3109 (2026-08-31 app-repo-principles raise, see the block above).
   // Severity Levels listed the three values and left the CHOICE unstated: a
   // block rests on a judgement a person made, so a machine-inferred signal — a
