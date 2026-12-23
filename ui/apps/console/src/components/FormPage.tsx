@@ -3246,33 +3246,35 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
       </div>
     );
   }
+  if (notFound && !loaded && mode === 'public') {
+    // The visitor is an anonymous guest who scanned a code or followed a
+    // shared link: the console's not-found state ("does not match any view in
+    // this app") means nothing to them, and no console page is behind this one
+    // to go back to. They read one sentence, in the panel the thank-you
+    // confirmation uses: the same for a form that never existed and one that
+    // is switched off, which the resolver does not tell apart.
+    return (
+      <div className="mx-auto max-w-2xl p-6">
+        <div className="rounded-md border bg-card p-6 text-center" data-testid="form-not-found">
+          <h2 className="text-balance text-lg font-semibold">{t('publicForm.unavailable')}</h2>
+        </div>
+      </div>
+    );
+  }
   if (notFound && !loaded) {
-    // The internal route draws the console's shared not-found state, the one
-    // its catch-all route (`RouteNotFound` in app-shell's `AppContent`) draws,
-    // with the same pack keys: a form is a view, and a missing one is a URL
-    // that matches none.
-    //
-    // The public route's visitor is an anonymous guest who scanned a code or
-    // followed a shared link: "view" and "app" mean nothing to them, and no
-    // console page is behind this one to go back to. They read one sentence,
-    // the same for a form that never existed and one that is switched off,
-    // which the resolver does not tell apart.
+    // The console's shared not-found state, the one its catch-all route
+    // (`RouteNotFound` in app-shell's `AppContent`) draws, with the same pack
+    // keys: a form is a view, and a missing one is a URL that matches none.
     return (
       <div className="flex min-h-[60vh] w-full items-center justify-center p-8" data-testid="form-not-found">
         <Empty>
-          {mode === 'public' ? (
-            <EmptyTitle className="text-balance text-center">{t('publicForm.unavailable')}</EmptyTitle>
-          ) : (
-            <>
-              <EmptyTitle>{t('console.notFound.title')}</EmptyTitle>
-              <EmptyDescription>{t('console.notFound.description')}</EmptyDescription>
-              <div className="mt-4">
-                <Button variant="outline" onClick={() => navigate(-1)}>
-                  {t('console.notFound.back')}
-                </Button>
-              </div>
-            </>
-          )}
+          <EmptyTitle>{t('console.notFound.title')}</EmptyTitle>
+          <EmptyDescription>{t('console.notFound.description')}</EmptyDescription>
+          <div className="mt-4">
+            <Button variant="outline" onClick={() => navigate(-1)}>
+              {t('console.notFound.back')}
+            </Button>
+          </div>
         </Empty>
       </div>
     );
