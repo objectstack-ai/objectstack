@@ -58,6 +58,10 @@ const up = (path: string) => {
     const item = { name: 'pipeline', label: 'Pipeline board' };
     return json({ type: 'dashboard', name: 'pipeline', code: item, effective: item, draft: null });
   }
+  if (path === `/api/v1/packages/${PKG}/customizations`) {
+    const counts = { overrides: 0, extensions: 0, arrangements: 0, switchedOff: 0, contributions: 0 };
+    return json({ success: true, data: { packageId: PKG, overrides: [], extensions: [], arrangements: [], switchedOff: [], contributions: [], counts } });
+  }
   return /^\/api\/v1\/meta\/[^/]+\/[^/]+/.test(path) ? json({ error: { code: 'NOT_FOUND', message: 'absent' } }, 404) : json({ items: [] });
 };
 const pathsSent = () => server.sent.map((s) => new URL(s.url, 'http://console.test').pathname);
@@ -209,10 +213,12 @@ describe('a page whose first load met a system that never started (objectstack#4
     server.answer = () => starting(60);
     inRouter(<MetadataResourceListPage type="dashboard" />);
     await waitFor(() => expect(screen.getAllByText(/The environment is starting/).length).toBeGreaterThan(0));
+    expect(await screen.findByText(/read customizations/)).toBeInTheDocument();
     server.answer = up;
     await pulse();
     expect(await screen.findByText('Pipeline board')).toBeInTheDocument();
     expect(screen.queryByText(/The environment is starting/)).toBeNull();
+    await waitFor(() => expect(screen.queryByText(/read customizations/)).toBeNull());
   });
 
   it('text typed in a create form survives it', async () => {
