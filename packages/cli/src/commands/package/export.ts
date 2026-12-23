@@ -41,7 +41,8 @@
  *
  * What a package holds and its file does not carry is named in the closing
  * lines, per package, with the reason: the read's `leftOut` (a datasource, say,
- * which holds the connection details of the exported environment) and its
+ * which holds the connection details of the exported environment, or the
+ * package's functions, which are code) and its
  * `withheldMaps` (a connector's header and environment-variable maps). A last
  * line says what is not part of a package at all: business records, users and
  * position assignments.
@@ -146,8 +147,20 @@ const LEFT_OUT_WHY: Record<LeftOut['reason'], string> = {
   database_snapshot: 'a copy of what a connected database holds. Read the database again in the target environment.',
   customization_package: 'an install of a customization package does not accept this type. Make the change again in the target environment.',
   no_language: 'no language is set. Set one, then export again.',
-  not_supported: 'this version of the export cannot carry this type. Make it again in the target environment.',
+  code: "code cannot travel in this file. It is in the package's own build: install that build to have it.",
+  deployment_settings: 'a setting of the server, not of the package. Set it on the target server.',
+  not_supported: 'this version of the export cannot carry it. Make it again in the target environment.',
 };
+
+/**
+ * How an entry's `type` reads after its count: a metadata type in words
+ * (`2 email templates`), a manifest key as it is spelled.
+ */
+function leftOutNoun(entry: LeftOut): string {
+  const type = String(entry.type);
+  if (entry.reason === 'code' || entry.reason === 'deployment_settings' || /[A-Z]/.test(type)) return `\`${type}\``;
+  return `${type.replace(/_/g, ' ')}${entry.count === 1 ? '' : 's'}`;
+}
 
 const quoted = (names: readonly string[]): string => names.map((name) => `'${name}'`).join(', ');
 
@@ -159,7 +172,7 @@ const quoted = (names: readonly string[]): string => names.map((name) => `'${nam
  */
 export function leftOutLines(leftOut: unknown, withheldMaps: unknown): string[] {
   const lines = (Array.isArray(leftOut) ? leftOut as LeftOut[] : []).map((entry) => {
-    const what = `${entry.count} ${String(entry.type).replace(/_/g, ' ')}${entry.count === 1 ? '' : 's'}`;
+    const what = `${entry.count} ${leftOutNoun(entry)}`;
     const named = Array.isArray(entry.names) && entry.names.length > 0 ? ` (${quoted(entry.names)})` : '';
     const why = Object.prototype.hasOwnProperty.call(LEFT_OUT_WHY, entry.reason) ? LEFT_OUT_WHY[entry.reason] : undefined;
     return `${what}${named}: ${why ?? `reason given by the runtime: ${String(entry.reason)}.`}`;

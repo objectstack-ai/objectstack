@@ -49,8 +49,8 @@ describe('[#29617] GET /packages/:id/export writes the namespace and the depende
         expect(manifest).toEqual({ id: PAIR, name: 'crm-custom', version: '0.1.0' });
     });
 
-    it('`type` stays out of the export: it is not one of the keys this door writes', async () => {
+    it('[#43950] `type` is written too, as the row declares it (every key is pinned in `packages-export-manifest-keys-43950.test.ts`)', async () => {
         const manifest = await exported({ id: PAIR, manifest: { id: PAIR, name: 'crm-custom', version: '0.1.0', type: 'app', namespace: 'crm_custom' } });
-        expect(Object.keys(manifest).sort()).toEqual(['id', 'name', 'namespace', 'version']);
+        expect(manifest).toEqual({ id: PAIR, name: 'crm-custom', version: '0.1.0', type: 'app', namespace: 'crm_custom' });
     });
 });

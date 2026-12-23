@@ -9,7 +9,7 @@
 //
 // ## Why a real export
 //
-// The export writes no `type` and no `scope`, and carries its items beside
+// The export writes the keys of the package's record, and carries its items beside
 // the manifest keys. A hand-built body cannot prove that the install door's
 // manifest judge accepts what the export door really writes (L2 N4 on #41683),
 // so the body here is the source's own export, unchanged.
