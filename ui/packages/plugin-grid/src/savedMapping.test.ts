@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   asSavedMapping, buildSourceRows, summarizeSavedMapping, savedMappingToDisplayIndexMap,
+  savedMappingCoverage, savedMappingRequestHeaders,
   type SavedMapping,
 } from './savedMapping';
 
@@ -65,5 +66,66 @@ describe('savedMappingToDisplayIndexMap', () => {
 
   it('omits entries whose source header is absent from the file', () => {
     expect(savedMappingToDisplayIndexMap(M, ['nothing'])).toEqual({});
+  });
+});
+
+describe('savedMappingRequestHeaders', () => {
+  it('spells each column the mapping reads as the mapping does, and keeps the others', () => {
+    expect(savedMappingRequestHeaders(M, ['full name', 'CHANNEL ', 'city', 'Extra', 'ignored']))
+      .toEqual(['Full Name', 'Channel', 'City', 'Extra', 'ignored']);
+  });
+
+  it('prefers the exact spelling, wherever the column stands', () => {
+    expect(savedMappingRequestHeaders(M, ['Full Name', 'full name'])).toEqual(['Full Name', 'full name']);
+    expect(savedMappingToDisplayIndexMap(M, ['Full Name', 'full name'])).toEqual({ 0: 'name' });
+  });
+
+  it('gives a column to one source only, and never one that is another source’s own', () => {
+    const two = (...sources: string[]): SavedMapping => ({
+      ...M, fieldMapping: sources.map((source, i) => ({ source, target: `f${i}` })),
+    });
+    expect(savedMappingRequestHeaders(two('Name', 'name'), ['name'])).toEqual(['name']);
+    expect(savedMappingCoverage(two('Name', 'name'), ['name']).missing).toEqual(['Name']);
+    expect(savedMappingCoverage(two('Name', 'NAME'), ['name']).missing).toEqual(['NAME']);
+  });
+});
+
+describe('savedMappingCoverage', () => {
+  const lost = (c: ReturnType<typeof savedMappingCoverage>) => [...c.lostTargets];
+
+  it('names what the file lacks; a constant needs no column', () => {
+    const c = savedMappingCoverage(M, ['full name']);
+    expect(c.missing).toEqual(['Channel', 'City', 'Street']);
+    expect(lost(c)).toEqual(['source', 'address']);
+    expect(c.readsFile).toBe(true);
+    expect(savedMappingCoverage(M, ['Subject']).readsFile).toBe(false);
+  });
+
+  it('a join loses its target only when every column it lists is missing', () => {
+    const c = savedMappingCoverage(M, ['Full Name', 'Channel', 'Street']);
+    expect(c.missing).toEqual(['City']);
+    expect(lost(c)).toEqual([]);
+  });
+
+  it('a compound field is lost only with all its mapped parts', () => {
+    const parts: SavedMapping = {
+      ...M, fieldMapping: [{ source: 'Street', target: 'address.street' }, { source: 'City', target: 'address.city' }],
+    };
+    expect(lost(savedMappingCoverage(parts, ['City']))).toEqual([]);
+    expect(lost(savedMappingCoverage(parts, ['Other']))).toEqual(['address']);
+  });
+
+  it('the last entry writing a target decides, as on the server', () => {
+    const twice = (...sources: string[]): SavedMapping => ({
+      ...M, fieldMapping: sources.map((source) => ({ source, target: 'name' })),
+    });
+    expect(lost(savedMappingCoverage(twice('A', 'B'), ['B']))).toEqual([]);
+    expect(lost(savedMappingCoverage(twice('A', 'B'), ['A']))).toEqual(['name']);
+  });
+
+  it('asks no column of a field the import fills itself', () => {
+    const c = savedMappingCoverage(M, ['Channel', 'City', 'Street'], new Set(['name']));
+    expect(c.missing).toEqual([]);
+    expect(lost(c)).toEqual([]);
   });
 });

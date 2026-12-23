@@ -9,7 +9,7 @@
  *
  * objectstack#36904 — the create is the object list's (`MetadataListCreateDialog`),
  * the object designer having none; the REAL dialog over a recording client; the package list the menu
- * save reads (`GET /api/v1/packages`) is a fetch stub.
+ * save reads (`GET /api/v1/packages/summary`) is a fetch stub.
  *
  * objectstack#36963 — the recording client also holds the published objects
  * and flows, so another writer can publish the create's name in the window
@@ -26,6 +26,9 @@ import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+// First loads of the source's dynamic imports, paid here at collection (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
 
 const PKG = 'com.test.visits';
 
@@ -88,10 +91,10 @@ vi.mock('../metadata-admin/useMetadata', async (importOriginal) => {
   const mod = await importOriginal<typeof import('../metadata-admin/useMetadata')>();
   return { ...mod, useMetadataClient: () => mockClient, useMetadataTypes: () => ({ entries: [] }) };
 });
-vi.mock('./packages-io', async (importOriginal) => {
-  const mod = await importOriginal<typeof import('./packages-io')>();
-  return { ...mod, fetchPackages: vi.fn(async () => []) };
-});
+vi.mock('./packageSummaryRead', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  fetchPackageSummaries: vi.fn(async () => []),
+}));
 vi.mock('sonner', () => ({
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn(), message: vi.fn(), dismiss: vi.fn() },
   Toaster: () => null,
@@ -117,7 +120,7 @@ beforeEach(() => {
     vi.fn(async (input: unknown) => {
       const path = new URL(String(input), 'http://localhost').pathname;
       const body =
-        path === '/api/v1/packages'
+        path === '/api/v1/packages/summary'
           ? { success: true, data: [{ manifest: { id: PKG, name: 'Visits', version: '0.1.0' }, writable: true }] }
           : [];
       return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });

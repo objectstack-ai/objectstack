@@ -43,12 +43,12 @@ import { Badge } from '@object-ui/components';
 import { StudioAreaAppGate, StudioAreaAppOpen } from './StudioAreaAppOpen.js';
 import {
   MetadataAreaHostContext,
-  SETUP_DATASOURCES_PATH,
+  setupDatasourcesPath,
   useMetadataAreaHost,
   type MetadataAreaHost,
 } from '../metadata-admin/metadataAreaHost.js';
 import { t, useMetadataLocale } from '../metadata-admin/i18n.js';
-import { fetchListedPackageManifests } from './packages-io.js';
+import { fetchListedPackageSummaries } from './packageSummaryRead.js';
 import {
   STUDIO_ALL_PACKAGES_SEGMENT,
   areaItemAsksGenericPage,
@@ -95,16 +95,16 @@ const MetadataResourceHistoryPage = React.lazy(() =>
 );
 
 /**
- * Is this package writable, as `GET /api/v1/packages` says? `undefined` while
+ * Is this package writable, as the package list says? `undefined` while
  * asking, `null` when the list could not say (the read failed, or it lists no
  * such id).
  *
- * Read from the listed manifests, which keep the kernel packages the
+ * Read from the listed summaries, which keep the kernel packages the
  * switcher's entries hide: the surface's own courtesy gate reads the switcher's
  * entries, so a kernel package reads as "unknown" there, and the generic item
  * page would then offer its overlay save on a package nobody may write. The
  * verdict rule is the one `parsePackages` applies. One request either way: the
- * readers of that endpoint share it (`packages-io.ts`).
+ * readers of that list share it (`packageSummaryRead.ts`).
  */
 function useListedPackageWritable(packageId: string | null): {
   writable: boolean | null | undefined;
@@ -116,7 +116,7 @@ function useListedPackageWritable(packageId: string | null): {
   React.useEffect(() => {
     if (packageId === null) return;
     let cancelled = false;
-    fetchListedPackageManifests().then(
+    fetchListedPackageSummaries().then(
       (manifests) => {
         if (cancelled) return;
         const listed = manifests.get(packageId);
@@ -574,7 +574,7 @@ export function StudioMetadataArea({
             <Routes>
               <Route index element={<MetadataDirectoryPage />} />
               <Route path="_diagnostics" element={<MetadataDiagnosticsPage />} />
-              <Route path="datasource/*" element={<Navigate to={SETUP_DATASOURCES_PATH} replace />} />
+              <Route path="datasource/*" element={<Navigate to={setupDatasourcesPath(packageId)} replace />} />
               <Route path=":type" element={<MetadataResourceListPage />} />
               <Route path=":type/new" element={<AreaCreate customization={customization} />} />
               <Route path=":type/:name" element={<AreaItem editor={editor} />} />

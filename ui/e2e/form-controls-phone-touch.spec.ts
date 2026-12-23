@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { compile } from 'tailwindcss';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { uiRoot } from '../scripts/ui-root.mjs';
@@ -27,6 +27,15 @@ import { uiRoot } from '../scripts/ui-root.mjs';
  * objectstack#42965 added the button that removes a tag, which takes its tap the
  * same way, and the form renderer's own Cancel, Reset and Submit buttons; then
  * the wizard form's step buttons and the filter builder's list of values.
+ *
+ * objectstack#43658 holds the wizard's row of step buttons inside the form in
+ * every language the console ships, with the text of the shipped catalogues.
+ *
+ * objectstack#43838 holds the wizard's step indicator and its two arrows to the
+ * page's direction: right to left they are the mirror of left to right.
+ *
+ * objectstack#43707 and #43709 hold a row of the advanced filter: its date box
+ * has room for the longest date and time, and its other controls are 44 px.
  *
  * REAL, read out of the source at run time: the two tokens, the primitives'
  * base classes, each control's own, and the calendar's cell-size classes (the
@@ -82,7 +91,17 @@ const CLS = {
   formSubmit: grab(FORM, /type="submit"[^>]*?className="([^"]+)"/, ['w-full', 'sm:w-auto']),
   wizardBar: grab(WIZARD, /\{\/\* Navigation Buttons \*\/\}\s*<div className="([^"]+)"/, ['flex', 'justify-between']),
   wizardSteps: grab(WIZARD, /<div className="([^"]+)">\s*\{\/\* Step counter \*\/\}/, ['flex', 'gap-2']),
+  wizardMoves: grab(WIZARD, /<div className="([^"]+)">\s*\{!isFirstStep && \(/, ['flex', 'gap-2']),
   wizardCounter: grab(WIZARD, /\{\/\* Step counter \*\/\}\s*<span className="([^"]+)"/, ['text-sm']),
+  wizardBackIcon: grab(WIZARD, /<ChevronLeft className="([^"]+)" \/>\s*\{schema\.prevText/, ['w-4']),
+  wizardNextIcon: grab(WIZARD, /\{schema\.nextText [^}]*\}\s*<ChevronRight className="([^"]+)"/, ['w-4']),
+  stepList: grab(WIZARD, /<ol className="([^"]+)">\s*\{schema\.sections\.map/, ['flex']),
+  step: grab(WIZARD, /'(relative flex-1)',\s*index !== totalSteps - 1/, ['relative']),
+  stepBeforeAnother: grab(WIZARD, /index !== totalSteps - 1 && '([^']+)'/, []),
+  stepLine: grab(WIZARD, /className="(absolute [^"]+)"\s*aria-hidden="true"/, ['h-0.5']),
+  stepButton: grab(WIZARD, /'(group relative [^']+)'/, ['flex', 'items-center']),
+  stepCircle: grab(WIZARD, /'(flex h-6 w-6 [^']+)'/, ['rounded-full']),
+  stepLabel: grab(WIZARD, /\{\/\* Step label \*\/\}\s*<span className="([^"]+)"/, ['hidden', 'sm:block']),
   wizardCancel: grab(WIZARD, /onClick=\{handleCancel\}\s*className="([^"]+)"/, ['min-h-[44px]']),
   wizardBack: grab(WIZARD, /onClick=\{handlePrev\}\s*className="([^"]+)"/, ['min-h-[44px]']),
   wizardNext: grab(WIZARD, /form=\{stepFormId\}\s*disabled=\{!!closedAffordance\}\s*className="([^"]+)"/, ['min-h-[44px]']),
@@ -93,6 +112,21 @@ const CLS = {
   valuesRemove: grab(FILTER, /const VALUE_LIST_REMOVE_CLASS =\s*"([^"]+)"/, ['ml-0.5']),
   valuesIcon: grab(FILTER, /className=\{VALUE_LIST_REMOVE_CLASS\}[\s\S]*?<X className="([^"]+)"/, ['h-3', 'w-3']),
   valuesInput: grab(FILTER, /const VALUE_LIST_INPUT_CLASS =\s*"([^"]+)"/, ['h-7']),
+  filterRow: grab(FILTER, /<div key=\{condition\.id\} className="([^"]+)">/, ['flex', 'gap-2']),
+  filterGrid: grab(FILTER, /<div key=\{condition\.id\} className="[^"]+">\s*<div className="([^"]+)">/, ['grid', 'grid-cols-12']),
+  filterFieldCell: grab(FILTER, /const fieldSpan = pairsWith \? "[^"]+" : "([^"]+)"/, ['col-span-4']),
+  filterCell: grab(FILTER, /const span = pairsWith \? "[^"]+" : "([^"]+)"/, ['col-span-4']),
+  filterDateCell: grab(FILTER, /takesOwnLine\(inputType\) && \(pair [^\n]*\) return "([^"]+)"/, ['col-span-12']),
+  filterPairCell: grab(FILTER, /return pair \? cn\(span, "([^"]+)"\) : span/, ['max-sm:col-span-12']),
+  filterChoice: grab(FILTER, /<SelectTrigger\s+className="([^"]+)"\s+aria-label=\{t\('filterBuilder\.value'\)\}/, ['h-9']),
+  filterDate: grab(FILTER, /<Widget\s[\s\S]*?className=\{cn\("([^"]+)", className\)\}/, ['h-9', 'text-sm']),
+  filterNumber: grab(FILTER, /<Input\s+type=\{inputType\}\s+className=\{cn\(\s*"([^"]+)"/, ['h-9']),
+  filterOption: grab(FILTER, /className=\{cn\(\s*"([^"]+)",\s*isChecked \?/, ['py-1']),
+  filterRecord: grab(FILTER, /className=\{cn\(\s*"([^"]+)",[^)]*?\)\}\s*data-testid=\{`lookup-picker-/, ['h-9', 'px-3']),
+  filterRecordClear: grab(FILTER, /const LOOKUP_CLEAR_CLASS =\s*"([^"]+)"/, ['absolute', 'h-3.5']),
+  filterRemove: grab(FILTER, /className="([^"]+)"\s*onClick=\{\(\) => removeCondition/, ['h-9', 'w-9']),
+  selectTrigger: grab('packages/components/src/ui/select.tsx', /"(flex h-10 w-full items-center justify-between [^"]+)"/, ['h-10']),
+  dateBox: grab(`${WIDGETS}/date-picker/DatePickerField.tsx`, /cn\(PHONE_TOUCH_HEIGHT, '([^']+)', domProps\.className\)/, ['pr-24', 'sm:pr-16']),
 };
 
 /**
@@ -112,6 +146,8 @@ grab(`${WIDGETS}/TagsField.tsx`, /<button[^<]*className=\{(REMOVE_CLASS)\}/, ['R
 grab(FILTER, /className=\{(VALUE_LIST_BOX_CLASS)\}/, ['VALUE_LIST_BOX_CLASS']);
 grab(FILTER, /<Badge [^>]*variant="secondary" className=\{(VALUE_LIST_TAG_CLASS)\}/, ['VALUE_LIST_TAG_CLASS']);
 grab(FILTER, /className=\{(VALUE_LIST_INPUT_CLASS)\}/, ['VALUE_LIST_INPUT_CLASS']);
+grab(FILTER, /<button\s+type="button"\s+className=\{(LOOKUP_CLEAR_CLASS)\}/, ['LOOKUP_CLEAR_CLASS']);
+grab(FILTER, /<div className="(relative flex w-full)">\s*<PopoverTrigger asChild>/, ['relative']);
 
 /** Tailwind-merge's effect on an `Input` whose className names its own sizes. */
 const without = (cls: string, re: RegExp) => cls.split(/\s+/).filter((t) => !re.test(t)).join(' ');
@@ -184,13 +220,132 @@ const VALUE_SETS: Record<string, string[]> = {
   long: ['Oslo', 'Llanfairpwllgwyngyll', 'Lyon'],
 };
 
-/** The wizard form's step bar, on a middle step and on the last one. */
-const wizardBar = (last: boolean) => {
-  const button = (id: string, own: string) => `<button id="${id}" type="button" class="${CLS.buttonBase} h-10 px-4 py-2 ${own}">${id}</button>`;
-  return `<form style="padding:0 16px"><div class="${CLS.wizardBar}"><div>${button('Cancel', CLS.wizardCancel)}</div>` +
-    `<div class="${CLS.wizardSteps}"><span class="${CLS.wizardCounter}">Step ${last ? 3 : 2} of 3</span>` +
-    `${button('Back', CLS.wizardBack)}${last ? button('Create', CLS.wizardSubmit) : button('Next', CLS.wizardNext)}</div></div></form>`;
+/**
+ * The wizard's own texts, read out of each shipped catalogue: a language added
+ * to the directory is measured without a change here.
+ */
+const LOCALE_DIR = 'packages/i18n/src/locales';
+const LOCALES = readdirSync(path.join(REPO_ROOT, LOCALE_DIR))
+  .map((f) => f.replace(/\.ts$/, ''))
+  .filter((f) => !['index', 'registry', 'rtl'].includes(f));
+type WizardText = { cancel: string; counter: string; back: string; next: string; submit: string };
+const wizardText = (locale: string, step: number, of: number): WizardText => {
+  const catalogue = `${LOCALE_DIR}/${locale}.ts`;
+  const pack = read(catalogue);
+  const text = (group: string, key: string) => {
+    const block = pack.match(new RegExp(`^  ${group}: \\{\\n([\\s\\S]*?)^  \\},`, 'm'))?.[1] ?? '';
+    const found = block.match(new RegExp(`^    ${key}: (["'])(.+)\\1,`, 'm'));
+    if (!found) throw new Error(`${catalogue}: no text for ${group}.${key}`);
+    return found[2];
+  };
+  return {
+    cancel: text('common', 'cancel'),
+    counter: text('form', 'stepOf').replace('{{current}}', String(step)).replace('{{total}}', String(of)),
+    back: text('wizard', 'back'),
+    next: text('common', 'next'),
+    submit: text('form', 'create'),
+  };
 };
+
+/** The wizard form's step bar, on a middle step and on the last one. */
+const wizardBar = (last: boolean, text = wizardText('en', last ? 3 : 2, 3), gutter = 16) => {
+  const icon = (cls: string) => `<svg class="${cls}" viewBox="0 0 24 24"></svg>`;
+  const button = (id: string, own: string, content: string) => `<button id="${id}" type="button" class="${CLS.buttonBase} h-10 px-4 py-2 ${own}">${content}</button>`;
+  return `<form style="padding:0 ${gutter}px"><div class="${CLS.wizardBar}"><div>${button('Cancel', CLS.wizardCancel, text.cancel)}</div>` +
+    `<div class="${CLS.wizardSteps}"><span id="counter" class="${CLS.wizardCounter}">${text.counter}</span><div class="${CLS.wizardMoves}">` +
+    button('Back', CLS.wizardBack, icon(CLS.wizardBackIcon) + text.back) +
+    `${last ? button('Create', CLS.wizardSubmit, text.submit) : button('Next', CLS.wizardNext, text.next + icon(CLS.wizardNextIcon))}</div></div></div></form>`;
+};
+
+/** The texts an author can give the four buttons: one long label, and all of them long. */
+const AUTHORED: Record<string, Partial<WizardText>> = {
+  'a long Next': { next: 'Continue to the delivery address and contact' },
+  'four long texts': {
+    cancel: 'Discard this request and go back to the list',
+    back: 'Return to the customer and contract details',
+    next: 'Continue to the delivery address and contact',
+    submit: 'Send the request to the regional office for approval',
+  },
+};
+
+/** The step indicator above the wizard's form, and the step bar under it. */
+const STEPS = ['Company', 'Location', 'Labels'];
+const wizardFrame = (last: boolean) =>
+  `<div style="padding:0 16px"><ol class="${CLS.stepList}">` +
+  STEPS.map((label, i) => {
+    const more = i < STEPS.length - 1;
+    return `<li class="${CLS.step} ${more ? CLS.stepBeforeAnother : ''}">${more ? `<div data-part="line ${i + 1}" class="${CLS.stepLine}"></div>` : ''}` +
+      `<button type="button" class="${CLS.stepButton}"><span data-part="circle ${i + 1}" class="${CLS.stepCircle}">${i + 1}</span>` +
+      `<span data-part="label ${i + 1}" class="${CLS.stepLabel}">${label}</span></button></li>`;
+  }).join('') +
+  `</ol></div>${wizardBar(last)}`;
+
+/** The longest dates and times the date box writes: 12 hours, 24 hours, and Arabic. */
+const LONGEST_DATES: Record<string, string> = {
+  en: '12/28/2026, 10:48 PM',
+  de: '28.12.2026, 22:48',
+  ar: '28\u200f/12\u200f/2026، 10:48 ص',
+};
+
+/** One row of the advanced filter; `cells` are the ones after the field and the operator. */
+const filterRow = (cells: string) => {
+  const select = (id: string, own: string) => `<button id="${id}" type="button" class="${without(CLS.selectTrigger, /^h-10$/)} ${own}"><span>Custom</span></button>`;
+  return '<form style="padding:0 16px">' +
+    `<div class="${CLS.filterRow}"><div class="${CLS.filterGrid}">` +
+    `<div class="${CLS.filterFieldCell}">${select('field', CLS.filterChoice)}</div>` +
+    `<div class="${CLS.filterCell}">${select('operator', CLS.filterChoice)}</div>${cells}</div>` +
+    `<button id="remove" type="button" class="${CLS.buttonBase} ${CLS.filterRemove}">x</button></div></form>`;
+};
+const filterInput = (id: string, own: string, value: string) =>
+  `<input id="${id}" class="${without(CLS.input, /^(h-10|text-base|md:text-sm)$/)} ${own}" value="${value}" />`;
+const FILTER_ROWS = {
+  date: (value: string) => filterRow(
+    `<div class="${CLS.filterCell}"><button id="choice" type="button" class="${without(CLS.selectTrigger, /^h-10$/)} ${CLS.filterChoice}"><span>Custom</span></button></div>` +
+    `<div class="${CLS.filterDateCell}"><div class="relative">${filterInput('date', `${CLS.height} ${CLS.dateBox} ${CLS.filterDate}`, value)}</div></div>`,
+  ),
+  numbers: () => filterRow(
+    `<div class="${CLS.filterCell.replace(/max-sm:col-span-\d+/, '')} ${CLS.filterPairCell}"><div class="flex items-center gap-1.5">` +
+    `${filterInput('from', CLS.filterNumber, '1000')}<span class="shrink-0">-</span>${filterInput('to', CLS.filterNumber, '2500000')}</div></div>`,
+  ),
+  options: () => filterRow(`<div class="${CLS.filterCell}"><label id="option" class="${CLS.filterOption}"><span>Negotiation</span></label></div>`),
+  record: () => filterRow(
+    `<div class="${CLS.filterCell}"><div class="relative flex w-full"><button id="record" type="button" class="${CLS.filterRecord}"><span class="truncate">Northwind Trading</span>` +
+    '<span class="flex items-center gap-1 shrink-0"><span class="w-3.5"></span><svg id="arrow" class="h-3.5 w-3.5" viewBox="0 0 24 24"></svg></span></button>' +
+    `<button id="clear" type="button" class="${CLS.filterRecordClear}"><svg class="h-3.5 w-3.5" viewBox="0 0 24 24"></svg></button></div></div>`,
+  ),
+};
+
+/** A filter row's controls, and the room each text box has for its text. */
+async function measureFilterRow(page: Page, width: number, row: string, dir: 'ltr' | 'rtl' = 'ltr') {
+  await page.setViewportSize({ width, height: 812 });
+  await page.setContent(`<html dir="${dir}"><style>html,body{margin:0}${css}</style>${row}</html>`, { waitUntil: 'load' });
+  return page.evaluate(() => {
+    const pen = document.createElement('canvas').getContext('2d')!;
+    const clear = document.getElementById('clear');
+    const c = clear?.getBoundingClientRect();
+    // `x` runs from the icon's end, 2 px past it, over the text before it.
+    const rtl = document.documentElement.dir === 'rtl';
+    const hit = (x: number, dy: number) =>
+      clear!.contains(document.elementFromPoint(rtl ? c!.left - 2 + x : c!.right + 2 - x, c!.top + c!.height / 2 + dy));
+    const arrow = document.getElementById('arrow')?.getBoundingClientRect();
+    return {
+      docScroll: document.documentElement.scrollWidth,
+      heights: Object.fromEntries(
+        // The clear button is drawn 14 px and takes its tap on an `::after`, see `clearTap`.
+        Array.from(document.querySelectorAll('button:not(#clear), input, label')).map((el) => [el.id, el.getBoundingClientRect().height]),
+      ),
+      boxes: Object.fromEntries(Array.from(document.querySelectorAll('input')).map((el) => {
+        const style = getComputedStyle(el);
+        pen.font = style.font;
+        const [start, end] = [parseFloat(style.paddingLeft), parseFloat(style.paddingRight)];
+        return [el.id, { room: el.getBoundingClientRect().width - 2 - start - end, text: pen.measureText(el.value).width }];
+      })),
+      // One pixel inside the middle of each edge of the 44 px square.
+      clearTap: clear ? [hit(1, 0), hit(43, 0), hit(22, -20), hit(22, 20)] : [],
+      arrowClears: arrow ? clear!.contains(document.elementFromPoint(arrow.left + arrow.width / 2, arrow.top + arrow.height / 2)) : undefined,
+    };
+  });
+}
 
 let css = '';
 test.beforeAll(async () => {
@@ -203,7 +358,7 @@ test.beforeAll(async () => {
     },
   });
   css = compiler.build(
-    [...Object.values(CLS), 'h-7 w-7 size-(--cell-size) h-10 px-4 py-2 w-full w-32 h-8 w-8 shrink-0 mt-6'].join(' ').split(/\s+/).filter(Boolean),
+    [...Object.values(CLS), 'relative h-3.5 w-3.5 gap-1.5 truncate h-7 w-7 size-(--cell-size) h-10 px-4 py-2 w-full w-32 h-8 w-8 shrink-0 mt-6'].join(' ').split(/\s+/).filter(Boolean),
   );
   if (!css.includes('@media')) throw new Error('Tailwind produced no media queries — `sm:` would be inert.');
 });
@@ -267,7 +422,7 @@ async function measureForm(page: Page, width: number, form: string, controls: st
     const own = (el: Element) => {
       const r = el.getBoundingClientRect();
       const [cx, cy] = [r.left + r.width / 2, r.top + r.height / 2];
-      return { id: el.id, w: r.width, h: r.height, edges: [hit(el, r.left + 1, cy), hit(el, r.right - 1, cy), hit(el, cx, r.top + 1), hit(el, cx, r.bottom - 1)] };
+      return { id: el.id, w: r.width, h: r.height, left: r.left, right: r.right, top: r.top, textOverflow: el.scrollHeight - el.clientHeight, edges: [hit(el, r.left + 1, cy), hit(el, r.right - 1, cy), hit(el, cx, r.top + 1), hit(el, cx, r.bottom - 1)] };
     };
     return {
       docScroll: document.documentElement.scrollWidth,
@@ -429,6 +584,112 @@ test.describe('form field controls at phone width (objectstack#29072)', () => {
     });
   }
 
+  // A page's gutter plus a card's padding and border: 33 px a side.
+  const GUTTER = 33;
+  for (const width of [375, 390]) {
+    test(`each wizard step button stays inside the form at ${width}px, in every language and with long texts (objectstack#43658)`, async ({ page }) => {
+      const cases = [
+        ...LOCALES.map((locale) => [locale, locale, {}] as const),
+        ...Object.entries(AUTHORED).map(([name, own]) => [name, 'en', own] as const),
+      ];
+      for (const [name, locale, own] of cases) {
+        for (const last of [false, true]) {
+          for (const dir of name === 'ar' ? ['rtl'] as const : name in AUTHORED ? ['ltr', 'rtl'] as const : ['ltr'] as const) {
+            const text = { ...wizardText(locale, last ? 3 : 2, 3), ...own };
+            const r = await measureForm(page, width, wizardBar(last, text, GUTTER), ['Cancel', 'Back', last ? 'Create' : 'Next', 'counter'], dir);
+            const at = `${name}, ${dir}, ${last ? 'last' : 'middle'} step at ${width}px`;
+            const [cancel, back, go, counter] = r.controls;
+            for (const c of [cancel, back, go]) {
+              expect.soft(c.left, `${at}: ${c.id} starts before the form`).toBeGreaterThanOrEqual(GUTTER - 0.5);
+              expect.soft(c.right, `${at}: ${c.id} ends past the form`).toBeLessThanOrEqual(width - GUTTER + 0.5);
+              expect.soft(c.h, `${at}: ${c.id} height`).toBeGreaterThanOrEqual(44);
+              expect.soft(c.textOverflow, `${at}: the text of ${c.id} is taller than its button`).toBeLessThanOrEqual(0);
+              expect.soft(c.edges, `${at}: another control covers an edge of ${c.id}`).toEqual([true, true, true, true]);
+            }
+            // The button that moves the form on stays at the end of the row, and in
+            // every shipped language Back stays beside it.
+            if (!(name in AUTHORED)) expect.soft(back.top, `${at}: Back is on another line than ${go.id}`).toBe(go.top);
+            expect.soft(dir === 'rtl' ? go.left - GUTTER : width - GUTTER - go.right, `${at}: px from ${go.id} to the form's end`).toBeCloseTo(0, 0);
+            expect.soft(counter.top + counter.h, `${at}: the step counter is not above the buttons`).toBeLessThanOrEqual(cancel.top);
+            expect.soft(r.docScroll, `${at}: the page scrolls sideways`).toBeLessThanOrEqual(width);
+          }
+        }
+      }
+    });
+  }
+
+  for (const width of [390, 1280]) {
+    test(`right to left the wizard form's steps, lines and arrows are the mirror of left to right at ${width}px (objectstack#43838)`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 812 });
+      const draw = async (dir: 'ltr' | 'rtl', last: boolean) => {
+        await page.setContent(`<html dir="${dir}"><style>html,body{margin:0}${css}</style>${wizardFrame(last)}</html>`, { waitUntil: 'load' });
+        return page.evaluate(() => Object.fromEntries(
+          Array.from(document.querySelectorAll('[data-part], #counter, #Cancel, #Back, #Next, #Create, svg')).map((el) => {
+            const r = el.getBoundingClientRect();
+            const name = el.getAttribute('data-part') ?? (el.id || `arrow in ${el.parentElement!.id}`);
+            return [name, { left: r.left, right: r.right, shown: r.width > 0, turned: getComputedStyle(el).rotate === '180deg' }];
+          }),
+        ));
+      };
+      for (const last of [false, true]) {
+        const ltr = await draw('ltr', last);
+        const rtl = await draw('rtl', last);
+        for (const [name, a] of Object.entries(ltr)) {
+          const at = `${name}, ${last ? 'last' : 'middle'} step at ${width}px`;
+          expect.soft(rtl[name].shown, at).toBe(a.shown);
+          if (!a.shown) continue;
+          expect.soft(rtl[name].left, `${at}: its left edge is not the mirror of the right edge`).toBeCloseTo(width - a.right, 0);
+          expect.soft(rtl[name].right, `${at}: its right edge is not the mirror of the left edge`).toBeCloseTo(width - a.left, 0);
+          expect.soft([a.turned, rtl[name].turned], `${at}: turned around, left to right and right to left`).toEqual([false, name.startsWith('arrow')]);
+        }
+        // Left to right, what the mirror is taken of: each line reaches the next circle.
+        for (const i of [1, 2]) {
+          expect.soft(ltr[`line ${i}`].left, `line ${i} starts inside circle ${i}`).toBeGreaterThanOrEqual(ltr[`circle ${i}`].right);
+          expect.soft(ltr[`line ${i}`].right, `line ${i} stops short of circle ${i + 1}`).toBeGreaterThanOrEqual(ltr[`circle ${i + 1}`].left);
+        }
+      }
+    });
+  }
+
+  test('a row of the advanced filter: a date and time can be read, and every control is 44 px high (objectstack#43707, #43709)', async ({ page }) => {
+    for (const width of [375, 390]) {
+      for (const [locale, value] of Object.entries(LONGEST_DATES)) {
+        const r = await measureFilterRow(page, width, FILTER_ROWS.date(value), locale === 'ar' ? 'rtl' : 'ltr');
+        expect.soft(r.boxes.date.room, `${locale} at ${width}px: room for the date and time`).toBeGreaterThanOrEqual(r.boxes.date.text);
+        expect.soft(r.docScroll, `${locale} at ${width}px: the page scrolls sideways`).toBeLessThanOrEqual(width);
+      }
+      const numbers = await measureFilterRow(page, width, FILTER_ROWS.numbers());
+      for (const [id, box] of Object.entries(numbers.boxes)) {
+        expect.soft(box.room, `number ${id} at ${width}px: room for its text`).toBeGreaterThanOrEqual(box.text);
+      }
+      for (const [name, row] of Object.entries(FILTER_ROWS)) {
+        const r = await measureFilterRow(page, width, row(LONGEST_DATES.en));
+        for (const [id, height] of Object.entries(r.heights)) {
+          expect.soft(height, `${name} row at ${width}px: ${id}`).toBeGreaterThanOrEqual(44);
+        }
+      }
+      for (const dir of ['ltr', 'rtl'] as const) {
+        const r = await measureFilterRow(page, width, FILTER_ROWS.record(), dir);
+        expect.soft(r.clearTap, `the icon that clears a record at ${width}px, ${dir}`).toEqual([true, true, true, true]);
+        expect.soft(r.arrowClears, `the arrow beside it clears the record at ${width}px, ${dir}`).toBe(false);
+      }
+    }
+  });
+
+  test('from sm up a row of the advanced filter keeps its heights, and its date box still fits a date and time (objectstack#43707, #43709)', async ({ page }) => {
+    // 640 px is the first width of `sm`; the advanced filter opens in a panel about that wide.
+    for (const width of [640, 1280]) {
+      const date = await measureFilterRow(page, width, FILTER_ROWS.date(LONGEST_DATES.en));
+      expect(date.heights).toEqual({ field: 36, operator: 36, choice: 36, date: 36, remove: 36 });
+      expect(date.boxes.date.room).toBeGreaterThanOrEqual(date.boxes.date.text);
+      expect((await measureFilterRow(page, width, FILTER_ROWS.options())).heights.option).toBe(28);
+      const record = await measureFilterRow(page, width, FILTER_ROWS.record());
+      expect(record.heights.record).toBe(36);
+      // No tap area beyond the drawing.
+      expect(record.clearTap).toEqual([false, false, false, false]);
+    }
+  });
+
   test('from sm up the list of values and the step buttons keep their sizes (objectstack#42965)', async ({ page }) => {
     const list = await measureForm(page, 1280, valueList(VALUE_SETS.several), ['draft']);
     expect(list.boxHeight).toBe(42);
@@ -440,6 +701,9 @@ test.describe('form field controls at phone width (objectstack#29072)', () => {
       const bar = await measureForm(page, 1280, wizardBar(last), ['Cancel', 'Back', last ? 'Create' : 'Next']);
       expect(bar.controls.map((c) => c.h)).toEqual([40, 40, 40]);
     }
+    // At the first width of `sm` the row is one line, in the longest language too.
+    const row = await measureForm(page, 640, wizardBar(false, wizardText('de', 2, 3), GUTTER), ['Cancel', 'Back', 'Next']);
+    expect({ row: row.boxHeight, buttons: row.controls.map((c) => c.h) }).toEqual({ row: 57, buttons: [40, 40, 40] });
   });
 
   test('from sm up the primitives keep their own heights', async ({ page }) => {

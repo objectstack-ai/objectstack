@@ -80,8 +80,12 @@
  * never publishes the menu over one that failed (objectstack#39369). What
  * the save would refuse is asked when the editor is drawn (objectstack#39459,
  * `designModeMenuRefusal.tsx`): while it reads, and when it refuses, the menu
- * is drawn read-only, with the reason, and nothing is staged. Groups
- * are not added, removed or renamed here, and nothing about
+ * is drawn read-only, with the reason, and nothing is staged.
+ *
+ * 「Move to group」 ends with 「New group…」 (objectstack#43573), so an app with
+ * no group gets one here: it asks for a name, and on 「Create」 the group is
+ * staged at the top level with the entry in it (`moveToNewGroup`). 「Cancel」
+ * stages nothing. A group is not removed or renamed here, and nothing about
  * who sees an entry is changed: both stay in Studio.
  *
  * Each level is drawn in the order the sidebar draws it, `order` first
@@ -169,10 +173,8 @@ import { resolveI18nLabel } from '@objectstack/spec/browser-safe';
 import { getIcon } from '../utils/getIcon.js';
 import { useMetadataClient } from '../views/metadata-admin/useMetadata.js';
 import { createTakenText } from '../views/runtimeCreateTaken.js';
-import {
-  fetchListedPackageManifests,
-  listedCustomizationPairOf,
-} from '../views/studio-design/packages-io.js';
+import { listedCustomizationPairOf } from '../views/studio-design/packages-io.js';
+import { fetchListedPackageSummaries } from '../views/studio-design/packageSummaryRead.js';
 import { isAddMenuItemOpening, useDesignModeChange, useDesignModeOpening } from './designMode.js';
 import {
   MENU_TARGET_KINDS,
@@ -192,6 +194,7 @@ import {
   menuTargets,
   moveBy,
   moveEntry,
+  moveToNewGroup,
   newEntryId,
   patchEntry,
   placeOf,
@@ -342,6 +345,8 @@ export default function DesignModeMenu({ app, basePath, resolveTargetLabel, reso
 
   const [addAt, setAddAt] = React.useState<AddAt | null>(null);
   const [renaming, setRenaming] = React.useState<string | null>(null);
+  /** The entry a new group is being named for (objectstack#43573). */
+  const [grouping, setGrouping] = React.useState<string | null>(null);
   /** The AI inquiry page entry whose copy is being edited (objectstack#37832). */
   const [editingCopy, setEditingCopy] = React.useState<string | null>(null);
 
@@ -621,6 +626,7 @@ export default function DesignModeMenu({ app, basePath, resolveTargetLabel, reso
             onUp={() => update(moveBy(menu, id, -1))}
             onDown={() => update(moveBy(menu, id, 1))}
             onMoveTo={(groupId) => update(moveToOwnEnd(id, groupId))}
+            onNewGroup={() => setGrouping(id)}
             onAddBefore={() => place && startAdd({ parentId: place.parentId, index: place.index })}
             onAddAfter={() => place && startAdd({ parentId: place.parentId, index: place.index + 1 })}
             onRename={() => setRenaming(id)}
@@ -682,6 +688,7 @@ export default function DesignModeMenu({ app, basePath, resolveTargetLabel, reso
   };
 
   const renamed = renaming ? entryOf(menu, renaming) : null;
+  const grouped = grouping ? entryOf(menu, grouping) : null;
   const copyEdited = editingCopy ? entryOf(menu, editingCopy) : null;
   /**
    * The language a name typed for the entry `id` is a translation in, or
@@ -737,6 +744,18 @@ export default function DesignModeMenu({ app, basePath, resolveTargetLabel, reso
           }
           onCreate={createItem}
           language={language}
+        />
+      )}
+      {grouped && (
+        <NameDialog
+          testId="design-menu-new-group"
+          title={t('appDesigner.newGroup', { defaultValue: 'New Group' })}
+          onCancel={() => setGrouping(null)}
+          onCreate={(label) => {
+            const groupId = newEntryId([...menu, ...(storedMenu ?? [])], 'nav_group');
+            update(moveToNewGroup(menu, String(grouped.id), groupId, label));
+            setGrouping(null);
+          }}
         />
       )}
       {copyEdited && (
@@ -876,6 +895,7 @@ function EntryActions({
   onUp,
   onDown,
   onMoveTo,
+  onNewGroup,
   onAddBefore,
   onAddAfter,
   onRename,
@@ -894,6 +914,8 @@ function EntryActions({
   onUp: () => void;
   onDown: () => void;
   onMoveTo: (groupId: string | null) => void;
+  /** Name a new group for it (objectstack#43573). */
+  onNewGroup: () => void;
   onAddBefore: () => void;
   onAddAfter: () => void;
   onRename: () => void;
@@ -929,7 +951,8 @@ function EntryActions({
           {t('designMode.menu.moveDown', { defaultValue: 'Move down' })}
         </DropdownMenuItem>
         <DropdownMenuSub>
-          <DropdownMenuSubTrigger disabled={fixed || (groups.length === 0 && atTopLevel)}>
+          {/* The shared sub-trigger draws a disabled entry as an enabled one; this one says it. */}
+          <DropdownMenuSubTrigger disabled={fixed} className="data-[disabled]:pointer-events-none data-[disabled]:opacity-50">
             {t('designMode.menu.moveToGroup', { defaultValue: 'Move to group' })}
           </DropdownMenuSubTrigger>
           <DropdownMenuSubContent>
@@ -943,6 +966,10 @@ function EntryActions({
                 {g.label}
               </DropdownMenuItem>
             ))}
+            {(groups.length > 0 || !atTopLevel) && <DropdownMenuSeparator />}
+            <DropdownMenuItem onSelect={onNewGroup} data-testid="design-menu-new-group-for">
+              {`${t('appDesigner.newGroup', { defaultValue: 'New Group' })}…`}
+            </DropdownMenuItem>
           </DropdownMenuSubContent>
         </DropdownMenuSub>
         <DropdownMenuSeparator />
@@ -1012,7 +1039,7 @@ function useTargetRows(packageId: string, language: string): { rows: TargetRow[]
     (async () => {
       let packages = packageId ? [packageId] : [];
       try {
-        const pair = packageId ? listedCustomizationPairOf(await fetchListedPackageManifests(), packageId) : null;
+        const pair = packageId ? listedCustomizationPairOf(await fetchListedPackageSummaries(), packageId) : null;
         if (pair) packages = [...packages, pair];
       } catch {
         /* the base's rows alone */
@@ -1076,10 +1103,18 @@ function MenuItemPicker({
   const [link, setLink] = React.useState({ label: '', url: '' });
   /** The kind being named for creation (objectstack#36364), `null` while picking. */
   const [naming, setNaming] = React.useState<NewMenuItemKind | null>(null);
+  // Each key written whole, so the i18n call-site gate sees every one.
+  const newTitles: Record<NewMenuItemKind, string> = {
+    dashboard: t('designMode.menu.newDashboardTitle', { defaultValue: 'New dashboard' }),
+  };
   if (naming !== null) {
     return (
-      <NewItemDialog
-        kind={naming}
+      <NameDialog
+        testId={`design-menu-new-${naming}`}
+        title={newTitles[naming]}
+        hint={t('designMode.menu.newItemSavesAll', {
+          defaultValue: 'Creating it saves your other design changes too, then opens it for editing.',
+        })}
         onCancel={onClose}
         onCreate={(label) =>
           onCreate(naming, label, rows.filter((row) => row.kind === naming).map((row) => row.name))
@@ -1231,27 +1266,29 @@ function MenuItemPicker({
 }
 
 /**
- * The name step of 「New dashboard…」 (objectstack#36364): a name, and
- * 「Create」 or 「Cancel」. 「Cancel」 (and closing the dialog) writes nothing;
- * 「Create」 waits on `onCreate`, and stays open with the name when it fails.
+ * The name step of 「New dashboard…」 (objectstack#36364) and of 「New group…」
+ * (objectstack#43573): a name, and 「Create」 or 「Cancel」. 「Cancel」 (and
+ * closing the dialog) writes nothing; 「Create」 waits on `onCreate`, and stays
+ * open with the name when it fails.
  */
-function NewItemDialog({
-  kind,
+function NameDialog({
+  testId,
+  title,
+  hint,
   onCancel,
   onCreate,
 }: {
-  kind: NewMenuItemKind;
+  testId: string;
+  title: string;
+  /** What 「Create」 does besides, said under the name. */
+  hint?: string;
   onCancel: () => void;
-  onCreate: (label: string) => Promise<boolean>;
+  onCreate: (label: string) => unknown;
 }) {
   const { t } = useObjectTranslation();
   const [label, setLabel] = React.useState('');
   const [busy, setBusy] = React.useState(false);
   const busyRef = React.useRef(false);
-  // Each key written whole, so the i18n call-site gate sees every one.
-  const titles: Record<NewMenuItemKind, string> = {
-    dashboard: t('designMode.menu.newDashboardTitle', { defaultValue: 'New dashboard' }),
-  };
   const submit = async () => {
     const name = label.trim();
     if (!name || busyRef.current) return;
@@ -1266,9 +1303,9 @@ function NewItemDialog({
   };
   return (
     <Dialog open onOpenChange={(open) => !open && !busyRef.current && onCancel()}>
-      <DialogContent className="sm:max-w-sm" data-testid={`design-menu-new-${kind}`}>
+      <DialogContent className="sm:max-w-sm" data-testid={testId}>
         <DialogHeader>
-          <DialogTitle>{titles[kind]}</DialogTitle>
+          <DialogTitle>{title}</DialogTitle>
         </DialogHeader>
         <form
           className="flex flex-col gap-3"
@@ -1285,14 +1322,14 @@ function NewItemDialog({
               value={label}
               disabled={busy}
               onChange={(e) => setLabel(e.target.value)}
-              aria-describedby="design-menu-new-hint"
+              aria-describedby={hint ? 'design-menu-new-hint' : undefined}
               data-testid="design-menu-new-name"
             />
-            <p id="design-menu-new-hint" className="text-xs text-muted-foreground">
-              {t('designMode.menu.newItemSavesAll', {
-                defaultValue: 'Creating it saves your other design changes too, then opens it for editing.',
-              })}
-            </p>
+            {hint && (
+              <p id="design-menu-new-hint" className="text-xs text-muted-foreground">
+                {hint}
+              </p>
+            )}
           </div>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onCancel} disabled={busy} data-testid="design-menu-new-cancel">

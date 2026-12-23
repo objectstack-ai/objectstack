@@ -282,6 +282,9 @@ type BlockObjectArms = (props: Record<string, unknown>) => unknown[];
  *  - `record:line_items` — `childObject`, the object whose rows the panel
  *    lists and whose schema it reads, and `parentObject`, the object the
  *    panel's save writes the parent leg to.
+ *  - `row-table` — the `object` of each `rowActions` entry of
+ *    `type: 'object_action'`, whose declared action the block draws and runs
+ *    (objectstack#41401).
  *
  * ⛔ `record:related_list`'s `add.picker.object` is not here: the panel reads
  * it only once the user opens the picker, never while the page renders, so
@@ -290,6 +293,8 @@ type BlockObjectArms = (props: Record<string, unknown>) => unknown[];
 const BLOCK_OBJECT_ARMS: ReadonlyMap<string, BlockObjectArms> = new Map<string, BlockObjectArms>([
   ['element:metadata_viewer', (props) => (props.type === 'state_machine' ? [props.object] : [])],
   ['record:line_items', (props) => [props.childObject, props.parentObject]],
+  ['row-table', (props) => (Array.isArray(props.rowActions) ? props.rowActions : [])
+    .map((action) => (isRecord(action) && action.type === 'object_action' ? action.object : undefined))],
 ]);
 
 /**
@@ -518,8 +523,9 @@ export interface PagesRead {
  * names, when it is a record page of the object; otherwise the page scoped to
  * the route's app (`PageSchema.apps`, read by the app's NAME, never the route
  * segment), else the object's default record page (`defaultRecordPageObject`),
- * else its first record page. Only a full page is returned. A slotted page, or
- * none, returns `null`: the view synthesizes that page, and derives its related
+ * else its first record page that is not a print page (one that declares
+ * `print`). Only a full page is returned. A slotted page, or none, returns
+ * `null`: the view synthesizes that page, and derives its related
  * lists from every object that points at the record's object. So does a full
  * page where it does not apply (objectstack#36150): on a phone, unless the URL
  * names it or the object keeps its own page (`authoredRecordPageApplies`).
@@ -539,7 +545,7 @@ function declaredRecordPage(
     : (() => {
         const candidates = pages.filter((p) => isRecordPageOf(p, objectName));
         const scoped = appName ? candidates.find((p) => defaultRecordPageObject(p, appName) === objectName) : undefined;
-        return scoped ?? candidates.find((p) => defaultRecordPageObject(p) === objectName) ?? candidates[0];
+        return scoped ?? candidates.find((p) => defaultRecordPageObject(p) === objectName) ?? candidates.find((p) => !(isRecord(p) && isRecord(p.print)));
       })();
   return isRecord(page) && page.kind !== 'slotted' ? page : null;
 }

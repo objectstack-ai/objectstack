@@ -90,6 +90,7 @@ import { resolveThrownHttpError, sendError, sendOk, sendServerFault } from '@obj
 
 import { CALENDAR_FEED_CONTENT_TYPE, renderCalendarFeed } from './calendar-feed-ics.js';
 import type { CalendarFeedRateLimiter } from './calendar-feed-rate-limit.js';
+import { serializePerKey } from './per-key-serial.js';
 import {
   readCalendarFeedEvents,
   resolveCalendarView,
@@ -377,29 +378,40 @@ async function handleCreate(req: IHttpRequest, res: IHttpResponse, deps: Calenda
         `'${viewName}' is not a calendar view of '${objectName}' that you can open. A calendar link is made from a calendar view. Nothing was created.`);
       return;
     }
-    const existing = rowsOf(await engine.find(CALENDAR_FEED_OBJECT, {
-      where: { user_id: context.userId, object_name: objectName, view_name: viewName },
-      fields: ['id'],
-      limit: 1,
-      context,
-    }));
-    if (existing.length > 0) {
+    const token = generateCalendarFeedToken();
+    // One at a time per owner and view, so of several creates sent together one
+    // finds no link and the others find that one.
+    const { existing, inserted } = await serializePerKey(
+      `calendar-feed:${JSON.stringify([organizationId, context.userId, objectName, viewName])}`,
+      async () => {
+        const [found] = rowsOf(await engine.find(CALENDAR_FEED_OBJECT, {
+          where: { user_id: context.userId, object_name: objectName, view_name: viewName },
+          fields: ['id'],
+          limit: 1,
+          context,
+        }));
+        if (found) return { existing: found, inserted: undefined };
+        return {
+          existing: undefined,
+          inserted: await engine.insert(CALENDAR_FEED_OBJECT, {
+            user_id: context.userId,
+            label: view.label,
+            object_name: objectName,
+            view_source: source,
+            view_name: viewName,
+            record_url_base: recordUrlBase ?? null,
+            token_prefix: token.prefix,
+            token_hash: token.hash,
+          }, { context: { ...SYSTEM_CONTEXT, ...writerOf(context), tenantId: organizationId } }),
+        };
+      },
+    );
+    if (existing) {
       sendError(res, 409, 'RESOURCE_CONFLICT',
         'You already have a calendar link for this view. Reset it to get a new link (the old one stops working), or delete it first. Nothing was created.',
-        { details: { id: existing[0].id } });
+        { details: { id: existing.id } });
       return;
     }
-    const token = generateCalendarFeedToken();
-    const inserted = await engine.insert(CALENDAR_FEED_OBJECT, {
-      user_id: context.userId,
-      label: view.label,
-      object_name: objectName,
-      view_source: source,
-      view_name: viewName,
-      record_url_base: recordUrlBase ?? null,
-      token_prefix: token.prefix,
-      token_hash: token.hash,
-    }, { context: { ...SYSTEM_CONTEXT, ...writerOf(context), tenantId: organizationId } });
     const id = (inserted as { id?: unknown } | undefined)?.id;
     sendOk(res, { id, label: view.label, token_prefix: token.prefix, ...feedUrl(deps, token.raw) }, 201);
   } catch (err) {

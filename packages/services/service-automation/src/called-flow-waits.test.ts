@@ -55,7 +55,44 @@ const flow = (name: string, nodes: object[]) => {
         edges: all.slice(1).map((n, i) => edge(all[i]!.id, n.id)),
     };
 };
+/** Calls `called`, and goes on to `after` when it was signed, to `other` when it was not. */
+const judged = (name: string, called: string, signedEdge: object, otherEdge: object) => ({
+    ...flow(name, [node('call', 'subflow', { flowName: called, outputVariable: 'result' }), node('after', 'after'), node('other', 'other')]),
+    variables: [{ name: 'result', type: 'object', isInput: false, isOutput: false, defaultValue: { signed: 'no' } }],
+    edges: [
+        edge('start', 'call'), { ...edge('call', 'after'), ...signedEdge }, { ...edge('call', 'other'), ...otherEdge },
+        edge('after', 'end'), edge('other', 'end'),
+    ],
+});
+const whenSigned = { condition: { dialect: 'cel', source: "result.signed == 'yes'" } };
+const otherwise = { isDefault: true, type: 'default' };
+/** A step sets `result` first, and the one call is made again after each signed one. */
+const again = (() => {
+    const { nodes, edges, ...rest } = judged('judged_again', 'signing', whenSigned, otherwise);
+    return {
+        ...rest,
+        nodes: [...nodes, node('set', 'set')],
+        edges: [edge('start', 'set'), edge('set', 'call'), ...edges.filter((e) => e.source !== 'start' && e.source !== 'after'), { ...edge('after', 'call'), type: 'back' }],
+    };
+})();
+/** The same called flow at two steps, one after the other, both into `result`. */
+const twice = (name: string, defaultValue?: object) => {
+    const { nodes, edges, ...rest } = judged(name, 'signing', whenSigned, otherwise);
+    return {
+        ...rest,
+        variables: [{ name: 'result', type: 'object', isInput: false, isOutput: false, ...(defaultValue ? { defaultValue } : {}) }],
+        nodes: [...nodes, node('earlier', 'subflow', { flowName: 'signing', outputVariable: 'result' })],
+        edges: [edge('start', 'earlier'), edge('earlier', 'call'), ...edges.filter((e) => e.source !== 'start')],
+    };
+};
 const FLOWS = [
+    flow('signing', [node('sign', 'sign')]),
+    judged('judged', 'signing', whenSigned, otherwise),
+    judged('judged_labels', 'signing', { ...whenSigned, label: 'signed' }, { ...otherwise, label: 'unsigned' }),
+    judged('judged_form', 'inner', whenSigned, otherwise),
+    twice('judged_twice', { signed: 'no' }),
+    again,
+    twice('judged_twice_no_default'),
     flow('inner', [screen('form', 'note'), node('work', 'work'), node('sign', 'sign')]),
     flow('outer', [node('call', 'subflow', { flowName: 'inner', outputVariable: 'result' }), node('after', 'after')]),
     flow('top', [node('call', 'subflow', { flowName: 'outer', outputVariable: 'result' }), node('after', 'after')]),
@@ -101,6 +138,15 @@ async function boot() {
             return { success: true };
         },
     } as never);
+    engine.registerNodeExecutor({ type: 'set', async execute(_node: unknown, variables: Map<string, unknown>) {
+        trail.push('set');
+        variables.set('result', { signed: 'yes' });
+        return { success: true };
+    } } as never);
+    engine.registerNodeExecutor({ type: 'other', async execute(_node: unknown, variables: Map<string, unknown>) {
+        trail.push(`other:${JSON.stringify([variables.get('result'), variables.get('note') ?? null])}`);
+        return { success: true };
+    } } as never);
     engine.registerNodeExecutor({
         type: 'sign',
         descriptor: defineActionDescriptor({
@@ -281,6 +327,56 @@ describe('a calling flow waits for the flow it called', () => {
 
             expect((await b.engine.resume(runs.outer, note)).success).toBe(true);
             expect(trail).toEqual(['after:null']);
+        }
+    });
+
+    const own = { variables: { result: { signed: 'yes' }, note: 'own' }, output: { output: { signed: 'yes' }, signed: 'yes' } };
+    it.each([
+        ['a value', 'judged', 'signing', own],
+        ['a branch', 'judged_labels', 'signing', { ...own, branchLabel: 'signed' }],
+        ['a form of the called run', 'judged_form', 'inner', { ...own, variables: { note: 'own' } }],
+    ])('once it has ended with no result, nobody gives one in its place: %s', async (_name, caller, called, signal) => {
+        for (const end of ['cancelled', 'failed', 'deleted']) {
+            trail = [];
+            const runs = await start(caller, called);
+            expect(await a.engine.cancelRun(runs.inner, 'withdrawn')).toBe(true);
+            const history = `run_${runs.inner}`;
+            await vi.waitFor(async () => expect((await rows(a)).some((r) => r.id === history)).toBe(true));
+            if (end === 'failed') await a.ql.update(TABLE, { id: history, status: 'failed' }, { context: SYSTEM } as never);
+            if (end === 'deleted') await a.ql.delete(TABLE, { where: { id: history }, context: SYSTEM } as never);
+
+            expect((await b.engine.resume(runs.outer, signal as never)).success).toBe(true);
+            expect(trail.filter((step) => step !== 'sign')).toEqual(['other:[{"signed":"no"},null]']);
+        }
+    });
+
+    it.each([
+        ['the default of the variable stands', 'judged_twice', true, 'other:[{"signed":"no"},null]'],
+        ['with no default the condition that reads it ends the run as failed', 'judged_twice_no_default', false, undefined],
+    ])('the result of an earlier call does not stand for it: %s', async (_name, caller, success, went) => {
+        const started = await a.engine.execute(caller, {} as never);
+        expect((await a.engine.resume(await called(a, 'signing'), signed('yes'))).success).toBe(true);
+        expect((await rows(a)).find((r) => r.id === started.runId)?.node_id).toBe('call');
+        expect(await a.engine.cancelRun(await called(a, 'signing'), 'withdrawn')).toBe(true);
+        expect((await b.engine.resume(started.runId!)).success).toBe(success);
+        expect(trail.filter((step) => step !== 'sign')).toEqual(went ? [went] : []);
+        if (!success) await vi.waitFor(async () => expect((await rows(b)).find((r) => r.id === `run_${started.runId}`)?.status).toBe('failed'));
+    });
+
+    it('nor does the result of the same step the time before, or a value an earlier step set', async () => {
+        const started = await a.engine.execute('judged_again', {} as never);
+        expect((await a.engine.resume(await called(a, 'signing'), signed('yes'))).success).toBe(true);
+        expect(await a.engine.cancelRun(await called(a, 'signing'), 'withdrawn')).toBe(true);
+        expect((await b.engine.resume(started.runId!)).success).toBe(true);
+        expect(trail.filter((step) => step !== 'sign')).toEqual(['set', 'after:{"signed":"yes"}', 'other:[{"signed":"no"},null]']);
+    });
+
+    it('and what a resume may not send is still refused: a reserved name, a branch the step does not have', async () => {
+        const runs = await start('judged_labels', 'signing');
+        expect(await a.engine.cancelRun(runs.inner, 'withdrawn')).toBe(true);
+        for (const signal of [{ variables: { $x: 1 } }, { variables: { 'call.$x': 1 } }, { output: { $x: 1 } }, { variables: { 'a.constructor': 1 } }, { branchLabel: 'nope' }]) {
+            expect(await b.engine.resume(runs.outer, signal as never)).toMatchObject({ success: false, code: 'INVALID_SIGNAL' });
+            expect(await pausedAt(a, runs.outer)).toBe('call');
         }
     });
 

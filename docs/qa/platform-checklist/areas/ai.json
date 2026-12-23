@@ -1707,7 +1707,7 @@
       "title": "MCP read answers speak the business's words: a lookup group is named by its record's label, select groups come back in the declared option order, an amount names its currency, the answer carries a source line in the caller's language, and no internal field rides a write answer",
       "since": "v18",
       "status": "active",
-      "revision": 1,
+      "revision": 2,
       "priority": "P1",
       "surface": "api",
       "personas": [
@@ -1726,9 +1726,9 @@
         "as the admin, aggregate_records on showcase_task with aggregations [{ function: 'count', alias: 'n' }] and groupBy ['project']; record each group row",
         "read showcase_project over REST and note the name of each project the groups name by id",
         "aggregate_records on showcase_task grouped by ['status'] with no orderBy; then the same with limit 2; record the order of the groups and the truncated fact",
-        "aggregate_records on showcase_project with aggregations [{ function: 'sum', field: 'budget', alias: 'total_budget' }]; record the answer's currency facts",
+        "aggregate_records on showcase_project with aggregations [{ function: 'sum', field: 'budget', alias: 'total_budget' }]; record the answer's currency facts and its source block",
         "query_records on showcase_task with a where on status; record the source block beside the answer",
-        "repeat steps[4] as the zh-CN member with their own key",
+        "repeat steps[3] and steps[4] as the zh-CN member with their own key (a member who can read both objects)",
         "run the MCP write-response tripwire pin at the run subject sha (automated.ref) and record its result"
       ],
       "acceptance": [
@@ -1751,10 +1751,10 @@
           "evidence": "the sum answer"
         },
         {
-          "clause": "a read answer carries a source block whose line states object, filter and figures by field label, in the caller's language",
+          "clause": "a read answer carries a source block whose line names the object and the figures by label, in the caller's language, and carries the filter as the query that ran",
           "oracle": "api",
-          "verify": "the query answer carries source.line naming the object and the status filter by label, in English for the admin and in Chinese for the zh-CN member (packages/mcp/src/object-query-source.ts#composeObjectQuerySource; the tool description tells the model to quote it: packages/mcp/src/mcp-http-tools.ts#OBJECT_QUERY_SOURCE_DESCRIPTION)",
-          "evidence": "both query answers"
+          "verify": "source.line opens with the object's label, its machine name in brackets, and is written in English for the admin and in Chinese for the zh-CN member. The aggregate answer's line names its figure by function and field label (the sum of the budget field, by that field's label). The query answer's line carries the where of steps[4] as the caller sent it, as compact JSON: machine field names and stored values, the same in both languages, with only the word before it translated, so a filter without labels is not a FAIL. A line that would pass 280 characters shortens the filter there, and source.filter still holds it whole (packages/mcp/src/object-query-source.ts#composeObjectQuerySource; the tool description tells the model to quote it: packages/mcp/src/mcp-http-tools.ts#OBJECT_QUERY_SOURCE_DESCRIPTION)",
+          "evidence": "both callers' query and aggregate answers"
         },
         {
           "clause": "no write answer an MCP caller receives carries a value of a field declared internal",
@@ -1766,7 +1766,7 @@
       "negative": [
         "a lookup group answered as a bare id with no label, while the caller can read the referenced record, is a FAIL",
         "a label naming a record the caller cannot read is a FAIL: the label is read as the caller, never with other rights",
-        "a source line that names a field the caller's served definition does not show is a FAIL"
+        "a source line that shows the label of a field the caller's served definition does not show, or names such a field the caller did not send, is a FAIL; a name the caller sent, in the filter or elsewhere in the call, comes back as the caller wrote it and is not"
       ],
       "automated": {
         "kind": "unit",
@@ -1785,6 +1785,12 @@
           "date": "2026-11-25",
           "change": "initial — maps North Star core feature ai 2 (labels and units, no internal values) to an item; read from source at 49c8e0f0, no live run made",
           "ref": "#35212"
+        },
+        {
+          "revision": 2,
+          "date": "2026-12-23",
+          "change": "acceptance[3], its verify and evidence: the source line names the object and the figures by label in the caller's language and carries the filter as the query that ran, on purpose (packages/mcp/src/object-query-source.ts#composeObjectQuerySource); the item asked for the filter by label. steps[3] and steps[5] now record an aggregate's source block for both callers, since a query answer aggregates nothing. negative[2]: a name the caller sent comes back as sent, and only a label or a name the caller did not send can disclose a field. The choice to keep the raw filter was made by the project's coordinator on the seat's recommendation; it is not a maintainer ruling. Read from source at 00d973eda. Not re-run (QA record #42751)",
+          "ref": "#42853"
         }
       ]
     },

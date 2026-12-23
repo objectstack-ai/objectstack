@@ -216,6 +216,17 @@ describe('#15784 degradation — best-effort, and never silent', () => {
     expect(warn.mock.calls[0][0]).toContain('did not run to completion');
   });
 
+  it('sessions that ended earlier do not count against the scan ceiling', async () => {
+    const warn = vi.fn();
+    const ended = Array.from({ length: 4 }, (_, i) => ({ ...liveSession(`old${i}`, ORG_A), revoked_at: new Date(0) }));
+    const engine = engineDouble([], [...ended, liveSession('s1', ORG_A)]);
+    const out = await endSessionClaimsForEndedMembership(
+      engine, { userId: USER, organizationId: ORG_A }, { logger: { warn }, maxSessionScan: 2 },
+    );
+    expect(out).toEqual([{ action: 'revoked', sessionId: 's1', from: ORG_A }]);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
   it('more sessions than the scan ceiling is reported, and the ones in reach are still handled', async () => {
     const warn = vi.fn();
     const sessions = Array.from({ length: 4 }, (_, i) => liveSession(`s${i}`, ORG_A));
@@ -295,7 +306,11 @@ describe('#15784 registration — which writes the trigger listens for', () => {
     const onDelete = engine.hooks.find((h: any) => h.event === 'afterDelete')!.handler;
 
     await onDelete({ object: 'sys_member', input: { id: 'm1' }, previous: { user_id: USER, organization_id: ORG_A } });
-    expect(queried[0]).toEqual({ object: 'sys_member', query: expect.objectContaining({ where: { user_id: USER } }) });
+    // The person's keys are walked first, then the memberships they still hold.
+    expect(queried[0]).toEqual({ object: 'sys_api_key', query: expect.objectContaining({ where: { user_id: USER } }) });
+    expect(queried.find((q) => q.object === 'sys_member')).toEqual({
+      object: 'sys_member', query: expect.objectContaining({ where: { user_id: USER } }),
+    });
 
     // No `previous` (a driver-level write the engine never saw a pre-image for)
     // is a no-op, not a crash.

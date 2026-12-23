@@ -670,7 +670,8 @@ create route for an object whose `editMode` is `page`. With no such provider,
 for a viewer who may not create, or for a create the object greys, the button
 is not drawn, rather than drawn with no action. A host that passes `ListView`'s
 own `onAddRecord` prop keeps it; the console's object list passes its header
-New's create.
+New's create. `ListView` itself draws no Add button for a host that passes no
+`onAddRecord`.
 
 `sharing` does nothing on a page node yet: it draws a Share button with no
 action, because the spec declares none for it. It is not a published input.

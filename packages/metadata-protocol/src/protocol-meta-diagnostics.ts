@@ -42,6 +42,7 @@ import { DEFAULT_METADATA_TYPE_REGISTRY } from '@objectstack/spec/kernel';
 import { canonicalMetaUrlType } from '@objectstack/spec/shared';
 import { computeMetadataDiagnostics } from './metadata-diagnostics.js';
 import type { MetadataDiagnostics } from './metadata-diagnostics.js';
+import { withWebhookCompletenessFindings } from './webhook-completeness-diagnostics.js';
 import { primeActiveOverlayRows } from './protocol-stored-overlay-reads.js';
 
 /**
@@ -260,7 +261,7 @@ export async function getMetaDiagnostics(
             const served = this.servedLockState(t, itemName, item, this.isArtifactBacked(t, itemName), itemLock);
             if (served.lock !== 'none') lockedCount += 1;
             const diag: MetadataDiagnostics | undefined =
-                item?._diagnostics ?? computeMetadataDiagnostics(t, item);
+                item?._diagnostics ?? withWebhookCompletenessFindings(t, item, computeMetadataDiagnostics(t, item));
             if (!diag) continue;
             if (diag.valid && !includeWarnings) continue;
             if (diag.valid && includeWarnings && !diag.warnings?.length) continue;

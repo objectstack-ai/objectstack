@@ -19,6 +19,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { MetadataClient } from '@object-ui/data-objectstack';
 import { saveAndPublishRuntimeMetadata, viewEnvelope } from './runtime-metadata-persistence';
+// First loads of the source's dynamic imports, paid here at collection (`check:test-source-alias`).
+import '@objectstack/spec/kernel';
 
 /** An ask no case here reaches: a writable or paired app package answers first. */
 const NO_ASK = async () => null;
@@ -61,7 +63,7 @@ function stubPageFetch(rows: Array<{ id: string; writable: boolean }>) {
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       pageCalls.push(`${(init?.method ?? 'GET').toUpperCase()} ${url}`);
-      if (url === '/api/v1/packages') return json(200, packageList(rows));
+      if (url === '/api/v1/packages/summary') return json(200, packageList(rows));
       if (url.endsWith('/ensure-customization')) return json(201, ENSURED);
       return json(404, { success: false, error: { code: 'RESOURCE_NOT_FOUND', message: url, httpStatus: 404 } });
     }),
@@ -111,7 +113,7 @@ describe('saveAndPublishRuntimeMetadata saves a new shared view into the app it 
       }),
     ).resolves.toBe('published');
 
-    expect(pageCalls).toEqual(['GET /api/v1/packages']);
+    expect(pageCalls).toEqual(['GET /api/v1/packages/summary']);
     expect(writes).toHaveLength(2);
     expect(writes[0]!.url.pathname).toBe(VIEW_PATH);
     expect(writes[0]!.url.searchParams.get('mode')).toBe('draft');
@@ -130,7 +132,7 @@ describe('saveAndPublishRuntimeMetadata saves a new shared view into the app it 
     });
 
     expect(pageCalls).toEqual([
-      'GET /api/v1/packages',
+      'GET /api/v1/packages/summary',
       'POST /api/v1/packages/com.example.crm/ensure-customization',
     ]);
     expect(writes[0]!.url.searchParams.get('package')).toBe('com.example.crm.custom');
@@ -146,7 +148,7 @@ describe('saveAndPublishRuntimeMetadata saves a new shared view into the app it 
     await saveAndPublishRuntimeMetadata('view', env.name, env, { metadataClient: realClient(), app: { packageId: null, askPackage } });
 
     expect(askPackage).toHaveBeenCalledTimes(2);
-    expect(pageCalls).toEqual(['GET /api/v1/packages']);
+    expect(pageCalls).toEqual(['GET /api/v1/packages/summary']);
     expect(writes.map((w) => w.url.searchParams.get('package'))).toEqual(['app.chosen', null, 'app.chosen', null]);
   });
 
@@ -183,7 +185,7 @@ describe('saveAndPublishRuntimeMetadata saves a new shared view into the app it 
       app: { packageId: 'com.acme.helpdesk', askPackage: NO_ASK },
     });
 
-    expect(pageCalls).toEqual(['GET /api/v1/packages']);
+    expect(pageCalls).toEqual(['GET /api/v1/packages/summary']);
     expect(writes.map((w) => w.url.searchParams.get('package'))).toEqual(['com.acme.helpdesk', null]);
   });
 });
