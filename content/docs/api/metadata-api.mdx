@@ -273,26 +273,40 @@ requests it covers:
   disabled package does not bring its item back. A row stored under no package
   at such a name is that package's customization and is hidden with it, as is a
   draft stored under no package.
-- **Saves and other writes that name no package.** A save, draft save, delete,
-  draft discard, per-item publish or rollback of a name only disabled packages
-  hold is refused `409 RESOURCE_CONFLICT` and writes nothing, for types such as
-  `app`, `page`, `dashboard`, `report`, `dataset`, `flow`, `permission` and
-  `email_template`. Where a row is stored under no package for the name, the
-  message tells you to enable the package first (`PATCH /packages/:id/enable`),
-  then send the same request; with no such row, it tells you to name the package
-  (`?package=`). Where the same write is refused `403 NOT_OVERRIDABLE` with the
-  package enabled too (the base is customized in its paired `.custom` package,
-  or the type takes no edit of a packaged item), that answer comes first. For a
-  `dashboard`, `report` or `email_template` with a row or draft stored for it
-  under no package, that `403` also tells you to enable the package first; once
-  it is enabled, the same request is still refused `403`, and the message then
-  names the paired `.custom` package the stored row moves into. The delete is
-  refused for every type that can be written at runtime: one that names no
-  package never removes a disabled package's item. The `409` does not cover every
-  type for the other writes. For other types that can be written at runtime,
-  `object`, `view`, `action` and `capability` among them, such a write can still
-  change an item a disabled package holds. Check whether the package is enabled
-  before you write one.
+- **Saves and other writes that name no package.** A save, draft save, draft
+  discard, per-item publish or delete is refused `409 RESOURCE_CONFLICT`, and
+  changes nothing, where it would reach a disabled package's row or draft, or a
+  row or draft stored under no package that is hidden with it. This covers every
+  type that can be written at runtime, except `package`: a disable hides no
+  `package` item. The message gives the remedy that works for the request:
+  - **Name the package** (`?package=`), where that reaches the row or draft. A
+    delete of some types, `view` and `object` among them, offers this beside
+    enabling the package.
+  - **Enable the package first** (`PATCH /packages/:id/enable`), then send the
+    same request, where the row or draft is stored under no package: naming the
+    package does not reach it.
+  - **Save the content as a draft of the package it is for**, then publish
+    naming that package. Only a per-item publish asks for this, where its draft
+    is stored under no package and an enabled package holds the name too.
+
+  Where the same write is refused `403 NOT_OVERRIDABLE` with the package enabled
+  too (the base is customized in its paired `.custom` package, or the type takes
+  no edit of a packaged item), that answer comes first. For a `dashboard`,
+  `report` or `email_template` with a row or draft stored for it under no
+  package, that `403` also tells you to enable the package first; once it is
+  enabled, the same request is still refused `403`, and the message then names
+  the paired `.custom` package the stored row moves into.
+
+  Some requests that name no package are not refused this way and can still
+  change a stored row, so check that the package is enabled before you send one:
+  - A rollback of an `object`, `view`, `action`, `position`, `translation`,
+    `form`, `capability` or `doc`. A rollback of an `app`, `page`, `dashboard`,
+    `report`, `skill`, `permission` or `email_template` is refused `409`.
+  - A write that reaches a row or draft in the disabled package's paired
+    `.custom` package.
+  - Some writes to a row or draft stored under no package, where the disabled
+    package ships the item in code and has no stored row: a delete of a
+    `position` or `form`, or a save of a `translation`, for example.
 - **Enable restores it unchanged.** Because a refused write stores, edits and
   removes nothing, enabling the package serves the hidden customization
   exactly as it was stored before the disable.
