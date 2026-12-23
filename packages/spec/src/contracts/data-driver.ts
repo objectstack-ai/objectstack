@@ -98,7 +98,7 @@ export interface DriverIncrement {
 export interface DriverIncrementChange {
   /** The number fields to change, each by its amount. At least one. */
   increment: Readonly<Record<string, DriverIncrement>>;
-  /** Ordinary values written beside them, as `update()` writes them. Names no field of `increment`. */
+  /** Ordinary values written beside them, as `update()` writes them. Names no field of `increment`, and not `id`. */
   set?: Record<string, unknown>;
   /** A condition the stored row must also meet, in the form `updateMany()` takes. */
   where?: DriverQuery['where'];
@@ -339,10 +339,13 @@ export interface IDataDriver {
    * - **Answers `null` when nothing was written**: no such row (or none in the
    *   caller's tenant scope), a result outside a bound, an empty (null) field,
    *   or a `where` the row does not meet. An empty field is never read as 0.
-   *   Which of these it was is the caller's to ask.
+   *   Which of these it was is the caller's to ask. A call that wrote never
+   *   answers `null`: `id` in the change is refused (a `TypeError`), and a
+   *   written row that cannot be read back throws.
    * - **Decimals are decimal.** Taking 0.1 three times from 0.3 leaves 0 and
    *   passes `min: 0`. A database that stores a float (SQLite) is exact while
-   *   the stored number, the amount and the result have at most 15 digits.
+   *   the stored number, the amount and the result have at most 15 digits,
+   *   counted at the longer scale: 12.5 less 0.0000001 has 9.
    * - **Two limits.** Past 2^53 (9007199254740992) a JavaScript number, and a
    *   float column, no longer hold every whole number, so an amount can be
    *   lost: adding 1 there changes nothing on SQLite and still answers the row.

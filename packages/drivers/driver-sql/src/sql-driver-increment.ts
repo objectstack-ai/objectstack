@@ -36,7 +36,8 @@
  *
  * PostgreSQL and SQLite answer the row from the statement (`RETURNING`). MySQL
  * has none, so the row is read back inside the same transaction, where it is
- * still locked and no other writer can have moved it.
+ * still locked and no other writer can have moved it. `null` tells the caller
+ * that nothing was written, so a written row that cannot be read back throws.
  *
  * SQL Server and Oracle are not measured and are refused, before any statement.
  */
@@ -70,6 +71,7 @@ function assertChange(object: string, change: DriverIncrementChange, columns: Pi
   };
   const entries = Object.entries(change?.increment ?? {});
   if (entries.length === 0) wrong('`increment` names no field.');
+  if ('id' in change.increment || 'id' in (change.set ?? {})) wrong('a row keeps its `id`: take it out of the change.');
   for (const [field, { by, min, max }] of entries as Array<[string, DriverIncrement]>) {
     if (typeof by !== 'number' || !Number.isFinite(by) || by === 0) wrong(`\`by\` of '${field}' must be a finite number other than 0.`);
     for (const [name, bound] of [['min', min], ['max', max]] as const) {
@@ -187,8 +189,14 @@ export async function incrementById(
       ? await row.updateWithPresumedTimestamp(object, payload, options, issue)
       : await issue(payload, options);
     if (count === 0) continue;
-    if (dialect === 'mysql') written = await address(options).first();
-    return row.formatOutput(object, written) || null;
+    if (dialect === 'mysql') {
+      // A `set` that moves the row to another organization takes it out of the caller's scope: read it where it is now.
+      const tenantField = row.resolveTenantField(object);
+      const moved = tenantField ? change.set?.[tenantField] : undefined;
+      written = await address(moved === undefined ? options : { ...options, tenantId: moved as string, tenantIds: undefined }).first();
+    }
+    if (!written) throw new Error(`incrementById('${object}'): the row was written but could not be read back. Roll the transaction back; do not read this as refused.`);
+    return row.formatOutput(object, written);
   }
   return null;
 }

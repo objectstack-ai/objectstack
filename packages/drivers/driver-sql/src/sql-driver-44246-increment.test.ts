@@ -10,7 +10,7 @@
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { SqlDriver } from '../src/index.js';
-import { DIALECT_CELLS, PG_CELL, declareDialectCell, type DialectCell } from './live-dialect-matrix.testkit.js';
+import { DIALECT_CELLS, MYSQL_CELL, PG_CELL, declareDialectCell, type DialectCell } from './live-dialect-matrix.testkit.js';
 
 const TABLE = 'os44246_stock';
 const SHAPE = {
@@ -100,6 +100,22 @@ function suite(cell: DialectCell) {
       expect(await driver.incrementById(TABLE, 'r1', { increment: { qty: { by: 1 } } }, { tenantId: 'org_a' })).toMatchObject({ qty: 11 });
     });
 
+    // `null` says "nothing was written", so a write must never answer it. MySQL reads the row back.
+    it.each([
+      ['organization_id', 'org_b', { tenantId: 'org_a' }],
+      ['organization_id', 'org_b', { tenantId: 'org_a', tenantIds: ['org_a', 'org_c'] }],
+    ])('answers the row it wrote when `set` changes %s to %s', async (field, value, options) => {
+      const row = await driver.incrementById(TABLE, 'r1', { increment: { qty: { by: -3, min: 0 } }, set: { [field]: value } }, options);
+      expect(row).toMatchObject({ id: 'r1', qty: 7, organization_id: value });
+      expect(await stored()).toEqual(row);
+    });
+
+    it.runIf(cell.label === MYSQL_CELL.label)('throws, and leaves the row as it was, when the row it wrote cannot be read back', async () => {
+      await driver.execute(`create trigger ${TABLE}_moves before update on ${TABLE} for each row set new.id = 'elsewhere'`);
+      await expect(driver.incrementById(TABLE, 'r1', { increment: { qty: { by: -3, min: 0 } } })).rejects.toThrow(/could not be read back/);
+      expect(await stored()).toMatchObject({ id: 'r1', qty: 10 });
+    });
+
     // [stored, by, how many times, what is left]. SQLite stores a float: a plain `q + ?` there fails
     // the first three and 4.35; rounding to 15 digits loses the cents of 12345678901234.56.
     it.each([
@@ -146,6 +162,8 @@ function suite(cell: DialectCell) {
       ['by NaN', { increment: { qty: { by: Number.NaN } } }],
       ['min not finite', { increment: { qty: { by: 1, min: Number.NEGATIVE_INFINITY } } }],
       ['min above max', { increment: { qty: { by: 1, min: 5, max: 4 } } }],
+      ['the id in set', { increment: { qty: { by: 1 } }, set: { id: 'r2' } }],
+      ['the id in increment', { increment: { id: { by: 1 } } }],
       ['one field twice', { increment: { qty: { by: 1 } }, set: { qty: 4 } }],
     ])('refuses a malformed change before any statement: %s', async (_name, change) => {
       await expect(driver.incrementById(TABLE, 'r1', change as any)).rejects.toThrow(TypeError);
