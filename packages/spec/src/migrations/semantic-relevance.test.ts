@@ -141,7 +141,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:list-view-export-on-by-default': ['views', 'viewItems', 'objects', 'pages'],
   '19:lookup-depends-on-param-computed-field-refused': ['objects', 'objectExtensions'],
   '19:lookup-depends-on-param-computed-field-refused-on-tree': ['objects', 'objectExtensions'],
-  '19:lookup-filter-empty-field-refused': ['objects', 'objectExtensions', 'actions'],
+  '19:lookup-filter-empty-field-refused': ['objects', 'objectExtensions', 'actions', 'pages'],
   '19:lookup-filter-record-path-structured-refused': ['objects', 'objectExtensions'],
   '19:lowered-hook-and-action-bodies-capabilities-judged': ['hooks', 'actions', 'objects'],
   '19:mapping-source-field-gone-refuses-pull': ['mappings'],

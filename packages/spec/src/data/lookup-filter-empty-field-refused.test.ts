@@ -4,8 +4,9 @@
  * A `lookupFilters` entry names the column it filters on. An empty or
  * whitespace-only `field` is no column: the picker sent it to the server and
  * got 400 `INVALID_FIELD` for every user, after a save that answered 200. The
- * entry schema is shared, so the refusal holds on both of its holders, a
- * field and an action param, at the entry's own `field`.
+ * entry schema is shared, so the refusal holds on each of its holders, a
+ * field, an action param and a param of a page button's inline action, at the
+ * entry's own `field`.
  *
  * A name that is written but unknown is lint's to judge
  * (`object-field-ref-unknown`), so it parses here.
@@ -14,7 +15,7 @@
 import { describe, expect, it } from 'vitest';
 import { FieldSchema, LookupFilterEntrySchema } from './field.zod';
 import { ObjectSchema } from './object.zod';
-import { ActionParamSchema } from '../ui/action.zod';
+import { ActionParamSchema, InlineActionSchema } from '../ui/action.zod';
 
 const entry = (field: unknown) => ({ field, operator: 'eq', value: '' });
 const NAMED = { field: 'is_active', operator: 'eq', value: true };
@@ -61,6 +62,16 @@ describe('where the refusal points', () => {
       'actions.0.params.0.lookupFilters.0.field',
       'fields.account.lookupFilters.0.field',
     ]);
+  });
+
+  it('a page button\'s inline action: the path names the param and the entry', () => {
+    const inline = (field: string) => InlineActionSchema.safeParse({
+      type: 'api', target: '/api/v1/data/crm_deal', params: [onParam([NAMED, entry(field)])],
+    });
+    const result = inline('');
+    expect(result.success).toBe(false);
+    expect(result.error!.issues.map((i) => [i.path.join('.'), i.code])).toEqual([['params.0.lookupFilters.1.field', 'invalid_format']]);
+    expect(inline('region').success).toBe(true);
   });
 
   it('a missing `field` keeps its own type refusal', () => {
