@@ -17,6 +17,9 @@
  *   as `using` judges the row that payload stores.
  * - A context rebuilt for another person takes the live request's zone: the
  *   delegator's half of a delegated read, and the person an explanation is about.
+ * - A caller judged through the `security` service with no zone on their context
+ *   is completed by the engine's step (`engine-context-timezone.ts`), and so is
+ *   a person explained in no organization.
  * - Item 20's year edge: `1000-01-01` east of UTC is anchored in year 999.
  */
 
@@ -249,5 +252,31 @@ describe('row access reads the day in the organization\'s zone', () => {
       ...member(ADMIN_SET.name, WEST), systemPermissions: ['manage_users'],
     });
     expect(JSON.stringify(explained.readFilter)).toContain('2026-07-28T04:00:00.000Z');
+  });
+
+  it('a caller the service judges without a zone, and a person explained in no organization, get theirs from the engine', async () => {
+    const { engine, security, table } = await bootSecured(DAY_SET.name);
+    // The engine's own step, as `ObjectQLPlugin` wires it: `org_west` set New York, the deployment Shanghai.
+    (engine as unknown as Record<symbol, unknown>)[Symbol.for('objectstack.objectql.contextTimezone')] =
+      async (context: { tenantId?: string }) => ({ ...context, timezone: context.tenantId === 'org_west' ? WEST : EAST });
+    const eastStart = '2026-07-27T16:00:00.000Z';
+    const westStart = '2026-07-28T04:00:00.000Z';
+    const west = { ...member(DAY_SET.name), tenantId: 'org_west' };
+    const east = member(DAY_SET.name);
+
+    expect(JSON.stringify(await security.getReadFilter(OBJECT, east))).toContain(eastStart);
+    expect(JSON.stringify(await security.getReadFilter(OBJECT, west))).toContain(westStart);
+    expect(JSON.stringify(await security.getReadFilter(OBJECT, { ...east, timezone: 'UTC' }))).toContain("\"2026-07-28\"");
+    expect(JSON.stringify(await security.getAuthoredRowWriteFilter(OBJECT, 'update', east))).toContain(eastStart);
+    // f_next is New York's 28th only.
+    expect(await security.checkAuthoredRowWrite(OBJECT, 'f_next', 'update', west)).toBe('admit');
+    expect(await security.checkAuthoredRowWrite(OBJECT, 'f_next', 'update', east)).toBe('abstain');
+
+    // The caller runs in org_west; u_d is a member of no organization, so their requests run on the deployment's zone.
+    await table('sys_user').insert([{ id: 'u_d', name: 'Outsider', email: 'u_d@example.test' }]);
+    const explained = await security.explain({ object: OBJECT, operation: 'read', userId: 'u_d' }, {
+      ...member(ADMIN_SET.name, WEST), tenantId: 'org_west', systemPermissions: ['manage_users'],
+    });
+    expect(JSON.stringify(explained.readFilter)).toContain(eastStart);
   });
 });

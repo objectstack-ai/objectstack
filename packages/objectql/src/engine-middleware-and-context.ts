@@ -46,6 +46,7 @@ import { isMissingTableError } from '@objectstack/metadata/errors';
 import { ORGANIZATION_OBJECT, SystemWriteOrganizationRequiredError, carriesOrganization, resolveSystemWriteOrganization, resolveTenantFieldName, type SystemWriteOrganizationDecision } from './tenancy/system-write-organization.js';
 import { isFederatedObject } from './federated-object.js';
 import { cascadeBatchIdsOf } from './engine-top-level.js';
+import { filterNamesADay, withContextTimezone } from './context-timezone.js';
 import type { EngineMiddleware, EngineMiddlewareOptions, OperationContext } from './engine-top-level.js';
 import type { ObjectQL } from './engine.js';
 
@@ -62,6 +63,8 @@ export interface MiddlewareAndContextHost {
   authzInvalidationDetach: ObjectQL['authzInvalidationDetach'];
   readonly cascadeIssuedDeletes: ObjectQL['cascadeIssuedDeletes'];
   detachAuthzInvalidationPubSub: ObjectQL['detachAuthzInvalidationPubSub'];
+  /** The engine itself, for the slots it carries. */
+  readonly facade: ObjectQL;
   find: ObjectQL['find'];
   getDriver: ObjectQL['getDriver'];
   readonly logger: ObjectQL['logger'];
@@ -120,7 +123,7 @@ export class MiddlewareAndContextFacet {
   /**
    * Execute an operation through the middleware chain
    */
-  static async executeWithMiddleware(this: Pick<MiddlewareAndContextHost, 'middlewares' | 'txStore' | 'writeEpoch'>, ctx: OperationContext, executor: () => Promise<any>): Promise<any> {
+  static async executeWithMiddleware(this: Pick<MiddlewareAndContextHost, 'facade' | 'middlewares' | 'txStore' | 'writeEpoch'>, ctx: OperationContext, executor: () => Promise<any>): Promise<any> {
     // [#11968] Advance the write epoch FIRST — ahead of every middleware, and
     // so ahead of any `isSystem` bypass one of them applies. The writes most
     // likely to change what a caller may see are system ones: the platform
@@ -169,7 +172,16 @@ export class MiddlewareAndContextFacet {
     const chain = isWriteEpochOperation(ctx.operation)
       ? () => READABLE_IDS_WRITE_IN_FLIGHT.run(true, next)
       : next;
-    await publishTrioHandleFor(this.txStore, ctx.context?.transaction, chain);
+    // [ADR-0053 D-D1 items 11-18] A context built without a zone is completed
+    // before the first middleware, so every rule of the chain, and all that
+    // reads `ctx.context` after it, has the organization's day. A system
+    // operation meets no rule and is left as it came; its own filter was read
+    // in the zone by the where stage.
+    const settled = async (): Promise<void> => {
+      if (!ctx.context?.isSystem) ctx.context = await withContextTimezone(this.facade, ctx.context);
+      await chain();
+    };
+    await publishTrioHandleFor(this.txStore, ctx.context?.transaction, settled);
     return ctx.result;
   }
 
@@ -489,4 +501,24 @@ function publishTrioHandleFor(
   const entry: { transaction: unknown; scope?: typeof scope; commitQueue?: typeof commitQueue } =
     { transaction: explicit, scope, ...(commitQueue ? { commitQueue } : {}) };
   return txStore.run(entry, chain).finally(() => { entry.transaction = undefined; entry.scope = undefined; });
+}
+
+/**
+ * [ADR-0053 D-D1 items 11-18] The context one filter is read in: the caller's,
+ * with the organization's zone when it carries none and the filter names a day
+ * ({@link filterNamesADay}). Any other filter keeps the context and reads no
+ * setting. The read rides the operation's transaction
+ * ({@link publishTrioHandleFor}), as the middleware chain's own reads do.
+ */
+export async function completeFilterContext(
+  engine: ObjectQL,
+  filter: unknown,
+  execCtx: ExecutionContext | undefined,
+): Promise<ExecutionContext | undefined> {
+  if (!execCtx || execCtx.timezone || !filterNamesADay(filter)) return execCtx;
+  let completed: ExecutionContext | undefined = execCtx;
+  await publishTrioHandleFor((engine as unknown as Pick<MiddlewareAndContextHost, 'txStore'>).txStore, execCtx.transaction, async () => {
+    completed = await withContextTimezone(engine, execCtx);
+  });
+  return completed;
 }

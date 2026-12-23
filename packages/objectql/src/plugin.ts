@@ -10,6 +10,7 @@ import {
   type UnservableControlledByParentMaster,
 } from './engine.js';
 import { OWNERSHIP_QUEUE_SOURCE_SLOT, describeMissingOwnershipQueueService } from './assignment-rules.js';
+import { CONTEXT_TIMEZONE_SLOT, completeContextTimezone } from './context-timezone.js';
 import { SUMMARY_RECOMPUTE_WRITE } from './engine-summaries-and-expansion.js';
 import { OWNERSHIP_QUEUE_SERVICE } from '@objectstack/spec/contracts';
 import { assembleMetadataProtocol, isServedOverrideRowOf } from '@objectstack/metadata-protocol';
@@ -960,6 +961,18 @@ export class ObjectQLPlugin implements Plugin {
     // `$in: []` (fail closed); a throw — the in-repo kernels' answer for a
     // name nothing registered — is one of them.
     (this.ql as unknown as Record<symbol, unknown>)[SECURITY_SERVICE_SOURCE_SLOT] = () => ctx.getService('security');
+    // [ADR-0053 D-D1 items 11-18] The step that gives a context built without a
+    // zone its organization's. The settings service is asked for at use, so
+    // plugin order cannot leave it out; a host without one stays on UTC.
+    (this.ql as unknown as Record<symbol, unknown>)[CONTEXT_TIMEZONE_SLOT] = (context: Parameters<typeof completeContextTimezone>[0]) => {
+      let settings: unknown;
+      try {
+        settings = ctx.getService('settings');
+      } catch {
+        return context;
+      }
+      return completeContextTimezone(context, { ql: this.ql, settings });
+    };
     // [ADR-0162 D8] Beside the source, a probe that answers whether a
     // `security` service is registered at all (SECURITY_SERVICE_REGISTERED_SLOT).
     // Only the closed-state refusal's title rule reads it, and only when the
