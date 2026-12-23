@@ -566,7 +566,10 @@ describe('[#38123] the dispatcher RETURNED exit: a userMessage varies by Accept-
             executeAction: vi.fn(),
             getSchema: (n: string) => objects[n],
             registry: { getObject: (n: string) => objects[n], getItem: () => undefined },
-            find: vi.fn(async () => []),
+            // The caller is a member of an organization: who continues a run is one (ADR-0093 D8.1).
+            find: vi.fn(async (object: string) => (object === 'sys_member'
+                ? [{ id: 'member_1', user_id: 'usr_analytics_caller', organization_id: 'org_default', role: 'member' }]
+                : [])),
             insert: vi.fn(), update: vi.fn(), delete: vi.fn(),
         };
         const metadata: any = {

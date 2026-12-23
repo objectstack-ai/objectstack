@@ -1461,6 +1461,9 @@ decider — whoever sent the values. The route therefore admits only:
   runs it did not start;
 - a system context.
 
+The first two must also be a current member of the run's organization, when the
+run has one; a platform administrator needs no membership.
+
 Anyone else gets **403** `PERMISSION_DENIED` — "Resuming a paused run requires
 being the identity that triggered the run, or read access to
 'sys_automation_run'." — and nothing reaches the engine, so the run stays

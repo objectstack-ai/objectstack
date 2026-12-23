@@ -556,7 +556,10 @@ Approver entries resolve by kind — `position`, `user`, `field`, `manager`,
 [Dynamic approvers](#dynamic-approvers-3447), and `platform_admin` in
 [Routing to the platform administrators](#platform-admin-approvers)); `org_membership_level` is the
 one that silently resolves to nobody when it's mistaken for a business
-hierarchy. A `queue` entry names an ownership queue by its machine name — one
+hierarchy. Whatever the kind, only a current member of the request's
+organization (or a platform administrator) takes a slot; anyone else it resolves
+to is left out with a warning in the server log. An organization that keeps no
+membership rows leaves nobody out. A `queue` entry names an ownership queue by its machine name — one
 an installed app declares, or one of the organization's own — and resolves to
 the queue's members at node entry, through the same expansion that decides who
 may claim the queue's records (ADR-0142 D6) — how to declare a queue, and what
@@ -775,7 +778,8 @@ and `offset`.
 
 <Callout type="warn">
 **`approverId` is a filter, not authorization.** What you may see is decided
-separately: a request is visible to its **participants** — the submitter, a
+separately: a request of an organization is visible to the organization's current
+members only, and among them to its **participants** — the submitter, a
 current approver (counted by every identity the decision routes let the caller
 take a slot under: their user id, the email their own account carries, and
 the `position:<name>` address of a position they hold), and anyone who has already acted on
@@ -786,6 +790,12 @@ whoever holds that position. So omitting `approverId` returns *your*
 requests, not every request in the tenant. Admins with override authority
 (`admin_full_access`, or `organization_admin` within their org) see all of them
 — that is what the "all requests" view is for.
+
+Membership is judged on each request, whichever organization is active, and at
+every door that reads or acts on a request, the action link in a message
+included. A person whose membership has ended is answered as if the request did
+not exist, and their open slot stays on it until an administrator reassigns it.
+A platform administrator needs no membership.
 
 The same rule governs a decision's files: an attachment is exactly as readable
 as the decision it hangs off, never more (`sys_approval_action` delegates that
@@ -1514,7 +1524,8 @@ When a request opens, approvers that resolve to a **specific individual**
 delegations and rerouted to the delegate. The window is half-open
 `[valid_from, valid_until)` (UTC), evaluated **at resolution time** — no
 background job — so a lapsed delegation simply stops applying. Chains
-(A → B → C) are followed and cycle-safe. The delegate acts under **their own
+(A → B → C) are followed and cycle-safe. A delegate who is not a current member
+of the request's organization takes no slot: the approver keeps it. The delegate acts under **their own
 identity**; the reroute is recorded as an `ooo_substitute` audit action and both
 the delegate and the skipped approver are notified.
 
