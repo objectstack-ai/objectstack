@@ -1326,6 +1326,7 @@
     "ui/RecordRelatedListProps:showViewAll",
     "ui/RecordRelatedListProps:sort",
     "ui/RecordRelatedListProps:title",
+    "ui/RecordRelatedListProps:variant",
     "ui/ReferenceRailEntry:displayField",
     "ui/ReferenceRailEntry:limit",
     "ui/ReferenceRailEntry:objectName",
