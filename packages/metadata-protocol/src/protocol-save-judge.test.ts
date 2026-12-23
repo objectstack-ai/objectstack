@@ -13,9 +13,11 @@
 
 // Pays the lint root's first load at collection, never inside a clocked case.
 import './lint-root-preload.testkit.js';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { assertEngineDeleteDispatch, assertEngineFindOnePredicate, assertEngineUpdateDispatch } from '@objectstack/metadata-core';
 import { bindCatalogNameHolderReaders } from '@objectstack/core';
+import { PACKAGE_SKILL_TEXT_CAP } from '@objectstack/spec/ai';
+import { registerMetadataTypeRedactor } from '@objectstack/spec/kernel';
 import { ObjectStackProtocolImplementation } from './protocol.js';
 import { judgeMetaItemSave, type JudgedMetaItemSave } from './protocol-save-judge.js';
 import { NO_PACKAGE_SCOPED_READS } from './no-package-scoped-reads.testkit.js';
@@ -25,6 +27,9 @@ type Row = Record<string, any>;
 const ORG = 'com.objectstack.organization-customization';
 const ORG_MANIFEST = { id: ORG, name: 'Organization customization', version: '0.1.0', type: 'module', scope: 'project', namespace: 'org_customization' };
 const HELD_POSITION = 'held_rep';
+/** An ordinary writable package, which takes every creatable type. */
+const APP = 'com.example.shop';
+const APP_MANIFEST = { id: APP, name: 'Shop', version: '0.1.0', type: 'app', scope: 'project', namespace: 'shop' };
 
 function matches(row: Row, where: Record<string, unknown> = {}): boolean {
     return Object.entries(where).every(([key, want]) => {
@@ -81,8 +86,11 @@ function makeProtocol() {
             getObject: (name: string) => (name === 'crm_lead' ? { name } : undefined),
             getArtifactItem: () => undefined,
             isPackageDisabled: () => false,
-            getPackage: (id: string) => (id === ORG ? { manifest: ORG_MANIFEST, status: 'installed', enabled: true } : undefined),
-            getNamespaceOwners: () => [ORG],
+            getPackage: (id: string) => {
+                const manifest = [ORG_MANIFEST, APP_MANIFEST].find((m) => m.id === id);
+                return manifest && { manifest, status: 'installed', enabled: true };
+            },
+            getNamespaceOwners: (namespace: string) => (namespace === 'shop' ? [APP] : [ORG]),
         },
     };
     // What the security plugin binds: how many assignments carry a name.
@@ -206,13 +214,120 @@ describe('judgeMetaItemSave lists every missing object of a refused permission s
     });
 });
 
-describe('judgeMetaItemSave refuses to judge what it cannot judge without writing', () => {
-    it('a type with a credential channel throws, and its channel is not run', async () => {
+describe('judgeMetaItemSave asks a credential channel what it holds, and stores nothing in it', () => {
+    // A save reads the held places only for a type whose reads withhold a credential.
+    beforeAll(() => registerMetadataTypeRedactor('flow', (item) => ({ item, redactedKeys: [] })));
+    const flow = (config: Record<string, unknown>): JudgedMetaItemSave => ({
+        type: 'flow', name: 'shop_notify', mode: 'publish', packageId: APP,
+        item: {
+            name: 'shop_notify', label: 'Notify', type: 'autolaunched', status: 'active', runAs: 'user',
+            nodes: [
+                { id: 'start', type: 'start', label: 'Start' },
+                { id: 'call', type: 'http', label: 'Call', config: { url: 'https://example.com', method: 'POST', ...config } },
+                { id: 'end', type: 'end', label: 'End' },
+            ],
+            edges: [{ id: 'a', source: 'start', target: 'call' }, { id: 'b', source: 'call', target: 'end' }],
+        },
+    });
+    const channel = () => ({
+        store: vi.fn(async ({ body }: { body: unknown }) => body),
+        heldPaths: vi.fn(async () => [] as string[]),
+        strip: vi.fn((body: unknown) => body),
+    });
+
+    it('[#44074] a flow is judged as its save judges it, and no credential, item, history or commit row is written', async () => {
+        const { protocol, table } = makeProtocol();
+        const held = channel();
+        protocol.registerCredentialChannel('flow', held as never);
+        expect(await judgeMetaItemSave(protocol, flow({ headers: { Authorization: 'not-a-real-token' } }))).toMatchObject({ accepted: expect.any(Boolean) });
+        expect(await judgeMetaItemSave(protocol, flow({}))).toEqual({ accepted: true });
+        expect(held.heldPaths).toHaveBeenCalled();
+        expect(held.store).not.toHaveBeenCalled();
+        for (const written of ['sys_metadata', 'sys_metadata_history', 'sys_metadata_commit', 'sys_secret']) expect(table(written)).toEqual([]);
+
+        // The control: the save of the same flow runs the channel and writes the row.
+        await protocol.saveMetaItem(flow({}));
+        expect(held.store).toHaveBeenCalledTimes(1);
+        expect(table('sys_metadata').map((r) => [r.type, r.name])).toEqual([['flow', 'shop_notify']]);
+    });
+
+    it('[#44074] a flow the save refuses is refused with the save\'s own answer', async () => {
         const { protocol } = makeProtocol();
-        const store = vi.fn();
-        protocol.registerCredentialChannel('flow', { store, heldPaths: async () => [], discard: async () => undefined } as never);
-        await expect(judgeMetaItemSave(protocol, { type: 'flow', name: 'notify', item: { name: 'notify' }, mode: 'publish', packageId: ORG }))
-            .rejects.toThrow(/credential channel/);
-        expect(store).not.toHaveBeenCalled();
+        protocol.registerCredentialChannel('flow', channel() as never);
+        const request = flow({});
+        (request.item as Row).nodes[1] = { id: 'call', type: 'create_record', label: 'Add', config: { objectName: 'no_such_object', fields: { name: 'x' } } };
+        const verdict = await judgeMetaItemSave(protocol, copyOf(request));
+        const saved = await protocol.saveMetaItem(copyOf(request)).then(() => 'saved' as const, (error: unknown) => error);
+        expect(verdict).toMatchObject({ accepted: false });
+        expect(shapeOf((verdict as { error: unknown }).error)).toEqual(shapeOf(saved));
+    });
+});
+
+describe('[#44074] judgeMetaItemSave counts the items written before the judged one as there', () => {
+    const inApp = (type: string, name: string, item: Row): JudgedMetaItemSave & { item: Row } => ({ type, name, item: { name, label: name, ...item }, mode: 'publish', packageId: APP });
+    const object = inApp('object', 'shop_order', { sharingModel: 'private', fields: { name: { type: 'text', label: 'Name' } } });
+    const listOf = (name: string, field: string) => inApp('view', name, {
+        object: 'shop_order', viewKind: 'list', config: { type: 'grid', label: name, columns: [{ field }] },
+    });
+    const board = inApp('dashboard', 'shop_board', { columns: 12, widgets: [
+        { id: 'w1', title: 'W', type: 'bar', dataset: 'shop_orders', dimensions: ['name'], values: ['cnt'], layout: { x: 0, y: 0, w: 6, h: 4 } },
+    ] });
+    const dataset = inApp('dataset', 'shop_orders', { object: 'shop_order',
+        dimensions: [{ name: 'name', label: 'Name', field: 'name', type: 'string' }], measures: [{ name: 'cnt', label: 'N', aggregate: 'count' }] });
+
+    it.each([
+        ['a permission set on an object', inApp('permission', 'shop_read', grants('shop_order')), [object]],
+        ['a dashboard over a dataset', board, [object, dataset]],
+        ['a seed of an object', { type: 'seed', name: 'shop_seed', item: { object: 'shop_order', externalId: 'name', mode: 'ignore', records: [] }, mode: 'publish', packageId: APP } as JudgedMetaItemSave, [object]],
+    ])('%s is refused alone, and taken with that item before it', async (_what, request, earlier) => {
+        const { protocol, table } = makeProtocol();
+        expect(await judgeMetaItemSave(protocol, copyOf(request))).toMatchObject({ accepted: false });
+        const verdict = await judgeMetaItemSave(protocol, copyOf(request), earlier);
+        expect((verdict as { error?: unknown }).error).toBeUndefined();
+        expect(verdict).toEqual({ accepted: true });
+        expect(table('sys_metadata')).toEqual([]);
+    });
+
+    it('a list over a field the object before it does not have is still refused, and one it has is taken', async () => {
+        const { protocol } = makeProtocol();
+        expect(await judgeMetaItemSave(protocol, listOf('shop_order.names', 'name'), [object])).toEqual({ accepted: true });
+        const verdict = await judgeMetaItemSave(protocol, listOf('shop_order.typo', 'nmae'), [object]);
+        expect(verdict).toMatchObject({ accepted: false, error: { code: 'INVALID_METADATA', status: 422 } });
+    });
+
+    it('missing objects are listed without the ones the request writes before the set', async () => {
+        const { protocol } = makeProtocol();
+        const verdict = await judgeMetaItemSave(protocol, inApp('permission', 'shop_read', grants('shop_order', 'gone_a')), [object]);
+        expect(verdict).toMatchObject({ accepted: false, missingGrantObjects: ['gone_a'], missingGrantObjectsAlone: true });
+    });
+
+    it('an extension of an object the request writes is left to its write', async () => {
+        const { protocol } = makeProtocol();
+        const extension = { type: 'object_extension', name: 'shop_order', item: { extend: 'shop_order', fields: { note: { type: 'text', label: 'Note' } } }, mode: 'publish', packageId: APP } as JudgedMetaItemSave;
+        expect(await judgeMetaItemSave(protocol, copyOf(extension))).toMatchObject({ accepted: false, error: { code: 'VALIDATION_ERROR', status: 400 } });
+        expect(await judgeMetaItemSave(protocol, copyOf(extension), [object])).toEqual({ accepted: true, leftToWrite: true });
+    });
+
+    it('a default record page held by a page the request writes before it is left to its write; held by another, refused', async () => {
+        const { protocol } = makeProtocol();
+        const page = (name: string, isDefault: boolean) => inApp('page', name, {
+            type: 'record', object: 'crm_lead', isDefault, regions: [{ name: 'main', components: [{ type: 'record:details' }] }],
+        });
+        await protocol.saveMetaItem(page('shop_first', true));
+        const other = page('shop_other', true);
+        expect(await judgeMetaItemSave(protocol, page('shop_second', true), [other]))
+            .toMatchObject({ accepted: false, error: { code: 'DEFAULT_RECORD_PAGE_CONFLICT', status: 422 } });
+        expect(await judgeMetaItemSave(protocol, page('shop_second', true), [page('shop_first', false)])).toEqual({ accepted: true, leftToWrite: true });
+    });
+
+    it('the skill text of the app counts the skills before it, not the stored ones they replace', async () => {
+        const { protocol } = makeProtocol();
+        const skill = (name: string, length: number) => inApp('skill', name, { description: 'd', instructions: 'x'.repeat(length), tools: [] });
+        const half = Math.ceil(PACKAGE_SKILL_TEXT_CAP * 0.6);
+        await protocol.saveMetaItem(skill('shop_a', half));
+        expect(await judgeMetaItemSave(protocol, skill('shop_b', half))).toMatchObject({ accepted: false, error: { code: 'INVALID_METADATA' } });
+        expect(await judgeMetaItemSave(protocol, skill('shop_b', half), [skill('shop_a', 10)])).toEqual({ accepted: true });
+        expect(await judgeMetaItemSave(protocol, skill('shop_c', half), [skill('shop_a', 10), skill('shop_b', half)]))
+            .toMatchObject({ accepted: false, error: { code: 'INVALID_METADATA' } });
     });
 });

@@ -21,8 +21,29 @@
  *  - What `repo.put` itself refuses: a store failure, or a row another writer
  *    stored since. A clean verdict is not a promise, so a caller still
  *    answers for a write that fails after it.
- *  - Whether items of one request agree with each other. Each is judged
- *    against what is stored now.
+ *  - Whether two items of one request conflict with each other (two default
+ *    record pages for one object, two forms on one public address). Each is
+ *    judged against what is stored now, and the write of the second one
+ *    answers.
+ *
+ * ## Items that need each other
+ *
+ * [#44074] A caller that writes several items states the ones it writes
+ * BEFORE the judged one (`earlier`), and the judge counts them as there: a
+ * view of a field the same file adds is not refused for the field. They reach
+ * the save's own reference checks through the seams a package publish hands
+ * its batch through (the authoring gate's `pending`, the object and
+ * datasource names, the seed's objects). ⛔ Only the earlier ones: an item
+ * that names one written after it is refused by its save, and so here.
+ *
+ * Laid over, an earlier item only makes more names resolve. A check that has
+ * no such seam and reads only what is live now would refuse an item for a
+ * state the earlier items change, so its refusal is not reported: the item is
+ * `leftToWrite`, and its write judges it. Those are an extension of an object
+ * the request itself writes, the one default record page of an object and the
+ * one form of a public address (a request may take the flag or the address
+ * from one of its items and give it to a later one), and the names a view
+ * container expands.
  *
  * ## What it leaves behind
  *
@@ -33,18 +54,40 @@
  * protocol, on the protocol itself. A refusal leaves
  * the one `denied` row in the audit trail a refused save leaves
  * (`protocol-refusal-audit.ts`): the attempt was made, and was refused.
+ * ⛔ No credential: a type with a write-only credential channel (`flow`) is
+ * judged with the channel's reads (which secrets it holds) and never its
+ * `store`.
  */
 
 import { canonicalMetaType, type ObjectStackProtocolImplementation } from './protocol.js';
+import type { MetadataCredentialChannel } from './protocol-authoring-channel.js';
+import { otherPackagesExtensionsOf } from './protocol-authoring-gate.js';
+import { FORM_ADDRESS_TAKEN } from './protocol-form-writes.js';
 import { protocolHost, type ProtocolHost } from './protocol-host.js';
 import { ProtocolSaveFacet } from './protocol-save.js';
+import { CLOSURE_CONTEXT_KEY_BY_TYPE, type RuntimePendingDeclarations } from './runtime-authoring-gate.js';
 
 /** The request the save door takes, item included. */
 export type JudgedMetaItemSave = Parameters<ObjectStackProtocolImplementation['saveMetaItem']>[0];
 
+/** [#44074] An item the caller writes before the judged one, in the same request. */
+export interface EarlierMetaItem {
+    readonly type: string;
+    readonly name: string;
+    readonly item: unknown;
+}
+
 /** What the save door would answer. */
 export type MetaItemSaveVerdict =
-    | { readonly accepted: true }
+    | {
+        readonly accepted: true;
+        /**
+         * [#44074] Nothing refused the item, but not everything was judged:
+         * a check that reads only what is live now cannot see the items
+         * written before this one, so the write itself answers.
+         */
+        readonly leftToWrite?: true;
+    }
     | {
         readonly accepted: false;
         /** What the save threw, unchanged: a refusal, or the failure of a read the judgement needed. */
@@ -80,14 +123,152 @@ function isRefusal(error: unknown): boolean {
     return typeof status === 'number' && status >= 400 && status < 500;
 }
 
-/** What the run threw, as the verdict: the judge's own stop is the acceptance, and anything else is handed over whole. */
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+    value !== null && typeof value === 'object' && !Array.isArray(value);
+
+type EarlierOfType = (type: string) => EarlierMetaItem[];
+
+/** The `extend` contributions an object is served with, by any package: what its own row does not carry. */
+function servedExtensionsOf(host: Pick<ProtocolHost, 'engine'>, object: string): Array<{ extend: string; fields?: unknown }> {
+    // No package is left out: the pair's own contribution is laid over too.
+    return otherPackagesExtensionsOf(host.engine?.registry, object, '')
+        .map((contribution) => ({ extend: object, fields: contribution.fields }));
+}
+
+/**
+ * An earlier `object_extension` as the authoring gate folds it: the gate folds
+ * `fields` only, so each field its `fieldPatches` adjusts is stated whole, the
+ * served field with the patch on it.
+ */
+function foldableExtension(host: Pick<ProtocolHost, 'engine'>, item: unknown): unknown {
+    if (!isRecord(item) || !isRecord(item.fieldPatches) || typeof item.extend !== 'string') return item;
+    const served = (host.engine?.registry as { getObject?(name: string): unknown } | undefined)?.getObject?.(item.extend);
+    const fields = isRecord(served) && isRecord(served.fields) ? served.fields : {};
+    const patched = Object.entries(item.fieldPatches)
+        .filter(([name, patch]) => isRecord(fields[name]) && isRecord(patch))
+        .map(([name, patch]) => [name, { ...(fields[name] as object), ...(patch as object) }]);
+    return { ...item, fields: { ...Object.fromEntries(patched), ...(isRecord(item.fields) ? item.fields : {}) } };
+}
+
+/** The earlier items as the authoring gate takes a batch's ({@link RuntimePendingDeclarations}). */
+function pendingOf(host: Pick<ProtocolHost, 'engine'>, ofType: EarlierOfType): RuntimePendingDeclarations {
+    const pending: { [K in keyof RuntimePendingDeclarations]?: unknown[] } = {};
+    for (const [type, key] of Object.entries(CLOSURE_CONTEXT_KEY_BY_TYPE) as Array<[string, keyof RuntimePendingDeclarations]>) {
+        const items = ofType(type).map((entry) => (type === 'object_extension' ? foldableExtension(host, entry.item) : entry.item));
+        // A pending object takes the served one's place, so the fields other
+        // extensions add to it are stated beside it, under the file's own.
+        const kept = type === 'object_extension' ? ofType('object').flatMap((entry) => servedExtensionsOf(host, entry.name)) : [];
+        if (items.length + kept.length > 0) pending[key] = [...kept, ...items];
+    }
+    return pending;
+}
+
+/** `object`, or an object it reaches over its references, is one an earlier item writes. */
+function readsWritten(engine: ProtocolHost['engine'], object: string, written: ReadonlySet<string>): boolean {
+    const registry = engine?.registry as { getObject?(name: string): unknown } | undefined;
+    const seen = new Set<string>();
+    const queue = [object];
+    for (let name = queue.pop(); name !== undefined; name = queue.pop()) {
+        if (seen.has(name)) continue;
+        seen.add(name);
+        if (written.has(name)) return true;
+        const served = registry?.getObject?.(name);
+        for (const field of Object.values(isRecord(served) && isRecord(served.fields) ? served.fields : {})) {
+            if (isRecord(field) && typeof field.reference === 'string') queue.push(field.reference);
+        }
+    }
+    return false;
+}
+
+/**
+ * The engine a row rule is judged on. It judges a filter against the LIVE
+ * object, which lacks a field an earlier item adds, so what it refuses about
+ * an object the request writes is not asked: the write asks it.
+ */
+function engineWithoutWritten(engine: ProtocolHost['engine'], written: ReadonlySet<string>): ProtocolHost['engine'] {
+    return new Proxy(engine as object, {
+        get(target, key) {
+            const member = Reflect.get(target, key, target) as unknown;
+            if (typeof member !== 'function') return member;
+            if (key !== 'judgeFilter') return member.bind(target);
+            return (object: string, ...rest: unknown[]) => (readsWritten(engine, object, written)
+                ? { ok: true }
+                : (member as (...args: unknown[]) => unknown).call(target, object, ...rest));
+        },
+    }) as ProtocolHost['engine'];
+}
+
+/**
+ * The save's checks of the rows and names around the item, each told the
+ * earlier items: a reference check the way a package publish tells it its
+ * batch, the skill text cap through the list it reads. A check with no way to
+ * be told answers nothing about a state the earlier items change, and says so
+ * through `leave`.
+ */
+function earlierOverrides(
+    protocol: ObjectStackProtocolImplementation,
+    host: ProtocolHost,
+    ofType: EarlierOfType,
+    leave: () => undefined,
+): PropertyDescriptorMap {
+    const names = (type: string) => new Set(ofType(type).map((entry) => entry.name));
+    const objects = names('object');
+    const datasources = names('datasource');
+    const pages = names('page');
+    const skills = names('skill');
+    const written = new Set([...objects, ...names('object_extension')]);
+    const pending = pendingOf(host, ofType);
+    const gate = written.size === 0
+        ? host
+        : protocolHost(Object.create(protocol, { engine: { value: engineWithoutWritten(host.engine, written) } }) as ObjectStackProtocolImplementation);
+    const asks = <K extends keyof ProtocolHost>(value: ProtocolHost[K]): PropertyDescriptor => ({ value });
+    return {
+        assertRuntimeAuthoringRules: asks<'assertRuntimeAuthoringRules'>((evt) => gate.assertRuntimeAuthoringRules({ ...evt, pending })),
+        unknownDatasourceSaveRefusal: asks<'unknownDatasourceSaveRefusal'>((type, item, name, _pending, face) =>
+            host.unknownDatasourceSaveRefusal(type, item, name, datasources, face)),
+        unknownGrantObjectSaveRefusal: asks<'unknownGrantObjectSaveRefusal'>((type, item, name, _pending, ...rest) =>
+            host.unknownGrantObjectSaveRefusal(type, item, name, objects, ...rest)),
+        seedExternalIdSaveRefusal: asks<'seedExternalIdSaveRefusal'>((type, item, name, _pending, ...rest) =>
+            host.seedExternalIdSaveRefusal(type, item, name, ofType('object').map((entry) => entry.item), ...rest)),
+        ...(skills.size > 0 ? {
+            getMetaItems: asks<'getMetaItems'>(async (request) => {
+                const listed = await host.getMetaItems(request);
+                if (canonicalMetaType(request.type) !== 'skill') return listed;
+                const kept = (listed.items as Array<{ name?: unknown }>).filter((skill) => !skills.has(String(skill?.name)));
+                const laid = ofType('skill').map((entry) => ({ ...(entry.item as object), name: entry.name }));
+                return { ...listed, items: [...kept, ...laid] };
+            }),
+        } : {}),
+        ...(pages.size > 0 ? {
+            defaultRecordPageSaveRefusal: asks<'defaultRecordPageSaveRefusal'>(async (...args) => {
+                const refusal = await host.defaultRecordPageSaveRefusal(...args);
+                const holders = (refusal as { holders?: ReadonlyArray<{ page: string }> } | undefined)?.holders;
+                return holders?.every((holder) => pages.has(holder.page)) ? leave() : refusal;
+            }),
+        } : {}),
+        ...(names('view').size > 0 ? {
+            viewContainerNameCollisionRefusal: asks<'viewContainerNameCollisionRefusal'>(async (...args) =>
+                ((await host.viewContainerNameCollisionRefusal(...args)) ? leave() : undefined)),
+        } : {}),
+    };
+}
+
+/** `error` is the refusal of a public form address another form holds, and an earlier item of the request writes that form. */
+function addressHeldByEarlier(error: unknown, ofType: EarlierOfType): boolean {
+    const { code, holder } = error as { code?: unknown; holder?: { name?: unknown } };
+    return code === FORM_ADDRESS_TAKEN && [...ofType('form'), ...ofType('view')].some((entry) => entry.name === holder?.name);
+}
+
+/** What the run threw, as the verdict of a save that did not reach its write, handed over whole. */
 async function verdictOf(
     host: Pick<ProtocolHost, 'unknownGrantObjectSaveRefusal'>,
     type: string,
     request: JudgedMetaItemSave,
     error: unknown,
+    earlier: { ofType: EarlierOfType; left: boolean },
 ): Promise<MetaItemSaveVerdict> {
-    if (error instanceof SaveReachedItsWrite) return { accepted: true };
+    if (error instanceof SaveReachedItsWrite) return earlier.left ? { accepted: true, leftToWrite: true } : { accepted: true };
+    if (addressHeldByEarlier(error, earlier.ofType)) return { accepted: true, leftToWrite: true };
     if (!isRefusal(error) || type !== 'permission') {
         return { accepted: false, error, missingGrantObjects: [], missingGrantObjectsAlone: false };
     }
@@ -107,26 +288,40 @@ async function verdictOf(
     };
 }
 
+/** The channel with its `store` answering the body as it came: the judge reads which secrets are held, and stores none. */
+function withoutStore(channel: MetadataCredentialChannel): MetadataCredentialChannel {
+    return {
+        store: async ({ body }) => body,
+        heldPaths: (args) => channel.heldPaths(args),
+        strip: (body) => channel.strip(body),
+    };
+}
+
 /**
  * The verdict `protocol.saveMetaItem(request)` would answer, with nothing
  * written. `request` is not changed: the save writes into its item, so the
  * judge hands it a copy.
  *
- * ⚠️ A type with a credential channel (`flow`) is not judged here: that
- * channel stores the item's credentials before the write. Asking for one is
- * a caller's mistake and throws.
+ * [#44074] `earlier`: the items the caller writes before this one in the same
+ * request, in any order ("Items that need each other", above). ⛔ Never one
+ * it writes after.
+ *
+ * What a flow's credential channel would refuse to store (no crypto provider)
+ * is the write's to answer: the judge stores nothing to find it out.
  */
 export async function judgeMetaItemSave(
     protocol: ObjectStackProtocolImplementation,
     request: JudgedMetaItemSave,
+    earlier: readonly EarlierMetaItem[] = [],
 ): Promise<MetaItemSaveVerdict> {
     const host = protocolHost(protocol);
     const type = canonicalMetaType(request.type);
-    if (host.credentialChannelFor(type) !== undefined) {
-        throw new Error(`judgeMetaItemSave: '${type}' has a credential channel, whose store runs before the write, so a save of it `
-            + 'cannot be judged without writing.');
+    const ofType: EarlierOfType = (wanted) => earlier.filter((entry) => canonicalMetaType(entry.type) === wanted);
+    if (type === 'object_extension' && ofType('object').some((entry) => entry.name === request.name)) {
+        return { accepted: true, leftToWrite: true };
     }
 
+    let left = false;
     // The same protocol, its state and its overrides included, with its
     // repository replaced: whatever the save reaches through the instance reads
     // the real repository, and no path from it reaches the real `put`.
@@ -146,6 +341,13 @@ export async function judgeMetaItemSave(
         // On the real one, so that its run-once state is set there and the
         // next judged item does not repeat it.
         ensureOverlayIndex: { value: () => host.ensureOverlayIndex() },
+        credentialChannelFor: {
+            value: (of: string) => {
+                const channel = host.credentialChannelFor(of);
+                return channel && withoutStore(channel);
+            },
+        },
+        ...(earlier.length > 0 ? earlierOverrides(protocol, host, ofType, () => { left = true; return undefined; }) : {}),
     }) as ObjectStackProtocolImplementation;
     const judged = { ...request, item: structuredClone(request.item) };
 
@@ -154,7 +356,7 @@ export async function judgeMetaItemSave(
         // on the instance may be bound to the real one, and would write.
         await ProtocolSaveFacet.saveMetaItem(protocolHost(judging), judged);
     } catch (error) {
-        return verdictOf(host, type, request, error);
+        return verdictOf(protocolHost(judging), type, request, error, { ofType, left });
     }
     throw new Error(`judgeMetaItemSave: the save of ${type} '${request.name}' ended without reaching the repository's write.`);
 }

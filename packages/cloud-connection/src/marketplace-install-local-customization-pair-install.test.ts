@@ -12,9 +12,12 @@
  *    one `saveMetaItem` per item in load order (`mode: 'publish'`, the pair as
  *    package, the installer as actor); nothing is registered, synced or
  *    ledgered, and the answer names the pair and every item written;
- *  - a save the door refuses answers failure with the save's own code and
- *    status, naming the item: a pair the install created is deleted again; a
- *    pair that existed is kept, and the answer lists written / not written;
+ *  - [#44074] the save door is asked about every item, in write order and with
+ *    the file's items before it, before the first save: any refusal is
+ *    answered with every refused item, and nothing is saved;
+ *  - a save that still fails answers failure with the save's own code and
+ *    status, naming the item, and what was written is put back; what was not
+ *    is named. A pair the install created is deleted again in both cases;
  *  - a pair already read-only here — ledgered as code by an earlier install,
  *    withdrawn but still registered until a restart, or provided by code — is
  *    refused 409 before the ensure door is asked, each naming its way back;
@@ -33,7 +36,7 @@ import { PROTOCOL_MAJOR, PROTOCOL_VERSION } from '@objectstack/spec/kernel';
 import '@objectstack/runtime';
 import { ObjectKernel, bindSecurityCatalogReader, securityCatalogReaderOf } from '@objectstack/core';
 import { ObjectQLPlugin, type ObjectQL } from '@objectstack/objectql';
-import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
+import { ObjectStackProtocolImplementation, type MetaItemSavesUndo } from '@objectstack/metadata-protocol';
 import { MarketplaceInstallLocalPlugin } from './marketplace-install-local-plugin.js';
 import { installerAuthService, withInstallerGrants } from './install-local-principal.fixtures.js';
 import { LocalManifestSource } from './local-manifest-source.js';
@@ -44,11 +47,16 @@ import { LocalManifestSource } from './local-manifest-source.js';
  * judge answers what the save answers is pinned beside it
  * (`protocol-save-judge.test.ts`), and the two over one real server in
  * `organization-customization-export-reinstall.dogfood.test.ts`.
+ *
+ * [#44074] The saves that can be taken back stand in for the same reason:
+ * the real ones are pinned in `protocol-undo-saves.test.ts`, and over a real
+ * server in `customization-pair-refused-install-44074.dogfood.test.ts`.
  */
-const { judge } = vi.hoisted(() => ({ judge: vi.fn() }));
+const { judge, undoable } = vi.hoisted(() => ({ judge: vi.fn(), undoable: vi.fn() }));
 vi.mock('@objectstack/metadata-protocol', async (importOriginal) => ({
     ...(await importOriginal<typeof import('@objectstack/metadata-protocol')>()),
     judgeMetaItemSave: judge,
+    undoableMetaItemSaves: undoable,
 }));
 
 const ROUTE = '/api/v1/marketplace/install-local';
@@ -103,9 +111,19 @@ interface MountOptions {
     /** [ADR-0168 D2] The object extensions the pair already holds here. */
     heldExtensions?: Array<Record<string, unknown>>;
     /** [#42515] What the save door's judge answers per item; every item is accepted when absent. */
-    judge?: (request: any) => { error: unknown; missingGrantObjects?: string[]; missingGrantObjectsAlone?: boolean } | undefined;
+    judge?: (request: any, earlier: any[]) => { error: unknown; missingGrantObjects?: string[]; missingGrantObjectsAlone?: boolean } | undefined;
+    /** [#44074] What the undo of a failed pair install answers; nothing was written to put back when absent. */
+    undo?: Partial<MetaItemSavesUndo>;
+    /** [#44074] The written items somebody changed before the undo. */
+    changedSince?: () => Promise<Array<{ type: string; name: string }>>;
     /** [#42515] The permission sets the platform ships here, by the objects they grant on. */
     platformSets?: Record<string, string[]>;
+}
+
+/** Saves go straight to the protocol's own door; what the undo finds and answers is the case's. */
+function standInSaves(answers: Record<string, unknown>) {
+    undoable.mockReset();
+    undoable.mockImplementation((protocol: any) => ({ save: (request: unknown) => protocol.saveMetaItem(request), ...answers }));
 }
 
 /** The package the platform's own permission sets come from, in the fakes. */
@@ -113,10 +131,12 @@ const PLATFORM = 'com.objectstack.plugin-security';
 
 async function mount(dir: string, opts: MountOptions = {}) {
     judge.mockReset();
-    judge.mockImplementation(async (_protocol: unknown, request: any) => {
-        const refused = opts.judge?.(request);
+    judge.mockImplementation(async (_protocol: unknown, request: any, earlier: any[] = []) => {
+        const refused = opts.judge?.(request, earlier);
         return refused ? { accepted: false, missingGrantObjects: [], missingGrantObjectsAlone: false, ...refused } : { accepted: true };
     });
+    const undo = vi.fn(async (_trail: { actor?: string; message: string }) => ({ restored: [], removed: [], notUndone: [], ...opts.undo }));
+    standInSaves({ undo, changedSince: opts.changedSince ?? (async () => []) });
     const routes = new Map<string, Handler>();
     const rawApp = {
         get: (p: string, h: Handler) => routes.set(`GET ${p}`, h),
@@ -199,6 +219,7 @@ async function mount(dir: string, opts: MountOptions = {}) {
         ensureCustomizationPackage,
         saveMetaItem,
         deletePackage,
+        undo,
         logger,
         ledgerHas: (id: string) => new LocalManifestSource(dir).read(id).entry !== null,
     };
@@ -217,6 +238,14 @@ afterEach(() => {
     else process.env.OS_TENANCY_POSTURE = savedPosture;
     vi.restoreAllMocks();
 });
+
+/** A refusal as the save door words one. */
+class RefusedItem extends Error {
+    constructor(message: string, readonly status = 422, readonly code = 'INVALID_METADATA', extra: Record<string, unknown> = {}) {
+        super(message);
+        Object.assign(this, extra);
+    }
+}
 
 /** Nothing was registered, synced or ledgered as code. */
 function expectNoCodeInstall(h: Awaited<ReturnType<typeof mount>>) {
@@ -277,7 +306,7 @@ describe('install-local — a paired customization package is installed into the
 describe('[ADR-0168 D2] install-local — a pair install names each access adjustment it replaces', () => {
     const withExtension = (sharingModel: string) => exportedPair({ objectExtensions: [{ extend: 'showcase_task', sharingModel }] });
 
-    it('a row the pair holds with another sharing model is logged before the first write, and listed in the answer', async () => {
+    it('a row the pair holds with another sharing model is logged once every item is written, and listed in the answer', async () => {
         const h = await mount(dir, {
             ensure: async () => ({ basePackageId: BASE, packageId: PAIR, namespace: 'showcase_custom', created: false, writable: true }),
             heldExtensions: [{ extend: 'showcase_task', sharingModel: 'private', _packageId: PAIR }],
@@ -290,8 +319,17 @@ describe('[ADR-0168 D2] install-local — a pair install names each access adjus
         expect(res.payload.data.replacedAdjustmentsNote).toContain("object 'showcase_task' (sharingModel private → public_read)");
         const warned = h.logger.warn.mock.calls.findIndex(([m]: any[]) => String(m).includes('replaces 1 access adjustment(s)'));
         expect(warned).toBeGreaterThanOrEqual(0);
-        expect(h.logger.warn.mock.invocationCallOrder[warned]).toBeLessThan(h.saveMetaItem.mock.invocationCallOrder[0]!);
+        expect(h.logger.warn.mock.invocationCallOrder[warned]).toBeGreaterThan(Math.max(...h.saveMetaItem.mock.invocationCallOrder));
         expect(h.saveMetaItem.mock.calls.map(([r]: any[]) => r.type)).toContain('object_extension');
+    });
+
+    it.each([
+        ['the check refuses the file', { judge: () => ({ error: new RefusedItem('No.') }) }],
+        ['a write fails', { save: async () => { throw new RefusedItem('No.'); } }],
+    ] as Array<[string, MountOptions]>)('[#44074] nothing is logged as replaced when %s', async (_when, refusing) => {
+        const h = await mount(dir, { heldExtensions: [{ extend: 'showcase_task', sharingModel: 'private' }], ...refusing });
+        expect((await h.install(withExtension('public_read'))).status).toBe(422);
+        expect(h.logger.warn.mock.calls.some(([m]: any[]) => String(m).includes('access adjustment(s)'))).toBe(false);
     });
 
     it('a body that drops the held sharing model names it as not set', async () => {
@@ -313,15 +351,94 @@ describe('[ADR-0168 D2] install-local — a pair install names each access adjus
     });
 });
 
-describe('install-local — a pair item the save door refuses answers failure, never success', () => {
+const existingPair = async () => ({ basePackageId: BASE, packageId: PAIR, namespace: 'showcase_custom', created: false, writable: true });
+
+describe('[#44074] install-local — a pair is checked whole before its first item is written', () => {
+    const issues = [{ path: 'widgets[0].dataset', message: "no dataset named 'sales'", code: 'custom' }];
+    const refuseBoth = (request: any) => (request.type === 'view'
+        ? { error: new RefusedItem("Field 'nope' is not a field of 'showcase_task'.", 400, 'VALIDATION_ERROR') }
+        : { error: new RefusedItem('dashboard/showcase_chart_gallery names a dataset that does not exist.', 422, 'INVALID_METADATA', { issues }) });
+
+    it('one answer names every refused item, with the first one\'s status and code; nothing is saved and the pair stays', async () => {
+        const h = await mount(dir, { ensure: existingPair, judge: refuseBoth });
+        const res = await h.install(exportedPair());
+        expect(res.status).toBe(400);
+        const { code, message, details } = res.payload.error;
+        expect(code).toBe('VALIDATION_ERROR');
+        expect(details).toEqual({
+            failed: { type: 'view', name: 'showcase_task.in_progress', path: 'viewItems[0]' },
+            refused: [
+                { type: 'view', name: 'showcase_task.in_progress', path: 'viewItems[0]', code: 'VALIDATION_ERROR', message: "Field 'nope' is not a field of 'showcase_task'." },
+                {
+                    type: 'dashboard', name: 'showcase_chart_gallery', path: 'dashboards[0]', code: 'INVALID_METADATA',
+                    message: 'dashboard/showcase_chart_gallery names a dataset that does not exist.', issues,
+                },
+            ],
+            written: [],
+            notWritten: [{ type: 'dashboard', name: 'showcase_chart_gallery' }],
+        });
+        expect(message).toContain('2 of its 2 items cannot be saved here');
+        expect(message).toContain("view 'showcase_task.in_progress' (`viewItems[0]`): Field 'nope' is not a field of 'showcase_task'.");
+        expect(message).toContain("dashboard 'showcase_chart_gallery' (`dashboards[0]`): dashboard/showcase_chart_gallery names a dataset that does not exist.");
+        expect(message).toContain('Nothing was changed');
+        expect(h.saveMetaItem).not.toHaveBeenCalled();
+        expect(h.deletePackage).not.toHaveBeenCalled();
+        expect(h.undo).not.toHaveBeenCalled();
+        expectNoCodeInstall(h);
+    });
+
+    it('every item is asked as it would be saved, in write order, with the file\'s items before it', async () => {
+        const h = await mount(dir);
+        await h.install(exportedPair());
+        const asked = judge.mock.calls.map(([, request, earlier]) => ({ request, earlier: earlier.map((e: any) => [e.type, e.name]) }));
+        expect(asked.map(({ request }) => request)).toEqual(h.saveMetaItem.mock.calls.map(([request]: any[]) => request));
+        expect(asked.map(({ earlier }) => earlier)).toEqual([[], [['view', 'showcase_task.in_progress']]]);
+        expect(Math.max(...judge.mock.invocationCallOrder)).toBeLessThan(h.saveMetaItem.mock.invocationCallOrder[0]!);
+    });
+
+    it('the package the check needed is deleted again when the install made it', async () => {
+        const h = await mount(dir, { judge: refuseBoth });
+        const res = await h.install(exportedPair());
+        expect(res.status).toBe(400);
+        expect(res.payload.error.message).toContain('Nothing was changed');
+        expect(h.deletePackage).toHaveBeenCalledExactlyOnceWith({ packageId: PAIR, actor: INSTALLER });
+        expect(h.saveMetaItem).not.toHaveBeenCalled();
+    });
+
+    it('that package not removable: the answer says so, never that nothing was changed, and it is logged at error', async () => {
+        const h = await mount(dir, { judge: refuseBoth });
+        h.deletePackage.mockResolvedValueOnce({ success: false, deletedCount: 0, failedCount: 1 });
+        const { message } = (await h.install(exportedPair())).payload.error;
+        expect(message).toContain('could NOT be removed again');
+        expect(message).toContain(`delete the package '${PAIR}' to finish`);
+        expect(message).not.toContain('Nothing was changed');
+        expect(h.logger.error).toHaveBeenCalledWith(expect.stringContaining('was NOT fully removed'));
+    });
+
+    it.each([
+        ['the judge throws', (() => { throw new Error('connect ECONNREFUSED 10.0.0.7'); }) as any],
+        ['the save door answers no verdict', () => ({ error: new Error('connect ECONNREFUSED 10.0.0.7') })],
+    ])('a check that fails (%s) answers 500 at its item, withholds the reason, and saves nothing', async (_what, failing) => {
+        const h = await mount(dir, { ensure: existingPair, judge: failing });
+        const res = await h.install(exportedPair());
+        expect(res.status).toBe(500);
+        expect(res.payload.error.message).toContain("view 'showcase_task.in_progress' (`viewItems[0]`) could not be checked");
+        expect(JSON.stringify(res.payload)).not.toContain('10.0.0.7');
+        expect(res.payload.error.details).toMatchObject({ failed: { name: 'showcase_task.in_progress' }, written: [] });
+        expect(h.saveMetaItem).not.toHaveBeenCalled();
+        expect(h.logger.error).toHaveBeenCalledWith(expect.stringContaining('10.0.0.7'));
+    });
+});
+
+describe('install-local — a pair item whose write fails after a clean check answers failure, never success', () => {
     const refusal = Object.assign(new Error("Field 'nope' is not a field of 'showcase_task'."), {
         status: 422, code: 'VALIDATION_ERROR',
     });
+    const failAtDashboard = async (request: any) => { if (request.type === 'dashboard') throw refusal; return { success: true }; };
+    const VIEW = { type: 'view', name: 'showcase_task.in_progress' };
 
     it('deletes the pair this install created, so nothing of the package remains', async () => {
-        const h = await mount(dir, {
-            save: async (request: any) => { if (request.type === 'dashboard') throw refusal; return { success: true }; },
-        });
+        const h = await mount(dir, { save: failAtDashboard });
         const res = await h.install(exportedPair());
         expect(res.status).toBe(422);
         expect(res.payload.success).toBe(false);
@@ -330,28 +447,87 @@ describe('install-local — a pair item the save door refuses answers failure, n
             "dashboard 'showcase_chart_gallery' (`dashboards[0]`) could not be written — Field 'nope' is not a field of 'showcase_task'. ",
         );
         expect(res.payload.error.message).toContain('was removed again');
+        expect(res.payload.error.message).toContain('was live for a short time');
         expect(res.payload.error.details).toMatchObject({
             failed: { type: 'dashboard', name: 'showcase_chart_gallery', path: 'dashboards[0]' },
-            written: [{ type: 'view', name: 'showcase_task.in_progress' }],
+            written: [VIEW],
             notWritten: [],
         });
         expect(h.deletePackage).toHaveBeenCalledWith({ packageId: PAIR, actor: INSTALLER });
+        expect(h.undo).not.toHaveBeenCalled();
         expectNoCodeInstall(h);
     });
 
-    it('keeps a pair that existed before, and lists what was and was not written', async () => {
-        const h = await mount(dir, {
-            ensure: async () => ({ basePackageId: BASE, packageId: PAIR, created: false, writable: true }),
-            save: async (request: any) => { if (request.type === 'view') throw refusal; return { success: true }; },
-        });
+    it('[#44074] puts back what it wrote into a pair that existed before, and says so', async () => {
+        const h = await mount(dir, { ensure: existingPair, save: failAtDashboard, undo: { restored: [VIEW] } });
         const res = await h.install(exportedPair());
         expect(res.status).toBe(422);
-        expect(res.payload.error.message).toContain('existed before this install, so it is kept');
+        const { message, details } = res.payload.error;
+        expect(message).toContain('The 1 item this install had written before it was put back, so everything reads as it did before the install.');
+        expect(message).toContain('was live for a short time');
+        expect(message).not.toContain('a column');
+        expect(details).toMatchObject({ written: [VIEW], notWritten: [], undone: { restored: [VIEW], removed: [], notUndone: [] } });
+        expect(h.undo).toHaveBeenCalledExactlyOnceWith({ actor: INSTALLER, message: expect.stringContaining(PAIR) });
+        expect(h.deletePackage).not.toHaveBeenCalled();
+    });
+
+    it('the first item\'s write fails in a pair that existed before: nothing was written, and the rest is listed', async () => {
+        const h = await mount(dir, { ensure: existingPair, save: async () => { throw refusal; } });
+        const res = await h.install(exportedPair());
+        expect(res.status).toBe(422);
+        expect(res.payload.error.message).toContain('Nothing was written before it, so nothing changed.');
         expect(res.payload.error.details).toMatchObject({
             written: [],
             notWritten: [{ type: 'dashboard', name: 'showcase_chart_gallery' }],
         });
         expect(h.deletePackage).not.toHaveBeenCalled();
+    });
+
+    // The rule: what an undo could not put back is named with what is live now, never passed over.
+    it.each([
+        ['failed', true, ['could not be put back', "the file's content for it is still live", 'The version from before this install is in its history']],
+        ['failed', false, ['could not be put back', "the file's content for it is still live", 'It did not exist before this install: delete it.']],
+        ['changed_since', true, ['was changed by somebody after this install wrote it', 'left as it is now', 'is in its history']],
+        ['changed_since', false, ['was changed by somebody after this install wrote it', 'left as it is now']],
+        ['in_use', false, ['people hold it already', "the file's content live"]],
+        ['credential_replaced', true, ['back as it was, except its credential', 'Enter the earlier one again.']],
+        ['still_served', true, ['is stored as it was', 'Restart the server.']],
+    ] as const)('[#44074] an item the undo could not put back (%s, stood here before: %s) is named, and logged at error', async (reason, existedBefore, said) => {
+        const h = await mount(dir, {
+            ensure: existingPair, save: failAtDashboard,
+            undo: { notUndone: [{ ...VIEW, reason, existedBefore, error: new Error('disk full on db-7') }] },
+        });
+        const { message, details } = (await h.install(exportedPair())).payload.error;
+        expect(message).toContain("Of the 1 item this install had written before it, 0 were put back and 1 was not. view 'showcase_task.in_progress' ");
+        for (const part of said) expect(message).toContain(part);
+        expect(message).not.toContain('everything reads as it did');
+        expect(details.undone).toEqual({ restored: [], removed: [], notUndone: [{ ...VIEW, reason, message: expect.stringContaining(said[0]) }] });
+        // What the store threw is for the log alone.
+        expect(JSON.stringify([message, details])).not.toContain('db-7');
+        expect(h.logger.error).toHaveBeenCalledWith(expect.stringMatching(/in_progress' was not put back .*disk full on db-7/));
+    });
+
+    it('[#44074] an added field\'s column is named as staying', async () => {
+        const EXTENSION = { type: 'object_extension', name: 'showcase_task' };
+        const h = await mount(dir, { ensure: existingPair, save: failAtDashboard, undo: { restored: [EXTENSION, VIEW] } });
+        const res = await h.install(exportedPair({ objectExtensions: [{ extend: 'showcase_task', label: 'Task (ours)' }] }));
+        expect(res.payload.error.message).toContain('a column that a new field added stays in its table');
+    });
+
+    it.each([
+        ['changed an item', async () => [VIEW]],
+        ['may have changed one (the read fails)', async () => { throw new Error('locked'); }],
+    ])('[#44074] a pair this install created is taken back item by item when somebody %s, and stays only with what was left', async (_what, changedSince) => {
+        const left = await mount(dir, {
+            save: failAtDashboard, changedSince, undo: { notUndone: [{ ...VIEW, reason: 'changed_since', existedBefore: false }] },
+        });
+        const kept = (await left.install(exportedPair())).payload.error;
+        expect(kept.message).toContain('it stays, because it holds what was left');
+        expect(left.deletePackage).not.toHaveBeenCalled();
+
+        const none = await mount(dir, { save: failAtDashboard, changedSince, undo: { removed: [VIEW] } });
+        expect((await none.install(exportedPair())).payload.error.message).toContain('was removed again');
+        expect(none.deletePackage).toHaveBeenCalledTimes(1);
     });
 
     it('logs at error when the created pair cannot be fully removed', async () => {
@@ -833,6 +1009,13 @@ describe('[S43] install-local — an adjustment naming content the installed app
         const gate = new ObjectStackProtocolImplementation(ql as never, () => new Map(), undefined) as unknown as {
             objectExtensionItemRefusal(type: string, item: unknown, name: string, binding: string): Error | undefined;
         };
+        // The check asks the same gate, as the real judge does.
+        judge.mockReset();
+        judge.mockImplementation(async (_protocol: unknown, { type, name, item, packageId }: any) => {
+            const error = gate.objectExtensionItemRefusal(type, item, name, packageId);
+            return error ? { accepted: false, error, missingGrantObjects: [], missingGrantObjectsAlone: false } : { accepted: true };
+        });
+        standInSaves({});
         const saved: Array<[string, string]> = [];
         const routes = new Map<string, Handler>();
         const rawApp = {
@@ -951,8 +1134,25 @@ describe('[S43] install-local — an adjustment naming content the installed app
         expect(res.payload.error.details.versionGap.gaps).toEqual([
             { type: 'object_extension', name: 'showcase_forecast', path: 'objectExtensions[0]', missing: ['showcase_forecast'] },
         ]);
+        expect(res.payload.error.details.refused.map((r: any) => [r.type, r.name])).toEqual([['object_extension', 'showcase_forecast']]);
         expect(h.saved).toEqual([]);
         expect(h.deletePackage).toHaveBeenCalledTimes(1);
+    });
+
+    it('[#44074] among several refused items, the gap is told beside the item it belongs to', async () => {
+        const h = await mountReal();
+        const viaGate = judge.getMockImplementation()!;
+        judge.mockImplementation(async (protocol: unknown, request: any) => (request.type === 'dashboard'
+            ? { accepted: false, error: new RefusedItem('Dashboard refused.') } : viaGate(protocol, request)));
+        const res = await h.install({
+            ...pair({ objectExtensions: [{ extend: 'showcase_forecast', fields: { region__c: { type: 'text', label: 'Region' } } }] }),
+            dashboards: [{ name: 'showcase_chart_gallery', label: 'Gallery (ours)' }],
+        });
+        const { message, details } = res.payload.error;
+        expect(details.refused.map((r: any) => r.type)).toEqual(['object_extension', 'dashboard']);
+        expect(message.indexOf('Upgrade the app first')).toBeGreaterThan(message.indexOf("object_extension 'showcase_forecast'"));
+        expect(message.indexOf('Upgrade the app first')).toBeLessThan(message.indexOf("dashboard 'showcase_chart_gallery'"));
+        expect(message.split('Upgrade the app first')).toHaveLength(2);
     });
 
     it('a patch on a field only 4.1.0 ships: refused at step 2e before any write, naming both versions, the field and "upgrade first"', async () => {

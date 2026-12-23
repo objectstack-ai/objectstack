@@ -450,7 +450,7 @@ import type {
 // import verb raises (answered here after the payload, id and handshake checks,
 // before any write), the read-only-package rule (a namespace held by a WRITABLE base is
 // this environment's own metadata), and the client-facing sentence rule.
-import { unmanagedInstallPostureRefusal, isWritablePackage, READ_ONLY_PACKAGE_SCOPES, clientFacingFailureText, captureUninstallDeclared } from '@objectstack/metadata-protocol';
+import { unmanagedInstallPostureRefusal, isWritablePackage, READ_ONLY_PACKAGE_SCOPES, clientFacingFailureText, captureUninstallDeclared, undoableMetaItemSaves, type MetaItemSavesUndo, type UndoableMetaItemSaves } from '@objectstack/metadata-protocol';
 // [ADR-0146 D3, #30106] What a pair-shaped package's manifest must declare —
 // the predicate every package install asks of such an id — asked by the pair
 // install before the pair's ensure door.
@@ -469,6 +469,9 @@ import { agentBoundsInstallRefusals, agentSpecInstallRefusal, deliveredAgents, r
 import { installArrangementRefusals, type ArrangementInstallRegistry, type DeliveredPackageBody } from './marketplace-install-local-arrangement.js';
 import { installPairValidationRuleNameRefusals, type PairRuleInstallRegistry } from './marketplace-install-local-pair-validation-rules.js';
 // [#42515] The organization customization package, checked whole before its first write.
+import {
+    causeOf, checkPairItems, pairCheckFailureBody, pairCheckRefusalBody, removeCreatedPair, undoneDetails, undoSentences, wasLiveSentence,
+} from './marketplace-install-local-pair-check.js';
 import { checkOrganizationCustomizationItems, nothingWrittenSentence, organizationCheckRefusalBody } from './marketplace-install-local-organization-check.js';
 // [ADR-0146 D2, #28410] The override write gate's one rule and its item walk,
 // asked at the managed install exactly as the publish doors ask them.
@@ -6998,9 +7001,9 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
      * `marketplace-install-local-customization-pair.ts` says why a pair is never
      * registered as code.
      *
-     * In order, nothing written before step 4 (a runtime whose protocol
+     * In order, no item written before step 5 (a runtime whose protocol
      * lacks the pair's ensure door, the save door or the package delete is
-     * answered `503` after the refusals below, before step 4):
+     * answered `503` after the refusals of step 3):
      *  1. the body is converted forward ({@link convertPackageBodyForward}, as a
      *     managed install converts its artifact) and walked into its items
      *     ({@link planCustomizationPairInstall}); a key with no item form, a
@@ -7016,23 +7019,31 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
      *     the uninstall and restart that clear it; otherwise the ensure door answers the
      *     writable pair, creating it when absent (ADR-0146 D3: its one
      *     creation path), and its refusals are answered as it states them;
-     *  4. every item, in load order, through `saveMetaItem` with `mode:
+     *  4. THE CHECK, whole body ([#44074]
+     *     `marketplace-install-local-pair-check.ts`): the save door is asked
+     *     about every item, in load order, before one is written, and is told
+     *     the items before it, so items of one body may need each other. Any
+     *     refusal answers the first one's status and code and lists every
+     *     refused item (`details.refused`); no item is written;
+     *  5. every item, in load order, through `saveMetaItem` with `mode:
      *     'publish'` and the pair as its package — the save door a Studio edit
      *     takes, which judges each item as it judges that edit.
      *
      * [S43, ruling A] An adjustment that names content the app installed here
      * lacks (a pair made on a newer version) is refused as before, never held
-     * dormant; the refusal of step 1 or 2e, or of step 4 for that item, also names the
+     * dormant; the refusal of step 1 or 2e, or of step 4 or 5 for that item, also names the
      * version gap and says to upgrade the app first (`details.versionGap`,
      * `pairVersionGapNoticeOf`).
      *
-     * A write the save door refuses answers failure, never success, naming the
-     * item, with the save's own code and status. A pair THIS install created
-     * is deleted again (its ensure and every write undone), so nothing of the
-     * package remains; a pair that existed before is kept, and the answer
-     * lists the items already written (they stay published) and the ones not
-     * written — the install is written to be run again: every item is saved
-     * again on the next run.
+     * [#44074] A refused install changes nothing. A write can still fail
+     * after a clean check (two items of the body conflict with each other, the
+     * store fails): it answers failure, never success, naming the item, with
+     * the save's own code and status, and what this install wrote is put back
+     * (`undoableMetaItemSaves`): an item it replaced to the version it
+     * replaced, an item it made is removed. What could not be put back, or
+     * was changed by somebody since and is therefore left, is named in the
+     * answer (`details.undone`). A pair THIS install created is deleted again
+     * after a refused check and after a failed write alike.
      *
      * Nothing is registered as code, ledgered under the pair's id or
      * rehydrated at boot: the pair's rows and its `sys_packages` record are its
@@ -7040,8 +7051,8 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
      * already holds that the body does not carry is left as it is — the install
      * writes the package's items, it deletes none. An item it carries is saved
      * whole over the pair's row of that name, so each access adjustment it
-     * replaces with another value is logged before the first write and listed
-     * in the answer (`replacedAdjustments`). Seed `data` is not loaded
+     * replaces with another value is logged once every item is written, and
+     * listed in the answer (`replacedAdjustments`). Seed `data` is not loaded
      * (it is data, not an item), and the answer says so.
      */
     private installCustomizationPair = async (
@@ -7154,17 +7165,13 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         }
 
         // 3c. [ADR-0168 D2] The access adjustments the pair holds here that the
-        //     body's rows replace with another value — said before anything is
-        //     written, and listed in the answer ({@link pairReplacedAdjustments}).
+        //     body's rows replace with another value: read before anything is
+        //     written, said once every item is ({@link pairReplacedAdjustments}).
         const heldExtensions = (ql?.registry as { getObjectExtensionsOf?(id: string): unknown } | undefined)
             ?.getObjectExtensionsOf?.(manifestId);
         const replacedAdjustments = pairReplacedAdjustments(plan.items, (target) => (Array.isArray(heldExtensions)
             ? heldExtensions.find((row: unknown) => isPlainObject(row) && row.extend === target) as Record<string, unknown> | undefined
             : undefined));
-        if (replacedAdjustments.length > 0) {
-            ctx.logger?.warn?.(`[MarketplaceInstallLocal] install of ${manifestId}: `
-                + pairReplacedAdjustmentsSentence(manifestId, replacedAdjustments));
-        }
 
         let created: boolean;
         try {
@@ -7189,11 +7196,42 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 `Package '${manifestId}' cannot be installed: ${message} Nothing was installed or written.`);
         }
 
-        // 4. Every item, through the save door.
+        // 4. [#44074] The whole body, asked of the save door before its first
+        //    write. The save door judges an item against its package, so the
+        //    ensure door ran first; a pair it created goes again.
+        // The slot holds the class: only it carries the doors asked for above.
+        const facade = protocol as ObjectStackProtocolImplementation;
+        const check = await checkPairItems({
+            protocol: facade, packageId: manifestId, items: plan.items, actor: userId, refusalText: pairDoorRefusalText,
+        });
+        if (check.outcome !== 'clean') {
+            const residue = created ? await removeCreatedPair(remove.bind(protocol), manifestId, userId) : undefined;
+            if (residue !== undefined) this.logCreatedPairResidue(ctx, manifestId, residue);
+            if (check.outcome === 'refused') {
+                ctx.logger?.warn?.(`[MarketplaceInstallLocal] the install of ${manifestId} into the pair of '${baseId}' was refused `
+                    + `before anything was written: ${check.refused.map(({ refusal }) => `${refusal.type} '${refusal.name}' (${refusal.path}) `
+                        + `${refusal.code}`).join(', ')}.`);
+                return c.json(pairCheckRefusalBody({
+                    packageId: manifestId, items: plan.items, refused: check.refused, residue,
+                    versionGapOf: (item) => (isVersionGapItem(versionGap, item) ? versionGap : undefined),
+                }), check.refused[0].status as any);
+            }
+            const resolved = resolveThrownHttpError(check.error, 500);
+            ctx.logger.error(`[MarketplaceInstallLocal] the check of ${manifestId} before its install failed at ${check.item.type} `
+                + `'${check.item.name}' (${resolved.status} ${resolved.code}): ${(check.error as Error | undefined)?.message ?? check.error}`);
+            return c.json(pairCheckFailureBody({
+                packageId: manifestId, items: plan.items, item: check.item, code: resolved.code, residue,
+            }), resolved.status as any);
+        }
+
+        // 5. Every item, through the save door. A refusal here came after a
+        //    clean check: two items of the body conflict, something changed in
+        //    between, or the store failed. What was written is put back.
+        const saves = undoableMetaItemSaves(facade, manifestId);
         const written: Array<{ type: string; name: string }> = [];
         for (const [at, entry] of plan.items.entries()) {
             try {
-                await save.call(protocol, {
+                await saves.save({
                     type: entry.type,
                     name: entry.name,
                     item: entry.item,
@@ -7205,27 +7243,26 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             } catch (err: any) {
                 const notWritten = plan.items.slice(at + 1).map((i) => ({ type: i.type, name: i.name }));
                 // Logged here, at `error`, with the save's own words: the
-                // install the operator asked for did not land, and the pair
-                // this environment holds is not what the export describes —
-                // removed again when this install created it, partly written
-                // when it existed before. The answer says the same, but its
-                // text withholds a reason the save door did not declare.
+                // install the operator asked for did not land. The answer says
+                // the same, but its text withholds a reason the save door did
+                // not declare.
                 const status = resolveThrownHttpError(err, 500);
                 ctx.logger.error(
                     `[MarketplaceInstallLocal] the install of ${manifestId} into the pair of '${baseId}' failed: `
                     + `${entry.type} '${entry.name}' (${entry.path}) was refused by the save door (${status.status} `
-                    + `${status.code}): ${err?.message ?? err}. `
-                    + (created
-                        ? 'The pair this install created is removed again.'
-                        : `The pair existed before and is kept: ${written.length} item(s) written before it stay `
-                            + `published, ${notWritten.length} were not written.`)
-                    + ' Correct the item and install the package again.',
+                    + `${status.code}): ${err?.message ?? err}. The ${written.length} item(s) written before it are put back`
+                    + `${created ? ', and the pair this install created is removed again' : ''}. Correct the item and install the `
+                    + 'package again.',
                 );
                 return this.pairInstallWriteFailure(c, ctx, remove.bind(protocol), {
-                    manifestId, baseId, created, userId, err, failed: entry, written, notWritten,
+                    manifestId, baseId, created, userId, err, failed: entry, written, notWritten, saves,
                     ...(isVersionGapItem(versionGap, entry) ? { versionGap } : {}),
                 });
             }
+        }
+        if (replacedAdjustments.length > 0) {
+            ctx.logger?.warn?.(`[MarketplaceInstallLocal] install of ${manifestId}: `
+                + pairReplacedAdjustmentsSentence(manifestId, replacedAdjustments));
         }
 
         ctx.logger?.info?.(
@@ -7505,12 +7542,15 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
 
     /**
      * [ADR-0146 D3, #30106] The answer of a pair install whose item `failed`
-     * the save door refused — failure, never success, with the save's own
-     * code and status, naming the item. A pair the install `created` is
-     * deleted again, so nothing of the package remains; a deletion that does
-     * not finish is logged at `error`, since the environment then holds a
-     * partial pair while the install answered failure. A pair that existed
-     * before is kept: the answer lists what was written and what was not.
+     * at its write — failure, never success, with the save's own code and
+     * status, naming the item.
+     *
+     * [#44074] What this install wrote is put back first, and the answer says
+     * so in words and in `details.undone`: `written` lists the items the
+     * install had written, not items that are live now. A pair the install
+     * `created` is deleted again, so nothing of the package remains, unless
+     * somebody changed one of its items meanwhile: then the other items are
+     * taken back one by one, and the pair stays with what was changed.
      */
     private pairInstallWriteFailure = async (
         c: any,
@@ -7521,58 +7561,67 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             failed: PairInstallItem;
             written: ReadonlyArray<{ type: string; name: string }>;
             notWritten: ReadonlyArray<{ type: string; name: string }>;
+            saves: UndoableMetaItemSaves;
             /** [S43, ruling A] The failed item names content the app installed here lacks. */
             versionGap?: PairVersionGapNotice;
         },
     ): Promise<Response> => {
-        const { manifestId, baseId, created, userId, err, failed, written, notWritten, versionGap } = args;
+        const { manifestId, baseId, created, userId, err, failed, written, notWritten, saves, versionGap } = args;
         const resolved = resolveThrownHttpError(err, 500);
         // The caller logged the save's own words at `error` before handing
         // the failure here, so the fallback's promise of a log line holds.
         const fallback = 'the reason is in the server log';
         const reason = pairDoorRefusalText(err, resolved, fallback);
+        // A pair nobody else changed goes whole. When that cannot be read, the
+        // items are taken back one by one, each compared before it is touched.
+        const untouched = created && (await saves.changedSince().then((changed) => changed.length === 0, () => false));
+        const undo: MetaItemSavesUndo | undefined = untouched ? undefined : await saves.undo({
+            ...(userId ? { actor: userId } : {}),
+            message: `put back: the install of package '${manifestId}' was not completed`,
+        });
+        for (const item of undo?.notUndone ?? []) {
+            ctx.logger?.error?.(`[MarketplaceInstallLocal] the install of ${manifestId} failed, and ${item.type} '${item.name}' was not put `
+                + `back (${item.reason})${item.error !== undefined ? `: ${(item.error as Error | undefined)?.message ?? item.error}` : ''}.`);
+        }
         let outcome: string;
-        if (created) {
-            let residue: string | undefined;
-            try {
-                const undone = await deletePackage({ packageId: manifestId, ...(userId ? { actor: userId } : {}) });
-                if (undone.failedCount > 0) residue = `${undone.failedCount} of its items could not be removed`;
-            } catch (deleteError) {
-                residue = `its deletion failed: ${clientFacingFailureText(deleteError, 'deletion failed')}`;
-            }
-            if (residue !== undefined) {
-                ctx.logger?.error?.(
-                    `[MarketplaceInstallLocal] the install of ${manifestId} failed and the pair it created was NOT fully `
-                    + `removed (${residue}): this environment still holds a partial '${manifestId}' while the install `
-                    + `answered failure. Delete the package '${manifestId}' to remove it.`,
-                );
-            }
+        if (created && (undo === undefined || undo.notUndone.length === 0)) {
+            const residue = await removeCreatedPair(deletePackage, manifestId, userId);
+            if (residue !== undefined) this.logCreatedPairResidue(ctx, manifestId, residue);
             outcome = residue === undefined
-                ? 'The pair this install created was removed again, so nothing of the package remains.'
-                : `The pair this install created could NOT be fully removed (${residue}): delete the package `
+                ? `The package did not exist here before, and it was removed again with everything this install had written.${wasLiveSentence(written, true)}`
+                : `The package did not exist here before, and it could NOT be fully removed (${residue}): delete the package `
                     + `'${manifestId}' to finish.`;
         } else {
-            outcome = `The pair '${manifestId}' existed before this install, so it is kept: the ${written.length} item(s) `
-                + 'written before this one stay published (`details.written`), and the rest were not written '
-                + '(`details.notWritten`). Correct the item and install again — every item is written again.';
+            outcome = undoSentences(undo!, written)
+                + (created ? ` The package '${manifestId}' did not exist here before; it stays, because it holds what was left.` : '');
         }
-        const details = isPlainObject(err?.details) ? err.details : undefined;
         return c.json({
             success: false,
             error: {
                 code: resolved.code,
                 message: `Package '${manifestId}' was not installed into the pair of '${baseId}': ${failed.type} `
-                    + `'${failed.name}' (\`${failed.path}\`) could not be written — ${reason.replace(/[.\s]+$/, '')}. ${outcome}`
-                    + (versionGap ? ` ${versionGap.describe}` : ''),
+                    + `'${failed.name}' (\`${failed.path}\`) could not be written — ${reason.replace(/[.\s]+$/, '')}.`
+                    + `${versionGap ? ` ${versionGap.describe}` : ''} ${outcome} ${resolved.status >= 500
+                        ? 'Install again once the cause is resolved.' : 'Correct the item and install again.'}`,
                 details: {
                     failed: { type: failed.type, name: failed.name, path: failed.path },
                     written: [...written],
                     notWritten: [...notWritten],
-                    ...(details ? { cause: details } : {}),
+                    ...(undo !== undefined ? { undone: undoneDetails(undo) } : {}),
+                    ...causeOf(err),
                     ...(versionGap ? { versionGap } : {}),
                 },
             },
         }, resolved.status as any);
+    };
+
+    /** A pair a failed install created and could not remove: this environment holds what the install answered it did not leave. */
+    private logCreatedPairResidue = (ctx: PluginContext, manifestId: string, residue: string): void => {
+        ctx.logger?.error?.(
+            `[MarketplaceInstallLocal] the install of ${manifestId} failed and the pair it created was NOT fully `
+            + `removed (${residue}): this environment still holds a partial '${manifestId}' while the install `
+            + `answered failure. Delete the package '${manifestId}' to remove it.`,
+        );
     };
 
     /**
