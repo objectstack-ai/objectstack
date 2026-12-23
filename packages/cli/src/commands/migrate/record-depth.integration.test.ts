@@ -33,6 +33,8 @@ import '@objectstack/service-datasource';
 import '@objectstack/driver-turso';
 import '@objectstack/plugin-security';
 import '@objectstack/rest';
+import '@objectstack/cloud-connection';
+import '@objectstack/spec/migrations';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CLI_ROOT = resolve(HERE, '..', '..', '..');

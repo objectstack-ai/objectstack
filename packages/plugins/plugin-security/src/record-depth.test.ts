@@ -99,11 +99,14 @@ function store(posts: Array<{ position: string; business_unit_id: string | null 
   };
   const matches = (row: Record<string, unknown>, where: Record<string, unknown> = {}) =>
     Object.entries(where).every(([k, v]) => {
+      if (k.startsWith('$')) throw new Error(`this double reads field predicates only, not ${k}`);
       const list = (v as { $in?: unknown } | null)?.$in;
       return Array.isArray(list) ? list.includes(row[k]) : (row[k] ?? null) === v;
     });
-  const find = vi.fn(async (object: string, query?: { where?: Record<string, unknown> }) =>
-    (tables[object] ?? []).filter((r) => matches(r, query?.where)));
+  const find = vi.fn(async (object: string, query?: { where?: Record<string, unknown>; limit?: number }) => {
+    const rows = (tables[object] ?? []).filter((r) => matches(r, query?.where));
+    return typeof query?.limit === 'number' ? rows.slice(0, query.limit) : rows;
+  });
   return bindTestSecurityCatalog({
     find,
     findOne: async (object: string, query?: EngineFindOneQueryInput) => {

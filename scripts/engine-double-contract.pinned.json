@@ -5697,6 +5697,11 @@
       "pinned": 1
     },
     {
+      "file": "packages/plugins/plugin-sharing/src/record-depth-legs.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
       "file": "packages/plugins/plugin-sharing/src/record-share-cascade.test.ts",
       "verb": "delete",
       "pinned": 1

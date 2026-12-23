@@ -59,24 +59,26 @@ function unitResolver(calls: Call[], marker: { appliesDepthLegs?: boolean } = { 
 }
 
 const ACCOUNT = { name: 'account', sharingModel: 'private', fields: { id: {}, owner_id: {} } };
-const ROWS = [...Object.values(PEOPLE).flat(), PAT, 'nora'].map((owner) => ({ id: `r_${owner}`, owner_id: owner }));
+const ROWS = ['eve', 'ed', 'wes', 'hana', 'pat', 'nora'].map((owner) => ({ id: `r_${owner}`, owner_id: owner }));
 
 /** An engine double over `ROWS`: equality and `$in` lists, no share rows. */
 function engine() {
-  const rowsOf = (object: string) => (object === 'account' ? ROWS : []);
+  const tables: Record<string, Array<Record<string, unknown>>> = { account: ROWS };
   const matches = (row: Record<string, unknown>, where: Record<string, unknown> = {}) =>
     Object.entries(where).every(([k, v]) => {
+      if (k.startsWith('$')) throw new Error(`this double reads field predicates only, not ${k}`);
       const list = (v as { $in?: unknown } | null)?.$in;
       return Array.isArray(list) ? list.includes(row[k]) : row[k] === v;
     });
   return {
     getSchema: (name: string) => (name === 'account' ? ACCOUNT : undefined),
-    async find(object: string, options?: { where?: Record<string, unknown> }) {
-      return rowsOf(object).filter((r) => matches(r, options?.where));
+    async find(object: string, options?: { where?: Record<string, unknown>; limit?: number }) {
+      const rows = (tables[object] ?? []).filter((r) => matches(r, options?.where));
+      return typeof options?.limit === 'number' ? rows.slice(0, options.limit) : rows;
     },
     async findOne(object: string, query?: EngineFindOneQueryInput) {
       assertEngineFindOnePredicate(object, query);
-      return rowsOf(object).find((r) => matches(r, query?.where as Record<string, unknown>)) ?? null;
+      return (tables[object] ?? []).find((r) => matches(r, query?.where as Record<string, unknown>)) ?? null;
     },
   };
 }
