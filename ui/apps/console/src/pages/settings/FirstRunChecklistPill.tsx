@@ -14,7 +14,8 @@
  *   hid the checklist on this device. It is the checklist's only place on a
  *   desktop app page, so a row left optional is never left without a way in.
  * - A press opens the checklist in place, in a popover beside the pill; a row's
- *   link closes it as the page it opens loads.
+ *   link closes it as the page it opens loads. Opening it reads every row this
+ *   load drew from the device's kept answers (`readNow`, objectstack#42699).
  * - From 768 px up it sits in the sidebar's footer; while the sidebar is folded
  *   to its icon rail it keeps only its icon, the count staying in its
  *   accessible name and tooltip. On a phone, which has no
@@ -51,6 +52,7 @@ import { useFirstRunChecklist, useFirstRunChecklistEntry } from './firstRunCheck
 export function FirstRunChecklistPill({ where }: { where: SidebarFooterSlotPlace }) {
   const { t } = useObjectTranslation();
   const data = useFirstRunChecklist();
+  const entry = useFirstRunChecklistEntry();
   const location = useLocation();
   // The popover is open on the page it was opened on. A row's link that opens
   // another page closes it for good: the record is cleared while rendering
@@ -60,7 +62,10 @@ export function FirstRunChecklistPill({ where }: { where: SidebarFooterSlotPlace
   const [openOn, setOpenOn] = useState<string | null>(null);
   if (openOn !== null && openOn !== here) setOpenOn(null);
   const open = openOn === here;
-  const setOpen = (next: boolean) => setOpenOn(next ? here : null);
+  const setOpen = (next: boolean) => {
+    if (next) entry?.readNow();
+    setOpenOn(next ? here : null);
+  };
 
   if (!data || data.dismissed || data.completion.allDone) return null;
   const { done, total } = data.completion;

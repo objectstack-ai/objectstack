@@ -24,7 +24,7 @@
  * objectstack#41435 (ADR-0167 D3) — a COLUMN page (`utility`, `home`, `app`)
  * is the exception: the page renderer draws its title (the page's one `h1`)
  * and its description first in the content column, so this route does not set
- * `PageTitleHostContext` for it, and the header is the 44px bar with the
+ * `PageTitleHostContext` for it, and the header is the 48px bar with the
  * page's name as plain text (`posture="column"`), the actions and the button
  * group on its right. Every other page type keeps the header above.
  */

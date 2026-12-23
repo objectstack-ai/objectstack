@@ -423,6 +423,13 @@ const en = {
     conflictOverwrite: 'Overwrite',
     stepOf: 'Step {{current}} of {{total}}',
     createTitle: 'Create {{object}}',
+    // objectstack#43804 — a record page's Duplicate: its form's title, then the
+    // line over the fields. `items` is joined with `validation.formInvalidJoiner`.
+    duplicateTitle: 'Duplicate {{object}}',
+    duplicateNotice: 'Copied from “{{record}}”. Nothing is saved until you press “{{button}}”.',
+    duplicateRestarted: '{{field}} is back to “{{value}}”.',
+    duplicateNotCopied: 'Not copied: {{items}}.',
+    duplicateReadFailed: 'This record could not be read, so it was not duplicated',
     editTitle: 'Edit {{object}}',
     viewTitle: 'View {{object}}',
     createTargetOrg: 'Creates in {{org}}',
