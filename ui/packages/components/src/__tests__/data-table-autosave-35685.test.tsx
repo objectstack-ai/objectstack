@@ -513,3 +513,28 @@ describe('data-table autosave — checked rows and a cell edit (objectstack#3568
     expect(onSelectionChange).toHaveBeenCalledTimes(selectionCalls);
   });
 });
+
+describe('data-table autosave: a save the starting environment did not execute (objectstack#43218)', () => {
+  it('says so on the cell, keeps the typed value, and sends nothing again', async () => {
+    const onRowSave = vi.fn().mockRejectedValue(
+      Object.assign(new Error('The environment is starting.'), { httpStatus: 503, retryable: true, retryAfterSeconds: 15 }),
+    );
+    const t = renderTable(onRowSave);
+    t.typeAndEnter(0, 0, 'Alpha 2');
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('this save was not submitted');
+    expect(alert).toHaveTextContent('Try again in a moment.');
+    // The cell saves by itself: there is no Save button to point at.
+    expect(alert).not.toHaveTextContent('Click "Save"');
+    expect(alert).not.toHaveTextContent('Save failed');
+    expect(alert.className).toContain('bg-warning-subtle');
+    expect(t.cell(0, 0)).toHaveTextContent('Alpha 2');
+    expect(onRowSave).toHaveBeenCalledTimes(1);
+  });
+
+  it('a plain 503 keeps the server text', async () => {
+    const t = renderTable(vi.fn().mockRejectedValue(Object.assign(new Error('Service Unavailable'), { httpStatus: 503 })));
+    t.typeAndEnter(0, 0, 'Alpha 2');
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Service Unavailable'));
+  });
+});

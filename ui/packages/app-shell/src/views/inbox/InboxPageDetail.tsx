@@ -89,7 +89,9 @@ export interface InboxEmbeddedRecordProps {
 /**
  * One record, drawn whole by the record view in its embedded form, with the
  * objects it needs read by name (objectstack#42692): the page around it reads
- * none, and the record may be any app's.
+ * none, and the record may be any app's. The pane mounts no record form, so the
+ * record is edited in place and offers no Edit (objectstack#43890); the form
+ * opens from its full page.
  */
 export function InboxEmbeddedRecord({ objectName, recordId, dataSource }: InboxEmbeddedRecordProps) {
   const { invalidate } = useMetadata();
@@ -112,15 +114,10 @@ export function InboxEmbeddedRecord({ objectName, recordId, dataSource }: InboxE
           embedded
           dataSource={dataSource}
           objects={objects}
-          onEdit={noEdit}
         />
       )}
     </div>
   );
-}
-
-function noEdit(): void {
-  /* the embedded record edits inline; a full form opens from its full page */
 }
 
 /** The pane with nothing selected, or a list with nothing in it. */

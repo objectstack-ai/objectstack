@@ -138,6 +138,14 @@ const SIGNED_OUT_KEPT_KEYS: ReadonlySet<string> = new Set([
   // and, only when the caller of `signOut` asked for it, the in-app page to
   // come back to (`returnTo`, objectstack#42893).
   'objectui:auth:signed-out-via-provider',
+  // The tab's note that its last start of the direct sign-in door asked the
+  // provider for its sign-in form (`PROMPT_LOGIN_RESTART_KEY` in the Console's
+  // `pages/auth/directSignIn.ts`, spelled out for the same dependency reason;
+  // `LoginPage.wrongAccountRestart-40667.test.tsx` there holds the two together
+  // by behaviour). The round trip it is written for comes back signed out when
+  // the account is refused, so this purge runs before the sign-in page reads
+  // it (objectstack#43979). It holds `1`, and a sign-in that works drops it.
+  'objectstack.directSignIn.promptLogin',
 ]);
 
 /**

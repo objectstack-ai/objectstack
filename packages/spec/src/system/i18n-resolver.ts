@@ -69,7 +69,10 @@
  * labels are authored in (`ResolveOptions.defaultLocale`: the deployment's
  * `sourceLocale`, else its `defaultLocale`) never walks the chain: the
  * authored label IS that locale's text (#15711, #33634), so it answers right
- * after the requested locale's own bundle. Helpers never throw — they always return at minimum the
+ * after the requested locale's own bundle. A request for the same base language
+ * in another script or region (`zh-TW` for `zh-CN`) walks only the chain's
+ * entries of that language, so another language's text never answers before the
+ * authored label (#43803). See `locale-chain.ts`. Helpers never throw — they always return at minimum the
  * metadata literal so unconfigured languages gracefully degrade.
  *
  * ## The OTHER half of `I18nLabel`, and where it lives
@@ -96,6 +99,7 @@ import { flowScreenFieldOptionKey } from '../automation/flow-screen-option-key.j
 // zod-free: `./browser-safe` serves its locale and flow helpers (#40029).
 import { PAGE_COMPONENT_SLOT_POSITIONS } from '../ui/page-component-slot-positions.js';
 import { templateSlotSource } from '../automation/flow-text-slot-template.js';
+import { localeChain } from './locale-chain.js';
 import { PLATFORM_LOCALE_TAGS, platformLocaleTagOf } from './platform-locales.js';
 import { mergeNavKeywords } from './i18n-nav-keywords.js';
 import { overlayActionNotices, type ActionNoticeLike } from './i18n-action-notices.js';
@@ -359,7 +363,8 @@ export interface ResolveOptions {
    * Every entry is consulted BEFORE the authored label, so an entry the
    * deployment did not declare is a locale that can outrank the author —
    * for every NON-default request. A request for {@link defaultLocale} never
-   * reaches the chain (#15711).
+   * reaches the chain (#15711), and one for the same base language in another
+   * script or region reaches only the entries of that language (#43803).
    *
    * [#15711] Defaults to `[]` — "requested locale, then the authored label"
    * — when the caller declares nothing at all (no `fallbackChain` key), and
@@ -383,6 +388,11 @@ export interface ResolveOptions {
    * `defaultLocale: 'zh-CN'` with a reflexive `fallbackLocale: 'en'` needs so
    * its courtesy `en` bundle cannot outrank the author for a `zh-CN` request
    * (ruled on #15711 — the contract question #14882 left open).
+   *
+   * [#43803] A reader of the same base language in another script or region
+   * (`zh-TW` for `zh-CN`, `fr-CA` for `fr`) can read the authored label too, so
+   * no other language's fallback answers before it. Their own bundle still
+   * comes first, and nothing is converted between scripts.
    *
    * Supplied by the caller that can see the declaration: the serving layer
    * reads `II18nService.getSourceLocale()`, else `getDefaultLocale()`.
@@ -734,55 +744,6 @@ function pickData<D>(
   if (exact !== undefined) return exact;
   const resolved = resolveBundleLocale(bundle, locale);
   return resolved !== undefined ? bundle[resolved] : undefined;
-}
-
-/**
- * [#15711] Whether `locale` names the deployment's default locale. BCP-47
- * tags are case-insensitive (`zh-cn` names `zh-CN`), the same rule
- * {@link resolveBundleLocale} applies. [#39867] Two spellings of one platform
- * table language are one locale: the i18n providers hold and report a
- * language by its table tag, so a request negotiated to `zh-Hans` names a
- * default declared as `zh-CN` (and `ja` names `ja-JP`). A code outside the
- * table compares as written: `fr-CA` is not `fr`.
- */
-function isDefaultLocale(locale: string, defaultLocale: string | undefined): boolean {
-  if (typeof defaultLocale !== 'string' || defaultLocale.length === 0) return false;
-  return locale.toLowerCase() === defaultLocale.toLowerCase()
-    || sameLanguageTag(locale, defaultLocale);
-}
-
-/**
- * [#39867] Whether two codes name one platform table language — `zh-CN`,
- * `zh`, `zh-Hans-CN` and `zh-Hans` do; a code outside the table names no
- * table language and matches nothing here.
- */
-function sameLanguageTag(a: string, b: string): boolean {
-  const tag = platformLocaleTagOf(a);
-  return tag !== undefined && tag === platformLocaleTagOf(b);
-}
-
-/**
- * The locales a lookup consults, in order: the requested locale, then the
- * DECLARED `fallbackChain` — unless the requested locale is the authored
- * language (`ResolveOptions.defaultLocale`), in which case the chain is
- * skipped and the authored label answers right after the requested locale's
- * own bundle (#15711: the authored label is that locale's text). A caller that declares no
- * chain gets the requested locale alone — nothing is invented (#15711's
- * second facet; the default used to be a literal `['en']`).
- */
-function localeChain(opts?: ResolveOptions): string[] {
-  const locale = opts?.locale ?? 'en';
-  const fallbacks = isDefaultLocale(locale, opts?.defaultLocale) ? [] : (opts?.fallbackChain ?? []);
-  // Preserve order, drop duplicates.
-  const seen = new Set<string>();
-  const chain: string[] = [];
-  for (const code of [locale, ...fallbacks]) {
-    if (!seen.has(code)) {
-      seen.add(code);
-      chain.push(code);
-    }
-  }
-  return chain;
 }
 
 /**

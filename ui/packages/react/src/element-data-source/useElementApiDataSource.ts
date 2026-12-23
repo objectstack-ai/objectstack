@@ -110,6 +110,7 @@ import type { ElementApiDataSource } from '@objectstack/spec/ui';
 import { useSpecUiRenderSchemasWhen, type SpecUiRenderSchemas } from '../useSpecUiRenderSchemas.js';
 import { SchemaRendererContext, type ApiFetch } from '../context/SchemaRendererContext.js';
 import { isConfigBag } from '../utils/configBag.js';
+import { declaredUserMessage } from '../utils/error-message.js';
 import { subscribeDataChanges } from '../data-invalidation.js';
 
 /**
@@ -291,7 +292,9 @@ export function useElementApiOpen(): ElementApiOpen | null {
 
 /**
  * `GET url` through `doFetch`, resolving with the parsed JSON body. Rejects on
- * a network failure, a non-2xx answer or a body that is not JSON. Callers that
+ * a network failure, a non-2xx answer or a body that is not JSON. A refused
+ * answer's producer-marked `userMessage` rides on the rejection under the same
+ * name (`declaredUserMessage` reads it). Callers that
  * ask while a read of the same URL is pending share it.
  *
  * Given the `open` the caller is in, a read that open has already asked for
@@ -338,6 +341,24 @@ async function releaseBody(res: Response): Promise<void> {
   }
 }
 
+/**
+ * The sentence a refused answer carries for the person: the producer-marked
+ * `userMessage` of its error envelope, or of a flat `{ code, message }` body.
+ * Only an answer that declares JSON is read; any other body is released.
+ */
+async function refusalSentence(res: Response): Promise<string | null> {
+  if (!/\bjson\b/i.test(res.headers?.get('Content-Type') ?? '')) {
+    await releaseBody(res);
+    return null;
+  }
+  try {
+    const body = (await res.json()) as { error?: unknown } | null;
+    return declaredUserMessage(body?.error) ?? declaredUserMessage(body);
+  } catch {
+    return null;
+  }
+}
+
 function requestElementApi(url: string, doFetch: ApiFetch): Promise<unknown> {
   const request: Promise<unknown> = doFetch(url, {
     method: 'GET',
@@ -346,8 +367,9 @@ function requestElementApi(url: string, doFetch: ApiFetch): Promise<unknown> {
   })
     .then(async (res): Promise<unknown> => {
       if (!res.ok) {
-        await releaseBody(res);
-        throw new Error(`GET ${url} answered ${res.status}.`);
+        const userMessage = await refusalSentence(res);
+        const refusal = new Error(`GET ${url} answered ${res.status}.`);
+        throw userMessage ? Object.assign(refusal, { userMessage }) : refusal;
       }
       try {
         return await res.json();

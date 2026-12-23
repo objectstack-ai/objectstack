@@ -974,7 +974,7 @@ The `expand` property enables **recursive loading of related records** through t
 ```typescript
 const query: QueryAST = {
   object: 'opportunity',
-  fields: ['name', 'amount'],
+  fields: ['name', 'amount', 'account'],
   expand: {
     account: {
       object: 'account',
@@ -998,7 +998,7 @@ const query: QueryAST = {
 ```typescript
 const query: QueryAST = {
   object: 'opportunity',
-  fields: ['name'],
+  fields: ['name', 'account', 'owner'],
   expand: {
     account: { object: 'account', fields: ['company_name'] },
     owner: { object: 'user', fields: ['name', 'email'] },
@@ -1011,7 +1011,7 @@ const query: QueryAST = {
 ```typescript
 const query: QueryAST = {
   object: 'task',
-  fields: ['title', 'assignee'],
+  fields: ['title', 'assignee', 'project'],
   expand: {
     assignee: { object: 'user', fields: ['name', 'email'] },
     project: {
@@ -1370,8 +1370,9 @@ expansion ignores them.
 
 Search targets are **this object's own columns**. A dotted path is not one of
 them: `searchFields: ['project_id.name']` is refused at the ingress rather than
-dropped, because the search axis does not resolve traversal the way `fields`,
-`sort` and `filters` do:
+dropped, and so is a dotted entry of `fields` or `orderBy`.
+Only a filter reaches a related record, in its nested form
+(`where: { project_id: { name: 'Apollo' } }`). The refusal reads:
 
 ```text
 Unknown field 'project_id.name' on object 'task'. '$searchFields' narrows which
@@ -1543,7 +1544,7 @@ const openOpportunities = await engine.find('opportunity', {
     owner_id: currentUser.id,
   },
   orderBy: [{ field: 'amount', order: 'desc' }],
-  fields: ['name', 'amount', 'close_date'],
+  fields: ['name', 'amount', 'close_date', 'account'],
   expand: {
     account: { object: 'account', fields: ['company_name'] },
   },

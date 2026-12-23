@@ -993,6 +993,17 @@ export interface ResumeSignal {
      */
     variables?: Record<string, unknown>;
     /**
+     * The pause this signal answers, by the `correlation` the paused node gave
+     * it: an approval step's is its request's id, a `map` step's is
+     * `map:<itemRunId>`. A signal that names a pause takes only that one: when
+     * the run is paused at another, or at one with no `correlation`, the
+     * resume is refused `'RESUME_IN_PROGRESS'`, nothing is applied and the run
+     * stays suspended. The empty string names a pause that has no
+     * `correlation`. A signal without this member is judged as every other
+     * member says.
+     */
+    correlation?: string;
+    /**
      * The user whose decision this resume is the tail of — the decider of an
      * approval (approve or reject). On a `runAs: 'user'` run the nodes after
      * the decision run as this user, with the identity and permissions the

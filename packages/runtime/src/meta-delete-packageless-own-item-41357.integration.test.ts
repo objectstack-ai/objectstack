@@ -734,8 +734,14 @@ describe('[#42323] the delete naming a package keeps its no-op where the read na
     for (const [kernel, environmentId] of KERNELS) {
       it(`${type} · ${kernel} · crm read-only (ADR-0146 D11): the delete naming no package is refused 403, the delete naming crm removes nothing`, async () => {
         const p = await environmentRowCell(type, 'shipped first', environmentId, 'none', { crmReadOnly: true });
-        expect(await p.del()).toMatchObject({ code: 'NOT_OVERRIDABLE', status: 403 });
-        expect(await p.del(CRM)).toMatchObject({ success: true, reset: false });
+        const bare = await p.del();
+        expect(bare).toMatchObject({ code: 'NOT_OVERRIDABLE', status: 403 });
+        // [#43367] …and the receipt ends with the words of that refusal.
+        expect(await p.del(CRM)).toEqual({
+          success: true,
+          reset: false,
+          message: `No row of ${type}/${X} is bound to package '${CRM}', so nothing was deleted: its package-less row remains. ${bare.message}`,
+        });
         expect(await p.rows()).toEqual([row(type, null)]);
       }, 60_000);
 

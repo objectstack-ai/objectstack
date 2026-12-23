@@ -94,7 +94,9 @@ export interface II18nService {
      * serving layer then leaves the resolver's own default in place rather
      * than inventing a chain. [#15711] That default is `[]` (requested
      * locale, then the authored label), and a request for
-     * {@link getDefaultLocale} never walks this chain at all.
+     * {@link getDefaultLocale} never walks this chain at all. [#43803] One
+     * for the same language in another script or region (`zh-TW` for `zh-CN`)
+     * walks it only when it names that language.
      *
      * @returns BCP-47 locale code, or `undefined` when no fallback is declared
      */
@@ -202,6 +204,42 @@ export interface II18nService {
      * @param locale - BCP-47 locale code
      */
     setSourceLocale?(locale: string): void;
+
+    /**
+     * The language ONE package's inline metadata text is written in: the
+     * package's own declared `i18n.sourceLocale`, else its `i18n.defaultLocale`.
+     *
+     * [#43800] {@link getSourceLocale} answers for the deployment, and one
+     * deployment holds packages written in different languages. A package that
+     * declares no `i18n` said nothing about its language, so its labels are
+     * looked up in the reader's own language and then read as authored: the
+     * deployment's fallback is not consulted. A package that does declare one
+     * keeps the deployment's chain. The rule itself is `itemTranslateOptions`
+     * (`@objectstack/spec/system`); ⛔ a reader asks that, never this accessor.
+     *
+     * `undefined` means the package declared none, a package nobody told this
+     * service about included. A provider that cannot tell omits the METHOD, and
+     * every item then reads the deployment's chain, as before. ⛔ Never answered
+     * from {@link getSourceLocale} or {@link getDefaultLocale}.
+     *
+     * @param packageId - The package that owns the item (`_packageId`)
+     * @returns BCP-47 locale code, or `undefined` when the package declares none
+     */
+    getPackageSourceLocale?(packageId: string): string | undefined;
+
+    /**
+     * Record what {@link getPackageSourceLocale} answers for one package.
+     *
+     * [#43800] Called where a package's translations are loaded, the runtime
+     * app plugin and the marketplace install door, whether or not the package
+     * ships any (`recordPackageSourceLocales`, `@objectstack/core`). It changes
+     * no `t()` lookup. `undefined` clears it: an uninstall, or a version that
+     * declares no `i18n`.
+     *
+     * @param packageId - The package (app) id
+     * @param locale - BCP-47 locale code, or `undefined` when none is declared
+     */
+    setPackageSourceLocale?(packageId: string, locale: string | undefined): void;
 
     /**
      * Narrow what `getLocales()` reports to the locales the APP declared

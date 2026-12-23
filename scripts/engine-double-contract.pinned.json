@@ -1582,6 +1582,21 @@
       "pinned": 1
     },
     {
+      "file": "packages/metadata-protocol/src/protocol.lookup-filter-empty-field-refusal.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/protocol.lookup-filter-empty-field-refusal.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/protocol.lookup-filter-empty-field-refusal.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/metadata-protocol/src/protocol.many-data-atomic.test.ts",
       "verb": "delete",
       "pinned": 1
@@ -6268,6 +6283,11 @@
     },
     {
       "file": "packages/runtime/src/action-package-addressing.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
+      "file": "packages/runtime/src/action-param-check-as-caller-40212.test.ts",
       "verb": "update",
       "pinned": 1
     },

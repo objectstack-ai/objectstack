@@ -282,6 +282,8 @@ import {
     // ({@link seedDatasetsOf}).
     resolveStackCollection,
     stackPackageBodies,
+    // [#43800] Which language a package declares its text to be written in.
+    recordPackageSourceLocales,
 } from '@objectstack/core';
 import {
     resolveTenancyPosture,
@@ -2806,6 +2808,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         try { i18nService = ctx.getService<II18nService>('i18n'); } catch { return; /* no slot — nothing was loaded */ }
         if (!i18nService) return;
         try {
+            i18nService.setPackageSourceLocale?.(manifestId, undefined);
             if (typeof i18nService.replacePackageTranslations === 'function') {
                 i18nService.replacePackageTranslations(manifestId, {});
             } else {
@@ -9277,6 +9280,9 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                     }
                 } catch { /* fallback unavailable */ }
             }
+            // [#43800] The language this version declares its text to be written
+            // in, or none: its labels are looked up by that answer.
+            if (i18nService) recordPackageSourceLocales(i18nService, manifest, appId);
             if (typeof i18nService?.replacePackageTranslations === 'function') {
                 for (const bundle of bundles) {
                     for (const data of Object.values(bundle ?? {})) if (data && typeof data === 'object') translationsLoaded++;

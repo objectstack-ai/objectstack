@@ -408,7 +408,9 @@ export function ConsoleLayout({
             (impersonation, read rate, storage) and the connection notice sit
             here, the content's width, since no top bar carries them. */}
         {!phone && <ChromeBannerHost />}
-        {!phone && <ConnectionBanner state={connectionState} />}
+        {/* objectstack#43217 — on a phone the header's chip names the lost
+            connection, and this banner only the starting environment. */}
+        <ConnectionBanner state={connectionState} startingOnly={phone} />
         <DraftPreviewBar />
         {/* ADR-0045: materialized-but-unlisted app — real and interactive,
             invisible to end users until the Publish visibility flip. */}
