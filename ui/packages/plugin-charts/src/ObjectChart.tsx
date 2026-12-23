@@ -5,7 +5,7 @@ import { ChartRenderer } from './ChartRenderer';
 import { ChartEmptySource } from './ChartEmptySource';
 import { normalizeChartSchema } from './normalizeChartSchema';
 import { tagObjectAggregateSeries } from './objectAggregateSeries';
-import { ComponentRegistry, chartMeasureKey, isStructuredGroupBy, objectAggregateSpecQuery, humanizeLabel, extractRecords, computeDrillFilter, composeDrillFilter, FilterOperatorError, isDrillEnabled, resolveDrillTitle, resolveFilterPlaceholders, resolveContextTokens, shiftFilterByCompareTo, compareToTrendLabelKey, chartTypeIgnoresCompareTo, buildChartSeries, buildOptionColorMap, buildCategoryOrder, buildCategoryRank, deriveDimensionLabelMaps, dimensionOptionTranslator, loadDimensionFieldMeta, referencedRecordTitle, relabelDimensions, localizeFieldOptions, elementDataSourceBlock, type DimensionFieldMeta, type CompareToConfig, type DrillEvent, type ChartResultField, type ChartSegmentClickEvent } from '@object-ui/core';
+import { ComponentRegistry, chartMeasureKey, isStructuredGroupBy, objectAggregateSpecQuery, humanizeLabel, extractRecords, computeDrillFilter, composeDrillFilter, FilterOperatorError, isDrillEnabled, resolveDrillTitle, resolveFilterPlaceholders, resolveContextTokens, shiftFilterByCompareTo, compareToTrendLabelKey, chartTypeIgnoresCompareTo, buildChartSeries, buildOptionColorMap, buildCategoryOrder, buildCategoryRank, deriveDimensionLabelMaps, dimensionOptionTranslator, isExpandableFieldType, loadDimensionFieldMeta, referencedRecordTitle, relabelDimensions, localizeFieldOptions, elementDataSourceBlock, type DimensionFieldMeta, type CompareToConfig, type DrillEvent, type ChartResultField, type ChartSegmentClickEvent } from '@object-ui/core';
 import { Sheet, SheetContent, SheetHeader, SheetTitle, Dialog, DialogContent, DialogHeader, DialogTitle, RefreshIndicator, Button, ChartSkeleton, DataEmptyState } from '@object-ui/components';
 import { AlertCircle, ArrowUpRight, Inbox } from 'lucide-react';
 import { chartLoadFailureKind, chartLoadFailureMessage, type ChartLoadFailureKind } from './chartLoadFailure';
@@ -254,7 +254,7 @@ const LABEL_READ_CHUNK = 200;
  * Resolve groupBy field values to human-readable labels using field metadata.
  *
  * - **select/picklist** fields: maps value→label via `field.options`.
- * - **lookup/master_detail** fields: batch-fetches referenced records
+ * - **reference** fields (lookup, master_detail, tree, user): batch-fetches referenced records
  *   via `dataSource.find()` and maps id→title (`referencedRecordTitle`).
  * - **fallback**: applies `humanizeLabel()` to convert snake_case/kebab-case
  *   values into Title Case.
@@ -335,9 +335,8 @@ export async function resolveGroupByLabels(
     });
   }
 
-  // --- lookup / master_detail fields ---
-  if (fieldType === 'lookup' || fieldType === 'master_detail') {
-    // --- lookup / master_detail fields ---
+  // --- reference fields: lookup / master_detail / tree / user ---
+  if (isExpandableFieldType(fieldDef)) {
     // objectui#6837 half 2 — maintainer 2026-08-31: protocol normalization
     // belongs on the SERVER, the front end just executes the protocol.
     // `reference` is the only target spelling `@objectstack/spec`'s
