@@ -24,6 +24,11 @@
  *     binding among them; a refusal is toasted with the server's sentence.
  *   - An action's `values` are the request body: each key takes the value at
  *     a dotted path of the row, read with the binding's own path reader.
+ *   - An `api` action's `bodyExtra` (objectstack#41479) is the object
+ *     action's constant body fields, handed to the runner as the action's
+ *     `bodyExtra`: the console's api handler sends them beside `values`. A
+ *     key two of `values`, `bodyExtra` and the inputs name is
+ *     refused, never decided by merge order.
  *   - An `api` action's `params` are inputs the person fills in before it
  *     runs (objectstack#41731): the runner's own param dialog
  *     (`ActionParamDialog`, through the page's `ParamCollectionHandler`)
@@ -39,8 +44,13 @@
  *     Under a host with no `ParamCollectionHandler` the runner would skip the
  *     dialog and send the action without its inputs, so the block refuses to
  *     run it there and says so in the row instead.
- *   - Every copy slot (`label`, `confirmText`, an input's `label`,
- *     `placeholder` and `helpText`) is a string or an inline locale map,
+ *   - An `api` action's `successMessage` (objectstack#41403) is the object
+ *     action's success toast, handed to the runner as the action's
+ *     `successMessage`: the runner fills its `{{ record.… }}` holes from the
+ *     row stash and its `{{ result.… }}` holes from the answer. Without one
+ *     the toast names the action's label; a refusal's toast never reads it.
+ *   - Every copy slot (`label`, `confirmText`, `successMessage`, an input's
+ *     `label`, `placeholder` and `helpText`) is a string or an inline locale map,
  *     resolved to the viewer's language here, before the runner sees it.
  *   - An action's `visible` is the action family's row predicate, evaluated
  *     per row by `isCustomRowActionVisible` (`@object-ui/components`), the
@@ -80,7 +90,7 @@ const isRecord = (v: unknown): v is Record<string, unknown> =>
   !!v && typeof v === 'object' && !Array.isArray(v);
 
 /** The keys one row action reads, in the order its refusal names them. */
-export const ROW_TABLE_ACTION_KEYS = ['name', 'label', 'visible', 'type', 'target', 'values', 'confirmText', 'variant', 'params'] as const;
+export const ROW_TABLE_ACTION_KEYS = ['name', 'label', 'visible', 'type', 'target', 'values', 'bodyExtra', 'confirmText', 'successMessage', 'variant', 'params'] as const;
 
 /**
  * The values of the object action's `variant` (`@objectstack/spec`
@@ -116,8 +126,8 @@ const ACTION_NAME_RE = /^[a-z_][a-z0-9_]*$/;
  */
 const API_TARGET_RE = /^(?:\/(?![/\\])|https?:\/\/)/i;
 
-/** The `values` keys the action runner keeps for itself: `_…` (the row stash among them) and `recordId`. */
-const isReservedValuesKey = (key: string): boolean => key.startsWith('_') || key === 'recordId';
+/** The request keys (`values`, `bodyExtra`, an input's `name`) the action runner keeps for itself: `_…` (the row stash among them) and `recordId`. */
+const isReservedBodyKey = (key: string): boolean => key.startsWith('_') || key === 'recordId';
 
 /** A dotted path into one row: the grammar of a column's `path`. */
 const ROW_PATH_RE = /^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*$/;
@@ -142,7 +152,11 @@ export interface RowTableAction {
   type: 'url' | 'api';
   target: string;
   values?: Record<string, string>;
+  /** For `api`: constant body fields, sent beside `values`. */
+  bodyExtra?: Record<string, unknown>;
   confirmText?: unknown;
+  /** For `api`: the success toast's text, its `{{ }}` holes filled by the runner from the row and the answer. */
+  successMessage?: unknown;
   /** `danger`: a destructive menu entry, confirmed with a destructive confirm button. */
   variant?: (typeof ROW_TABLE_ACTION_VARIANTS)[number];
   params?: RowTableActionParam[];
@@ -228,7 +242,7 @@ export function readRowTableActions(
       }
       values = {};
       for (const [key, path] of Object.entries(action.values)) {
-        if (isReservedValuesKey(key)) {
+        if (isReservedBodyKey(key)) {
           return {
             ok: false,
             message: `${at}.values.${key} is a key the action runner keeps for itself (_… or recordId).`,
@@ -242,6 +256,22 @@ export function readRowTableActions(
     }
     if (action.confirmText !== undefined && !isLabel(action.confirmText)) {
       return { ok: false, message: `${at}.confirmText is not a string or a translation map.` };
+    }
+    if (action.successMessage !== undefined) {
+      if (action.type !== 'api') {
+        return { ok: false, message: `${at}.successMessage is read only by an action of type api.` };
+      }
+      if (!isLabel(action.successMessage)) {
+        return { ok: false, message: `${at}.successMessage is not a string or a translation map.` };
+      }
+      // `target`'s token spelling: the runner shows it as written in this copy.
+      const sentences = isRecord(action.successMessage) ? Object.values(action.successMessage) : [action.successMessage];
+      if (sentences.some((sentence) => typeof sentence === 'string' && sentence.includes('${'))) {
+        return {
+          ok: false,
+          message: `${at}.successMessage holds a \${…} token, which is shown as written there: write {{ record.FIELD }}.`,
+        };
+      }
     }
     if (
       action.variant !== undefined
@@ -259,6 +289,10 @@ export function readRowTableActions(
       if (!read.ok) return read;
       params = read.params;
     }
+    if (action.bodyExtra !== undefined) {
+      const message = rowTableBodyExtraRefusal(action.bodyExtra, at, action.type, values, params);
+      if (message !== undefined) return { ok: false, message };
+    }
     actions.push({
       name: action.name,
       label: action.label,
@@ -266,12 +300,47 @@ export function readRowTableActions(
       type: action.type as RowTableAction['type'],
       target: action.target,
       values,
+      ...(action.bodyExtra !== undefined ? { bodyExtra: action.bodyExtra as Record<string, unknown> } : {}),
       confirmText: action.confirmText,
+      ...(action.successMessage !== undefined ? { successMessage: action.successMessage } : {}),
       ...(action.variant !== undefined ? { variant: action.variant as RowTableAction['variant'] } : {}),
       ...(params ? { params } : {}),
     });
   }
   return { ok: true, actions, fallback };
+}
+
+/**
+ * Why the block cannot send an action's constant body fields, or `undefined`
+ * when it can. A key a row value or an input fills too is refused, or one of
+ * the two would be lost without a word; so is a `${…}` token, which is sent
+ * as written: a row value is a `values` path.
+ */
+function rowTableBodyExtraRefusal(
+  authored: unknown,
+  at: string,
+  type: unknown,
+  values: Record<string, string> | undefined,
+  params: RowTableActionParam[] | undefined,
+): string | undefined {
+  if (type !== 'api') return `${at}.bodyExtra is read only by an action of type api.`;
+  if (!isRecord(authored)) return `${at}.bodyExtra is not a map of request keys to constants.`;
+  for (const [key, value] of Object.entries(authored)) {
+    const where = `${at}.bodyExtra.${key}`;
+    if (isReservedBodyKey(key)) {
+      return `${where} is a key the action runner keeps for itself (_… or recordId).`;
+    }
+    if (values && Object.prototype.hasOwnProperty.call(values, key)) {
+      return `${where} is a values key too: the body would hold one of them.`;
+    }
+    if (params?.some((param) => param.name === key)) {
+      return `${where} is an input's name too: the body would hold one of them.`;
+    }
+    if (JSON.stringify(value)?.includes('${')) {
+      return `${where} holds a \${…} token, which is sent as written there: put a row value in values, as a dotted path.`;
+    }
+  }
+  return undefined;
 }
 
 /**
@@ -305,7 +374,7 @@ function readRowTableActionParams(
         message: `${where}.${unknown} is not a key an input reads: ${ROW_TABLE_ACTION_PARAM_KEYS.join(', ')}.`,
       };
     }
-    if (typeof param.name !== 'string' || !PARAM_NAME_RE.test(param.name) || isReservedValuesKey(param.name)) {
+    if (typeof param.name !== 'string' || !PARAM_NAME_RE.test(param.name) || isReservedBodyKey(param.name)) {
       return {
         ok: false,
         message: `${where}.name is not a request key: letters, digits and _, starting with a letter, and not recordId.`,
@@ -477,12 +546,15 @@ export function RowTableActionsCell({
       return;
     }
     setRefused(false);
+    const successMessage = action.successMessage === undefined ? '' : pickLocalized(action.successMessage, language);
     void execute({
       type: action.type,
       name: action.name,
       label: pickLocalized(action.label, language),
       target: action.target,
       params: { ...rowActionValues(action, row), _rowRecord: row },
+      ...(action.bodyExtra ? { bodyExtra: action.bodyExtra } : {}),
+      ...(successMessage ? { successMessage } : {}),
       // The runner's confirmation reads the object action's `variant`: a
       // `danger` one asks with a destructive confirm button (`confirmOptions`).
       ...(action.variant ? { variant: action.variant } : {}),

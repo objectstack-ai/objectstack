@@ -94,3 +94,26 @@ describe('plugin-audit ActivityPointer bounds are the referenced column\'s (#113
     expect(byName.get('sys_audit_log')?.fields.record_id?.maxLength).toBe(255);
   });
 });
+
+/**
+ * MySQL and MariaDB refuse a key over 3,072 bytes, which is 768 characters of
+ * utf8mb4, and the limit is on the SUM of the key's columns. A UNIQUE index
+ * over it is carried by a hash column; a plain one is not built at all, so the
+ * table lands without it and every start logs the refusal.
+ */
+describe('every plain index of this plugin fits a MySQL key', () => {
+  const FIXED_WIDTH = new Set(['number', 'boolean', 'date', 'datetime', 'time']);
+  /** The characters a key column takes: its declared bound, or the varchar(255) the driver creates. */
+  const chars = (field: AnyObject['fields'][string] | undefined): number =>
+    field?.type && FIXED_WIDTH.has(field.type) ? 0 : typeof field?.maxLength === 'number' ? field.maxLength : 255;
+
+  it('no plain composite key is wider than 768 characters', async () => {
+    const plain = (await registeredObjects()).flatMap((o) =>
+      (o.indexes ?? [])
+        .filter((i) => !i.unique)
+        .map((i) => ({ key: `${o.name}(${(i.fields ?? []).join(', ')})`, chars: (i.fields ?? []).reduce((n, f) => n + chars(o.fields[f]), 0) })),
+    );
+    expect(plain.map((i) => i.key)).toContain('sys_audit_amendment(sealed_object, chain_key)');
+    expect(plain.filter((i) => i.chars > 768)).toEqual([]);
+  });
+});

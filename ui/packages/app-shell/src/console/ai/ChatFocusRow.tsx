@@ -16,14 +16,18 @@
  *
  * The record's name is read client-side, as the user: the object definition
  * and one `findOne`, through the same seams the record page reads with. Until
- * that answers, the label the conversation's metadata stored stands in; a
- * record the user cannot read keeps its `object · id` pair.
+ * that answers, the label the conversation's metadata stored stands in, else a
+ * placeholder bar: the first text the chip draws is the record's name. A
+ * record with no name to show (the user cannot read it, or it has none) is
+ * named by its object's label. The internal `object · id` pair is never the
+ * chip's text; it stays reachable on the tooltip, as the page chip keeps its
+ * own (objectui#8219).
  */
 
 import * as React from 'react';
 import { X } from 'lucide-react';
-import { ObjectIconTile } from '@object-ui/components';
-import { useObjectTranslation } from '@object-ui/i18n';
+import { ObjectIconTile, Skeleton } from '@object-ui/components';
+import { pickLocalized, useObjectLabel, useObjectTranslation } from '@object-ui/i18n';
 import { useMetadataItem } from '@object-ui/react';
 import { useAdapter } from '../../providers/AdapterProvider.js';
 import { getRecordDisplayName } from '../../utils/index.js';
@@ -33,6 +37,10 @@ import type { ChatFocus, ConversationFocus } from '../../layout/chatFocus.js';
 export interface ChatRecordFace {
   /** The display name, undefined while it loads and when the record or its definition cannot be read. */
   title?: string;
+  /** The object's display label, once its definition is read. */
+  objectLabel?: string;
+  /** The record or its definition is still being read, so `title` may yet arrive. */
+  loading: boolean;
   icon?: string;
   color?: string;
 }
@@ -40,7 +48,9 @@ export interface ChatRecordFace {
 /** The face of `record`, read as the user. */
 export function useChatRecordFace(record: ChatFocus | null): ChatRecordFace {
   const dataSource = useAdapter() as { findOne?: (object: string, id: string) => unknown } | null;
-  const { item: objectDef } = useMetadataItem('object', record?.object ?? null);
+  const { item: objectDef, loading: defLoading } = useMetadataItem('object', record?.object ?? null);
+  const { objectLabel: translatedObjectLabel } = useObjectLabel();
+  const { language } = useObjectTranslation();
   const object = record?.object;
   const id = record?.id;
   const key = object && id ? `${object}::${id}` : null;
@@ -69,12 +79,19 @@ export function useChatRecordFace(record: ChatFocus | null): ChatRecordFace {
     };
   }, [object, id, canRead, dataSource]);
 
-  const def = record ? (objectDef as { icon?: unknown; color?: unknown } | undefined) : undefined;
+  const def = record ? (objectDef as { icon?: unknown; color?: unknown; label?: unknown } | undefined) : undefined;
   const icon = typeof def?.icon === 'string' ? def.icon : undefined;
   const color = typeof def?.color === 'string' ? def.color : undefined;
-  if (!record || !answer || answer.key !== key || !answer.row || !objectDef) return { icon, color };
-  const title = getRecordDisplayName(objectDef, answer.row, { fallback: '' });
-  return { title: title || undefined, icon, color };
+  const declaredLabel = pickLocalized(def?.label, language).trim();
+  const objectLabel = object && declaredLabel
+    ? translatedObjectLabel({ name: object, label: declaredLabel })
+    : undefined;
+  const answered = answer?.key === key ? answer : null;
+  // A name needs both reads; once either one has settled on nothing, none is coming.
+  const loading = !!record && canRead && (answered ? !!answered.row && defLoading : true);
+  if (!record || !answered?.row || !objectDef) return { objectLabel, loading, icon, color };
+  const title = getRecordDisplayName(objectDef, answered.row, { fallback: '' });
+  return { title: title || undefined, objectLabel, loading, icon, color };
 }
 
 const CHIP =
@@ -104,22 +121,29 @@ export function ChatFocusRow({ focus, surfaceLabel, surfaceTitle }: ChatFocusRow
 
   if (record) {
     const pair = `${record.object} · ${record.id}`;
-    const name = face.title || focus.label || pair;
+    const known = face.title || focus.label;
+    const name = known || face.objectLabel || t('common.record', { defaultValue: 'Record' });
+    const pending = !known && face.loading;
     const described = t('console.ai.focus.pinned', { defaultValue: 'Asking about: {{target}}', target: name });
     return (
       <span
         className={`${CHIP} ps-1 pe-2`}
         role="group"
         aria-label={described}
+        aria-busy={pending || undefined}
         title={`${described} (${pair})`}
         data-testid="chat-focus-chip"
         data-focus-object={record.object}
         data-focus-id={record.id}
       >
         <ObjectIconTile icon={face.icon} color={face.color} size="xs" className="shrink-0" />
-        <span className="truncate text-foreground/90" data-testid="chat-focus-name">
-          {name}
-        </span>
+        {pending ? (
+          <Skeleton className="h-3 w-16 rounded" data-testid="chat-focus-loading" aria-hidden="true" />
+        ) : (
+          <span className="truncate text-foreground/90" data-testid="chat-focus-name">
+            {name}
+          </span>
+        )}
         <button
           type="button"
           className={REMOVE}

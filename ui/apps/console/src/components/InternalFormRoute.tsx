@@ -77,7 +77,7 @@ export function InternalFormRoute() {
   // knows which app that was after the client-side hop to this route; a cold
   // deep-link legitimately has nothing here, and the resolver falls through.
   const { currentAppName } = useNavigationContext();
-  const { user } = useAuth();
+  const { user, session } = useAuth();
 
   const recordPath = useMemo(
     () => (objectName: string, recordId: string) =>
@@ -89,7 +89,10 @@ export function InternalFormRoute() {
   // SAME normaliser `AppContent` uses, imported rather than re-derived: it is
   // what supplies `positions: []` and `role`, and an absent key makes a
   // predicate FAULT (fail-open) instead of resolving false — see #6110.
-  const expressionUser = useMemo(() => buildExpressionUser(user), [user]);
+  const expressionUser = useMemo(
+    () => buildExpressionUser(user, session?.activeOrganizationId),
+    [user, session?.activeOrganizationId],
+  );
 
   return (
     <ExpressionProvider user={expressionUser}>

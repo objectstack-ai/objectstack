@@ -4,12 +4,16 @@ import { Spinner, Button } from '@object-ui/components';
 import { Loader2, AlertCircle, RefreshCw } from 'lucide-react';
 import { useAuth } from '@object-ui/auth';
 import { getProductName, getLogoUrl } from '../runtime-config.js';
+import { useBootConnection } from '../providers/bootConnection.js';
 import { en as enLocale, getLoadedBuiltInLocales, resolveBuiltInLanguage, useObjectTranslation } from '@object-ui/i18n';
 
 interface LoadingScreenProps {
   /** Optional message override */
   message?: string;
-  /** When set, renders an error block instead of the spinner */
+  /**
+   * When set, renders an error block instead of the progress bar. Without it
+   * the screen still says so when the console's first connection has failed.
+   */
   error?: string | null;
   /** Optional retry callback; renders a Retry button when provided alongside `error` */
   onRetry?: () => void;
@@ -70,6 +74,12 @@ interface LoadingScreenProps {
 // The error block alone still degrades to `en` field by field: an error must
 // say something, and a pack behind on a `console.*` key must render English
 // there rather than `undefined` (objectui#2872 part (a)).
+//
+// THE FAILED FIRST CONNECTION (objectstack#42717). This screen is the boot frame
+// wherever the route skeleton is not (`/` and `/home` with no landing kept, a
+// phone), so it reads the first connection too (`BootConnectionCtx`) and draws
+// the error block, with a Retry that starts that connection again, once it has
+// failed for good. While it is being retried the frame does not change.
 //
 // THE MARKER. The root carries `data-boot-splash` in every state — loading,
 // `message` and error. (The pre-JS splash in `apps/console/index.html` is a
@@ -251,7 +261,10 @@ function useBootStepsFromAuth() {
   }, [signedIn, isMembershipResolved]);
 }
 
-export function LoadingScreen({ message, error, onRetry, retrying }: LoadingScreenProps) {
+export function LoadingScreen({ message, error: ownError, onRetry: ownRetry, retrying }: LoadingScreenProps) {
+  const connection = useBootConnection();
+  const error = ownError || connection?.error;
+  const onRetry = ownError ? ownRetry : connection?.retry;
   const { language } = useObjectTranslation();
   const strings = getStartupStrings(language);
   useBootStepsFromAuth();

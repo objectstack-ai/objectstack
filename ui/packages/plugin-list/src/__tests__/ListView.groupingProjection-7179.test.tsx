@@ -11,8 +11,8 @@
  *
  * The card was dispatched on the assumption that `$select` is assembled in ONE
  * place. It is assembled in two, and they are independent: `ObjectGrid` builds
- * its own when it fetches for itself, and `ListView` builds one when it fetches
- * and hands the rows down to the grid. `plugin-grid`'s
+ * its own when it fetches for itself, and `ListView` builds one for the window
+ * it fetches. `plugin-grid`'s
  * `groupingProjection-7179.test.tsx` pins the first. This pins the second, and
  * the two files exist separately because a fix landing on only one of them is
  * the specific failure mode this card was dispatched to avoid — a grid that
@@ -33,7 +33,7 @@
  */
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, waitFor, cleanup } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, cleanup } from '@testing-library/react';
 import { ListView } from '../ListView';
 import { SchemaRendererProvider } from '@object-ui/react';
 
@@ -61,8 +61,8 @@ const makeDataSource = () =>
     find: vi.fn(async () => ({ data: [], total: 0 })),
     // objectui#10881: over a data source that declares no `queryGroupHeaders`
     // a grouped grid view is refused before this component fetches anything.
-    // Declaring it keeps the window fetch the grouping pins read the
-    // projection from: what the filter chip counts and the client export read.
+    // Over one that declares it, the grid asks for its own rows and this
+    // component sends its window only for the client export (objectstack#42687).
     queryGroupHeaders: vi.fn(async () => []),
     findOne: vi.fn(),
     create: vi.fn(),
@@ -71,7 +71,10 @@ const makeDataSource = () =>
     getObjectSchema: vi.fn(async () => objectDef),
   }) as any;
 
-/** Mount a list view and return the params it actually asked the server for. */
+/**
+ * Mount a list view and return the params it actually asked the server for: a
+ * flat list's window as it opens, a grouped list's when the reader exports.
+ */
 async function paramsFor(schemaExtra: Record<string, unknown>) {
   const dataSource = makeDataSource();
   const schema: any = {
@@ -80,6 +83,8 @@ async function paramsFor(schemaExtra: Record<string, unknown>) {
     viewType: 'grid',
     // Read-only: an editable list also asks for `updated_at` (ListView.harness, concurrencyTokenProjection-12292).
     userActions: { editInline: false },
+    compactToolbar: false,
+    exportOptions: { formats: ['json'] },
     ...schemaExtra,
   };
   render(
@@ -87,6 +92,12 @@ async function paramsFor(schemaExtra: Record<string, unknown>) {
       <ListView schema={schema} dataSource={dataSource} />
     </SchemaRendererProvider>,
   );
+  await waitFor(() => expect(dataSource.getObjectSchema).toHaveBeenCalled());
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+  if (dataSource.find.mock.calls.length === 0) {
+    fireEvent.click(screen.getByRole('button', { name: /export/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /export as json/i }));
+  }
   await waitFor(() => expect(dataSource.find).toHaveBeenCalled());
   const call = dataSource.find.mock.calls.at(-1)?.[1] ?? {};
   return {
@@ -102,8 +113,16 @@ const grouping = (...fields: string[]) => ({
   fields: fields.map((field) => ({ field, order: 'asc', collapsed: false })),
 });
 
-beforeEach(() => vi.clearAllMocks());
-afterEach(() => cleanup());
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:x');
+  vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+});
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 describe('ListView — `grouping` fields reach the projection (objectui#7179)', () => {
   // ── PIN 1: THE DEFECT, on the second build site ─────────────────────────

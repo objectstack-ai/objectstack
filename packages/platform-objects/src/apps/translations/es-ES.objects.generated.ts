@@ -44,6 +44,17 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       ban_reason: {
         label: "Motivo del bloqueo"
       },
+      ban_cause: {
+        label: "Causa del bloqueo",
+        help: "Por qué la plataforma deshabilitó a este usuario, cuando fue ella quien lo hizo. Cuenta de servicio de IA suspendida: la cuenta se suspendió, y el motivo del bloqueo recoge las palabras con que se suspendió, si las hubo. El responsable dejó la organización, fue desactivado por el directorio o fue bloqueado por un administrador: la cuenta se suspendió por causa de su responsable. Desactivado por el directorio: el directorio de la organización (SCIM) desactivó o eliminó al usuario. Vacío en un bloqueo hecho por un administrador, cuyo motivo es el motivo del bloqueo.",
+        options: {
+          service_account_suspended: "Cuenta de servicio de IA suspendida",
+          owner_left: "El responsable dejó la organización",
+          owner_deactivated: "El responsable fue desactivado por el directorio",
+          owner_banned: "El responsable fue bloqueado por un administrador",
+          scim_deactivated: "Desactivado por el directorio"
+        }
+      },
       ban_expires: {
         label: "El bloqueo caduca el",
         help: "Si se establece, el bloqueo se elimina automáticamente en ese momento."
@@ -719,7 +730,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       display_title: {
         label: "Título",
-        help: "Título del registro: el identificador que se verifica (calculado al leer)"
+        help: "Título del registro: el momento en que caduca la verificación (las columnas de identificador y token son internas y nunca se usan como título)"
       },
       created_at: {
         label: "Creado el"
@@ -2712,9 +2723,13 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         label: "Editar reclamo de grupos",
         params: {
           groupsClaim: {
-            label: "Reclamo de grupos",
-            helpText: "El reclamo OIDC o el atributo SAML que contiene los grupos del usuario. Cada inicio de sesión concede los conjuntos de permisos asignados a esos grupos. Déjelo en blanco para eliminarlo: el proveedor dejará de asignar grupos.",
+            label: "Nuevo reclamo de grupos",
+            helpText: "El reclamo OIDC o el atributo SAML que contiene los grupos del usuario. Cada inicio de sesión concede los conjuntos de permisos asignados a esos grupos. Déjelo en blanco para conservar el valor guardado.",
             placeholder: "groups"
+          },
+          removeGroupsClaim: {
+            label: "Eliminar el reclamo de grupos",
+            helpText: "El proveedor deja de asignar grupos y, en el siguiente inicio de sesión de cada usuario, se retiran los conjuntos de permisos que el proveedor le concedió por sus grupos. Deje «Nuevo reclamo de grupos» en blanco si activa esta opción."
           }
         },
         resultDialog: {
@@ -2723,6 +2738,11 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
           acknowledge: "Hecho",
           fields: {
             groupsClaim: "Reclamo de grupos"
+          }
+        },
+        preflight: {
+          fields: {
+            groupsClaim: "Reclamo de grupos guardado"
           }
         }
       },

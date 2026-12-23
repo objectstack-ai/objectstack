@@ -309,9 +309,11 @@ import type * as M208 from './api/record-lock.zod.js';
 import type * as M209 from './api/ai-agent-run.zod.js';
 // [ADR-0165 D3/D4/D6] A customer agent's background routes (bound account, switch, not-running reason) -- new module, next free index.
 import type * as M210 from './api/ai-agent-background.zod.js';
+// A customer agent's batch routes (preview, start, list, read, stop) -- new module, next free index.
+import type * as M211 from './api/ai-agent-batch.zod.js';
 
 // ---------------------------------------------------------------------------
-// 922 isomorphic aliases: `z.input` === `z.infer`, so no `XParsed` is declared.
+// 932 isomorphic aliases: `z.input` === `z.infer`, so no `XParsed` is declared.
 //
 // That number is machine-checked, not hand-kept. The runtime companion at the
 // bottom of this file recomputes the pin count from the source and asserts that
@@ -444,6 +446,18 @@ export type Iso_api_aiAgentBackground__AiAgentBackgroundSchema = Assert<Eq< z.in
 export type Iso_api_aiAgentBackground__AiAgentBackgroundSwitchSchema = Assert<Eq< z.input< typeof M210.AiAgentBackgroundSwitchSchema >, z.infer< typeof M210.AiAgentBackgroundSwitchSchema > >>;
 export type Iso_api_aiAgentBackground__AiAgentBackgroundUpdateRequestSchema = Assert<Eq< z.input< typeof M210.AiAgentBackgroundUpdateRequestSchema >, z.infer< typeof M210.AiAgentBackgroundUpdateRequestSchema > >>;
 export type Iso_api_aiAgentBackground__AiAgentBackgroundWriteBackAccessSchema = Assert<Eq< z.input< typeof M210.AiAgentBackgroundWriteBackAccessSchema >, z.infer< typeof M210.AiAgentBackgroundWriteBackAccessSchema > >>;
+
+// api/ai-agent-batch.zod.ts
+export type Iso_api_aiAgentBatch__AiAgentBatchErrorCodeSchema = Assert<Eq< z.input< typeof M211.AiAgentBatchErrorCodeSchema >, z.infer< typeof M211.AiAgentBatchErrorCodeSchema > >>;
+export type Iso_api_aiAgentBatch__AiAgentBatchErrorSchema = Assert<Eq< z.input< typeof M211.AiAgentBatchErrorSchema >, z.infer< typeof M211.AiAgentBatchErrorSchema > >>;
+export type Iso_api_aiAgentBatch__AiAgentBatchPreviewSchema = Assert<Eq< z.input< typeof M211.AiAgentBatchPreviewSchema >, z.infer< typeof M211.AiAgentBatchPreviewSchema > >>;
+export type Iso_api_aiAgentBatch__AiAgentBatchProblemReasonSchema = Assert<Eq< z.input< typeof M211.AiAgentBatchProblemReasonSchema >, z.infer< typeof M211.AiAgentBatchProblemReasonSchema > >>;
+export type Iso_api_aiAgentBatch__AiAgentBatchProblemSchema = Assert<Eq< z.input< typeof M211.AiAgentBatchProblemSchema >, z.infer< typeof M211.AiAgentBatchProblemSchema > >>;
+export type Iso_api_aiAgentBatch__AiAgentBatchRefusalReasonSchema = Assert<Eq< z.input< typeof M211.AiAgentBatchRefusalReasonSchema >, z.infer< typeof M211.AiAgentBatchRefusalReasonSchema > >>;
+export type Iso_api_aiAgentBatch__AiAgentBatchRequestSchema = Assert<Eq< z.input< typeof M211.AiAgentBatchRequestSchema >, z.infer< typeof M211.AiAgentBatchRequestSchema > >>;
+export type Iso_api_aiAgentBatch__AiAgentBatchSchema = Assert<Eq< z.input< typeof M211.AiAgentBatchSchema >, z.infer< typeof M211.AiAgentBatchSchema > >>;
+export type Iso_api_aiAgentBatch__AiAgentBatchStatusSchema = Assert<Eq< z.input< typeof M211.AiAgentBatchStatusSchema >, z.infer< typeof M211.AiAgentBatchStatusSchema > >>;
+export type Iso_api_aiAgentBatch__AiAgentBatchesResponseSchema = Assert<Eq< z.input< typeof M211.AiAgentBatchesResponseSchema >, z.infer< typeof M211.AiAgentBatchesResponseSchema > >>;
 
 // api/ai-agent-run.zod.ts
 export type Iso_api_aiAgentRun__AiAgentRunAllowanceDetailsSchema = Assert<Eq< z.input< typeof M209.AiAgentRunAllowanceDetailsSchema >, z.infer< typeof M209.AiAgentRunAllowanceDetailsSchema > >>;
@@ -1901,7 +1915,7 @@ describe('ADR-0122 type-alias convention', () => {
   // this title and the section header above the pin list — are now asserted
   // against the recomputed count below, so neither can go stale without a red
   // test naming it.
-  it('still declares all 922 isomorphic pins', () => {
+  it('still declares all 932 isomorphic pins', () => {
     // The truth of each pin is proved by tsc, not here — an `Assert<Eq<...>>`
     // that stops holding is a compile error with the alias named. What tsc
     // cannot notice is a pin that was DELETED: removing the assertion removes
@@ -3096,7 +3110,11 @@ describe('ADR-0122 type-alias convention', () => {
     // (Iso_api_aiAgentRun__AiAgentRunQuerySchema). +1 added.
     // 921 -> 922 is #41535: a write-back field's run value, `AiAgentRunFieldValueSchema`
     // (string, number or boolean), parses to what it accepts.
-    expect(pins).toHaveLength(922);
+    // 922 -> 932 is #42990: a customer agent's batch routes
+    // (`api/ai-agent-batch.zod.ts`), closed enums, a strict object, plain
+    // objects and an `ApiErrorSchema` extension, none with a coercion, default
+    // or transform (Iso_api_aiAgentBatch__*). +10 added.
+    expect(pins).toHaveLength(932);
 
     // The count is stated in PROSE twice as well — this case's title and the
     // section header above the pin list — and until commit c6b05c76a nothing read either

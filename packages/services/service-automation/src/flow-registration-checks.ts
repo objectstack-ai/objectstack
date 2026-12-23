@@ -439,8 +439,8 @@ export function validateVariableKeySegments(flowName: string, flow: FlowParsed):
 /**
  * The start-node `triggerType` tokens that run a flow AFTER a record change:
  * the record-change trigger's own grammar (`triggerTypeToHookEvents` in
- * `@objectstack/trigger-record-change`), after-phase only. Its hook handler
- * awaits the run, so the save that fired it answers only when the run returns.
+ * `@objectstack/trigger-record-change`), after-phase only. The save waits for
+ * the run, so the save that fired it answers only when the run returns.
  */
 const AFTER_RECORD_CHANGE_TRIGGER = /^record-after-(create|insert|update|delete|write)$/;
 
@@ -537,8 +537,9 @@ export function inlineCalloutFix(node: FlowNodeParsed): string | undefined {
  * REFUSE an inline outbound call that is retried inside a flow run after a
  * record change (ruling 6810500711, letter D).
  *
- * The record-change trigger awaits an after-trigger run inside the save's hook
- * handler, so the save answers only when the run returns. An inline outbound
+ * An after-trigger run starts once the save's unit of work has committed
+ * (#42804) and the save waits for it, so the save answers only when the run
+ * returns. An inline outbound
  * call that fails and is retried keeps the save waiting through the whole
  * backoff ladder: the measured case held a save for 8.8 s. Two things retry a
  * node inline: a `try_catch` whose `retry.maxRetries` is at least 1 re-runs its

@@ -30,10 +30,11 @@
  *
  * Which doors read it: the list read (`storedOverlayEntries` and its
  * hydration), the item read (`readMetaItem`), the `_lock` gate a delete asks
- * (`strictestRowLockDocument`: an unreadable body declares no lock), the
- * generic doors' Setup-only judges, and the Setup object default-visibility
- * write (an unreadable published row is replaced, or deleted for the app's
- * value).
+ * (`strictestRowLockDocument`: a body that does not parse declares no lock,
+ * one that parses keeps the lock it declares), the generic doors' Setup-only
+ * judges, the repository (its item and its no-op check), and the Setup object
+ * default-visibility write (an unreadable published row is replaced, or
+ * deleted for the app's value).
  */
 
 import {

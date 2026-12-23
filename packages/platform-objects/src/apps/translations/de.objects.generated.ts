@@ -44,6 +44,17 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       ban_reason: {
         label: "Sperrgrund"
       },
+      ban_cause: {
+        label: "Sperrursache",
+        help: "Warum die Plattform diesen Benutzer deaktiviert hat, sofern sie es getan hat. KI-Dienstkonto gesperrt: Das Konto wurde gesperrt; der Sperrgrund enthält die dabei angegebenen Worte, falls vorhanden. Verantwortliche Person hat die Organisation verlassen, wurde vom Verzeichnis deaktiviert oder von einem Administrator gesperrt: Das Konto wurde wegen seiner verantwortlichen Person gesperrt. Vom Verzeichnis deaktiviert: Das Verzeichnis der Organisation (SCIM) hat den Benutzer deaktiviert oder gelöscht. Leer bei einer Sperre durch einen Administrator, deren Grund der Sperrgrund ist.",
+        options: {
+          service_account_suspended: "KI-Dienstkonto gesperrt",
+          owner_left: "Verantwortliche Person hat die Organisation verlassen",
+          owner_deactivated: "Verantwortliche Person vom Verzeichnis deaktiviert",
+          owner_banned: "Verantwortliche Person von einem Administrator gesperrt",
+          scim_deactivated: "Vom Verzeichnis deaktiviert"
+        }
+      },
       ban_expires: {
         label: "Sperre läuft ab",
         help: "Wenn gesetzt, wird die Sperre zu diesem Zeitpunkt automatisch aufgehoben."
@@ -719,7 +730,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       display_title: {
         label: "Titel",
-        help: "Datensatztitel: eine feste Bezeichnung (die Spalten für Kennung und Token sind intern und werden nie als Titel verwendet)"
+        help: "Datensatztitel: der Zeitpunkt, zu dem die Verifizierung abläuft (die Spalten für Kennung und Token sind intern und werden nie als Titel verwendet)"
       },
       created_at: {
         label: "Erstellt am"
@@ -2712,9 +2723,13 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         label: "Gruppen-Claim bearbeiten",
         params: {
           groupsClaim: {
-            label: "Gruppen-Claim",
-            helpText: "Der OIDC-Claim oder das SAML-Attribut, das die Gruppen des Benutzers enthält. Jede Anmeldung vergibt die diesen Gruppen zugeordneten Berechtigungssätze. Leer lassen, um ihn zu entfernen: Der Anbieter ordnet dann keine Gruppen zu.",
+            label: "Neuer Gruppen-Claim",
+            helpText: "Der OIDC-Claim oder das SAML-Attribut, das die Gruppen des Benutzers enthält. Jede Anmeldung vergibt die diesen Gruppen zugeordneten Berechtigungssätze. Leer lassen, um den gespeicherten Wert zu behalten.",
             placeholder: "groups"
+          },
+          removeGroupsClaim: {
+            label: "Gruppen-Claim entfernen",
+            helpText: "Der Anbieter ordnet dann keine Gruppen mehr zu, und bei der nächsten Anmeldung jedes Benutzers werden die Berechtigungssätze entfernt, die der Anbieter ihm aufgrund von Gruppen vergeben hat. Lassen Sie „Neuer Gruppen-Claim“ leer, wenn Sie dies einschalten."
           }
         },
         resultDialog: {
@@ -2723,6 +2738,11 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
           acknowledge: "Fertig",
           fields: {
             groupsClaim: "Gruppen-Claim"
+          }
+        },
+        preflight: {
+          fields: {
+            groupsClaim: "Gespeicherter Gruppen-Claim"
           }
         }
       },

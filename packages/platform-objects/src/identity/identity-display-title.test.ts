@@ -70,18 +70,23 @@ import { SysVerification } from './sys-verification.object.js';
  */
 const RETIRED_TITLE_TEMPLATES: Readonly<Record<string, string>> = {
   sys_account: '{provider_id} - {account_id}',
-  sys_business_unit_member: '{user_id} in {business_unit_id}',
+  // The member joins read '{user_id} in {…}', the two-factor title
+  // 'Two-factor for {user_id}' and the verification title the fixed word
+  // 'Verification'. A formula literal is no translatable leaf, so those English
+  // words reached every locale; each title is now built from values and marks
+  // alone (pinned in the locale-neutral describe below).
+  sys_business_unit_member: '{user_id} · {business_unit_id}',
   // The template read 'Invitation for {email}'. The title is now the address
   // alone: a formula literal is no translatable leaf, so the English prefix
   // reached every locale (pinned in the sys_invitation describe below).
   sys_invitation: '{email}',
   sys_member: '{user_id} ({role})',
-  sys_scim_group_member: '{scim_user_id} in {group_id}',
+  sys_scim_group_member: '{scim_user_id} · {group_id}',
   sys_scim_projection_grant: '{role} → {user_id}',
   sys_scim_subject: '{user_id}',
-  sys_team_member: '{user_id} in {team_id}',
-  sys_two_factor: 'Two-factor for {user_id}',
-  sys_verification: 'Verification',
+  sys_team_member: '{user_id} · {team_id}',
+  sys_two_factor: '{user_id}',
+  sys_verification: '{expires_at}',
 };
 
 type Row = Record<string, unknown>;
@@ -160,7 +165,7 @@ const FORMULA_CASES: Case[] = [
       user_id: { id: 'usr_Ab12', name: 'Ada Lovelace', email: 'ada@example.com' },
       business_unit_id: { id: 'bu_emea', name: 'EMEA Sales' },
     },
-    title: 'Ada Lovelace in EMEA Sales',
+    title: 'Ada Lovelace · EMEA Sales',
   },
   {
     schema: SysInvitation as unknown as Schema,
@@ -178,7 +183,7 @@ const FORMULA_CASES: Case[] = [
     // [#30454] Reads one hop through both lookups: the provisioned user's
     // `user_name` and the group's `display_name`, each its object's title.
     row: { id: 'sgm_2Lc6', scim_user_id: SCIM_ADA, group_id: SCIM_OPS },
-    title: 'ada.lovelace@idp.example in Operations',
+    title: 'ada.lovelace@idp.example · Operations',
   },
   {
     schema: SysScimProjectionGrant as unknown as Schema,
@@ -195,19 +200,19 @@ const FORMULA_CASES: Case[] = [
       user_id: { id: 'usr_Ab12', name: 'Ada Lovelace', email: 'ada@example.com' },
       team_id: { id: 'team_core', name: 'Core Platform' },
     },
-    title: 'Ada Lovelace in Core Platform',
+    title: 'Ada Lovelace · Core Platform',
   },
   {
     schema: SysTwoFactor as unknown as Schema,
     // [#30454] Reads one hop through `user_id`: the row carries the user.
     row: { id: 'tfa_6Gm5', user_id: ADA },
-    title: 'Two-factor for Ada Lovelace',
+    title: 'Ada Lovelace',
   },
   {
     schema: SysVerification as unknown as Schema,
-    row: { id: 'ver_1Jb9', identifier: 'ada@example.com', value: 'tok_redacted' },
-    // [#21197] A fixed label: both columns this row carries are `internal`.
-    title: 'Verification',
+    row: { id: 'ver_1Jb9', identifier: 'ada@example.com', value: 'tok_redacted', expires_at: '2026-12-22T10:15:00.000Z' },
+    // [#21197] The expiry instant: both other columns this row carries are `internal`.
+    title: '2026-12-22T10:15:00.000Z',
   },
 ];
 
@@ -243,7 +248,7 @@ describe('[#20059] identity objects resolve a real record title under ADR-0079 o
       .map(([name]) => name)
       .sort();
     expect(internal).toEqual(['identifier', 'value']);
-    const row = { id: 'ver_7Rk2', identifier: 'credential-shaped-identifier', value: 'credential-shaped-value' };
+    const row = { id: 'ver_7Rk2', identifier: 'credential-shaped-identifier', value: 'credential-shaped-value', expires_at: '2026-12-22T10:15:00.000Z' };
     const title = String(evaluateDisplayTitle(schema, row));
     for (const name of internal) expect(title).not.toContain(String(row[name as 'identifier' | 'value']));
     for (const name of internal) expect(renderTitleFormat(RETIRED_TITLE_TEMPLATES[schema.name], row)).not.toContain(String(row[name as 'identifier' | 'value']));
@@ -269,7 +274,7 @@ describe('[#20059] identity objects resolve a real record title under ADR-0079 o
 
     it('a user whose name is blank is titled by their email', () => {
       const row = { id: 'tmm_5Ef8', user_id: { id: 'usr_Cd34', name: '  ', email: 'grace@example.com' }, team_id: team };
-      expect(evaluateDisplayTitle(schema, row)).toBe('grace@example.com in Core Platform');
+      expect(evaluateDisplayTitle(schema, row)).toBe('grace@example.com · Core Platform');
     });
 
     it('a lookup that carries no related row leaves no title, never an id', () => {
@@ -294,6 +299,56 @@ describe('[#20059] identity objects resolve a real record title under ADR-0079 o
     const title = evaluateDisplayTitle(schema, { id: 'inv_4Qx1', email: 'li.lei@example.com', role: 'member' });
     expect(title).toBe('li.lei@example.com');
     expect(String(title)).not.toContain('Invitation for');
+  });
+
+  describe('the family built from English formula literals: no words a locale cannot translate', () => {
+    // A formula literal is no translatable leaf: whatever words it carries
+    // reach a zh-CN record page, lookup and recent item as they are written.
+    // The literals each title may still carry are marks, never words.
+    const LETTER = /\p{L}/u;
+    const FAMILY: ReadonlyArray<{ schema: Schema; row: Row; title: string; english: string }> = [
+      {
+        schema: SysTwoFactor as unknown as Schema,
+        row: { id: 'tfa_1Hn4', user_id: { id: 'usr_Ef56', name: '李雷', email: 'li.lei@example.com' } },
+        title: '李雷',
+        english: 'Two-factor for',
+      },
+      {
+        schema: SysVerification as unknown as Schema,
+        // A driver hands a datetime back as a Date or as ISO text; both read the same.
+        row: { id: 'ver_2Jp5', identifier: 'li.lei@example.com', value: 'tok_redacted', expires_at: new Date('2026-12-22T10:15:00.000Z') },
+        title: '2026-12-22T10:15:00.000Z',
+        english: 'Verification',
+      },
+      {
+        schema: SysTeamMember as unknown as Schema,
+        row: { id: 'tmm_7Kq6', user_id: { id: 'usr_Ef56', name: '李雷', email: 'li.lei@example.com' }, team_id: { id: 'team_fin', name: '财务组' } },
+        title: '李雷 · 财务组',
+        english: ' in ',
+      },
+      {
+        schema: SysBusinessUnitMember as unknown as Schema,
+        row: { id: 'bum_8Lr7', user_id: { id: 'usr_Ef56', name: '李雷', email: 'li.lei@example.com' }, business_unit_id: { id: 'bu_cn', name: '华东区' } },
+        title: '李雷 · 华东区',
+        english: ' in ',
+      },
+      {
+        schema: SysScimGroupMember as unknown as Schema,
+        row: { id: 'sgm_9Ms8', scim_user_id: { id: 'scu_Rz01', user_name: 'li.lei@idp.example' }, group_id: { id: 'scg_fin', display_name: '财务' } },
+        title: 'li.lei@idp.example · 财务',
+        english: ' in ',
+      },
+    ];
+
+    it.each(FAMILY.map((c) => [c.schema.name, c] as const))('%s', (_name, c) => {
+      const expression = c.schema.fields.display_title?.expression;
+      const source = String(typeof expression === 'string' ? expression : expression?.source);
+      const literals = [...source.matchAll(/'([^']*)'|"([^"]*)"/g)].map((m) => m[1] ?? m[2]);
+      for (const literal of literals) expect(literal).not.toMatch(LETTER);
+      const title = evaluateDisplayTitle(c.schema, c.row);
+      expect(title).toBe(c.title);
+      expect(String(title)).not.toContain(c.english);
+    });
   });
 
   it('sys_member: a row without a role is titled by its user alone', () => {
@@ -351,7 +406,7 @@ describe('[#30454] identity join objects are titled by the names their lookups p
     {
       schema: SysTwoFactor as unknown as Schema,
       reads: ['user_id.email', 'user_id.name'],
-      blankName: { row: { id: 'tfa_8Wx2', user_id: GRACE }, title: 'Two-factor for grace@example.com' },
+      blankName: { row: { id: 'tfa_8Wx2', user_id: GRACE }, title: 'grace@example.com' },
       unresolved: [{ id: 'tfa_8Wx2', user_id: 'usr_Ab12' }],
     },
     {

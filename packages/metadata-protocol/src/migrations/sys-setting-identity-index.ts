@@ -638,7 +638,7 @@ function reportDegradation(
             `every row that is not scope='user' — user_id is NULL there — so two tenant-scope rows for one ` +
             `(namespace, key, scope) in ONE organization can coexist ` +
             `and SettingsService has no defined answer for which one wins. The index needs a functional ` +
-            `key part, which this server refused (see the cause below): MySQL before 8.0.13 and MariaDB ` +
+            `key part, which this server does not have (see the cause below): MySQL before 8.0.13 and MariaDB ` +
             `have none, while MySQL 8.0.13 and later build it. Upgrade to MySQL 8.0.13+ (or run on ` +
             `PostgreSQL/SQLite) and run "os migrate apply" or restart for the guarantee, and meanwhile watch for duplicates with this ` +
             `MySQL statement: ${buildSysSettingDuplicateProbeSqlMysql()}`,

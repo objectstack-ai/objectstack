@@ -475,9 +475,8 @@ export class AutomationEngine implements IAutomationService {
         );
         this.connectorDoors = new ConnectorDoorsModule(
             options,
-            () => this.slots.readFlowSlots(),
+            () => this.slots,
             () => this.flows,
-            (name, callerPackageId) => this.slots.sharedFlowNameRefusal(name, callerPackageId),
         );
         this.dispatch = new DispatchModule(
             options,
@@ -2012,7 +2011,7 @@ export class AutomationEngine implements IAutomationService {
     }
 
     /**
-     * [#20790] Every credential the registered flow `name` holds, by class —
+     * [#20790] Every credential the flow `name` (or slot key) holds, by class —
      * a literal in its definition, or one the channel holds for one of its
      * credential positions. `[]` for an unknown name. The clone door's input:
      * a flow that holds any credential is never cloned in one step, because a
@@ -2061,7 +2060,7 @@ export class AutomationEngine implements IAutomationService {
      * the service contract's off-switch (`IAutomationService.toggleFlow`), so
      * a caller that reaches it any other way must get the same durable
      * semantics. A route-side write would leave every non-HTTP caller on the
-     * retired in-process-only behaviour.
+     * retired in-process-only behaviour. Switches take turns (`./flow-switch-order.ts`).
      *
      * ## Where the AUTHORITY gate is, and why it is not here
      *

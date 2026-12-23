@@ -26,7 +26,19 @@
  *  4. a request acts only on a run that waits on it: 409 before anything is
  *     written, and a recall still releases the record;
  *  5. the system's own doors, a deleted record's cancel and the SLA hand-off:
- *     a vote that lands first does not stop them, an outcome that does, does.
+ *     a vote that lands first does not stop them, an outcome that does, does;
+ *  6. [#43193] two co-signers whose calls both read the approver index before
+ *     either clears it: both get their answer and the run goes on exactly once,
+ *     through `decide` and through approval links; an index rebuild that meets
+ *     a row another call has taken out finishes.
+ *
+ * ## The dialect axis
+ *
+ * Pins 1 to 5 run on SQLite. Pin 6 also runs on PostgreSQL where
+ * `OS_TEST_POSTGRES_URL` is set, in a schema of its own, and is a named skip
+ * otherwise. No CI job provisions that variable for this package, so its
+ * PostgreSQL cell is red-capable and un-run in CI; the change that landed it
+ * carries its local PostgreSQL run.
  */
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -71,16 +83,17 @@ const MEMO = {
 };
 
 type Behavior = 'first_response' | 'unanimous';
+const flowOf = (behavior: Behavior, slate: readonly string[]) => `sign_off_${behavior}_${slate.length}`;
 const edge = (source: string, target: string, label?: string, type?: string) =>
   ({ id: `${source}_${target}`, source, target, ...(label ? { label } : {}), ...(type ? { type } : {}) });
-const signOff = (behavior: Behavior) => ({
-  name: `sign_off_${behavior}`, label: 'Sign-off', type: 'autolaunched',
+const signOff = (behavior: Behavior, slate: readonly string[] = ['ann', 'ben']) => ({
+  name: flowOf(behavior, slate), label: 'Sign-off', type: 'autolaunched',
   nodes: [
     { id: 'start', type: 'start', label: 'Start' },
     {
       id: 'step', type: 'approval', label: 'Step',
       config: {
-        approvers: [{ type: 'user', value: 'ann' }, { type: 'user', value: 'ben' }],
+        approvers: slate.map((value) => ({ type: 'user', value })),
         behavior, approvalStatusField: 'approval_status', maxRevisions: 3,
       },
     },
@@ -96,7 +109,8 @@ const signOff = (behavior: Behavior) => ({
   ],
 });
 
-type Write = { op: 'insert' | 'update'; object: string; data: any };
+/** `data` is what the write carries: a delete's is its `where`. */
+type Write = { op: 'insert' | 'update' | 'delete'; object: string; data: any };
 
 /**
  * The engine as the approval service reaches it, with one write held or
@@ -121,6 +135,12 @@ function gatedEngine(ql: ObjectQL) {
     get(target, key) {
       const member = target[key];
       if (typeof member !== 'function') return member;
+      if (key === 'delete') {
+        return async (object: string, options: any) => {
+          await before({ op: key, object, data: options?.where });
+          return await member.call(target, object, options);
+        };
+      }
       if (key !== 'insert' && key !== 'update') return member.bind(target);
       return async (object: string, data: any, options: any) => {
         const write: Write = { op: key, object, data };
@@ -164,17 +184,20 @@ let gate: ReturnType<typeof gatedEngine>;
 const errors: Array<{ message: string; meta: any }> = [];
 let records = 0;
 
-beforeAll(async () => {
-  dir = mkdtempSync(join(tmpdir(), 'approval-transition-'));
+type DriverConfig = ConstructorParameters<typeof SqlDriver>[0];
+const SQLITE = (): DriverConfig => ({
+  client: 'better-sqlite3', connection: { filename: join(dir, 'data.sqlite') }, useNullAsDefault: true,
+});
+
+/** The whole composition over one database: every fixture above is this boot's. */
+async function boot(config: DriverConfig) {
   kernel = new ObjectKernel({ logger: { level: 'silent' } } as any);
   await kernel.use(new ObjectQLPlugin());
   await kernel.use(new AutomationServicePlugin());
   await kernel.bootstrap();
   ql = kernel.getService<ObjectQL>('objectql');
   automation = kernel.getService<AutomationEngine>('automation');
-  const driver = new SqlDriver({
-    client: 'better-sqlite3', connection: { filename: join(dir, 'data.sqlite') }, useNullAsDefault: true,
-  });
+  const driver = new SqlDriver(config);
   await driver.connect();
   ql.registerDriver(driver, true);
   for (const def of [MEMO, SysApprovalRequest, SysApprovalAction, SysApprovalApprover, SysApprovalDelegation, SysApprovalToken]) {
@@ -205,9 +228,14 @@ beforeAll(async () => {
       return { success: true };
     },
   });
-  for (const behavior of ['first_response', 'unanimous'] as const) {
-    automation.registerFlow(`sign_off_${behavior}`, signOff(behavior) as any);
+  for (const flow of [signOff('first_response'), signOff('unanimous'), signOff('unanimous', ['ann', 'ben', 'cat'])]) {
+    automation.registerFlow(flow.name, flow as any);
   }
+}
+
+beforeAll(async () => {
+  dir = mkdtempSync(join(tmpdir(), 'approval-transition-'));
+  await boot(SQLITE());
 }, 60_000);
 
 afterAll(async () => {
@@ -220,12 +248,12 @@ beforeEach(() => {
   errors.length = 0;
 });
 
-/** A record whose sign-off waits on `ann` and `ben`. */
-async function opened(behavior: Behavior): Promise<{ memo: string; request: string; run: string }> {
+/** A record whose sign-off waits on `slate`. */
+async function opened(behavior: Behavior, slate: readonly string[] = ['ann', 'ben']): Promise<{ memo: string; request: string; run: string }> {
   const memo = `memo_${++records}`;
   await ql.insert('crm_memo', { id: memo, name: memo, organization_id: ORG }, { context: { ...SYS, tenantId: ORG } as any });
   const [record] = await ql.find('crm_memo', { where: { id: memo }, context: SYS }) as any[];
-  await automation.execute(`sign_off_${behavior}`, { object: 'crm_memo', record, userId: 'owner' } as any);
+  await automation.execute(flowOf(behavior, slate), { object: 'crm_memo', record, userId: 'owner' } as any);
   const [request] = await ql.find('sys_approval_request', { where: { record_id: memo }, context: SYS }) as any[];
   return { memo, request: request.id, run: request.flow_run_id };
 }
@@ -554,3 +582,103 @@ describe('[#42744] the system’s own doors', () => {
     expect(await told(at)).toEqual({ ...OUTCOMES.approved, timeline: ['approve', 'escalate'] });
   });
 });
+
+const PG_SCHEMA = `cosign_43193_${process.pid}_${Date.now().toString(36)}`;
+const PG_URL = process.env.OS_TEST_POSTGRES_URL;
+const CELLS: Array<{ dialect: string; config?: DriverConfig }> = [
+  { dialect: 'sqlite' },
+  { dialect: 'postgres', config: { client: 'pg', connection: PG_URL ?? '', searchPath: [PG_SCHEMA] } },
+];
+
+for (const { dialect, config } of CELLS) {
+  // The SQLite cell runs on the boot the file already has.
+  describe.skipIf(config && !PG_URL)(`[#43193] two co-signers clear the approver index at once · ${dialect}`, () => {
+    if (config) {
+      let sqlite: ObjectKernel;
+      const schema = async (statement: string) => {
+        const admin = new SqlDriver({ client: 'pg', connection: PG_URL! });
+        await admin.connect();
+        try { await admin.execute(statement); } finally { await admin.disconnect(); }
+      };
+      beforeAll(async () => {
+        sqlite = kernel;
+        await schema(`CREATE SCHEMA "${PG_SCHEMA}"`);
+        await boot(config);
+      }, 60_000);
+      afterAll(async () => {
+        await kernel.shutdown();
+        kernel = sqlite;
+        await schema(`DROP SCHEMA "${PG_SCHEMA}" CASCADE`);
+      });
+    }
+
+    const clearsIndex = (w: Write) => w.op === 'delete' && w.object === 'sys_approval_approver';
+    const throughDecide = (id: string, who: string) =>
+      svc.decide(id, { decision: 'approve', actorId: who }, as(who)).then(({ request }) => request.status);
+    /** The links are minted before the calls meet, as an e-mail carries them. */
+    const throughLinks = async (id: string, first: string, last: string) => {
+      const link = new Map<string, string>();
+      for (const who of [first, last]) link.set(who, (await svc.issueActionTokens(id, who)).approve);
+      return async (_id: string, who: string) => {
+        const out = await svc.redeemActionToken(link.get(who)!);
+        return out.ok ? out.request.status : out.reason;
+      };
+    };
+
+    /**
+     * `ann` votes and `ben`'s vote completes the step. Each call is stopped at
+     * its first delete on the index, so both have read the rows before either
+     * takes one out. `goesOn` clears the index and finishes, then the other.
+     */
+    async function bothReadTheIndex(id: string, vote: (id: string, who: string) => Promise<unknown>, goesOn: 'ann' | 'ben') {
+      const calls: Record<string, { answer: Promise<Answer>; release: () => void }> = {};
+      for (const who of ['ann', 'ben']) {
+        const stop = gate.hold(clearsIndex);
+        const answer = answered(vote(id, who));
+        const arrived = await Promise.race([stop.at.then(() => 'at the index'), answer]);
+        expect(arrived, `${who} never reached the index`).toBe('at the index');
+        calls[who] = { answer, release: stop.release };
+      }
+      calls[goesOn].release();
+      await calls[goesOn].answer;
+      const other = goesOn === 'ann' ? 'ben' : 'ann';
+      calls[other].release();
+      return { ann: await calls.ann.answer, ben: await calls.ben.answer };
+    }
+
+    for (const door of ['decide', 'approval links'] as const) {
+      for (const goesOn of ['ann', 'ben'] as const) {
+        for (const slate of [['ann', 'ben'], ['ann', 'ben', 'cat']]) {
+          it(`${door}, ${slate.length === 2 ? 'both of two' : 'the last two of three'}, ${goesOn} clears first: both are answered and the run goes on once`, async () => {
+            const at = await opened('unanimous', slate);
+            if (slate.includes('cat')) await throughDecide(at.request, 'cat');
+            const vote = door === 'decide' ? throughDecide : await throughLinks(at.request, 'ann', 'ben');
+            const answers = await bothReadTheIndex(at.request, vote, goesOn);
+            expect(answers).toMatchObject({ ann: { ok: true }, ben: { ok: true, value: 'approved' } });
+            // The flow's mark appends, so one `>yes` says the branch ran once.
+            expect(await told(at)).toEqual({ ...OUTCOMES.approved, timeline: slate.map(() => 'approve') });
+            expect(errors).toEqual([]);
+          });
+        }
+      }
+    }
+
+    it('an index rebuild that meets a row already gone finishes, and drops the rest it has to', async () => {
+      const at = await opened('unanimous');
+      const orphans = ['orphan_1', 'orphan_2'];
+      // Read by the rebuild as rows no pending request asks for.
+      for (const id of orphans) {
+        await ql.insert('sys_approval_approver', { id, request_id: 'areq_gone', approver: 'ann', organization_id: ORG }, { context: SYS });
+      }
+      const stop = gate.hold(clearsIndex);
+      const rebuild = answered(svc.rebuildApproverIndex());
+      await Promise.race([stop.at, rebuild]);
+      // Another process that starts at the same moment has taken the row out.
+      await ql.delete('sys_approval_approver', { where: { id: { $in: orphans.slice(0, 1) } }, multi: true, context: SYS });
+      stop.release();
+      expect(await rebuild).toMatchObject({ ok: true });
+      expect(await ql.find('sys_approval_approver', { where: { request_id: 'areq_gone' }, context: SYS })).toEqual([]);
+      expect((await told(at)).index).toEqual(['ann', 'ben']);
+    });
+  });
+}

@@ -50,7 +50,9 @@
  *
  * A row whose value for a key field is an object or an array fails
  * `NON_SCALAR_MATCH_KEY` and is never matched or created (ruling 7792937708
- * on #39764), as at the import door.
+ * on #39764), as at the import door. So does one whose key lost its digits to
+ * a number, with `INEXACT_MATCH_KEY` (#42994): rounded, it would match another
+ * record.
  *
  * Lives beside `protocol-batch-data.ts` rather than inside it: that file is
  * over 1,000 lines, so a new concern goes into a sibling module and the loop
@@ -58,7 +60,7 @@
  */
 
 import {
-    findExisting, keySetOf, matchKeySetsOf, matchRowRefusal, matchScopeOf, multiValueMatchKeyRefusal,
+    findExisting, inexactKeyFields, inexactKeyRefusal, keySetOf, matchKeySetsOf, matchRowRefusal, matchScopeOf, multiValueMatchKeyRefusal,
     rowsSharingKey, type MatchKeyFieldMeta,
 } from '@objectstack/core';
 import type { BatchUpdateRequest } from '@objectstack/spec/api';
@@ -238,7 +240,11 @@ export function planMatchFieldsUpsert(args: {
     };
     return {
         keySets,
-        sharing: rowsSharingKey(records.map((r) => r?.data ?? undefined), keySets),
+        sharing: rowsSharingKey(
+            records.map((r) => r?.data ?? undefined),
+            keySets,
+            records.map((r) => (r?.data ? inexactKeyFields(keySets, r.data as Record<string, unknown>, fields) : undefined)),
+        ),
         fieldLabel,
     };
 }
@@ -275,10 +281,12 @@ export async function matchFieldsUpsertArm(args: {
     }
     const data = (record.data ?? {}) as Record<string, unknown>;
     const locale = typeof context?.locale === 'string' ? context.locale : undefined;
-    const { match, keySet, nonScalarFields } = await findExisting({
+    const declared = declaredFields(batchSchema) ?? {};
+    const { match, keySet, nonScalarFields, inexactFields } = await findExisting({
         keySets: plan.keySets,
         data,
         scope: keySetOf(plan.keySets, data) ? matchScopeOf(batchSchema, context) : null,
+        inexactFields: inexactKeyFields(plan.keySets, data, declared),
         read: async (where, limit) => {
             const options: Record<string, unknown> = { where, limit };
             if (context !== undefined) options.context = context;
@@ -293,6 +301,13 @@ export async function matchFieldsUpsertArm(args: {
         const fields = nonScalarFields ?? [];
         throw matchRowRefusal('NON_SCALAR_MATCH_KEY', renderValidationMessage(
             { messageKey: 'import_non_scalar_match_key', label: fields.map(plan.fieldLabel).join(', '), field: fields.join(', ') },
+            { locale },
+        ));
+    }
+    if (match === 'inexact') {
+        const { messageKey, fields } = inexactKeyRefusal(inexactFields ?? [], (f) => declared[f]?.type);
+        throw matchRowRefusal('INEXACT_MATCH_KEY', renderValidationMessage(
+            { messageKey, label: fields.map(plan.fieldLabel).join(', '), field: fields.join(', ') },
             { locale },
         ));
     }

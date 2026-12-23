@@ -1,7 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createServer, type Server } from 'node:http';
+import { createServer, type IncomingHttpHeaders, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { MessagingService, MemoryHttpOutbox, HttpDispatcher } from '@objectstack/service-messaging';
 import { createEgressGuard, createEnvEgressPolicy, type EgressContext, type EgressGuard } from '@objectstack/core/egress';
@@ -20,17 +20,19 @@ import { registerHttpNodes } from './http-nodes.js';
 let server: Server;
 let port: number;
 let hits: string[] = [];
+let received: Array<{ host: string; headers: IncomingHttpHeaders }> = [];
 
 beforeAll(async () => {
     server = createServer((req, res) => {
         hits.push(`${req.headers.host} ${req.url}`);
+        received.push({ host: (req.headers.host ?? '').split(':')[0]!, headers: req.headers });
         const m = /^\/redirect\?to=(.+)$/.exec(req.url ?? '');
         if (m) {
             res.writeHead(302, { location: decodeURIComponent(m[1]!) });
             res.end();
             return;
         }
-        res.writeHead(200, { 'content-type': 'application/json' });
+        res.writeHead(req.url === '/signed-only' && !req.headers['x-objectstack-signature'] ? 401 : 200, { 'content-type': 'application/json' });
         res.end('{"inside":true}');
     });
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -43,6 +45,7 @@ afterAll(async () => {
 
 beforeEach(() => {
     hits = [];
+    received = [];
 });
 
 afterEach(() => {
@@ -155,12 +158,45 @@ describe('CONTROL: an allowed target answers, and a redirect between allowed tar
     });
 });
 
+const custom = ['authorization', 'x-api-key', 'x-objectstack-signature'];
+const customAt = (i: number) => [received[i]!.host, custom.filter((name) => received[i]!.headers[name] !== undefined)];
+const signedCall = (to: string) => ({
+    url: `http://hooks.example:${port}/redirect?to=${encodeURIComponent(to)}`,
+    headers: { Authorization: 'Bearer t-1', 'X-Api-Key': 'k-1', Accept: 'application/json' },
+    signingSecret: 's-1',
+});
+
+describe("the node's headers and signature go only to the origin its url names", () => {
+    it('a redirect to another origin is sent neither, and is still followed', async () => {
+        const result = await run(engineWith({ egress: guardFor('hooks.example,second.example') }), signedCall(`http://second.example:${port}/landed`));
+        expect(result.success).toBe(true);
+        expect([customAt(0), customAt(1)]).toEqual([['hooks.example', custom], ['second.example', []]]);
+        expect(received[1]!.headers.accept).toBe('application/json');
+    });
+
+    it('CONTROL: a redirect within the origin is sent both', async () => {
+        const result = await run(engineWith({ egress: guardFor('hooks.example') }), signedCall('/signed-only'));
+        expect(result.success).toBe(true);
+        expect([customAt(0), customAt(1)]).toEqual([['hooks.example', custom], ['hooks.example', custom]]);
+    });
+
+    it('a failure status answered after such a redirect names both origins and the remedy, and no path', async () => {
+        const result = await run(engineWith({ egress: guardFor('hooks.example,second.example') }), signedCall(`http://second.example:${port}/signed-only`));
+        expect(result.success).toBe(false);
+        expect(result.error).toContain(
+            `HTTP 401 from http://second.example:${port}, reached by a redirect from http://hooks.example:${port}. `,
+        );
+        expect(result.error).toContain('set the url to the final address');
+        expect(result.error).not.toContain('signed-only');
+    });
+});
+
 describe('the durable arm refuses through the outbox', () => {
-    function outboxStack() {
+    function outboxStack(egress?: EgressGuard) {
         const outbox = new MemoryHttpOutbox();
         const messaging = new MessagingService({ logger: silentLogger() });
         messaging.setHttpOutbox(outbox);
-        const dispatcher = new HttpDispatcher({ nodeId: 'egress-test', outbox, partitionCount: 1, intervalMs: 10_000, logger: silentLogger() });
+        const dispatcher = new HttpDispatcher({ nodeId: 'egress-test', outbox, partitionCount: 1, intervalMs: 10_000, logger: silentLogger(), egress });
         return { outbox, dispatcher, engine: engineWith({ messaging }) };
     }
 
@@ -184,5 +220,13 @@ describe('the durable arm refuses through the outbox', () => {
         const [row] = await outbox.list();
         expect(row!.status).toBe('success');
         expect(hits).toHaveLength(1);
+    });
+
+    it('a durable callout redirected to another origin is not sent its headers or signature there', async () => {
+        const { outbox, dispatcher, engine } = outboxStack(guardFor('hooks.example,second.example'));
+        await run(engine, { ...signedCall(`http://second.example:${port}/landed`), durable: true, body: { a: 1 } });
+        await dispatcher.tick();
+        expect((await outbox.list())[0]!.status).toBe('success');
+        expect([customAt(0), customAt(1)]).toEqual([['hooks.example', custom], ['second.example', []]]);
     });
 });

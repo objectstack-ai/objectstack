@@ -44,6 +44,17 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       ban_reason: {
         label: "Ban Reason"
       },
+      ban_cause: {
+        label: "Ban Cause",
+        help: "Why the platform disabled this user, when it did. AI service account suspended: the account was suspended, and the ban reason holds the words it was suspended with, if any. Accountable owner left the organization, deactivated by the directory, or banned by an administrator: the account was suspended because of its accountable owner. Deactivated by the directory: the organization's directory (SCIM) deactivated or deleted the user. Empty for a ban an administrator placed, whose reason is the ban reason.",
+        options: {
+          service_account_suspended: "AI service account suspended",
+          owner_left: "Accountable owner left the organization",
+          owner_deactivated: "Accountable owner deactivated by the directory",
+          owner_banned: "Accountable owner banned by an administrator",
+          scim_deactivated: "Deactivated by the directory"
+        }
+      },
       ban_expires: {
         label: "Ban Expires",
         help: "When set, the ban auto-clears at this time."
@@ -719,7 +730,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       display_title: {
         label: "Title",
-        help: "Record title: a fixed label (the identifier and token columns are internal and never titled)"
+        help: "Record title: when the verification expires (the identifier and token columns are internal and never titled)"
       },
       created_at: {
         label: "Created At"
@@ -2712,9 +2723,13 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
         label: "Edit Groups Claim",
         params: {
           groupsClaim: {
-            label: "Groups claim",
-            helpText: "The OIDC claim or SAML attribute that carries the user’s groups. Each sign-in grants the permission sets mapped to those groups. Leave blank to remove it: the provider then maps no groups.",
+            label: "New groups claim",
+            helpText: "The OIDC claim or SAML attribute that carries the user’s groups. Each sign-in grants the permission sets mapped to those groups. Leave blank to keep the stored one.",
             placeholder: "groups"
+          },
+          removeGroupsClaim: {
+            label: "Remove the groups claim",
+            helpText: "The provider then maps no groups, and each user’s next sign-in removes the permission sets it granted them from groups. Leave “New groups claim” blank with this on."
           }
         },
         resultDialog: {
@@ -2723,6 +2738,11 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
           acknowledge: "Done",
           fields: {
             groupsClaim: "Groups claim"
+          }
+        },
+        preflight: {
+          fields: {
+            groupsClaim: "Stored groups claim"
           }
         }
       },

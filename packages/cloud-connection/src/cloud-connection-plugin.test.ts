@@ -46,12 +46,12 @@ function makeCtx(opts: {
     };
 }
 
-function makeC(url: string, body?: any) {
+function makeC(url: string, body?: any, acceptLanguage?: string) {
     const json = vi.fn((payload: any, status?: number) => ({ payload, status: status ?? 200 }));
     return {
         req: {
             url,
-            raw: new Request(url),
+            raw: new Request(url, acceptLanguage ? { headers: { 'Accept-Language': acceptLanguage } } : {}),
             json: async () => body ?? {},
         },
         json,
@@ -220,7 +220,7 @@ describe('multi-tenant mode (env-registry + per-env kernel auth)', () => {
 
     // ── [#30964, cloud#3624 ruling A] the install mode and the installing user, forwarded ──
 
-    async function installWith(body: Record<string, unknown>, userId = 'user-1') {
+    async function installWith(body: Record<string, unknown>, userId = 'user-1', acceptLanguage?: string) {
         const rawApp = makeRawApp();
         const { ctx, fireKernelReady } = makeCtx({ rawApp, services: mtServices(userId) });
         const fetchSpy = vi.fn(async (_url: string, _init?: RequestInit) => new Response(JSON.stringify({ success: true, data: { installed: true } }), { status: 200 }));
@@ -228,7 +228,7 @@ describe('multi-tenant mode (env-registry + per-env kernel auth)', () => {
         await new CloudConnectionPlugin({ controlPlaneUrl: 'http://cloud.test', controlPlaneApiKey: 'svc-key' }).start(ctx as any);
         await fireKernelReady();
         const res = await rawApp.routes.get('POST /api/v1/cloud-connection/install')!(
-            makeC('https://t1.example.com/api/v1/cloud-connection/install', body),
+            makeC('https://t1.example.com/api/v1/cloud-connection/install', body, acceptLanguage),
         );
         const sent = fetchSpy.mock.calls[0] ? JSON.parse((fetchSpy.mock.calls[0][1] as any).body) : undefined;
         return { res, fetchSpy, sent };
@@ -245,6 +245,18 @@ describe('multi-tenant mode (env-registry + per-env kernel auth)', () => {
         }
         const managed = await installWith({ package_id: 'pkg_1', install_mode: 'managed' });
         expect(managed.sent.params).toMatchObject({ install_mode: 'managed', installer_user_id: 'user-1' });
+    });
+
+    it('[#42711] install forwards the reader\'s language to the control plane, and none when the request names none', async () => {
+        const language = async (asked?: string) => {
+            const { fetchSpy, sent } = await installWith({ package_id: 'pkg_1' }, 'user-1', asked);
+            // A header only: the control plane's body contract is unchanged.
+            expect(sent.params).not.toHaveProperty('locale');
+            return new Headers(fetchSpy.mock.calls[0][1]?.headers).get('accept-language');
+        };
+        expect(await language('zh-CN,zh;q=0.9,en;q=0.8')).toBe('zh-CN');
+        expect(await language('*')).toBeNull();
+        expect(await language()).toBeNull();
     });
 
     it('install forwards the admitted session\'s user as `installer_user_id`, never one the body names', async () => {

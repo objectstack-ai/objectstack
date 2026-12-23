@@ -21,7 +21,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, cleanup, waitFor, act } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent, waitFor, act } from '@testing-library/react';
 import type { DashboardComponentSchema } from '@object-ui/types';
 // Side-effect imports at MODULE scope (ui/AGENTS.md flaky-test rule): the
 // `provider: 'object'` table case draws `object-data-table`, registered here.
@@ -56,6 +56,9 @@ const PROJECT_SCHEMA = {
     },
     team_members: { type: 'user', label: 'Team Members', multiple: true },
     status: { type: 'select', label: 'Status' },
+    budget: { type: 'currency', label: 'Budget' },
+    due_on: { type: 'date', label: 'Due' },
+    archived: { type: 'boolean', label: 'Archived' },
   },
 };
 
@@ -209,5 +212,98 @@ describe('DashboardRenderer: a global filter bound to a multi-value field (objec
     );
     expect(find.mock.calls.map((c) => (c[1] as { $filter?: unknown })?.$filter)).not.toContainEqual({ labels: 'frontend' });
     expect(source.getDataset).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * objectstack#43067 — a global filter that declares no `type` takes its control
+ * and its lowering from the field it is bound to.
+ */
+describe('DashboardRenderer: a global filter that declares no type (objectstack#43067)', () => {
+  const untyped = (
+    filter: { field: string; defaultValue?: string | number },
+    widgets?: DashboardComponentSchema['widgets'],
+  ) => fixtureDashboard(undefined, { globalFilters: [{ name: 'f', ...filter }], ...(widgets ? { widgets } : {}) });
+
+  it('on a number field draws a number input and sends the number', async () => {
+    const source = makeSource();
+    render(<DashboardRenderer schema={untyped({ field: 'budget' })} dataSource={source} />);
+    const input = await screen.findByTestId('dashboard-filter-f');
+    expect(input).toHaveAttribute('type', 'number');
+    fireEvent.change(input, { target: { value: '5' } });
+    fireEvent.blur(input);
+    await waitFor(() => expect(runtimeFilters(source.queryDataset, 'project_metrics')).toContainEqual({ budget: 5 }));
+    expect(runtimeFilters(source.queryDataset, 'project_metrics')).toEqual([undefined, { budget: 5 }]);
+  });
+
+  it('on a date field draws the date-range control and sends its default as a range', async () => {
+    const source = makeSource();
+    render(<DashboardRenderer schema={untyped({ field: 'due_on', defaultValue: 'last_7_days' })} dataSource={source} />);
+    await waitFor(() =>
+      expect(runtimeFilters(source.queryDataset, 'project_metrics')).toEqual([
+        { due_on: { $gte: expect.any(String), $lte: expect.any(String) } },
+      ]),
+    );
+    expect(screen.getByRole('combobox')).toHaveTextContent('last 7 days');
+    // The default is the pristine state: nothing to reset.
+    expect(screen.queryByRole('button', { name: 'Reset' })).not.toBeInTheDocument();
+  });
+
+  it('on a boolean field draws a select, empty until picked', async () => {
+    const source = makeSource();
+    render(<DashboardRenderer schema={untyped({ field: 'archived' })} dataSource={source} />);
+    expect(await screen.findByRole('combobox')).toHaveTextContent('f: All');
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+  });
+
+  it('draws no control and sends no query for its value until the field definition arrives', async () => {
+    let answerDataset!: (value: unknown) => void;
+    const source = makeSource({
+      getDataset: vi.fn(() => new Promise((resolve) => { answerDataset = resolve; })),
+    });
+    render(<DashboardRenderer schema={untyped({ field: 'budget', defaultValue: '5' })} dataSource={source} />);
+    expect(await screen.findByTestId('dashboard-widget-filter-pending')).toBeInTheDocument();
+    expect(screen.getByTestId('dashboard-filter-f-pending')).toBeInTheDocument();
+    expect(screen.queryByTestId('dashboard-filter-f')).not.toBeInTheDocument();
+    expect(source.queryDataset).not.toHaveBeenCalled();
+
+    await act(async () => {
+      answerDataset({ name: 'project_metrics', label: 'Project Metrics', object: 'project' });
+    });
+    await waitFor(() => expect(runtimeFilters(source.queryDataset, 'project_metrics')).toEqual([{ budget: 5 }]));
+    expect(screen.getByTestId('dashboard-filter-f')).toHaveValue(5);
+  });
+
+  it('on a text field stays a text input that sends $contains', async () => {
+    const source = makeSource();
+    render(<DashboardRenderer schema={untyped({ field: 'name', defaultValue: 'apo' })} dataSource={source} />);
+    await waitFor(() =>
+      expect(runtimeFilters(source.queryDataset, 'project_metrics')).toEqual([{ name: { $contains: 'apo' } }]),
+    );
+    expect(screen.getByTestId('dashboard-filter-f')).toHaveAttribute('type', 'text');
+  });
+
+  it('a widget re-targeted onto a field of another class compares that field', async () => {
+    const source = makeSource();
+    const schema = untyped({ field: 'name', defaultValue: '5' }, [
+      { id: 'w1', type: 'bar', dataset: 'project_metrics', values: ['project_count'] },
+      { id: 'w2', type: 'bar', dataset: 'project_metrics', values: ['project_count'], filterBindings: { f: 'budget' } },
+    ]);
+    render(<DashboardRenderer schema={schema} dataSource={source} />);
+    await waitFor(() => expect(runtimeFilters(source.queryDataset, 'project_metrics')).toHaveLength(2));
+    expect(runtimeFilters(source.queryDataset, 'project_metrics')).toEqual(
+      expect.arrayContaining([{ name: { $contains: '5' } }, { budget: 5 }]),
+    );
+    expect(screen.getByTestId('dashboard-filter-f')).toHaveAttribute('type', 'text');
+  });
+
+  it('a data source that cannot read the definition keeps the text filter and says so, naming the filter', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const source = makeSource({ getDataset: undefined });
+    render(<DashboardRenderer schema={untyped({ field: 'budget', defaultValue: '5' })} dataSource={source} />);
+    await waitFor(() =>
+      expect(runtimeFilters(source.queryDataset, 'project_metrics')).toContainEqual({ budget: { $contains: '5' } }),
+    );
+    expect(warn.mock.calls.map((c) => String(c[0])).filter((l) => l.includes('"f"'))).toHaveLength(1);
   });
 });

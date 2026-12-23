@@ -352,3 +352,107 @@ describe('create mode is unchanged (control)', () => {
     ]);
   });
 });
+
+/**
+ * objectstack#42729 — the batch carries each record's version, so a stale save
+ * of a form with child rows is refused instead of overwriting a newer one.
+ * The double refuses the way the server's `/batch` does: one 409
+ * CONCURRENT_UPDATE for the whole batch, its body (the client's `details`)
+ * naming the refused operation and the record's current version.
+ */
+describe('a master-detail edit save carries each record\'s version, and a stale one opens the conflict dialog (objectstack#42729)', () => {
+  const PARENT_READ = '2026-01-01T00:00:00.000Z';
+  const LINE_READ = '2026-01-01T00:00:01.000Z';
+  const THEIRS = '2026-01-02T00:00:00.000Z';
+
+  const conflict = (index: number, object: string) => Object.assign(new Error('Record was modified by another user'), {
+    code: 'CONCURRENT_UPDATE',
+    httpStatus: 409,
+    details: { code: 'CONCURRENT_UPDATE', currentVersion: THEIRS, failedOperation: { index, object } },
+  });
+
+  function renderVersioned(batchTransaction: any) {
+    return renderForm({
+      batchTransaction,
+      lines: [{ id: 'L1', qty: 1, po: 'po1', updated_at: LINE_READ }],
+      ds: { findOne: vi.fn().mockResolvedValue({ id: 'po1', ref: 'PO-1', updated_at: PARENT_READ }) },
+    });
+  }
+
+  const refInput = (container: HTMLElement) => container.querySelector('input[name="ref"]') as HTMLInputElement;
+  const opsOf = (batch: any, n: number): Op[] => batch.mock.calls[n][0];
+
+  it('the parent is stale: the dialog opens, nothing is reported saved, and Overwrite resends with the version the 409 named', async () => {
+    const echo = echoBatch();
+    const batch = vi.fn(async (ops: Op[]) => {
+      if (batch.mock.calls.length === 1) throw conflict(0, 'po');
+      return echo(ops);
+    });
+    const { container, onSuccess, onError } = renderVersioned(batch);
+    await ready(container, 'edit', 1);
+
+    await change(refInput(container), 'PO-2');
+    await change(qtyInputs()[0], '9');
+    await act(async () => { fireEvent.click(saveButton()); });
+    await waitFor(() => expect(batch).toHaveBeenCalledTimes(1));
+    expect(opsOf(batch, 0)).toEqual([
+      { object: 'po', action: 'update', id: 'po1', data: { ref: 'PO-2' }, expectedVersion: PARENT_READ },
+      { object: 'po_line', action: 'update', id: 'L1', data: { qty: 9 }, expectedVersion: LINE_READ },
+    ]);
+
+    await waitFor(() => expect(screen.getByText('Save conflict')).toBeTruthy());
+    expect(onSuccess).not.toHaveBeenCalled();
+    expect(onError).not.toHaveBeenCalled();
+
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Overwrite' })); });
+    await waitFor(() => expect(batch).toHaveBeenCalledTimes(2));
+    expect(opsOf(batch, 1)).toEqual([
+      { object: 'po', action: 'update', id: 'po1', data: { ref: 'PO-2' }, expectedVersion: THEIRS },
+      { object: 'po_line', action: 'update', id: 'L1', data: { qty: 9 }, expectedVersion: LINE_READ },
+    ]);
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
+  });
+
+  it('a child row is stale: Keep editing writes nothing more, keeps the draft, and re-arms Save', async () => {
+    const batch = vi.fn(async () => { throw conflict(1, 'po_line'); });
+    const { container, onSuccess, onError } = renderVersioned(batch);
+    await ready(container, 'edit', 1);
+
+    await change(qtyInputs()[0], '9');
+    await act(async () => { fireEvent.click(saveButton()); });
+    await waitFor(() => expect(screen.getByText('Save conflict')).toBeTruthy());
+    expect(opsOf(batch, 0)[1]).toEqual(
+      { object: 'po_line', action: 'update', id: 'L1', data: { qty: 9 }, expectedVersion: LINE_READ },
+    );
+
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Keep editing' })); });
+    await waitFor(() => expect(screen.queryByText('Save conflict')).toBeNull());
+    expect(batch).toHaveBeenCalledTimes(1);
+    expect(onSuccess).not.toHaveBeenCalled();
+    expect(onError).not.toHaveBeenCalled();
+    expect(qtyInputs()[0].value).toBe('9');
+    await waitFor(() => expect(saveButton().disabled).toBe(false));
+  });
+
+  it('a form that stays open sends the version its own last save returned, not the first read', async () => {
+    let n = 0;
+    const batch = vi.fn(async (ops: Op[]) => ({
+      results: ops.map((op) => ({ id: op.id, ...op.data, updated_at: `2026-03-0${++n}T00:00:00.000Z` })),
+    }));
+    const { container, onSuccess } = renderVersioned(batch);
+    await ready(container, 'edit', 1);
+
+    await change(qtyInputs()[0], '2');
+    await save(() => batch.mock.calls.length);
+    expect(onSuccess).toHaveBeenCalledTimes(1);
+    const firstEcho = await batch.mock.results[0].value;
+
+    await change(qtyInputs()[0], '3');
+    await save(() => batch.mock.calls.length);
+    const second = opsOf(batch, 1);
+    expect(second[0]).toMatchObject({ object: 'po', expectedVersion: firstEcho.results[0].updated_at });
+    expect(second[1]).toEqual(
+      { object: 'po_line', action: 'update', id: 'L1', data: { qty: 3 }, expectedVersion: firstEcho.results[1].updated_at },
+    );
+  });
+});

@@ -66,6 +66,18 @@ export const RETIRED_GENERATED_INDEXES: readonly RetiredGeneratedIndex[] = Objec
       "the rule's organization became the platform's tenant column, which the platform indexes only on a deployment " +
       'that walls organizations apart, and this one does not',
   },
+  {
+    // plugin-audit's amendment ledger keys one chain by `(sealed_object,
+    // chain_key)` since. MySQL and MariaDB refuse the three-column key in
+    // utf8mb4 (3,076 bytes against a limit of 3,072), so the databases that
+    // have this index are mostly on other servers.
+    table: 'sys_audit_amendment',
+    indexName: 'idx_sys_audit_amendment_sealed_object_chain_key_kind',
+    columns: ['sealed_object', 'chain_key', 'kind'],
+    unique: false,
+    retiredIn: '19.1',
+    why: 'an index on its first two columns takes its place, because MySQL and MariaDB cannot build the three-column one',
+  },
 ]);
 
 /**

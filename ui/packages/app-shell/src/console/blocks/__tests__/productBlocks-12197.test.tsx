@@ -499,6 +499,19 @@ describe('hero avatar', () => {
     expect(screen.getByTestId('hero-avatar').firstElementChild!.className).toContain(launcherTileColorClasses('acme corp'));
   });
 
+  it('is a circle by default, and a rounded square, letters included, when the shape is square', () => {
+    const corners = (avatar: Record<string, unknown>) => {
+      const { unmount } = renderBlock({ type: 'hero', properties: { title: 'Acme', avatar: { name: 'Acme', ...avatar } } });
+      const root = screen.getByTestId('hero-avatar');
+      const drawn = [root, root.firstElementChild!].map((el) => el.className.split(' ').filter((c) => c.startsWith('rounded')));
+      unmount();
+      return drawn;
+    };
+    expect(corners({})).toEqual([['rounded-full'], ['rounded-full']]);
+    expect(corners({ shape: 'circle' })).toEqual([['rounded-full'], ['rounded-full']]);
+    expect(corners({ shape: 'square' })).toEqual([['rounded-md'], ['rounded-md']]);
+  });
+
   it('draws no avatar when none is authored', () => {
     renderBlock({ type: 'hero', properties: { title: 'Acme' } });
     expect(screen.queryByTestId('hero-avatar')).toBeNull();

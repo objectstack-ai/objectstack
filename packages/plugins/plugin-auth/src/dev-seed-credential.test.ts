@@ -73,12 +73,16 @@ describe('a password sign-in that submits the seed password is refused before an
   const refusal = (path: string, password: unknown) =>
     refuseDevSeedPasswordSignIn({ path, body: { email: 'a@b.example', password } }).then(
       () => undefined,
-      (e: any) => ({ status: e?.statusCode, code: e?.body?.code }),
+      (e: any) => ({ status: e?.statusCode, code: e?.body?.code, details: e?.body?.details }),
     );
 
   it('on every password sign-in door, with 403 PERMISSION_DENIED', async () => {
     for (const path of ['/sign-in/email', '/sign-in/username', '/sign-in/phone-number']) {
-      expect(await refusal(path, 'admin123')).toEqual({ status: 403, code: 'PERMISSION_DENIED' });
+      expect(await refusal(path, 'admin123')).toEqual({
+        status: 403,
+        code: 'PERMISSION_DENIED',
+        details: { cause: 'dev_seed_password' },
+      });
     }
   });
 
@@ -94,9 +98,9 @@ describe('a request that sets the seed password is refused before the endpoint r
   const refusal = (path: string, body: Record<string, unknown>) =>
     refuseDevSeedPasswordChoice({ path, body }).then(
       () => undefined,
-      (e: any) => ({ status: e?.statusCode, code: e?.body?.code }),
+      (e: any) => ({ status: e?.statusCode, code: e?.body?.code, details: e?.body?.details }),
     );
-  const REFUSED = { status: 400, code: 'PASSWORD_POLICY_VIOLATION' };
+  const REFUSED = { status: 400, code: 'PASSWORD_POLICY_VIOLATION', details: { cause: 'dev_seed_password' } };
 
   it('covers every door the breached-password check covers', () => {
     expect([...PASSWORD_SETTING_PATHS].sort()).toEqual(
@@ -138,14 +142,19 @@ describe('the verifier never accepts a seed credential outside development mode'
     expect(warn.mock.calls[0]?.[0]).toContain('os user set-password');
   });
 
-  it('answers a match for any other password, and no match when the stamp cannot be read', async () => {
+  it('answers a match for any other password; when the stamp cannot be read, a match is a 503 and a wrong password is still no match', async () => {
     const verifier = withDevSeedPasswordRefusal(plainHasher(), { engine: () => engineWithStamps({}) });
     expect(await verifier.verify({ hash: 'S3cure!Passw0rd', password: 'S3cure!Passw0rd' })).toBe(true);
     expect(await verifier.verify({ hash: 'S3cure!Passw0rd', password: 'other' })).toBe(false);
     const failing = withDevSeedPasswordRefusal(plainHasher(), {
       engine: () => ({ find: async () => { throw new Error('store down'); } }),
     });
-    expect(await failing.verify({ hash: 'S3cure!Passw0rd', password: 'S3cure!Passw0rd' })).toBe(false);
+    await expect(failing.verify({ hash: 'S3cure!Passw0rd', password: 'S3cure!Passw0rd' })).rejects.toMatchObject({
+      status: 'SERVICE_UNAVAILABLE',
+      body: { code: 'SERVICE_UNAVAILABLE' },
+      cause: { message: 'store down' },
+    });
+    expect(await failing.verify({ hash: 'S3cure!Passw0rd', password: 'other' })).toBe(false);
   });
 
   it('answers what the underlying verifier answers in development mode', async () => {
