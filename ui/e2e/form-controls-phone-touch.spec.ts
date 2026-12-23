@@ -123,7 +123,7 @@ const CLS = {
   filterNumber: grab(FILTER, /<Input\s+type=\{inputType\}\s+className=\{cn\(\s*"([^"]+)"/, ['h-9']),
   filterOption: grab(FILTER, /className=\{cn\(\s*"([^"]+)",\s*isChecked \?/, ['py-1']),
   filterRecord: grab(FILTER, /className=\{cn\(\s*"([^"]+)",[^)]*?\)\}\s*data-testid=\{`lookup-picker-/, ['h-9', 'px-3']),
-  filterRecordClear: grab(FILTER, /const LOOKUP_CLEAR_CLASS =\s*"([^"]+)"/, ['max-sm:relative']),
+  filterRecordClear: grab(FILTER, /const LOOKUP_CLEAR_CLASS =\s*"([^"]+)"/, ['absolute', 'h-3.5']),
   filterRemove: grab(FILTER, /className="([^"]+)"\s*onClick=\{\(\) => removeCondition/, ['h-9', 'w-9']),
   selectTrigger: grab('packages/components/src/ui/select.tsx', /"(flex h-10 w-full items-center justify-between [^"]+)"/, ['h-10']),
   dateBox: grab(`${WIDGETS}/date-picker/DatePickerField.tsx`, /cn\(PHONE_TOUCH_HEIGHT, '([^']+)', domProps\.className\)/, ['pr-24', 'sm:pr-16']),
@@ -146,7 +146,8 @@ grab(`${WIDGETS}/TagsField.tsx`, /<button[^<]*className=\{(REMOVE_CLASS)\}/, ['R
 grab(FILTER, /className=\{(VALUE_LIST_BOX_CLASS)\}/, ['VALUE_LIST_BOX_CLASS']);
 grab(FILTER, /<Badge [^>]*variant="secondary" className=\{(VALUE_LIST_TAG_CLASS)\}/, ['VALUE_LIST_TAG_CLASS']);
 grab(FILTER, /className=\{(VALUE_LIST_INPUT_CLASS)\}/, ['VALUE_LIST_INPUT_CLASS']);
-grab(FILTER, /<span className=\{(LOOKUP_CLEAR_CLASS)\} onClick=\{clearAll\}>/, ['LOOKUP_CLEAR_CLASS']);
+grab(FILTER, /<button\s+type="button"\s+className=\{(LOOKUP_CLEAR_CLASS)\}/, ['LOOKUP_CLEAR_CLASS']);
+grab(FILTER, /<div className="(relative flex w-full)">\s*<PopoverTrigger asChild>/, ['relative']);
 
 /** Tailwind-merge's effect on an `Input` whose className names its own sizes. */
 const without = (cls: string, re: RegExp) => cls.split(/\s+/).filter((t) => !re.test(t)).join(' ');
@@ -308,9 +309,9 @@ const FILTER_ROWS = {
   ),
   options: () => filterRow(`<div class="${CLS.filterCell}"><label id="option" class="${CLS.filterOption}"><span>Negotiation</span></label></div>`),
   record: () => filterRow(
-    `<div class="${CLS.filterCell}"><button id="record" type="button" class="${CLS.filterRecord}"><span class="truncate">Northwind Trading</span>` +
-    `<span class="flex items-center gap-1 shrink-0"><span id="clear" class="${CLS.filterRecordClear}"><svg class="h-3.5 w-3.5" viewBox="0 0 24 24"></svg></span>` +
-    '<svg id="arrow" class="h-3.5 w-3.5" viewBox="0 0 24 24"></svg></span></button></div>',
+    `<div class="${CLS.filterCell}"><div class="relative flex w-full"><button id="record" type="button" class="${CLS.filterRecord}"><span class="truncate">Northwind Trading</span>` +
+    '<span class="flex items-center gap-1 shrink-0"><span class="w-3.5"></span><svg id="arrow" class="h-3.5 w-3.5" viewBox="0 0 24 24"></svg></span></button>' +
+    `<button id="clear" type="button" class="${CLS.filterRecordClear}"><svg class="h-3.5 w-3.5" viewBox="0 0 24 24"></svg></button></div></div>`,
   ),
 };
 
@@ -330,7 +331,8 @@ async function measureFilterRow(page: Page, width: number, row: string, dir: 'lt
     return {
       docScroll: document.documentElement.scrollWidth,
       heights: Object.fromEntries(
-        Array.from(document.querySelectorAll('button, input, label')).map((el) => [el.id, el.getBoundingClientRect().height]),
+        // The clear button is drawn 14 px and takes its tap on an `::after`, see `clearTap`.
+        Array.from(document.querySelectorAll('button:not(#clear), input, label')).map((el) => [el.id, el.getBoundingClientRect().height]),
       ),
       boxes: Object.fromEntries(Array.from(document.querySelectorAll('input')).map((el) => {
         const style = getComputedStyle(el);

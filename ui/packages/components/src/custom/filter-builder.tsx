@@ -2894,13 +2894,14 @@ interface LookupOption {
 }
 
 /**
- * The icon that clears a picked record. It is drawn inside the picker's button,
- * so below `sm` (objectstack#43709) an invisible `::after` takes the tap 44 px
- * square. It reaches from the icon over the text, not over the arrow after it:
- * the arrow and the rest of the button open the list.
+ * The button that clears what a lookup picker holds, drawn over the picker's
+ * own button, in the room kept before its arrow. Below `sm` (objectstack#43709)
+ * an invisible `::after` takes the tap 44 px square. It reaches from the icon
+ * over the text, not over the arrow after it: the arrow and the rest of the
+ * picker open the list.
  */
 const LOOKUP_CLEAR_CLASS =
-  "max-sm:relative max-sm:after:absolute max-sm:after:-end-0.5 max-sm:after:top-1/2 max-sm:after:size-11 max-sm:after:-translate-y-1/2 max-sm:after:content-['']"
+  "absolute end-[31px] top-1/2 h-3.5 w-3.5 -translate-y-1/2 rounded-sm opacity-60 hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-sm:after:absolute max-sm:after:-end-0.5 max-sm:after:top-1/2 max-sm:after:size-11 max-sm:after:-translate-y-1/2 max-sm:after:content-['']"
 
 interface LookupValuePickerProps {
   field: {
@@ -2940,6 +2941,7 @@ function LookupValuePicker({ field, value, multiple, onChange }: LookupValuePick
     referenceTo && dataSource && typeof dataSource.find === "function" ? dataSource : undefined,
   )
 
+  const triggerRef = React.useRef<HTMLButtonElement | null>(null)
   const [open, setOpen] = React.useState(false)
   const [searchQuery, setSearchQuery] = React.useState("")
   // The records the search answered; their labels are derived at render, so
@@ -3065,9 +3067,10 @@ function LookupValuePicker({ field, value, multiple, onChange }: LookupValuePick
     }
   }
 
-  const clearAll = (e: React.MouseEvent) => {
-    e.stopPropagation()
+  const clearAll = () => {
     onChange(multiple ? [] : "")
+    // The button that cleared goes away with the value.
+    triggerRef.current?.focus()
   }
 
   // The `||` fallbacks below are the OTHER answer objectui#4873's sweep found,
@@ -3076,6 +3079,10 @@ function LookupValuePicker({ field, value, multiple, onChange }: LookupValuePick
   // field is blank) — both mean "no label to show", for which the id is the
   // better chip than an empty one. Emptiness really is unset here, unlike the
   // value controls above where `false` and `0` are the user's own answer.
+  const selectedText =
+    multiple && selectedIds.length > 1
+      ? `${selectedIds.length} selected`
+      : resolved[selectedIds[0]] || selectedIds[0]
   const renderTrigger = () => {
     if (selectedIds.length === 0) {
       return (
@@ -3084,20 +3091,7 @@ function LookupValuePicker({ field, value, multiple, onChange }: LookupValuePick
         </span>
       )
     }
-    if (multiple) {
-      return (
-        <span className="truncate">
-          {selectedIds.length === 1
-            ? resolved[selectedIds[0]] || selectedIds[0]
-            : `${selectedIds.length} selected`}
-        </span>
-      )
-    }
-    return (
-      <span className="truncate">
-        {resolved[selectedIds[0]] || selectedIds[0]}
-      </span>
-    )
+    return <span className="truncate">{selectedText}</span>
   }
 
   if (!hasDataSource) {
@@ -3129,27 +3123,37 @@ function LookupValuePicker({ field, value, multiple, onChange }: LookupValuePick
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
-        <button
-          type="button"
-          className={cn(
-            "inline-flex h-9 w-full items-center justify-between gap-2 rounded-md border border-input bg-background px-3 text-sm max-sm:h-11",
-            "hover:bg-accent hover:text-accent-foreground",
-            "focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-1",
-          )}
-          data-testid={`lookup-picker-${field.value}`}
-        >
-          {renderTrigger()}
-          <span className="flex items-center gap-1 shrink-0">
-            {selectedIds.length > 0 && (
-              <span className={LOOKUP_CLEAR_CLASS} onClick={clearAll}>
-                <X className="h-3.5 w-3.5 opacity-60 hover:opacity-100" />
-              </span>
+      <div className="relative flex w-full">
+        <PopoverTrigger asChild>
+          <button
+            ref={triggerRef}
+            type="button"
+            className={cn(
+              "inline-flex h-9 w-full items-center justify-between gap-2 rounded-md border border-input bg-background px-3 text-sm max-sm:h-11",
+              "hover:bg-accent hover:text-accent-foreground",
+              "focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-1",
             )}
-            <ChevronDown className="h-3.5 w-3.5 opacity-60" />
-          </span>
-        </button>
-      </PopoverTrigger>
+            data-testid={`lookup-picker-${field.value}`}
+          >
+            {renderTrigger()}
+            <span className="flex items-center gap-1 shrink-0">
+              {selectedIds.length > 0 && <span className="w-3.5" />}
+              <ChevronDown className="h-3.5 w-3.5 opacity-60" />
+            </span>
+          </button>
+        </PopoverTrigger>
+        {selectedIds.length > 0 && (
+          <button
+            type="button"
+            className={LOOKUP_CLEAR_CLASS}
+            aria-label={t('filterBuilder.removeValue', { value: selectedText })}
+            onClick={clearAll}
+            data-testid={`lookup-clear-${field.value}`}
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        )}
+      </div>
       <PopoverContent align="start" className="w-72 p-0">
         <div className="flex items-center border-b px-3">
           <Search className="h-4 w-4 text-muted-foreground shrink-0" />

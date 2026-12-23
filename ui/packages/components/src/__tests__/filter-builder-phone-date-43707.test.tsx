@@ -106,15 +106,18 @@ describe('every control of the row is 44 px high below sm (objectstack#43709)', 
     expect(screen.getByTestId('filter-currency-picker')).toHaveClass('h-9', 'max-sm:h-11');
   });
 
-  it('the record picker, and the tap area of its clear icon', async () => {
+  it('the record picker, and the tap area of its clear button', async () => {
     const find = vi.fn().mockResolvedValue({ data: [{ id: 'a1', name: 'Northwind' }], total: 1 });
     const onChange = renderRow('owner', 'equals', 'a1', { find });
     const picker = await screen.findByTestId('lookup-picker-owner');
     expect(picker).toHaveClass('h-9', 'max-sm:h-11');
-    const clear = picker.querySelector('svg')!.parentElement!;
-    expect(clear).toHaveClass('max-sm:relative', 'max-sm:after:absolute', 'max-sm:after:size-11');
+    // A button of its own beside the picker's, not an icon inside it.
+    const clear = await screen.findByRole('button', { name: 'Remove Northwind' });
+    expect(picker).not.toContainElement(clear);
+    expect(clear).toHaveClass('absolute', 'max-sm:after:absolute', 'max-sm:after:size-11');
     fireEvent.click(clear);
     expect(onChange.mock.calls.at(-1)![0].conditions[0].value).toBe('');
     expect(screen.queryByTestId('lookup-search-owner')).toBeNull();
+    expect(picker).toHaveFocus();
   });
 });
