@@ -165,6 +165,8 @@ const srv = {
   verdicts: {} as Record<string, Record<string, unknown>>,
   /** What `GET /packages/:id/export` answers per package; the bare manifest otherwise. */
   exports: {} as Record<string, unknown>,
+  /** Packages duplicated so far: the list holds them (objectstack#43598). */
+  copies: [] as Array<{ manifest: { id: string; name: string }; writable: boolean; source: string }>,
   /** Packages deleted so far: no door serves them any more. */
   deleted: new Set<string>(),
   /** The answer to the NEXT write, when a case has the server refuse it. */
@@ -186,7 +188,7 @@ const ROWS = [
 /** The list as the server holds it now: each row's `enabled`, less the deleted ones. */
 const packageList = () => ({
   success: true,
-  data: ROWS.filter((row) => !srv.deleted.has(row.manifest.id)).map((row) => ({
+  data: [...ROWS, ...srv.copies].filter((row) => !srv.deleted.has(row.manifest.id)).map((row) => ({
     ...row,
     enabled: srv.enabled[row.manifest.id],
   })),
@@ -197,6 +199,7 @@ beforeEach(() => {
   srv.drafts = [{ type: 'object', name: 'sales_lead' }];
   srv.writes = [];
   srv.reads = [];
+  srv.copies = [];
   srv.enabled = { [OWN]: true, [INSTALLED]: true };
   // An authored package: writable, so disableable and uninstallable. A marketplace app: none of them.
   srv.verdicts = {
@@ -226,7 +229,11 @@ beforeEach(() => {
           srv.refuseNextWrite = null;
           return json(body, status);
         }
-        if (path.endsWith('/duplicate')) return json({ success: true, data: { success: true, copiedCount: 2, failedCount: 0 } });
+        if (path.endsWith('/duplicate')) {
+          const { targetPackageId, targetName } = JSON.parse(String(init?.body)) as { targetPackageId: string; targetName: string };
+          srv.copies.push({ ...ROWS[0], manifest: { ...ROWS[0].manifest, id: targetPackageId, name: targetName } });
+          return json({ success: true, data: { success: true, copiedCount: 2, failedCount: 0, targetPackageId, copied: [], failed: [] } });
+        }
         if (packageId && method === 'PATCH' && (door === '/enable' || door === '/disable')) srv.enabled[packageId] = door === '/enable';
         if (packageId && method === 'DELETE' && door === '') srv.deleted.add(packageId);
         return json({ success: true, data: {} });
@@ -542,7 +549,9 @@ describe('no 「⋯」 without a current package or without manage_metadata (obj
 // ---------------------------------------------------------------------------
 
 describe('each item runs the development face’s action (objectstack#37139)', () => {
-  it('Duplicate opens the development face’s form on 「Copy of NAME」 and `<id>-copy`, and sends the duplicate', async () => {
+  it('Duplicate opens the development face’s form on 「Copy of NAME」 and `<id>-copy`, sends the duplicate, and opens the copy', async () => {
+    const listChanged = vi.fn();
+    window.addEventListener('objectui:packages-changed', listChanged);
     renderAt(`/studio/${OWN}/overview`);
     await settledOn('Sales');
     await openMenu();
@@ -554,7 +563,11 @@ describe('each item runs the development face’s action (objectstack#37139)', (
     );
     expect(within(form).getByTestId('pkg-detail-dup-id-input')).toHaveValue(`${OWN}-copy`);
     fireEvent.click(within(form).getByRole('button', { name: t('engine.packages.detail.duplicateGo', 'en-US') }));
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith(t('engine.packages.detail.duplicated', 'en-US')));
+    const outcome = await within(dialog).findByTestId('studio-package-menu-duplicate-outcome');
+    expect(within(dialog).queryByTestId('pkg-detail-dup-form')).toBeNull();
+    // The switcher re-reads its list, so the copy is in it.
+    expect(listChanged).toHaveBeenCalledTimes(1);
+    window.removeEventListener('objectui:packages-changed', listChanged);
     expect(srv.writes).toEqual([
       {
         method: 'POST',
@@ -562,7 +575,26 @@ describe('each item runs the development face’s action (objectstack#37139)', (
         body: { targetPackageId: `${OWN}-copy`, targetName: tFormat('engine.studio.landing.dupDefaultName', 'en-US', { name: 'Sales' }) },
       },
     ]);
+    fireEvent.click(within(outcome).getByTestId('studio-package-menu-duplicate-open'));
     await waitFor(() => expect(screen.queryByTestId('studio-package-menu-duplicate-dialog')).toBeNull());
+    await settledOn(tFormat('engine.studio.landing.dupDefaultName', 'en-US', { name: 'Sales' }));
+  });
+
+  it('a refused duplicate stays on the form, on the names the person typed, and announces no new package (objectstack#43598)', async () => {
+    const listChanged = vi.fn();
+    window.addEventListener('objectui:packages-changed', listChanged);
+    renderAt(`/studio/${OWN}/overview`);
+    await settledOn('Sales');
+    await openMenu();
+    fireEvent.click(menuItem('duplicate'));
+    const dialog = await screen.findByTestId('studio-package-menu-duplicate-dialog');
+    srv.refuseNextWrite = { status: 422, body: { success: false, error: { code: 'NAMESPACE_CONFLICT', message: 'Choose another namespace.' } } };
+    fireEvent.click(within(dialog).getByRole('button', { name: t('engine.packages.detail.duplicateGo', 'en-US') }));
+    expect(await within(dialog).findByTestId('studio-package-menu-duplicate-refusal')).toHaveTextContent('Choose another namespace.');
+    expect(within(dialog).getByTestId('pkg-detail-dup-id-input')).toHaveValue(`${OWN}-copy`);
+    expect(within(dialog).queryByTestId('studio-package-menu-duplicate-outcome')).toBeNull();
+    expect(listChanged).not.toHaveBeenCalled();
+    window.removeEventListener('objectui:packages-changed', listChanged);
   });
 
   it('Edit package info opens the development face’s Edit dialog on the listed manifest', async () => {

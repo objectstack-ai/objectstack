@@ -8,7 +8,7 @@
 fix(metadata-protocol,app-shell): duplicating a package with a public form succeeds, says which links the copy lost, and opens the copy
 
 Clause-②: yes (widening)
-Metadata-protocol: none
+Metadata-protocol: added
 
 Duplicating a package that has a public form ended in a red English "Partial duplicate" text, though the copy existed. A public form's address belongs to one form of the deployment, so the copied form was refused.
 
