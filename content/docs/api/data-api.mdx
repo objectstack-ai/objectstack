@@ -257,6 +257,12 @@ GET /api/v1/data/opportunity/export?format=csv&fields=name,account,account.indus
   `Account › Industry`. `json` carries it under the dotted name.
 - With no value to write, the cell is empty in `csv` and `xlsx` and `null` in
   `json`. A related record or field the caller may not read gives the same.
+- A related column needs the export permission of its own object, beside that of
+  the exported object. A caller who may read the related object but not export it
+  gets `403 EXPORT_NOT_PERMITTED` before any row is written, and no file. The
+  answer names the related object in `object` and the column in `column`. Leave
+  the column out and the export runs. The lookup itself (`account`) needs no
+  second permission: it writes the related record's name.
 - Any other dotted name answers `400 INVALID_FIELD`, before any row is written.
 
 The export's `filter` and `orderby` do not take the dotted form.

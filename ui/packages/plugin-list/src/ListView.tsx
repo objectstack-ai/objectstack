@@ -2474,7 +2474,8 @@ export interface ListToolbarLeadingState {
 }
 
 /**
- * The list's export door, handed to a host that draws it (objectstack#36113):
+ * The list's export door, handed to a host that draws it in a menu
+ * (objectstack#36113):
  * the formats this reader may export the list as, and the act that exports
  * the list as one of them — the same `handleExport` the 视图设置 footer runs,
  * behind the same permission and format verdicts (`run` does nothing for a
@@ -2485,7 +2486,7 @@ export interface ListExportDoor {
   run: (format: string) => void;
   /** A server-streamed export is in flight. */
   busy: boolean;
-  /** The last export's failure, said in the list's words; `null` ⇒ none. */
+  /** The last export's failure, said in the list's words; `null` ⇒ none. A toast says it too, the menu having closed. */
   error: string | null;
 }
 
@@ -6775,8 +6776,14 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   }, [viewDefaultSortKey, emitSortChange, onRestoreViewDefaults]);
 
   // Export handler
-  // `columnLabel` names a column as the list draws it.
-  const handleExport = React.useCallback((format: 'csv' | 'xlsx' | 'json' | 'pdf', columnLabel: (name: string) => string) => {
+  // `columnLabel` names a column as the list draws it. `menuCloses`: the menu
+  // that runs the export closes with the pick, so a failure drawn in it alone
+  // would not be seen.
+  const handleExport = React.useCallback((
+    format: 'csv' | 'xlsx' | 'json' | 'pdf',
+    columnLabel: (name: string) => string,
+    menuCloses: boolean,
+  ) => {
     // Object-level export permission gate. Default-allow.
     if (!exportPermitted) return;
     const exportConfig = resolvedExportOptions;
@@ -6837,10 +6844,14 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     // server error): the toolbar shows the message. A refusal says the
     // Console's sentence, never the server's text, and names the related
     // column it is about when there is one.
+    const sayExportFailure = (text: string) => {
+      setExportError(text);
+      if (menuCloses) toast.error(text, { duration: EXPORT_NOTICE_MS });
+    };
     const showExportFailure = (err: unknown) => {
       console.error('ListView export failed:', err);
       const column = (err as { column?: string } | null)?.column;
-      setExportError(isPermissionError(err)
+      sayExportFailure(isPermissionError(err)
         ? column ? t('view.exportColumnsNotPermitted', { columns: columnLabel(column) }) : t('view.exportNotPermitted')
         : err instanceof Error ? err.message : String(err));
     };
@@ -6866,7 +6877,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       const fields = listed.filter((f) => !leftOut.includes(f));
       const leftOutLabels = leftOut.map(columnLabel).join(', ');
       if (leftOut.length > 0 && fields.length === 0) {
-        setExportError(t('view.exportColumnsNotPermitted', { columns: leftOutLabels }));
+        sayExportFailure(t('view.exportColumnsNotPermitted', { columns: leftOutLabels }));
         return;
       }
 
@@ -7057,9 +7068,10 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       return [{ name, label: tFieldLabel(name, f.label || definitionLabel(name) || name), ...groupability(name) }];
     });
   }, [schema.columns, tFieldLabel, perms, schema.objectName, objectDef]);
-  const exportAs = (format: string) => handleExport(
+  const exportAs = (format: string, menuCloses = false) => handleExport(
     format as 'csv' | 'xlsx' | 'json' | 'pdf',
     (name) => allFields.find((field) => field.name === name)?.label ?? name,
+    menuCloses,
   );
 
   // The order the reader's grid columns are drawn in (the column state the
@@ -8129,7 +8141,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       resetDisabled={onResetView ? false : onPersonalizationChange ? true : undefined}
       onSave={onSaveView}
       exportFormats={resolvedExportOptions && exportPermitted && exportableFormats.length > 0 ? exportableFormats : undefined}
-      onExport={exportAs}
+      onExport={(format) => exportAs(format)}
       exportBusy={exportBusy}
       exportError={exportError}
     />
@@ -8142,7 +8154,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
         // A format outside `formats` (one the server cannot stream, say) is
         // refused here, as the footer never offers it.
         run: (format) => {
-          if (exportableFormats.includes(format)) exportAs(format);
+          if (exportableFormats.includes(format)) exportAs(format, true);
         },
         busy: exportBusy,
         error: exportError,

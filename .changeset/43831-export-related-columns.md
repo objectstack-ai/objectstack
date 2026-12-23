@@ -3,6 +3,8 @@
 '@object-ui/core': patch
 '@object-ui/plugin-list': patch
 '@object-ui/plugin-grid': patch
+'@object-ui/data-objectstack': patch
+'@object-ui/i18n': patch
 ---
 
 feat(rest, ui): the export of a list carries its related columns
@@ -15,7 +17,10 @@ Metadata-protocol: none
 - **csv and xlsx** head the column with both labels in the language of the request (`Account › Industry`) and write the value as the related field's own type is written: option labels, dates, yes / no words, and the option colour in xlsx. **json** carries it under its dotted name.
 - **A related record or field the caller may not read leaves the cell empty**, exactly as an empty value does (`null` in json).
 - **Any other dotted name answers `400 INVALID_FIELD`** and names it, before any row is written. Before, a dotted name was accepted and gave a column that was empty in every row. A saved request that carries one must drop it.
+- **A related column needs the export permission of its own object.** A caller who may read the related object but not export it is refused the whole file, before the first byte, with the door's own `403 EXPORT_NOT_PERMITTED`; the answer names the object and the column (`object`, `column`). A caller who may not read the related object, or that field, is not refused: the cell is empty, as above. The lookup column itself, which writes the related record's name, needs nothing more than before.
 
-The export button of a list and of a grid sends the related columns the list shows; before, the file carried the lookup in their place. An export that names no related column is unchanged.
+The export button of a list and of a grid sends the related columns the list shows; before, the file carried the lookup in their place. Columns of an object the user may read but not export are left out of the file, and a notice names them. When no column is left, no file is made and the list says why. An export that names no related column is unchanged.
 
-`@object-ui/core` exports `columnExportFields`, the columns a list hands the export door.
+An export that fails after being run from the "Import / Export" menu of a list is now said on a toast: the menu has closed by then, so its message was not seen.
+
+`@object-ui/core` exports `columnExportFields`, the columns a list hands the export door, and `columnsNotExportable`, the ones among them the user may read but not export.

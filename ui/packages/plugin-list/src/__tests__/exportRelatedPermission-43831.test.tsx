@@ -13,12 +13,12 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { act, render, fireEvent, screen } from '@testing-library/react';
+import { act, render, fireEvent, screen, waitFor } from '@testing-library/react';
 import { SchemaRendererProvider, ActionProvider } from '@object-ui/react';
 import { MePermissionsProvider, type MePermissionsResponse } from '@object-ui/permissions';
 import { Toaster, toast } from '@object-ui/components';
 import { ObjectGrid } from '@object-ui/plugin-grid';
-import { ListView } from '../ListView';
+import { ListView, type ListExportDoor, type ListToolbarTrailingState } from '../ListView';
 
 const FIELDS = {
   name: { type: 'text', label: 'Name' },
@@ -34,7 +34,7 @@ const EXPORTABLE = { allowRead: true, allowExport: true };
 
 type Access = { account?: Record<string, unknown>; fields?: Record<string, unknown> };
 
-function mount(kind: 'list' | 'grid', { account, fields }: Access, columns: unknown[] = COLUMNS, failure?: unknown) {
+function mount(kind: 'list' | 'grid', { account, fields }: Access, columns: unknown[] = COLUMNS, failure?: unknown, listProps: Record<string, unknown> = {}) {
   const exportDownload = vi.fn(async (_object: string, _request: { fields?: string[] }) => {
     if (failure) throw failure;
     return new Blob(['x'], { type: 'text/csv' });
@@ -55,7 +55,7 @@ function mount(kind: 'list' | 'grid', { account, fields }: Access, columns: unkn
       <MePermissionsProvider initialPermissions={permissions}>
         <ActionProvider>
           {kind === 'list'
-            ? <ListView schema={{ type: 'list-view', viewType: 'grid', compactToolbar: false, ...shared } as any} dataSource={dataSource} />
+            ? <ListView schema={{ type: 'list-view', viewType: 'grid', compactToolbar: false, ...shared } as any} dataSource={dataSource} {...listProps} />
             : <ObjectGrid schema={{ type: 'object-grid', ...shared } as any} dataSource={dataSource} />}
         </ActionProvider>
       </MePermissionsProvider>
@@ -138,5 +138,21 @@ describe.each(['list', 'grid'] as const)('[#43831] the %s\'s export of related c
     expect((await screen.findByRole('alert')).textContent).toBe(
       'No file was exported. You don’t have permission to export the records these columns come from: Customer › Industry. Contact your administrator if you think you should be able to.',
     );
+  });
+});
+
+describe('[#43831] an export run from a menu that closes with the pick', () => {
+  it.each<[string, Access, unknown[], unknown, string]>([
+    ['the server\'s refusal of a related column', {}, COLUMNS,
+      Object.assign(new Error('refused'), { status: 403, code: 'EXPORT_NOT_PERMITTED', column: 'customer.city' }), 'come from: Customer › City.'],
+    ['no column left', { account: READ_ONLY }, [CITY], undefined, 'come from: Customer › City.'],
+    ['any other failure', {}, COLUMNS, new Error('Export timed out'), 'Export timed out'],
+  ])('says %s on a toast', async (_what, access, columns, failure, words) => {
+    let door: ListExportDoor | undefined;
+    mount('list', access, columns, failure, { toolbarTrailing: (_tools: unknown, state: ListToolbarTrailingState) => { door = state.export; return null; } });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    act(() => door!.run('csv'));
+    await waitFor(async () => expect(await toasts()).toEqual([expect.stringContaining(words)]));
+    expect(await toasts()).toEqual([door!.error]);
   });
 });
