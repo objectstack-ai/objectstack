@@ -2470,7 +2470,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.settings.relatedListsAdd': '+ 添加列表或页签…',
   'engine.studio.settings.relatedListsTail': '未列出 —— 记录页上不显示其页签(字段分组放进概览的表格仍在概览中)。加入“其余列表”即可显示',
   'engine.studio.settings.relatedListsTailRemainder': '未列出 —— 按默认顺序显示在“其余列表”处',
-  'engine.studio.settings.relatedListsUndeclared': '未设置 —— 所有列表按默认顺序显示(注册顺序:子对象按应用注册的顺序,各自的关系按字段顺序),然后是附件、审批和活动流',
+  'engine.studio.settings.relatedListsUndeclared': '未设置 —— 所有列表按默认顺序显示(先是字段分组放置的列表,再是其余列表;两部分各自按子对象在应用里注册的顺序,同一子对象的关系按字段顺序),然后是附件、审批和活动流',
   'engine.studio.settings.relatedListsRemainder': '其余列表',
   'engine.studio.settings.relatedListsRemainderHint': '这里未列出的所有列表,按默认顺序',
   'engine.studio.settings.relatedListsNone': '还没有对象通过查找或主从字段指向本对象。',

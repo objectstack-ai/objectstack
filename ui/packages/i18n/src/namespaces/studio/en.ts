@@ -2727,7 +2727,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.settings.relatedListsAdd': '+ Add a list or tab…',
   'engine.studio.settings.relatedListsTail': 'Not listed — no tab on the record page (a table a field group places in the overview stays there). Add “Remaining lists” to show them',
   'engine.studio.settings.relatedListsTailRemainder': 'Not listed — shown at “Remaining lists”, in the default order',
-  'engine.studio.settings.relatedListsUndeclared': 'Not set — every list shows in the default order (registration order: the child objects as the app registers them, each one\'s relationships in field order), then attachments, approvals and the activity stream',
+  'engine.studio.settings.relatedListsUndeclared': 'Not set — every list shows in the default order (lists a field group places first, then the rest; within each, the child objects as the app registers them, each one\'s relationships in field order), then attachments, approvals and the activity stream',
   'engine.studio.settings.relatedListsRemainder': 'Remaining lists',
   'engine.studio.settings.relatedListsRemainderHint': 'every list not listed here, in the default order',
   'engine.studio.settings.relatedListsNone': 'No object points at this one through a lookup or master-detail field yet.',
