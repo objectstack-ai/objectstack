@@ -128,6 +128,44 @@ describe('collectExpectedEntries: the heading of a child table a field group pla
     expect(headings({ objects: [readOnly, LINE], flows })).toEqual([MAIN, LINES]);
   });
 
+  describe('an object whose API is closed (`enable.apiEnabled: false`)', () => {
+    const CLOSED = { enable: { apiEnabled: false } };
+    const ITEMS_TAB = [{ key: 'items', groups: ['lines'] }];
+    const readOnly = { ...ORDER, managedBy: 'append-only', fieldTabs: ITEMS_TAB };
+
+    it('a closed parent offers no form and no record page; a flow screen still draws its form', () => {
+      for (const enable of [CLOSED.enable, { apiEnabled: false, apiMethods: ['create', 'update'] }]) {
+        expect(headings({ objects: [{ ...ORDER, enable }, LINE] }), JSON.stringify(enable)).toEqual([MAIN]);
+      }
+      expect(headings({ objects: [{ ...ORDER, ...CLOSED, fieldTabs: ITEMS_TAB }, LINE] })).toEqual([MAIN]);
+      const flows = [{ name: 'new_order', type: 'screen', nodes: [{ id: 's', type: 'screen', config: { objectName: 'order', mode: 'create' } }] }];
+      expect(headings({ objects: [{ ...ORDER, ...CLOSED }, LINE], flows })).toEqual([MAIN, LINES]);
+    });
+
+    it('a closed child titles no field tab: the record page derives no list of it, and the next group that draws leads', () => {
+      expect(headings({ objects: [readOnly, { ...LINE, ...CLOSED }] })).toEqual([MAIN]);
+      const FEE = { name: 'fee', label: 'Fee', fields: { order: { type: 'lookup', reference: 'order' } } };
+      const both = {
+        ...readOnly,
+        fieldGroups: [...ORDER.fieldGroups, { key: 'fees', label: 'Fees', relatedList: 'fee' }],
+        fieldTabs: [{ key: 'items', groups: ['lines', 'fees'] }],
+      };
+      expect(headings({ objects: [both, { ...LINE, ...CLOSED }, FEE] })).toEqual([MAIN, ['fees', 'Fees', 'Fees']]);
+      expect(headings({ objects: [both, LINE, FEE] })).toEqual([MAIN, LINES]);
+    });
+
+    it('a closed child is still headed on the parent\'s form, which takes every child a group places', () => {
+      expect(headings({ objects: [ORDER, { ...LINE, ...CLOSED }] })).toEqual([MAIN, LINES]);
+    });
+
+    it('control: with the API open, and with a child that only leaves `list` out, the heading is asked for', () => {
+      const open = { enable: { apiEnabled: true } };
+      expect(headings({ objects: [{ ...ORDER, ...open }, LINE] })).toEqual([MAIN, LINES]);
+      expect(headings({ objects: [readOnly, { ...LINE, ...open }] })).toEqual([MAIN, LINES]);
+      expect(headings({ objects: [readOnly, { ...LINE, enable: { apiMethods: ['get', 'create'] } }] })).toEqual([MAIN, LINES]);
+    });
+  });
+
   describe('a group an extension places', () => {
     /** A module bringing a child of its own, and a group that places its table. */
     const FEE = { name: 'fee', label: 'Fee', fields: { order: { type: 'lookup', reference: 'order' } } };

@@ -19,14 +19,23 @@
  *
  * ## So a group gets no key when
  *
- *  - its label is blank: the form heads the grid with the child's plural label;
+ *  - its label is blank: the form heads the grid with the child's plural label
+ *    (and names its stop or tab by the group's key; the spec requires a label);
  *  - it places no table: the child is in the stack and has no `lookup` /
  *    `master_detail` to this object, or that field says `relatedList: false`
  *    (`isGroupPlaceableRelationship`), the test the form itself uses;
  *  - an earlier group places every table it names: the first group heads it;
- *  - no form of the object is offered (`resolveCrudAffordances` and the API
- *    operations admit neither create nor edit, and no flow of the stack opens
- *    its form in a `screen` node), unless the group leads a field tab.
+ *  - no form of the object is offered (`resolveCrudAffordances` and
+ *    `canServeApiOperation` admit neither create nor edit, and no flow of the
+ *    stack opens its form in a `screen` node), unless the group leads a field
+ *    tab. The tab needs a record page, so an object whose API answers no `get`
+ *    has none; and a group whose child has its API closed
+ *    (`enable.apiEnabled: false`) leads none, because the record page derives
+ *    no list of such a child (`deriveRelatedLists`).
+ *
+ * A child with its API closed is still headed on the parent's FORM: the form
+ * takes every child a group places (`attachInlineSubforms`), whatever the
+ * child's `enable` says.
  *
  * Where the stack cannot answer (the child, or the parent, is another
  * package's object), the heading counts as drawn: the group's label is the
@@ -34,12 +43,12 @@
  */
 
 import {
-  isApiOperationAllowed,
+  apiExposureDenialReason,
+  canServeApiOperation,
   isGroupPlaceableRelationship,
   relatedListEntryName,
   relatedListNameCovers,
   resolveCrudAffordances,
-  resolveEffectiveApiMethods,
 } from '@objectstack/spec/data';
 import { objectsAsServed, recordsOf } from './object-graph.js';
 import { injectedColumnDefsFor } from './system-fields.js';
@@ -82,7 +91,11 @@ export function childTableHeadings(config: any): ChildTableHeadings {
   // Child object → its fields as served: its own, an extension's, and the
   // columns the registry injects. An object that declares none is unknown.
   const fieldsOf = new Map<string, Map<string, AnyRec>>();
+  // The objects whose API is closed. Not `canServeApiOperation(…, 'list')`: the
+  // record page still draws the list of a child that only leaves `list` out.
+  const apiClosed = new Set<string>();
   for (const child of objectsAsServed(config).objects as AnyRec[]) {
+    if (apiExposureDenialReason(child.enable, 'list') === 'api-disabled') apiClosed.add(child.name);
     const declared = recordsOf(child.fields) as AnyRec[];
     if (typeof child.name !== 'string' || declared.length === 0) continue;
     const fields = new Map<string, AnyRec>(injectedColumnDefsFor(child) as ReadonlyMap<string, AnyRec>);
@@ -112,14 +125,15 @@ export function childTableHeadings(config: any): ChildTableHeadings {
     const def = parent.definition;
     if (!def || screenForms.has(parent.name)) return true;
     const crud = resolveCrudAffordances(def);
-    const api = resolveEffectiveApiMethods(def.enable);
-    return (crud.create && isApiOperationAllowed(api, 'create')) || (crud.edit && isApiOperationAllowed(api, 'update'));
+    return (crud.create && canServeApiOperation(def.enable, 'create')) || (crud.edit && canServeApiOperation(def.enable, 'update'));
   };
 
   return {
     drawnOn(parent) {
       const labels = new Map<string, string | undefined>();
       const headed: string[] = [];
+      // The groups whose table the record page draws too.
+      const onRecordPage = new Set<string>();
       for (const group of parent.fieldGroups as AnyRec[]) {
         const list = placedList(group);
         if (list === undefined || typeof group.key !== 'string' || labels.has(group.key)) continue;
@@ -127,11 +141,14 @@ export function childTableHeadings(config: any): ChildTableHeadings {
           .filter((table) => !headed.some((earlier) => relatedListNameCovers(earlier, table)));
         if (free.length === 0) continue;
         headed.push(...free);
+        if (!apiClosed.has(childOf(list))) onRecordPage.add(group.key);
         labels.set(group.key, typeof group.label === 'string' && group.label.trim() !== '' ? group.label : undefined);
       }
       const drawn = offersForm(parent)
         ? new Set(labels.keys())
-        : groupsLeadingAFieldTab(parent.definition?.fieldTabs, (key) => parent.fieldSections.has(key) || labels.has(key));
+        : canServeApiOperation(parent.definition?.enable, 'get')
+          ? groupsLeadingAFieldTab(parent.definition?.fieldTabs, (key) => parent.fieldSections.has(key) || onRecordPage.has(key))
+          : new Set<string>();
       return new Map([...labels].filter((e): e is [string, string] => e[1] !== undefined && drawn.has(e[0])));
     },
     placesForeignChild(group, carrier) {
