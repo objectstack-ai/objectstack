@@ -130,7 +130,10 @@ reason `object_name_taken`, and the message names what the object reads. Import 
 under another object name with `name`, over the API or with `import_object`. To point the existing
 object at the other table on purpose, save its definition with
 `PUT /api/v1/meta/object/<name>`. Importing the same table again still replaces the object's
-definition.
+definition. That import is refused too when the object's binding does not tell which table it
+reads: it names no schema while several schemas have the table, or it states a schema in both
+`remoteName` and `remoteSchema`. Save the binding once with one `remoteSchema` and a bare
+`remoteName`, then import again.
 
 The object's **own** `datasource` must name a datasource declared
 `schemaMode: 'external'` or `'validate-only'` (ADR-0015 §4.2). An `external` binding on

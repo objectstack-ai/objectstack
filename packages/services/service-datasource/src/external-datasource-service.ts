@@ -373,32 +373,49 @@ function boundTableName(external: ObjectLike['external'], objectName: string): s
  * [#44000] The refusal for an import whose object name is held by an object
  * that does not read the imported table. Saving it would point that object, and
  * every view, flow and permission on it, at other data behind a success answer.
+ *
+ * `unresolved` marks an object that may read the imported table, where its
+ * binding does not say so for certain. Its way out is to state the binding, not
+ * to import beside it, so it gets its own words and `details.tableUnresolved`.
  */
 function objectNameTakenError(
   held: ObjectLike,
   imported: { name: string; datasource: string; external: ObjectLike['external'] },
+  unresolved: boolean,
 ): Error {
   const heldDatasource = held.datasource ?? 'default';
   const federated = held.external !== undefined || heldDatasource !== 'default';
   const heldTable = federated ? boundTableName(held.external, held.name) : undefined;
   const importedTable = boundTableName(imported.external, imported.name);
-  const err = new Error(
-    `Object '${imported.name}' already exists and ` +
-      (heldTable === undefined
-        ? 'is not an external object.'
-        : `reads remote table '${heldTable}' on datasource '${heldDatasource}'.`) +
-      ` Import '${importedTable}' under another object name (\`name\`).`,
-  ) as Error & { code?: string; status?: number };
+  const door = `PUT /api/v1/meta/object/${imported.name}`;
+  const holder =
+    heldTable === undefined
+      ? 'and is not an external object.'
+      : unresolved
+        ? `and its binding '${heldTable}' on datasource '${heldDatasource}' does not tell which listed table it reads.`
+        : `and reads remote table '${heldTable}' on datasource '${heldDatasource}'.`;
+  const wayOut = unresolved
+    ? `If it reads '${importedTable}', state that in its \`external\` binding first; if not, import under another object name (\`name\`).`
+    : `Import '${importedTable}' under another object name (\`name\`).`;
+  const err = new Error(`Object '${imported.name}' already exists ${holder} ${wayOut}`) as Error & {
+    code?: string;
+    status?: number;
+  };
   err.code = 'EXTERNAL_IMPORT_ERROR';
   err.status = 400;
+  const { remoteSchema, remoteName } = imported.external ?? {};
   return withRefusalDetails(
     err,
     'object_name_taken',
-    `An import never changes which data an existing object reads. To change that on purpose, save the ` +
-      `object's definition with PUT /api/v1/meta/object/${imported.name}.`,
+    unresolved
+      ? `Save the object's definition once with ${door} and external: ` +
+          `${JSON.stringify({ ...(remoteSchema ? { remoteSchema } : {}), remoteName })}. The same import is then accepted.`
+      : `An import never changes which data an existing object reads. To change that on purpose, save the ` +
+          `object's definition with ${door}.`,
     {
       object: imported.name,
       ...(heldTable === undefined ? {} : { boundTo: { datasource: heldDatasource, table: heldTable } }),
+      ...(unresolved ? { tableUnresolved: true } : {}),
     },
   );
 }
@@ -902,26 +919,38 @@ export class ExternalDatasourceService implements IExternalDatasourceService {
   }
 
   /**
-   * [#44000] The one listed table a binding certainly reads, else `undefined`.
-   * Unlike {@link findBoundTable}, a table of the same name in another schema
-   * never answers, so two bindings that resolve to one entry here read one
-   * table. `undefined` where nothing listed matches, where a binding without a
-   * schema fits tables of several, and where `remoteName` and `remoteSchema`
-   * both state one (`remoteSchema` then names a database, which is not listed).
+   * [#44000] Whether `held`, an object on the listed datasource, reads the table
+   * the import binds. Judged on the listing, so one table spelled two ways is
+   * one. Unlike {@link findBoundTable}, a table of the same name in another
+   * schema never answers: a binding whose own table is not listed reads another.
+   *
+   * `unresolved` where the held binding fits the imported table and does not
+   * settle it: it names no schema and tables of several schemas have the name
+   * (it reads the login's default schema, not known here), or `remoteName` and
+   * `remoteSchema` both state one (`remoteSchema` then names a database, which
+   * is not listed).
    */
-  private certainTable(
+  private readsImportedTable(
     schema: IntrospectedSchema,
+    held: ObjectLike,
     external: ObjectLike['external'],
-    objectName: string,
-  ): IntrospectedTable | undefined {
-    const asked = parseQualified(external?.remoteName ?? objectName);
-    if (asked.schema && external?.remoteSchema) return undefined;
-    const tables = this.tablesNamed(
-      schema,
-      { name: asked.name, schemas: [asked.schema ?? external?.remoteSchema] },
-      schemaOfTable,
+    name: string,
+  ): 'same' | 'other' | 'unresolved' {
+    const listed = (binding: ObjectLike['external'], objectName: string) => {
+      const asked = parseQualified(binding?.remoteName ?? objectName);
+      return this.tablesNamed(
+        schema,
+        { name: asked.name, schemas: [asked.schema ?? binding?.remoteSchema] },
+        schemaOfTable,
+      );
+    };
+    const imported = listed(external, name);
+    const candidates = listed(held.external, held.name);
+    if (imported.length !== 1 || !candidates.includes(imported[0]!)) return 'other';
+    const statedTwice = Boolean(
+      held.external?.remoteSchema && parseQualified(held.external.remoteName ?? held.name).schema,
     );
-    return tables.length === 1 ? tables[0] : undefined;
+    return candidates.length === 1 && !statedTwice ? 'same' : 'unresolved';
   }
 
   /**
@@ -939,11 +968,12 @@ export class ExternalDatasourceService implements IExternalDatasourceService {
   ): Promise<void> {
     const held = await this.config.getObject(name);
     if (!held) return;
-    if ((held.datasource ?? 'default') === datasource) {
-      const table = this.certainTable(schema, held.external, held.name);
-      if (table && table === this.certainTable(schema, external, name)) return;
-    }
-    throw objectNameTakenError(held, { name, datasource, external });
+    const reads =
+      (held.datasource ?? 'default') === datasource
+        ? this.readsImportedTable(schema, held, external, name)
+        : 'other';
+    if (reads === 'same') return;
+    throw objectNameTakenError(held, { name, datasource, external }, reads === 'unresolved');
   }
 
   /**

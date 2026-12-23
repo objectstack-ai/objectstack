@@ -145,16 +145,49 @@ describe('an import whose object name reads another table', () => {
   });
 
   it.each([
-    { what: 'its table is not listed any more', external: { remoteSchema: 'Archive', remoteName: 'Customers' } },
-    { what: 'it names no schema and two have the table', external: { remoteName: 'Customers' } },
-    { what: 'it names a database as well', external: { remoteSchema: 'OldErp', remoteName: 'dbo.Customers' } },
-  ])('is refused where the table the object reads is not certain: $what', async ({ external }) => {
+    { what: 'its table is not listed any more', external: { remoteSchema: 'Archive', remoteName: 'Customers' }, reads: 'Archive.Customers' },
+    { what: 'a database and another schema', external: { remoteSchema: 'OldErp', remoteName: 'Sales.Customers' }, reads: 'OldErp.Sales.Customers' },
+    { what: 'no schema, and another table name', external: { remoteName: 'Orders' }, reads: 'Orders' },
+  ])('is refused where the object reads a table that is not the imported one: $what', async ({ external, reads }) => {
     const { service } = federation({ erp: MSSQL }, { name: 'customers', datasource: 'erp', external });
+    const refusal = await service.importObject('erp', 'dbo.Customers').catch((e: unknown) => e);
+    expect(refusal).toMatchObject({
+      code: 'EXTERNAL_IMPORT_ERROR',
+      status: 400,
+      message:
+        `Object 'customers' already exists and reads remote table '${reads}' on datasource 'erp'. ` +
+        "Import 'dbo.Customers' under another object name (`name`).",
+      details: { reason: 'object_name_taken' },
+    });
+    expect((refusal as { details: object }).details).not.toHaveProperty('tableUnresolved');
+  });
+
+  it.each([
+    { what: 'it names no schema and two have the table', external: { remoteName: 'Customers' }, binding: 'Customers' },
+    { what: 'it names a database as well', external: { remoteSchema: 'OldErp', remoteName: 'dbo.Customers' }, binding: 'OldErp.dbo.Customers' },
+  ])('says so where the object may read the imported table: $what', async ({ external, binding }) => {
+    const { service, store } = federation({ erp: MSSQL }, { name: 'customers', datasource: 'erp', external });
     await expect(service.importObject('erp', 'dbo.Customers')).rejects.toMatchObject({
       code: 'EXTERNAL_IMPORT_ERROR',
       status: 400,
-      details: { reason: 'object_name_taken' },
+      message:
+        `Object 'customers' already exists and its binding '${binding}' on datasource 'erp' does not tell which ` +
+        "listed table it reads. If it reads 'dbo.Customers', state that in its `external` binding first; " +
+        'if not, import under another object name (`name`).',
+      details: {
+        reason: 'object_name_taken',
+        object: 'customers',
+        boundTo: { datasource: 'erp', table: binding },
+        tableUnresolved: true,
+        hint:
+          "Save the object's definition once with PUT /api/v1/meta/object/customers and " +
+          'external: {"remoteSchema":"dbo","remoteName":"Customers"}. The same import is then accepted.',
+      },
     });
+
+    // The way out the hint gives.
+    store.set('customers', { ...store.get('customers')!, external: { remoteSchema: 'dbo', remoteName: 'Customers' } });
+    await expect(service.importObject('erp', 'dbo.Customers')).resolves.toMatchObject({ name: 'customers' });
   });
 });
 
