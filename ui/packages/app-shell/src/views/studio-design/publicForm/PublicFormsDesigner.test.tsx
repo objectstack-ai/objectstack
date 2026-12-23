@@ -740,7 +740,8 @@ describe('Studio form editor (objectstack#36444, objectstack#37087)', () => {
     client.reset.mockClear();
     const fresh = renderEditor(client, { ...OWN, name: null });
     await startNew(user, 'Event');
-    await user.click(screen.getByTestId('public-form-create-submit'));
+    await waitFor(() => expect(screen.getByTestId('public-form-create-confirm')).toBeEnabled());
+    await user.click(screen.getByTestId('public-form-create-confirm'));
     await screen.findByTestId('public-form-title');
     expect(await discard(user, 'keep')).toBe(UNSAVED);
     expect(fresh.onDeleted).not.toHaveBeenCalled();
