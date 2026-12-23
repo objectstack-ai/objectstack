@@ -176,3 +176,46 @@ describe('os package install — prints the stored-expression fill advisories th
     });
   });
 });
+
+/**
+ * [#43415] The addresses the installed app opens to callers who are not signed
+ * in (`openAddresses`), printed beside the pending suggestions. Same harness.
+ */
+describe('os package install — prints the addresses the app opens without a sign-in', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+  const intake = { kind: 'endpoint', method: 'POST', path: '/api/v1/apps/helpdesk/intake', name: 'helpdesk_intake', packageId: 'com.example.helpdesk' };
+  const status = { kind: 'endpoint', method: 'GET', path: '/api/v1/apps/helpdesk/status', name: 'helpdesk_status', packageId: 'com.example.helpdesk', new: true };
+
+  it.each([
+    ['one', [intake], 'This app opens 1 address that anyone can call without signing in:', ['POST /api/v1/apps/helpdesk/intake']],
+    ['two, one of them new', [intake, status], 'This app opens 2 addresses that anyone can call without signing in:',
+      ['POST /api/v1/apps/helpdesk/intake', 'GET /api/v1/apps/helpdesk/status  (new)']],
+  ])('%s', async (_which, openAddresses, sentence, printed) => {
+    stubRuntime({ ...MANAGED, openAddresses });
+    const { out, exit } = await runInstall(['com.example.helpdesk']);
+    expect(exit).toBeUndefined();
+    const lines = out.split('\n').map((line) => line.trim());
+    expect(lines).toContain(`ℹ ${sentence}`);
+    expect(lines.filter((line) => line.includes('/api/v1/apps/'))).toEqual(printed);
+  });
+
+  it('a list the runtime could not read: a warning that the app is installed and may open some, and where to look', async () => {
+    stubRuntime({ ...MANAGED, openAddresses: null });
+    const { out, exit } = await runInstall(['com.example.helpdesk']);
+    expect(exit).toBeUndefined();
+    const said = out.slice(out.indexOf('⚠ The app is installed'));
+    expect(said).toMatch(/^⚠ The app is installed, but which of its addresses anyone can call without signing in could not be read\. It may open some\.\n/);
+    expect(said).toContain("The app's marketplace page lists them once they can be read. The server log gives the reason.");
+    expect(out).not.toContain('This app opens');
+  });
+
+  it.each([['absent', {}], ['empty', { openAddresses: [] }]])('prints nothing of it when the list is %s', async (_which, more) => {
+    stubRuntime({ ...MANAGED, ...more });
+    const { out, exit } = await runInstall(['com.example.helpdesk']);
+    expect(exit).toBeUndefined();
+    expect(out).not.toContain('without signing in');
+  });
+});

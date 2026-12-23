@@ -84,6 +84,11 @@ export type {
 export { deleteSampleRows } from './marketplace-install-local-purge.js';
 export type { DeleteSampleRowsInput, KeptSampleRows, SamplePurgeOutcome } from './marketplace-install-local-purge.js';
 export type { RowRef, SeedRowGuardEngine } from './marketplace-install-local-purge-guard.js';
+// [#43415] Which addresses an app opens to callers who are not signed in, as
+// this runtime serves them: a host that installs packages without the
+// install-local ledger lists them with the rule the install answer uses.
+export { openAddressesOfPackages } from './marketplace-install-local-open-addresses.js';
+export type { AnsweredOpenAddress, InstalledOpenAddress } from './marketplace-install-local-open-addresses.js';
 // cloud ADR-0007 step ⑤ — the local desired-state ledger, exported as a first-class
 // seam so hosts/reconcilers can read the same ledger without going through HTTP.
 export {
