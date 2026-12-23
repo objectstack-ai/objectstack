@@ -17,7 +17,7 @@ import {
     itemDiscriminator,
     type InstalledManifestLookup,
 } from '@objectstack/metadata-core';
-import { storedItemPackageId } from '@objectstack/metadata/stored-item-package';
+import { boundObjectOf, storedItemPackageId } from '@objectstack/metadata/stored-item-package';
 import { isServedOverrideRowOf } from './served-override.js';
 import { canonicalMetaType } from './protocol-meta-type-schema.js';
 
@@ -185,6 +185,7 @@ function mergeArtifactProtection(
     const a = artifactItem as Record<string, unknown>;
     if (typeof a !== 'object') return item;
     if (bundleMemberOf(type, a) !== bundleMemberOf(type, item)) return item;
+    if (canonicalMetaType(type) === 'action' && storedItemPackageId(item) === undefined && boundObjectOf(a) !== boundObjectOf(item)) return item;
     const out: Record<string, unknown> = { ...(item as Record<string, unknown>) };
     if (itemLock === undefined && resolveItemLock({ artifact: [a], overlay: item }).layer === 'artifact') {
         if (a._lock !== undefined) out._lock = a._lock;

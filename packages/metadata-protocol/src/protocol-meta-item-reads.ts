@@ -1309,7 +1309,9 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
         // the name declines: a shipped flow name's declared override, the
         // row {@link findServedOverlayRow} serves first, is the packaged
         // flow, served as the list's slot serves it ({@link declinesStoredRow}).
-        if (record && !(storedRowDeclined && host.declinesStoredRow(request.type, request.name, record as ServedOverrideRow))) {
+        if (record && !(storedRowDeclined && (host.declinesStoredRow(request.type, request.name, record as ServedOverrideRow)
+            || (exactAddress !== undefined && isPackageLessRow(record)
+                && declinesPackageLessRowAt(host, request.type, request.name, record as ServedOverrideRow))))) {
             // [ADR-0168 D4.7] A pair adjustment row whose body cannot be read
             // is served as unreadable ({@link unreadablePairRowItem}), never a
             // failed read and never as the body it cannot read.

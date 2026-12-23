@@ -541,7 +541,8 @@ export function declinesPackageLessRowAt(
     name: string,
     row?: ServedOverrideRow,
 ): boolean {
-    return isPackageScopedType(type) && type !== 'flow' && host.declinesStoredRow(type, name, row);
+    return isPackageScopedType(type) && type !== 'flow'
+        && host.declinesStoredRow(type, name, type === 'action' && isPackageLessRow(row) ? undefined : row);
 }
 
 /** Is `row` a stored row bound to no package (its `package_id` column empty)? */

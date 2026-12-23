@@ -159,6 +159,10 @@ export interface ObjectRegistrationHost {
 }
 
 /** The bodies of the "Object registration (ownership model)" section of `SchemaRegistry`: a stateless facet, called by the class's stubs. */
+function storedItemOfNoPackage(item: unknown): boolean {
+  const bound = (item as { _packageId?: unknown } | null)?._packageId;
+  return typeof bound !== 'string' || bound === '' || bound === 'sys_metadata';
+}
 export class ObjectRegistrationFacet {
   /** The body of `SchemaRegistry#objectRegistrationRefusal`; the method's docblock there is its contract. */
   static objectRegistrationRefusal(this: Pick<ObjectRegistrationHost, 'bareNameHoldersAreSealed' | 'judgeRegistrationDoors'>, schema: ServiceObject, packageId?: string, ownership: ObjectOwnership = 'own', options: {
@@ -1323,7 +1327,9 @@ export class ObjectRegistrationFacet {
       const name: string = (action as any).name;
       // [ADR-0150 D4] A package-less action of another owner key than the
       // bare slot's is its own item, never shadowed by it.
-      if (key !== name && !isPackagelessActionSlotKey(key) && collection.has(name)) continue;
+      const bare = collection.get(name);
+      const otherKey = bare !== undefined && storedItemOfNoPackage(bare) && standaloneActionOwnerKey(bare) !== standaloneActionOwnerKey(action);
+      if (key !== name && !isPackagelessActionSlotKey(key) && bare !== undefined && !otherKey) continue;
       if (parseOverlaySlotKey(key) !== undefined ? !servedOverlays.has(key) : overlaysOf.has(key)) continue;
       if (isObjectLessActionKey(standaloneActionOwnerKey(action))) continue;
       // [#28877] …and so is an action that launches into a disabled package.

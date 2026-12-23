@@ -369,7 +369,13 @@ export async function readFlattenedMetaItems(host: Pick<ProtocolHost, 'artifactL
             && it !== null && typeof it === 'object' && storedItemPackageId(it) === undefined;
     };
     const environmentOwnDocs = environmentOwnDocNames.size > 0 ? items.filter(servesEnvironmentOwnDoc) : [];
-    items = items.filter((it) => !host.isStoredEntryOfDeclinedName(request.type, it));
+    const isEnvironmentActionEntry = (it: unknown): boolean => {
+        if (pluralToSingular(request.type) !== 'action' || it === null || typeof it !== 'object') return false;
+        const { name, _packageId: bound } = it as { name?: unknown; _packageId?: unknown };
+        return boundPackageOf(bound) === undefined
+            && !host.declinesStoredRow(request.type, name, { type: request.type, package_id: null, metadata: it });
+    };
+    items = items.filter((it) => !host.isStoredEntryOfDeclinedName(request.type, it) || isEnvironmentActionEntry(it));
 
     // Always consult the DB so metadata persisted by the seeder /
     // bulkRegister shows up even when the registry already has unrelated
