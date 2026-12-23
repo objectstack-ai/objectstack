@@ -12,4 +12,5 @@ Editing a record together with its child rows (an invoice and its lines) and sav
 - A header field is written only when the user changed it.
 - A `totalField` total is written only when it differs from the stored total.
 - A save with nothing changed sends no request and closes as saved.
+- `onSuccess` always receives the header record. When a save that closes the record wrote its header last, it used to receive the first line's result.
 - A save that did change the header is still checked against the version the form read, and a stale one still opens the Save conflict dialog.
