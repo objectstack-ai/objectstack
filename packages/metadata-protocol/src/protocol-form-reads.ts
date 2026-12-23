@@ -50,6 +50,7 @@ import { PROJECTED_FORM_SOURCE_KEY, isAggregatedViewContainer, isServedViewItem,
 import { installedManifestsOfEngine } from './installed-manifests.js';
 import type { ProtocolHost } from './protocol-host.js';
 import { holdsServedOverlayCandidate, servedOverlayRowCandidates } from './protocol-overlay-merge.js';
+import { declarationOf, formDoorOf, shippedFormPairOf, type ShippedFormPair } from './protocol-shipped-form-pair.js';
 import type { ShipsName } from './suite-moved-overlay.js';
 import type { StoredOverlayEntry } from './protocol-stored-overlay-types.js';
 
@@ -631,10 +632,12 @@ export async function readEffectiveFormList(
  *    `config`. Where the row already has an `OBJECT.KEY` name, that save
  *    replaces the row itself, so a delete after it would remove the new form.
  *
- * `serving` says what the caller knows ({@link StoredFormServing}).
+ * `serving` says what the caller knows ({@link StoredFormServing}), and
+ * `row.shipped` that an installed package ships a form of the row's name
+ * ({@link shippedFormPairOf}).
  */
 export function flattenedFormItemRemedy(
-    row: { readonly name: string; readonly packageId?: string },
+    row: { readonly name: string; readonly packageId?: string; readonly shipped?: ShippedFormPair },
     body: unknown,
     serving: StoredFormServing = 'unknown',
 ): string | undefined {
@@ -647,9 +650,10 @@ export function flattenedFormItemRemedy(
     const own = row.name.startsWith(`${object}.`) && row.name.length > object.length + 1;
     const target = own ? row.name : `${object}.KEY`;
     const remove = `delete this row (DELETE /api/v1/meta/view/${row.name}${query})`;
-    const form = `save the form as a form item named '${target}', in Studio as a new form on ${named !== undefined ? `'${named}'` : 'its object'}, `
-        + `or with PUT /api/v1/meta/form/${target}?package=PACKAGE, where PACKAGE is a package that accepts saves and the body is this row's `
-        + `own without \`viewKind\`${v.config !== undefined ? ' and `config`' : ''}, its \`name\` '${target}'${named !== undefined ? '' : ' and its `object` the object it edits'}. `
+    const shipped = own ? row.shipped : undefined;
+    const form = `save the form as a form item named '${target}'${formDoorOf(target, named, shipped)} the body is this row's `
+        + `own without \`viewKind\`${v.config !== undefined ? ' and `config`' : ''}, its \`name\` '${target}'${named !== undefined ? '' : ' and its `object` the object it edits'}`
+        + `${shipped !== undefined ? ` and its ${declarationOf(shipped)}` : ''}. `
         + `Once that save is accepted, ${remove}`;
     const again = (own ? '' : `Point anything that opened '${row.name}' at the new name. `)
         + 'Saving this row again as it is keeps the shape that cannot be read.';
@@ -715,6 +719,8 @@ export interface CorrectedFormRow {
     readonly packageId?: string;
     /** Whether `packageId` takes no save ({@link acceptsNoSave}): the row can be deleted there, and saved only elsewhere. */
     readonly readOnly?: boolean;
+    /** An installed package ships a form of the row's name ({@link shippedFormPairOf}). */
+    readonly shipped?: ShippedFormPair;
     /** One form item, or a container that also may serve list views. */
     readonly holds: 'item' | 'container';
     /** The object the form edits, where the body names it. */
@@ -779,10 +785,10 @@ export function correctedFormSteps(row: CorrectedFormRow, serving: StoredFormSer
     const query = row.packageId !== undefined ? `?package=${row.packageId}` : '';
     const remove = `delete this row (DELETE /api/v1/meta/view/${row.name}${query})`;
     const target = container || row.renames === true ? `${object}.KEY` : row.name;
-    const on19 = `${container ? `keep a copy of this container's body, then save each of its forms as its own form item named '${target}'` : `save the form as a form item named '${target}'`}, `
-        + `in Studio as a new form on ${row.object !== undefined ? `'${row.object}'` : 'its object'}, or with PUT /api/v1/meta/form/${target}?package=PACKAGE, `
-        + `where PACKAGE is a package that accepts saves and the body is ${container ? 'that form\'s own' : 'this row\'s `config`'}, ${row.correction}, with its \`name\` '${target}', `
-        + `its \`object\` ${row.object !== undefined ? `'${row.object}'` : 'the object it edits'} and no \`data\`. Leave out a \`sharing\` that names a public link: this row can hold that address until it lets the form go. `
+    const shipped = target === row.name ? row.shipped : undefined;
+    const on19 = `${container ? `keep a copy of this container's body, then save each of its forms as its own form item named '${target}'` : `save the form as a form item named '${target}'`}`
+        + `${formDoorOf(target, row.object, shipped)} the body is ${container ? 'that form\'s own' : 'this row\'s `config`'}, ${row.correction}, with its \`name\` '${target}', `
+        + `${shipped !== undefined ? `its ${declarationOf(shipped)}, ` : ''}its \`object\` ${row.object !== undefined ? `'${row.object}'` : 'the object it edits'} and no \`data\`. Leave out a \`sharing\` that names a public link: this row can hold that address until it lets the form go. `
         + `Once ${container ? 'every form is saved' : 'that save is accepted'}, ${container ? containerRelease(row, row.lists === true) : remove}. `
         + `Then save ${container ? 'each form that had a public link' : 'the form'} again with its \`sharing\`${container ? '' : ', if it had a public link'}`;
     const again = (container ? ' Point anything that opened one of its forms under another name at the new name.' : '')
@@ -813,14 +819,14 @@ const servesLists = (body: Record<string, unknown>): boolean =>
  * else the corrected form's ({@link correctedFormSteps}).
  */
 export function unreadableFormRemedy(
-    row: { readonly name: string; readonly packageId?: string; readonly readOnly?: boolean },
+    row: { readonly name: string; readonly packageId?: string; readonly readOnly?: boolean; readonly shipped?: ShippedFormPair },
     body: unknown,
     serving: StoredFormServing = 'unknown',
 ): string {
     const flattened = flattenedFormItemRemedy(row, body, serving);
     if (flattened !== undefined) return flattened;
     const v = (body ?? {}) as Record<string, unknown>;
-    const address = { name: row.name, ...(row.packageId !== undefined ? { packageId: row.packageId, readOnly: row.readOnly === true } : {}) };
+    const address = { name: row.name, ...(row.packageId !== undefined ? { packageId: row.packageId, readOnly: row.readOnly === true } : {}), shipped: row.shipped };
     const steps = v.viewKind === 'form' && !isAggregatedViewContainer(v)
         // The projection reads no object, or no name, out of the item.
         ? correctedFormSteps({
@@ -850,7 +856,7 @@ const REPORTED_UNREADABLE = new Set<string>();
  * the row holds the upgrade: a server that prints it runs protocol 19 already.
  */
 export async function readUnreadableFormBodies(
-    host: Pick<FormReadHost, 'readActiveOverlayRows' | 'storedOverlayEntries' | 'rethrowUnlessMetadataStoreUnprovisioned'> & Pick<ProtocolHost, 'isWritablePackage' | 'uninstalledNamedBaseRefusal'>,
+    host: Pick<FormReadHost, 'readActiveOverlayRows' | 'storedOverlayEntries' | 'rethrowUnlessMetadataStoreUnprovisioned'> & Pick<ProtocolHost, 'engine' | 'isSealedManagedItem' | 'isWritablePackage' | 'shippedArtifactsOf' | 'uninstalledNamedBaseRefusal'>,
     report: (line: string) => void = (line) => console.error(line),
 ): Promise<UnreadableFormBody[]> {
     const out: UnreadableFormBody[] = [];
@@ -871,7 +877,7 @@ export async function readUnreadableFormBodies(
         const where = body.packageId !== undefined ? `package '${body.packageId}'` : 'no package';
         const closed = body.links.length > 0 ? body.links.map((l) => `/forms/${l}`).join(', ') : 'no public link';
         const remedy = unreadableFormRemedy(
-            { ...body, readOnly: acceptsNoSave(host, body) }, entry.data, 'this-server',
+            { ...body, readOnly: acceptsNoSave(host, body), shipped: shippedFormPairOf(host, body.name) }, entry.data, 'this-server',
         );
         report(
             `[Protocol] The stored view '${body.name}' (${where}) carries form content that cannot be read: `

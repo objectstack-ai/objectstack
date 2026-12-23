@@ -487,6 +487,47 @@ describe('withHeldSaveAdvisories — a save that publishes at once (objectstack#
   });
 });
 
+describe('withHeldSaveAdvisories — an item published as a step of a longer save (objectstack#43966)', () => {
+  const ITEM = { type: 'flow', name: 'nightly_purge' };
+  const step = { resolves: (f: { path: string }) => f.path === 'made.true.later' };
+  const LATER = { ...FINDING, path: 'made.true.later', message: 'true a moment later' };
+
+  it('both doors wait for the save; then what it resolved is dropped and the rest told once', async () => {
+    const sink = makeSink();
+    await withHeldSaveAdvisories(
+      ITEM,
+      async () => {
+        emitSaveAdvisories(event({ door: 'save', mode: 'draft', advisories: [LATER, FINDING] }), t, sink);
+        emitSaveAdvisories(event({ door: 'publish', advisories: [LATER, FINDING] }), t, sink);
+        expect(sink.warning).not.toHaveBeenCalled();
+      },
+      () => true,
+      step,
+    );
+    expect(sink.warning).toHaveBeenCalledTimes(1);
+    const [title, opts] = sink.warning.mock.calls[0]!;
+    expect(title).toBe('Published — the authoring check raised 1 advisory finding(s)');
+    expect(opts?.description).toContain(FINDING.message);
+    expect(opts?.description).not.toContain(LATER.message);
+  });
+
+  it('a save refused after the step was published tells none of its findings', async () => {
+    const sink = makeSink();
+    await expect(
+      withHeldSaveAdvisories(
+        ITEM,
+        async () => {
+          emitSaveAdvisories(event({ door: 'publish', advisories: [LATER, FINDING] }), t, sink);
+          throw new Error('refused');
+        },
+        () => true,
+        step,
+      ),
+    ).rejects.toThrow('refused');
+    expect(sink.warning).not.toHaveBeenCalled();
+  });
+});
+
 describe('withAdvisoriesHeldPerItem — a Studio save over several items (objectstack#43060)', () => {
   const A = { type: 'flow', name: 'nightly_purge' };
   const B = { type: 'permission', name: 'sales_perms' };

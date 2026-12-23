@@ -140,7 +140,7 @@ describe('sync purge: whose rows', () => {
     });
 
     // The engine walls a tenant's system delete itself under a walled posture; the purge's own predicate holds under every one.
-    it.each(['single', 'group', 'isolated'])('never touches another organization\'s rows or position (%s)', async (posture) => {
+    it.each(['single', 'isolated'])('never touches another organization\'s rows or position (%s)', async (posture) => {
         process.env.OS_TENANCY_POSTURE = posture;
         const h = await harness();
         await h.rows(PKG, ['A-1']);
@@ -155,7 +155,7 @@ describe('sync purge: whose rows', () => {
     });
 
     // The object declares its own organization column and still carries the injected `organization_id`.
-    it.each(['single', 'group', 'isolated'])('goes by the organization column the object declares, not by `organization_id` (%s)', async (posture) => {
+    it.each(['single', 'isolated'])('goes by the organization column the object declares, not by `organization_id` (%s)', async (posture) => {
         process.env.OS_TENANCY_POSTURE = posture;
         const base = target();
         const workspace = { name: 'workspace_id', label: 'Workspace', type: 'lookup', reference: 'sys_organization' };
@@ -187,7 +187,7 @@ describe('sync purge: whose rows', () => {
         expect(await refused(h, { organizationId: undefined })).toMatchObject({ code: 'PERMISSION_DENIED', status: 403, reason: 'organization_missing' });
     });
 
-    it.each(['single', 'group', 'isolated'])('refuses an object with no organization column, in every form (%s)', async (posture) => {
+    it.each(['single', 'isolated'])('refuses an object with no organization column, in every form (%s)', async (posture) => {
         process.env.OS_TENANCY_POSTURE = posture;
         const h = await harness([], { target: target({ tenancy: { enabled: false } }) });
         const { fields } = h.ql.registry.getObject(TARGET) as { fields: Rec };

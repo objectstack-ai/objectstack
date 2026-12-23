@@ -12,7 +12,8 @@
  * The close button sits at the END of the title's line. A header that aligns its
  * text `text-left`, or keeps the button's room with `pr-*`, is right in English
  * and puts the title under the button in Arabic. This reads the class list of
- * every `DialogHeader`, `SheetHeader`, `DialogTitle` and `SheetTitle` in `ui/`.
+ * the header, title and description of every dialog, side sheet and confirmation
+ * in `ui/` (objectstack#44066 added the confirmation and the description).
  */
 
 import { readFileSync, readdirSync } from 'node:fs';
@@ -20,7 +21,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 const UI = path.resolve(import.meta.dirname, '../../../..');
-const HEADER = /<(?:Dialog|Sheet)(?:Header|Title)\b[^>]*?className=(?:"([^"]*)"|\{cn\(([^)]*)\))/g;
+const HEADER = /<(?:Dialog|Sheet|AlertDialog)(?:Header|Title|Description)\b[^>]*?className=(?:"([^"]*)"|\{cn\(([^)]*)\))/g;
 const PHYSICAL = /(?:^|[\s"'`:])(?:text-left|text-right|pr-(?:[6-9]|\d\d))(?![\w-])/;
 
 function* sources(dir: string): Generator<string> {

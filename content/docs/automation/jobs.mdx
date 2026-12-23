@@ -280,7 +280,7 @@ export const OrdersPullJob = defineJob({
   naming the job and the reason. A package an earlier version installed still
   loads after a restart; such a job of it is not scheduled, and a warning names it.
 - **It names its organization in a multi-organization deployment.** Under the
-  `group` and `isolated` tenancy postures a pull job must declare `organization`:
+  `isolated` tenancy posture a pull job must declare `organization`:
   the boot, and an install of its package, are refused otherwise. See
   [The organization a job runs as](#the-organization-a-job-runs-as).
 - **Each run is one pull, read the way its source is read.** Either way the
@@ -607,13 +607,12 @@ A `body` or `handler` job follows the rule
 | Tenancy posture (with packaged scheduled work switched on) | A `body` or `handler` job that declares none | A `pull` job that declares none |
 |:---|:---|:---|
 | `single` | runs with none; the install's one organization is resolved beneath each write | the same |
-| `group` | is scheduled, and a tenant-scoped row it writes is **refused** — the boot names such jobs once, at `warn` | the **boot is refused**, naming the job |
 | `isolated` | is **not scheduled**, logged at `error` with the remedy | the **boot is refused**, naming the job |
 
 A `pull` job is judged at two more places:
 
 - **Installing a package** (`os package install`, or from the marketplace) under
-  `group` or `isolated` answers `422 VALIDATION_ERROR` naming the job, and installs
+  `isolated` answers `422 VALIDATION_ERROR` naming the job, and installs
   nothing. This holds even while packaged scheduled work is switched off, so
   switching it on later does not break the next boot.
 - **Restarting with a package an earlier version installed**: the server starts, the

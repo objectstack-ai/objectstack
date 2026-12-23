@@ -310,6 +310,7 @@ describe('the tabs are part of the design mode (objectstack#36737)', () => {
     expect(hiddenArea().querySelector('[data-record-tabs-hidden-tab="case.account"]')).toBeNull();
     expect(screen.getByTestId('record-tabs-editor').querySelector('[data-record-tabs-tab="case.account"]')).not.toBeNull();
     fireEvent.click(screen.getByTestId('design-mode-cancel'));
+    fireEvent.click(screen.getByTestId('discard-question-discard'));
     await flush();
     expect(screen.queryByTestId('record-tabs-editor')).toBeNull();
     expect(written).toEqual([]);
