@@ -79,7 +79,7 @@ import type { ProtocolHost } from './protocol-host.js';
 import { disabledDraftAddressRefusal, disabledRowHoldersRefusal, packagelessHolderRefusal, packagelessRowHeldBaseAddress } from './protocol-save.js';
 import { countedRowHolders, shippedByCountedPackage, soleEnabledRowHolder } from './protocol-enabled-holders.js';
 import { disabledPackageRowRemovalRefusal } from './protocol-disabled-package-row-removal.js';
-import { bareRemovalTakesEnvironmentRow, environmentRowServedAt, isEnvironmentRowRemoval, isOwnRowRemoval, removeEnvironmentRowServedAt } from './protocol-environment-row-removal.js';
+import { bareRemovalTakesEnvironmentRow, closedEnvironmentRowRemedy, environmentRowServedAt, isEnvironmentRowRemoval, isOwnRowRemoval, removeEnvironmentRowServedAt } from './protocol-environment-row-removal.js';
 import { ownItemHoldersRefusal } from './protocol-meta-item-face.js';
 import { PACKAGE_SLOTTED_STORE_TYPES, isPlatformRecordRow } from '@objectstack/metadata';
 import { sealedOverlayRowOf, type SealedOverlayRow } from './protocol-sealed-overlay-report.js';
@@ -1061,12 +1061,19 @@ export class ProtocolDiffDeleteLoadFacet {
                         ? draftAddress.into
                         : null);
                 if (!current && receiptPackageId != null && (countedCandidates.length > 0 || rowsAtAddress.unbound)) {
+                    // [#43367, ADR-0146 D11] …and where the row that remains is
+                    // the customization the read naming the package serves, kept
+                    // because it is removed in the package's pair, the receipt
+                    // says where ({@link closedEnvironmentRowRemedy}).
+                    const remedy = targetState === 'active' && rowsAtAddress.unbound && !ownRowOnly
+                        ? await closedEnvironmentRowRemedy(host, { type: singularTypeForRepo, name: request.name, ...memberOption(member) }, receiptPackageId)
+                        : '';
                     return {
                         success: true,
                         reset: false,
                         message: targetState === 'draft'
                             ? `No pending draft of ${request.type}/${request.name} is bound to package '${receiptPackageId}', so nothing was discarded: ${remainingRowsPhrase(countedCandidates, rowsAtAddress.unbound, 'draft')}.`
-                            : `No row of ${request.type}/${request.name} is bound to package '${receiptPackageId}', so nothing was deleted: ${remainingRowsPhrase(countedCandidates, rowsAtAddress.unbound, 'row')}.`,
+                            : `No row of ${request.type}/${request.name} is bound to package '${receiptPackageId}', so nothing was deleted: ${remainingRowsPhrase(countedCandidates, rowsAtAddress.unbound, 'row')}.${remedy}`,
                     };
                 }
                 // [#23495] …and a draft discard naming no package, of an item

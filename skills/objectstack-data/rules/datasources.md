@@ -40,7 +40,7 @@ ObjectSchema.create({
 
 - ❌ **`field.columnName` does not exist — on ANY object.** Authoring it is a
   parse error.
-- **Walled posture (`OS_TENANCY_POSTURE` `isolated`/`group`): every external
+- **Walled posture (`OS_TENANCY_POSTURE=isolated`): every external
   object states its organization scope** — its own `organization_id` field (or
   `columnMap` onto it), `tenancy: { enabled: false }` (shared), or
   `systemFields: { tenant: false }`. None ⇒ the boot is refused by name;

@@ -410,6 +410,23 @@ describe('planUnmanagedImport — what the body alone answers', () => {
             expect(envelope.code).toBe('INVALID_REQUEST');
         }
     });
+
+    // [#43792] An export carries every language of an email template, so the
+    // copy takes them all: one item per (name, locale), renamed alike.
+    it('takes one email template in two languages as two items, and still refuses one language twice', () => {
+        const template = (locale: string, subject: string) =>
+            ({ name: 'crm_welcome', label: 'Welcome', locale, subject, bodyHtml: '<p>hi</p>' });
+        for (const options of [{}, { targetNamespace: 'sales' }]) {
+            const items = plan(crmBody({ emailTemplates: [template('en-US', 'Welcome'), template('zh-CN', 'Huanying')] }), options)
+                .items.filter((item) => item.type === 'email_template');
+            expect(items.map((item) => item.body.locale), JSON.stringify(options)).toEqual(['en-US', 'zh-CN']);
+            expect(new Set(items.map((item) => item.name)).size).toBe(1);
+        }
+        let err: any;
+        try { plan(crmBody({ emailTemplates: [template('zh-CN', 'A'), template('zh-CN', 'B')] })); } catch (e) { err = e; }
+        const envelope = resolveThrownHttpError(err);
+        expect({ status: envelope.status, code: envelope.code }).toEqual({ status: 400, code: 'INVALID_REQUEST' });
+    });
 });
 
 /** The vendor's reasons, verbatim — punctuation and all, since the answer quotes them. */
@@ -785,7 +802,7 @@ describe('importUnmanagedPackage — the verb', () => {
         expect(table('sys_metadata').filter((r) => r.package_id === 'com.example.crm-copy')).toEqual([]);
     });
 
-    for (const posture of ['isolated', 'group', 'nonsense']) {
+    for (const posture of ['isolated', 'nonsense']) {
         it(`refuses on a requested '${posture}' posture with UNMANAGED_INSTALL_WALLED_POSTURE / 409 and ZERO writes`, async () => {
             process.env.OS_TENANCY_POSTURE = posture;
             const { protocol, writes, packages } = makeProtocol();

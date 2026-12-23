@@ -15,6 +15,7 @@
  *
  * {@link sitsInPage} says which forms these are, {@link usePageCreate} runs
  * their save and holds the record it wrote, {@link CreatedRecordLine} draws it.
+ * The flat, tabbed and wizard layouts share them (objectstack#43891).
  * Not re-exported from the package index.
  */
 
@@ -36,7 +37,13 @@ import { useFormChromeTranslation } from './formChrome';
  * An author who declared `submitBehavior`, `resetOnSuccess` (`false` included)
  * or `navigateOnSuccess` has said what follows, and that stands.
  */
-export function sitsInPage(schema: ObjectFormSchema, dataSource: DataSource | undefined): boolean {
+export function sitsInPage(
+  schema: Pick<
+    ObjectFormSchema,
+    'mode' | 'onSuccess' | 'submitHandler' | 'submitBehavior' | 'resetOnSuccess' | 'navigateOnSuccess'
+  >,
+  dataSource: DataSource | undefined,
+): boolean {
   return schema.mode === 'create'
     && !!dataSource
     && !schema.onSuccess
@@ -54,6 +61,12 @@ export interface PageCreate {
   /** The form's dirty verdict: the first change the user makes starts the next entry. */
   nextEntryStarted: (dirty: boolean) => void;
   /**
+   * The user left the cleared first step of a wizard. The line stays, since a
+   * second click on Create lands on Next, but the last step's Create saves
+   * again, also when every step was left as it opened.
+   */
+  stepLeft: () => void;
+  /**
    * For the element around the form: a user acted in it. The cleared form can
    * be written to by itself as well (a `suggestFrom` field follows its source's
    * default again), and that is not the next entry. React bubbles these from
@@ -70,8 +83,10 @@ export interface PageCreate {
 
 export function usePageCreate(): PageCreate {
   const [created, setCreated] = useState<unknown>(null);
-  // Read by a press that comes before the next render.
+  // Read before the next render has happened.
   const createdRef = useRef<unknown>(null);
+  // Is the form as the save left it? Then a press writes nothing.
+  const cleared = useRef(false);
   const running = useRef<Promise<unknown> | null>(null);
   // Has the user acted in the form since the save landed, or since the last
   // press of the cleared form's button?
@@ -81,11 +96,15 @@ export function usePageCreate(): PageCreate {
     // A press or a click while the save ran belongs to the saved entry.
     acted.current = false;
     createdRef.current = record;
+    cleared.current = record != null;
     setCreated(record);
   }, []);
   const nextEntryStarted = useCallback((dirty: boolean) => {
     if (dirty && acted.current && createdRef.current != null) show(null);
   }, [show]);
+  const stepLeft = useCallback(() => {
+    cleared.current = false;
+  }, []);
   const userActs = useMemo<React.HTMLAttributes<HTMLElement>>(() => {
     const act = () => {
       acted.current = true;
@@ -101,7 +120,7 @@ export function usePageCreate(): PageCreate {
   }, []);
   const once = useCallback(<T,>(save: () => Promise<T>): Promise<T | undefined> => {
     if (running.current) return running.current as Promise<T>;
-    if (createdRef.current != null) {
+    if (cleared.current) {
       acted.current = false;
       return Promise.resolve(undefined);
     }
@@ -112,7 +131,7 @@ export function usePageCreate(): PageCreate {
     return run;
   }, []);
 
-  return { created, recordCreated: show, nextEntryStarted, userActs, once };
+  return { created, recordCreated: show, nextEntryStarted, stepLeft, userActs, once };
 }
 
 /** The record's own name; '' when it has none (`Record #<id>` is not a name). */

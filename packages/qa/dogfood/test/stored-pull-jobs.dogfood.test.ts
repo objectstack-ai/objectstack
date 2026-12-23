@@ -342,7 +342,8 @@ describe('a pull job saved through the metadata API', () => {
     expect(await scheduled()).toEqual([`runtime:${BASE}:syncjobs_nightly`]);
   }, 90_000);
 
-  it.each(['isolated', 'group'] as const)('declares an existing organization under %s, and only the platform operator saves it', async (posture) => {
+  it('declares an existing organization under isolated, and only the platform operator saves it', async () => {
+    const posture = 'isolated';
     process.env.OS_TENANCY_POSTURE = posture;
     await boot({ multiTenant: 'posture-only' });
     await author();

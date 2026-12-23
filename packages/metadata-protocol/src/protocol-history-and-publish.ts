@@ -1635,6 +1635,9 @@ export class ProtocolHistoryAndPublishFacet {
                 // fires while looking like it does. Filed rather than widened
                 // here, because `MetadataItem` is a `packages/spec` contract.
                 ...(request.packageId !== undefined ? { packageId: request.packageId } : {}),
+                // [#43823] The active row this promotion replaces: the address
+                // resolved above, which a publish naming no package does not state.
+                replacesPackageId: promoteInto,
                 // [#10377] The batch's own pending drafts, when this promotion
                 // is part of one. The package closure above says WHICH packages
                 // this write may resolve against; this says which of its own

@@ -120,6 +120,7 @@ import { ASSEMBLED_VIEW_ITEMS_KEY, expandViewContainer, isAggregatedViewContaine
 import { postureEnforcesWall, type TenancyPosture } from '@objectstack/spec/security';
 import { isPullOnlyJob } from '@objectstack/spec/system';
 import { resolveTenancyPosture } from '@objectstack/types';
+import { itemDiscriminator } from '@objectstack/metadata-core';
 import { deriveViewContainerObject } from '@objectstack/metadata/view-container';
 import {
     METADATA_ITEM_NAME_STORAGE_LIMIT,
@@ -989,7 +990,7 @@ function translationItems(
  * items the `translations` bundles convert into — validated, and sorted into
  * write order. Refuses a collection that is not an array, an item that is not
  * an object or has no name, a name the save door's grammar refuses, and two
- * items claiming one name.
+ * items claiming one name (for an email template, one name in one language).
  */
 function enumerateItems(
     manifest: Record<string, unknown>,
@@ -1052,7 +1053,11 @@ function enumerateItems(
     });
     const seen = new Map<string, string>();
     for (const item of items) {
-        const slot = `${item.type}/${item.name}`;
+        // One slot per name, or per member of it for a type whose identity is a
+        // pair: a package's email template in two languages is two items
+        // ({@link itemDiscriminator}), each saved into its own row.
+        const member = itemDiscriminator(item.type, item.body);
+        const slot = `${item.type}/${item.name}${member === undefined ? '' : ` (${member})`}`;
         const first = seen.get(slot);
         if (first !== undefined) problems.push(`two items claim ${slot} (\`${first}\` and \`${item.key}\`)`);
         else seen.set(slot, item.key);

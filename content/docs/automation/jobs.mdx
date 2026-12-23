@@ -280,7 +280,7 @@ export const OrdersPullJob = defineJob({
   naming the job and the reason. A package an earlier version installed still
   loads after a restart; such a job of it is not scheduled, and a warning names it.
 - **It names its organization in a multi-organization deployment.** Under the
-  `group` and `isolated` tenancy postures a pull job must declare `organization`:
+  `isolated` tenancy posture a pull job must declare `organization`:
   the boot, and an install of its package, are refused otherwise. See
   [The organization a job runs as](#the-organization-a-job-runs-as).
 - **Each run is one pull, read the way its source is read.** Either way the
@@ -545,7 +545,7 @@ curl -X PUT "$OS_URL/api/v1/meta/job/orders_pull_hourly?package=com.example.ops"
   or `job-schedule-notice`. Restoring an older version of a job, or reverting a
   package's commit, does not say why a job is not scheduled: read the server log.
 - **What is refused, and stores nothing.** A job that runs a `body` or a `handler`
-  (`400`; beside a `pull`, `422`). Under the `group` and `isolated` postures, a job that
+  (`400`; beside a `pull`, `422`). Under the `isolated` posture, a job that
   declares no `organization`, and, except in a draft, one naming an organization
   that does not exist (`422`). Any job, on a host that does not schedule stored jobs
   (`501`): `os serve` and `os start` do, and a host that composes its own kernel adds
@@ -592,7 +592,6 @@ A `body` or `handler` job follows the rule
 | Tenancy posture (with packaged scheduled work switched on) | A `body` or `handler` job that declares none | A `pull` job that declares none |
 |:---|:---|:---|
 | `single` | runs with none; the install's one organization is resolved beneath each write | the same |
-| `group` | is scheduled, and a tenant-scoped row it writes is **refused** — the boot names such jobs once, at `warn` | the **boot is refused**, naming the job |
 | `isolated` | is **not scheduled**, logged at `error` with the remedy | the **boot is refused**, naming the job |
 
 A boot that can arm no pull is not refused over one: a server with no job service, or
@@ -601,7 +600,7 @@ whose automation service serves no pull, starts, and its log says the job does n
 A `pull` job is judged at two more places:
 
 - **Installing a package** (`os package install`, or from the marketplace) under
-  `group` or `isolated` answers `422 VALIDATION_ERROR` naming the job, and installs
+  `isolated` answers `422 VALIDATION_ERROR` naming the job, and installs
   nothing. This holds even while packaged scheduled work is switched off, so
   switching it on later does not break the next boot.
 - **Restarting with a package an earlier version installed**: the server starts, the

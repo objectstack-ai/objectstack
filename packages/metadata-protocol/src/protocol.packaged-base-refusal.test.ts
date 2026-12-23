@@ -392,12 +392,14 @@ describe('packagedBaseRefusal — each Regime C type names its OWN sanctioned pa
             });
         }
 
-        it(`\`permission\` — save names its clone and no switch (${environmentId ? 'environment' : 'host-config'} kernel)`, () => {
+        it(`\`permission\` — save names its adjustment and its clone, and no switch (${environmentId ? 'environment' : 'host-config'} kernel)`, () => {
             const message = expectRegimeC(refusalOn(environmentId, 'permission', 'pkg_perm', 'save'), 'permission', 'pkg_perm', 'save');
             // The clone route's spelling moved with C3 stage 8 (the retired
             // object's data route → the catalog's clone door); the sentence did not.
-            expect(message).toContain('Clone it under a new name to customize it (the "Save as new" action on the permission set, or POST /api/v1/');
-            expect(message).toContain(' with a new name).');
+            // [#43562, ADR-0168 D3.3] The adjustment in place comes first.
+            expect(message).toContain('Adjust it in Setup (PUT /api/v1/security/permission-sets/:name/adjustment; not a platform set), '
+                + 'or clone it under a new name to customize it (the "Save as new" action on the permission set, '
+                + 'or POST /api/v1/security/permission-sets/:name/clone).');
             expect(message.toLowerCase()).not.toContain('switch it off');
             expect(message).not.toContain('_activation');
             expect(message).not.toContain('/automation/');
@@ -858,8 +860,11 @@ describe('the override write gate — only the base\'s paired .custom declares a
         for (const packageId of [undefined, PAIR]) {
             const e = await thrown(protocol.saveMetaItem({ type: 'object', name: 'crm_account', packageId, item: body('object', 'crm_account') }));
             expect(shape(e)).toEqual(REFUSED);
+            // [#43562] …and then what changes an installed app's object.
             expect(e.message).toBe("'object/crm_account' is provided by a managed package and is sealed: it cannot be written here. "
-                + 'GET /api/v1/meta/object lists the names in use.');
+                + 'GET /api/v1/meta/object lists the names in use. To add fields or validation rules (named `…__c`) to an '
+                + "installed app's object, or relabel it, save an `object_extension` under its name in the app's paired "
+                + '`.custom` package (PUT /api/v1/meta/object_extension/:name, {extend, fields}). Kernel objects take none.');
         }
         const del: any = protocol.packagedBaseRefusal({ type: 'object', name: 'crm_account', operation: 'delete' });
         expect(shape(del)).toEqual(REFUSED);
@@ -1184,10 +1189,11 @@ describe('[#30062] each excluded type\'s refusal names a remedy that works for i
         expect(refusalOf('queue')).toContain('in Setup › Queues');
         expect(refusalOf('datasource')).toContain('Setup › Datasources');
         expect(refusalOf('field')).toContain('`object_extension` item saved through');
+        expect(refusalOf('picklist')).toContain('save a `picklist_extension` under its name');
     });
 
     it('a code-only type names a new version of the base that ships it', () => {
-        for (const type of ['api', 'picklist', 'assignment_rule']) {
+        for (const type of ['api', 'assignment_rule']) {
             expect(refusalOf(type), type).toContain(`changes only with a new version of '${BASE_ID}'`);
         }
         expect(refusalOf('api')).toContain('but an api takes no override');

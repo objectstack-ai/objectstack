@@ -3825,7 +3825,7 @@ describe('a first save at a package address carries only that package\'s own cre
     auth: { type: 'bearer', credentialRef: `${tag(pkg).toUpperCase()}_TOKEN` },
   });
   const webhook = (pkg: string, withCredential: boolean) => ({
-    name: 'vendor_hook', label: `${tag(pkg)} webhook`, url: `https://${tag(pkg)}.example/hook`,
+    name: 'vendor_hook', label: `${tag(pkg)} webhook`, url: `https://${tag(pkg)}.example/hook`, triggers: ['create'],
     ...(withCredential ? { secret: `${tag(pkg)}-webhook-secret` } : {}),
   });
   const flow = (pkg: string, withCredential: boolean) => ({

@@ -457,7 +457,7 @@ describe('#7682 — the refusal discriminates on package writability', () => {
 
       expect(message).not.toMatch(/OS_METADATA_WRITABLE/);
       expect(message).not.toContain("Retry without '?package='");
-      expect(message).toContain('Clone it under a new name to customize it');
+      expect(message).toContain('or clone it under a new name to customize it');
     });
 
     // ── [ADR-0131 D6] SEALED: what NARROW used to keep working ──────────
@@ -551,8 +551,9 @@ describe('#7682 — the refusal discriminates on package writability', () => {
       // opening the hatch on a package-less write was a real answer, so the
       // sentence offered it. Managed content is sealed now, so that offer is
       // the false prescription: the sentence names the seal and says the hatch
-      // does not open a managed item, hatch shut or open, and keeps the source
-      // remedy. A type with no regime row (`page`); the envelope is unchanged.
+      // does not open a managed item, hatch shut or open. [#43562] The remedy
+      // is the declared override, never the source of an app the reader only
+      // installed. A type with no regime row (`page`); the envelope is unchanged.
       for (const hatch of [undefined, 'page']) {
         if (hatch) openHatch(hatch);
         const err = await putWith(repo, {
@@ -563,13 +564,14 @@ describe('#7682 — the refusal discriminates on package writability', () => {
         const message = String(err.message);
         expect(message, String(hatch)).not.toMatch(/set OS_METADATA_WRITABLE/);
         expect(message, String(hatch)).toContain('OS_METADATA_WRITABLE does not open a managed item');
-        expect(message, String(hatch)).toContain('Edit the source artifact and redeploy.');
+        expect(message, String(hatch)).toContain("save the whole item under its name in the app's paired `.custom` package, with `overrides: {package, basedOn}`");
+        expect(message, String(hatch)).not.toContain('redeploy');
       }
     });
 
     it('[ADR-0126 §2] …while a Regime C type with the hatch CLOSED is told its sanctioned path, not the hatch', async () => {
       // The pin above, on a type that HAS a regime row: same limb, same
-      // envelope, and the remedy is the row's — `permission`'s is its clone.
+      // envelope, and the remedy is the row's — `permission`'s are its adjustment and its clone.
       const err = await putWith(repo, {
         type: 'permission', name: 'showcase_contributor',
         intent: 'override-artifact', packageId: READ_ONLY_PKG,
@@ -583,8 +585,9 @@ describe('#7682 — the refusal discriminates on package writability', () => {
       // The clone route is the catalog's clone door: the data route of the
       // `sys_permission_set` object retired with it (C3 stage 8).
       expect(message).toContain(
-        'Clone it under a new name to customize it (the "Save as new" action on the permission set, '
-        + 'or POST /api/v1/security/permission-sets/:name/clone with a new name).',
+        'Adjust it in Setup (PUT /api/v1/security/permission-sets/:name/adjustment; not a platform set), '
+        + 'or clone it under a new name to customize it (the "Save as new" action on the permission set, '
+        + 'or POST /api/v1/security/permission-sets/:name/clone).',
       );
       expect(message).not.toContain('OS_METADATA_WRITABLE');
       expect(message).not.toContain('redeploy');
@@ -1269,14 +1272,16 @@ describe('[#20910] the repository doors name a Regime C type\'s sanctioned path,
     + 'operator-only where one install serves several organizations).';
   // The clone route is the catalog's clone door: the data route of the
   // `sys_permission_set` object retired with it (C3 stage 8).
-  const PERMISSION_CLONE = 'Clone it under a new name to customize it (the "Save as new" action on the permission set, '
-    + 'or POST /api/v1/security/permission-sets/:name/clone with a new name).';
+  // [#43562, ADR-0168 D3.3] The adjustment in place comes before it.
+  const PERMISSION_PATHS = 'Adjust it in Setup (PUT /api/v1/security/permission-sets/:name/adjustment; not a platform set), '
+    + 'or clone it under a new name to customize it (the "Save as new" action on the permission set, '
+    + 'or POST /api/v1/security/permission-sets/:name/clone).';
   const FLOW_PATHS = 'Clone it under a new name to customize it (POST /api/v1/automation/:name/clone, body {name, label}), '
     + 'or switch it off (POST /api/v1/automation/:name/toggle, body {enabled: false}; '
     + 'operator-only where one install serves several organizations).';
   /** Each Regime C row's prescription, spelled out — never read back from the table under test. */
   const PATHS: ReadonlyArray<readonly [MetaRef['type'], string]> = [
-    ['flow', FLOW_PATHS], ['action', ACTION_SWITCH], ['permission', PERMISSION_CLONE],
+    ['flow', FLOW_PATHS], ['action', ACTION_SWITCH], ['permission', PERMISSION_PATHS],
   ];
 
   let engine: ReturnType<typeof makeFakeEngine>;
@@ -1335,7 +1340,9 @@ describe('[#20910] the repository doors name a Regime C type\'s sanctioned path,
     // [#23577] The one sentence every write over a sealed, package-held name reads.
     expect(String(err.message)).toBe(
       "'object/showcase_task' is provided by a managed package and is sealed: it cannot be written here. "
-      + 'GET /api/v1/meta/object lists the names in use.',
+      + 'GET /api/v1/meta/object lists the names in use. To add fields or validation rules (named `…__c`) to an installed '
+      + "app's object, or relabel it, save an `object_extension` under its name in the app's paired `.custom` package "
+      + '(PUT /api/v1/meta/object_extension/:name, {extend, fields}). Kernel objects take none.',
     );
   });
 

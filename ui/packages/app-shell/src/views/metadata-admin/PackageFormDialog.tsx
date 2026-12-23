@@ -939,7 +939,16 @@ export function PackageFormDialog({
                   </span>
                   <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-data-[state=closed]:-rotate-90" />
                 </CollapsibleTrigger>
-                <CollapsibleContent forceMount hidden={!showAdvanced} className="space-y-4 px-4 pb-4">
+                {/* objectstack#42846 — typing in one of these rows keeps the
+                    section open. Opened only because a row was failing, it used
+                    to close on the author at the first keystroke that made the
+                    row valid (`com.ex`). The toggle still closes it. */}
+                <CollapsibleContent
+                  forceMount
+                  hidden={!showAdvanced}
+                  onChange={() => setAdvancedOpen(true)}
+                  className="space-y-4 px-4 pb-4"
+                >
                   <DerivedField
                     derived={!touched.id && !idNotDerived}
                     hint={t('engine.packages.idRule.derived', locale)}

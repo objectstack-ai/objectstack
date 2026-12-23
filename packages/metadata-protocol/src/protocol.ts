@@ -1819,7 +1819,7 @@ export class ObjectStackProtocolImplementation implements
          * Absent, unknown to the registry, or the `sys_metadata` overlay
          * sentinel ⇒ nothing is narrowed.
          */
-        packageId?: string | null;
+        packageId?: string | null; /** [#43823] The active row's package, where a publish resolved it; see `judgeRuntimeAuthoringRules`. */ replacesPackageId?: string | null;
         /**
          * [#10377] The declarations this write's own BATCH is publishing
          * alongside it, when the caller HAS a batch: `publishPackageDrafts`, and a
@@ -1920,7 +1920,7 @@ export class ObjectStackProtocolImplementation implements
             hierarchyResolverMounted: (...a) => this.hierarchyResolverMounted(...a),
             objectNamespaceObjectNameClash: (...a) => this.objectNamespaceObjectNameClash(...a),
             objectNamespacePrefixViolation: (...a) => this.objectNamespacePrefixViolation(...a),
-            orgWallEnforced: (...a) => this.orgWallEnforced(...a),
+            orgWallEnforced: (...a) => this.orgWallEnforced(...a), packagelessDraftAddress: (...a) => this.packagelessDraftAddress(...a),
             resolveSduiManifest: (...a) => this.resolveSduiManifest(...a),
             resolveWritePackageScope: (...a) => this.resolveWritePackageScope(...a),
             rlsMembershipResolverKeys: (...a) => this.rlsMembershipResolverKeys(...a),

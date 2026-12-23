@@ -71,6 +71,8 @@ export type DatasourceRefusalReason =
   | 'empty_secret'
   /** A create names `external.credentialsRef`. */
   | 'credentials_ref_on_create'
+  /** An edit names another `name`, `origin` or `external.credentialsRef` than the record holds. */
+  | 'not_editable'
   /** The body carries `ssl.key`, a TLS client private key. */
   | 'inline_ssl_key'
   /** A `pool` block, or a key of one, the driver does not read. */
@@ -180,6 +182,8 @@ export type ExternalDatasourceRefusalReason =
   | 'table_name_dotted'
   /** [#43039] The name fits tables of more than one schema, and no schema was stated. */
   | 'table_name_ambiguous'
+  /** [#44000] An object of the import's name exists and does not read the imported table. */
+  | 'object_name_taken'
   /** The draft door's body names no `table`. */
   | 'table_required';
 

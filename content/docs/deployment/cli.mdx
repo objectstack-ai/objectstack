@@ -969,7 +969,7 @@ os compile --json                    # JSON output for CI pipelines
   → Normalizing stack definition...
   → Lowering inline handlers...
   → Validating protocol compliance...
-  → Running author-time rules (101)...
+  → Running author-time rules (102)...
   → Checking that every required capability has a provider installable in this edition...
   → Collecting package docs (ADR-0046)... 0 collected
   → Writing artifact...
@@ -3573,8 +3573,8 @@ os verify --flow notify_on_new_case --flow-record '{"subject":"Printer jam"}'   
    (`outboundStops`), and a later node that fails is still the first failure
    and still fails `os verify`.
    `--multi-tenant` boots org-scoped so tenant-isolation RLS policies
-   apply; a walled tenancy posture (`OS_TENANCY_POSTURE` set to `isolated` or
-   `group`) asks for the same boot.
+   apply; a walled tenancy posture (`OS_TENANCY_POSTURE=isolated`) asks for the
+   same boot.
 
 The config is the one `--app` names, or the auto-detected one — see
 [Config File Auto-Detection](#config-file-auto-detection).
@@ -4763,9 +4763,29 @@ Each file is one package's export, installable as it stands with
 [`os package install`](#os-package-install). Install them in the numbered order;
 the command prints that order too, and never re-sorts what the read answered.
 
-- **No secret leaves.** Credential positions are withheld, as on every served
-  metadata read, and a connector's `auth.credentialRef` stays the reference it
-  is: fill the secret it names on the target runtime.
+- **Stored credentials stay behind.** Credential positions are withheld, as on
+  every served metadata read, and a connector's `auth.credentialRef` stays the
+  reference it is: fill the secret it names on the target runtime. Starting data is the one
+  exception: each record goes out as its author wrote it, a value written into a
+  `password` or `secret` field included. Keep such values out of starting data.
+- **Every metadata item is carried or named.** A file carries the package's
+  starting data (`data`), its translations and its email templates in every
+  language. A metadata item it does not carry is named in its `leftOut` list and
+  in the command's closing lines, with the reason. A datasource, for example, is
+  named and not exported, because it holds the connection details of its
+  environment: set it up again in the target environment. The names are shown
+  only to an account that may read those items; the count and the reason are
+  always shown. A file from an older version has no `leftOut` list, so its
+  absence there does not mean that the file is complete.
+- **Menu entries in other apps are missing.** The entries an installed app adds
+  to another app's menu (`navigationContributions`) are not in the file, and the
+  list does not name them yet
+  ([#43950](https://github.com/objectstack-ai/objectstack/issues/43950)).
+- **A customization package keeps some work for you.** A `.custom` package names
+  its translations as left out, because its install does not accept them. Its
+  starting data is in the file, but the install does not load it and says so.
+- **Not part of a package.** Business records, users and position assignments
+  are never in an export.
 - **No enabled state.** Every package installs enabled, including one that was
   switched off where it was exported.
 - **Whole or nothing.** A package whose export cannot be assembled fails the
