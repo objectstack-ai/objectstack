@@ -19,6 +19,7 @@ import {
   publicFormItemOf,
   publicFormModelOf,
   slugFromTitle,
+  withAddress,
   takenAddresses,
   withField,
   withFieldMoved,
@@ -470,5 +471,34 @@ describe('what a visitor gets (objectstack#39422)', () => {
     await loadHanRomanizer();
     expect(slugFromTitle('维修中心')).toBe('weixiu-zhongxin');
     expect(slugFromTitle('Demo 客户等级')).toBe('demo-kehu-dengji');
+  });
+});
+
+describe('a form that admits visitors and has no address, as the copy of a public form (objectstack#43598)', () => {
+  const copied = { name: 'crm_lead.contact', object: 'crm_lead', title: 'Contact us', sections: [], sharing: { enabled: true, allowAnonymous: true } };
+
+  it('is offered an address it need not have, and gets its link when one is typed', () => {
+    const model = publicFormModelOf(copied);
+    expect(model).toMatchObject({ public: false, slug: '', addressOptional: true });
+    // Saved without one, its sharing is as stored.
+    expect(publicFormItemOf(model, copied).sharing).toEqual(copied.sharing);
+
+    const addressed = withAddress(model, 'talk-to-us');
+    expect(addressed.public).toBe(true);
+    expect(publicFormItemOf(addressed, copied).sharing).toEqual({ ...copied.sharing, publicLink: '/forms/talk-to-us' });
+    // Typed and taken back again before a save: as it was.
+    expect(withAddress(addressed, '')).toEqual(model);
+  });
+
+  it('a public form never becomes one by clearing its address, and a form no visitor may fill in is offered none', () => {
+    const open = publicFormModelOf({ ...copied, sharing: { ...copied.sharing, publicLink: '/forms/contact' } });
+    expect(open.addressOptional).toBe(false);
+    const cleared = withAddress(open, '');
+    expect(cleared.public).toBe(true);
+    expect(addressProblem(cleared.slug, cleared.name, new Map())).toBe('empty');
+
+    for (const sharing of [undefined, { enabled: true, allowAnonymous: false }]) {
+      expect(publicFormModelOf({ ...copied, sharing })).toMatchObject({ public: false, addressOptional: false });
+    }
   });
 });
