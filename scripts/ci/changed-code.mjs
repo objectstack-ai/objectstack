@@ -44,7 +44,7 @@
  */
 
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import * as nodeModule from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -279,7 +279,7 @@ export function addOwn({ own, into, log = console.log }) {
 
 /**
  * Does something under `ui/` read `file` as TEXT? A ui module whose code names
- * it, or a ui test that lists a directory above it. Importing it is no such
+ * it, or a ui test that lists or walks a directory above it. Importing it is no such
  * read: a comment changes nothing an import sees.
  */
 async function uiReader(root, file, listings) {
@@ -289,16 +289,29 @@ async function uiReader(root, file, listings) {
   return (await listings()).find(({ dirs }) => dirs.some((dir) => file.startsWith(`${dir}/`)))?.test ?? null;
 }
 
-/** Every ui test that lists a directory outside `ui/`, read by the walker the cross-package gate uses. */
+/** `*.spec.*` too: vitest's projects take only `*.test.*`, and a reader under either name is a reader. */
+const UI_READER = /\.(?:test|spec)\.[cm]?[jt]sx?$/;
+
+/**
+ * Every ui test that lists or walks a directory outside `ui/`, read by the
+ * walker the cross-package gate uses, in all three places it puts one: named in
+ * the listing call (`dirs`), bound to a name first (`files`, and only the disk
+ * says it is a directory), or handed to a function that descends
+ * (`walkRoots`, which the walker fills for a path that leaves the PACKAGE, so
+ * the depth is counted from `ui/`).
+ */
 async function uiListings(root) {
   const { scanPathExpressions } = await import('../check-cross-package-test-inputs.mjs');
+  const outside = (dir) => dir && !dir.startsWith('.') && !dir.startsWith('/') && dir !== 'ui' && !dir.startsWith('ui/');
+  const isDirectory = (dir) => statSync(path.join(root, dir), { throwIfNoEntry: false })?.isDirectory() ?? false;
   return git(root, ['ls-files', '-z', '--', 'ui'])
     .split('\0')
-    .filter((f) => TEST_FILE.test(f))
+    .filter((f) => UI_READER.test(f))
     .map((test) => {
       const segs = test.split('/');
-      const { dirs } = scanPathExpressions(readFileSync(path.join(root, test), 'utf8'), segs.length - 1, segs, null);
-      return { test, dirs: [...dirs].filter((d) => d && !d.startsWith('.') && !d.startsWith('/') && d !== 'ui' && !d.startsWith('ui/')) };
+      const scan = scanPathExpressions(readFileSync(path.join(root, test), 'utf8'), segs.length - 2, segs, null);
+      const named = new Set([...scan.dirs, ...scan.files, ...scan.walkRoots]);
+      return { test, dirs: [...named].filter((dir) => outside(dir) && isDirectory(dir)) };
     })
     .filter(({ dirs }) => dirs.length > 0);
 }
@@ -477,9 +490,23 @@ async function selfTest() {
       check(`${label} is a refusal, never an answer`, threw, true);
     }
 
-    put({ 'ui/t.test.ts': "import { join } from 'node:path';\nreaddirSync(join(import.meta.dirname, '..', 'packages', 'a', 'src'));\n" });
-    commit();
-    check('ui: a file in a directory a ui test lists starts it', await ui('packages/a/src/i.ts'), true);
+    // Each way a ui test reaches a directory, and a `*.spec.*` reader; the last is the control.
+    const HEAD_LINES = "import { readdirSync } from 'node:fs';\nimport { join } from 'node:path';\nconst ROOT = join(import.meta.dirname, '..');\n";
+    const WALK = 'const walk = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(dir, e.name)) : [e.name]));\n';
+    for (const [label, file, text, want] of [
+      ['lists', 'ui/t.test.ts', "readdirSync(join(ROOT, 'packages', 'a', 'src'));\n", true],
+      ['binds to a name, then lists', 'ui/t.test.ts', "const SRC = join(ROOT, 'packages', 'a', 'src');\nreaddirSync(SRC);\n", true],
+      ['binds to a name, then walks', 'ui/t.test.ts', `${WALK}const SRC = join(ROOT, 'packages', 'a', 'src');\nwalk(SRC);\n`, true],
+      ['walks', 'ui/t.test.ts', `${WALK}walk(join(ROOT, 'packages', 'a', 'src'));\n`, true],
+      ['walks, two levels down', 'ui/p/q/t.test.ts', `${WALK}walk(join(ROOT, '..', '..', 'packages', 'a'));\n`, true],
+      ['lists in a spec file', 'ui/t.spec.ts', "readdirSync(join(ROOT, 'packages', 'a', 'src'));\n", true],
+      ['does not list: another package is', 'ui/t.test.ts', `${WALK}walk(join(ROOT, 'packages', 'b'));\n`, false],
+    ]) {
+      fixtureGit('rm', '-rq', '--ignore-unmatch', '--', 'ui');
+      put({ 'ui/package.json': '{"name":"ui"}', [file]: HEAD_LINES + text });
+      commit();
+      check(`ui: a file in a directory a ui test ${label}`, await ui('packages/a/src/i.ts'), want);
+    }
     const now = fixtureGit('rev-parse', 'HEAD');
     put({ 'packages/a/src/i.ts': 'export const a = 3;\n' });
     commit();
@@ -494,6 +521,8 @@ async function selfTest() {
   check('ci.yml hands OS_SHARD_NARROW to `test-plan` and `test`', ci.split(NARROW_ENV).length - 1, 2);
   check('ci.yml sets it nowhere else', ci.match(/^\s*OS_SHARD_NARROW:/gm)?.length, 2);
   check('lint.yml does not', lint.includes('OS_SHARD_NARROW'), false);
+  const uiStep = /\n        id: ui-consumers-code\n        if: (.*)\n/.exec(ci)?.[1] ?? '';
+  check('ci.yml asks about `ui_consumers` on a pull request only', uiStep.split(' && ')[0], "github.event_name == 'pull_request'");
 
   console.log(failed ? `changed-code self-test: ${failed} of ${checks} checks FAILED` : `changed-code self-test: ${checks} checks passed`);
   return failed ? 1 : 0;

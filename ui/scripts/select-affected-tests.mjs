@@ -112,8 +112,9 @@
  *     package's dependents: what they import is the same. The monorepo's one
  *     rule decides which files those are (`classifyDiff` of
  *     `CHANGE_RULE_FILE`), and what it cannot tell counts in full. Item 3's
- *     triggers are read before it, except the last: a monorepo package whose
- *     only changes are of this kind has the same built output.
+ *     triggers are read before it, except two: a package a broad setup file
+ *     imports, and a monorepo package the tree depends on. With only changes
+ *     of this kind, what either hands its importers is the same.
  *
  *  3. FULL RUN instead, when the change reaches something every test runs
  *     through:

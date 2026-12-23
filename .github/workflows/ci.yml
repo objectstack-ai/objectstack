@@ -1089,10 +1089,12 @@ jobs:
 
       # ── A COMMENT OR A TEST IS NOT WHAT THE CONSOLE READS (#44100) ──────
       # The ui jobs start on `ui_consumers` because the Console compiles, builds
-      # and tests against the BUILT output of seven packages, and a comment or a
-      # test file is not in it. When those packages changed in nothing else, and
-      # nothing under ui/ reads the changed files as text, this step answers
-      # 'false' and the output above takes it. Live E2E UI still starts on `core`.
+      # and tests against seven packages: their built output, and the source of
+      # `@objectstack/sdui-parser`. Nothing imports a test file, and an ordinary
+      # comment compiles away. When those packages changed in nothing else, and
+      # no ui module names a changed file and no ui test lists or walks a
+      # directory above one, this step answers 'false' and the output above
+      # takes it. Live E2E UI still starts on `core`.
       #
       # Pull requests only: on push and merge_group the filter's answer stands.
       # `continue-on-error`, and it writes nothing unless it decided, so every
@@ -1110,6 +1112,7 @@ jobs:
         id: ui-consumers-code
         if: github.event_name == 'pull_request' && steps.changes.outputs.ui_consumers == 'true'
         continue-on-error: true
+        timeout-minutes: 4
         env:
           OS_UI_CONSUMER_FILES: ${{ steps.changes.outputs.ui_consumers_files }}
         run: |
@@ -5159,11 +5162,11 @@ jobs:
               if [ "$OS_FILTER_RESULT" = 'success' ] && [ "$OS_EVENT" = 'merge_group' ]; then
                 echo "✓ Test UI: the shards do not run in the merge queue (#43502). The pull request ran them, and the push to main runs them."
               elif [ "$OS_FILTER_RESULT" = 'success' ] && { [ "$OS_UI_TREE" = 'false' ] || { [ "$OS_UI" = 'false' ] && [ "$OS_UI_CONSUMERS" = 'false' ]; }; }; then
-                echo "✓ Test UI: the shards were skipped because filter found no ui path and no ui-consumed package in this diff."
+                echo "✓ Test UI: the shards were skipped because filter found no ui path in this diff, and no ui-consumed package changed in more than comments and test files."
               elif [ "$OS_PLAN_RESULT" = 'success' ] && [ "$OS_PLAN_SHARDS" = '[]' ]; then
                 echo "✓ Test UI: the shards were skipped because Plan Test UI shards selected no test file."
               else
-                echo "::error title=Test UI::the Test UI shards were skipped, but filter (result '$OS_FILTER_RESULT', ui_tree='$OS_UI_TREE', ui='$OS_UI', ui_consumers='$OS_UI_CONSUMERS') does not explain the skip. A skip passes only when filter succeeded and said the diff reaches no ui path and none of the seven packages ui consumes (#4928)."
+                echo "::error title=Test UI::the Test UI shards were skipped, but filter (result '$OS_FILTER_RESULT', ui_tree='$OS_UI_TREE', ui='$OS_UI', ui_consumers='$OS_UI_CONSUMERS') does not explain the skip. A skip passes only when filter succeeded and said the diff reaches no ui path, and none of the seven packages ui consumes in more than comments and test files (#4928, #44100)."
                 exit 1
               fi
               ;;
