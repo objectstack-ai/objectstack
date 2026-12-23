@@ -166,6 +166,7 @@ describe.each(SHAPES)('%s of a record form returns focus to its opener (objectst
             <DropdownMenuItem onSelect={ask}>Edit</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
+        <button>After</button>
       </>
     )} />);
     await press(user, 'Row actions');
