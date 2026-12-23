@@ -67,8 +67,16 @@ export function calledRunMarksOf(store: SuspendedRunStore | undefined): CalledRu
     return store && byStore.get(store);
 }
 
-/** Whether a `subflow` node of another run called `run` and waits for it. */
+/**
+ * Whether a `subflow` node of another run called `run` and waits for it.
+ *
+ * A child's context starts as a copy of its caller's, so a run called from
+ * inside a `map` item carries the item's `$parentMapNode` beside the
+ * `$parentNodeId` its own `subflow` node wrote: `$parentMapNode` alone is what
+ * names an item. An item stored with both is marked too, which nothing reads.
+ */
 export function isCalledRun(run: Pick<SuspendedRun, 'context'>): boolean {
     const context = run.context as Record<string, unknown> | undefined;
-    return typeof context?.$parentRunId === 'string' && context.$parentRunId !== '' && !context.$parentMapNode;
+    if (typeof context?.$parentRunId !== 'string' || context.$parentRunId === '') return false;
+    return !!context.$parentNodeId || !context.$parentMapNode;
 }

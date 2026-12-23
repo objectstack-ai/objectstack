@@ -12,7 +12,7 @@ Metadata-protocol: none
 **BREAKING** accept-set narrowing of the run resume.
 
 - A paused run goes on only when the pause it takes allows the caller. `AutomationEngine.resume` asks the `resumeAuthority` of the step the run is paused at when it continues the run, and answers `PERMISSION_DENIED` when that step is resumed by its own service only. The run stays paused.
-- A calling flow waits for the flow it called. A run paused at a `subflow` step goes on only when the run it called has ended. While that run is being resumed, a resume of the calling run answers `RESUME_IN_PROGRESS`, neither run changes, and the same resume can be sent again. `POST /automation/:name/runs/:runId/resume` answers it as `409`.
+- A calling flow waits for the flow it called. A run paused at a `subflow` step goes on only when the run it called has ended. While that run is being resumed, a resume of the calling run answers `RESUME_IN_PROGRESS`, neither run changes, and the same resume can be sent again. The same holds for a calling run that is an item of a `map` step, and the result of the run it called reaches it. `POST /automation/:name/runs/:runId/resume` answers it as `409`.
 
 While a called run is being resumed, `sys_automation_run` holds one more row for it, with the status `running` and the correlation `advancing:<runId>`; the resume removes it.
 

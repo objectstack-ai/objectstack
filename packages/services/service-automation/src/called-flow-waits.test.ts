@@ -10,6 +10,9 @@
  *     inner: form (screen) -> work -> sign (its service resumes it) -> end
  *     outer: call (subflow inner) -> after -> end
  *     top:   call (subflow outer) -> after -> end
+ *     batch: each (map of two items, one outer each) -> after -> end
+ *     round: call (subflow batch_inner) -> after -> end
+ *     batch_inner: each (map of two items, one inner each) -> after -> end
  *
  * `work` runs for as long as a case holds it, so a case can ask about a called
  * run while that run is going on.
@@ -39,6 +42,8 @@ const edge = (source: string, target: string) => ({ id: `${source}_${target}`, s
 const node = (id: string, type: string, config?: object) => ({ id, type, label: id, ...(config ? { config } : {}) });
 const screen = (id: string, field: string) =>
     node(id, 'screen', { title: id, fields: [{ name: field, label: field, type: 'text', required: true }] });
+const each = (flowName: string) =>
+    node('each', 'map', { collection: { dialect: 'cel', source: '[1, 2]' }, iteratorVariable: 'item', flowName, outputVariable: 'result' });
 const flow = (name: string, nodes: object[]) => {
     const all = [node('start', 'start'), ...nodes, node('end', 'end')] as { id: string }[];
     return {
@@ -54,6 +59,9 @@ const FLOWS = [
     flow('inner', [screen('form', 'note'), node('work', 'work'), node('sign', 'sign')]),
     flow('outer', [node('call', 'subflow', { flowName: 'inner', outputVariable: 'result' }), node('after', 'after')]),
     flow('top', [node('call', 'subflow', { flowName: 'outer', outputVariable: 'result' }), node('after', 'after')]),
+    flow('batch', [each('outer'), node('after', 'after')]),
+    flow('batch_inner', [each('inner'), node('after', 'after')]),
+    flow('round', [node('call', 'subflow', { flowName: 'batch_inner', outputVariable: 'result' }), node('after', 'after')]),
     flow('wizard', [screen('first', 'a'), screen('second', 'b')]),
     flow('wizard_caller', [node('call', 'subflow', { flowName: 'wizard' }), node('after', 'after')]),
 ];
@@ -212,6 +220,53 @@ describe('a calling flow waits for the flow it called', () => {
         } as never);
         expect((await a.engine.resume(inner, signed('yes'))).success).toBe(true);
         expect(seen).toHaveLength(1);
+    });
+
+    it('when the calling run is an item of a map: it waits, and gets the result', async () => {
+        const batch = await a.engine.execute('batch', {} as never);
+        for (const [i, answer] of ['yes', 'no'].entries()) {
+            trail = [];
+            const [outer, inner] = [await called(a, 'outer'), await called(a, 'inner')];
+            const release = holdWork();
+            const first = a.engine.resume(inner, note);
+            await working();
+            expect(await marksOf(b, inner)).toHaveLength(1);
+            for (const p of [a, b]) {
+                expect(await p.engine.resume(outer, note)).toMatchObject({ success: false, code: 'RESUME_IN_PROGRESS' });
+                expect((await p.engine.resume(batch.runId!, note)).success).toBe(false);
+            }
+            expect([await pausedAt(b, outer), await pausedAt(b, batch.runId!)]).toEqual(['call', 'each']);
+            release();
+            await first;
+            expect(await b.engine.resume(outer, note)).toMatchObject({ success: false, code: 'PERMISSION_DENIED' });
+            expect((await b.engine.resume(inner, signed(answer))).success).toBe(true);
+            expect(trail.slice(0, 3)).toEqual(['work', 'sign', `after:{"signed":"${answer}"}`]);
+            expect(trail).toHaveLength(i === 0 ? 3 : 4);
+        }
+        expect((await rows(a)).filter((r) => r.status === 'running' || r.status === 'paused')).toEqual([]);
+    });
+
+    it('an item of a map inside a called flow goes back to its map, also when its row carries the link of the call', async () => {
+        for (const carriesCall of [false, true]) {
+            trail = [];
+            await a.engine.execute('round', {} as never);
+            for (const answer of ['yes', 'no']) {
+                const inner = await called(a, 'inner');
+                const row = (await rows(a)).find((r) => r.id === inner)!;
+                const context = JSON.parse(row.context_json);
+                expect(context).toMatchObject({ $parentMapNode: 'each' });
+                expect(context).not.toHaveProperty('$parentNodeId');
+                if (carriesCall) {
+                    await a.ql.update(TABLE, { context_json: JSON.stringify({ ...context, $parentNodeId: 'call' }) }, { where: { id: inner }, context: SYSTEM } as never);
+                }
+                expect((await b.engine.resume(inner, note)).status).toBe('paused');
+                expect((await b.engine.resume(inner, signed(answer))).success).toBe(true);
+            }
+            expect(trail.slice(0, 4)).toEqual(['work', 'sign', 'work', 'sign']);
+            expect(trail[4]).toBe('after:[{"signed":"yes"},{"signed":"no"}]');
+            expect(trail).toHaveLength(6);
+            expect((await rows(a)).filter((r) => r.status === 'running' || r.status === 'paused')).toEqual([]);
+        }
     });
 
     it('and goes on once it has ended, with its history row or without', async () => {

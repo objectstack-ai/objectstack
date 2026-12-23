@@ -1639,7 +1639,7 @@ export async function resumeInternal(
         return { success: false, code: 'RESUME_IN_PROGRESS', error: `Run '${runId}' is already being resumed` };
     }
     this.resuming.add(runId);
-    /** The run this frame resumed in its own stead, held until this frame is done with its result. */
+    /** The run this frame resumed in its own stead, held until this frame is done with its result. Unset when that resume never ran: then its mark is another frame's. */
     let delegatedRunId: string | undefined;
     try {
         // Hot path: suspended in this process. Cold path: rehydrate from the
@@ -1859,12 +1859,14 @@ export async function resumeInternal(
                 // screen needs no refresh because the child did not
                 // advance.
                 if (!childRes.success && isRetryableResumeRefusal(childRes.code)) {
+                    delegatedRunId = undefined;
                     return { ...childRes, durationMs: Date.now() - run.startTime };
                 }
                 // Gone between the read above and the called run's own: another
                 // resume took it, and it is going on or has just ended. Not
                 // this run's end, and a retry reads which.
                 if (foundNoSuspension.has(childRes)) {
+                    delegatedRunId = undefined;
                     return {
                         success: false,
                         code: 'RESUME_IN_PROGRESS',

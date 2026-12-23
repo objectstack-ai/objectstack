@@ -74,6 +74,7 @@ export class SubflowBubbleModule {
         private readonly collaborators: EngineCollaborators,
         private readonly engineResumeInternal: AutomationEngine['resumeInternal'],
         private readonly loadSuspendedRun: SuspendedRunsModule['loadSuspendedRun'],
+        private readonly loadSuspendedRunStrict: SuspendedRunsModule['loadSuspendedRunStrict'],
         private readonly forgetSuspendedRun: SuspendedRunsModule['forgetSuspendedRun'],
         private readonly journalConsumedSuspension: ConsumedSuspensionModule['journalConsumedSuspension'],
         private readonly readConsumedSuspensions: ConsumedSuspensionModule['readConsumedSuspensions'],
@@ -102,6 +103,19 @@ export class SubflowBubbleModule {
                 ? { variables: { [outVar]: childOutput ?? null } }
                 : {}),
         });
+    }
+
+    /**
+     * Whether the run `parentRunId` waits for `run` at a `map` node, and not at
+     * a `subflow` node. A context that carries the links of both (a child's
+     * starts as a copy of its caller's) does not say which is its own; the
+     * parent's pause does. Throws when that pause cannot be read.
+     */
+    private async isMapItem(run: SuspendedRun, parentRunId: string): Promise<boolean> {
+        const ctx = run.context as Record<string, unknown> | undefined;
+        if (!ctx?.$parentMapNode) return false;
+        if (!ctx.$parentNodeId) return true;
+        return (await this.loadSuspendedRunStrict(parentRunId))?.correlation?.startsWith('map:') ?? false;
     }
 
     /**
@@ -164,7 +178,7 @@ export class SubflowBubbleModule {
             // A `map` child (ADR-0037 A2): hand the unit's output to the map
             // node + flag the completion, so on re-entry it records this item
             // and starts the next. A plain subflow child uses the 1:1 mapping.
-            const mapNode = ctx?.$parentMapNode;
+            const mapNode = (await this.isMapItem(run, parentRunId)) ? ctx?.$parentMapNode : undefined;
             const sig = typeof mapNode === 'string' && mapNode
                 // Engine-built: these ARE the reserved handoff keys, and this is
                 // the one writer allowed to set them (#3853 follow-up).

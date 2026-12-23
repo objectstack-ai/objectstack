@@ -164,6 +164,7 @@ export class SuspensionModule {
             collaborators,
             engineResumeInternal,
             (...a) => this.parked.loadSuspendedRun(...a),
+            (...a) => this.parked.loadSuspendedRunStrict(...a),
             (...a) => this.parked.forgetSuspendedRun(...a),
             (...a) => this.consumed.journalConsumedSuspension(...a),
             () => this.consumed.readConsumedSuspensions(),
