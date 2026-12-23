@@ -120,6 +120,7 @@ import {
 } from './source-drift.js';
 import { positionToCommit, startingPosition } from './connector-read-position.js';
 import { ConnectorPullError, type ConnectorPullRefusalReason } from './pull-refusal.js';
+import { RefusedRows, leftRefusedSentence } from './refused-rows.js';
 import { pullDatasourceSource, type DatasourcePullResult } from './datasource-pull.js';
 import { markSyncPullWrite } from '@objectstack/objectql';
 import { carriesSyncProvenanceColumns, mappedSyncProvenanceTarget, stampSyncProvenance } from './sync-provenance-stamp.js';
@@ -258,6 +259,10 @@ export interface SyncRunHandle {
     commit(position: string | number): Promise<void>;
     /** What the run read and wrote so far: the counts a run that stops part-way is closed with. */
     readonly progress: SyncRunCounts;
+    /** [ADR-0153 D2] The rows this run refused, and those an earlier one did that are not written since. */
+    readonly refused: RefusedRows;
+    /** Whether the run stored a position. */
+    readonly committed: boolean;
 }
 
 export interface ConnectorPullOptions {
@@ -317,6 +322,8 @@ export interface ConnectorSourcePullOutcome {
     deletes?: SyncPullDeletes;
     /** [ADR-0153 D6] Whether the mapped source fields were judged. */
     drift: SyncDriftNote;
+    /** [ADR-0153 D2] Rows an earlier pull refused that are still not written; absent for none. */
+    openRefused?: { rows: number; atLeast: boolean };
 }
 
 /** `connectorSource` as a stored mapping carries it (raw; the spec shape is `MappingSchema.connectorSource`). */
@@ -407,9 +414,15 @@ export async function pullConnectorSource(
         await closeFailedRun(deps, run, err);
         throw err;
     }
-    const status = Number(result.summary?.errors ?? 0) > 0 ? 'degraded' : 'completed';
+    // [ADR-0153 D2] A refused row the position has passed is not asked for
+    // again, so the mapping stays `degraded` until the row is written or a full
+    // pull reads to its end without refusing it.
+    const left = run.refused.left;
+    if (left) result.openRefused = left;
+    const status = Number(result.summary?.errors ?? 0) > 0 || left ? 'degraded' : 'completed';
     const counts = countsOf(result);
     const deletes = result.deletes;
+    await keepOpenRefused(deps, run);
     if (deps.runs && run.id) {
         try {
             await deps.runs.close(run.id, {
@@ -418,6 +431,9 @@ export async function pullConnectorSource(
                 drift: result.drift,
                 ...(deletes ? { deletes: deletes.note } : {}),
                 ...(deletes?.skippedNullWatermark !== undefined ? { skippedNullWatermark: deletes.skippedNullWatermark } : {}),
+                refusedRows: run.refused.own,
+                openRefusedCount: run.refused.openCount,
+                ...(run.committed ? { openRefusedRows: run.refused.stored ?? null } : {}),
             });
         } catch (closeErr) {
             // The rows and the committed position are right; only the record of
@@ -440,10 +456,35 @@ export async function pullConnectorSource(
         + (deletes?.skippedNullWatermark ? `, ${deletes.skippedNullWatermark} source row(s) with a NULL watermark` : '')
         + `; source columns ${result.drift}`
         + (committed !== undefined ? `; read position committed at ${String(committed)}` : '')
-        + (run.id ? ` (${SYNC_RUN_OBJECT} ${run.id})` : ''),
+        + (run.id ? ` (${SYNC_RUN_OBJECT} ${run.id})` : '')
+        + (left ? `. ${leftRefusedSentence(left)}` : ''),
         { mapping: opts.mapping, status, ...counts, ...(run.id ? { syncRunId: run.id } : {}) },
     );
     return result;
+}
+
+/**
+ * [ADR-0153 D2] A run that ended without storing a position leaves the open
+ * rows on the run that holds it. A run that resumed writes them only when they
+ * changed; any other run read everything the mapping covers, so its own
+ * refusals replace them. A failure is said and the pull still answers: what the
+ * run wrote is right, and an entry left behind keeps the mapping `degraded`.
+ */
+async function keepOpenRefused(deps: ConnectorPullDeps, run: SyncRunHandle): Promise<void> {
+    const { refused } = run;
+    if (!deps.runs?.keepOpenRefused || !run.id || run.committed) return;
+    if (refused.resumedFrom !== undefined && !refused.changed) return;
+    try {
+        await deps.runs.keepOpenRefused(run.scope, refused.stored, refused.resumedFrom);
+    } catch (err) {
+        deps.logger.error(
+            `[Automation] the rows pulls of mapping "${run.scope.mapping}" refused could not be stored on ${SYNC_RUN_OBJECT}: the `
+            + 'list of rows still not written is the one from before this pull. The rows this pull wrote are right. Check that '
+            + "the data engine can write the table; the store's own failure is in this record's meta.",
+            undefined,
+            { mapping: run.scope.mapping, syncRunId: run.id, cause: err instanceof Error ? err.name : typeof err },
+        );
+    }
 }
 
 /** The run counts of a pull that ended: what it read, and the import runner's tallies. */
@@ -529,7 +570,7 @@ async function openSyncRun(deps: ConnectorPullDeps, opts: ConnectorPullOptions):
     let targetObject: string | undefined;
     if (!ledger) {
         return {
-            id: undefined, scope: requested, progress,
+            id: undefined, scope: requested, progress, refused: new RefusedRows(undefined), committed: false,
             get targetObject() { return targetObject; },
             identify: (identity) => {
                 if (identity.mappingPackage) requested.mappingPackage = identity.mappingPackage;
@@ -542,8 +583,10 @@ async function openSyncRun(deps: ConnectorPullDeps, opts: ConnectorPullOptions):
     }
     let id: string;
     let scope: SyncRunScope;
+    let committed = false;
+    const openedAt = new Date();
     try {
-        const opened = await ledger.open(requested, new Date(), originOf(opts));
+        const opened = await ledger.open(requested, openedAt, originOf(opts));
         id = opened.id;
         // The run is scoped by the organization its row holds, not the one asked for.
         scope = { mapping: opts.mapping, ...(opened.organizationId ? { organizationId: opened.organizationId } : {}) };
@@ -563,8 +606,10 @@ async function openSyncRun(deps: ConnectorPullDeps, opts: ConnectorPullOptions):
         `Mapping "${opts.mapping}": ${what} (${SYNC_RUN_OBJECT} ${id}). ${after} The server log has the store's own failure.`,
     );
     const nothingRead = 'Nothing was read.';
+    const refused = new RefusedRows(id);
     return {
-        id, scope, progress,
+        id, scope, progress, refused,
+        get committed() { return committed; },
         get targetObject() { return targetObject; },
         identify: (identity) => {
             if (identity.mappingPackage) scope.mappingPackage = identity.mappingPackage;
@@ -602,7 +647,11 @@ async function openSyncRun(deps: ConnectorPullDeps, opts: ConnectorPullOptions):
         } : {}),
         commit: async (position) => {
             try {
-                await ledger.commit(id, scope, position);
+                // [ADR-0153 D2] A run that pulled this mapping at the same time
+                // and committed first hands its open rows over with the position.
+                for (const other of await ledger.openRefusedSince?.(id, scope, openedAt) ?? []) refused.merge(other);
+                await ledger.commit(id, scope, position, refused.stored);
+                committed = true;
             } catch {
                 throw unavailable(
                     `the read position ${String(position)} the pull reached could not be stored, so the pull stopped there`,
@@ -628,6 +677,8 @@ async function closeFailedRun(deps: ConnectorPullDeps, run: SyncRunHandle, err: 
         await deps.runs.close(run.id, {
             status: 'failed',
             counts: run.progress,
+            refusedRows: run.refused.own,
+            ...(run.committed ? { openRefusedRows: run.refused.stored ?? null } : {}),
             failureReason: refusal ? refusal.reason : 'failed',
             failure: refusal
                 ? refusal.message
@@ -940,7 +991,9 @@ async function pullOnce(
     // 6. [ADR-0153 D2, D7] Where the pull starts: the position the latest
     //    committed run stored, or the source's start.
     if (watermark) {
-        watermark.from = startingPosition(await run.lastCommitted(), { connector, targetObject: objectName, target: watermark.target }, schema);
+        const previous = await run.lastCommitted();
+        watermark.from = startingPosition(previous, { connector, targetObject: objectName, target: watermark.target }, schema);
+        if (previous && watermark.from !== undefined) run.refused.resume(previous.runId, previous.openRefused);
     }
     const inputSchema = findConnectorActionInputSchema(registry, connector, action, instancePackage);
     // [#34151] A first pull holds no starting point, so the watermark parameter
@@ -1049,6 +1102,7 @@ async function pullOnce(
         const refused = refuseBlankMatchKeys(ran, mappingName, matchFields);
         blankKeys += refused.count;
         addBatch(summary, refused.summary);
+        run.refused.add(rows, matchFields, refused.summary.results);
         // [ADR-0153 D3] `deletedField` marks and clears, row by row.
         await marker?.afterBatch(page.records, rows, rows.map((_, i) => {
             const r = refused.summary.results[i];

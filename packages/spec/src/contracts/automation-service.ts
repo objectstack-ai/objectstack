@@ -1428,6 +1428,14 @@ export interface ConnectorSourcePullResultBase {
     /** Records the source answered: every page's, or every window's. */
     pulled: number;
     summary: ConnectorSourcePullSummary;
+    /**
+     * [ADR-0153 D2] Rows an EARLIER pull of the mapping refused that no pull
+     * has written since: the source is not asked for them again until they
+     * change or a full pull runs, so the run is `degraded` whatever `summary`
+     * says. `atLeast` when `rows` is a floor. Absent when none are left, and
+     * from an implementation that does not keep them.
+     */
+    openRefused?: { rows: number; atLeast: boolean };
 }
 
 /** A pull of a `connectorSource`: one declared `rest` / `openapi` connector action. */
