@@ -33,12 +33,14 @@ const semanticsStub = vi.hoisted(() => {
 // picker's catalog, then hand the new name to `onCreated` at once.
 const createStub = vi.hoisted(() => ({
   on: false,
+  /** In the app's design mode, where New dataset publishes, instead of the Studio. */
+  publishes: false,
   reload: undefined as undefined | (() => void),
 }));
 vi.mock('../../studio-design/datasetCreate', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  useStudioDatasetAuthoring: () => (createStub.on ? { packageId: 'crm' } : null),
-  useDatasetPublishAuthoring: () => null,
+  useStudioDatasetAuthoring: () => (createStub.on && !createStub.publishes ? { packageId: 'crm' } : null),
+  useDatasetPublishAuthoring: () => (createStub.on && createStub.publishes ? { packageId: 'crm', pickPackage: async () => 'crm' } : null),
   DatasetCreateEntry: ({ catalog, onCreated }: { catalog: { reload?: () => void }; onCreated: (name: string) => void }) => (
     <button
       type="button"
@@ -71,7 +73,7 @@ import '@objectstack/formula';
 import '@objectstack/formula/formula-return';
 import '@objectstack/metadata-core';
 import { DASHBOARD_FILTER_FIELD_UNKNOWN, validateWidgetBindings, WIDGET_DIMENSION_UNKNOWN, WIDGET_MEASURE_UNKNOWN } from '@objectstack/lint';
-import { DashboardWidgetInspector, datasetSwitchPatch, filterBindingFieldOptions } from './DashboardWidgetInspector';
+import { createdDatasetPatch, DashboardWidgetInspector, datasetSwitchPatch, filterBindingFieldOptions } from './DashboardWidgetInspector';
 // The inspector's `engine.inspector.*` rows live in `@object-ui/i18n`'s `studio`
 // namespace, whose `zh` catalogue is fetched on demand (objectstack#25922).
 // Resident before any case, so the zh rows below read synchronously.
@@ -306,7 +308,46 @@ describe('DashboardWidgetInspector — a dataset made with New dataset keeps the
   afterEach(() => {
     catalogStub.datasets = catalogStub.initial;
     createStub.on = false;
+    createStub.publishes = false;
     createStub.reload = undefined;
+  });
+
+  /** What Create writes on a card that has no picks yet, once the catalog is re-read. */
+  function createOn(card: Record<string, unknown>, created: Record<string, unknown>) {
+    const onPatch = vi.fn();
+    const draft = { widgets: [card] };
+    const view = () => (
+      <DashboardWidgetInspector {...baseProps} draft={draft} selection={{ kind: 'widget', id: 'w1' }} onPatch={onPatch} />
+    );
+    const { rerender } = render(view());
+    fireEvent.click(screen.getByTestId('stub-create-dataset'));
+    catalogStub.datasets = [SALES, created] as typeof catalogStub.datasets;
+    rerender(view());
+    expect(onPatch).toHaveBeenCalledTimes(1);
+    return (onPatch.mock.calls[0][0] as { widgets: unknown[] }).widgets[0];
+  }
+
+  it('in the design mode a new card draws at once: it gets a measure and a group-by of the published dataset (objectstack#43577)', () => {
+    createStub.publishes = true;
+    expect(createOn(widget(), CREATED)).toEqual(
+      widget({ dataset: 'repair_orders', dimensions: ['owner'], values: ['record_count'] }),
+    );
+  });
+
+  it('in the Studio, where the dataset is a draft no query answers, the picks stay the author\'s', () => {
+    expect(createOn(widget(), CREATED)).toEqual(widget({ dataset: 'repair_orders' }));
+  });
+
+  it('prefers a field the author chose to total, gives a single-number card no group-by, and keeps picks that stand', () => {
+    const TOTALLED = { ...CREATED, measures: [...CREATED.measures, { name: 'hours', aggregate: 'sum', field: 'hours' }] };
+    expect(createdDatasetPatch('repair_orders', { type: 'metric' }, [TOTALLED])).toEqual({ dataset: 'repair_orders', values: ['hours'] });
+    expect(createdDatasetPatch('repair_orders', { type: 'bar', values: ['record_count'], dimensions: ['owner'] }, [TOTALLED])).toEqual({
+      dataset: 'repair_orders',
+      dimensions: ['owner'],
+      values: ['record_count'],
+    });
+    // Not in the catalog: nothing to pick from.
+    expect(createdDatasetPatch('gone', { type: 'bar' }, [TOTALLED])).toEqual({ dataset: 'gone' });
   });
 
   it('create then pick: judged against the re-read catalog, not the one that did not hold it yet', () => {
