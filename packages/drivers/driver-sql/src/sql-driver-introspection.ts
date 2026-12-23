@@ -112,6 +112,7 @@ import {
   splitMssqlQualifiedName,
   type MssqlTableName,
 } from './sql-driver-mssql-introspection.js';
+import { orderedColumnFacts } from './ordered-column-facts.js';
 
 /**
  * The SQL Server table a reader was handed (#31327): an explicit `schema`
@@ -184,14 +185,19 @@ export async function introspectColumnOrder(this: Pick<IntrospectionHost, 'isMss
 }
 
 /** The body of `SqlDriver#introspectColumns`; the method's docblock there is its contract. */
-export async function introspectColumns(this: Pick<IntrospectionHost, 'introspectColumnOrder' | 'isMssql' | 'isSqlite' | 'knex'>, tableName: string, schema?: string): Promise<IntrospectedColumn[]> {
+export async function introspectColumns(this: Pick<IntrospectionHost, 'introspectColumnOrder' | 'isMssql' | 'isMysql' | 'isPostgres' | 'isSqlite' | 'knex'>, tableName: string, schema?: string): Promise<IntrospectedColumn[]> {
   // SQL Server (#31327): knex's `columnInfo()` on this client hard-codes `dbo`
   // for an unnamed schema and reports a `(max)` column's length as `-1`; the
   // mssql arm reads the same view with the session's default schema instead.
   if (this.isMssql) return mssqlColumns(this.knex, mssqlTableName(tableName, schema));
+  // [#43505] PostgreSQL and MySQL answer the facts and the declared order in
+  // one query; SQLite reads its two PRAGMAs, which cost next to nothing.
+  const facts = this.isPostgres || this.isMysql
+    ? await orderedColumnFacts(this.knex, this.isPostgres ? 'postgres' : 'mysql', tableName, schema)
+    : undefined;
   let catalog = this.knex(tableName);
   if (schema !== undefined) catalog = catalog.withSchema(schema);
-  const columnInfo = (await catalog.columnInfo()) as Record<string, any>;
+  const columnInfo = (facts ? Object.fromEntries(facts) : await catalog.columnInfo()) as Record<string, any>;
   const columns: IntrospectedColumn[] = [];
 
   // #11163: emit in DECLARED order, not the `columnInfo()` object's
@@ -204,7 +210,7 @@ export async function introspectColumns(this: Pick<IntrospectionHost, 'introspec
   // in `columnInfo()` order rather than dropped, so the merge can reorder
   // but never lose a column.
   const has = (name: string) => Object.prototype.hasOwnProperty.call(columnInfo, name);
-  const orderedNames = (await this.introspectColumnOrder(tableName, schema)).filter(has);
+  const orderedNames = (facts ? [...facts.keys()] : await this.introspectColumnOrder(tableName, schema)).filter(has);
   const seen = new Set(orderedNames);
   for (const name of Object.keys(columnInfo)) {
     if (!seen.has(name)) orderedNames.push(name);

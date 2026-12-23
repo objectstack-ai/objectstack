@@ -1442,8 +1442,8 @@ export async function createNullSafeUniqueIndex(this: Pick<SchemaSyncHost, 'isMy
 }
 
 /** The body of `SqlDriver#detectTableDrift`; the method's docblock there is its contract. */
-export async function detectTableDrift(this: Pick<SchemaSyncHost, 'detectTableIndexDrift' | 'dialectName' | 'fileColumnsMoved' | 'introspectColumns' | 'resolveTenantField' | 'varcharColumnChars'>, tableName: string, fields: Record<string, any>, declaredIndexes?: any[]): Promise<ManagedDriftEntry[]> {
-  const cols = await this.introspectColumns(tableName);
+export async function detectTableDrift(this: Pick<SchemaSyncHost, 'detectTableIndexDrift' | 'dialectName' | 'fileColumnsMoved' | 'introspectColumns' | 'resolveTenantField' | 'varcharColumnChars'>, tableName: string, fields: Record<string, any>, declaredIndexes?: any[], columns?: IntrospectedColumn[]): Promise<ManagedDriftEntry[]> {
+  const cols = columns ?? (await this.introspectColumns(tableName));
   const physical: PhysicalColumn[] = cols.map((c) => ({
     name: c.name,
     type: c.type,
@@ -1647,10 +1647,10 @@ export async function planMediaColumnMove(this: Pick<SchemaSyncHost, 'dialectNam
 }
 
 /** The body of `SqlDriver#reconcileAndWarnDrift`; the method's docblock there is its contract. */
-export async function reconcileAndWarnDrift(this: Pick<SchemaSyncHost, 'applyMigrationEntries' | 'autoMigrate' | 'detectTableDrift' | 'driftWarned' | 'isProductionEnv' | 'isTenantKeyCertified' | 'logger' | 'schemaMode'>, tableName: string, fields: Record<string, any>, declaredIndexes?: any[]): Promise<void> {
+export async function reconcileAndWarnDrift(this: Pick<SchemaSyncHost, 'applyMigrationEntries' | 'autoMigrate' | 'detectTableDrift' | 'driftWarned' | 'isProductionEnv' | 'isTenantKeyCertified' | 'logger' | 'schemaMode'>, tableName: string, fields: Record<string, any>, declaredIndexes?: any[], columns?: IntrospectedColumn[]): Promise<void> {
   let drift: ManagedDriftEntry[];
   try {
-    drift = await this.detectTableDrift(tableName, fields, declaredIndexes);
+    drift = await this.detectTableDrift(tableName, fields, declaredIndexes, columns);
   } catch (e: any) {
     this.logger.warn(`[schema-drift] could not introspect '${tableName}' for drift detection`, e?.message ?? e);
     return;
