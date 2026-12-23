@@ -64,6 +64,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   useAuth,
   LoginForm,
+  isInAppPath,
   AuthErrorBanner,
   AuthAlertIcon,
   AuthFormHeader,
@@ -119,11 +120,6 @@ import { SIGNUP_DISABLED, signupDisabledLanding, signupDisabledMessage } from '.
 
 /** The auth API base the direct sign-in door lives under (`main.tsx`'s `AUTH_URL`). */
 const AUTH_URL = `${import.meta.env.VITE_SERVER_URL || ''}/api/v1/auth`;
-
-/** Restrict the post-login redirect to same-origin paths. */
-function isSafeRedirect(target: string | null): target is string {
-  return !!target && target.startsWith('/') && !target.startsWith('//');
-}
 
 /** The dev-seeded admin `/auth/config` reports on a development instance. */
 interface DevSeedAdmin {
@@ -446,7 +442,7 @@ export function LoginPage() {
     holdLinkRefusalForLanding(callbackError?.code);
     // A `signup_disabled` arrival goes on to Linked Accounts to link the refused method.
     const landing = signupDisabledLanding(callbackError?.code, callbackError?.link)
-      ?? (isSafeRedirect(redirect) ? redirect : '/');
+      ?? (isInAppPath(redirect) ? redirect : '/');
 
     // 3. Auto-select a single org so post-login redirect doesn't bounce
     //    off `RequireOrganization`.
@@ -1040,6 +1036,7 @@ function LoginFormCard({
         forcedPasswordChangeDescription: t('auth.login.forcedPasswordChangeDescription', { defaultValue: 'An administrator set a temporary password for you. Choose a new password of your own to continue.' }),
         forcedPasswordChangeNewPasswordLabel: t('auth.login.forcedPasswordChangeNewPasswordLabel', { defaultValue: 'New password' }),
         forcedPasswordChangeConfirmPasswordLabel: t('auth.login.forcedPasswordChangeConfirmPasswordLabel', { defaultValue: 'Confirm new password' }),
+        forcedPasswordChangeSignOutOthersLabel: t('auth.login.forcedPasswordChangeSignOutOthersLabel', { defaultValue: 'Sign out other devices' }),
         forcedPasswordChangeRuleText: t('auth.login.forcedPasswordChangeRuleText', { defaultValue: 'Use at least {min} characters.' }),
         forcedPasswordChangeSubmitButton: t('auth.login.forcedPasswordChangeSubmitButton', { defaultValue: 'Change password & continue' }),
         forcedPasswordChangeSubmittingButton: t('auth.login.forcedPasswordChangeSubmittingButton', { defaultValue: 'Updating…' }),

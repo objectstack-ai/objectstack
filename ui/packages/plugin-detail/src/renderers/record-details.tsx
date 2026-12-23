@@ -17,7 +17,7 @@ import { useRecordContext, useHighlightFieldNames, useInlineEdit, useSafeFieldLa
 import { useFieldPermissions, usePermissions } from '@object-ui/permissions';
 import { useObjectTranslation, pickLocalized } from '@object-ui/i18n';
 import type { RecordDetailsComponentProps } from '@object-ui/types';
-import { SECTION_HEADING_COUNT_HOLE, isSectionGroupsRemainder } from '@objectstack/spec/ui';
+import { SECTION_HEADING_COUNT_HOLE, isSectionGroupsRemainder } from '@objectstack/spec/browser-safe';
 import {
   columnIdentity,
   declaredNameField,

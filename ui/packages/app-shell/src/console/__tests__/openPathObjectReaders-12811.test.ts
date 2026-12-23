@@ -54,6 +54,10 @@ const OBJECTS_READERS: Record<string, { kind: Kind; why: string }> = {
     kind: 'scope',
     why: 'the route, the chrome and the recent-items tracker read the scope on APP_OBJECT_SCOPE_ROUTES; a record overlay or another route reads objects',
   },
+  'packages/app-shell/src/console/appObjectScope.ts': {
+    kind: 'scope',
+    why: "the record a page embeds (the inbox) and the approval page's child tables: the objects that point at the record, by name (objectstack#42692); objects where no door names them",
+  },
   'packages/app-shell/src/hooks/useNavMemberGates.ts': {
     kind: 'scope',
     why: "the capability gate reads the app's scope; outside an app (the home feeds) the app list's required objects by name (objectstack#29121)",
@@ -103,7 +107,6 @@ const OBJECTS_READERS: Record<string, { kind: Kind; why: string }> = {
   },
   'packages/app-shell/src/views/RecordFormPage.tsx': { kind: 'off', why: 'a record form route' },
   'packages/app-shell/src/views/SearchResultsPage.tsx': { kind: 'off', why: 'the search route: every searchable object' },
-  'packages/app-shell/src/views/approval-decision/SubmittedRecord.tsx': { kind: 'off', why: "the approval request page's child tables: the record's owned children from every object" },
   'packages/app-shell/src/views/global-search-renderer.tsx': {
     kind: 'action',
     why: 'the global search block reads every object only once the user types, after ensureType(\'object\') (objectui#12980)',
@@ -125,6 +128,7 @@ const OBJECTS_READERS: Record<string, { kind: Kind; why: string }> = {
   'packages/app-shell/src/views/metadata-admin/ContextPackRelatedEntries.tsx': { kind: 'off', why: "the metadata admin's context-pack related lists (objectstack#37143)" },
   'packages/app-shell/src/views/setup/RecycleBinPage.tsx': { kind: 'off', why: 'Setup → Recycle Bin, not mounted on an app object-list open' },
   'packages/app-shell/src/views/setup/positions/members/MembersTab.tsx': { kind: 'off', why: "Setup → a position's Members tab, not mounted on an app object-list open (objectstack#41278)" },
+  'packages/app-shell/src/views/setup/positions/HeldDeleteDialog.tsx': { kind: 'off', why: "Setup → the delete dialog of a position or a permission set, not mounted on an app object-list open (objectstack#43089)" },
   'packages/app-shell/src/views/setup/permission-sets/exceptions/PersonalExceptionsSection.tsx': { kind: 'off', why: "Setup → a permission set's usage tab (personal exceptions), not mounted on an app object-list open (objectstack#41281)" },
   'packages/app-shell/src/views/setup/accessOverview/ExplainAccessDialog.tsx': { kind: 'off', why: "Setup → Access overview's \"check if someone can access\" dialog: the membership organization for its person list, not mounted on an app object-list open (objectstack#41583)" },
   'packages/app-shell/src/views/setup/PublicFormsSetupPage.tsx': { kind: 'off', why: 'Setup → Public forms, not mounted on an app object-list open (objectstack#36444)' },

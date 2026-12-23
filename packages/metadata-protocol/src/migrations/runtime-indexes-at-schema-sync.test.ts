@@ -142,8 +142,8 @@ describe('createRuntimeIndexesAtSchemaSync', () => {
         expect(statements).toEqual([]);
     });
 
-    it('[#43078] readRuntimeIndexObstacle: MariaDB names one for the two NULL-safe keys, and no other dialect or index has one', async () => {
-        const maria = async (sql: string) => { statements.push(sql); return [[{ version: '10.11.14-MariaDB' }], []]; };
+    it('[#43078] readRuntimeIndexObstacle: MariaDB before 10.3 names one for the two NULL-safe keys, and no other dialect or index has one', async () => {
+        const maria = async (sql: string) => { statements.push(sql); return [[{ version: '10.2.44-MariaDB' }], []]; };
         for (const table of [SYS_SETTING_TABLE, NOTIFICATION_PREFERENCE_TABLE]) {
             expect(await readRuntimeIndexObstacle(maria, table, 'mysql2'), table).toContain('MariaDB');
         }

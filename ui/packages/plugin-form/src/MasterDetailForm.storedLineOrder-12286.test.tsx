@@ -154,7 +154,7 @@ async function saveChildOps(batch: ReturnType<typeof renderForm>['batch']): Prom
     fireEvent.click(saveButton());
   });
   await waitFor(() => expect(batch).toHaveBeenCalledTimes(1));
-  return (batch.mock.calls[0][0] as Op[]).slice(1);
+  return (batch.mock.calls[0][0] as Op[]).filter((op) => op.object === 'inv_line');
 }
 
 /** The invoice's two lines; the server returns Widget first, and Consulting is stored first. */

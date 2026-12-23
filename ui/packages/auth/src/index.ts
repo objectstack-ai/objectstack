@@ -85,6 +85,9 @@ export {
 } from './organization-change-events.js';
 export { getUserInitials, CREDENTIAL_PROVIDER_ID } from './types.js';
 export { LINK_PROVIDER_PARAM, refusalReturnURL } from './linkedAccounts.js';
+// The one rule for where a sign-in page may send the browser on: a path inside
+// this app. The console's own pages read their `?redirect=` / `?next=` by it.
+export { isInAppPath } from './signOutRoundTrip.js';
 
 // Organization membership-role vocabulary — a CLOSED, framework-owned list of
 // four (framework ADR-0108), re-exported from `@objectstack/spec`'s
