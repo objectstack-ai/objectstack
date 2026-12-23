@@ -57,6 +57,7 @@ import { assertRecordCurrencyCodes, followParentCurrencyCodes, parentCodeFieldSe
 import { assertUnitCodes, isUnitCodeRefusal, organizationUnitRowsOf, readOrganizationUnits, touchesUnitCodes } from './validation/unit-code-membership.js';
 import { assertFollowedCurrencyCodesUnchanged, parentCurrencyLockReads, touchesFollowedCurrencyCode } from './record-currency-parent-lock.js';
 import { isHomeAmountRefusal } from './home-amount-projection.js';
+import { treeParentGuard } from './tree-parent-cycle.js';
 import { referencesCheckedBeforeRules } from './engine-referential-integrity.js';
 import { resolveEngineUpdateDispatch, type EngineUpdateDispatchData } from './engine-update-dispatch.js';
 import {
@@ -541,6 +542,13 @@ export async function validate(
     );
   }
 
+  // [#43730] The write's refusal of a `tree` parent that would put a record
+  // under itself, over the rows this preview accepted before it: a batch
+  // insert, or the by-id updates it stands for, run in this order.
+  const treeParents = mayWrite
+    ? treeParentGuard(schemaForValidation as any, (o, q) => this.find(o, q), options?.context, messages)
+    : undefined;
+
   // [#26684] Judged one row after another, as the write's validation loop
   // judges them: a row's admission (the reference check below) is awaited
   // before the next row reads what the earlier rows added.
@@ -656,11 +664,16 @@ export async function validate(
       // row's parent summary. ⛔ Behind the same write-gate probe as the
       // related read above: a caller the probe refuses learns nothing about
       // which ids exist.
-      const previewReferences = mode === 'insert' && mayWrite;
+      // An update with no stored row here is one the write answers "not found" to, or a predicate's.
+      const treeRow = mode === 'insert' ? { id: row?.id } : storedRows[i] ? { id: storedIds[i], stored: storedRows[i] } : undefined;
+      const checkReferences = async (): Promise<void> => {
+        if (mode === 'insert' && mayWrite) {
+          await this.assertReferencesResolve(schemaForValidation, row, rawRows[i], options?.context, messages, undefined, wallJudgesOrganizationOf(i));
+        }
+        if (treeRow) await treeParents?.judge(row, [treeRow]);
+      };
       const referencesFirst = referencesCheckedBeforeRules(options?.context);
-      if (previewReferences && referencesFirst) {
-        await this.assertReferencesResolve(schemaForValidation, row, rawRows[i], options?.context, messages, undefined, wallJudgesOrganizationOf(i));
-      }
+      if (referencesFirst) await checkReferences();
       warnings.push(...evaluateValidationRules(schemaForValidation as any, row, mode, {
         // [#22445] The stored row, when this row named one: the by-id
         // update's `previous: priorRecord`. Absent, the record is the patch.
@@ -676,9 +689,8 @@ export async function validate(
         permissions: previewPermissionsFor(row),
         formulaValues: formulaValuesFor(schemaForValidation, options?.context, previewPermissionsFor(row)),
       }));
-      if (previewReferences && !referencesFirst) {
-        await this.assertReferencesResolve(schemaForValidation, row, rawRows[i], options?.context, messages, undefined, wallJudgesOrganizationOf(i));
-      }
+      if (!referencesFirst) await checkReferences();
+      if (treeRow) treeParents?.accept(treeRow.id, row);
     } catch (e) {
       if (e instanceof ValidationError) {
         return { valid: false, errors: e.fields.map((f) => ({ ...f })), warnings };
