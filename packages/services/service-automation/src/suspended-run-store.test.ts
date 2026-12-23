@@ -156,7 +156,8 @@ describe('ObjectStoreSuspendedRunStore', () => {
 
         const loaded = await store.load('run_abc');
         expect(loaded).not.toBeNull();
-        expect(loaded).toEqual(run);
+        // Beside the run, the organization the row it was read off names.
+        expect(loaded).toEqual({ ...run, organizationId: 'org_1' });
     });
 
     it('upserts on re-save rather than duplicating', async () => {
