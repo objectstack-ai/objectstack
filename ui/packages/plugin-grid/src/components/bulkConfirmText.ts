@@ -8,7 +8,7 @@
 
 import { fillTemplateHoles, hasTemplateHoles } from '@object-ui/core';
 import type { BulkActionDef, BulkActionParam } from '@object-ui/types';
-import { BULK_CONFIRM_COUNT_ROOT, bulkConfirmTemplateRoots } from '@objectstack/spec/ui';
+import { BULK_CONFIRM_COUNT_ROOT, bulkConfirmTemplateRoots } from '@objectstack/spec/browser-safe';
 import { isLookupishParam } from './bulkParamToField';
 
 /**

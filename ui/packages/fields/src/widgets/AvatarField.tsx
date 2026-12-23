@@ -1,5 +1,5 @@
 import React from 'react';
-import { Avatar, AvatarFallback, AvatarImage, Button } from '@object-ui/components';
+import { Avatar, AvatarFallback, AvatarImage, Button, cn } from '@object-ui/components';
 import { useUpload } from './UploadProvider.js';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { Upload, X, Loader2, Lock } from 'lucide-react';
@@ -174,6 +174,9 @@ export function AvatarField({ value, onChange, field, readonly, onUploadingChang
           type="button"
           variant="outline"
           size="sm"
+          // The column is as wide as the message under the button; the button
+          // keeps its own width.
+          className={cn('self-start', props.className)}
           onClick={() => fileInputRef.current?.click()}
           disabled={readonly || props.disabled || uploading}
           // AFTER the spread so this widget's own computation wins (#3222).

@@ -45,7 +45,7 @@ import {
   FLOW_COPIED_ARRIVAL_STATE,
   type FlowCopiedStrip,
   type FlowRailState,
-  flowRailState,
+  flowRailStates,
   type FlowRuntimeState,
   pairIdOf,
   readFlowCopiedArrival,
@@ -470,9 +470,8 @@ export function AutomationsPillar({
         const payload = (await res.json().catch(() => null)) as { data?: { flows?: FlowRuntimeState[] }; flows?: FlowRuntimeState[] } | null;
         const list = payload?.data?.flows ?? payload?.flows ?? [];
         if (cancelled || !Array.isArray(list)) return;
-        const map: Record<string, FlowRailState> = {};
-        for (const s of list) if (s?.name) map[s.name] = flowRailState(s);
-        setFlowStatus(map);
+        // objectstack#42773 — of two packages' flows of one name, this scope's.
+        setFlowStatus(flowRailStates(list, railPairId === null ? [railPackageId] : [railPackageId, railPairId]));
         setFlowStatusRead(true);
       } catch {
         /* offline / older backend → no dots */
@@ -481,7 +480,7 @@ export function AutomationsPillar({
     return () => {
       cancelled = true;
     };
-  }, [publishNonce, statusNonce]);
+  }, [publishNonce, statusNonce, railPackageId, railPairId]);
 
   // objectstack#36903 — the scope's read: the flows of the package (with its
   // pair's, on a read-only base), the engine's registrations, and the
@@ -1367,6 +1366,7 @@ export function AutomationsPillar({
   // author: the door refuses it on every package.
   const flowMenu = useFlowItemMenu({
     name: current?.name ?? flowName,
+    packageId,
     label: current?.label ?? flowName,
     locale,
     disabled: !!saving,
@@ -1641,6 +1641,7 @@ export function AutomationsPillar({
                       {React.createElement(Preview, {
                         type: current.type,
                         name: current.name,
+                        packageId,
                         draft,
                         editing: true,
                         selection,

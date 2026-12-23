@@ -21,13 +21,12 @@
 // here), so the registry held BETA's flow alone, the resolver resolved it and
 // both compositions armed it. Now:
 //   ① refused `ambiguous-in-environment`, naming both packages;
-//   ② neither armed: one collision warning that says so ("arming neither")
-//      and `registerFlow`'s refusal ("failed to register flow") naming both;
-//   ③ both armed, each in its own package's slot (ADR-0150 D4), no automation
-//      warning; every bare-name reader of the engine refuses, naming both.
+//   ②③ both armed, each in its own package's slot (ADR-0150 D4), no automation
+//      warning (② armed neither until #42773); every bare-name reader of the
+//      engine refuses, naming both.
 // With a package-less row of the name beside the two (S2), the resolver
 // refuses too, and the environment's own flow, which was armed, is armed in
-// neither composition (② arms none of the three; ③ arms the two packages').
+// neither composition: both arm the two packages'.
 //
 // CONTROL: one package's row, and one package's row beside a package-less row
 // (that holder's customization, ADR-0150 D4, never a second holder), answer
@@ -121,8 +120,17 @@ async function syncedRegistry(shape: Shape, reversed: boolean): Promise<SchemaRe
     return registry;
 }
 
+/** The label of the flow armed for NAME in each holder's slot; `none` is the package-less one. */
+type Slots = { alpha: string | null; beta: string | null; none: string | null };
+
+function slotsOf(automation: unknown): Slots {
+    const engine = automation as { getFlowSlot(packageId: string | null, name: string): { label?: string } | undefined };
+    const label = (packageId: string | null) => engine.getFlowSlot(packageId, NAME)?.label ?? null;
+    return { alpha: label(ALPHA), beta: label(BETA), none: label(null) };
+}
+
 /** The automation plugin's real boot pull over `registry`: what it armed for NAME, and what it warned. */
-async function bootPull(registry: SchemaRegistry): Promise<{ armedLabel: string | undefined; warnings: string[] }> {
+async function bootPull(registry: SchemaRegistry): Promise<{ slots: Slots; warnings: string[] }> {
     const kernel = new LiteKernel({ logger: { level: 'silent' } } as never);
     const warnings: string[] = [];
     const logger = (kernel as unknown as { logger: { warn: (...a: unknown[]) => void } }).logger;
@@ -144,9 +152,7 @@ async function bootPull(registry: SchemaRegistry): Promise<{ armedLabel: string 
     } as never);
     await kernel.bootstrap();
     try {
-        const engine = kernel.getService('automation') as AutomationEngine;
-        const armed = (await engine.getFlow(NAME)) as { label?: string } | null;
-        return { armedLabel: armed?.label, warnings: warnings.filter((w) => w.includes(NAME)) };
+        return { slots: slotsOf(kernel.getService('automation')), warnings: warnings.filter((w) => w.includes(NAME)) };
     } finally {
         await kernel.shutdown();
     }
@@ -199,10 +205,7 @@ async function realHost(shape: Shape, reversed: boolean) {
         let hasProtocol = false;
         try { hasProtocol = !!kernel.getService('protocol'); } catch { hasProtocol = false; }
         const registry = (kernel.getService('objectql') as { registry: SchemaRegistry }).registry;
-        const engine = kernel.getService('automation') as AutomationEngine & {
-            getFlowSlot(packageId: string | null, name: string): { label?: string } | undefined;
-        };
-        const slot = (packageId: string | null) => engine.getFlowSlot(packageId, NAME)?.label ?? null;
+        const engine = kernel.getService('automation') as AutomationEngine;
         // The boot's own warnings, before the bare readers below run (a toggle that succeeds warns too).
         const automationWarnings = warnings.filter((w) => w.startsWith('[Automation]') && w.includes(NAME));
         return {
@@ -210,7 +213,7 @@ async function realHost(shape: Shape, reversed: boolean) {
             resolver: resolvePackageScopedName(registry as never, { type: 'flow', name: NAME, callerPackageId: null }) as {
                 status: string; reason?: string; message?: string;
             },
-            slots: { alpha: slot(ALPHA), beta: slot(BETA), none: slot(null) },
+            slots: slotsOf(engine),
             listed: (await engine.listFlows()).filter((name) => name === NAME).length,
             // The engine's bare-name readers: each refuses a name two slots hold.
             bare: {
@@ -244,15 +247,11 @@ describe('[#32521] a flow name two packages\' stored rows hold, through ObjectQL
             expect(answer.message).toContain(BETA);
         });
 
-        it(`② no protocol service: the boot pull arms neither and says so (${order})`, async () => {
-            const { armedLabel, warnings } = await bootPull(await syncedRegistry('two holders', reversed));
-            // FROM: BETA's flow armed, no warning.
-            expect(armedLabel).toBeUndefined();
-            expect(warnings.some((w) => w.includes('arming neither'))).toBe(true);
-            const failed = warnings.filter((w) => w.startsWith('[Automation] failed to register flow'));
-            expect(failed).toHaveLength(1);
-            expect(failed[0]).toContain(ALPHA);
-            expect(failed[0]).toContain(BETA);
+        it(`② no protocol service: the boot pull arms both, each in its own slot (${order})`, async () => {
+            const { slots, warnings } = await bootPull(await syncedRegistry('two holders', reversed));
+            // FROM (#42773): neither armed, and a warning that said so.
+            expect(slots).toEqual({ alpha: 'alpha', beta: 'beta', none: null });
+            expect(warnings).toEqual([]);
         });
 
         it(`③ the protocol service ObjectQLPlugin registers by default: both flows armed, each in its own slot, and every bare reader refuses naming both (${order})`, async () => {
@@ -282,10 +281,11 @@ describe('[#32521] a flow name two packages\' stored rows hold, through ObjectQL
             expect([answer.status, answer.reason]).toEqual(['refused', 'ambiguous-in-environment']);
             expect(answer.message).toContain(ALPHA);
             expect(answer.message).toContain(BETA);
-            // ② FROM: that flow armed.
+            // ② FROM (#42773): none of the three armed.
             const pulled = await bootPull(registry);
-            expect(pulled.armedLabel).toBeUndefined();
-            expect(pulled.warnings.filter((w) => w.includes('arming none of them'))).toHaveLength(1);
+            expect(pulled.slots).toEqual({ alpha: 'alpha', beta: 'beta', none: null });
+            expect(pulled.warnings).toHaveLength(1);
+            expect(pulled.warnings[0]).toContain('names no package');
             // ③ FROM: that flow armed under the bare name.
             const host = await realHost(shape, false);
             expect(host.slots).toEqual({ alpha: 'alpha', beta: 'beta', none: null });
@@ -304,8 +304,9 @@ describe('[#32521] a flow name two packages\' stored rows hold, through ObjectQL
                 status: string;
             };
             expect(answer.status).not.toBe('refused');
-            const { armedLabel, warnings } = await bootPull(registry);
-            expect(armedLabel).toBe(shape === 'one holder' ? 'alpha' : 'env');
+            const { slots, warnings } = await bootPull(registry);
+            // With no protocol service a lone flow is armed in the package-less slot.
+            expect(slots).toEqual({ alpha: null, beta: null, none: shape === 'one holder' ? 'alpha' : 'env' });
             expect(warnings.some((w) => w.includes('arming neither'))).toBe(false);
             const host = await realHost(shape, false);
             expect(host.resolver.status).not.toBe('refused');

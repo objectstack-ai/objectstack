@@ -1,7 +1,7 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { Plugin, PluginContext, IHttpServer, ANONYMOUS_DENY_BODY, ANONYMOUS_DENY_STATUS, AuthzStoreUnavailableError, resolveEnvironmentMembershipEnforcement } from '@objectstack/core';
-import { looksLikeInternalErrorLeak, INTERNAL_ERROR_MESSAGE, resolveThrownHttpError, answerVariesByLanguage, LOCALIZED_ANSWER_VARY, serverFaultProvenance, declaredRefusalMessage, demotedDeclaredCode, logServerFault, describeFaultRequest, inProcessSessionReadInput } from '@objectstack/types';
+import { looksLikeInternalErrorLeak, INTERNAL_ERROR_MESSAGE, resolveThrownHttpError, answerVariesByLanguage, applyRetryAfter, declaredNotReady, LOCALIZED_ANSWER_VARY, serverFaultProvenance, declaredRefusalMessage, demotedDeclaredCode, logServerFault, describeFaultRequest, inProcessSessionReadInput } from '@objectstack/types';
 import { DispatcherErrorCode } from '@objectstack/spec/api';
 import type { IAuthService, IMetadataService, Logger } from '@objectstack/spec/contracts';
 import { HttpDispatcher, HttpDispatcherResult, type HttpProtocolContext } from './http-dispatcher.js';
@@ -856,6 +856,8 @@ function errorResponseBase(
     const extra = {
         ...(declaredCode !== undefined ? { declaredCode } : {}),
         ...(thrown.userMessage !== undefined ? { userMessage: thrown.userMessage } : {}),
+        // The environment is still starting: the retry fields, read off the throw.
+        ...declaredNotReady(err),
     };
     const details =
         (err?.code && typeof err.code !== 'string') || validation
@@ -877,6 +879,7 @@ function errorResponseBase(
     // multi-value form, which the hosts APPEND, so a `Vary` another layer adds
     // keeps its tokens.
     if (answerVariesByLanguage(body)) res.header('Vary', [LOCALIZED_ANSWER_VARY]);
+    applyRetryAfter(res, body);
     res.json(body);
 }
 
