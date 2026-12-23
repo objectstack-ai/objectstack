@@ -20,6 +20,8 @@ const en = {
   // objectui#2600 B5 — capability picker scope group headers (labels come from
   // the capability registry; only these group titles are UI strings).
   capability: {
+    // Shown before a grant that carries the metadata-authoring capability is saved.
+    administratorNotice: 'Includes “{{capability}}”: a holder can change what every permission set and position grants. Give it only to people you would make administrators.',
     group: {
       platform: 'Platform',
       org: 'Organization',
@@ -47,7 +49,7 @@ const en = {
     description: {
       manage_users: 'Create, edit, and deactivate users across the platform.',
       manage_org_users: 'Manage members within the caller’s organization.',
-      manage_metadata: 'Author and publish object/view/flow and other metadata.',
+      manage_metadata: 'Author and publish object/view/flow and other metadata. A holder can change what every permission set and position grants, so give it only to people you would make administrators.',
       manage_platform_settings: 'Configure global platform settings (mail, storage, AI, licensing, …) and platform-only Setup pages.',
       setup_access: 'Enter the Setup app shell.',
       setup_write: 'Save changes to tenant/Setup settings pages.',
@@ -3637,6 +3639,17 @@ const en = {
         sms: 'SMS invitation',
         temporary: 'One-time password',
       },
+      notSavedTitle: 'Imported, but part of the row was not saved',
+      notSaved: {
+        fields: 'Fields',
+        positions: 'Positions',
+        manager: 'Manager',
+        notAllowed: 'you may not change it',
+        duplicate: 'the value is already in use',
+        notFound: 'not found',
+        unreadable: 'the cell could not be read',
+      },
+      ignoredTitle: 'Columns the import did not save, and how many rows had a value',
     },
     // objectstack#30205 — the ban dialog's account of a user's open work (app-shell UserAssignedWorkPanel).
     assignedWork: {
@@ -4137,6 +4150,9 @@ const en = {
         serviceUnavailable: "Sign-in is temporarily unavailable because of a problem on the server. Wait a moment and try again. If it keeps happening, contact your administrator.",
         passwordTooShort: "This password is shorter than this system's minimum length. Choose a longer password, or ask your administrator what the minimum is.",
         passwordTooLong: "This password is longer than this system allows. Choose a shorter password.",
+        // objectstack#43177 — a default (development seed) password, chosen for an account or used to sign in.
+        defaultPasswordChoice: "This is a default password meant for development only, so this system does not accept it. Choose a different password.",
+        defaultPasswordSignIn: "This is a default password meant for development only, so it cannot be used to sign in here. The person who runs this server can set a new password with the command \"os user set-password\".",
       },
     },
     // objectstack#40443 — the password length rule the server serves
@@ -6037,6 +6053,7 @@ const en = {
       dataset: 'Dataset',
       metrics: 'Metrics',
       noAddedFilter: 'No filter added to the dataset definition',
+      nonMetricReading: 'Non-metric reading',
     },
     recordCitations: {
       title: 'Cited from records',

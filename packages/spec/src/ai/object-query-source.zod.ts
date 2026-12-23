@@ -23,7 +23,9 @@ import { AggregationFunction } from '../data/query.zod';
  * (`DatasetProvenanceSchema`, ADR-0149 D3): the dataset tool names a governed
  * dataset and its measures, while these tools name the object, the `where`
  * and the aggregation they ran. ADR-0149 D3 rule 4 asks the object-query
- * answer to state its source; this block is what it states it from.
+ * answer to state its source; this block is what it states it from, and
+ * `nonMetricReading` is that rule's label as data: the figure is not the
+ * governed metric.
  *
  * Only the shape is spec. The producer is the cloud AI service's
  * `resultSourceBlock()`; a reader is the console chat's answer-source block.
@@ -88,6 +90,12 @@ export const ObjectQuerySourceSchema = lazySchema(() => z.object({
   records: z.number().int().nonnegative().optional().describe(
     'How many records the figures cover — a count, never a list: the match total for a page read, the summed '
     + 'group counts for an aggregate or a chart. Absent when unknown, never guessed',
+  ),
+  nonMetricReading: z.literal(true).optional().describe(
+    'Present, and always `true`, when the figures are a non-metric reading: the answer fell back to an object query '
+    + 'and is not a governed dataset metric. The producer sets it on the same answers whose `line` carries the '
+    + 'non-metric label, and a reader labels the block from this key, never from the words of `line`. Absent on '
+    + 'every other read, and absent when the producer does not judge it, so absence does not claim a governed metric',
   ),
   line: z.string().min(1).describe(
     'The finished one-line citation, in the request language. The producer keeps it to at most 280 '
