@@ -1,5 +1,7 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
+// Paid at collection, not inside a clocked case (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
 import { describe, it, expect, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { FlowSimulatorPanel } from './FlowSimulatorPanel';
