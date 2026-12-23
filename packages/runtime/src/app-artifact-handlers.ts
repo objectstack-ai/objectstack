@@ -136,7 +136,9 @@
  * `{ isSystem: true, tenantId: <organization> }`, or `{ isSystem: true }` for a
  * job that declares none ({@link jobExecutionContext}) — except a `pull`, which
  * runs as the organization its writes would be stamped with where the engine
- * can derive one ({@link resolveJobPullOrganization}).
+ * can derive one ({@link resolveJobPullOrganization}). In every form it carries
+ * the app-automation provenance mark (`'job'`, `@objectstack/core`): what an
+ * app's job writes is judged as app automation.
  *
  * A job's identity is its package coordinate — the package's id and the job's
  * name together, as the metadata registry keys it (`<packageId>:<name>`;
@@ -219,9 +221,13 @@ import { resolveArtifactCollections } from './artifact-collections.js';
 import { namespacedHoldersMeet } from '@objectstack/spec/kernel';
 import { namespaceNameConflicts, type NamespacePackage } from '@objectstack/objectql';
 import { toBoundaryJobSchedule } from './job-schedule.js';
+import { jobExecutionContext } from './job-execution-context.js';
 import type { JobHandlerContext } from './job-handler-context.js';
 import { resolveMetrics } from './observability/observability-service-plugin.js';
 import { collectPullJobsWithoutOrganization, judgePullJobOrganization, PullJobOrganizationMissingError } from './pull-job-organization.js';
+
+/** The execution context a job runs as, in all three run forms: one builder, `job-execution-context.ts`. */
+export { jobExecutionContext };
 
 /**
  * The engine owner key the handlers bound for the package `appId` are
@@ -1534,17 +1540,6 @@ function jobNameRefusal(
 export function resolveJobOrganization(job: { organization?: unknown }): string | undefined {
     const parsed = ScheduleOrganizationSchema.safeParse(job.organization);
     return parsed.success ? parsed.data : undefined;
-}
-
-/**
- * The execution context a job RUNS AS — its `body`'s `ctx.api`, its
- * `handler`'s `JobHandlerContext.executionContext` and its `pull`'s target read
- * and writes alike: system, carrying the job's organization as `tenantId` (the
- * field the tenancy guard reads) where it declares one. Fresh per run, never a
- * shared constant — an execution envelope is a value the engine may extend.
- */
-export function jobExecutionContext(organization: string | undefined): { isSystem: true; tenantId?: string } {
-    return organization !== undefined ? { isSystem: true, tenantId: organization } : { isSystem: true };
 }
 
 /**

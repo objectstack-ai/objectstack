@@ -1,5 +1,5 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
-// test-budget: 20 — spawns the real producer once per single-cause fixture: a fresh real ObjectQL engine per case, 118 cases that each attempt a governed write and read the store back as unmoved, so no boot can be shared; 6.7 s in a local run on a shared box; slowest CI reading 10.2 s (scheduled full-battery run 41255489006, Test Core shard log) x 1.25, rounded up
+// test-budget: 20 — spawns the real producer once per single-cause fixture: a fresh real ObjectQL engine per case, 131 cases that each attempt a governed write and read the store back as unmoved, so no boot can be shared; 6.7 s in a local run on a shared box; slowest CI reading 10.2 s (scheduled full-battery run 41255489006, Test Core shard log) x 1.25, rounded up
 
 /**
  * [#25653, the #25251 principle for the whole family] App-authored automation
@@ -38,6 +38,12 @@
  * The system flow's own refusal is pinned, unchanged, beside the predicate
  * (`flow-system-identity-write-refusal.test.ts`, plugin-security).
  *
+ * A scheduled job follows the same write rules as the app's other code: what an
+ * app's job writes is judged as app automation. Its cases go through the
+ * binder every door schedules jobs with (`scheduleAppArtifactJobs`) and the
+ * real `DbJobAdapter`, for a `body` and for a `handler`, run by the clock and
+ * started by hand.
+ *
  * Real `ObjectQL`, a real SQL driver, the real `SecurityPlugin` middleware and
  * the real QuickJS runner; the store is read back past the middleware.
  */
@@ -48,10 +54,17 @@ import '@objectstack/metadata';
 import { ObjectQL, bindHooksToEngine, wrapDeclarativeHook } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { PermissionSetSchema } from '@objectstack/spec/security';
+import { APP_AUTOMATION_ELEVATIONS, appAutomationElevationOf, type AppAutomationElevation } from '@objectstack/core';
+import { SysJob, SysJobRun } from '@objectstack/platform-objects/audit';
+import { DbJobAdapter } from '@objectstack/service-job';
 import { SecurityPlugin } from '@objectstack/plugin-security';
 import { hookBodyRunnerFactory, actionBodyRunnerFactory } from './sandbox/body-runner.js';
 import { QuickJSScriptRunner } from './sandbox/quickjs-runner.js';
 import { buildActionApi, buildActionEngineFacade, buildActionExecutionContext } from './action-execution.js';
+import { scheduleAppArtifactJobs } from './app-artifact-handlers.js';
+import type { JobHandlerContext } from './job-handler-context.js';
+import type { ScriptOrigin } from './sandbox/script-runner.js';
+import { withScheduledWorkOn } from './scheduled-work.test-support.js';
 
 const pk = { name: 'id', type: 'text' as const, primaryKey: true };
 const text = (name: string) => ({ name, type: 'text' as const });
@@ -108,7 +121,7 @@ afterEach(async () => {
   }
 });
 
-async function boot(): Promise<ObjectQL> {
+async function boot(extraObjects: unknown[] = []): Promise<ObjectQL> {
   const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
   const engine = new ObjectQL({ logger } as never);
   engine.registerDriver(
@@ -133,6 +146,7 @@ async function boot(): Promise<ObjectQL> {
       // Two append-only stand-ins, named for the audit ledger and the activity feed.
       inline('sys_audit_log', ['action', 'object_name'], { managedBy: 'append-only', systemFields: { tenant: false } }),
       inline('sys_activity', ['type', 'summary'], { managedBy: 'append-only', systemFields: { tenant: false } }),
+      ...extraObjects,
     ],
   } as never);
   await engine.syncSchemas();
@@ -654,4 +668,276 @@ describe('app-automation elevation does not change or delete an append-only obje
       expect(await stored(engine, object, 'seeded')).toBe(null);
     }
   }, 30000);
+});
+
+/** An append-only stand-in's row, and the column an update changes on it. */
+const LEDGER_ROWS: Record<string, { row: (id: string) => Record<string, unknown>; edit: Record<string, unknown> }> = {
+  sys_audit_log: { row: (id) => ({ id, action: 'create', object_name: 'qa_note' }), edit: { action: 'delete' } },
+  sys_activity: { row: (id) => ({ id, type: 'created', summary: 'Note created' }), edit: { summary: 'Note edited' } },
+};
+
+describe('a scheduled job follows the same write rules as the app\'s other code', () => {
+  withScheduledWorkOn();
+
+  /** One job: what it writes, in each form code takes. */
+  interface JobCase {
+    name: string;
+    body: string;
+    handler: (c: JobHandlerContext) => Promise<unknown>;
+    capabilities?: string[];
+  }
+  interface JobRun { error: any; trigger: unknown; executionContext: Record<string | symbol, unknown> | undefined }
+
+  const FORMS = ['body', 'handler'] as const;
+  const STARTS = ['clock', 'trigger'] as const;
+  const REFUSED_VERBS: Record<string, readonly (typeof VERBS)[number][]> = {
+    ...Object.fromEntries(OBJECTS.map((o) => [o, VERBS])),
+    ...Object.fromEntries(Object.keys(LEDGER_ROWS).map((o) => [o, ['update', 'delete'] as const])),
+  };
+  const editOf = (object: string) => EDITS[object] ?? LEDGER_ROWS[object].edit;
+
+  /** One job per refused verb of every judged object, writing through the documented way of each form. */
+  const REFUSED_JOBS: Array<JobCase & { object: string; verb: (typeof VERBS)[number] }> = Object.entries(REFUSED_VERBS)
+    .flatMap(([object, verbs]) => verbs.map((verb) => {
+      const repo = `ctx.api.object(${JSON.stringify(object)})`;
+      return {
+        name: `qa_${verb}_${object}`,
+        object,
+        verb,
+        body: verb === 'insert' ? bodySource(object, verb)
+          : verb === 'update' ? `await ${repo}.update(${JSON.stringify(editOf(object))}, { where: { id: 'seeded' } });`
+            : `await ${repo}.delete({ where: { id: 'seeded' } });`,
+        handler: async ({ ql, executionContext }: JobHandlerContext) => {
+          const engine = ql as unknown as ObjectQL;
+          const options = { context: executionContext } as never;
+          if (verb === 'insert') await engine.insert(object, ROWS[object]('born'), options);
+          else if (verb === 'update') await engine.update(object, editOf(object), { where: { id: 'seeded' }, context: executionContext } as never);
+          else await engine.delete(object, { where: { id: 'seeded' }, context: executionContext } as never);
+        },
+      };
+    }));
+
+  const adapters: DbJobAdapter[] = [];
+  afterEach(async () => {
+    while (adapters.length) await adapters.pop()?.destroy();
+  });
+
+  /**
+   * Schedule `cases` through the binder on the real `DbJobAdapter`, run each
+   * once as `start` says, and answer what each run met. The bundle is handed
+   * raw, as an artifact already installed is: the save-time refusal is
+   * `JobSchema`'s and is pinned in the spec.
+   */
+  async function runJobs(
+    engine: ObjectQL,
+    cases: JobCase[],
+    form: (typeof FORMS)[number],
+    start: (typeof STARTS)[number],
+    opts: { organization?: string; services?: Record<string, unknown> } = { organization: 'org_default' },
+  ): Promise<{ runs: Map<string, JobRun>; adapter: DbJobAdapter }> {
+    const adapter = new DbJobAdapter({ engine: engine as never });
+    adapters.push(adapter);
+    const runs = new Map<string, JobRun>();
+    const recording = {
+      schedule: (name: string, schedule: never, run: (c: any) => Promise<unknown>, options: never) =>
+        adapter.schedule(name, schedule, async (c: any) => {
+          let error: unknown = null;
+          try {
+            return await run(c);
+          } catch (e) {
+            error = e;
+            throw e;
+          } finally {
+            if (!runs.has(name)) runs.set(name, { error, trigger: c.trigger, executionContext: handed.get(name) });
+          }
+        }, options),
+      cancel: (name: string) => adapter.cancel(name),
+      listJobs: () => adapter.listJobs(),
+    };
+    const handed = new Map<string, Record<string | symbol, unknown> | undefined>();
+    const services: Record<string, unknown> = { job: recording, objectql: engine, ...opts.services };
+    const ctx = {
+      logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
+      registerService: vi.fn(),
+      getService: (name: string) => {
+        if (!(name in services)) throw new Error(`service not registered: ${name}`);
+        return services[name];
+      },
+    };
+    const scheduled = await scheduleAppArtifactJobs(ctx as never, {
+      id: 'com.example.qa_jobs',
+      jobs: cases.map((c) => ({
+        name: c.name,
+        schedule: { type: 'interval', intervalMs: start === 'clock' ? 20 : 3_600_000 },
+        ...(opts.organization ? { organization: opts.organization } : {}),
+        ...(form === 'body'
+          ? { body: { language: 'js', source: c.body, capabilities: c.capabilities ?? ['api.read', 'api.write'] } }
+          : { handler: c.name }),
+      })),
+      functions: Object.fromEntries(cases.map((c) => [c.name, async (jobCtx: JobHandlerContext) => {
+        handed.set(c.name, jobCtx.executionContext as never);
+        return c.handler(jobCtx);
+      }])),
+    }, { appId: 'com.example.qa_jobs', ql: engine as never, source: 'Test' });
+    expect({ failed: scheduled.failed, notScheduled: scheduled.notScheduled }).toEqual({ failed: [], notScheduled: [] });
+
+    if (start === 'trigger') for (const c of cases) await adapter.trigger(c.name);
+    else await vi.waitFor(() => expect(runs.size).toBe(cases.length), { timeout: 20_000, interval: 20 });
+    return { runs, adapter };
+  }
+
+  const bootWithHistory = () => boot([SysJob, SysJobRun]);
+
+  for (const form of FORMS) {
+    for (const start of STARTS) {
+      it(`a job ${form}, ${start === 'clock' ? 'run by the clock' : 'started by hand'}: every governed identity write and every change of an append-only row is refused, and the store does not move`, async () => {
+        const engine = await bootWithHistory();
+        const before = new Map<string, unknown>();
+        for (const object of OBJECTS) before.set(object, await seed(engine, object));
+        for (const [object, { row }] of Object.entries(LEDGER_ROWS)) {
+          await engine.insert(object, row('seeded'), { context: { ...PLATFORM } } as never);
+          before.set(object, await stored(engine, object, 'seeded'));
+        }
+
+        const { runs } = await runJobs(engine, REFUSED_JOBS, form, start);
+
+        for (const { name, object, verb } of REFUSED_JOBS) {
+          const run = runs.get(name)!;
+          expect(run.trigger, name).toBe(start === 'clock' ? 'schedule' : 'manual');
+          expect(run.error, `${verb} on ${object} from the job was not refused`).not.toBe(null);
+          const root = rootRefusal(run.error);
+          expect({ code: root.code, status: root.statusCode ?? root.status }, name).toEqual({ code: 'PERMISSION_DENIED', status: 403 });
+          expect(String(run.error.message)).toMatch(/a job \(a job runs as system\)/);
+          expect(String(run.error.message)).toMatch(
+            object in LEDGER_ROWS ? new RegExp(`'${object}' is append-only`)
+              : object === 'sys_member' || object === 'sys_invitation' ? /organization endpoints/
+                : /a flow whose runAs is 'user'/,
+          );
+          expect(await stored(engine, object, 'seeded'), name).toEqual(before.get(object));
+          expect(await stored(engine, object, 'born'), name).toBe(null);
+        }
+      }, 60000);
+
+      it(`CONTROL: a job ${form}, ${start === 'clock' ? 'run by the clock' : 'started by hand'}: reads those objects, writes ordinary records, and its run is recorded`, async () => {
+        const engine = await bootWithHistory();
+        for (const object of OBJECTS) await seed(engine, object);
+        const ordinary: JobCase = {
+          name: 'qa_ordinary',
+          body: `const seen = [];
+            for (const o of ${JSON.stringify(OBJECTS)}) seen.push((await ctx.api.object(o).find({ where: { id: 'seeded' } })).length);
+            const notes = ctx.api.object('qa_note');
+            if ((await notes.count({})) > 0) return;
+            await notes.insert({ id: 'note_job', title: 'draft' });
+            await notes.update({ title: seen.join(',') }, { where: { id: 'note_job' } });
+            await notes.insert({ id: 'note_gone', title: 'gone' });
+            await notes.delete({ where: { id: 'note_gone' } });`,
+          handler: async ({ ql, executionContext: context }) => {
+            const e = ql as unknown as ObjectQL;
+            const seen: number[] = [];
+            for (const o of OBJECTS) seen.push(((await e.find(o, { where: { id: 'seeded' }, context } as never)) as unknown[]).length);
+            if (((await e.find('qa_note', { context } as never)) as unknown[]).length > 0) return;
+            await e.insert('qa_note', { id: 'note_job', title: 'draft' }, { context } as never);
+            await e.update('qa_note', { title: seen.join(',') }, { where: { id: 'note_job' }, context } as never);
+            await e.insert('qa_note', { id: 'note_gone', title: 'gone' }, { context } as never);
+            await e.delete('qa_note', { where: { id: 'note_gone' }, context } as never);
+          },
+        };
+        const { runs, adapter } = await runJobs(engine, [ordinary], form, start);
+
+        expect(runs.get('qa_ordinary')!.error).toBe(null);
+        expect(await stored(engine, 'qa_note', 'note_job')).toMatchObject({ title: '1,1,1,1', organization_id: 'org_default' });
+        expect(await stored(engine, 'qa_note', 'note_gone')).toBe(null);
+        // The job service's own rows: append-only, and written by the platform.
+        await adapter.destroy();
+        const history = (await engine.find('sys_job_run', { where: { job_name: 'qa_ordinary' }, context: { isSystem: true } } as never)) as any[];
+        expect(history.length).toBeGreaterThan(0);
+        expect(history[0]).toMatchObject({ status: 'success' });
+      }, 60000);
+    }
+  }
+
+  it('the refusal is recorded on the run: the job history says `failed`, and why', async () => {
+    const engine = await bootWithHistory();
+    const { adapter } = await runJobs(engine, [REFUSED_JOBS.find((j) => j.name === 'qa_insert_sys_member')!], 'body', 'trigger');
+    await adapter.destroy();
+    const history = (await engine.find('sys_job_run', { where: { job_name: 'qa_insert_sys_member' }, context: { isSystem: true } } as never)) as any[];
+    expect(history).toHaveLength(1);
+    expect(history[0].status).toBe('failed');
+    expect(String(history[0].error)).toMatch(/from a job \(a job runs as system\) is refused/);
+  }, 30000);
+
+  it('a job that declares no organization is judged the same, and the context it is handed carries the mark and no organization', async () => {
+    const engine = await bootWithHistory();
+    const cases = REFUSED_JOBS.filter((j) => j.name === 'qa_insert_sys_member' || j.name === 'qa_delete_sys_audit_log');
+    await engine.insert('sys_audit_log', LEDGER_ROWS.sys_audit_log.row('seeded'), { context: { ...PLATFORM } } as never);
+    const { runs } = await runJobs(engine, cases, 'handler', 'trigger', {});
+    for (const { name } of cases) {
+      const run = runs.get(name)!;
+      expect(rootRefusal(run.error).code, name).toBe('PERMISSION_DENIED');
+      expect(String(run.error.message)).toMatch(/a job runs as system/);
+      expect(Object.keys(run.executionContext!)).toEqual(['isSystem']);
+      expect(appAutomationElevationOf(run.executionContext)).toBe('job');
+    }
+    // Fresh per run: what one run does to its context reaches no other.
+    expect(runs.get(cases[0].name)!.executionContext).not.toBe(runs.get(cases[1].name)!.executionContext);
+  }, 30000);
+
+  it("an app-authored hook set off by a job's write is judged as the job's: its governed write is refused, and the job's write with it", async () => {
+    const engine = await bootWithHistory();
+    bindHooksToEngine(engine, [{
+      name: 'qa_job_nested_hook', object: 'qa_note', events: ['afterInsert'],
+      body: { language: 'js', source: bodySource('sys_member', 'insert'), capabilities: ['api.read', 'api.write'] },
+    } as any], { packageId: 'qa' });
+    const { runs } = await runJobs(engine, [{
+      name: 'qa_nested',
+      body: `await ctx.api.object('qa_note').insert({ id: 'note_nested', title: 'x' });`,
+      handler: async () => undefined,
+    }], 'body', 'trigger');
+    expect(rootRefusal(runs.get('qa_nested')!.error).code).toBe('PERMISSION_DENIED');
+    expect(await stored(engine, 'sys_member', 'born')).toBe(null);
+    expect(await stored(engine, 'qa_note', 'note_nested')).toBe(null);
+  }, 30000);
+
+  it('CONTROL: the platform doors of a job body still answer: ctx.email.send and ctx.activity.append', async () => {
+    // The mail door counts the mail log before it sends.
+    const engine = await boot([SysJob, SysJobRun, inline('sys_email', ['origin', 'organization_id'], { managedBy: 'append-only' })]);
+    await engine.insert('qa_note', { id: 'note_1', title: 'Note' }, { context: { ...PLATFORM } } as never);
+    const sent: any[] = [];
+    const appended: any[] = [];
+    const { runs } = await runJobs(engine, [{
+      name: 'qa_doors',
+      capabilities: ['email.send', 'activity.append'],
+      body: `await ctx.email.send({ to: 'ann@example.test', subject: 'Nightly', text: 'Done.' });
+        await ctx.activity.append({ object: 'qa_note', recordId: 'note_1', type: 'commented', summary: 'Checked nightly' });`,
+      handler: async () => undefined,
+    }], 'body', 'trigger', {
+      organization: 'org_default',
+      services: {
+        email: {
+          getDefaultFrom: () => ({ address: 'noreply@example.test' }),
+          send: async (m: unknown) => { sent.push(m); return { id: 'em_1', status: 'sent' }; },
+        },
+        audit: { appendAppActivity: async (entry: unknown) => { appended.push(entry); return { id: 'act_1' }; } },
+      },
+    });
+    expect(runs.get('qa_doors')!.error).toBe(null);
+    expect(sent).toHaveLength(1);
+    expect(appended).toHaveLength(1);
+  }, 30000);
+});
+
+/**
+ * One list of the kinds of body the sandbox runs, and one of the elevations
+ * that carry the mark: a kind added to either without the other does not
+ * compile, and is red here.
+ */
+describe('every kind of app body runs under a mark of its own', () => {
+  type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
+  const SAME: Same<ScriptOrigin['kind'], AppAutomationElevation> = true;
+  const KINDS: Record<ScriptOrigin['kind'], true> = { hook: true, action: true, job: true };
+
+  it('the sandbox\'s origin kinds are the mark\'s kinds', () => {
+    expect(SAME).toBe(true);
+    expect([...APP_AUTOMATION_ELEVATIONS].sort()).toEqual(Object.keys(KINDS).sort());
+  });
 });

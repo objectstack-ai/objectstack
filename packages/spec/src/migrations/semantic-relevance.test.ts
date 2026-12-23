@@ -136,6 +136,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:inline-grid-total-only-where-declared': ['objects', 'objectExtensions', 'pages'],
   '19:insert-previous-read-the-null-guard-leaves-refused': ['hooks', 'objects', 'objectExtensions'],
   '19:internal-record-forms-not-loaded': ['views', 'viewItems', 'forms'],
+  '19:job-system-identity-assignment-and-ledger-write-refused': ['jobs'],
   '19:knowledge-service-held-without-embedder-or-store': ['knowledgeSources', 'requires'],
   '19:knowledge-source-publish-refuses-missing-references-and-gated-objects': ['knowledgeSources'],
   '19:knowledge-source-where-field-unknown-refused': ['knowledgeSources'],

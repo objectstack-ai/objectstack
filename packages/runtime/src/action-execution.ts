@@ -50,9 +50,9 @@ import { registryObjectPackageDisabled, relationConditionSites } from '@objectst
 // identity mount). One module in `@objectstack/rest`, which all three reach.
 import { FORWARD_CREDENTIAL_HEADER, withForwardCredential, type ForwardAgentProvenance } from '@objectstack/rest';
 import { MCP_OAUTH_SCOPE_ACTIONS, MCP_OAUTH_SCOPE_DATA_READ, MCP_OAUTH_SCOPE_DATA_WRITE, MCP_OAUTH_SCOPE_METADATA_WRITE } from '@objectstack/spec/ai';
-// [#25653] The app-automation elevation mark an action body's context carries
-// — see `buildActionExecutionContext`.
-import { markAppAutomationElevation } from '@objectstack/core';
+// The one constructor of app-authored code's system context, which carries the
+// app-automation elevation mark — see `buildActionExecutionContext`.
+import { appAuthoredSystemContext } from '@objectstack/core';
 // Managing API keys is a signed-in-session act: the one rule this door's
 // per-object gate asks beside the exposure decision, shared with `RestServer`.
 import { apiKeyManagementCredentialRefusal } from '@objectstack/core';
@@ -4143,8 +4143,7 @@ export function buildActionSession(_deps: ActionExecutionDeps, ec: any): ActionS
  * `main` found none that writes those objects.
  */
 export function buildActionExecutionContext(ec: any): Record<string, unknown> {
-    const base = ec && typeof ec === 'object' ? { ...(ec as Record<string, unknown>) } : {};
-    return markAppAutomationElevation({ ...base, isSystem: true }, 'action');
+    return appAuthoredSystemContext('action', ec && typeof ec === 'object' ? (ec as Record<string, unknown>) : undefined);
 }
 
 /**
