@@ -14,7 +14,7 @@
   "source": "built-tree",
   "generator": "scripts/gen-sdui-manifest-node.mjs",
   "generatedAt": "2026-12-23",
-  "sha256": "ffa02a47a12ce79d8359f76d2a65c7395190f39687d66fe364254b75de9caa99",
+  "sha256": "c96b6cfa151e6fa6c3ad89ff2e10d3d8af7b2689d22ef902f476f1c798dd381d",
   "components": 106,
   "inTree": {
     "modulesRoot": "ui/apps/console",
