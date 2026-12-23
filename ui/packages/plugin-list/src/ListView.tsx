@@ -10,6 +10,8 @@ import * as React from 'react';
 import { cn, Button, Input, Popover, PopoverContent, PopoverTrigger, FilterBuilder, SortBuilder, NavigationOverlay, GroupingEditor, RefreshIndicator, DataErrorState, resolveIcon, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@object-ui/components';
 import type { SortItem } from '@object-ui/components';
 import { ListLoadingState, useListFirstLoad } from './ListLoadingState';
+import { ListRefreshFailedNotice } from './ListRefreshFailedNotice';
+import { failureKeepsRows, heldListAsk, heldListReadsOf, holdRows, sameRows, takeHeldRows } from './heldListRows';
 import { Search, X, EyeOff, Group, Paintbrush, Download, Rows4, Rows3, Rows2, Lock, Printer, Plus, Trash2, CheckSquare, AlertTriangle, ShieldAlert, RotateCw, Loader2, Info, Inbox } from 'lucide-react';
 import type { FilterBuilderRowGroup } from '@object-ui/components';
 import { VALUELESS_FILTER_BUILDER_OPERATORS, isFilterValueComplete, isCurrencyCompanion } from '@object-ui/components';
@@ -2993,6 +2995,11 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   const [refreshKey, setRefreshKey] = React.useState(0);
   // objectstack#39927 — until the list has answered once (`ListLoadingState`).
   const firstLoad = useListFirstLoad(loading);
+  // objectstack#43826 — until this list's own read answers, the request whose
+  // rows from the last visit are on screen (`null`: none); `undefined` once it
+  // has. The read behind them failed: `refreshFailed`, said above the rows.
+  const heldRequestRef = React.useRef<string | null | undefined>(null);
+  const [refreshFailed, setRefreshFailed] = React.useState(false);
   const [dataLimitReached, setDataLimitReached] = React.useState(false);
 
   // --- P1: Imperative refresh API ---
@@ -4982,7 +4989,10 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
         // ONE WINDOW PER REQUEST: a host caps a read's `$top`
         // (`OS_DATA_MAX_PAGE_SIZE`, refused with 400 MAX_RECORDS_EXCEEDED, never
         // clamped), so the held rows are never asked for in one read.
-        const appendWindow = infiniteScroll && fetchSkip > 0 && infiniteAppendSkipRef.current === fetchSkip;
+        // objectstack#43826 — nor over the last visit's rows, whose own read is
+        // still out: that run reads them again with the new window.
+        const appendWindow = infiniteScroll && fetchSkip > 0 && infiniteAppendSkipRef.current === fetchSkip
+          && !heldRequestRef.current;
         infiniteAppendSkipRef.current = null;
         const skip = infiniteScroll && !appendWindow ? 0 : fetchSkip;
         const rereadWindows = infiniteScroll && !appendWindow ? fetchSkip / effectivePageSize + 1 : 1;
@@ -5027,6 +5037,31 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
           return;
         }
 
+        // objectstack#43826 — a return to the list: the rows it last showed for
+        // this very request, at once, and the read below behind them. The flat
+        // table only (`heldListRows`).
+        const heldReads = currentView === 'grid' && !calendarWindowNode ? heldListReadsOf(dataSource) : undefined;
+        const heldAsk = heldListAsk(schema.objectName, findParams, infiniteScroll, perms);
+        const askedAt = heldReads?.mark();
+        let shown: readonly unknown[] | undefined;
+        if (heldReads && heldRequestRef.current !== undefined) {
+          const request = JSON.stringify(heldAsk.request);
+          const last = takeHeldRows(heldReads, heldAsk, windowSize);
+          if (last) {
+            shown = last.rows;
+            heldRequestRef.current = request;
+            setData(last.rows as any[]);
+            setFetchedTotal(last.total);
+            setLastFindParams(findParams);
+            setDataLimitReached(last.full);
+            setLoading(false);
+          } else if (heldRequestRef.current !== null && heldRequestRef.current !== request) {
+            // Another request before the first answer: not those rows.
+            heldRequestRef.current = null;
+            setData([]);
+          }
+        }
+
         // Stale request guard: only apply the latest request's results
         const isCurrentRequest = () => isMounted && requestId === fetchRequestIdRef.current;
 
@@ -5066,8 +5101,16 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
           items = readListRows(results);
         }
 
+        if (shown && heldReads && askedAt && heldReads.mark().writes !== askedAt.writes) {
+          // Written over the rows on screen while this read was out (a cell
+          // save): the answer may lack that write, so it is asked again.
+          setRefreshKey((k) => k + 1);
+          return;
+        }
         if (appendWindow) setData((held) => [...held, ...items]);
-        else setData(items);
+        else if (!shown || !sameRows(shown, items)) setData(items);
+        heldRequestRef.current = undefined;
+        setRefreshFailed(false);
         if (windowCeiling) {
           const truncated = windowCeiling.truncated;
           setHeldCalendarWindow((held) => (held.truncated === truncated ? held : { ...held, truncated }));
@@ -5128,12 +5171,27 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
         // row behind a batch: when the ceiling stops it, the a′ footnote says
         // so instead (objectui#12081).
         setDataLimitReached(!calendarWindowNode && items.length >= windowSize);
+        if (heldReads && askedAt && clampedToPage === null) {
+          holdRows(heldReads, heldAsk, {
+            rows: items, total: knownTotal, asked: windowSize, full: items.length >= windowSize, mark: askedAt,
+          }, appendWindow ? skip : 0);
+        }
       } catch (err) {
         // Only log + surface errors from the latest request. A failed fetch is
         // NOT an empty result — record it so the render shows an error panel
         // (with retry) rather than "Create your first record".
         if (requestId === fetchRequestIdRef.current) {
           console.error("ListView data fetch error:", err);
+          // objectstack#43826 — no answer: the last visit's rows stay, and the
+          // line above them says so. A refusal drops every held answer.
+          if (heldRequestRef.current && failureKeepsRows(err)) {
+            setRefreshFailed(true);
+            return;
+          }
+          heldRequestRef.current = undefined;
+          setRefreshFailed(false);
+          const kind = classifyLoadError(err);
+          if (kind === 'forbidden' || kind === 'unauthorized') dataSource?.heldListReads?.clear();
           setData([]);
           // No query to export with: the one refused here was never sent.
           if (gridOwnsGroupedFetch) setLastFindParams(null);
@@ -8907,6 +8965,14 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
             {t('list.withheldFieldsLeftOut', { fields: withheldViewRefs.join(', ') })}
           </span>
         </div>
+      )}
+
+      {refreshFailed && (
+        <ListRefreshFailedNotice
+          message={t('list.refreshFailed')}
+          retryLabel={t('list.retry')}
+          onRetry={() => setRefreshKey((k) => k + 1)}
+        />
       )}
 
       {/* View Content */}

@@ -125,6 +125,7 @@ import {
 import { readErrorEnvelope } from './error-envelope';
 import { createObjectStackUploadAdapter } from './upload-adapter';
 import { recordPageNamedObjects, writeStalesRecordPage } from './recordPageStaleness';
+import { HeldListReadStore } from './heldListReads';
 
 /**
  * Map human-readable filter operator names produced by SDUI view configs
@@ -3761,6 +3762,14 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
   private recordPageReadsOnTheWire = new Set<Promise<unknown>>();
   private prefetchedRecordPages = new Map<string, Promise<RecordPagePayload | null>>();
   private recordPageNames = new Map<string, readonly string[]>();
+  /**
+   * objectstack#43826 — the last few list answers, shown at once on a return
+   * to the list while its read is out. Each write settles there first
+   * ({@link emitMutation}); the rules live in `./heldListReads`. A write also
+   * ends the sharing of the list reads on the wire: a list opened after a save
+   * must not join, and then hold, an answer asked before it.
+   */
+  readonly heldListReads = new HeldListReadStore(stableStringify, () => this.inflightFinds.clear());
   // objectstack#27626 — `getRecordFieldAccess` asks, keyed by resource + id.
   // One record open asked the same projection four times in the same
   // millisecond (`record:details`, `record:highlights`, the form and the
@@ -4431,6 +4440,7 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
    */
   private emitMutation(event: DataSourceMutationEvent<T>): void {
     this.dropInflightReads(event.resource);
+    this.heldListReads.wrote(event);
     if (this.mutationHoldDepth > 0) {
       // Inside a `batchMutationEvents` scope (objectui#13442): hold the event
       // instead of delivering it. The write itself has already happened.
@@ -4484,13 +4494,15 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
 
   /** Hand one event to every mutation subscriber, each isolated. */
   private deliverMutation(event: DataSourceMutationEvent<T>): void {
-    for (const listener of this.mutationListeners) {
-      try {
-        listener(event);
-      } catch (err) {
-        console.warn('ObjectStackAdapter: mutation listener error', err);
+    this.heldListReads.announce(event, () => {
+      for (const listener of this.mutationListeners) {
+        try {
+          listener(event);
+        } catch (err) {
+          console.warn('ObjectStackAdapter: mutation listener error', err);
+        }
       }
-    }
+    });
   }
 
   /**
@@ -8389,6 +8401,8 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
     // objectstack#27627 — the world the bundles were read in is gone (an
     // organization, session or locale switch).
     this.appBundles.clear();
+    // objectstack#43826 — and so are the rows read in it.
+    this.heldListReads.clear();
   }
 
   /**
