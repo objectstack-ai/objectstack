@@ -152,11 +152,12 @@ export const CONSOLE_ROUTE_LEDGER: readonly ConsoleRouteLedgerEntry[] = [
         note:
             'redirects (302) the path an author writes as a public form\'s `sharing.publicLink` to the Console\'s public '
             + 'form page, `/_console/f/<slug>`, which `GET /_console/*` serves from the bundle. The same peer group as '
-            + '`GET /` and `GET /_console`: navigation to a static bundle, which no client method builds. It answers '
-            + 'only when the anonymous form door `GET /api/v1/forms/:slug` (REST ledger, `forms` family) serves the slug '
-            + 'to the same request, asked in-process; when that door answers its per-form, per-address 429, the 429 is '
-            + 'answered as the door gave it; otherwise it falls through to the unmatched-request 404. So it reveals '
-            + 'nothing that door does not, and the decision stays in one place.',
+            + '`GET /` and `GET /_console`: navigation to a static bundle, which no client method builds. It first asks '
+            + 'the anonymous form door `GET /api/v1/forms/:slug` (REST ledger, `forms` family) in-process, with the same '
+            + 'request: when that door answers its per-form, per-address 429, the 429 is answered as the door gave it. '
+            + 'A slug the door does not serve is redirected too, unless the rest of the chain serves the path: the page '
+            + 'tells the visitor the form does not exist or is closed. A missing form and a switched-off one get the '
+            + 'same redirect, so it reveals nothing that door does not.',
     },
     {
         route: 'GET /robots.txt',

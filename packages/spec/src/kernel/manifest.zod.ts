@@ -245,7 +245,7 @@ const PACKAGING_RETIRED = {
     + 'enforce-or-remove) — nothing ever installed the dependencies it left out of the bundle, so a plugin '
     + 'built with it could not load them. Delete the key: `bundled` is the default and the only strategy, '
     + 'and `os plugin build` inlines every dependency except the host-provided `@objectstack/*` packages. '
-    + 'Run `os migrate meta --from 17` to list the mechanical edits for the stack manifest case; `--write` '
+    + 'Coming from 17.x, start from 17 instead of 18.2. Run `os migrate meta --from 18.2` to list the mechanical edits for the stack manifest case; `--write` '
     + 'applies the ones it can prove, and an `objectstack.plugin.json` is not a source it reads: delete the '
     + 'key there by hand.',
 } as const;

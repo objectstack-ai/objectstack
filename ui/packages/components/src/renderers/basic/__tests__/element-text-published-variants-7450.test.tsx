@@ -52,6 +52,8 @@ import { ElementTextPropsSchema } from '@objectstack/spec/ui';
 // Module scope, not a hook: the cold transform is billed to the import phase,
 // which has no test/hook timeout (AGENTS.md, objectui#3010).
 import '../../../renderers';
+// Paid at collection, not inside a clocked case (check:test-source-alias).
+import '@object-ui/react-runtime';
 
 const PUBLISHED = shapeEnumOptions(TextSchema, 'variant');
 const CONTRACT = shapeEnumOptions(ElementTextPropsSchema, 'variant');
@@ -81,9 +83,12 @@ const elementText = (variant?: string) =>
 const uiText = (variant?: string) =>
   renderNode({ type: 'ui:text', content: CONTENT, ...(variant ? { variant } : {}) });
 
-/** `element:text` always paints an alignment class; `ui:text` only when one is authored. */
+/**
+ * `element:text` always paints an alignment class, `ui:text` only when one is
+ * authored; and `element:text` alone keeps typed line breaks (objectstack#42846).
+ */
 const withoutAlign = (classes: Set<string>) =>
-  [...classes].filter((cls) => !/^text-(left|center|right|justify)$/.test(cls)).sort();
+  [...classes].filter((cls) => !/^(text-(left|center|right|justify)|whitespace-pre-line)$/.test(cls)).sort();
 
 /** The html tier's manifest, built the way `page.tsx` builds it: from every known type's `inputs`. */
 function htmlTierManifest() {

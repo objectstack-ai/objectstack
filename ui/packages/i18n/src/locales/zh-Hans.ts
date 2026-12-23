@@ -223,6 +223,8 @@ const zh = {
     noPermissionToEdit: '您没有编辑{{object}}的权限，字段均为只读。',
     noPermissionToEditRecord: '您没有编辑此记录的权限，字段均为只读。',
     submitFailed: '保存失败，请重试。',
+    environmentStarting: '环境正在唤醒，这次保存没有提交。你填写的内容都还在，请稍后再点「{{button}}」。',
+    environmentStartingNoButton: '环境正在唤醒，这次保存没有提交。你填写的内容还在，请稍后再试。',
     noPermissionToOpenRecord: '您没有权限查看这条记录。',
     recordNotFoundOrHidden: '这条记录不存在，或者您没有权限查看它。',
     openRecordFailed: '无法打开这条记录，请重试。',
@@ -962,6 +964,7 @@ const zh = {
     loadErrorUnknownFieldMessage: '该视图的查询引用了字段“{{field}}”,但{{object}}没有这个字段。清除筛选条件通常即可恢复;如果视图本身就是这样保存的,需要管理员修正。',
     loadErrorApiDisabledTitle: '该对象未开放 API 访问',
     loadErrorApiDisabledMessage: '此页面无法加载记录,因为该对象未通过 API 开放。这是对象自身的设置,而不是权限问题 —— 需要管理员为其启用 API 访问,此页面才能正常工作。',
+    refreshFailed: '无法刷新这些记录，显示的内容可能不是最新的。',
     retry: '重试',
     managedBy: {
       system: {
@@ -2957,6 +2960,16 @@ const zh = {
       transferRefused: '交接被拒绝：{{message}}',
       report: '已交接 {{updated}} 条，{{failed}} 条未能移交，仍有 {{remaining}} 条在此人手上。',
       failure: '{{object}} {{id}}：{{message}}',
+      agent: {
+        title: '此 AI 服务账号手上的记录',
+        loading: '正在统计此 AI 服务账号手上的记录…',
+        countFailed: '无法统计此 AI 服务账号手上的记录：{{message}}',
+        noClient: '此处无法统计此 AI 服务账号手上的记录。',
+        summary: '你可读取的记录中有 {{total}} 条在此 AI 服务账号手上：拥有 {{owned}} 条，被指派 {{assigned}} 条。',
+        none: '此 AI 服务账号手上没有你可读取的记录。',
+        truncated: '并非所有用户字段都已统计，此 AI 服务账号手上可能还有更多记录。',
+        report: '已交接 {{updated}} 条，{{failed}} 条未能移交，仍有 {{remaining}} 条在此 AI 服务账号手上。',
+      },
     },
     // objectstack#35403 — the Change Owner action, its dialog and its bulk report.
     changeOwner: {
@@ -2996,8 +3009,8 @@ const zh = {
     objectView: {
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {
-        inviteLine: '此环境由云端托管，请直接在本页添加成员。「未授权」的用户只有基础权限，请为其分配权限集或岗位。',
-        inviteLineNoAdd: '此环境由云端托管，成员由平台管理员在本页添加。「未授权」的用户只有基础权限，请为其分配权限集或岗位。',
+        inviteLine: '本系统由云端托管，请直接在本页添加成员。「未授权」的用户只有基础权限，请为其分配权限集或岗位。',
+        inviteLineNoAdd: '本系统由云端托管，成员由平台管理员在本页添加。「未授权」的用户只有基础权限，请为其分配权限集或岗位。',
         unauthorized: '未授权',
         unauthorizedHint: '除每位已登录成员都有的基础权限外，未持有任何权限集。请为其分配权限集或岗位。',
         // objectstack#41302 — the roster state the hosting cloud reports for a row.
@@ -3286,6 +3299,8 @@ const zh = {
         ssoAddressRefused: "登录服务不接受你要登录的系统的地址。重试也无法解决，请告知管理员。",
         ssoAddressRefusedTitle: "无法打开该系统",
         ssoAddressRefusedContinue: "前往我的账号",
+        signInStopped: "这次登录没有完成，但你的账号在这里仍处于登录状态。如果再次出现，请告知管理员。",
+        signInStoppedTitle: "登录未完成",
         linkEmailMismatch: "该账号未关联：它的邮箱地址与你当前登录账号的邮箱地址不一致。请关联使用相同邮箱地址的账号。",
         linkAlreadyLinkedToOtherUser: "该账号未关联：它已关联到本系统中的另一个用户。请关联其他账号，或先以它所关联的用户登录，在那里解除关联。",
         linkUnableToLink: "无法关联该账号。请确认它的邮箱地址已在该登录服务中完成验证，然后重试。如果仍然失败，请联系管理员。",
@@ -3403,8 +3418,8 @@ const zh = {
     register: {
       title: '创建账户',
       byInvitationTitle: '仅限受邀注册',
-      description: '创建账号，开始搭建。',
-      invitationTitle: '注册账号并加入',
+      description: '创建账户，开始搭建。',
+      invitationTitle: '注册账户并加入',
       invitationDescription: '请使用收到邀请的邮箱注册，邀请只能由该邮箱接受。',
       invitationPreviewDescription: '请使用收到邀请的邮箱（{{email}}）注册，邀请只能由该邮箱接受。',
       nameLabel: '姓名',
@@ -3421,8 +3436,8 @@ const zh = {
       emailRequiredError: '请输入邮箱地址',
       emailInvalidError: '请输入有效的邮箱地址，例如 name@example.com',
       firstOwner: {
-        title: '创建所有者账号',
-        description: '这里还没有任何账号。你现在创建的账号将成为此部署的所有者，之后可以邀请同事加入。',
+        title: '创建所有者账户',
+        description: '这里还没有任何账户。你现在创建的账户将成为此部署的所有者，之后可以邀请同事加入。',
       },
       submitButton: '创建账户',
       submittingButton: '创建中…',
@@ -4923,6 +4938,7 @@ const zh = {
     redirectPending: '正在跳转…',
     loading: '正在加载表单…',
     requiredFields: '必填项：{{fields}}',
+    unavailable: '此表单不存在，或已停止接受提交。',
   },
   effectiveAccess: {
     title: '实际生效的权限集',

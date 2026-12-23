@@ -218,17 +218,18 @@ The parent object declares its record page's tabs and sections in one place. Wit
 keys nothing changes.
 
 - **`relatedLists` is the tab list.** Declared, only the related lists it names show, in its
-  order; leaving one out hides its tab. Undeclared, the related lists follow registration order
-  (stack package order, then each package's `objects` order; an object created at runtime comes
-  after the packaged ones). The three built-in tabs are named by object:
+  order; leaving one out hides its tab. Undeclared, the related lists a field group places come
+  first, then the rest, each part in registration order (stack package order, then each package's
+  `objects` order; an object created at runtime comes after the packaged ones). The three
+  built-in tabs are named by object:
   `sys_attachment` (attachments: shown only when listed, and only with files enabled),
   `sys_approval_request` (approvals: when unlisted, after the listed tabs) and `sys_activity`
   (the activity stream: when unlisted, last). An entry `{ list, label, columns }` gives one list
   its own title and child-field columns (both are the parent's: the child field keys that
   carried them retired in 19.1); a built-in is written only as its bare name.
 - **`'*'` is "the remaining lists".** The bare entry `'*'`, written once, draws every list the
-  undeclared page would show that no other entry names at its place, in registration order and
-  as the undeclared page draws it (a table a field group places keeps its tab). A built-in tab
+  undeclared page would show that no other entry names at its place, in the order and
+  the way the undeclared page draws it (a table a field group places keeps its tab). A built-in tab
   no entry names keeps its undeclared place, attachments included when files are on. So
   `['*']` is the undeclared page (except that a list another package places is placed, right
   before `'*'` when it has no anchor), and `[{ list: 'opportunity', label: 'Deals' }, '*']` puts one
@@ -423,7 +424,8 @@ order, list them in the object's `relatedLists` (the built-ins by object name: `
 still hides a list. A page that needs its own strip is `kind: 'full'`, drawn as authored on
 the desktop full record page (a phone and the side preview draw the standard record page, with
 the composed strip). `slots.tabs`, `slots.related` and `slots.relatedLists` are refused by name,
-and `os migrate meta --from 17` drops a stored `slots.tabs`.
+and `os migrate meta --from 18.2` lists the edit that drops a `slots.tabs` from your sources
+(from 17 for an app still on 17.x).
 
 {/* os:check */}
 ```typescript

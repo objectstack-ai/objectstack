@@ -519,7 +519,7 @@ Even inside your own worktree, operate defensively:
    ([why](docs/agents/multi-agent-discipline.md#advisory-checks-ride-through)). A required context is matched by
    check-run name, so a rename detaches its gate silently — treat those names as contract. **Two speeds** —
    PR runs carry the fast set (a draft's without `Test Core` and `Test UI`: marking it ready starts both, an armed
-   PR waits), queue runs add the dogfood shards and skip both suites; `main`'s scheduled runs carry the full
+   PR waits), queue runs add the dogfood shards and, of both, only runtime's; `main`'s scheduled runs carry the full
    battery, a push run both suites and the main-only jobs
    ([detail](docs/agents/multi-agent-discipline.md#two-speeds-which-runs-carry-which-battery)). **Main-red:** a
    full-battery red is its lane's first work — triage files it under the main-red convention, the lane's next PR fixes

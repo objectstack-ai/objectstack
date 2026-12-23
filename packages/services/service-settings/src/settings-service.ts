@@ -4007,7 +4007,14 @@ export class SettingsService {
       // so a script, a migration or AI-authored bootstrap code could write
       // `provider: 'sendgrid'` into a namespace that has no such provider and
       // the write would succeed silently, leaving each consumer to improvise.
-      if (!empty && OPTION_BEARING_TYPES.has(type) && !domain) {
+      //
+      // A blank STRING is judged here as it is under a value domain below: it
+      // is a value the table does not offer (unless the table offers it), and
+      // left unjudged it was stored as the effective override, so
+      // `audience_posture: ''` answered 200 while any other unknown value was
+      // refused. The clear is `null`, which is what the console sends.
+      const blankChoice = typeof value === 'string' && empty;
+      if ((!empty || blankChoice) && OPTION_BEARING_TYPES.has(type) && !domain) {
         // The table a registered option source serves, else the declared one
         // (see `optionTableOf`).
         const { allowed, sourced, judge } = this.optionTableOf(namespace, key, declaredOptionValues(spec.options));
@@ -4029,7 +4036,9 @@ export class SettingsService {
             // any specifier — so never echo the rejected value for a key whose
             // contents are held encrypted, in a message that lands in logs.
             const secret = reg.encryptedKeys.has(key);
-            const got = secret ? '' : ` Received '${String(offending)}'.`;
+            const got = blankChoice
+              ? ' Received a blank value; send null to clear the setting.'
+              : secret ? '' : ` Received '${String(offending)}'.`;
             errors.push({
               field: key,
               code: 'invalid_option',
