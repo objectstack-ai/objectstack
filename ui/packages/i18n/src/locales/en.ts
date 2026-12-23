@@ -423,6 +423,13 @@ const en = {
     conflictOverwrite: 'Overwrite',
     stepOf: 'Step {{current}} of {{total}}',
     createTitle: 'Create {{object}}',
+    // objectstack#43804 — a record page's Duplicate: its form's title, then the
+    // line over the fields. `items` is joined with `validation.formInvalidJoiner`.
+    duplicateTitle: 'Duplicate {{object}}',
+    duplicateNotice: 'Copied from “{{record}}”. Nothing is saved until you press “{{button}}”.',
+    duplicateRestarted: '{{field}} is back to “{{value}}”.',
+    duplicateNotCopied: 'Not copied: {{items}}.',
+    duplicateReadFailed: 'This record could not be read, so it was not duplicated',
     editTitle: 'Edit {{object}}',
     viewTitle: 'View {{object}}',
     createTargetOrg: 'Creates in {{org}}',
@@ -3483,6 +3490,17 @@ const en = {
       transferRefused: 'The hand-over was refused: {{message}}',
       report: 'Handed over {{updated}}, {{failed}} could not be moved, {{remaining}} still held.',
       failure: '{{object}} {{id}}: {{message}}',
+      // The same sentences on an AI service-account row (principal_kind agent).
+      agent: {
+        title: 'Records this AI service account holds',
+        loading: 'Counting the records this AI service account holds…',
+        countFailed: 'The records this AI service account holds could not be counted: {{message}}',
+        noClient: 'The records this AI service account holds cannot be counted here.',
+        summary: 'Records you can read: {{total}}, owns {{owned}}, assigned {{assigned}}.',
+        none: 'This AI service account holds no records you can read.',
+        truncated: 'Not every user field was counted; this AI service account may hold more.',
+        report: 'Handed over {{updated}}, {{failed}} could not be moved, {{remaining}} still held.',
+      },
     },
     // objectstack#35403 — the Change Owner action, its dialog and its bulk report.
     changeOwner: {

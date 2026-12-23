@@ -12,6 +12,7 @@ import type { ApiError, BatchOperationResult } from '@objectstack/spec/api';
 import { ErrorCode, standardErrorCodeForHttpStatus } from '@objectstack/spec/api';
 import { zodIssuesToMetadataIssues } from './protocol-metadata-issues.js';
 import type { MetadataIssueEntry } from './protocol-metadata-issues.js';
+import { ConcurrentUpdateError } from './protocol-version-tokens.js';
 
 /**
  * One row of a bulk-write result — exactly the `BatchOperationResult` the spec
@@ -153,8 +154,15 @@ export type BatchDataRowResult = BatchOperationResult;
  * its holders as `details.candidates`, the member every whole-request `/data`
  * door answers it with (ADR-0150 D5), so a batch or upsert row tells the
  * caller which packages to choose between as a single write does. Read through
- * `@objectstack/types`' one recogniser; every other row error carries no
- * `details`, as before.
+ * `@objectstack/types`' one recogniser.
+ *
+ * ## [#43693] A lost version names the version it met on the row
+ *
+ * `ConcurrentUpdateError.currentVersion` is what a caller sends to write anyway,
+ * and the single-record door answers it beside the code, so the row carries it
+ * as `details.currentVersion`. `currentRecord` stays off the row: a report over
+ * many rows is not the place for whole records, and the caller can read the one
+ * it names. Every other row error carries no `details`, as before.
  *
  * ## A producer-marked `userMessage` rides the row
  *
@@ -184,7 +192,9 @@ export function toRowApiError(err: any, fallback: string): ApiError {
         message: clientFacingRowFailureText(err, fallback),
         ...(declaredStatus !== undefined ? { httpStatus: declaredStatus } : {}),
         ...(userMessage !== undefined ? { userMessage } : {}),
-        ...(candidates ? { details: { candidates } } : {}),
+        ...(candidates ? { details: { candidates } }
+            : err instanceof ConcurrentUpdateError && err.currentVersion !== null ? { details: { currentVersion: err.currentVersion } }
+            : {}),
     };
 }
 
