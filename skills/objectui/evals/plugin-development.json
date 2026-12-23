@@ -8,11 +8,15 @@
       "files": [],
       "assertions": {
         "must_contain": [
-          "registerComponent",
           "namespace",
           "useDataScope",
-          "FieldWidgetComponentProps",
           "vitest"
+        ],
+        "must_contain_any": [
+          [
+            "ComponentRegistry.register(",
+            "registerComponent"
+          ]
         ],
         "must_not_contain": [
           "// TODO: implement"

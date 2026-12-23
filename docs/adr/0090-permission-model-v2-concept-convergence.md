@@ -13,6 +13,7 @@
 · **Amended** (2026-11-20, [#35731](https://github.com/objectstack-ai/objectstack/issues/35731)) — dated notes under D9 (the platform baseline contribution channel is for always-on platform services only) and under D10 (`performedBy` has a second producer, the in-product AI path). D9 and D10 are left as written.
 · **Amended** (2026-11-24, [#36086](https://github.com/objectstack-ai/objectstack/issues/36086)) — dated notes under D5 (`viewAllFields` joins the high-privilege bits refused on an anchor binding) and under D12 (condition (a) of the organization boundary also refuses `viewAllFields` on `'*'`), both built by [#36085](https://github.com/objectstack-ai/objectstack/pull/36085). D5 and D12 are left as written.
 · **Superseded in part by [ADR-0168](./0168-a-customer-controls-the-access-an-installed-app-ships-the-customers-value-wins-cell-by-cell.md)** (2026-12-17, card [#41793](https://github.com/objectstack-ai/objectstack/issues/41793), maintainer, verbatim: 「不应该存在 合并规则取『较窄者』，客户自定义的，就应该以客户为准」) — the Consequences' "Admins" bullet: an administrator also restricts by adjusting an installed app's permission set or position in place; across the sets a principal holds, access is still added up. The bullet carries the amended sentence.
+· **Amended** (2026-12-22, maintainer's ruling of 2026-12-21, built by [#42914](https://github.com/objectstack-ai/objectstack/pull/42914)) — dated note under D12: a position that carries no permission set is outside every delegated scope, so the main administrator or an organization administrator staffs it, never a delegate; and a delegate's edit that changes an assignment's position is judged on the stored position as well as the new one. D12 is left as written.
 **Deciders**: ObjectStack Protocol Architects
 **Builds on**: [ADR-0049](./0049-no-unenforced-security-properties.md) (enforce-or-remove),
 [ADR-0056](./0056-permission-model-landing-verification.md) (permission-model landing verification),
@@ -949,6 +950,47 @@ not just "who did".
 > the wildcard the bit reads every field of every object, the fields other sets hide included. A
 > set that carries the bit on a named object only stays inside. No fourth condition is added. The
 > 2026-10-17 amendment is left as written; read its condition (a) with this note.
+
+> **Note (2026-12-22, maintainer's ruling of 2026-12-21, verbatim: 「B 不能,由总管理员分配」; built by
+> [#42914](https://github.com/objectstack-ai/objectstack/pull/42914)) — who staffs a position that carries
+> no permission set, and which positions an edit is judged on.** Both rules are in
+> `packages/plugins/plugin-security/src/delegated-admin-gate.ts#assertAssignmentWrite`.
+>
+> 1. **A position that carries no permission set is outside every delegated scope.** The allowlist
+>    names permission sets, so it covers no such position, and an empty list is a refusal, never
+>    "nothing outside the allowlist". Such a position still decides things: an approval step may route
+>    to its holders, a sharing rule may name it.
+>    - A **delegated** administrator neither assigns it, nor edits an assignment of it, nor removes its
+>      holders, whoever placed them. The refusal is `403 DELEGATION_SCOPE_VIOLATION`. An invitation's
+>      placement is the same insert, judged when the invitation is issued.
+>    - The **tenant-level** administrator, the main administrator the ruling names, assigns it,
+>      changes its assignments and removes its holders.
+>    - An **organization administrator** creates and removes its assignments for the organization's own
+>      members, as the 2026-10-17 amendment says: a position with no set has no set outside that
+>      boundary. The right stays create and remove, never an edit in place.
+>    - The sets counted are the ones an assignment grants: the names the position's definition lists,
+>      as the customer's adjustment of the position leaves them
+>      ([ADR-0168](./0168-a-customer-controls-the-access-an-installed-app-ships-the-customers-value-wins-cell-by-cell.md)
+>      D3.2). A position whose every set an adjustment removes carries none. A listed name that
+>      resolves to no set still counts, and has to be on the allowlist.
+>    - `assignablePositions` in `GET /api/v1/security/my-delegable-scope` offers no such position
+>      through a delegated scope. The write and the listing ask one predicate
+>      (`packages/plugins/plugin-security/src/delegated-admin-gate.ts#delegablePosition`).
+> 2. **An edit that changes an assignment's position is judged on both positions**, the stored one and
+>    the new one. The edit takes the stored position from its holder, so that position has to pass
+>    what a removal asks of it. One held scope has to cover both: each carries at least one set, every
+>    set of each is on that scope's allowlist, and strict containment holds for each. This is
+>    ADR-0168 M3's rule, which meets an assignment, an edit and a removal alike.
+>
+> To let a delegate staff such a position, give it a permission set and put that set on the scope's
+> allowlist. Unchanged: the holder's own delegation of duty
+> ([ADR-0091](./0091-grant-lifecycle-and-recertification.md) D3), the subtree and target-user rules,
+> and strict containment.
+>
+> D12 and its amendments are left as written. Read with this note: D12's *what* bullet and the
+> 2026-10-15 status line, whose user↔position assignments are those of positions that carry a set;
+> D12's *which* bullet, whose allowlist also has to cover the position itself; and item 3 of the
+> 2026-10-17 amendment, "decided by the bullets above".
 
 ---
 

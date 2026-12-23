@@ -26,10 +26,10 @@ import {
 import { CSS } from "@dnd-kit/utilities"
 import { Avatar, AvatarFallback, AvatarImage, Badge, Card, CardHeader, CardTitle, CardDescription, CardContent, ScrollArea, Button, Input, useResizeObserver, DataEmptyState, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@object-ui/components"
 import { useHasDndProvider, useDnd, usePredicateScope } from "@object-ui/react"
-import { resolveConditionalFormatting } from "@object-ui/core"
+import { groupingLevelEmptyLabel, groupingLevelLabel, resolveConditionalFormatting, type GroupingLevelText } from "@object-ui/core"
 import type { KanbanConditionalFormattingRule } from "@object-ui/types"
 import type { KanbanCard, KanbanColumn } from './types'
-import { createSafeTranslation } from "@object-ui/i18n"
+import { createSafeTranslation, useDisplayLocale } from "@object-ui/i18n"
 import { EyeOff, FoldHorizontal, MessageSquare, MoreHorizontal, Paperclip, Plus, Sigma, UnfoldHorizontal } from "lucide-react"
 import { useKanbanRecordsSettled } from './KanbanRecordsSettled'
 import { useKanbanColumnSummary, sumLaneField } from './KanbanColumnSummary'
@@ -56,7 +56,7 @@ const useKanbanT = createSafeTranslation(
     'kanban.cardTitlePlaceholder': 'Enter card title…',
     'kanban.loadMore': 'Load more',
     // The heading of the swimlane that holds cards with no value in the
-    // swimlane field (objectui#12899); the bucket key stays `UNCATEGORIZED_LANE`.
+    // swimlane field, unless its grouping level names one (objectui#12899); the bucket key stays `UNCATEGORIZED_LANE`.
     'kanban.uncategorized': 'Uncategorized',
     // The accessible names of a lane's card list and of a swimlane cell's card
     // list (objectui#12838): one sentence each, with the column (and lane)
@@ -101,7 +101,8 @@ const useKanbanT = createSafeTranslation(
 /**
  * The bucket KEY of the swimlane that holds cards with no value in the swimlane
  * field. It buckets, filters, counts, keys the lane element and tracks the
- * collapsed set, so it never changes with the locale; the lane is DRAWN as
+ * collapsed set, so it never changes with the locale; the lane is DRAWN as the
+ * grouping level's `nullLabel` where it declares one, else as
  * `kanban.uncategorized` (objectui#12899).
  */
 const UNCATEGORIZED_LANE = 'Uncategorized'
@@ -271,6 +272,16 @@ export interface KanbanBoardProps {
    * `displayField` and then the shared ladder on the expanded record.
    */
   swimlaneTargetDef?: unknown
+  /**
+   * The presentation text of the grouping level `swimlaneField` groups by
+   * (`GroupingFieldSchema.label` / `nullLabel`), as authored: `label` is drawn
+   * beside each swimlane's title, `nullLabel` titles the swimlane of cards
+   * with no value. Absent, or a key it leaves out: no heading, and
+   * `kanban.uncategorized`. Display only, so no lane key, count or collapsed
+   * state reads it. A PROP, never a schema key: `ObjectKanban` finds the level
+   * in the view's `grouping`.
+   */
+  swimlaneLevelText?: GroupingLevelText
   /**
    * The cards in `columns` are a fetched WINDOW, not the whole group
    * (`5591f03bd`) — see `laneCountLabel`. Injected by `ObjectKanban`, the
@@ -1442,7 +1453,7 @@ function moveOutcomeSentence(outcome: unknown, movedSentence: string): string | 
   return movedSentence
 }
 
-export default function KanbanBoard({ columns, onCardMove, onCardClick, className, quickAdd, onQuickAdd, coverImageField, conditionalFormatting, objectFields, swimlaneTargetDef, swimlaneField, countsAreWindowed, laneCounts, swimlaneCounts, cardsMovable = true, rowOpensRecord = true, canDropCard, dropBlockedReason, onLaneRowsChange }: KanbanBoardProps) {
+export default function KanbanBoard({ columns, onCardMove, onCardClick, className, quickAdd, onQuickAdd, coverImageField, conditionalFormatting, objectFields, swimlaneTargetDef, swimlaneLevelText, swimlaneField, countsAreWindowed, laneCounts, swimlaneCounts, cardsMovable = true, rowOpensRecord = true, canDropCard, dropBlockedReason, onLaneRowsChange }: KanbanBoardProps) {
   const hasDnd = useHasDndProvider()
 
   if (hasDnd) {
@@ -1450,7 +1461,7 @@ export default function KanbanBoard({ columns, onCardMove, onCardClick, classNam
       <KanbanCardsMovable.Provider value={cardsMovable}>
       <KanbanCardsOpenRecord.Provider value={rowOpensRecord}>
         <DndBridge>
-          {(dnd) => <KanbanBoardInner columns={columns} onCardMove={onCardMove} onCardClick={onCardClick} className={className} dnd={dnd} quickAdd={quickAdd} onQuickAdd={onQuickAdd} coverImageField={coverImageField} conditionalFormatting={conditionalFormatting} objectFields={objectFields} swimlaneTargetDef={swimlaneTargetDef} swimlaneField={swimlaneField} countsAreWindowed={countsAreWindowed} laneCounts={laneCounts} swimlaneCounts={swimlaneCounts} canDropCard={canDropCard} dropBlockedReason={dropBlockedReason} onLaneRowsChange={onLaneRowsChange} />}
+          {(dnd) => <KanbanBoardInner columns={columns} onCardMove={onCardMove} onCardClick={onCardClick} className={className} dnd={dnd} quickAdd={quickAdd} onQuickAdd={onQuickAdd} coverImageField={coverImageField} conditionalFormatting={conditionalFormatting} objectFields={objectFields} swimlaneTargetDef={swimlaneTargetDef} swimlaneLevelText={swimlaneLevelText} swimlaneField={swimlaneField} countsAreWindowed={countsAreWindowed} laneCounts={laneCounts} swimlaneCounts={swimlaneCounts} canDropCard={canDropCard} dropBlockedReason={dropBlockedReason} onLaneRowsChange={onLaneRowsChange} />}
         </DndBridge>
       </KanbanCardsOpenRecord.Provider>
       </KanbanCardsMovable.Provider>
@@ -1460,13 +1471,13 @@ export default function KanbanBoard({ columns, onCardMove, onCardClick, classNam
   return (
     <KanbanCardsMovable.Provider value={cardsMovable}>
       <KanbanCardsOpenRecord.Provider value={rowOpensRecord}>
-      <KanbanBoardInner columns={columns} onCardMove={onCardMove} onCardClick={onCardClick} className={className} dnd={null} quickAdd={quickAdd} onQuickAdd={onQuickAdd} coverImageField={coverImageField} conditionalFormatting={conditionalFormatting} objectFields={objectFields} swimlaneTargetDef={swimlaneTargetDef} swimlaneField={swimlaneField} countsAreWindowed={countsAreWindowed} laneCounts={laneCounts} swimlaneCounts={swimlaneCounts} canDropCard={canDropCard} dropBlockedReason={dropBlockedReason} onLaneRowsChange={onLaneRowsChange} />
+      <KanbanBoardInner columns={columns} onCardMove={onCardMove} onCardClick={onCardClick} className={className} dnd={null} quickAdd={quickAdd} onQuickAdd={onQuickAdd} coverImageField={coverImageField} conditionalFormatting={conditionalFormatting} objectFields={objectFields} swimlaneTargetDef={swimlaneTargetDef} swimlaneLevelText={swimlaneLevelText} swimlaneField={swimlaneField} countsAreWindowed={countsAreWindowed} laneCounts={laneCounts} swimlaneCounts={swimlaneCounts} canDropCard={canDropCard} dropBlockedReason={dropBlockedReason} onLaneRowsChange={onLaneRowsChange} />
     </KanbanCardsOpenRecord.Provider>
       </KanbanCardsMovable.Provider>
   )
 }
 
-function KanbanBoardInner({ columns, onCardMove, onCardClick, className, dnd, quickAdd, onQuickAdd, coverImageField: _coverImageField, conditionalFormatting, objectFields, swimlaneTargetDef, swimlaneField, countsAreWindowed, laneCounts, swimlaneCounts, canDropCard, dropBlockedReason, onLaneRowsChange }: KanbanBoardProps & { dnd: ReturnType<typeof useDnd> | null }) {
+function KanbanBoardInner({ columns, onCardMove, onCardClick, className, dnd, quickAdd, onQuickAdd, coverImageField: _coverImageField, conditionalFormatting, objectFields, swimlaneTargetDef, swimlaneLevelText, swimlaneField, countsAreWindowed, laneCounts, swimlaneCounts, canDropCard, dropBlockedReason, onLaneRowsChange }: KanbanBoardProps & { dnd: ReturnType<typeof useDnd> | null }) {
   const { t } = useKanbanT()
   // The prefix of each swimlane cell's drop-reason element id (#27099).
   const dropReasonIdBase = React.useId()
@@ -1645,6 +1656,11 @@ function KanbanBoardInner({ columns, onCardMove, onCardClick, className, dnd, qu
     return Array.from(keys).sort().map(key => ({ key, title: titles.get(key) ?? key }))
   }, [boardColumns, swimlaneField, swimlaneTargetDef, swimlaneDisplayField])
   const swimlaneOf = (card: KanbanCard) => swimlaneKeyOf(card[swimlaneField!])
+  // The swimlane level's own heading and empty-group word, else none and the
+  // board's own (`swimlaneLevelText`). Drawn text only.
+  const displayLocale = useDisplayLocale()
+  const swimlaneCaption = groupingLevelLabel(swimlaneLevelText, displayLocale)
+  const emptySwimlaneLabel = groupingLevelEmptyLabel(swimlaneLevelText, displayLocale, t('kanban.uncategorized'))
 
   const toggleLane = React.useCallback((lane: string) => {
     setCollapsedLanes(prev => {
@@ -2265,7 +2281,7 @@ function KanbanBoardInner({ columns, onCardMove, onCardClick, className, dnd, qu
           {swimlanes.map(({ key: lane, title }) => {
             const isCollapsed = collapsedLanes.has(lane)
             // Display only: the key above and below is still `lane`.
-            const laneLabel = lane === UNCATEGORIZED_LANE ? t('kanban.uncategorized') : title
+            const laneLabel = lane === UNCATEGORIZED_LANE ? emptySwimlaneLabel : title
             const laneCardCount = boardColumns.reduce((sum, col) =>
               sum + col.cards.filter(c => swimlaneOf(c) === lane).length, 0)
 
@@ -2278,6 +2294,9 @@ function KanbanBoardInner({ columns, onCardMove, onCardClick, className, dnd, qu
                   aria-expanded={!isCollapsed}
                 >
                   <span className={cn("transition-transform text-xs", isCollapsed ? "" : "rotate-90")}>▶</span>
+                  {swimlaneCaption && (
+                    <span className="text-xs text-muted-foreground group-label-caption">{swimlaneCaption}</span>
+                  )}
                   <span className=" text-xs font-medium text-muted-foreground uppercase tracking-wider">{laneLabel}</span>
                   <span className=" text-xs text-muted-foreground">
                     {recordsSettled

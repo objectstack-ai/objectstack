@@ -80,6 +80,21 @@ interface Clause {
   readonly params: Readonly<Record<string, string>>;
 }
 
+/**
+ * The catalog word of each approver type a slot that resolved to no one is
+ * written under (`resolveApproverSpec`'s `type:value` fallback): this note and
+ * the no-approver note (`no-approver-note.ts`) name a reader's slot by it. The
+ * English a row stores keeps the type's token: it is the audit text. A slot of
+ * any other type (a stored `role:` or `queue:` slot, a `bu` dialect) has no
+ * word and is named by its token, in every language.
+ */
+export const APPROVER_TYPE_WORDS: Readonly<Record<string, ApprovalMessageId>> = {
+  position: 'approvalApproverTypePosition',
+  team: 'approvalApproverTypeTeam',
+  department: 'approvalApproverTypeDepartment',
+  org_membership_level: 'approvalApproverTypeOrgMembershipLevel',
+};
+
 /** Renders a catalog sentence in some language, or answers `undefined` when it cannot. */
 export type ApprovalSentenceRender = (
   key: string,
@@ -142,6 +157,9 @@ export type PositionLabelOf = (positionName: string) => string | undefined;
  * it answers (`岗位「销售经理」无人任职`), never by its machine name
  * (`crm_sales_manager`), wherever one is known. The stored English keeps the
  * name: it is the audit text, and it identifies the position exactly.
+ *
+ * Any other slot's approver type is named by its word in the reader's pack
+ * (`团队「ops」`), never by its token; the stored English keeps the token.
  */
 export function adminRescueNoteText(note: Omit<AdminRescueNote, 'action_id'>): string;
 export function adminRescueNoteText(
@@ -163,9 +181,21 @@ export function adminRescueNoteText(
     ?? enMessages.approvalAdminRescueReasonSeparator;
   const reason = clauses
     .map((clause) => labelledPosition(clause, positionLabel))
-    .map((clause) => render(approvalMessageKey(clause.id), clause.params) ?? english(clause))
+    .map((clause) => renderedClause(clause, render) ?? english(clause))
     .join(separator);
   return render(approvalMessageKey('approvalAdminRescueNote'), { reason });
+}
+
+/**
+ * One clause in `render`'s language, a slot's approver type by its word there;
+ * `undefined` when the pack lacks the clause or the word, so a clause is never
+ * half in each language.
+ */
+function renderedClause(clause: Clause, render: ApprovalSentenceRender): string | undefined {
+  const word = clause.id === 'approvalAdminRescueSlotUnresolved' ? APPROVER_TYPE_WORDS[clause.params.type] : undefined;
+  if (!word) return render(approvalMessageKey(clause.id), clause.params);
+  const type = render(approvalMessageKey(word), {});
+  return type === undefined ? undefined : render(approvalMessageKey(clause.id), { ...clause.params, type });
 }
 
 /** An unheld position's clause, its `value` the position's label where `positionLabel` knows one. */

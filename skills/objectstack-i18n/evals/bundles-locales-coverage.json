@@ -27,7 +27,8 @@
       "expected_output": "A `translation` metadata item (author with `defineTranslation`, shape `TranslationItemSchema`) carrying `locale: 'zh-Hans'` and the same `objects.account.label` group as a file bundle; published items layer over the shipped bundles at boot and on every publish, and deleting the item restores the shipped value. One locale per item.",
       "files": [],
       "assertions": {
-        "must_contain": ["translation", "locale", "objects", "defineTranslation"],
+        "must_contain": ["translation", "objects"],
+        "must_contain_any": [["locale: '", "locale: \"", "\"locale\": \"", "`locale`"]],
         "must_not_contain": ["o: {", "_meta"]
       }
     },

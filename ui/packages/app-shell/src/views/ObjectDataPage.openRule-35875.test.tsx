@@ -64,8 +64,11 @@ vi.mock('./metadata-admin/useMetadata', async (importOriginal) => ({
   useMetadataClient: () => ({ save: vi.fn(async () => ({})), get: vi.fn(async () => null) }),
 }));
 
-// The page reaches a dynamic `import('@objectstack/lint')`: pay its load at
+// The page reaches each of these by a dynamic `import()`: pay its load at
 // collection, never inside a case's clocked window (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 import '@objectstack/lint';
 import { ObjectDataPage } from './ObjectDataPage';
 import { useRecordPageReturn } from './recordDrawerStack';
@@ -472,7 +475,8 @@ describe('objectstack#36408 — the data page keeps its list\'s search, sort, gr
       </MePermissionsProvider>,
     );
     if (waitForRows) await screen.findByText('Globex', undefined, { timeout: 5000 });
-    else await waitFor(() => expect(queries.length).toBeGreaterThan(0), { timeout: 5000 });
+    // A grouped list asks for its groups first, and sends no flat query (objectstack#42687).
+    else await waitFor(() => expect(queries.length + groupQueries.length).toBeGreaterThan(0), { timeout: 5000 });
     await settle();
   }
 
