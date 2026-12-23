@@ -5163,7 +5163,12 @@ const STUDIO_EN: Record<string, string> = {
   'engine.celTest.notObject': 'expected a JSON object.',
   'engine.bookPreview.nameTitle': 'Name your book',
   'engine.bookPreview.nameDescription': 'Enter a name in the Form tab to start authoring the documentation spine.',
-  'engine.bookPreview.treeTitle': 'Open the live-resolved navigation tree (actual docs per group)',
+  'engine.bookPreview.treeTitle':
+    'The documents in each group of the published book. Changes you have not published are not included.',
+  'engine.bookPreview.treeLoading': 'Loading documents…',
+  'engine.bookPreview.treeFailed': 'Could not load the documents: {message}',
+  'engine.bookPreview.unpublished': 'Not published yet. The documents are listed after you publish.',
+  'engine.bookPreview.noDocuments': 'The published book has no document in this group.',
   'engine.bookPreview.tree': 'Resolved tree',
   'engine.bookPreview.audience.public': 'Public',
   'engine.bookPreview.audience.permissionSet': 'Permission set: {name}',
@@ -5178,7 +5183,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.bookPreview.packageTitle': 'Membership rule is scoped to this package',
   'engine.bookPreview.derived': 'Members derived from the rule above — resolved against the live doc set.',
   'engine.bookPreview.noRule':
-    'No {include} rule and no explicit {pages} — this group matches nothing unless docs set {group}.',
+    'This group has no {include} rule and no explicit {pages}. A document joins it by setting {group}.',
   'engine.bookPreview.curatedTitle': 'Curated order via explicit pages',
   'engine.bookPreview.curated': 'curated',
   'engine.bookPreview.globTitle': 'Glob over doc names',
