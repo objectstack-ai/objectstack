@@ -196,7 +196,7 @@ function isTenancyDisabled(object: AnyRec): boolean {
  */
 const INHERITANCE_HINT =
   `Remove the ${ORG_PARENT_FIELD} reference: make a user who should see several organizations a ` +
-  `member of each (Layer 0 reads accessible_org_ids)`;
+  `member of each, working in one at a time`;
 
 /**
  * Lint an ObjectStack config for the ADR-0105 D6 organization-axis red lines.

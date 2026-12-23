@@ -11,7 +11,7 @@ import {
     type TriggerLogger,
 } from './schedule-trigger.js';
 import { ScheduleTriggerPlugin } from './plugin.js';
-import { withScheduledWorkOff, withScheduledWorkOn } from './deployment-switch.test-support.js';
+import { PER_RECORD_POLICY, withScheduledWorkOff, withScheduledWorkOn } from './deployment-switch.test-support.js';
 import { SCHEDULED_WORK_ENV } from '@objectstack/types';
 
 // ─── Test doubles ───────────────────────────────────────────────────
@@ -666,12 +666,12 @@ describe('ScheduleTrigger — switched ON under `isolated` (#17396)', () => {
  * The `isolated` half above is that pin, kept whole: nothing about `isolated`
  * was reopened, and the refusal it asserts is byte-identical.
  */
-describe('ScheduleTrigger — switched ON under `group` (#18378)', () => {
-    withScheduledWorkOn('group');
+describe('ScheduleTrigger — a host policy with per-record ownership (#18378)', () => {
+    const OPTIONS = { scheduledWorkPolicy: PER_RECORD_POLICY };
 
     it('an undeclared flow BINDS — it is not refused, and the job is armed', async () => {
         const job = fakeJobService();
-        const trigger = new ScheduleTrigger(() => job.service, silentLogger());
+        const trigger = new ScheduleTrigger(() => job.service, silentLogger(), undefined, undefined, OPTIONS);
         expect(() =>
             trigger.start(binding({ organization: undefined, config: {} }), async () => {}),
         ).not.toThrow();
@@ -687,7 +687,7 @@ describe('ScheduleTrigger — switched ON under `group` (#18378)', () => {
         // needs one is refused downstream by the tenancy guard, which is the
         // loud failure A′ chose over a bootstrap-organization fallback.
         const job = fakeJobService();
-        const trigger = new ScheduleTrigger(() => job.service, silentLogger());
+        const trigger = new ScheduleTrigger(() => job.service, silentLogger(), undefined, undefined, OPTIONS);
         const seen: AutomationContext[] = [];
 
         trigger.start(binding({ organization: undefined, config: {} }), async (ctx) => void seen.push(ctx));
@@ -705,7 +705,7 @@ describe('ScheduleTrigger — switched ON under `group` (#18378)', () => {
         // The rejected arm of the card, pinned NEGATIVELY so a later edit that
         // "helpfully" adds a fallback fails here by name.
         const job = fakeJobService();
-        const trigger = new ScheduleTrigger(() => job.service, silentLogger());
+        const trigger = new ScheduleTrigger(() => job.service, silentLogger(), undefined, undefined, OPTIONS);
         const seen: AutomationContext[] = [];
         const orgLessBinding = binding({ organization: undefined, config: {} });
 
@@ -717,12 +717,12 @@ describe('ScheduleTrigger — switched ON under `group` (#18378)', () => {
         expect(seen[0]?.tenantId).toBeUndefined();
     });
 
-    it('a DECLARED flow under `group` still acts as its declaration', async () => {
+    it('a DECLARED flow still acts as its declaration', async () => {
         // `group` removes the REQUIREMENT, not the capability — the same
         // sentence the `single` block records, and the reason the declaration
         // outranks per-record ownership everywhere below.
         const job = fakeJobService();
-        const trigger = new ScheduleTrigger(() => job.service, silentLogger());
+        const trigger = new ScheduleTrigger(() => job.service, silentLogger(), undefined, undefined, OPTIONS);
         const seen: AutomationContext[] = [];
 
         trigger.start(binding(), async (ctx) => void seen.push(ctx));
