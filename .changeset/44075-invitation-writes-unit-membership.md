@@ -1,6 +1,6 @@
 ---
-'@objectstack/plugin-security': minor
-'@objectstack/plugin-auth': minor
+'@objectstack/plugin-security': patch
+'@objectstack/plugin-auth': patch
 ---
 
 feat(plugin-security,plugin-auth)!: accepting an invitation puts the person in the business unit it names
