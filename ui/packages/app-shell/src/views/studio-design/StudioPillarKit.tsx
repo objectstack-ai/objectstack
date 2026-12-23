@@ -17,6 +17,7 @@ import { Lock } from 'lucide-react';
 import type { MetadataSelection } from '../metadata-admin/preview-registry.js';
 import type { StudioHeld } from './metadataError.js';
 import { t, tFormat } from '../metadata-admin/i18n.js';
+import { bundleMemberOf } from '../metadata-admin/registry.js';
 import { navItemLabelText } from '../metadata-admin/previews/navItemLabel.js';
 import type { EnsuredCustomizationPackage } from './packages-io.js';
 import type { PackageCustomizationsState } from './CustomizationMark.js';
@@ -70,21 +71,31 @@ export function confirmDropUnsavedWork(unsaved: boolean, locale: string): boolea
  * `packageId` narrows both reads to that one package (objectstack#39998): a
  * create that allows the same name in another package (ADR-0150 D2/D9) asks
  * only whether ITS package holds it.
+ *
+ * `bundle` narrows the match to one member of the name (objectstack#43566),
+ * for a type whose identity is a pair (`bundleMemberField`): the same name in
+ * another language is free. A published row names its member in its own body
+ * field, a draft row as `member`. A row or a create that names none matches
+ * only its like here; which member that is, the server alone knows, and its
+ * create-only save refuses the pair this read cannot join.
  */
 export async function findTakenIdentifier(
   client: Pick<MetadataClient, 'list' | 'listDrafts'>,
   type: string,
   name: string,
   locale: string,
-  options: { packageId?: string } = {},
+  options: { packageId?: string; bundle?: { field: string; member?: string } } = {},
 ): Promise<{ name: string; label: string } | null> {
   const scope = options.packageId ? { packageId: options.packageId } : {};
   const [published, drafts] = await Promise.all([
     client.list<Record<string, unknown>>(type, scope),
-    client.listDrafts({ type, ...scope }) as Promise<Array<{ name?: string; label?: I18nLabel | null }>>,
+    client.listDrafts({ type, ...scope }) as Promise<Array<{ name?: string; label?: I18nLabel | null; member?: string }>>,
   ]);
-  const publishedRow = (published ?? []).find((row) => row?.name === name);
-  const draftRow = (drafts ?? []).find((row) => row?.name === name);
+  const { bundle } = options;
+  const publishedRow = (published ?? []).find(
+    (row) => row?.name === name && (!bundle || bundleMemberOf(row, bundle.field) === bundle.member),
+  );
+  const draftRow = (drafts ?? []).find((row) => row?.name === name && (!bundle || row.member === bundle.member));
   if (!publishedRow && !draftRow) return null;
   const label = navItemLabelText((publishedRow?.label as I18nLabel | undefined) ?? draftRow?.label ?? undefined, locale);
   return { name, label: label.trim() || name };
