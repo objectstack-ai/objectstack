@@ -51,8 +51,14 @@
  *    the note says it conditionally.
  *
  * ⛔ No second reading: the console cannot see which translation row answers
- * (the server merges every bundle before it translates), so a Save writes no
- * translation row; the note names where that translation is changed.
+ * (the server merges every bundle before it translates), so the note names
+ * where that translation is changed.
+ *
+ * A {@link ServedLabelPair.routed} pair is one whose Save writes the edit as
+ * the language's translation in the app's customization package
+ * (`itemTextTranslation.ts`, objectstack#43802), which is read ahead of every
+ * other: `ifKept` has nothing left to warn of there, and an emptied box holds
+ * an empty entry, which that Save reads as "drop the translation".
  *
  * ⛔ The served text is never written back as the source: an untouched box
  * commits nothing, and an edit lands in its own language's entry.
@@ -80,6 +86,13 @@ export function useLabelLanguage(locale: SupportedLocale | string | undefined): 
 export interface ServedLabelPair {
   authored: I18nLabel | undefined;
   served: I18nLabel | undefined;
+  /** The Save writes an edit of a plain-string label as this language's translation. */
+  routed?: boolean;
+}
+
+/** `pair`, its edits written as translations by the Save. */
+export function routedPair<P extends ServedLabelPair | undefined>(pair: P): P {
+  return pair && { ...pair, routed: true };
 }
 
 function asLabel(value: unknown): I18nLabel | undefined {
@@ -118,8 +131,9 @@ export function shownLabel(
  * The label an edit typed into that box stores. `next === ''` is the clear:
  * it removes this language's entry where one exists, and otherwise leaves the
  * label as it is (a translation borrowed from the bundle has no entry to
- * clear). `emptyAs` is how the caller's key spells "nothing left" — `''` for a
- * required label, `undefined` for an optional one.
+ * clear), unless the pair is routed: the emptied entry then says that the
+ * translation is dropped. `emptyAs` is how the caller's key spells "nothing
+ * left" — `''` for a required label, `undefined` for an optional one.
  */
 export function writtenLabel(
   current: unknown,
@@ -130,6 +144,10 @@ export function writtenLabel(
 ): I18nLabel | undefined {
   const translated = servedTranslation(current, pair, language) !== undefined;
   if (next === '') {
+    if (pair?.routed && typeof pair.authored === 'string') {
+      if (translated) return setLocalized({ default: current }, language, '') as I18nLabel;
+      if (current && typeof current === 'object') return setLocalized(current, language, '') as I18nLabel;
+    }
     if (translated) return asLabel(current);
     return (clearLocalized(current, language) as I18nLabel | undefined) ?? emptyAs;
   }
@@ -173,5 +191,6 @@ export function servedLabelNote(
   // A translation of a source with no entry here: worth saying only once the
   // box holds an edit, the moment a Save could be lost behind it.
   if (sameLabel(asLabel(current), pair.authored)) return null;
+  if (pair.routed && typeof pair.authored !== 'object') return null;
   return { kind: 'ifKept', served };
 }

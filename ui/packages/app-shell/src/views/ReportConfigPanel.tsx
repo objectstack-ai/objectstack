@@ -41,9 +41,11 @@ export interface ReportConfigPanelProps {
   onPatch: (patch: Record<string, unknown>) => void;
   /** No edit is taken (the mode is saving). */
   readOnly?: boolean;
+  /** objectstack#43802 — in which language a name typed here shows, said above the fields. */
+  languageNote?: string | null;
 }
 
-export function ReportConfigPanel({ open, draft, onPatch, readOnly = false }: ReportConfigPanelProps) {
+export function ReportConfigPanel({ open, draft, onPatch, readOnly = false, languageNote = null }: ReportConfigPanelProps) {
   const { t } = useObjectTranslation();
   const locale = useMetadataLocale();
 
@@ -73,6 +75,11 @@ export function ReportConfigPanel({ open, draft, onPatch, readOnly = false }: Re
       </div>
 
       <div className="min-h-0 flex-1 overflow-auto">
+        {languageNote && (
+          <p role="note" className="px-4 pt-3 text-2xs leading-snug text-muted-foreground" data-testid="report-edit-language-note">
+            {languageNote}
+          </p>
+        )}
         <ReportDefaultInspector
           type="report"
           name={typeof draft.name === 'string' ? draft.name : ''}

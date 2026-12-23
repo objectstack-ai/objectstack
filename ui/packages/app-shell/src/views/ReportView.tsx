@@ -463,6 +463,7 @@ export function ReportView({ dataSource }: { dataSource?: DataSource }) {
         <ReportBuilderHost
           initial={authoredAtOpen}
           servedText={edit.servedText}
+          languageNote={edit.languageNote}
           staged={{ draft: edit.draft, update: edit.update }}
           headerActions={(customizationMark || studioReturnButton) && <>{customizationMark}{studioReturnButton}</>}
           dataSource={dataSource}
@@ -542,6 +543,7 @@ export function ReportView({ dataSource }: { dataSource?: DataSource }) {
          <ReportConfigPanel
            open={editor === 'panel'}
            draft={edit.draft}
+           languageNote={edit.languageNote}
            onPatch={edit.patch}
            readOnly={designMode?.saving ?? false}
          />
