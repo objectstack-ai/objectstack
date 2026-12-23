@@ -2260,3 +2260,196 @@ describe('[#34821] a predicate update whose patch writes only a { $field } compa
     expectRuleRefusal(await refusalOf(engine.update('late_line', { tag: 'late' }, { where: { head: p.id }, multi: true })));
   });
 });
+
+describe('[#44239] deferSummaryRecompute({ readsCurrent }): what reads a roll-up inside the batch reads its current value', () => {
+  let engine: ObjectQL;
+  let storeFor: ReturnType<typeof makeDriver>['storeFor'];
+  let driver: any;
+  /** Every write to an `inv` parent, in order: the recompute's own, and an operation's. */
+  let parentWrites: Array<Record<string, unknown>>;
+  let inv: string;
+
+  const LINE_FIELDS = { amount: { type: 'number' }, inv: { type: 'master_detail', reference: 'inv', deleteBehavior: 'cascade' } };
+
+  beforeEach(async () => {
+    engine = new ObjectQL();
+    const d = makeDriver();
+    storeFor = d.storeFor;
+    driver = d.driver;
+    engine.registerDriver(driver, true);
+    await engine.init();
+    engine.registry.registerObject({
+      name: 'region',
+      fields: {
+        name: { type: 'text' },
+        grand_total: { type: 'summary', summaryOperations: { object: 'inv', field: 'line_total', function: 'sum' } },
+      },
+    } as any);
+    engine.registry.registerObject({
+      name: 'inv',
+      fields: {
+        name: { type: 'text' },
+        region: { type: 'lookup', reference: 'region' },
+        line_total: { type: 'summary', summaryOperations: { object: 'inv_line', field: 'amount', function: 'sum' } },
+        doubled: { type: 'formula', returnType: 'number', expression: 'record.line_total * 2.0' },
+      },
+    } as any);
+    engine.registry.registerObject({ name: 'inv_line', fields: LINE_FIELDS } as any);
+    engine.registry.registerObject({ name: 'other', fields: { name: { type: 'text' }, inv: { type: 'lookup', reference: 'inv' } } } as any);
+    parentWrites = [];
+    engine.registerHook('beforeUpdate', async (ctx: any) => { parentWrites.push({ ...ctx.input.data }); }, { object: 'inv' });
+    const region = await engine.insert('region', { name: 'R' }) as any;
+    inv = (await engine.insert('inv', { name: 'A', region: region.id }) as any).id;
+  });
+
+  const line = (amount: number) => engine.insert('inv_line', { inv, amount });
+  const current = <T>(callback: () => Promise<T>) => engine.deferSummaryRecompute(callback, { readsCurrent: true });
+  /** Two lines, then `read`: what it answers, and how many times the parent had been written by then. */
+  async function afterTwoLines<T>(read: () => Promise<T>): Promise<{ answer: T; writes: number }> {
+    return await current(async () => {
+      await line(1);
+      await line(2);
+      const answer = await read();
+      return { answer, writes: parentWrites.length };
+    });
+  }
+
+  it('ten children in a row recompute their parent once', async () => {
+    await current(async () => { for (let i = 1; i <= 10; i++) await line(i); expect(parentWrites).toHaveLength(0); });
+    expect(parentWrites).toHaveLength(1);
+    expect(storeFor('inv').get(inv).line_total).toBe(55);
+  });
+
+  it.each<[string, () => Promise<unknown>, unknown]>([
+    ['the row, whole', async () => (await engine.findOne('inv', { where: { id: inv } }) as any).line_total, 3],
+    ['the roll-up, projected', async () => (await engine.findOne('inv', { where: { id: inv }, fields: ['id', 'line_total'] }) as any).line_total, 3],
+    ['a formula over it', async () => (await engine.findOne('inv', { where: { id: inv }, fields: ['id', 'doubled'] }) as any).doubled, 6],
+    ['a filter on it', async () => (await engine.find('inv', { where: { line_total: { $gte: 3 } }, fields: ['id'] })).length, 1],
+    ['an aggregate of it', async () => (await engine.aggregate('inv', { aggregations: [{ function: 'sum', field: 'line_total', alias: 's' }] }) as any[])[0].s, 3],
+    ['a roll-up over it', async () => (await engine.find('region', { where: {} }) as any[])[0].grand_total, 3],
+    ['an expand to the row', async () => (await engine.find('inv_line', { where: { amount: 1 }, expand: { inv: { object: 'inv' } } }) as any[])[0].inv.line_total, 3],
+    ['a raw command', async () => { await engine.execute('select 1'); return storeFor('inv').get(inv).line_total; }, 3],
+  ])('%s reads the two children written before it', async (_name, read, expected) => {
+    expect(await afterTwoLines(read)).toEqual({ answer: expected, writes: 1 });
+    expect(storeFor('inv').get(inv).line_total).toBe(3);
+  });
+
+  it('a count filtered on it runs what is pending first', async () => {
+    expect((await afterTwoLines(() => engine.count('inv', { where: { line_total: 3 } }))).writes).toBe(1);
+  });
+
+  it('what cannot read it runs nothing: a projection without it, another object, a count of rows', async () => {
+    const { answer, writes } = await afterTwoLines(async () => {
+      await engine.count('inv', { where: { name: 'A' } });
+      await engine.find('other', { where: {} });
+      return await engine.findOne('inv', { where: { id: inv }, fields: ['id', 'name'] });
+    });
+    expect(answer).toMatchObject({ name: 'A' });
+    expect(writes).toBe(0);
+  });
+
+  it('an update of the parent answers, and hands its hooks, the current value', async () => {
+    const previous: unknown[] = [];
+    engine.registerHook('beforeUpdate', async (ctx: any) => { if (ctx.input.data.name) previous.push(ctx.previous?.line_total); }, { object: 'inv' });
+    const { answer } = await afterTwoLines(() => engine.update('inv', { name: 'B' }, { where: { id: inv } }));
+    expect((answer as any).line_total).toBe(3);
+    expect(previous).toEqual([3]);
+  });
+
+  it.each([
+    ['a hook before a line is stored', 'beforeInsert', undefined],
+    ['a declared hook after it is stored', 'afterInsert', { name: 'after_line' }],
+  ])('%s reads the total of the lines before it, as one by one', async (_name, event, meta) => {
+    const seen: unknown[] = [];
+    engine.registerHook(event, async () => {
+      seen.push((await engine.findOne('inv', { where: { id: inv } }) as any).line_total);
+    }, { object: 'inv_line', meta } as any);
+    for (const amount of [1, 2, 3]) await line(amount);
+    expect(seen).toEqual([0, 1, 3]);
+    // In the caller's transaction, as `POST /batch` runs it: without one, a
+    // write with an aborting after hook opens its own and is never deferred.
+    await engine.transaction(() => current(async () => { for (const amount of [10, 20, 30]) await line(amount); }));
+    expect(seen).toEqual([0, 1, 3, 6, 16, 36]);
+  });
+
+  it('a line whose formula reads the parent\'s total is answered as one by one', async () => {
+    engine.registry.registerObject({
+      name: 'inv_line',
+      fields: { ...LINE_FIELDS, seen: { type: 'formula', returnType: 'number', expression: 'record.inv.line_total' } },
+    } as any);
+    const answers = await current(async () => [await line(1), await line(2), await line(3)]) as any[];
+    expect(answers.slice(1).map((row) => row.seen)).toEqual([1, 3]);
+  });
+
+  it('a `parent.` predicate that reads another field does not end the batching', async () => {
+    engine.registry.registerObject({
+      name: 'inv_line',
+      fields: { ...LINE_FIELDS, amount: { type: 'number', requiredWhen: "parent.name == 'A'" } },
+    } as any);
+    await current(async () => { for (const amount of [1, 2, 3]) await line(amount); });
+    expect(parentWrites).toHaveLength(1);
+    expect(storeFor('inv').get(inv).line_total).toBe(6);
+  });
+
+  it('a roll-up a rule reads is still recomputed after each row', async () => {
+    engine.registry.registerObject({
+      name: 'inv_line', fields: LINE_FIELDS,
+      validations: [{ type: 'script', name: 'cap', message: 'over the cap', condition: 'record.inv.line_total > 5' }],
+    } as any);
+    await expect(current(async () => { await line(4); await line(4); await line(1); })).rejects.toThrow('over the cap');
+    expect(parentWrites).toHaveLength(2);
+  });
+
+  it('a read of the record shares runs what is pending when the parent has a code hook of its own, and not otherwise', async () => {
+    engine.registry.registerObject({ name: 'sys_record_share', fields: { record_id: { type: 'text' } } } as any);
+    const shares = () => engine.find('sys_record_share', { where: { record_id: inv } });
+    expect((await afterTwoLines(shares)).writes).toBe(0);
+    parentWrites.length = 0;
+    engine.registerHook('afterUpdate', async () => {}, { object: 'inv', packageId: 'sharing' });
+    expect((await afterTwoLines(shares)).writes).toBe(1);
+  });
+
+  it.each([['readsCurrent', true], ['the plain scope', false]])('deleting the parent after its lines leaves nothing to recompute: %s', async (_name, readsCurrent) => {
+    let writes = 0;
+    await engine.transaction(() => engine.deferSummaryRecompute(async () => {
+      await line(1);
+      await line(2);
+      await engine.delete('inv', { where: { id: inv } });
+      writes = parentWrites.length;
+    }, { readsCurrent }));
+    expect(parentWrites).toHaveLength(writes);
+    expect(storeFor('inv').size).toBe(0);
+    expect(storeFor('inv_line').size).toBe(0);
+  });
+
+  it('two reads side by side wait for one recompute', async () => {
+    const total = async () => (await engine.findOne('inv', { where: { id: inv } }) as any).line_total;
+    expect(await afterTwoLines(() => Promise.all([total(), total(), total()]))).toEqual({ answer: [3, 3, 3], writes: 1 });
+  });
+
+  it('a recompute that failed early is reported when the scope ends, even if later ones succeed', async () => {
+    const update = driver.update;
+    let refusals = 1;
+    driver.update = async (object: string, ...rest: any[]) => {
+      if (object === 'inv' && refusals-- > 0) throw new Error('parent write refused');
+      return update.call(driver, object, ...rest);
+    };
+    const end = current(async () => {
+      await line(1);
+      await engine.findOne('inv', { where: { id: inv } });
+      await line(2);
+      return 'done';
+    });
+    await expect(end).rejects.toMatchObject({ code: 'ERR_SUMMARY_RECOMPUTE', written: 'done' });
+    expect(storeFor('inv').get(inv).line_total).toBe(3);
+  });
+
+  it('control: without the option the same read gets the value from before the batch', async () => {
+    const answer = await engine.deferSummaryRecompute(async () => {
+      await line(1);
+      return (await engine.findOne('inv', { where: { id: inv } }) as any).line_total;
+    });
+    expect(answer).not.toBe(1);
+    expect(storeFor('inv').get(inv).line_total).toBe(1);
+  });
+});

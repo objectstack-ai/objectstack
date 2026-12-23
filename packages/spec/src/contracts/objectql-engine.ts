@@ -754,7 +754,8 @@ export interface IObjectQLEngine extends IDataEngine, QueryEvaluationGate {
      * run after each row, so a rule's answer, and a stored value, during the
      * batch is what one-by-one writes give. A hook or flow step that reads a
      * parent's summary during the batch reads the value from before the
-     * batch, as it does during a multi-row insert.
+     * batch, as it does during a multi-row insert, unless the scope was opened
+     * with `readsCurrent` (below).
      * The scope is ambient: it covers every write made while the callback
      * runs under the transaction the scope was opened in (or under none, when
      * it was opened outside one), including writes a hook issues on another
@@ -774,9 +775,34 @@ export interface IObjectQLEngine extends IDataEngine, QueryEvaluationGate {
      * the scope's recompute runs before the commit, so a caller that lets the
      * refusal escape rolls the batch back.
      *
+     * `options.readsCurrent` (default `false`) is for a caller that writes a
+     * parent and its children in one batch, where the pre-batch value above
+     * would reach a hook, a filter, or the row an operation answers with. In
+     * such a scope the recorded recomputes run early, before:
+     *
+     * - an update of a row holding one of those roll-ups;
+     * - a read of one, by a hook, a permission check or the caller: a read
+     *   that filters, sorts, groups or aggregates by it, or that returns it
+     *   (a read whose `fields` name neither a roll-up nor a computed field
+     *   does not count), a raw `execute`, and a read of the record shares
+     *   when a hook registered in code for that object may grant them from it;
+     * - a write whose declared `after*` hook could read one, or whose row has
+     *   a formula reading one through a reference.
+     *
+     * Each of them reads what one-by-one writes would have it read. An
+     * `after*` hook registered in code reads a total that holds its own row.
+     * Several children written in a row with none of these between them still
+     * recompute once. What an early recompute could not do is reported when
+     * the scope ends, in the same refusal. The outermost call's option is the
+     * scope's.
+     *
+     * In every scope, deleting a row that holds roll-ups first runs what is
+     * recorded, and the rows its cascade deletes recompute at once: at the
+     * end of the scope their parent would be gone.
+     *
      * OPTIONAL by ruling: a caller probes
      * `typeof engine.deferSummaryRecompute === 'function'`, and without it
      * keeps the per-row recompute — the same values, more statements.
      */
-    deferSummaryRecompute?<T>(callback: () => Promise<T>): Promise<T>;
+    deferSummaryRecompute?<T>(callback: () => Promise<T>, options?: { readsCurrent?: boolean }): Promise<T>;
 }
