@@ -182,6 +182,7 @@ describe('objectstack#43575 — a held landing ends with the entry it was chosen
   it('another menu item selected, and back', async () => {
     const live = edit([TASKS, { ...TASKS, id: 'nav_more', label: 'More' }]);
     await pick('Landing', /^Named view$/);
+    expect(landing()).toBe('Named view');
     live.select('navigation[1]');
     expect(landing()).toMatch(/^Default view/);
     live.select('navigation[0]');
@@ -191,6 +192,7 @@ describe('objectstack#43575 — a held landing ends with the entry it was chosen
   it('two entries that share an id and an object do not share it', async () => {
     const live = edit([TASKS, { id: 'nav_g', type: 'group', label: 'G', children: [TASKS] }]);
     await pick('Landing', /^Named view$/);
+    expect(landing()).toBe('Named view');
     live.select('navigation[1].children[0]');
     expect(landing()).toMatch(/^Default view/);
   });
@@ -198,6 +200,7 @@ describe('objectstack#43575 — a held landing ends with the entry it was chosen
   it('another entry now at the same place', async () => {
     const live = edit([TASKS, { ...TASKS, id: 'nav_more', label: 'More' }]);
     await pick('Landing', /^Named view$/);
+    expect(landing()).toBe('Named view');
     live.outside([live.draft.navigation[1]]);
     expect(landing()).toMatch(/^Default view/);
   });
@@ -205,6 +208,7 @@ describe('objectstack#43575 — a held landing ends with the entry it was chosen
   it('the object changes', async () => {
     edit([TASKS]);
     await pick('Landing', /^Named view$/);
+    expect(landing()).toBe('Named view');
     await pickInCombo('Object', /Lead/);
     expect(landing()).toMatch(/^Default view/);
   });
@@ -212,6 +216,7 @@ describe('objectstack#43575 — a held landing ends with the entry it was chosen
   it('the type changes, and changes back', async () => {
     edit([TASKS]);
     await pick('Landing', /^Record deep-link$/);
+    expect(landing()).toBe('Record deep-link');
     await pick('Type', /^Page$/);
     await pick('Type', /^Object$/);
     await pickInCombo('Object', /Task/);
@@ -222,6 +227,7 @@ describe('objectstack#43575 — a held landing ends with the entry it was chosen
     const filtered = { ...TASKS, filters: { status: 'open' } };
     const live = edit([filtered]);
     await pick('Landing', /^Named view$/);
+    expect(landing()).toBe('Named view');
     live.outside([filtered]);
     expect(landing()).toMatch(/^Filtered slice/);
     live.outside([TASKS]);
@@ -231,6 +237,7 @@ describe('objectstack#43575 — a held landing ends with the entry it was chosen
   it('the key got a value, and an undo takes it away', async () => {
     const live = edit([TASKS]);
     await pick('Landing', /^Named view$/);
+    expect(landing()).toBe('Named view');
     await pickInCombo('View', /Open tasks/);
     live.outside([TASKS]);
     expect(landing()).toMatch(/^Default view/);
@@ -239,6 +246,7 @@ describe('objectstack#43575 — a held landing ends with the entry it was chosen
   it('but not when the same entry is moved or renamed', async () => {
     const live = edit([TASKS, { ...TASKS, id: 'nav_more', label: 'More' }]);
     await pick('Landing', /^Named view$/);
+    expect(landing()).toBe('Named view');
     fireEvent.change(screen.getByRole('textbox', { name: 'Label' }), { target: { value: 'My tasks' } });
     fireEvent.click(screen.getByRole('button', { name: 'Move down' }));
     expect(live.draft.navigation.map((n) => n.label)).toEqual(['More', 'My tasks']);
