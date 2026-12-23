@@ -235,7 +235,7 @@ describe('[#42938] the three that are work of their own', () => {
     expect(describeUnsettledIndexes(steps)).toContain('waits for its rows to be resolved');
   });
 
-  it('[#43078] a server that can never build two of them: listed as unsupported, no work, also on tables the apply creates', async () => {
+  it('[#43078, #43198] a server that can never build any of them: listed as unsupported, no work, also on tables the apply creates', async () => {
     const maria = {
       config: { client: 'mysql2' },
       execute: async (sql: string) => {
@@ -245,21 +245,27 @@ describe('[#42938] the three that are work of their own', () => {
         return [[{ column_name: 'k', non_unique: 0 }], []];
       },
     };
-    const unsupported = ['sys_setting', 'sys_notification_preference'].map((table) =>
+    const unsupported = ['sys_setting', 'sys_notification_preference', 'sys_metadata_activation'].map((table) =>
       expect.objectContaining({ table, status: 'unsupported', detail: expect.stringContaining('MariaDB') }));
 
     const steps = await collectSchemaSyncIndexes(alone({ engine: engineOf(maria) }));
-    expect(steps).toEqual(unsupported);
+    expect(steps).toEqual(unsupported.slice(0, 2));
     expect(schemaSyncIndexesAreWork(steps)).toBe(false);
     expect(describeUnsettledIndexes(steps)).toContain('this server cannot build an index');
 
     const pending = ['sys_setting', 'sys_notification_preference', 'sys_metadata_activation']
       .map((table) => ({ kind: 'create_table' as const, table })) as unknown as CollectSchemaSyncIndexesInput['pending'];
     const created = await collectSchemaSyncIndexes(input({ engine: engineOf(maria), pending }));
-    expect(created.filter((s) => s.table !== GRANTS && s.table !== 'sys_connector_connection')).toEqual([
-      ...unsupported,
-      expect.objectContaining({ table: 'sys_metadata_activation', status: 'build', onCreatedTable: true }),
-    ]);
+    expect(created.filter((s) => s.table !== GRANTS && s.table !== 'sys_connector_connection')).toEqual(unsupported);
+
+    // The ledger's index missing alone: said, and still no work.
+    const without: typeof maria = {
+      ...maria,
+      execute: async (sql) => (/information_schema\.statistics/i.test(sql) ? [[], []] : maria.execute(sql)),
+    };
+    const ledger = (await collectSchemaSyncIndexes(alone({ engine: engineOf(without) })));
+    expect(ledger).toEqual(unsupported);
+    expect(schemaSyncIndexesAreWork(ledger)).toBe(false);
   });
 
   it('[#43181] MariaDB 10.3+: the guard beside the declared index, under its own name, replacing nothing, and in sync once it stands', async () => {

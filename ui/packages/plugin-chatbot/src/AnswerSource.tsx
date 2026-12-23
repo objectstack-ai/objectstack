@@ -11,9 +11,10 @@
  * `source` block each data tool answered beside its result (object, filter,
  * grouping, aggregations, how many records, and whose records were read), or
  * the `provenance` block `query_dataset` answered (the dataset, each metric,
- * the grouping and the caller's filter; ADR-0149 D3), so a reader can check
- * an answer's number. An object query that answered a metric question carries
- * `nonMetricReading`, and its section says so (ADR-0149 D3 rule 4).
+ * the grouping, the caller's filter and date windows, and whose records were
+ * read; ADR-0149 D3), so a reader can check an answer's number. An object query
+ * that answered a metric question carries `nonMetricReading`, and its section
+ * says so (ADR-0149 D3 rule 4).
  *
  * The block receives only the lifted copies (`detectAnswerSource`), never a
  * tool's `result` or `args`, so nothing else of a tool payload can reach this
@@ -36,7 +37,12 @@ import {
 import { builtinAggregateLabels, useObjectTranslation, useSafeTranslate } from '@object-ui/i18n';
 import { referencedRecordTitle } from '@object-ui/core';
 import { useAdapter } from '@object-ui/react';
-import { referenceTargetOf } from '@objectstack/spec/browser-safe';
+import {
+  DATE_RANGE_PRESETS,
+  DATE_RANGE_PRESET_MACRO_WINDOWS,
+  isDateRangePresetName,
+  referenceTargetOf,
+} from '@objectstack/spec/browser-safe';
 import { CalculatorIcon, ChevronDownIcon } from 'lucide-react';
 import type { DatasetProvenance, ObjectQuerySource } from '@objectstack/spec/ai';
 import type { AnswerSource } from './mapMessages';
@@ -369,9 +375,19 @@ function AnswerSourceRow({ label, children }: { label: string; children: React.R
 /**
  * A filter in the query dialect as flat rows (field, operator words,
  * comparands), or as served when it does not lower. Shared by the object-query
- * `filter` and the dataset `runtimeFilter`.
+ * `filter` and the dataset `runtimeFilter`. `continued` says that a condition
+ * is already drawn above it, so the list opens with "AND"; a filter that is not
+ * one flat AND is then set in, so its own logic is not read into that condition.
  */
-function AnswerSourceFilter({ filter, object }: { filter: Record<string, unknown>; object?: string }) {
+function AnswerSourceFilter({
+  filter,
+  object,
+  continued = false,
+}: {
+  filter: Record<string, unknown>;
+  object?: string;
+  continued?: boolean;
+}) {
   const { t } = useObjectTranslation();
   const tt = useSafeTranslate();
   const word = (v: FilterScalar): string =>
@@ -400,15 +416,17 @@ function AnswerSourceFilter({ filter, object }: { filter: Record<string, unknown
       </React.Fragment>
     );
   };
-  const joiner = lowered?.logic === 'or'
-    ? t('filterBuilder.or', { defaultValue: 'OR' })
-    : t('filterBuilder.and', { defaultValue: 'AND' });
+  const and = t('filterBuilder.and', { defaultValue: 'AND' });
+  const joiner = lowered?.logic === 'or' ? t('filterBuilder.or', { defaultValue: 'OR' }) : and;
 
-  return lowered ? (
+  const flat = lowered?.logic === 'and' || lowered?.rows.length === 1;
+  const drawn = lowered ? (
     <ul className="space-y-0.5" data-testid="answer-source-filter">
       {lowered.rows.map((row, i) => (
         <li key={`${row.field}-${i}`}>
-          {i > 0 ? <span className="text-muted-foreground">{joiner} </span> : null}
+          {i > 0 || (continued && flat) ? (
+            <span className="text-muted-foreground">{i > 0 ? joiner : and} </span>
+          ) : null}
           <span className="font-medium">{row.field}</span>{' '}
           <span className="text-muted-foreground">
             {tt(`filterBuilder.operators.${row.operator}`, OPERATOR_WORDS_EN[row.operator])}
@@ -428,6 +446,86 @@ function AnswerSourceFilter({ filter, object }: { filter: Record<string, unknown
     <code className="font-mono text-[11px]" data-testid="answer-source-filter-served">
       {servedFilterText(filter)}
     </code>
+  );
+  if (!continued || flat) return drawn;
+  return (
+    <>
+      <div className="text-muted-foreground">{and}</div>
+      <div className="pl-3">{drawn}</div>
+    </>
+  );
+}
+
+type DateWindow = NonNullable<DatasetProvenance['dateRanges']>[number];
+
+/** A bound as the preset windows spell it: `{current_week_start}` and `{week_start}` are one token. */
+const macroBound = (bound: string): string => bound.replace(/^\$?\{(?:current_)?/, '{');
+
+/** The preset a window is: its own name, or the one whose date tokens its two bounds are. */
+function datePresetOf(range: DateWindow['dateRange']): string | undefined {
+  if (typeof range === 'string') return range;
+  const [start, end] = range.map(macroBound);
+  return DATE_RANGE_PRESETS.find((preset) => {
+    const [presetStart, presetEnd] = DATE_RANGE_PRESET_MACRO_WINDOWS[preset];
+    return presetStart === start && presetEnd === end;
+  });
+}
+
+/**
+ * The date windows a metric answer was asked over, as rows of the Filter list:
+ * the dimension's label, then the preset in the words the dashboard's date
+ * filter uses, or the two bounds as a range. A bound is drawn as sent, as a
+ * filter's comparand is; `{today}` and `{yesterday}` read as the presets of
+ * the same name.
+ */
+function AnswerSourceDateRanges({ dateRanges }: { dateRanges: readonly DateWindow[] }) {
+  const { t } = useObjectTranslation();
+  const tt = useSafeTranslate();
+  // `last_7_days` falls back to "Last 7 days", the `en` pack's own words.
+  const presetWord = (preset: string): string => {
+    const words = preset.replace(/_/g, ' ');
+    return tt(`dashboard.filters.range.${preset}`, words.charAt(0).toUpperCase() + words.slice(1));
+  };
+  const bound = (value: string): string => {
+    const token = /^\$?\{(\w+)\}$/.exec(value)?.[1];
+    return isDateRangePresetName(token) ? presetWord(token) : value;
+  };
+
+  return (
+    <ul className="space-y-0.5" data-testid="answer-source-date-ranges">
+      {dateRanges.map((window, i) => {
+        const preset = datePresetOf(window.dateRange);
+        return (
+          <li key={`${window.name}-${i}`}>
+            {i > 0 ? (
+              <span className="text-muted-foreground">{t('filterBuilder.and', { defaultValue: 'AND' })} </span>
+            ) : null}
+            <span className="font-medium">{memberLabel(window)}</span>{' '}
+            {preset ? (
+              presetWord(preset)
+            ) : (
+              <>
+                <span className="text-muted-foreground">
+                  {tt('filterBuilder.operators.between', OPERATOR_WORDS_EN.between)}
+                </span>{' '}
+                {`${bound(window.dateRange[0])} – ${bound(window.dateRange[1])}`}
+              </>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/** Whose records were read: the one line both kinds of source state for `visible_to_you`, and nothing otherwise. */
+function AnswerSourceScope({ scope }: { scope?: string }) {
+  const { t } = useObjectTranslation();
+  if (scope !== SCOPE_VISIBLE_TO_YOU) return null;
+  return (
+    <p className="text-muted-foreground" data-testid="answer-source-scope">
+      {t('chatbot.answerSource.visibleToYou', { defaultValue: 'Only records visible to you' })}
+    </p>
   );
 }
 
@@ -480,11 +578,7 @@ function AnswerSourceSection({ source }: { source: ObjectQuerySource }) {
           <span data-testid="answer-source-records">{source.records}</span>
         </AnswerSourceRow>
       ) : null}
-      {source.scope === SCOPE_VISIBLE_TO_YOU ? (
-        <p className="text-muted-foreground" data-testid="answer-source-scope">
-          {t('chatbot.answerSource.visibleToYou', { defaultValue: 'Only records visible to you' })}
-        </p>
-      ) : null}
+      <AnswerSourceScope scope={source.scope} />
     </dl>
   );
 }
@@ -495,11 +589,16 @@ const memberLabel = (m: { name: string; label: string }): string => m.label || m
 /**
  * A `query_dataset` answer's provenance (ADR-0149 D3): the dataset, each
  * metric by its label with its name beside it (and its business definition
- * when it declares one), the grouping, and the caller's filter. The dataset's
- * own filter is never served, so "no filter" here means none was added to it.
+ * when it declares one), the grouping, the caller's date windows and filter,
+ * and whose records were read. The dataset's own filter is never served, so
+ * "no filter" here means none was added to it, a date window included.
  */
 function DatasetSourceSection({ source }: { source: DatasetProvenance }) {
   const { t } = useObjectTranslation();
+  const dateRanges = source.dateRanges ?? [];
+  // `{}` filters nothing.
+  const runtimeFilter =
+    source.runtimeFilter && Object.keys(source.runtimeFilter).length > 0 ? source.runtimeFilter : undefined;
 
   return (
     <dl
@@ -543,16 +642,18 @@ function DatasetSourceSection({ source }: { source: DatasetProvenance }) {
         </AnswerSourceRow>
       ) : null}
       <AnswerSourceRow label={t('chatbot.answerSource.filter', { defaultValue: 'Filter' })}>
-        {source.runtimeFilter === undefined ? (
+        {dateRanges.length > 0 ? <AnswerSourceDateRanges dateRanges={dateRanges} /> : null}
+        {runtimeFilter ? (
+          <AnswerSourceFilter filter={runtimeFilter} continued={dateRanges.length > 0} />
+        ) : dateRanges.length === 0 ? (
           <span data-testid="answer-source-no-added-filter">
             {t('chatbot.answerSource.noAddedFilter', {
               defaultValue: 'No filter added to the dataset definition',
             })}
           </span>
-        ) : (
-          <AnswerSourceFilter filter={source.runtimeFilter} />
-        )}
+        ) : null}
       </AnswerSourceRow>
+      <AnswerSourceScope scope={source.scope} />
     </dl>
   );
 }

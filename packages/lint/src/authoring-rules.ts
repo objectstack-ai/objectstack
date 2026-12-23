@@ -164,6 +164,7 @@ import { validateRuleCompilability } from './validate-rule-compilability.js';
 import { validateActionBodyCompiles } from './validate-action-body-compiles.js';
 import { validateActionBodyCapabilities } from './validate-action-body-capabilities.js';
 import { validateBodyUpdateOptions } from './validate-body-update-options.js';
+import { validateBodyDeleteOptions } from './validate-body-delete-options.js';
 import { validateSeedRecordKeys } from './validate-seed-record-keys.js';
 import { validateSeedRepeatedKeys } from './validate-seed-repeated-keys.js';
 import { validateHookAndJobBodyCompiles } from './validate-hook-body-compiles.js';
@@ -3697,6 +3698,20 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     surfaces: CLI_AND_RUNTIME,
     runtimeTypes: ['action', 'object', 'hook'],
     run: (stack) => validateBodyUpdateOptions(stack),
+  },
+  // The same question of `ctx.api` `delete` (`body-delete-options-invalid`):
+  // `delete(id)`, `delete({ id })` and the other arguments that are no options
+  // bag naming a record. Gating, read and dispatched as the row above, for the
+  // same reasons.
+  {
+    name: 'validateBodyDeleteOptions',
+    tier: 'gating',
+    input: 'parsed',
+    commands: ALL,
+    source: 'packages/lint/src/validate-body-delete-options.ts',
+    surfaces: CLI_AND_RUNTIME,
+    runtimeTypes: ['action', 'object', 'hook'],
+    run: (stack) => validateBodyDeleteOptions(stack),
   },
   // The same compile check over an L2 hook body and an L2 job body, in the
   // wrapper the runtime runs both in (`(async (ctx) => { SOURCE })`, built from
