@@ -1,6 +1,6 @@
 # ADR-0053: `date` is a timezone-naive calendar day; `datetime` is an instant rendered in a reference timezone
 
-**Status**: Accepted (2026-06-16) — Phase 1 + addendum D-A1 implemented (`sql-driver.ts` `toDateOnly` write/read/filter normalization; analytics `coerceTemporalFilterValue`), Phase 2 landing incrementally; D-A2 resolved 2026-07-30: `temporalFilterValue` + `temporalFilterColumnSql` are optional `IDataDriver` contract members with identity semantics, and analytics types its driver seam from the contract. **Partly superseded (2026-07-29, addendum D-B1..D-B4):** Phase 1's "`Field.datetime` stays stored as UTC epoch ms" is replaced by one canonical UTC instant per dialect — `YYYY-MM-DDTHH:MM:SS.sssZ` text on SQLite, `timestamptz` on Postgres, `DATETIME(3)` on MySQL — applied on write and to filter comparands alike (#3912, #3942). **Extended (2026-07-30, addendum D-C1..D-C3):** `Field.time` takes the same construction — canonical `HH:MM:SS[.fff]` wall-clock text, one function on write/filter/read, `TIME(3)` on MySQL, UTC `NOW()` defaults on every dialect (#3994). **Extended (2026-09-07, addendum D-F1..D-F3):** the READ side takes the same canon — every `@objectstack/driver-sql` record read door ~~but `findWithWindowFunctions` (#16609)~~ presents `Field.datetime` values and the builtin `created_at` / `updated_at` audit stamps as the canonical `YYYY-MM-DDTHH:MM:SS.sssZ` text on every dialect, folded at the driver's read boundary with the client parsers untouched; those doors never hand out a JS `Date` for those columns, save an Invalid `Date`, which has no canonical text and passes through unchanged (#13973, maintainer ruling B1 narrow, 2026-09-02). **Corrected 2026-09-08 (#16609 / PR #16716):** that exception is gone — `findWithWindowFunctions` now routes each row through the same `formatOutput` pass, so those two column classes present as the same canonical text there, with the window ALIAS columns carved out (a computed alias wins the key and its value stays raw). D-F1 rules those two classes and no more: the other presentations that pass applies at that door are #16609's contract, not this ADR's. **Amended (2026-09-30, D-D1, #5930):** the bare-day upper bound is applied once, by one shared `FilterCondition → FilterCondition` lowering in `@objectstack/spec/data` (never the package root entry), at the seams that already run the shared comparand doors — after the doors and after filter-token resolution — instead of at each comparison emitter; drivers receive the lowered filter, and each face keeps its own copy only until its deletion card lands. D-A1 and D-E3 are kept, D-E3 now structural (maintainer ruling 「5930 v18 启动」, 2026-09-30, recorded on #5930 as comment 5902355785). **Amended (2026-11-15, Phase 2 D2, #33756 for #33697):** a driver that declares zone-aware bucketing may bucket a non-UTC reference timezone in the database instead of in memory — PostgreSQL, DST-correct; SQLite keeps DST zones in memory; parity with the in-memory buckets is the acceptance rule; the code is #33697 (maintainer ruling 「PG 在库里算，修订 ADR」, 2026-11-15, recorded on #33697; the note under D2). **Amended (2026-12-23, D-D1, #42999):** a bare day that bounds a declared `datetime` under `$gte`/`$gt`/`$lt`/`$lte`/`$between` is the day of the execution context's time zone, from its first instant there, at every seam that reads the declared type and after the whole-day rule has run; equality, instants and type-blind seams keep the UTC storage rule, and no zone or `UTC` is byte-identical to before. Decided, not landed: the code is #42999's later PRs, after #43000's fix (ruled on #42999's decision card 「服务端统一按组织时区」, 2026-12-22, recorded there as comment 7957674183; the second note at the end of D-D1).
+**Status**: Accepted (2026-06-16) — Phase 1 + addendum D-A1 implemented (`sql-driver.ts` `toDateOnly` write/read/filter normalization; analytics `coerceTemporalFilterValue`), Phase 2 landing incrementally; D-A2 resolved 2026-07-30: `temporalFilterValue` + `temporalFilterColumnSql` are optional `IDataDriver` contract members with identity semantics, and analytics types its driver seam from the contract. **Partly superseded (2026-07-29, addendum D-B1..D-B4):** Phase 1's "`Field.datetime` stays stored as UTC epoch ms" is replaced by one canonical UTC instant per dialect — `YYYY-MM-DDTHH:MM:SS.sssZ` text on SQLite, `timestamptz` on Postgres, `DATETIME(3)` on MySQL — applied on write and to filter comparands alike (#3912, #3942). **Extended (2026-07-30, addendum D-C1..D-C3):** `Field.time` takes the same construction — canonical `HH:MM:SS[.fff]` wall-clock text, one function on write/filter/read, `TIME(3)` on MySQL, UTC `NOW()` defaults on every dialect (#3994). **Extended (2026-09-07, addendum D-F1..D-F3):** the READ side takes the same canon — every `@objectstack/driver-sql` record read door ~~but `findWithWindowFunctions` (#16609)~~ presents `Field.datetime` values and the builtin `created_at` / `updated_at` audit stamps as the canonical `YYYY-MM-DDTHH:MM:SS.sssZ` text on every dialect, folded at the driver's read boundary with the client parsers untouched; those doors never hand out a JS `Date` for those columns, save an Invalid `Date`, which has no canonical text and passes through unchanged (#13973, maintainer ruling B1 narrow, 2026-09-02). **Corrected 2026-09-08 (#16609 / PR #16716):** that exception is gone — `findWithWindowFunctions` now routes each row through the same `formatOutput` pass, so those two column classes present as the same canonical text there, with the window ALIAS columns carved out (a computed alias wins the key and its value stays raw). D-F1 rules those two classes and no more: the other presentations that pass applies at that door are #16609's contract, not this ADR's. **Amended (2026-09-30, D-D1, #5930):** the bare-day upper bound is applied once, by one shared `FilterCondition → FilterCondition` lowering in `@objectstack/spec/data` (never the package root entry), at the seams that already run the shared comparand doors — after the doors and after filter-token resolution — instead of at each comparison emitter; drivers receive the lowered filter, and each face keeps its own copy only until its deletion card lands. D-A1 and D-E3 are kept, D-E3 now structural (maintainer ruling 「5930 v18 启动」, 2026-09-30, recorded on #5930 as comment 5902355785). **Amended (2026-11-15, Phase 2 D2, #33756 for #33697):** a driver that declares zone-aware bucketing may bucket a non-UTC reference timezone in the database instead of in memory — PostgreSQL, DST-correct; SQLite keeps DST zones in memory; parity with the in-memory buckets is the acceptance rule; the code is #33697 (maintainer ruling 「PG 在库里算，修订 ADR」, 2026-11-15, recorded on #33697; the note under D2). **Amended (2026-12-23, D-D1, #42999):** a bare day that bounds a declared `datetime` under `$gte`/`$gt`/`$lt`/`$lte`/`$between` is the day of the organization's time zone, or of the zone a query names for itself, from its first instant there, at every seam that reads the declared type and after the whole-day rule has run; equality, instants and type-blind seams keep the UTC storage rule, and no zone or `UTC` is byte-identical to before. Decided, not landed: the code is #42999's later PRs, after #43000's fix (ruled on #42999's decision card 「服务端统一按组织时区」, 2026-12-22, recorded on issue #42999 as comment 7957674183; the second note at the end of D-D1).
 **Deciders**: ObjectStack Protocol Architects
 **Builds on**: [ADR-0032](./0032-unified-expression-layer.md) (unified expression layer — CEL dialect, `today()`/`daysFromNow()`), [ADR-0014](./0014-record-form-field-type.md) (field types)
 **Consumers**: `@objectstack/spec` (`Field.date`/`Field.datetime`), `@objectstack/driver-sql` (`coerceFilterValue`, `formatInput`/`formatOutput`, `dateFields`/`datetimeFields`), `@objectstack/formula` (`stdlib` time functions, `cel-engine` hydration), `@object-ui/core` (`FormulaFunctions`, the client-evaluated `TODAY()`; addendum D-G1), `@objectstack/objectql` (`applyFormulaPlan`), schedule/cron executors, report/analytics date bucketing, `sys-user-preference.timezone`.
@@ -240,6 +240,11 @@ plumbing to every consumer. This is the *only* new data Phase 2 introduces.
 | Interactive HTTP | `userId` + `tenantId` (resolved from session) | user override → org default → UTC |
 | Scheduled job / cron | none — runs `isSystem`, handler gets only `{ jobId, data }` | the **job's own `timezone` field** (`sys_job.timezone`, already wired through croner) |
 | Flow / record-change trigger | `userId` only (`AutomationContext` — `automation-service.ts`) | needs a `timezone` added to `AutomationContext`; org default |
+
+> **Amended (2026-12-23, #42999).** The user override in the two tables above is
+> not built. If it is built, it must not reach the bare-day bounds of D-D1,
+> which are ruled to be in the organization's zone, without a decision of its
+> own (the 2026-12-23 note at the end of D-D1, item 14).
 
 ### The shared DST-safe primitive
 
@@ -958,11 +963,11 @@ which is the layer that owns that knowledge.
 >     widened.
 
 > **Amended (2026-12-23, [#42999](https://github.com/objectstack-ai/objectstack/issues/42999))
-> — a bare day that bounds a declared `datetime` is the day of the execution
-> context's time zone. Decided here; no code has landed.** Provenance: the option
-> picked on #42999's decision card at 2026-12-22T13:58:59Z, recorded on the card
-> as comment 7957674183, verbatim: 「服务端统一按组织时区」. Only those words are
-> the ruling.
+> — a bare day that bounds a declared `datetime` is the day of the
+> organization's time zone. Decided here; no code has landed.** Provenance: the
+> option picked on #42999's decision card at 2026-12-22T13:58:59Z, recorded on
+> issue #42999 as comment 7957674183, verbatim: 「服务端统一按组织时区」. Only those
+> words are the ruling.
 > Items 11 to 20 are the terms of the analysis it ruled on (comment 7952366727,
 > option B), checked against the code, and they continue the numbering above so
 > that a code comment can cite one. Why: the token resolver names `{today}` on
@@ -978,7 +983,13 @@ which is the layer that owns that knowledge.
 > UTC. The code is #42999's, in the PRs that follow this one: the lowering with
 > the engine and row-access seams, then the analytics seams and windows, then
 > the documentation and the acceptance test. None lands before #43000's fix
-> (PR #43228, open; item 17).
+> (PR #43228; item 17). The lowering PR is the first to move an answer, so it
+> declares the change of meaning: `Metadata-protocol: semantic` in its PR body
+> and changeset, and one ADR-0087 semantic entry, a file under
+> `packages/spec/src/migrations/entries/semantic/`. For the lowering's new
+> options and the function moved into `@objectstack/spec/data` (item 17), the
+> expected line beside it is `Clause-②: yes (widening)`. The analytics PR
+> extends the entry and the migration note (item 18).
 >
 > 11. **Operators, and the order.** `$gte`, `$gt`, `$lt`, `$lte` and `$between`.
 >     The whole-day rule runs first, unchanged and in the calendar-string domain
@@ -1007,14 +1018,16 @@ which is the layer that owns that knowledge.
 >     that column (`declaredPreviewLowering`, a strategy's `'type-blind'`
 >     reading, the drill window). The code PR gives the lowering a way to tell
 >     "declared `datetime`" from "not named".
-> 14. **Which zone.** The one the execution context carries
->     (`ExecutionContext.timezone`): today the organization's `localization`
->     setting, then the deployment's default, then `UTC`
->     (`resolveLocalizationContext`). No per-user layer is read today, and this
->     amendment adds no precedence of its own: the lowering reads what the
->     context holds. A query that names its own `timezone` (an analytics query
->     or dataset selection, `engine.aggregate`) is bounded in that zone, so its
->     window and its buckets share one frame.
+> 14. **Which zone.** The organization's: its `localization` setting, then the
+>     deployment's default, then `UTC` (`resolveLocalizationContext`). The
+>     seams pass the lowering the execution context's zone
+>     (`ExecutionContext.timezone`), which is that zone only because no
+>     per-user layer is read today. The Phase 2 resolver table still designs a
+>     user override ahead of the organization's default. Such a layer must not
+>     reach these bounds, on a dashboard, in a list or in a row-access rule,
+>     without a decision of its own. A query that names its own `timezone` (an
+>     analytics query or dataset selection, `engine.aggregate`) is still
+>     bounded in that zone, so its window and its buckets share one frame.
 > 15. **What keeps its meaning.** An instant written with `Z` or an offset; a
 >     `Date`; and a zone-less timestamp, which is still its wall clock read as
 >     UTC (D-B2). That last reading was #43017's question, which changed the
@@ -1036,19 +1049,21 @@ which is the layer that owns that knowledge.
 >     from it, so both spellings of a period get one answer. It lives in
 >     `@objectstack/core`, which `@objectstack/spec` cannot import, so the code
 >     PR moves it to `@objectstack/spec/data` beside the lowering and `core`
->     re-exports it, as `nextUtcCalendarDay` moved (D-D2). The lowering stays a
->     pure function, with the zone as an argument and the tz database read
->     through `Intl`. Today `zonedDateStartToUtcMs` is the wall-clock rule at
->     midnight, and in the three of those zones west of UTC it answers the day
->     before. #43000's fix makes it the first instant in every zone, which is
->     why the code waits for it.
+>     re-exports it, as `nextUtcCalendarDay` moved (D-D2, *The primitive lives
+>     in `spec`*). The lowering stays a pure function, with the zone as an
+>     argument and the tz database read through `Intl`. Today
+>     `zonedDateStartToUtcMs` is the wall-clock rule at midnight, and in the
+>     three of those zones west of UTC it answers the day before. #43000's fix
+>     makes it the first instant in every zone, which is why the code waits
+>     for it.
 > 18. **Writes and row access move with reads.** `update` and `delete` lower
 >     their `where` in the same stage as the read verbs (`withResolvedWhere`),
 >     so a bulk change by day covers the rows a list under the same filter
 >     shows. A row-access rule's `using` and `check` are lowered by one seam
 >     (`judgeCompiledComparands`), whose callers hold the execution context. A
 >     literal bare day there moves; a day token does not, because that seam
->     resolves none. The migration note the code PR ships says all of it: for
+>     resolves none. The lowering PR ships the migration note, in its
+>     changeset and in its semantic entry, and the note says all of it: for
 >     an organization whose zone is set and is not UTC, a bare day compared
 >     with a date-time field by an ordering operator or a range now means the
 >     organization's calendar day, in reads, in `update` and `delete` filters
