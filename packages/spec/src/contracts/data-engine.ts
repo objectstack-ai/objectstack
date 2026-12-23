@@ -376,8 +376,9 @@ export interface UpdatePreconditionOptions {
  *   });
  *
  * Reading the number, subtracting and writing the result back sells more than
- * there is when two callers read the same number. Here the row is locked, the
- * new number is judged on it, and the database adds the amount.
+ * there is when two callers read the same number. Here the new number is judged
+ * on a row that no other writer can move unseen, and the database adds the
+ * amount.
  *
  * ## Semantics
  *
@@ -403,21 +404,32 @@ export interface UpdatePreconditionOptions {
  *   the answer carries the new number, and a refusal tells about the old one.
  * - **With `expect`**, both conditions hold in the one statement. An `expect`
  *   miss is still `409 CONCURRENT_UPDATE`.
- * - **It runs in a transaction**: the caller's own when there is one, else one
- *   the engine opens. The row stays locked until that transaction ends. A
- *   `beforeUpdate` hook may not move the write to another one.
+ * - **On the default datasource it locks the row** in a transaction: the
+ *   caller's own when there is one, else one the engine opens. The row stays
+ *   locked until that transaction ends, and a `beforeUpdate` hook may not move
+ *   the write to another one. The same holds in an open transaction of the
+ *   object's own datasource. A driver transaction passed as the call's own
+ *   `transaction` option carries the lock and the write, but not the roll-ups:
+ *   as for every update with that option, they run on another connection.
+ * - **Where no lock can be held** (a remote Turso database, or an object outside
+ *   the default datasource with no transaction open) the statement compares the
+ *   number with the one that was judged. If another writer moved it, nothing is
+ *   written and the answer is `409 CONCURRENT_UPDATE`; repeating the call helps.
+ *   Callers in one server process wait for each other first, so they do not meet
+ *   that answer among themselves. With several server processes they can. It is
+ *   also the answer when a `beforeUpdate` hook writes the same number itself,
+ *   and there is no transaction to take the hook's own writes back.
  * - **Digits.** Hooks and rules read a JavaScript number, exact up to 15 digits
  *   (counted at the longer scale of the stored number and the amount) and, for
  *   whole numbers, up to 2^53. Past that the number the database stores can
  *   differ from the one they judged in its last digit, and at a bound the call
- *   can answer `409 CONCURRENT_UPDATE` on every try. A column that keeps fewer
+ *   can answer `409 CONCURRENT_UPDATE` on every try; where the statement
+ *   compares, any such number on PostgreSQL or MySQL does. A column that keeps fewer
  *   decimals than the sum (a table the platform did not create) rounds it as it
  *   rounds any write. The row answered always carries the stored number.
  * - **Where it does not work.** `501 NOT_IMPLEMENTED`: a driver that does not
- *   declare `supports.atomicIncrement` and `supports.lockRows`, a field stored
- *   in a 4-byte float column (`real`, `FLOAT`), and, with no transaction open,
- *   an object outside the default datasource or a default driver that has no
- *   transactions. Inside a transaction of ANOTHER datasource the update is
+ *   declare `supports.atomicIncrement`, and a field stored in a 4-byte float
+ *   column (`real`, `FLOAT`). Inside a transaction of ANOTHER datasource the update is
  *   refused as every write there is, or `428 PRECONDITION_REQUIRED` for a
  *   system log object, which may be written there but not locked. The engine
  *   never falls back to reading the number and writing the sum. An

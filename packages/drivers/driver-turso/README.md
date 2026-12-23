@@ -157,6 +157,17 @@ table lists the ones that answer differently from local mode.
   sends either one to this driver: it fetches the rows and computes both in
   memory. The local transport also refuses a per-aggregation `filter`.
 
+#### Changing a number by an amount in remote mode
+
+`incrementById()`, and `engine.update()` with `increment`, work in remote mode:
+the amount, the bounds and the write are one statement on the remote database,
+and no stock is sold twice, with one server process or several. Remote mode has
+no transaction to lock the row in, so the engine has the statement compare the
+number with the one it judged. In one server process callers of the same record
+wait for each other and none is refused for that reason. With several processes,
+a caller whose number another process moved in between gets
+`409 CONCURRENT_UPDATE` with nothing written, and repeating the call helps.
+
 #### Record numbers in remote mode
 
 An `autonumber` field a row leaves empty (`undefined`, `null` or `''`) is
