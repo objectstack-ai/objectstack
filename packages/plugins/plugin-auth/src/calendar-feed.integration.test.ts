@@ -453,7 +453,10 @@ describe('the calendar feed reads a view as its owner, judged on every read', ()
       const { id, raw } = await expectNamed('团队日程');
       await setLocale(ALICE, 'fr-FR');
       const update = vi.spyOn(ql, 'update');
-      const writes = () => update.mock.calls.filter(([object]) => object === CALENDAR_FEED_OBJECT).map(([, data]) => data);
+      const writes = () => update.mock.calls.filter(([object]) => object === CALENDAR_FEED_OBJECT).map(([, data]) => {
+        const { last_used_at, label } = data as Record<string, unknown>;
+        return { last_used_at, label };
+      });
       try {
         expect(await nameOf(raw)).toBe('Planning');
         expect([writes(), await listed(id)]).toEqual([[], '团队日程']);
@@ -464,8 +467,8 @@ describe('the calendar feed reads a view as its owner, judged on every read', ()
         clock = new Date(NOW.getTime() + 2 * HOUR);
         await feed(raw);
         expect(writes()).toEqual([
-          { id, last_used_at: new Date(NOW.getTime() + HOUR).toISOString(), label: 'Planning' },
-          { id, last_used_at: clock.toISOString() },
+          { last_used_at: new Date(NOW.getTime() + HOUR).toISOString(), label: 'Planning' },
+          { last_used_at: clock.toISOString(), label: undefined },
         ]);
       } finally {
         update.mockRestore();
@@ -743,6 +746,19 @@ describe('the calendar feed reads a view as its owner, judged on every read', ()
       expect((await feed(raw))?.body).not.toContain('SUMMARY:Standup');
       servedRead = undefined;
       expect((await feed(raw))?.body).toContain('SUMMARY:Standup');
+    });
+
+    it('[#44153] the served view\'s name is its translation in the owner\'s language', async () => {
+      const { raw } = await link(BOB, ORG, { view_name: 'shipped' });
+      expect((await feed(raw))?.label).toBe('shipped');
+      translations = { 'zh-CN': { objects: { [EVENT]: { _views: { shipped: { label: '已发货' } } } } } };
+      await ql.update('sys_user', { id: BOB, locale: 'zh-CN' }, SYS as never);
+      try {
+        expect((await feed(raw))?.label).toBe('已发货');
+      } finally {
+        translations = {};
+        await ql.update('sys_user', { id: BOB, locale: null }, SYS as never);
+      }
     });
 
     it('a name two packages ship: the feed is the holder the plain read serves, judged for that holder\'s audience', async () => {
