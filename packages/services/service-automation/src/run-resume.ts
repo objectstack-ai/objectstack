@@ -31,7 +31,7 @@ import { withFlowRunSlot } from './flow-slots.js';
 import { resumeRunFlowChecksum } from './run-flow-checksum.js';
 import { deriveRunLinks, isRunLinkStamped, RECORD_RUN_CONTEXT_KEY, ROOT_RUN_CONTEXT_KEY, type RunLinkDerivation } from './root-run.js';
 import { adoptRunRecordChangeChain } from './record-change-chain.js';
-import type { FlowParsed, FlowRunSummary } from '@objectstack/spec/automation';
+import type { FlowNodeParsed, FlowParsed, FlowRunSummary } from '@objectstack/spec/automation';
 import type { DroppedFieldsEvent } from '@objectstack/spec/data';
 import type { AutomationContext, AutomationResult, ResumeSignal } from '@objectstack/spec/contracts';
 import { RESUME_AUTHORITY_SERVICE } from '@objectstack/spec/contracts';
@@ -911,6 +911,20 @@ function refuseMapItemSkip(this: Pick<RunResumeHost, 'logger'>, runId: string, c
 function whoResumes(signal: ResumeSignal | undefined): ResumeSignal {
     const { output: _output, variables: _variables, branchLabel: _branchLabel, ...who } = signal ?? {};
     return who;
+}
+
+/**
+ * Puts the two places a `subflow` step keeps its result back to how a run
+ * starts, whatever they hold: the output variable to its declared default, or
+ * unset when it has none (as `seedDeclaredVariables` leaves it).
+ */
+function clearCallResult(variables: Map<string, unknown>, flow: FlowParsed, node: FlowNodeParsed): void {
+    variables.delete(`${node.id}.output`);
+    const outputVariable = (node.config as { outputVariable?: unknown } | undefined)?.outputVariable;
+    if (typeof outputVariable !== 'string' || !outputVariable) return;
+    const declared = flow.variables?.find((v) => v.name === outputVariable)?.defaultValue;
+    if (declared === undefined) variables.delete(outputVariable);
+    else variables.set(outputVariable, copyHeldValue(declared));
 }
 
 /**
@@ -1839,6 +1853,8 @@ export async function resumeInternal(
         // method through the same `finishRefusedRun` chokepoint every other
         // producer uses — see `ChildRunRefusal`.
         let pendingChildRefusal: ChildRunRefusal | undefined = childRefusal;
+        /** Set when the called run ended and left no result: what the caller sent is not taken for one. */
+        let calledRunGaveNothing = false;
 
         // ── Subflow delegation (nested pause): this run is paused at a
         // `subflow` node whose child run itself suspended. The caller's
@@ -2044,6 +2060,7 @@ export async function resumeInternal(
                 // sentence below was ever true of: the child has ended and
                 // left no output to carry, so this run really does continue
                 // without it. #4632 verdict: FUNCTIONAL — stays `warn`.
+                calledRunGaveNothing = true;
                 this.logger.warn(
                     `[automation] run '${runId}' is paused at subflow node '${run.nodeId}' but child run '${childRunId}' ` +
                         `is gone — continuing without child output`,
@@ -2109,7 +2126,7 @@ export async function resumeInternal(
         // place a resume signal reaches the variable map. Runs BEFORE the
         // suspension is consumed, so a rejected signal changes nothing:
         // the pause stays live and the legitimate continuation still lands.
-        const variables = new Map<string, unknown>(Object.entries(run.variables));
+        let variables = new Map<string, unknown>(Object.entries(run.variables));
         const rejected = applyResumeSignal(variables, signal, run.nodeId);
         if (rejected.length) {
             // #6654 — the rejected names are the CALLER's resume-signal
@@ -2132,6 +2149,14 @@ export async function resumeInternal(
                     `Resume signal may not set engine-internal variables (${rejected.join(', ')}) — ` +
                     `names starting with '$' (or containing '.$') are reserved by the flow engine`,
             };
+        }
+        // The called run ended and gave no result: nobody gives a result, a
+        // value or a branch in its place, and an earlier call's result does not
+        // stand for it. After the checks above, so what they refuse is refused.
+        if (calledRunGaveNothing) {
+            signal = whoResumes(signal);
+            variables = new Map(Object.entries(run.variables));
+            clearCallResult(variables, flow, node);
         }
 
         // [#13909] How long the step log was AT THE PAUSE, read before

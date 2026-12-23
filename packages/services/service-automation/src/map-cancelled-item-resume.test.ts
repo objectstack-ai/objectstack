@@ -151,14 +151,16 @@ describe('a parent-id resume of a map whose item run was cancelled (#27971)', ()
     expect((await engine.getRun(paused.runId!))?.status).toBe('completed');
   });
 
+  const values = { items: [], results: 'own', note: 'own' };
+  const output = { count: 9, results: 'own' };
   it.each([
-    ['resumed by its own id', false],
-    ['resumed by the run that called it', true],
-  ])('goes on by the engine\'s own signal, %s: no value of the resume is taken', async (_name, called) => {
+    ['resumed by its own id, only variables sent', false, { variables: values }],
+    ['resumed by its own id, only output sent', false, { output }],
+    ['resumed by the run that called it, both sent', true, { variables: values, output }],
+  ])('goes on by the engine\'s own signal, %s: no value of the resume is taken', async (_name, called, own) => {
     callerFlow('outer_flow', 'batch_flow', { items: [{ id: 't1' }, { id: 't2' }] });
     const resumed = called ? await engine.execute('outer_flow') : await launch();
     const [batch] = parked('batch_flow');
-    const own = { variables: { items: [], results: 'own', note: 'own' }, output: { count: 9 } };
 
     // Both items are asked for, one after the other, and the run keeps its own values.
     for (const tag of ['t1', 't2']) {
@@ -170,6 +172,7 @@ describe('a parent-id resume of a map whose item run was cancelled (#27971)', ()
       const variables = variablesOf(batch!.runId);
       expect(variables.items).toEqual([{ id: 't1' }, { id: 't2' }]);
       expect(variables).not.toHaveProperty('note');
+      expect(variables).not.toHaveProperty(['signoffs.count']);
     }
     expect(seen).toMatchObject({ results: [{ $status: 'cancelled' }, { $status: 'cancelled' }], count: 0 });
     expect((await engine.getRun(batch!.runId))?.status).toBe('completed');

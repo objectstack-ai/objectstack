@@ -1981,6 +1981,18 @@ there is no form to show and the answer is **404**; the parent is still waiting.
 When the child is cancelled, the parent shows the form the call first paused at,
 and a resume of it is checked against that form.
 
+**A child that ended with no result gives none.** When the child was cancelled, a
+resume of the parent moves it on along the way the flow has for no result.
+Nothing the resume sends (`inputs`, `output`, `branchLabel`) is taken in the
+child's place. The step's output variable goes back to the `defaultValue` the flow
+declares for it, whatever it held: the result of an earlier call, or a value an
+earlier step set. With no `defaultValue` it has no value, and a condition that
+reads it ends the parent as failed. So declare one that no real result equals, and
+let the next condition compare with it: for a child whose output `decision` is
+`approved` or `rejected`, give the output variable `signoff` the default
+`{ decision: 'none' }` and test `signoff.decision == 'none'`. A form the call first
+paused at is still checked: its required fields are sent, and are not taken either.
+
 **Who the parent continues as.** A parent woken by its child keeps the identity it
 paused with, except after a step an OAuth-delegated agent took for a user (an
 approval decided, or a recall or a resubmit asked for, through the agent;
