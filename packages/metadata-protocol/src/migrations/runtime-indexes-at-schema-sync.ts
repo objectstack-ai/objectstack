@@ -117,10 +117,10 @@ function tighterForm(
 }
 
 /**
- * The two NULL-safe keys are functional key parts on MySQL, a guard beside the
- * declared index on MariaDB 10.3 and later, and one plain statement elsewhere.
+ * Each of the three is a functional key part on MySQL, a key over an INVISIBLE
+ * generated column on MariaDB 10.3 and later, and one plain statement elsewhere.
  */
-const nullSafeKeyObstacle: RuntimeIndexMigration['obstacle'] = async (exec, client) =>
+const mysqlFormObstacle: RuntimeIndexMigration['obstacle'] = async (exec, client) =>
     catalogFamilyOf(client) !== 'mysql' || (await takesMariaDbEmptyKeyGuard(exec, client))
         ? undefined
         : readFunctionalKeyObstacle(exec);
@@ -142,7 +142,7 @@ const MIGRATIONS: readonly RuntimeIndexMigration[] = [
         table: SYS_SETTING_TABLE,
         ensure: ensureSysSettingIdentityIndex,
         standing: tighterForm(SYS_SETTING_TABLE, SYS_SETTING_IDENTITY_INDEX_NAME, buildSysSettingIdentityIndexSql, SYS_SETTING_MARIADB_GUARD),
-        obstacle: nullSafeKeyObstacle,
+        obstacle: mysqlFormObstacle,
         mariaDbGuard: SYS_SETTING_MARIADB_GUARD,
         unenforced:
             'the NULL-safe index that enforces the declared row identity on tenant and global settings rows ' +
@@ -157,7 +157,7 @@ const MIGRATIONS: readonly RuntimeIndexMigration[] = [
             buildNotificationPreferenceIdentityIndexSql,
             NOTIFICATION_PREFERENCE_MARIADB_GUARD,
         ),
-        obstacle: nullSafeKeyObstacle,
+        obstacle: mysqlFormObstacle,
         mariaDbGuard: NOTIFICATION_PREFERENCE_MARIADB_GUARD,
         unenforced:
             'the NULL-safe index that allows one admin-global default (an empty User) per topic and channel in an ' +
@@ -167,6 +167,7 @@ const MIGRATIONS: readonly RuntimeIndexMigration[] = [
         table: ACTIVATION_LEDGER_TABLE,
         ensure: ensureActivationLedgerPackagelessIndex,
         standing: (exec, client) => ownNameStanding(exec, buildActivationLedgerPackagelessIndexPresenceSql(client)),
+        obstacle: mysqlFormObstacle,
         unenforced: 'the index that keeps one row per (metadata_type, name) among rows naming no package',
     },
 ];

@@ -3101,7 +3101,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       display_title: {
         label: "タイトル",
-        help: "レコードタイトル：投影されたロールと、その付与先のユーザー（読み取り時に計算）"
+        help: "レコードタイトル：権限セットと、その付与先のユーザー（読み取り時に計算）"
       },
       connection_id: {
         label: "接続 ID"
@@ -3130,8 +3130,8 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         help: "ソース種別が値を持つ場合のソース属性値"
       },
       role: {
-        label: "ロール",
-        help: "ユーザーに投影されるロール／エンタイトルメント"
+        label: "権限セット",
+        help: "グループマッピングがユーザーに付与する権限セット（名前で記録）"
       },
       grant_key: {
         label: "付与キー",

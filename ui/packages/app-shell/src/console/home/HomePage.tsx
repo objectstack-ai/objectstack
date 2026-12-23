@@ -569,7 +569,7 @@ export function HomePage({ checklist }: HomePageProps = {}) {
   const launcherApps = setupApp ? launcher.apps.filter((app) => app !== setupApp) : launcher.apps;
   // When each tile's app was last open — the recent-items store's newest entry
   // inside it (objectui#12601; the reading is `lastOpenedByApp`'s).
-  const lastOpened = lastOpenedByApp(launcherApps, recentItems);
+  const lastOpened = lastOpenedByApp(apps, recentItems);
 
   // The visually hidden reasons the withheld builder chips are described by
   // (objectui#12303). Rendered once each: both chips can share the first.

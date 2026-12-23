@@ -9,6 +9,10 @@
  */
 
 import '@testing-library/jest-dom/vitest';
+// Paid at collection, never inside a case's clocked window (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 // The source under test reaches a dynamic import of this module: its first load is paid here, at collection, never inside a case's clock (`check:test-source-alias`).
 import '@objectstack/lint';
 import { describe, it, expect, vi, afterEach } from 'vitest';
@@ -47,6 +51,12 @@ const mockClient = {
   reset: vi.fn(async () => ({ success: true })),
   references: vi.fn(async () => [REFERENCE]),
 };
+
+// The read-only notice of a packaged item asks the package list (objectstack#42831): none listed here.
+vi.mock('../studio-design/packages-io', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  fetchListedPackageManifests: async () => new Map(),
+}));
 
 vi.mock('./useMetadata', async (importOriginal) => {
   const mod = await importOriginal<typeof import('./useMetadata')>();

@@ -44,6 +44,9 @@ export * from './thrown-http-error.js';
 // [#37828] An error answer carrying a `userMessage` varies by `Accept-Language`:
 // the one predicate every exit that renders a refusal body asks.
 export * from './localized-answer-vary.js';
+// A thrown "environment is still starting" 503: the retry fields its answer
+// carries, and the `Retry-After` header every exit sends beside them.
+export * from './not-ready-answer.js';
 // [#14310] The sibling rule to the one above, for the same two doors: "is this
 // answer worth an operator's attention?". `resolveThrownHttpError` decides what
 // the CLIENT is told; this decides what the LOG says — 5xx always, 4xx never.

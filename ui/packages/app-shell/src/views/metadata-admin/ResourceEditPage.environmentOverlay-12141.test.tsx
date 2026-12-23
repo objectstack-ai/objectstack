@@ -20,7 +20,9 @@
  * ## What is pinned, each against a control
  *
  *  - each of the five, served the way the server writes it (both flags true),
- *    opens the packaged item for editing;
+ *    opens the packaged item for editing when the page is bound to the
+ *    customization package its save names (objectstack#42831: with none bound
+ *    it is read-only, `ResourceEditPage.packagelessWriteClosed-28576`);
  *  - the same five served WITHOUT the field keep the packaged item locked:
  *    the field is what opens it, and the editor reads no other name;
  *  - the negative-control type the card names: `api`, which takes no overlay
@@ -34,6 +36,11 @@
 
 import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
+// Paid at collection, never inside a case's clocked window (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
 import { render, screen, cleanup, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import type { RichMetadataTypeEntry } from './useMetadata';
@@ -130,9 +137,11 @@ async function lockBanner(): Promise<HTMLElement> {
 
 beforeEach(() => {
   localeFixture = 'en-US';
+  window.history.replaceState(null, '', '/?package=com.example.showcase.custom');
 });
 
 afterEach(() => {
+  window.history.replaceState(null, '', '/');
   cleanup();
   vi.clearAllMocks();
 });

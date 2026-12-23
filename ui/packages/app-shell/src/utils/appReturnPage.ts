@@ -18,7 +18,7 @@
 export interface AppReturnPage {
   /** The route, with its query and hash: where the back link navigates. */
   path: string;
-  /** The app's name (its route key). */
+  /** The app's key (`appIdentityKey`): its name, or its address where another app shares that name. */
   app: string;
   /** The app's display label, in the language it was shown in. */
   label: string;

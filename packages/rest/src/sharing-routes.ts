@@ -65,6 +65,7 @@ import {
 import { logError } from './log.js';
 import { refuseRepeatedQueryParams } from './query-multiplicity.js';
 import type { RestServer } from './rest-server.js';
+import { answerNotReady } from './not-ready-route-answer.js';
 
 /**
  * The `RestServer` members {@link registerSharingEndpoints} reads — every one
@@ -270,6 +271,7 @@ export function registerSharingEndpoints(this: SharingRouteHost, basePath: strin
     // `respondError` rather than sent by `handleRouteError` (which speaks
     // the flat dialect). Vocabulary and position stay two decisions.
     const respondSharingError = (res: any, error: any): boolean => {
+        if (answerNotReady(res, error)) return true;
         // A refusal the producer classified — answered exactly as `/data`
         // answers it. `undefined` for everything else, which falls to the
         // prefix idiom below and then to the caller's own 500 arm, both
@@ -649,6 +651,7 @@ export function registerSharingRuleEndpoints(this: SharingRuleRouteHost, basePat
         message: 'Sharing-rule service is not configured on this deployment',
     });
     const handleError = (err: any, res: any, defaultCode: string) => {
+        if (answerNotReady(res, err)) return;
         const msg = String(err?.message ?? err ?? '');
         if (msg.startsWith('VALIDATION_FAILED')) {
             return res.status(400).json({ code: 'VALIDATION_FAILED', error: msg.replace(/^VALIDATION_FAILED:\s*/, '') });

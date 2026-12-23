@@ -308,6 +308,37 @@ describe('kernel:ready index pre-flight (#8725)', () => {
         );
     });
 
+    it('[#43198] on MariaDB 10.3+ the two keys are reported as the index that is blocked, over the same rows', async () => {
+        db.exec(`CREATE TABLE sys_setting (
+            id TEXT PRIMARY KEY, organization_id TEXT, namespace TEXT, key TEXT, scope TEXT, user_id TEXT
+        );
+        INSERT INTO sys_setting VALUES ('s1', 'org_a', 'mail', 'from', 'tenant', NULL), ('s2', 'org_a', 'mail', 'from', 'tenant', NULL);`);
+        const answered = (version: string): IndexExec => async (sql) => {
+            if (sql.includes('VERSION()')) return [{ version }];
+            // `user_id` is there; the catalog statement is MySQL's, which SQLite cannot run.
+            if (sql.includes('information_schema')) return [{ present: 1 }];
+            return exec(sql.replace(/`/g, '"'));
+        };
+        const migrations = ['ensureSysSettingIdentityIndex', 'ensureNotificationPreferenceIdentityIndex'];
+        const read = async (version: string, client: string) =>
+            (await collectRuntimeIndexPreflight(answered(version), { client, migrations })).map(
+                ({ table, index, keyParts, rowScope, status, groups, duplicateSql }) => ({ table, index, keyParts, rowScope, status, groups, duplicateSql }),
+            );
+        const onMysql = await read('8.0.46', 'mysql2');
+        const guards = [
+            { index: 'uniq_sys_setting_userless', keyParts: ['organization_id', 'namespace', 'key', 'scope'], rowScope: 'user_id IS NULL' },
+            { index: 'uniq_sys_notification_preference_userless', keyParts: ['organization_id', 'topic', 'channel'], rowScope: 'user_id IS NULL' },
+        ];
+
+        expect(onMysql.map((entry) => entry.status)).toEqual(['blocked', 'blocked']);
+        expect(await read('10.11.14-MariaDB', 'mysql2')).toEqual(onMysql.map((entry, i) => ({ ...entry, ...guards[i] })));
+        // Everywhere else the described index is the one: MySQL, a MariaDB that builds no guard, and another dialect.
+        const described = runtimeIndexProbes({ client: 'mysql2' }).filter((p) => migrations.includes(p.migration));
+        expect(onMysql).toMatchObject(described.map(({ index, keyParts, rowScope }) => ({ index, keyParts, rowScope })));
+        expect(await read('10.2.44-MariaDB', 'mysql2')).toEqual(onMysql);
+        expect((await read('10.11.14-MariaDB', 'pg')).map((entry) => entry.index)).toEqual(described.map((p) => p.index));
+    });
+
     it('writes NOTHING — schema and every row byte-identical across a full run', async () => {
         const before = logicalState();
         const results = await collectRuntimeIndexPreflight(exec, { client: 'better-sqlite3' });

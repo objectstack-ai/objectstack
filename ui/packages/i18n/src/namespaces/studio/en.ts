@@ -1226,6 +1226,12 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.refusal.action': 'the action “{action}”',
   'engine.studio.refusal.actionInput': '{input} on the action “{action}”',
   'engine.studio.held.actionNeedsInput': '{input} on the action “{action}” needs a value',
+  // objectstack#42818 — a refused publish, placed on an object's validation rule
+  // or a permission set's record scope policy.
+  'engine.studio.refusal.rule': 'the rule “{rule}”',
+  'engine.studio.refusal.policy': 'the policy “{policy}”',
+  'engine.studio.refusal.policyClause': '{clause} on the policy “{policy}”',
+  'engine.studio.held.celInvalidSet': 'an expression in this permission set has an error to fix',
   // objectstack#26730 — the Interfaces pillar's refusal strip, for a dashboard
   // widget and a report's properties; a refused publish kept on its Pending
   // changes entry, and the toast that announces it.
@@ -1354,6 +1360,8 @@ const STUDIO_EN: Record<string, string> = {
   'engine.edit.draftDiscarded': 'Draft discarded: {item}',
   'engine.edit.draftPending': 'Pending changes — save lives in a draft. Click Publish to release.',
   'engine.edit.unpublishedChanges': 'This item has unpublished changes. Publish or discard them here.',
+  // objectstack#42831 — on a read-only page, which offers neither button.
+  'engine.edit.unpublishedChangesReadOnly': 'This item has unpublished changes.',
   'engine.edit.unpublishedPublishDirty': 'Saving makes these changes live together with your edits.',
   'engine.edit.rollback': 'Rollback to this version',
   'engine.edit.rollbackConfirm': 'Restore version {version}? This writes the historical body back as the current published overlay.',
@@ -1373,6 +1381,13 @@ const STUDIO_EN: Record<string, string> = {
   // objectstack#39472 — a read-only package's app is customized in the console's design mode, which the item page links.
   'engine.edit.appDesignModeHint': 'This app’s menu and page layout are customized in the app’s design mode. Your changes there are saved as this environment’s customization.',
   'engine.edit.appDesignModeOpen': 'Open in design mode',
+  // objectstack#42831 — a package's item opened at an address that names no package: nothing is saved there.
+  // The second sentence is added where the package can be customized (a kernel package cannot), the third
+  // instead of it where this deployment's change is a row stored before customizations had a package.
+  'engine.edit.packagedReadOnlyHint': '{package} ships this item, so it is read-only here.',
+  'engine.edit.packagedReadOnlyCustomize': 'Open it in its package to customize it for this deployment.',
+  'engine.edit.packagedReadOnlyMigrate': 'This deployment’s change to it was saved before customizations had a package of their own. Run {command} to move it there, then open the item in its package to edit it.',
+  'engine.edit.packagedReadOnlyOpen': 'Open in its package',
   // objectui#5024 — the headline for a lock state this console has no
   // sentence for. Reachable without any change here: `layered()` casts the
   // wire value through unchecked, so a newer server can send a fifth state
@@ -4292,6 +4307,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.customize.restoreBody': 'This deployment’s customization of “{item}” is deleted, and {package}’s version is served again.',
   'engine.studio.customize.restoreFlowBody': 'This deployment’s customization of “{item}” is deleted, and {package}’s flow runs again in its place, under the same on/off switch.',
   'engine.studio.customize.restoreDraft': 'Its unpublished draft is discarded first.',
+  'engine.studio.customize.restoreDraftUnknown': 'If it has an unpublished draft, that is discarded first.',
   'engine.studio.customize.restoreDone': '“{item}” is back to {package}’s version',
   // objectstack#28572 — one surface for a read-only base and its customization package.
   'engine.studio.customize.addedIn': 'In {pair}',
@@ -5166,7 +5182,14 @@ const STUDIO_EN: Record<string, string> = {
   'engine.celTest.notObject': 'expected a JSON object.',
   'engine.bookPreview.nameTitle': 'Name your book',
   'engine.bookPreview.nameDescription': 'Enter a name in the Form tab to start authoring the documentation spine.',
-  'engine.bookPreview.treeTitle': 'Open the live-resolved navigation tree (actual docs per group)',
+  'engine.bookPreview.treeTitle':
+    'The documents in each group of the published book. Changes you have not published are not included.',
+  'engine.bookPreview.treeLoading': 'Loading documents…',
+  'engine.bookPreview.treeFailed': 'Could not load the documents: {message}',
+  'engine.bookPreview.unpublished': 'Not published yet. The documents are listed after you publish.',
+  'engine.bookPreview.noDocuments': 'No published document is in this group.',
+  'engine.bookPreview.noPackageDocuments': 'No published document of this package is in this group.',
+  'engine.bookPreview.otherPackage': 'This group takes documents from the package {package}. They are not listed here.',
   'engine.bookPreview.tree': 'Resolved tree',
   'engine.bookPreview.audience.public': 'Public',
   'engine.bookPreview.audience.permissionSet': 'Permission set: {name}',
@@ -5181,7 +5204,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.bookPreview.packageTitle': 'Membership rule is scoped to this package',
   'engine.bookPreview.derived': 'Members derived from the rule above — resolved against the live doc set.',
   'engine.bookPreview.noRule':
-    'No {include} rule and no explicit {pages} — this group matches nothing unless docs set {group}.',
+    'This group has no {include} rule and no explicit {pages}. A document joins it by setting {group}.',
   'engine.bookPreview.curatedTitle': 'Curated order via explicit pages',
   'engine.bookPreview.curated': 'curated',
   'engine.bookPreview.globTitle': 'Glob over doc names',

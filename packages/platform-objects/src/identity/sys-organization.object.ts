@@ -162,6 +162,10 @@ export const SysOrganization = ObjectSchema.create({
       type: 'api',
       target: '/api/v1/auth/organization/set-active',
       recordIdParam: 'organizationId',
+      // Not offered on the organization that is already active, where the call
+      // changes nothing. With no organization active, `organizationId` is
+      // `null`, so every organization is offered it.
+      visible: 'has(record.id) && record.id != current_user.organizationId',
       requiresFeature: 'multiOrgEnabled',
       successMessage: 'Active organization switched',
       refreshAfter: true,
@@ -245,16 +249,15 @@ export const SysOrganization = ObjectSchema.create({
       label: 'Leave Organization',
       icon: 'log-out',
       variant: 'danger',
-      // Higher than every sibling (unset = 0), so it sorts LAST: with
-      // `invite_user` leading, the header's three inline slots go to the
-      // invite, `set_active_organization` and `rename_organization`, and this
-      // one folds into the `⋯` overflow's destructive band (objectui's
-      // page:header split, default `maxVisible` 3). Without it, registration
-      // order kept it inline as the third button. Ungated by grade: every
-      // grade may leave.
+      // Higher than every sibling (unset = 0), so it sorts LAST. Ungated by
+      // grade: every grade may leave.
       order: 1,
       mode: 'custom',
-      locations: ['record'],
+      // In the record page's `⋯` menu and never a header button. Its `order`
+      // alone does not keep it there: the header has three inline slots, and on
+      // the active organization `set_active_organization` is not offered, so
+      // the third one is free.
+      locations: ['record'], component: 'action:menu',
       type: 'api',
       target: '/api/v1/auth/organization/leave',
       recordIdParam: 'organizationId',

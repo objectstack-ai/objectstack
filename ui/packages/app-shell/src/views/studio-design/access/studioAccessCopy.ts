@@ -59,7 +59,10 @@ const EN = {
   'suggest.body': 'At install, an administrator sees this suggestion in Setup and accepts it or not; it has no effect until accepted.',
   'suggest.blocked': 'It holds {what}, so it cannot be suggested for everyone.',
   'suggest.turnedOff': 'It now holds {what}, so “Suggest for everyone” was turned off.',
-  'obj.addHint': 'Only objects of this package and the packages it depends on can be added.',
+  'obj.addHint': 'The list shows this package’s objects first, then those of the packages it depends on, then the platform’s and other objects.',
+  'obj.groupPackage': 'This package',
+  'obj.groupDependencies': 'Packages it depends on',
+  'obj.groupPlatform': 'Platform and other objects',
 
   'admin.line': 'Holders can manage position members in: {unit}.',
   'admin.unitSubtree': '“{unit}” and the departments below it',
@@ -222,7 +225,10 @@ const ZH: Record<StudioAccessCopyKey, string> = {
   'suggest.body': '安装时，管理员会在设置里看到这条建议，决定接受或不接受；接受前不生效。',
   'suggest.blocked': '含{what}，不能建议给全体成员。',
   'suggest.turnedOff': '含{what}，已取消「建议给全体成员」。',
-  'obj.addHint': '只能添加本包和它依赖的软件包中的对象。',
+  'obj.addHint': '列表先列本包的对象，再列它依赖的软件包的对象，最后是平台和其他对象。',
+  'obj.groupPackage': '本包',
+  'obj.groupDependencies': '依赖的软件包',
+  'obj.groupPlatform': '平台和其他对象',
 
   'admin.line': '持有人可以管理：{unit}的岗位成员。',
   'admin.unitSubtree': '「{unit}」及下级部门',

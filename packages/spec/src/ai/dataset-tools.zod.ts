@@ -3,11 +3,12 @@
 import { z } from 'zod';
 import { lazySchema } from '../shared/lazy-schema';
 import { strictObject } from '../shared/strict-object';
-import { DimensionType } from '../data/analytics.zod';
+import { AnalyticsDateRangeSchema, DimensionType } from '../data/analytics.zod';
 import { FilterConditionSchema } from '../data/filter.zod';
 import { AggregationFunction } from '../data/query.zod';
 import { DatasetMeasurePolarity } from '../ui/dataset.zod';
 import { AnalyticsResultResponseSchema, DatasetSelectionSchema } from '../api/analytics.zod';
+import { ObjectQuerySourceSchema } from './object-query-source.zod';
 
 /**
  * Dataset AI tools — the inputs and outputs of `list_datasets` and
@@ -420,6 +421,14 @@ export const QueryDatasetInputSchema = lazySchema(() => strictObject(
  * The dataset's intrinsic `filter` is deliberately NOT echoed: it can name
  * fields the caller was never admitted to read, and the 口径 it encodes is what
  * the dataset's and the measures' `description` state in words.
+ *
+ * Two members state what the figures cover beside that: `scope`, whose records,
+ * and `dateRanges`, which date windows. Both are facts for a reader to draw in
+ * its own words; no sentence is declared here (ADR-0149 M1). Each is LEFT OUT
+ * when it does not apply, never `null`, and an answer stored before they existed
+ * still parses. `dateRanges` takes the name of the selection key it echoes
+ * (`timeDimensions[].dateRange`), in the plural: `timeDimensions` would name
+ * grouping entries too, and a "window" is also what `offset` and `limit` cut.
  */
 export const DatasetProvenanceSchema = lazySchema(() => z.object({
   kind: z.literal('dataset').describe('The answer was computed from a governed dataset'),
@@ -438,10 +447,31 @@ export const DatasetProvenanceSchema = lazySchema(() => z.object({
   dimensions: z.array(z.object({
     name: z.string().describe('Dimension name'),
     label: z.string().describe('Dimension label at the caller\'s locale'),
-  })).describe('The selected dimensions, in selection order'),
+  })).describe(
+    'The dimensions the figures are grouped by, in selection order. A dimension that only bounds the figures by a '
+    + 'date window is listed in `dateRanges` and not here; one that does both is in both',
+  ),
   runtimeFilter: FilterConditionSchema.optional().describe(
     'The caller\'s `selection.runtimeFilter`, echoed as sent; absent when none was sent. The dataset\'s own '
     + '`filter` is never echoed',
+  ),
+  dateRanges: z.array(z.object({
+    name: z.string().describe('Dimension name'),
+    label: z.string().describe('Dimension label at the caller\'s locale'),
+    dateRange: AnalyticsDateRangeSchema.describe(
+      'The entry\'s `dateRange` as sent: a date-range preset name, or the two bounds, each an ISO date or a '
+      + '{date-macro} token. Never resolved to the dates the query read',
+    ),
+  })).min(1).optional().describe(
+    'The date windows the figures are bounded by: one entry per `selection.timeDimensions[]` entry that carries a '
+    + '`dateRange`, in selection order. Absent when none does, never an empty list',
+  ),
+  scope: ObjectQuerySourceSchema.shape.scope.optional().describe(
+    'The row scope the figures cover, in the words an object query\'s `source` states it. `visible_to_you`: a '
+    + 'row-level restriction applied to this caller on an object the query read, or could not be ruled out, so the '
+    + 'figures cover only the records the caller may see. `all_records`: stated only when the service answered that '
+    + 'none applied. It says that a restriction applied or may have, never which one nor how many records it left '
+    + 'out. Absent when the producer does not judge it, so absence claims neither',
   ),
 }));
 
@@ -466,10 +496,8 @@ export const QueryDatasetOutputSchema = lazySchema(() => AnalyticsResultResponse
     provenance: DatasetProvenanceSchema.describe('The dataset and members the answer was computed from'),
     sourceLine: z.string().min(1).optional().describe(
       'The answer\'s source as one finished line, in the caller\'s locale: composed by the tool after the query '
-      + 'ran, never typed by the model. It states `provenance` in words, the `runtimeFilter` included, and two facts '
-      + '`provenance` does not carry: each `selection.timeDimensions[].dateRange` window, as sent, and, when a '
-      + 'row-level restriction applied to this caller or cannot be ruled out, that the figures cover only the '
-      + 'records the caller may see. '
+      + 'ran, never typed by the model. It states `provenance` in words: the `runtimeFilter` and each of `dateRanges` '
+      + 'as sent, and, for a `scope` of `visible_to_you`, that the figures cover only the records the caller may see. '
       + 'The wording is the executor\'s; the schema declares the slot and fixes no text (ADR-0149 M1). Absent when '
       + 'the tool composed none, never an empty string',
     ),

@@ -506,38 +506,52 @@ object on SQLite/PostgreSQL.
 
 ### Uniqueness indexes MySQL cannot build
 
-Two platform tables get their uniqueness from an index issued as raw SQL at
+Some platform tables get their uniqueness from an index issued as raw SQL at
 boot by a `metadata-protocol` runtime migration, because the shape each one needs
-cannot be expressed through the declaration surface. `sys_metadata`'s are
-**partial** indexes (`CREATE UNIQUE INDEX … WHERE state = '…'`), and both tables'
-use **functional key parts** (`COALESCE(…)`) to fold a nullable column's NULLs
-into one bucket that is unique among itself.
+cannot be expressed through the declaration surface. `sys_metadata`'s and
+`sys_metadata_activation`'s are **partial** indexes (`CREATE UNIQUE INDEX … WHERE …`).
+`sys_metadata`, `sys_setting` and `sys_notification_preference` use **functional
+key parts** (`COALESCE(…)`) to fold a nullable column's NULLs into one bucket that
+is unique among itself.
 
 MySQL/MariaDB has no partial indexes at any version, so the `sys_metadata`
-indexes are never built there. The `sys_setting` index is not partial: MySQL
-8.0.13 and later build it, in a spelling of its own. MariaDB has no functional
-key parts, so MariaDB 10.3 and later keep the declared index and get a second
-unique index beside it, `uniq_sys_setting_userless`, over the rows with no
-`user_id`. MySQL before 8.0.13 and MariaDB before 10.3 can build neither. Where
-an index is not built, the guarantee it backs is not enforced by the database:
+indexes are never built there. The other three are built in a spelling of their own:
+
+- MySQL 8.0.13 and later build each as a functional key part.
+- MariaDB has no functional key parts. MariaDB 10.3 and later keep the declared
+  index and get a second unique index beside it: `uniq_sys_setting_userless` and
+  `uniq_sys_notification_preference_userless`, over the rows with no `user_id`,
+  and `uniq_sys_metadata_activation_packageless`, over the rows with no
+  `package_id`.
+- MySQL before 8.0.13 and MariaDB before 10.3 can build none of them.
+
+Where an index is not built, the guarantee it backs is not enforced by the
+database:
 
 | Table | Not enforced on | The guarantee |
 | :--- | :--- | :--- |
 | `sys_metadata` | MySQL and MariaDB, every version | ADR-0005 overlay uniqueness. Package-less rows (`package_id` NULL) stay NULL-distinct and can duplicate, and `getMetaItem` then has no defined answer for which row wins. |
 | `sys_setting` | MySQL before 8.0.13, and MariaDB before 10.3 | NULL-safe row identity. `user_id` is NULL on every row that is not `scope='user'`, so two tenant-scope rows for one `(namespace, key)` in one organization — or two platform defaults on the global layer — can coexist, and `SettingsService` has no defined answer for which one wins. |
+| `sys_notification_preference` | MySQL before 8.0.13, and MariaDB before 10.3 | One default for all users per organization, topic and channel. `user_id` is NULL on such a row, so two can coexist, and which one applies is unspecified. |
+| `sys_metadata_activation` | MySQL before 8.0.13, and MariaDB before 10.3 | One activation switch per metadata item among the rows that name no package. `package_id` is NULL on such a row, so two can coexist, and which one applies is unspecified. |
 
-What happens instead is the same in both cases, and it is deliberate. Each
-migration proves the new index is possible under a throwaway probe name *before*
-dropping anything, so a dialect that cannot take it is left holding **exactly the
-index it already had** — never an unconstrained table, and never a failed boot.
+The keys that `sys_user_permission_set` and `sys_connector_connection` get for
+their rows that name no package need the same server versions as
+`sys_metadata_activation`'s.
+
+What happens instead is the same in every case, and it is deliberate. A migration
+that replaces an index first makes sure the server can build the new one, and one
+that adds an index drops nothing. So a server that cannot take it is left holding
+**exactly the index it already had** — never an unconstrained table, and never a
+failed boot.
 The gap is then announced at `error` level on every boot, along with a query that
 lists any rows already violating the guarantee.
 
 <Callout type="warn">
 **For `sys_metadata` there is no in-dialect fix**, and none is planned: MySQL and
 MariaDB have no partial indexes. If you need that guarantee enforced by the
-database, run the platform on SQLite or PostgreSQL. For `sys_setting`, MySQL
-8.0.13 or later, or MariaDB 10.3 or later, is enough. Where an index cannot be
+database, run the platform on SQLite or PostgreSQL. For the other three tables,
+MySQL 8.0.13 or later, or MariaDB 10.3 or later, is enough. Where an index cannot be
 built, treat the boot's `[metadata-protocol] this database cannot build …` lines
 as expected rather than as a failure, and run the duplicate-listing query each
 one prints to find out whether the gap has actually been hit in your data.
