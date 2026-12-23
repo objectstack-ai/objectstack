@@ -392,4 +392,17 @@ describe('a list entry nothing tells from another', () => {
       expect((restoreWithheldPackageValues(sent, body, served) as any).views).toEqual([views[0], views[1], { label: 'Z', type: 'grid' }]);
     }
   });
+
+  it('is followed in a list of any length the save door takes', () => {
+    const views = Array.from({ length: 40_000 }, (_, index) => ({ label: `V${index}`, closed: index % 2 === 0 }));
+    const webhooks = Array.from({ length: 20_000 }, (_, index) => hook(`S3-${index}`, `https://x.test/${index}`));
+    const body = { id: 'a', version: '1.0.0', views, webhooks };
+    const served = { ...redact(body).item, views: views.filter(({ closed }) => !closed) } as any;
+    const sent = { ...served, views: [...served.views, { label: 'N' }], webhooks: [...served.webhooks].reverse() };
+    sent.webhooks[0] = { ...sent.webhooks[0], label: 'L' };
+    const kept = restoreWithheldPackageValues(sent, body, served) as any;
+    // Every entry is there once, in its place, and no value stands at another entry.
+    expect(kept.views).toEqual([...views, { label: 'N' }]);
+    expect(kept.webhooks).toEqual([{ url: 'https://x.test/19999', label: 'L' }, ...[...webhooks].reverse().slice(1)]);
+  });
 });

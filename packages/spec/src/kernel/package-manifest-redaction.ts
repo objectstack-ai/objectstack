@@ -265,48 +265,56 @@ function isPartOf(shown: unknown, full: unknown): boolean {
 /** Where an entry stands in the shown list, `null` when it was left out, `undefined` when nothing tells. */
 type Place = number | null | undefined;
 
-/**
- * The line-up that keeps the order and has the most entries shown unchanged:
- * where one entry holds every field of another, the one shown in full is the
- * one that was served. `undefined` when no line-up places every shown entry.
- */
-function lineUpInOrder(full: readonly unknown[], shown: readonly unknown[]): Place[] | undefined {
-  const leftOut = full.length - shown.length;
-  if (leftOut < 0) return undefined;
-  // `best[at][skipped]`: the unchanged entries from `at` on, with `skipped` left out before it; -1 when none fits.
-  const best = Array.from({ length: full.length + 1 }, () => new Array<number>(leftOut + 2).fill(-1));
-  best[full.length]![leftOut] = 0;
-  const taken = (at: number, skipped: number): number => {
-    const after = best[at + 1]![skipped]!;
-    if (at < skipped || after < 0 || !isPartOf(shown[at - skipped], full[at])) return -1;
-    return after + (same(shown[at - skipped], full[at]) ? 1 : 0);
-  };
-  for (let at = full.length - 1; at >= 0; at -= 1) {
-    for (let skipped = Math.min(at, leftOut); skipped >= 0; skipped -= 1) {
-      best[at]![skipped] = Math.max(taken(at, skipped), best[at + 1]![skipped + 1]!);
-    }
-  }
-  if (best[0]![0]! < 0) return undefined;
-  let skipped = 0;
-  return full.map((_entry, at) => {
-    if (taken(at, skipped) === best[at]![skipped]) return at - skipped;
-    skipped += 1;
-    return null;
-  });
+/** The line-up that keeps the order and takes each shown entry at the first entry it `fits`; `undefined` when one is left over. */
+function lineUpInOrder(
+  full: readonly unknown[],
+  shown: readonly unknown[],
+  fits: (shown: unknown, full: unknown) => boolean,
+): Place[] | undefined {
+  let next = 0;
+  const places = full.map((entry) => (next < shown.length && fits(shown[next], entry) ? next++ : null));
+  return next === shown.length ? places : undefined;
 }
 
-/** Lines the entries of `full` up with `shown`: the same list in the same order, some entries left out and others narrowed. */
+/**
+ * Lines the entries of `full` up with `shown`: the same list in the same order,
+ * some entries left out and others narrowed.
+ *
+ * Entries shown unchanged are asked for first: where one entry holds every
+ * field of another, the one shown whole is the one that was served. Only when
+ * some entry was narrowed does the first one it can be part of stand for it, so
+ * there an entry left out and one narrowed can still be taken for each other
+ * when nothing names them. One pass over the list each, whatever its length.
+ */
 function lineUp(full: readonly unknown[], shown: readonly unknown[]): Place[] {
   if (full.length === shown.length) return full.map((_entry, index) => index);
-  const places = lineUpInOrder(full, shown);
+  const places = lineUpInOrder(full, shown, same) ?? lineUpInOrder(full, shown, isPartOf);
   if (places) return places;
   const fullAt = placesByIdentity(full);
   const shownAt = placesByIdentity(shown);
+  const shownIdentities = new Set(shown.map(identityOf));
   return full.map((entry) => {
     const identity = identityOf(entry);
     if (identity === undefined || !fullAt.has(identity)) return undefined;
-    return shownAt.get(identity) ?? (shown.some((other) => identityOf(other) === identity) ? undefined : null);
+    return shownAt.get(identity) ?? (shownIdentities.has(identity) ? undefined : null);
   });
+}
+
+/** One spelling for every value that is {@link same}: what entries are grouped by. */
+const spelled = (value: unknown): string => JSON.stringify(value, (_key, part: unknown) => (isDict(part)
+  ? Object.fromEntries(Object.entries(part).filter(([, held]) => held !== undefined).sort(([a], [b]) => (a < b ? -1 : 1)))
+  : part)) ?? '';
+
+/** Where the entries of each spelling stand, in order. */
+function placesBySpelling(entries: ReadonlyArray<{ entry: unknown; at: number }>): Map<string, number[]> {
+  const found = new Map<string, number[]>();
+  for (const { entry, at } of entries) {
+    const key = spelled(entry);
+    const places = found.get(key);
+    if (places) places.push(at);
+    else found.set(key, [at]);
+  }
+  return found;
 }
 
 /** Gives one place its withheld value back: what was sent, what is stored, what the read served of it. */
@@ -340,40 +348,56 @@ function restoreList(
 ): unknown[] {
   const storedAt = placesByIdentity(stored);
   const incomingAt = placesByIdentity(incoming);
-
-  /** The stored entry an entry sent as served stands for: the first of two alike is the first of the two stored. */
-  const sentAsServed = (entry: unknown, index: number): number | undefined => {
-    const alike = stored.flatMap((_entry, at) => {
-      const place = places[at];
-      return typeof place === 'number' && same(entry, served[place]) ? [at] : [];
-    });
-    const sent = incoming.flatMap((other, at) => (same(entry, other) ? [at] : []));
-    if (alike.length === sent.length) return alike[sent.indexOf(index)];
-    return sent.length < alike.length && alike.every((at) => same(stored[at], stored[alike[0]!])) ? alike[0] : undefined;
+  const storedPlace = (entry: unknown): number | undefined => {
+    const identity = identityOf(entry);
+    return identity === undefined ? undefined : storedAt.get(identity);
   };
 
-  const out: Array<{ value: unknown; from: number | undefined }> = incoming.map((entry, index) => {
-    const identity = identityOf(entry);
-    const named = identity === undefined ? undefined : storedAt.get(identity);
-    const from = named ?? sentAsServed(entry, index);
-    const place = from === undefined ? undefined : places[from];
+  // An entry sent as served stands for a stored one: the first of two alike for the first of the two stored.
+  const unnamed = placesBySpelling(incoming.flatMap((entry, at) => (storedPlace(entry) === undefined ? [{ entry, at }] : [])));
+  const sentAsServed = new Map<number, number>();
+  if (unnamed.size > 0) {
+    const shown = placesBySpelling(stored.flatMap((_entry, at) => {
+      const place = places[at];
+      return typeof place === 'number' ? [{ entry: served[place], at }] : [];
+    }));
+    for (const [key, sent] of unnamed) {
+      const alike = shown.get(key);
+      if (!alike) continue;
+      const one = sent.length < alike.length && alike.every((at) => same(stored[at], stored[alike[0]!]));
+      if (one || sent.length === alike.length) sent.forEach((at, nth) => sentAsServed.set(at, alike[one ? 0 : nth]!));
+    }
+  }
+
+  const from = incoming.map((entry, index) => storedPlace(entry) ?? sentAsServed.get(index));
+  const out = incoming.map((entry, index) => {
+    const at = from[index];
+    const place = at === undefined ? undefined : places[at];
     // Two entries sent under one stored identity cannot be told apart.
-    const known = typeof place === 'number' && (named === undefined || incomingAt.has(identity!));
-    return { value: known ? restore(entry, stored[from!], served[place]) : entry, from };
+    const known = typeof place === 'number' && (storedPlace(entry) === undefined || incomingAt.has(identityOf(entry)!));
+    return known ? restore(entry, stored[at!], served[place]) : entry;
   });
 
-  // An entry left out whole is kept, behind the one it stood behind.
+  // An entry left out whole is kept, behind the last one it stood behind.
+  if (!places.includes(null)) return out;
+  const sentIdentities = new Set(incoming.map(identityOf));
+  const lastFrom = new Map<number, number>();
+  from.forEach((at, index) => { if (at !== undefined) lastFrom.set(at, index); });
+  const first = from.findIndex((at) => at !== undefined);
+  let behind = first < 0 ? out.length - 1 : first - 1;
+  const kept = new Map<number, unknown[]>();
   stored.forEach((entry, at) => {
-    if (places[at] !== null) return;
-    const identity = identityOf(entry);
-    const named = identity !== undefined && storedAt.has(identity);
-    if (incoming.some((sent) => (named ? identityOf(sent) === identity : same(sent, entry)))) return;
-    let index = out.length;
-    while (index > 0 && !((out[index - 1]!.from ?? Infinity) < at)) index -= 1;
-    if (index === 0) index = out.findIndex(({ from }) => from !== undefined);
-    out.splice(index < 0 ? out.length : index, 0, { value: entry, from: at });
+    if (places[at] === null) {
+      const sentToo = storedPlace(entry) === undefined ? unnamed.has(spelled(entry)) : sentIdentities.has(identityOf(entry));
+      if (!sentToo) {
+        const group = kept.get(behind);
+        if (group) group.push(entry);
+        else kept.set(behind, [entry]);
+      }
+    }
+    behind = Math.max(behind, lastFrom.get(at) ?? -1);
   });
-  return out.map(({ value }) => value);
+  return [...(kept.get(-1) ?? []), ...out.flatMap((entry, index) => [entry, ...(kept.get(index) ?? [])])];
 }
 
 function restoreValue(incoming: unknown, stored: unknown, served: unknown): unknown {
@@ -405,13 +429,14 @@ function withinAnswer(stored: unknown, masked: unknown, served: unknown, sent: u
   if (Array.isArray(stored) && Array.isArray(masked) && Array.isArray(served) && Array.isArray(sent)) {
     const maskedAt = lineUp(stored, masked);
     const servedAt = lineUp(masked, served);
+    // An entry is sent under its identity, or spelled as its own door serves it.
+    const keyOf = (entry: unknown): string => identityOf(entry) ?? `=${spelled(entry)}`;
+    const sentBy = new Map(sent.map((entry) => [keyOf(entry), entry]));
     return stored.map((entry, index) => {
       const at = maskedAt[index];
       if (typeof at !== 'number') return entry;
       const place = servedAt[at];
-      const identity = identityOf(entry);
-      const match = sent.find((other) =>
-        (identity !== undefined && identityOf(other) === identity) || same(other, masked[at]));
+      const match = sentBy.get(keyOf(masked[at]));
       return withinAnswer(entry, masked[at], typeof place === 'number' ? served[place] : undefined, match);
     });
   }
@@ -451,9 +476,9 @@ function elementsById(item: unknown): Map<string, Dict> {
 function restoreMoved(item: unknown, stored: unknown, served: unknown): unknown {
   const storedBy = elementsById(stored);
   const servedBy = elementsById(served);
-  const withheldFrom = [...storedBy.keys()].filter((address) =>
-    servedBy.has(address) && !same(storedBy.get(address), servedBy.get(address)));
-  if (withheldFrom.length === 0) return item;
+  const withheldFrom = new Set([...storedBy.keys()].filter((address) =>
+    servedBy.has(address) && !same(storedBy.get(address), servedBy.get(address))));
+  if (withheldFrom.size === 0) return item;
   const itemBy = elementsById(item);
   const visit = (node: unknown): unknown => {
     if (Array.isArray(node)) return node.map(visit);
@@ -463,7 +488,7 @@ function restoreMoved(item: unknown, stored: unknown, served: unknown): unknown 
       out[key] = Array.isArray(value)
         ? value.map((element) => {
           const address = isDict(element) ? `${key}:${String(element.id)}` : '';
-          return visit(withheldFrom.includes(address) && itemBy.has(address)
+          return visit(withheldFrom.has(address) && itemBy.has(address)
             ? restoreValue(element, storedBy.get(address), servedBy.get(address))
             : element);
         })
