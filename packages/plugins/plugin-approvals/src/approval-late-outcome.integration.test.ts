@@ -95,6 +95,10 @@ const FLOWS = [
   ...[['revisable', true], ['revisable_keep', false]].map(([name, restorePriorValues]) => flow(name as string, [step('only', 'approval_status', { restorePriorValues }), REVISE], [
     ...decided('only'), edge('only', 'revise', 'revise'), edge('revise', 'only', 'resubmit', 'back'),
   ])),
+  flow('two_in_a_row', [step('first', 'approval_status'), step('second', 'approval_status')], [
+    edge('start', 'first'), edge('first', 'second', 'approve'), { ...edge('first', 'end', 'reject'), id: 'first_reject' },
+    edge('second', 'end', 'approve'), { ...edge('second', 'end', 'reject'), id: 'second_reject' },
+  ]),
   flow('two_waiting', [step('first', 'approval_status'), { id: 'hold', type: 'hold', label: 'Hold' }, step('second', 'approval_status'), REVISE], [
     edge('start', 'first'), edge('first', 'hold', 'approve'), { ...edge('first', 'end', 'reject'), id: 'first_reject' }, edge('hold', 'second'),
     edge('second', 'end', 'approve'), { ...edge('second', 'end', 'reject'), id: 'second_reject' },
@@ -121,6 +125,8 @@ const logged: string[] = [];
 let refuseOpening = false;
 /** The app refuses that the status field takes this value. */
 let refusedStatus: string | undefined;
+/** The code its refusal carries. */
+let refusedAs: string | undefined;
 /** Runs in the node `slow`, on the way to a write of the flow itself. */
 let meanwhile: () => Promise<void> = async () => undefined;
 
@@ -170,7 +176,7 @@ beforeAll(async () => {
   bindApprovalLockHook(ql as any, logger);
   ql.registerHook('beforeUpdate', async (ctx: any) => {
     if (refuseOpening && ctx.input?.data?.approval_status === 'pending') throw new Error('the app refuses it');
-    if (refusedStatus !== undefined && ctx.input?.data?.approval_status === refusedStatus) throw new Error('the app refuses it');
+    if (refusedStatus !== undefined && ctx.input?.data?.approval_status === refusedStatus) throw Object.assign(new Error('the app refuses it'), refusedAs && { code: refusedAs });
   }, { packageId: 'approvals-test' } as any);
   for (const f of FLOWS) automation.registerFlow(f.name, f as any);
 }, 60_000);
@@ -682,6 +688,161 @@ describe.each(['crm_invoice', 'crm_invoice_plain'])('an approval on %s that ends
     try { await (svc as any).judgeApprovalAfterDoor((await requestsOn(id)).at(-1), 'the test'); } finally { refusedStatus = undefined; }
     expect(await marks(id)).toEqual([false, true]);
     expect(await recordOf(object, id)).toMatchObject({ approval_status: 'approved', amount: 500 });
+
+    // Tried again once the app refuses it no more.
+    await svc.reconcileMarkedApprovals();
+
+    expect(await recordOf(object, id)).toMatchObject({ approval_status: 'approved', amount: 500 });
+    expect(await marks(id)).toEqual([false, false]);
+    expect(await edit(object, id, 950)).toBe('refused');
+  });
+
+  it('is put back again where the app refused the status it leaves and no other outcome landed', async () => {
+    const id = await record(object);
+    await withoutDoor(() => approved('two_steps', object, id, 900));
+    const [request] = await requestsOn(id);
+    const left = object === 'crm_invoice' ? 'recalled' : 'draft';
+    refusedStatus = left;
+    try { await (svc as any).judgeApprovalAfterDoor(request, 'the test'); } finally { refusedStatus = undefined; }
+    expect(await recordOf(object, id)).toMatchObject({ approval_status: 'pending', amount: 100 });
+    expect(await marks(id)).toEqual([true]);
+
+    await svc.reconcileMarkedApprovals();
+
+    expect(await recordOf(object, id)).toMatchObject({ approval_status: left, amount: 100 });
+    expect(await marks(id)).toEqual([false]);
+  });
+
+  /** Keep the mark of `request` where it is to be cleared, as where the process stops before it. */
+  async function withoutClearing(request: any, fn: () => Promise<unknown>): Promise<void> {
+    const clear = (svc as any).clearMarks;
+    (svc as any).clearMarks = async function kept(this: unknown, rows: any[]) { return clear.call(this, rows.filter((r) => String(r.id) !== String(request.id))); };
+    try { await fn(); } finally { (svc as any).clearMarks = clear; }
+  }
+
+  it.each(['approve', 'reject'] as const)('leaves the record to an older outcome (%s) that landed after the process stopped with its put-back made and its mark not cleared', async (decision) => {
+    const id = await record(object);
+    await withoutDoor(() => approved('one_step', object, id, 500, decision));
+    await withoutDoor(() => approved('two_steps', object, id, 900));
+    const [older, newer] = await requestsOn(id);
+    await withoutClearing(newer, () => (svc as any).judgeApprovalAfterDoor(newer, 'the test'));
+    const landed = await recordOf(object, id);
+    expect(landed.approval_status).toBe(older.status);
+    expect(await marks(id)).toEqual([false, true]);
+
+    await svc.reconcileMarkedApprovals();
+
+    expect(await recordOf(object, id)).toMatchObject({ approval_status: older.status, amount: landed.amount });
+    expect(await marks(id)).toEqual([false, false]);
+  });
+
+  it('leaves the record to an older outcome that landed where the field read that status before', async () => {
+    const id = await due();
+    await withoutDoor(() => approved('two_steps', object, id, 900));
+    // As a step decided before the object closed on the field leaves it.
+    await ql.update(object, { id, approval_status: 'approved' }, { context: SYS });
+    const [older, newer] = await requestsOn(id);
+    await withoutClearing(newer, () => (svc as any).judgeApproval(newer, 'the test'));
+    expect(await marks(id)).toEqual([true, true]);
+    await (svc as any).judgeApproval(older, 'the test');
+    expect(await recordOf(object, id)).toMatchObject({ approval_status: 'approved', amount: 500 });
+
+    await svc.reconcileMarkedApprovals();
+
+    expect(await recordOf(object, id)).toMatchObject({ approval_status: 'approved', amount: 500 });
+    expect(await marks(id)).toEqual([false, false]);
+  });
+
+  it('is abandoned by two processes at once: an outcome that lands once the first has put it back stands', async () => {
+    const id = await due();
+    await withoutDoor(() => approved('two_steps', object, id, 900));
+    const [, newer] = await requestsOn(id);
+    const abandon = (svc as any).abandonApproval;
+    let first: unknown;
+    (svc as any).abandonApproval = async function second(this: unknown, ...args: unknown[]) {
+      (svc as any).abandonApproval = abandon;
+      first = await (svc as any).judgeApprovalAfterDoor(newer, 'another process');
+      return abandon.apply(this, args);
+    };
+    try { await (svc as any).judgeApproval(newer, 'the test'); } finally { (svc as any).abandonApproval = abandon; }
+    expect(first).toBe('abandoned');
+
+    expect(await recordOf(object, id)).toMatchObject({ approval_status: 'approved', amount: 500 });
+    await svc.reconcileMarkedApprovals();
+    expect(await recordOf(object, id)).toMatchObject({ approval_status: 'approved', amount: 500 });
+    expect(await marks(id)).toEqual([false, false]);
+  });
+
+  it.each(['before it reads the field', 'before it writes the field'])('is abandoned by two processes at once, where the outcome lands in the slower one %s', async (when) => {
+    const id = await due();
+    await withoutDoor(() => approved('two_steps', object, id, 900));
+    const [, newer] = await requestsOn(id);
+    const at = when === 'before it reads the field' ? 'leftToOtherApprovals' : 'abandonedSnapshot';
+    const step = (svc as any)[at];
+    (svc as any)[at] = async function slower(this: unknown, ...args: unknown[]) {
+      (svc as any)[at] = step;
+      const answer = await step.apply(this, args);
+      await (svc as any).judgeApprovalAfterDoor(newer, 'another process');
+      return answer;
+    };
+    try { await (svc as any).judgeApproval(newer, 'the test'); } finally { (svc as any)[at] = step; }
+
+    expect(await recordOf(object, id)).toMatchObject({ approval_status: 'approved', amount: 500 });
+    await svc.reconcileMarkedApprovals();
+    expect(await recordOf(object, id)).toMatchObject({ approval_status: 'approved', amount: 500 });
+    expect(await marks(id)).toEqual([false, false]);
+  });
+
+  it('is abandoned by two processes at once: its request says once what the status was put back to', async () => {
+    const id = await due();
+    await withoutDoor(() => approved('two_steps', object, id, 900));
+    const [, newer] = await requestsOn(id);
+    const mirror = (svc as any).mirrorStatusField;
+    (svc as any).mirrorStatusField = async function slower(this: unknown, ...args: unknown[]) {
+      (svc as any).mirrorStatusField = mirror;
+      const answer = await mirror.apply(this, args);
+      await (svc as any).judgeApprovalAfterDoor(newer, 'another process');
+      return answer;
+    };
+    try { await (svc as any).judgeApproval(newer, 'the test'); } finally { (svc as any).mirrorStatusField = mirror; }
+
+    expect(await recordOf(object, id)).toMatchObject({ approval_status: 'approved', amount: 500 });
+    const lines = (await ql.find('sys_approval_action', { where: { request_id: newer.id, action: 'comment' }, context: SYS }) as any[])
+      .map((l) => l.comment).filter((c: string) => c.includes('did not go on'));
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).not.toContain("'approved'");
+  });
+
+  it('is over for an older outcome where the app refuses the status as a conflict', async () => {
+    const id = await due();
+    await withoutDoor(() => approved('two_steps', object, id, 900));
+    const newer = (await requestsOn(id)).at(-1);
+    refusedStatus = object === 'crm_invoice' ? 'recalled' : 'pending';
+    refusedAs = 'CONCURRENT_UPDATE';
+    try { await (svc as any).judgeApprovalAfterDoor(newer, 'the test'); } finally { refusedStatus = refusedAs = undefined; }
+
+    expect(await marks(id)).toEqual([false, true]);
+    expect(await recordOf(object, id)).toMatchObject({ approval_status: 'approved', amount: 500 });
+    expect(await lastLine(newer.id)).toContain('could not be');
+  });
+
+  it('is put back by one of two reconcilers: the slower one writes nothing over an outcome that landed since', async () => {
+    const id = await due();
+    await approved('two_in_a_row', object, id, 900);
+    expect((await requestsOn(id)).map((r) => r.status)).toEqual(['approved', 'approved', 'pending']);
+    await closedOnly(id, recall);
+    await aged(id);
+    const finish = (svc as any).finishPutBack;
+    (svc as any).finishPutBack = async function slower(this: unknown, ...args: unknown[]) {
+      (svc as any).finishPutBack = finish;
+      await svc.reconcileMarkedApprovals();
+      expect(await recordOf(object, id)).toMatchObject({ approval_status: 'approved', amount: 500 });
+      return finish.apply(this, args);
+    };
+    try { await svc.reconcileMarkedApprovals(); } finally { (svc as any).finishPutBack = finish; }
+
+    expect(await recordOf(object, id)).toMatchObject({ approval_status: 'approved', amount: 500 });
+    expect(await marks(id)).not.toContain(true);
   });
 
   it('is no abandoned approval where its record is deleted before it was put back', async () => {
@@ -748,6 +909,19 @@ describe('a request sent back whose run is gone, while an older outcome waits', 
 
     expect(await recordOf(object, id)).toMatchObject({ approval_status: 'approved', amount: 500 });
     expect(await marks(id)).toEqual([false, false]);
+  });
+
+  it('is closed where its run was cancelled, however many requests were sent back since', async () => {
+    const { id, run } = await waiting(true);
+    const others = Array.from({ length: 500 }, (_, i) => ({
+      id: `areq_later_${i}`, object_name: 'crm_memo', record_id: `later_${i}`, status: 'returned', process_name: 'later', organization_id: ORG,
+    }));
+    await ql.insert('sys_approval_request', others as any, { context: SYS });
+    try { expect(await sweeps(id, run, 1, { status: 'cancelled' })).toBe('recalled'); } finally {
+      await ql.delete('sys_approval_request', { where: { process_name: 'later' }, multi: true, context: SYS } as any);
+    }
+
+    expect(await recordOf(object, id)).toMatchObject({ approval_status: 'approved', amount: 500 });
   });
 
   it('is closed where the run that carries its approval is gone', async () => {

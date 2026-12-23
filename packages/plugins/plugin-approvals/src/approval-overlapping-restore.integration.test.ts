@@ -10,7 +10,8 @@
  * `the rule` runs seeded random orders of up to three approvals, some with the
  * restore switched off on their nodes and some opened before requests recorded
  * what they read, some whose own flow writes on the record between two steps,
- * and some judged by another process before their end was put back, and checks
+ * some judged by another process before their end was put back, and some whose
+ * put-back is tried again or made by two reconcilers, and checks
  * the record against a model of that rule. `OVERLAP_SEQUENCES` and
  * `OVERLAP_SEED` run more, or others; a failure names its sequence.
  *
@@ -127,6 +128,10 @@ let records = 0;
 let refuseOpening = false;
 /** The node between the two steps fails. */
 let failBetween = false;
+/** The requests whose abandoned approval is put back in part: the app refuses the status, or the process stops with the marks still there. */
+const putBackInPart = new Map<string, 'refused' | 'marked'>();
+/** The app refuses the status an abandoned approval leaves. */
+let refuseLeft = false;
 
 beforeAll(async () => {
   dir = mkdtempSync(join(tmpdir(), 'approval-overlap-'));
@@ -159,6 +164,14 @@ beforeAll(async () => {
   svc.attachMessaging({ emit: async () => {} } as any);
   svc.attachAutomation(automation as any);
   registerApprovalNode(automation as any, svc, logger);
+  const { abandonApproval, clearMarks } = svc as any;
+  (svc as any).abandonApproval = async function inPart(this: any, latest: any, ...rest: unknown[]) {
+    const how = putBackInPart.get(String(latest.id));
+    putBackInPart.delete(String(latest.id));
+    refuseLeft = how === 'refused';
+    if (how === 'marked') this.clearMarks = async () => undefined;
+    try { return await abandonApproval.call(this, latest, ...rest); } finally { refuseLeft = false; this.clearMarks = clearMarks; }
+  };
   (automation as any).registerNodeExecutor({
     type: 'boom', descriptor: { type: 'boom', supportsPause: false },
     async execute() { throw new Error('the node failed'); },
@@ -173,6 +186,7 @@ beforeAll(async () => {
   });
   ql.registerHook('beforeUpdate', async (ctx: any) => {
     if (refuseOpening && ctx.input?.data?.approval_status === 'pending') throw new Error('the app refuses it');
+    if (refuseLeft && ctx.input?.data?.approval_status === 'recalled') throw new Error('the app refuses it');
   }, { packageId: 'approvals-test' } as any);
   for (const f of FLOWS) automation.registerFlow(f.name, f as any);
 }, 60_000);
@@ -239,6 +253,21 @@ const DOORS = [
   },
 ];
 
+/** Close a request with `close`, stop before the record is put back, and let two reconcilers finish it past the age bound, one inside the other. */
+async function finishedByTwo(request: string, close: () => Promise<void>): Promise<void> {
+  const { syncApproverIndex: sync, finishPutBack: finish } = svc as any;
+  (svc as any).syncApproverIndex = async () => { throw new Error('the process stopped'); };
+  try { await close().catch(() => undefined); } finally { (svc as any).syncApproverIndex = sync; }
+  const past = new Date(Date.now() - 2 * RECONCILER_AGE_BOUND_MS).toISOString();
+  await ql.update('sys_approval_request', { id: request, unjudged_since: past }, { context: SYS });
+  (svc as any).finishPutBack = async function slower(this: unknown, ...args: unknown[]) {
+    (svc as any).finishPutBack = finish;
+    await svc.reconcileMarkedApprovals();
+    return finish.apply(this, args);
+  };
+  try { await svc.reconcileMarkedApprovals(); } finally { (svc as any).finishPutBack = finish; }
+}
+
 /** Run `fn`, and judge every approval as another process would, before the record is put back in it. */
 async function withJudgementBetween(fn: () => Promise<void>): Promise<void> {
   const putBack = (svc as any).restoreAt;
@@ -292,10 +321,13 @@ interface Running extends Readings {
   due?: 'approved' | 'rejected' | 'recalled';
   /** What the record held as it was last sent back. */
   sentBackOn?: Values;
+  /** Its put-back is made in part, and then: what the status read as it was, for the next one to tell. */
+  inPart?: 'refused' | 'marked';
+  again?: { reads: string };
 }
 
 /** One field changed, by an approval's own save, and in the open revise windows of others. */
-interface Change { field: string; before: unknown; by?: Running; windows: Set<Running>; notSubmitted: Set<Running> }
+interface Change { at: number; field: string; before: unknown; by?: Running; windows: Set<Running>; notSubmitted: Set<Running> }
 
 type Move = [what: string, approval?: Running];
 
@@ -356,6 +388,7 @@ class Sequence {
       const alone = open.length === 1 && !last;
       add(alone ? 0 : 1, 'recall', pending);
       add(!alone && watched(pending) ? 1 : 0, this.pick(2) ? 'recallWatched' : 'sweepWatched', pending);
+      add(!alone && watched(pending) ? 1 : 0, this.pick(2) ? 'recallByTwo' : 'sweepByTwo', pending);
       add(alone ? 0 : 1, 'reject', pending);
       add(alone && !pending.twoSteps ? 0 : 1, 'approve', pending);
       add(alone ? 0 : 1, 'sweep', pending);
@@ -365,7 +398,7 @@ class Sequence {
       return out;
     }
     for (const a of open) if (a.state === 'waiting' && !a.due) { add(2, 'continue', a); add(1, 'abandon', a); }
-    if (this.closes && this.approvals.some((a) => a.due)) add(1, 'judge');
+    if (this.closes && this.approvals.some((a) => a.due || a.again)) add(this.approvals.some((a) => a.again) ? 3 : 1, 'judge');
     if (last) return out;
     add(this.approvals.length < 3 ? 5 : 0, 'open');
     // An approval that stopped reads as approved until it is judged, so a save in another's window counts from there.
@@ -394,7 +427,7 @@ class Sequence {
     for (const field of Object.keys(before)) {
       if (before[field] === after[field]) continue;
       this.changes.push({
-        field, before: before[field], by, windows: new Set(windows), notSubmitted: new Set(windows.filter((a) => a.spansAnApproval)),
+        at: this.at, field, before: before[field], by, windows: new Set(windows), notSubmitted: new Set(windows.filter((a) => a.spansAnApproval)),
       });
     }
   }
@@ -407,12 +440,16 @@ class Sequence {
     a.spansAnApproval = false;
   }
 
-  /** The rule: the record as `a` ends without approving, once no approval is open. */
+  /**
+   * The rule: the record as `a` ends without approving, once no approval is open. One that stopped between two steps and is not
+   * judged yet reads as approved: what was changed before it opened goes back as it is judged.
+   */
   private afterTheLast(a: Running, now: Values): Values {
     const ending = new Set([...this.left, a].filter((one) => one.restores));
     const out = { ...now };
+    const stopped = Math.max(-1, ...this.approvals.filter((one) => one !== a && one.due === 'recalled').map((one) => one.opened.at(-1)!));
     for (const field of Object.keys(now)) {
-      const first = this.changes.find((c) => c.field === field
+      const first = this.changes.find((c) => c.field === field && c.at > stopped
         && ((c.by && ending.has(c.by)) || [...c.windows].some((one) => ending.has(one) && !c.notSubmitted.has(one))));
       if (first) out[field] = first.before;
     }
@@ -449,28 +486,37 @@ class Sequence {
     return this.approvals.some((n) => n !== a && !n.noDecision && n.opened.at(-1)! > a.opened.at(-1)!);
   }
 
-  /** The outcomes that are due, on a record that reads `now`; what it reads then. A door judges the newest first. */
-  private land(now: Values): Values {
-    return [...this.approvals].sort((x, y) => y.opened.at(-1)! - x.opened.at(-1)!).reduce((out, a) => this.landOne(a, out) ?? out, now);
+  /** The outcomes that are due, on a record that reads `now`; what it reads then. A door judges the newest first, and not the one it closed again. */
+  private land(now: Values, but?: Running): Values {
+    return this.approvals.filter((a) => a !== but).sort((x, y) => y.opened.at(-1)! - x.opened.at(-1)!).reduce((out, a) => this.landOne(a, out) ?? out, now);
   }
 
   /** The reconciler's pass: the oldest mark first, and after each that is over the others, as at a door. */
   private reconcile(now: Values): Values {
     return [...this.approvals].sort((x, y) => x.opened.at(-1)! - y.opened.at(-1)!).reduce((out, a) => {
       const landed = this.landOne(a, out);
-      return landed ? this.land(landed) : out;
+      return landed ? this.land(landed, a) : out;
     }, now);
   }
 
   /** The record once the outcome of `a` landed, `undefined` where none is due, or it waits for a newer approval. */
   private landOne(a: Running, now: Values): Values | undefined {
     let out = now;
+    const open = this.approvals.some((n) => n !== a && n.state !== 'ended' && !n.due);
+    if (a.again) {
+      // Tried again: the status only, where nobody wrote it since.
+      if (this.status === a.again.reads && !this.statusLeft(a) && !open) this.write(a, 'recalled');
+      a.again = undefined;
+      return out;
+    }
     const waits = this.approvals.some((n) => n !== a && (n.due || n.state !== 'ended') && n.opened.at(-1)! > a.opened.at(-1)!);
     if (!a.due || (waits && a.due !== 'recalled')) return undefined;
     const lands = a.due === 'recalled' || this.onlyApproved(a, out);
     // An abandoned approval leaves the field to any other that is open.
-    const kept = this.statusLeft(a) || (a.due === 'recalled' && this.approvals.some((n) => n !== a && n.state !== 'ended' && !n.due));
-    if (!kept) this.write(a, lands ? a.due : 'recalled');
+    const kept = this.statusLeft(a) || (a.due === 'recalled' && open);
+    if (!kept && a.inPart !== 'refused') this.write(a, lands ? a.due : 'recalled');
+    if (a.inPart === 'marked' || (a.inPart && !kept)) a.again = { reads: this.status };
+    a.inPart = undefined;
     if (a.due === 'recalled') {
       Object.assign(a, { state: 'ended', noDecision: true, endedAt: this.at });
       const moved = Object.keys(out).filter((field) => out[field] !== a.openedOn![field]);
@@ -511,6 +557,7 @@ class Sequence {
   private async make([what, a]: Move): Promise<void> {
     const before = await this.held();
     let now = before;
+    let putBackInPartOf: string | undefined;
     /** The door judges what waited for this approval too. */
     let judges = false;
     const pendingRequest = async () => (await requestsOn(this.id)).find((r) => r.status === 'pending');
@@ -579,15 +626,19 @@ class Sequence {
       Object.assign(a!, { noDecision: true, endedAt: this.at });
     } else if (what === 'stop' || what === 'stopLate') {
       // Approved at its first step, and the run fails before the second.
+      const inPart = ([undefined, 'refused', 'marked'] as const)[this.pick(3)];
+      if (inPart) putBackInPart.set(a!.request, inPart);
+      a!.inPart = putBackInPartOf = inPart;
       const stop = () => act(a!.request, 'approve').catch(() => undefined);
       failBetween = true;
       try { await (what === 'stop' ? stop() : withoutDoor(async () => { await stop(); })); } finally { failBetween = false; }
       Object.assign(a!, { state: 'waiting', due: 'recalled' });
       judges = what === 'stop';
     } else {
-      const how = what.replace(/Late|Watched/, '') as Ends | 'sweep';
+      const how = what.replace(/Late|Watched|ByTwo/, '') as Ends | 'sweep';
       const late = what.endsWith('Late');
-      const watch = what.endsWith('Watched') ? withJudgementBetween : (fn: () => Promise<void>) => fn();
+      const watch = what.endsWith('Watched') ? withJudgementBetween
+        : what.endsWith('ByTwo') ? (fn: () => Promise<void>) => finishedByTwo(a!.request, fn) : (fn: () => Promise<void>) => fn();
       const first = a!.twoSteps && a!.step !== 2;
       if (how === 'sweep') {
         await automation.cancelRun(a!.run, 'an operator').catch(() => undefined);
@@ -628,7 +679,7 @@ class Sequence {
     await new Promise((r) => setTimeout(r, 3));
     const after = await this.held();
     const { approval_status: status } = await recordOf(this.object, this.id);
-    this.log.push(`${what}${a ? ` ${this.approvals.indexOf(a) + 1}${a.restores ? '' : ' (keeps)'}` : ''} -> ${Object.values(after).join('/')} ${status}`);
+    this.log.push(`${what}${what.startsWith('stop') && putBackInPartOf ? ` (${putBackInPartOf})` : ''}${a ? ` ${this.approvals.indexOf(a) + 1}${a.restores ? '' : ' (keeps)'}` : ''} -> ${Object.values(after).join('/')} ${status}`);
     if (ended) {
       now = { ...this.afterTheLast(a!, before), ...Object.fromEntries(moved.map((field) => [field, before[field]])) };
       if (this.approvals.some((one) => one.state === 'pending')) expect(after, this.log.join(' | ')).toEqual(before);

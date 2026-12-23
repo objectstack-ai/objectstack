@@ -81,7 +81,7 @@ async function approvalsBeside(host: OverlapHost, request: Row, since?: unknown)
     },
     fields: [
       'id', 'status', 'flow_run_id', 'root_run_id', 'created_at', 'completed_at', 'unjudged_since', 'node_config_json',
-      'payload_json', HELD_READINGS_COLUMN,
+      'updated_at', 'payload_json', HELD_READINGS_COLUMN,
     ],
     orderBy: [{ field: 'created_at', order: 'desc' }], limit: RECORD_SCAN_LIMIT, context: host.systemContext,
   });
@@ -128,6 +128,43 @@ export async function leftToOthers(host: OverlapHost, request: Row, firstOpenedA
     if (field && !left.statusFields.has(field)) left.statusFields.set(field, String(r.id));
   }
   return left;
+}
+
+/** What the status field reads as an approval that ended with no decision is put back. */
+export interface PutBackGround {
+  /** The value of the field. The write that puts it back lands only while it still reads this. */
+  held: unknown;
+  /** The outcome of another approval landed on it since: not this one's to write. */
+  taken: boolean;
+  /** The put-back was made once already; what is left of it is tried again. */
+  again: boolean;
+  /** Another approval's outcome is on its way to the record, or landed there since the put-back was made once. */
+  beside: boolean;
+}
+
+/**
+ * What `field` reads as the abandoned approval of `request` is put back, and
+ * whose it is. Once a put-back was noted (`put_back_at`, beside what the field
+ * read then, `left`) an older outcome waits no longer, so the field is another's
+ * where it reads something else, or where it reads the outcome of another
+ * approval that landed since. The field is read first and the request last:
+ * an outcome that lands in between has changed the field, or shows here.
+ */
+export async function putBackGround(host: OverlapHost, request: Row, field: string): Promise<PutBackGround> {
+  const rows = await host.engine.find(String(request.object_name), {
+    where: { id: request.record_id }, fields: ['id', field], limit: 1, context: host.systemContext,
+  });
+  const held = (Array.isArray(rows) ? rows[0] : undefined)?.[field] ?? null;
+  const { others } = await approvalsBeside(host, request);
+  const stored = await host.engine.find('sys_approval_request', {
+    where: { id: request.id }, fields: ['id', 'node_config_json'], limit: 1, context: host.systemContext,
+  });
+  const note = parseJson<Row>((Array.isArray(stored) ? stored[0] : undefined)?.node_config_json, {})?.[ABANDONED_KEY];
+  const again = note?.put_back_at != null;
+  const outcomes = others.filter((a) => !a.open && !a.endedWithNoDecision
+    && (a.requests.some(isMarked) || (again && timeOf(a.newest.updated_at) >= timeOf(note.put_back_at))));
+  const reads = outcomes.some((a) => statusFieldOf(a.newest) === field && sameHeldValue(a.newest.status, held));
+  return { held, again, beside: outcomes.length > 0, taken: reads || (again && 'left' in note && !sameHeldValue(note.left, held)) };
 }
 
 /** Why an outcome does not land on what the record holds. */

@@ -233,6 +233,7 @@ import {
   heldReadingsAtOpening,
   heldReadingsAtSendBack,
   heldReadingsAtWindowClose,
+  sameHeldValue,
   storedHeldReadings,
 } from './approval-service/held-readings-store.js';
 import { ApprovalActors } from './approval-service/approval-actors.js';
@@ -241,7 +242,7 @@ import { ApproverResolver } from './approval-service/approver-resolver.js';
 import { ApprovalRuns } from './approval-service/approval-runs.js';
 import { ApprovalDisplay } from './approval-service/approval-display.js';
 import { ApprovalNotifier } from './approval-service/approval-notifier.js';
-import { leftToOthers, snapshotBeforeOverlap, unapprovedChange, type LeftToOthers } from './approval-service/late-outcome.js';
+import { leftToOthers, putBackGround, snapshotBeforeOverlap, unapprovedChange, type LeftToOthers } from './approval-service/late-outcome.js';
 import {
   restoreFieldsOfOutcome,
   restoreOutcomeNarrowedTo,
@@ -1140,9 +1141,15 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         actorId ? await this.attributedMirrorContext(object, recordId, actorId, requestOrg) : SYSTEM_CTX,
         agentChain,
       );
-      await this.engine.update(object, { id: recordId, [field]: value }, { context });
+      // An `expect` compares scalars: a multi-value field is written as before.
+      const held = about?.held && !Array.isArray(about.held.value) ? { expect: { [field]: about.held.value as string | null } } : {};
+      await this.engine.update(object, { id: recordId, [field]: value }, { ...held, context });
       return undefined;
     } catch (err: any) {
+      // The write's own `expect`, not a refusal of the app that carries the same code.
+      if (about?.held && err?.code === 'CONCURRENT_UPDATE' && !(await this.stillReads(object, recordId, field, about.held.value))) {
+        return { refused: err, message: String(err.message), moved: true };
+      }
       if (about && this.closesOnApprovalOutcome(object, field)) {
         const refusal: MirrorRefusal = { refused: err, message: String(err?.message ?? err) };
         if (!about.opening) {
@@ -1152,6 +1159,16 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       }
       this.logger?.warn?.(`[approvals] mirrorStatusField failed: ${err?.message ?? err}`);
       return undefined;
+    }
+  }
+
+  /** Whether the record's `field` reads `value` still. A record that is gone, or cannot be read, does not. */
+  private async stillReads(object: string, recordId: string, field: string, value: unknown): Promise<boolean> {
+    try {
+      const rows = await this.engine.find(object, { where: { id: recordId }, fields: ['id', field], limit: 1, context: SYSTEM_CTX });
+      return Array.isArray(rows) && rows.length > 0 && sameHeldValue(rows[0][field], value);
+    } catch {
+      return false;
     }
   }
 
@@ -1350,7 +1367,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         if (isMarked(latest)) {
           const at = new Date(latest.unjudged_since).getTime();
           if (opts?.ageBoundMs == null || !(this.clock.now().getTime() - at >= opts.ageBoundMs)) return 'in_progress';
-          await this.finishPutBack(latest);
+          if (!(await this.finishPutBack(latest))) return 'in_progress';
         }
         await this.clearMarks(marked);
         return isMarked(latest) ? 'ended' : 'judged';
@@ -1462,7 +1479,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         }
         return 'finished';
       }
-      await this.abandonApproval(latest, marked, field!, why, left);
+      if (!(await this.abandonApproval(latest, marked, field!, why, left))) return 'in_progress';
       // [ruling B2] The run parked at the decided step is cancelled, with the
       // runs that wait on it, so that nothing resumes the approval on a
       // record that was put back.
@@ -2237,9 +2254,19 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * Put the record back for `latest`, a request that was closed with no
    * decision by a process that stopped before it did: the status, unless a
    * newer approval has the field, and the values, as that close would have
-   * ({@link recall}, {@link abandonForDeadRun}). Nothing is put back twice.
+   * ({@link recall}, {@link abandonForDeadRun}). Nothing is put back twice: it
+   * takes the mark over first, and answers `false`, with nothing written, where
+   * another process did.
    */
-  private async finishPutBack(latest: any): Promise<void> {
+  private async finishPutBack(latest: any): Promise<boolean> {
+    try {
+      await this.engine.update('sys_approval_request', { id: latest.id, unjudged_since: this.clock.now().toISOString() }, {
+        expect: { unjudged_since: latest.unjudged_since }, context: SYSTEM_CTX,
+      });
+    } catch (err: any) {
+      if (err?.code === 'CONCURRENT_UPDATE') return false;
+      throw err;
+    }
     const left = await this.leftToOtherApprovals(latest);
     const field = parseJson<ApprovalNodeConfig>(latest.node_config_json, { approvers: [] } as any).approvalStatusField;
     const agentChain = requestAgentChain(latest);
@@ -2257,6 +2284,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     this.logger?.warn?.('[approvals] the reconciler put back a record that a close with no decision had left as it was', {
       request: latest.id, object: latest.object_name, record: latest.record_id,
     });
+    return true;
   }
 
   /**
@@ -2328,9 +2356,13 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    *
    * The marks are cleared where the put-back landed or nothing was to be
    * written; a put-back a rule or a hook of the app refused is reported by the
-   * mirror and leaves them, for the reconciler to try again.
+   * mirror and leaves them, for the reconciler to try again. An older outcome
+   * waits for the first put-back only, so one that is tried again leaves the
+   * record to an outcome that landed since ({@link putBackGround}), and the
+   * marks go. Answers `false` where the status field was written meanwhile:
+   * the marks stay, and the reconciler reads it anew.
    */
-  private async abandonApproval(latest: any, marked: readonly any[], field: string, why: string, left: LeftToOthers): Promise<void> {
+  private async abandonApproval(latest: any, marked: readonly any[], field: string, why: string, left: LeftToOthers): Promise<boolean> {
     const now = this.clock.now().toISOString();
     const object = String(latest.object_name);
     const recordId = String(latest.record_id);
@@ -2338,11 +2370,15 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     const step = latest.flow_node_id ?? latest.current_step ?? null;
     const newerOnField = left.statusFields.get(field);
 
-    const snapshot = parseJson<Record<string, unknown>>(latest.node_config_json, {});
-    await this.engine.update('sys_approval_request', {
-      id: latest.id, updated_at: now,
-      node_config_json: JSON.stringify({ ...snapshot, [ABANDONED_KEY]: { at: now, reason: why } }),
-    }, { context: SYSTEM_CTX });
+    const ground = await putBackGround({ engine: this.engine, systemContext: SYSTEM_CTX }, latest, field);
+    if (ground.again && ground.taken) {
+      this.logger?.info?.(`[approvals] the put-back of ${object}/${recordId} was not tried again: the outcome of another approval is on the record since`, {
+        request: latest.id, object, record: recordId, field, value: ground.held,
+      });
+      await this.clearMarks(marked);
+      return true;
+    }
+    if (!(await this.noteAbandoned(latest, (note) => (note ? undefined : { at: now, reason: why })))) return false;
 
     let other: any;
     try {
@@ -2376,23 +2412,28 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
 
     let refusal: MirrorRefusal | undefined;
     let status: string;
+    /** What the status field is left at. */
+    let reads: unknown = ground.held;
     if (other) {
       status = `The record's ${field} was left as it is: the request '${String(other.id)}' of another approval is open on it.`;
     } else if (newerOnField) {
       status = `The record's ${field} was left as it is: the request '${newerOnField}' of another approval was decided on the record since.`;
+    } else if (ground.taken) {
+      status = `The record's ${field} was left as it is: it reads the outcome of another approval.`;
     } else {
       refusal = await this.mirrorStatusField(
         object, recordId, field, 'recalled', null, org, requestAgentChain(latest),
-        await this.abandonedSnapshot(latest, field), { request: latest, step },
+        await this.abandonedSnapshot(latest, field), { request: latest, step, held: { value: ground.held } },
       );
+      if (refusal?.moved) return false;
       if (refusal) {
         status = `The record's ${field} could not be put back: ${refusal.message}`;
       } else {
-        let value: unknown;
         try {
           const rows = await this.engine.find(object, { where: { id: recordId }, fields: ['id', field], limit: 1, context: SYSTEM_CTX });
-          value = Array.isArray(rows) ? rows[0]?.[field] : undefined;
-        } catch { value = undefined; }
+          reads = Array.isArray(rows) ? rows[0]?.[field] : undefined;
+        } catch { reads = undefined; }
+        const value = reads;
         status = value == null || value === ''
           ? `The record's ${field} was put back to empty.`
           : `The record's ${field} was put back to '${String(value)}'.`;
@@ -2402,23 +2443,24 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // [ADR-0019 amendment R1 ▲11, R4, #40399] Abandoned between two steps:
     // put back off the latest request (a retry restores nothing twice), unless
     // another approval that opened since is still open.
-    await this.noticeRefusedRestore(latest, await this.restoreUnlessOpen(
-      left.open, { request: latest, movedTest: true, actorId: null }, requestAgentChain(latest),
-    ));
+    // Tried again beside an outcome that may be on the record by now, no value is written.
+    if (!ground.again || !ground.beside) {
+      await this.noticeRefusedRestore(latest, await this.restoreUnlessOpen(
+        left.open, { request: latest, movedTest: true, actorId: null }, requestAgentChain(latest),
+      ));
+    }
     // An older outcome waits until here, also where the mirror was refused and
     // the marks stay.
-    const stored = await this.engine.find('sys_approval_request', {
-      where: { id: latest.id }, fields: ['id', 'node_config_json'], limit: 1, context: SYSTEM_CTX,
-    });
-    const noted = parseJson<Record<string, unknown>>(Array.isArray(stored) ? stored[0]?.node_config_json : undefined, snapshot);
-    await this.engine.update('sys_approval_request', {
-      id: latest.id,
-      node_config_json: JSON.stringify({ ...noted, [ABANDONED_KEY]: { at: now, reason: why, put_back_at: this.clock.now().toISOString() } }),
-    }, { context: SYSTEM_CTX });
+    /** Another process put it back meanwhile, and says what the field was put back to: it may read an outcome by now. */
+    let madeByAnother = false;
+    if (!(await this.noteAbandoned(latest, (note) => {
+      madeByAnother = !ground.again && note?.put_back_at != null;
+      return note?.put_back_at != null ? undefined : { at: now, reason: why, ...note, put_back_at: this.clock.now().toISOString(), left: reads ?? null };
+    }))) return false;
 
     try {
       // A put-back the reconciler tries again leaves its line once.
-      if (!(await this.hasTimelineLine(String(latest.id), abandonedNoteText(why, status)))) {
+      if (!madeByAnother && !(await this.hasTimelineLine(String(latest.id), abandonedNoteText(why, status)))) {
         await this.engine.insert('sys_approval_action', await this.display.actionRow(latest, {
           id: uid('aact'), request_id: latest.id, organization_id: org,
           step_name: step, step_index: 0, action: 'comment',
@@ -2439,9 +2481,38 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     );
 
     await this.tellOfLateEnd(latest, [latest.submitter_id], 'approvalAbandonedTitle',
-      other || newerOnField ? 'approvalAbandonedStatusLeftBody' : 'approvalAbandonedBody');
+      other || newerOnField || ground.taken ? 'approvalAbandonedStatusLeftBody' : 'approvalAbandonedBody');
 
     if (!refusal) await this.clearMarks(marked);
+    return true;
+  }
+
+  /**
+   * Write what `change` makes of the note that `request`'s approval was
+   * abandoned ({@link ABANDONED_KEY}), on the snapshot as it is stored: the
+   * write lands only while the snapshot still reads that, and is made again on
+   * what it reads then. `change` answers `undefined` where the note stands.
+   * Answers `false` where the snapshot kept changing.
+   */
+  private async noteAbandoned(request: any, change: (note: Record<string, unknown> | undefined) => Record<string, unknown> | undefined): Promise<boolean> {
+    for (let attempt = 0; attempt < CLAIM_ATTEMPTS; attempt++) {
+      const rows = await this.engine.find('sys_approval_request', {
+        where: { id: request.id }, fields: ['id', 'node_config_json'], limit: 1, context: SYSTEM_CTX,
+      });
+      const stored = (Array.isArray(rows) ? rows[0]?.node_config_json : undefined) ?? null;
+      const snapshot = parseJson<Record<string, unknown>>(stored, {});
+      const note = change(snapshot[ABANDONED_KEY] as Record<string, unknown> | undefined);
+      if (!note) return true;
+      try {
+        await this.engine.update('sys_approval_request', {
+          id: request.id, updated_at: this.clock.now().toISOString(), node_config_json: JSON.stringify({ ...snapshot, [ABANDONED_KEY]: note }),
+        }, { expect: { node_config_json: stored }, context: SYSTEM_CTX });
+        return true;
+      } catch (err: any) {
+        if (err?.code !== 'CONCURRENT_UPDATE') throw err;
+      }
+    }
+    return false;
   }
 
   /**
@@ -7897,9 +7968,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // [#40803] A request a send-back left `returned` whose run ended in the
     // revise window (`run-liveness.ts`).
     const window = await releaseDeadReviseWindows({
-      listReturned: async () => await this.engine.find('sys_approval_request', {
-        where: { status: 'returned' }, orderBy: [{ field: 'created_at', order: 'desc' }], limit: 500, context: SYSTEM_CTX,
-      }) ?? [],
+      listReturned: () => this.returnedRequestsToSweep(),
       runStatus: async (runId) => {
         const run = await this.automation!.getRun!(runId);
         return typeof run?.status === 'string' ? run.status : undefined;
@@ -7928,6 +7997,31 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       this.logger?.info?.('[approvals] dead-run sweep', { scanned, released });
     }
     return { scanned, released };
+  }
+
+  /**
+   * The `returned` requests the dead-run sweep looks at: the newest, and, where
+   * there are more than one read takes, those on a record that a marked
+   * request stands on, however old: an older outcome may wait for one of them.
+   */
+  private async returnedRequestsToSweep(): Promise<any[]> {
+    const limit = 500;
+    const returned = async (where: Record<string, unknown>): Promise<any[]> => await this.engine.find('sys_approval_request', {
+      where: { status: 'returned', ...where }, orderBy: [{ field: 'created_at', order: 'desc' }], limit, context: SYSTEM_CTX,
+    }) ?? [];
+    const rows = await returned({});
+    if (rows.length < limit) return rows;
+    const marked: any[] = await this.engine.find('sys_approval_request', {
+      where: { unjudged_since: { $null: false } }, fields: ['id', 'object_name', 'record_id'],
+      orderBy: [{ field: 'unjudged_since', order: 'asc' }], limit, context: SYSTEM_CTX,
+    }) ?? [];
+    const recordsOf = new Map<string, Set<string>>();
+    for (const r of marked) recordsOf.set(String(r.object_name), (recordsOf.get(String(r.object_name)) ?? new Set()).add(String(r.record_id)));
+    const read = new Set(rows.map((r) => String(r.id)));
+    for (const [object, records] of recordsOf) {
+      rows.push(...(await returned({ object_name: object, record_id: { $in: [...records] } })).filter((r) => !read.has(String(r.id))));
+    }
+    return rows;
   }
 
   /**

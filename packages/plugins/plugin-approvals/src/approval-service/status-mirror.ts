@@ -29,12 +29,16 @@ export interface MirrorRequestRef {
   readonly request: any;
   readonly step?: string | null;
   readonly opening?: boolean;
+  /** The write lands only while the field still reads this value; where it reads another, the answer says `moved`. */
+  readonly held?: { readonly value: unknown };
 }
 
 /** A write of the status mirror refused on a field the object closes on. */
 export interface MirrorRefusal {
   readonly refused: unknown;
   readonly message: string;
+  /** Not the app's refusal: the field no longer read what the write was judged on ({@link MirrorRequestRef.held}). */
+  readonly moved?: true;
 }
 
 /**

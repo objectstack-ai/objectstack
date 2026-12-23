@@ -1804,18 +1804,22 @@ platform administrator cancels the newer one's flow run
 (`POST /api/v1/automation/:name/runs/:runId/cancel`), and the next sweep closes
 the request. Where nothing goes on with the newer one after its send-back or its
 resubmission, because its flow run failed there or a process stopped in it, the
-sweep closes it without that, an hour later. An operator's repair of such a run
-has that hour, and no limit where no older outcome waits.
+sweep closes it without that, an hour later. Where the process stopped inside a
+run that the flow called (`subflow`, `map`), the run that carries the approval
+still stands and the sweep does not close the request: recall the request, or
+cancel that run, the one in its `root_run_id`. An operator's repair of a run
+that failed has that hour, and no limit where no older outcome waits.
 A newer approval that was decided keeps its status on the record, and where it
 was approved, its values. One that ended with no decision counts as over once
 what it changed was put back, and the outcome then lands on the values it was
-decided on.
+decided on. A put-back that is tried again after that, because the app refused
+the status it writes or the process stopped, leaves the outcome as it landed.
 
-A value written on the record while a newer approval stood on it counts as not
-approved, whoever wrote it, the older approval's own flow included, unless that
-approval, or a later one, was approved on it. Where a field holds such a value,
-the outcome is not written, and the status field is left as an abandoned approval
-leaves it. A field may read what the outcome was decided on or what the newer
+A value written to a field of the record while a newer approval stood on it
+counts as not approved, whoever wrote it, the older approval's own flow included,
+unless that approval, or a later one, was approved on it. Where a field holds
+such a value, the outcome is not written, and the status field is left as an
+abandoned approval leaves it. A field may read what the outcome was decided on or what the newer
 approval found. The outcome is not written either where the object no longer
 closes on the status field by the time it is due. Whenever an outcome is not
 written on the record, a line on its request says why, and its submitter and
