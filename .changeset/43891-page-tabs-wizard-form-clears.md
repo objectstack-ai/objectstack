@@ -8,5 +8,5 @@ This is the new default for a form that says nothing about what follows a save. 
 
 The line takes the place of the wizard's "Created" toast. An authored `successMessage` is still toasted, now in a tabbed form too. Dialogs, drawers, edit forms, public forms, any host that passes `onSuccess` or `submitHandler`, and forms with child rows are unchanged.
 
-Clause-②: no
+Clause-②: yes (widening)
 Metadata-protocol: semantic
