@@ -279,8 +279,9 @@
  *   tier      `check-governed-merges.mjs --pr OWNER/NAME#N --json`, spawned: the one reading that chains every
  *             split (workflows, the low-risk arm, `Rule-change:`) and the size limb. Three populations land by the
  *             maintainer and proceed: Tier H; the size limb firing (it lands the way Tier H does); and a declared
- *             narrowing — the queue guard's narrowed leg, which the tier tool has no limb for, read with that leg's
- *             own `narrowedReading` over the body and the committed changesets at the head (`readChangesetTexts`'
+ *             narrowing — the queue guard's narrowed leg, which the tier tool asks too but answers in `narrowed` and on
+ *             exit 3, ⛔ never in `tier` or `governed` — read here with that leg's own `narrowedReading` over the
+ *             body and the committed changesets at the head (`readChangesetTexts`'
  *             rule: a changeset the head does not hold, deleted or renamed away, answers 404 and declares nothing),
  *             Tier S included. On Tier H the paths decide and ⛔ no changeset is read. Tier S (「Tier S 不交人」)
  *             and an ungoverned pull that declare no narrowing, and a fork (a proposal, adopted by the owning
@@ -2021,8 +2022,8 @@ export const HANDOFF_TIER_TIMEOUT_MS = 180_000;
 
 /**
  * The tier reading, spawned: `check-governed-merges.mjs --pr OWNER/NAME#N --json`. Answers `{ exit, json, detail }` —
- * `json` the tool's own verdict object when its exit is 0 or 3 (NOT governed / GOVERNED) and its stdout parses, else
- * null with `detail` saying why. Never throws.
+ * `json` the tool's own verdict object when its exit is 0 or 3 (NOT governed / GOVERNED, over the size line, or a declared
+ * narrowing the queue would refuse) and its stdout parses, else null with `detail` saying why. Never throws.
  */
 export function readGovernedTier({ repo, issue }) {
   const tool = fileURLToPath(new URL('./check-governed-merges.mjs', import.meta.url));
@@ -3367,7 +3368,8 @@ const SELF_TEST_BATTERIES = Object.freeze({
   // Raised 59 → 68 with the carried PASS: the git reader and base ref handed to the guard's `regenCarry`, both directions.
   // Raised 68 → 81 with the bounce: each trigger refused, each trigger's exit, the unbounced control and the flake,
   // foreign-author and untrusted-reviewer controls that keep it a narrowing rather than a silencer.
-  [HANDOFF_BATTERY]: 81,
+  // Raised 81 → 82 with the tier tool answering the narrowed leg itself, on exit 3 beside `governed: false`.
+  [HANDOFF_BATTERY]: 82,
   [OPEN_ASK_BATTERY]: 14,
   [PREFLIGHT_BATTERY]: 11,
   // Raised 30 → 35 with the seat-post check: a record off any seat post, on another seat's post, an unread post, a
@@ -4758,6 +4760,10 @@ export async function selfTest() {
     ], ['narrowed', 'narrowed', true, false, true, false, true]);
     const narrowed = await hand(board({ body: NARROW_BODY }), { tier: UNGOVERNED() });
     t('⭐ a narrowing declared on the `Metadata-protocol:` line beside a bare `Clause-②: no`, no governed path, 40 lines: HANDED OFF — all three written, exit 0', [narrowed.exit, narrowed.sent[0]?.actions.map((a) => a.op), narrowed.text.includes('narrowed leg'), narrowed.text.includes('the `narrowing` face at `Served-tier: CONTRACT_REVIEW_TIER`')], [EXIT_OK, ['comment', 'labels_add', 'assign', 'pr_request_reviewers'], true, true], narrowed.text.slice(-900));
+    // The tier tool asks the narrowed leg itself: it answers exit 3 with `governed: false` and a `narrowed` object. Same hand-off.
+    const askedLeg = async () => ({ exit: 3, detail: '', json: { ...(await UNGOVERNED()()).json, narrowed: { measured: true, refuses: true, state: 'refused', guardExit: 10, by: null, declarations: DECL, reasons: ['no authorized APPROVED review is on record'], report: '' } } });
+    const narrowedAsked = await hand(board({ body: NARROW_BODY }), { tier: askedLeg });
+    t('⭐ …and handed off the same way when the tier tool answers exit 3 with the narrowed leg\'s refusal beside `governed: false`', [narrowedAsked.exit, narrowedAsked.sent[0]?.actions.map((a) => a.op), handoffTierVerdict(await askedLeg(), DECL).route], [EXIT_OK, ['comment', 'labels_add', 'assign', 'pr_request_reviewers'], 'narrowed'], narrowedAsked.text.slice(-900));
     t('…and the board after passes H43 and H48 on the narrowed slice, read back on their own lines', [narrowed.text.includes('④ H43 ✓'), narrowed.text.includes('④ H48 ✓'), narrowed.text.includes('② now H43 ✗ · now H48 ✗')], [true, true, true]);
     const notNarrowed = await hand(board({ body: 'Fixes #35\n\nClause-②: no\nMetadata-protocol: none\n' }), { tier: UNGOVERNED() });
     t('⭐ control: the same pull declaring `none` is NOT governed and refused, exit 2, zero sends', [...zero(notNarrowed), notNarrowed.text.includes('no narrowing is declared')], [EXIT_USAGE, 0, 0, true]);
