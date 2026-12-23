@@ -3583,6 +3583,7 @@ const ru = {
       forcedPasswordChangeDescription: "Администратор задал для вас временный пароль. Чтобы продолжить, задайте собственный новый пароль.",
       forcedPasswordChangeNewPasswordLabel: "Новый пароль",
       forcedPasswordChangeConfirmPasswordLabel: "Подтвердите новый пароль",
+      forcedPasswordChangeSignOutOthersLabel: "Выйти на других устройствах",
       forcedPasswordChangeRuleText: "Используйте не менее {min} символов.",
       forcedPasswordChangeSubmitButton: "Изменить пароль и продолжить",
       forcedPasswordChangeSubmittingButton: "Обновление…",
@@ -3630,6 +3631,9 @@ const ru = {
       atLeast: "Используйте не менее {{min}} символов.",
       tooShort: "Пароль слишком короткий. Используйте не менее {{min}} символов.",
       tooLong: "Пароль слишком длинный. Используйте не более {{max}} символов.",
+    },
+    passwordChange: {
+      signOutOthers: "Выйти на других устройствах",
     },
     register: {
       title: "Создать аккаунт",
