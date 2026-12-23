@@ -7,10 +7,11 @@
  * `AdapterProvider` publishes the data adapter (`AdapterCtx`) only once its
  * `connect()` resolves: everything that reads it may assume a connected
  * adapter, and the console's readiness gate waits on it in the boot frame.
- * The adapter that is still connecting rides here instead, with a way to
- * start the connection again, so the boot frame's route skeleton can say what
- * that connection is doing (its retry window, and the error once the retries
- * are spent) without anything else seeing an unconnected adapter.
+ * The state of the connection being made rides here instead, with a way to
+ * start it again, so the boot frame (its route skeleton, or `LoadingScreen`)
+ * can say what that connection is doing: its retry window
+ * (`./bootDiscovery.ts`), and the error once the retries are spent. Nothing
+ * else sees an unconnected adapter.
  *
  * `null` once connected, and in a host with no `AdapterProvider`.
  */
@@ -18,16 +19,18 @@
 import { createContext, useContext } from 'react';
 import type { ConnectionState } from '@object-ui/types';
 
-/** What the boot frame reads off the adapter that is still connecting. */
+/** What the boot frame reads of a connection: a connected adapter has the same two members. */
 export interface BootConnectionSource {
   getConnectionState?: () => ConnectionState;
   onConnectionStateChange?: (listener: (event: { state: ConnectionState }) => void) => () => void;
 }
 
 export interface BootConnection {
-  /** The adapter whose first `connect()` has not resolved. */
+  /** Where the first connection stands. `error` is final: only `retry` leaves it. */
   adapter: BootConnectionSource;
-  /** Starts the first connection again (a new adapter), without a page reload. */
+  /** What the error block says once the connection failed, else `null`. */
+  error: string | null;
+  /** Starts the first connection again (a new adapter and a fresh retry window), without a page reload. */
   retry: () => void;
 }
 

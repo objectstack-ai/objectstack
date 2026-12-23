@@ -58,8 +58,11 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
   formatUnresolvableVisibilityMessage,
   reportUnresolvableVisibilityPredicate,
+  formatAdapterOnlyDataMessage,
+  reportAdapterOnlyDataPredicate,
   __resetVisibilityPredicateWarnings,
   UNRESOLVABLE_VISIBILITY_PREFIX,
+  ADAPTER_ONLY_DATA_PREDICATE_PREFIX,
 } from './visibilityDiagnostic';
 
 /** Unique to this file: the dedupe `Set` is module state shared with every other suite. */
@@ -329,5 +332,49 @@ describe('#6487 group 4 — the tier reaches the console', () => {
     reportUnresolvableVisibilityPredicate('app-shell:visible', undefined, 'visible', 'nosuchroot6487two_a.x > 1', REASON, 'app-shell');
     reportUnresolvableVisibilityPredicate('app-shell:visible', undefined, 'visible', 'nosuchroot6487two_b.y == 3', REASON, 'app-shell');
     expect(reports(warn)).toHaveLength(2);
+  });
+});
+
+/* -------------------------------------------------------------------------- *
+ * The sibling advisory - a `data.*` read the bound `data` does not answer -
+ * states what its constant does PER KEY. One copy entry serves every key of
+ * the visibility chain, and `hidden` is the leg the renderer does not negate:
+ * there a constant `false` SHOWS the node. The copy used to say a constant
+ * `false` hides the node on every key, the opposite of the truth on `hidden`.
+ *
+ * Asserted on whitespace-collapsed text, since the copy wraps at fixed widths
+ * and a re-wrap is not a change of meaning.
+ * -------------------------------------------------------------------------- */
+
+describe('adapter-only `data.*` advisory - the outcome is stated per key', () => {
+  const flat = (msg: string) => msg.replace(/\s+/g, ' ');
+  const HIDDEN_SOURCE = "${data.status41394 == 'draft'}";
+  const adapterOnly = (key: string, source = HIDDEN_SOURCE) =>
+    flat(formatAdapterOnlyDataMessage('page:card', 'c1', key, source, ['data.status41394']));
+
+  it('on `hidden`, the advisory says a constant `false` SHOWS the node', () => {
+    const msg = adapterOnly('hidden');
+    expect(msg).toContain('hidden: ');
+    expect(msg).toContain('On `hidden` a constant `false` SHOWS the node on every row');
+  });
+
+  it('on `visible` / `visibleWhen`, the advisory still says a constant `false` hides the node', () => {
+    for (const key of ['visible', 'visibleWhen']) {
+      expect(adapterOnly(key)).toContain('On `visibleWhen` or `visible` a constant `false` hides the node on every row');
+    }
+  });
+
+  it('no longer claims one outcome for every key', () => {
+    // The removed sentence, collapsed: true on the negated legs, false on `hidden`.
+    expect(adapterOnly('hidden')).not.toContain('on this surface a constant `false` hides the node on every row');
+  });
+
+  it('the `hidden` wording reaches the console through the reporter', () => {
+    const warn = spyWarn();
+    // A host scope whose `data` holds no `status41394` - the card's repro shape.
+    reportAdapterOnlyDataPredicate('page:card', 'c1', 'hidden', HIDDEN_SOURCE, { other: 1 });
+    const lines = allWarnings(warn).filter((m) => m.includes(ADAPTER_ONLY_DATA_PREDICATE_PREFIX));
+    expect(lines).toHaveLength(1);
+    expect(flat(lines[0])).toContain('On `hidden` a constant `false` SHOWS the node on every row');
   });
 });

@@ -78,18 +78,20 @@ export type MetadataAuthoringGate = (ctx: MetadataAuthoringGateContext) => void 
 export interface MetadataCredentialChannel {
     /**
      * Move every explicit credential in `body` into the channel for
-     * `(name, state)` and return the body without any — what is stored. An
+     * the flow `(packageId, name, state)` names and return the body without
+     * any — what is stored. `packageId` is the package the row is written into
+     * (`null` for none): a credential belongs to one package's item. An
      * absent credential means "unchanged". THROWS (with an ADR-0112
      * `code`/`status`) to refuse the save; nothing may have been put then.
      */
-    store(args: { name: string; state: 'draft' | 'active'; body: unknown }): Promise<unknown>;
+    store(args: { name: string; state: 'draft' | 'active'; body: unknown; packageId?: string | null }): Promise<unknown>;
     /**
      * The positions in `item` (dotted, item-relative — `redactedKeys`'
      * spelling) whose credential is withheld from the body and held by the
-     * channel, so the gate reads them as present. `state: 'draft'` for a draft
+     * channel for `packageId`'s item, so the gate reads them as present. `state: 'draft'` for a draft
      * being promoted.
      */
-    heldPaths(args: { name: string; state: 'draft' | 'active'; item: unknown }): Promise<readonly string[]>;
+    heldPaths(args: { name: string; state: 'draft' | 'active'; item: unknown; packageId?: string | null }): Promise<readonly string[]>;
     /**
      * The body a restore stores: every credential removed, and nothing written
      * to the channel — it keeps its current credential.

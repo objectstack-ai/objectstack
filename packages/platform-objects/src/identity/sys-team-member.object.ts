@@ -142,10 +142,13 @@ export const SysTeamMember = ObjectSchema.create({
     // that no longer exists, leaves the title null, never a value computed in
     // its place. Neither lookup is read bare beside its hop. Both lookups are
     // required, and `sys_team.name` is required stored text (no second hop).
+    // The two names are joined by ' · ', a mark with no words in it: a formula
+    // literal is no translatable leaf, so the English ' in ' it replaced reached
+    // every locale's record page, lookups and recent items.
     display_title: Field.formula({
       label: 'Title',
       returnType: 'text',
-      expression: F`(isBlank(trim(record.user_id.name)) ? record.user_id.email : record.user_id.name) + ' in ' + record.team_id.name`,
+      expression: F`(isBlank(trim(record.user_id.name)) ? record.user_id.email : record.user_id.name) + ' · ' + record.team_id.name`,
       description: 'Record title: the user and the team (computed on read)',
     }),
     

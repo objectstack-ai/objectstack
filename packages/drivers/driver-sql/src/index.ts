@@ -202,6 +202,11 @@ export type {
 // the primary. One read of the gate, never a second copy in the CLI.
 export { detectTextCollationDriftEntries } from './mysql-text-collation-drift.js';
 
+// [#43090] The UNIQUE indexes no metadata declares, for `os migrate plan`'s own
+// section: named, never drift, with the statement a person may run.
+export { readUndeclaredUniqueIndexes } from './undeclared-unique-indexes.js';
+export type { UndeclaredUniqueIndex } from './undeclared-unique-indexes.js';
+
 export default {
   id: 'com.objectstack.driver.sql',
   version: '1.0.0',
