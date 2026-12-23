@@ -79,6 +79,14 @@ describe('a job body runs on a worker thread of its own', { timeout: 60_000 }, (
     expect(jobWorkersStarted()).toBe(2);
   });
 
+  it('a hook and an action run where they did: no worker starts for them', async () => {
+    const run = (kind: 'hook' | 'action') => new QuickJSScriptRunner().run(
+      { language: 'js', source: 'return 6 * 7;', capabilities: [] }, NOTHING, { origin: { kind, name: kind } },
+    );
+    expect([(await run('hook')).value, (await run('action')).value]).toEqual([42, 42]);
+    expect(jobWorkersStarted()).toBe(0);
+  });
+
   it('host calls are answered on the server thread, in the async context the run started in, and waiting for one is not charged to the CPU budget', async () => {
     const request = new AsyncLocalStorage<string>();
     const seen: unknown[] = [];
