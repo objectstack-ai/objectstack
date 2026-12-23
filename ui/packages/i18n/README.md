@@ -509,6 +509,14 @@ generic `I18nNamespaceGate` as the frame every page in
 invitations, the workspace switcher) is read outside those pages and stays in
 the packs; the namespace module's header lists it.
 
+## The `grid-import` namespace — the import wizard's strings
+
+`grid.import.*` lives in
+[`src/namespaces/grid-import/`](./src/namespaces/grid-import/index.ts), reached
+through the `@object-ui/i18n/namespaces/grid-import` subpath and shaped like
+`developer`: `useGridImportNamespace()`, with `@object-ui/plugin-grid`'s exported
+`ImportWizard` as the frame. The rest of `grid.*` stays in the packs.
+
 ## The `settings-pages` namespace — three single pages' strings
 
 `linkedAccounts.*` (the account app's Linked accounts page),

@@ -2601,6 +2601,19 @@ export const PER_CHUNK_GZIP_CEILINGS = Object.freeze({
   // headroom for STRINGS under the ×1.30 ruling above, as the readings of
   // objectstack#30588 and objectstack#32225 left theirs.
   //
+  // READ, ⛔ not moved, by objectstack#43725 (2026-12-23): `main` was a few
+  // bytes under this line and objectstack#43537's three texts went over it.
+  // `grid.import.*`, read only by the import wizard, left the eleven packs for
+  // the lazy `grid-import` namespace (`packages/i18n/src/namespaces/grid-import/`).
+  // On two console builds (`CI=true pnpm exec vite build` in `apps/console`,
+  // reading `apps/console/dist/eager-closure.json`) at `4a648c12` (`main`) with
+  // #43537 merged in, without and with the move, this chunk read
+  // 80,653 -> 77,680 gzipped bytes, headroom -53 -> 2,920. The eager closure
+  // read 1,420,443 -> 1,417,587 (-2,856), with no chunk added: besides this
+  // one, `i18n-runtime` +203 (the `grid-import` loader: every module of
+  // `packages/i18n` that is no catalogue sits in that eager chunk), none other
+  // moving by more than 10 bytes. ⛔ Not moved: this ceiling and its baseline, for the reason above.
+  //
   // READ, ⛔ not moved, by objectstack#43743 (2026-12-23): `main` sat 16 bytes under this line, so
   // the one key objectstack#42983 adds (43 bytes) put its PR over it. Three
   // groups that one page each reads (`linkedAccounts`, `connectorConnections`,

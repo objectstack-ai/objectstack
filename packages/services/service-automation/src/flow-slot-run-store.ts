@@ -11,7 +11,9 @@
  * and a stored run resumes on the slot `(flow_name, flow_package)` names — on
  * no other package's flow of that name. A row that names no package (an
  * environment-authored flow, a row written before the column was stamped)
- * reads as the bare name, as before.
+ * reads as the bare name, as before. [#42773] Where two packages hold the name,
+ * the bare name is neither's: such a row reads as the one flow whose body it
+ * ran (`flow_checksum`), and as no flow when none or more than one is that body.
  *
  * The view is transparent where it can be: a record whose key is its name and
  * whose flow no package holds passes through unchanged, and an optional
@@ -21,13 +23,14 @@
  */
 
 import type { RunRecord, SuspendedRun, SuspendedRunStore } from './engine.js';
+import { bindCalledRunMarks, calledRunMarksOf } from './called-run-mark.js';
 
 /** How the view maps a key to the stored pair and back. */
 export interface FlowSlotRunCoordinates {
     /** The stored `(name, package)` of the run of the flow filed under `key`. */
     readonly stored: (key: string, flowPackage: string | undefined) => { flowName: string; flowPackage?: string };
-    /** The key a stored `(name, package)` names now. */
-    readonly key: (flowName: string, flowPackage: string | undefined) => string;
+    /** The key a stored `(name, package)` names now; `flowChecksum` is the body the run ran, where recorded. */
+    readonly key: (flowName: string, flowPackage: string | undefined, flowChecksum: string | undefined) => string;
 }
 
 function toStored<T extends { flowName: string; flowPackage?: string }>(record: T, coordinates: FlowSlotRunCoordinates): T {
@@ -37,8 +40,8 @@ function toStored<T extends { flowName: string; flowPackage?: string }>(record: 
     return { ...rest, flowName: stored.flowName, ...(stored.flowPackage ? { flowPackage: stored.flowPackage } : {}) } as T;
 }
 
-function fromStored<T extends { flowName: string; flowPackage?: string }>(record: T, coordinates: FlowSlotRunCoordinates): T {
-    const key = coordinates.key(record.flowName, record.flowPackage);
+function fromStored<T extends { flowName: string; flowPackage?: string; flowChecksum?: string }>(record: T, coordinates: FlowSlotRunCoordinates): T {
+    const key = coordinates.key(record.flowName, record.flowPackage, record.flowChecksum);
     return key === record.flowName ? record : { ...record, flowName: key };
 }
 
@@ -74,14 +77,18 @@ export function flowSlotRunStore(inner: SuspendedRunStore, coordinates: FlowSlot
         },
         loadTerminal: (store) => async (runId: string) => read(await store.loadTerminal!(runId)),
     };
-    return new Proxy(inner, {
+    const view = new Proxy(inner, {
         get(target, property, receiver) {
             const value = Reflect.get(target, property, receiver);
-            const view = views[property as keyof SuspendedRunStore];
-            if (view === undefined || typeof value !== 'function') {
+            const member = views[property as keyof SuspendedRunStore];
+            if (member === undefined || typeof value !== 'function') {
                 return typeof value === 'function' ? value.bind(target) : value;
             }
-            return view(target);
+            return member(target);
         },
     });
+    // The marks the store keeps are the view's too; a mark row names its flow as every stored row does.
+    const marks = calledRunMarksOf(inner);
+    if (marks) bindCalledRunMarks(view, { ...marks, take: (run) => marks.take(toStored(run, coordinates)) });
+    return view;
 }

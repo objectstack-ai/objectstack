@@ -85,7 +85,7 @@ import {
     type FormIntakeLayer,
     type UnreadableFormBody,
 } from '@objectstack/spec/ui';
-import { answerVariesByLanguage, LOCALIZED_ANSWER_VARY, sendError as sendEnvelopeError, validationFailure } from '@objectstack/types';
+import { answerVariesByLanguage, applyRetryAfter, LOCALIZED_ANSWER_VARY, sendError as sendEnvelopeError, validationFailure } from '@objectstack/types';
 import { FILE_REFERENCE_TYPES, RUNTIME_OWNED_FIELD_TYPES } from '@objectstack/spec/data';
 import type { ServerScopedDataRequest } from './data-action-routes.js';
 import { isExpectedRouteError, mapDataError } from './error-response.js';
@@ -96,6 +96,7 @@ import type { TransportScopedMetaRequest } from './meta-collection-routes.js';
 import type { RestServer } from './rest-server.js';
 import { publicFormServedBody, publicFormSharingClosed } from './public-form-sharing.js';
 import { earnedAnswerLogged } from './stale-summary-answer.js';
+import { answerNotReady } from './not-ready-route-answer.js';
 
 /**
  * The `RestServer` members {@link registerFormEndpoints} reads — every one of
@@ -642,6 +643,7 @@ export function registerFormEndpoints(this: FormRouteHost, basePath: string): vo
                     objectSchema,
                 });
             } catch (error: any) {
+                if (answerNotReady(res, error)) return;
                 logError('[REST] Public form resolve error:', error);
                 res.status(500).json({
                     code: 'FORM_RESOLVE_FAILED',
@@ -1126,6 +1128,7 @@ export function registerFormEndpoints(this: FormRouteHost, basePath: string): vo
                 // in their language, so the answer says it varies by
                 // `Accept-Language` (`answerVariesByLanguage`, `@objectstack/types`).
                 if (answerVariesByLanguage(mapped.body)) res.header('Vary', [LOCALIZED_ANSWER_VARY]);
+                applyRetryAfter(res, mapped.body);
                 res.status(mapped.status).json(mapped.body);
             }
         },

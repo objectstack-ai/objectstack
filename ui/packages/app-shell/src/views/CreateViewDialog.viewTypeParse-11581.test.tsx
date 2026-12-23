@@ -50,6 +50,10 @@ import { ListViewSchema, ViewItemSchema } from '@objectstack/spec/ui';
 import '@objectstack/lint';
 import { getMetadataTypeSchema } from '@objectstack/spec/kernel';
 import { MetadataClient } from '@object-ui/data-objectstack';
+// First loads of the source's dynamic imports, paid here at collection (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
 
 /** A served dataset over THIS view's object, for the chart row. */
 const DEAL_METRICS = {
@@ -274,7 +278,7 @@ beforeEach(() => {
   // page request goes on as before.
   const pageFetch = globalThis.fetch;
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) =>
-    String(input) === '/api/v1/packages'
+    String(input) === '/api/v1/packages/summary'
       ? new Response(
           JSON.stringify({ success: true, data: { packages: [{ manifest: { id: 'demo', name: 'Demo' }, writable: true }] } }),
           { status: 200, headers: { 'content-type': 'application/json' } },

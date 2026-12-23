@@ -116,9 +116,10 @@ describe('update(id, { fields }) in a sandboxed body', () => {
 
   // Under `multi: true` the engine takes a bare id as the data: a number runs to
   // the end, a string reaches the driver. So `multi` is no proof of a refusal.
+  // `where: {}` says every row; without it the unset `note` is what is refused.
   it.each([
-    ['a number, which does not throw', `5, { multi: true, note: null }`, false],
-    ['a string, which only the SQL driver refuses', `id, { multi: true, note: null }`, true],
+    ['a number, which does not throw', `5, { multi: true, where: {}, note: null }`, false],
+    ['a string, which only the SQL driver refuses', `id, { multi: true, where: {}, note: null }`, true],
   ])('left alone, because the engine itself does not refuse a bare id under `multi`: %s', async (_shape, args, driverRefuses) => {
     const { engine, id } = await boot();
     expect(reported('action', actionItem(sourceOf(args)))).toBe(false);

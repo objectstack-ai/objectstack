@@ -308,3 +308,130 @@ describe('DatasetPreview localizes a LOCAL select dimension (objectui#8187, #433
     await waitFor(() => expect(axisCategories()).toEqual(['Domestic', 'Export']));
   });
 });
+
+// ── The empty group (objectstack#43569) ──────────────────────────────────────
+
+/**
+ * A group whose dimension value is `null` reached the chart raw. The renderer
+ * draws no mark for a null category, so the values moved under the wrong group
+ * and the last group was missing, while the table below was right.
+ *
+ * Each case reads the chart's entries against the TABLE's cells, plus the exact
+ * category text: the label the dashboard draws this group under.
+ */
+const OWNER_FIELDS = [
+  { name: 'owner', type: 'string', label: 'Owner' },
+  { name: 'stage', type: 'string', label: 'Stage' },
+  { name: 'tasks', type: 'number', label: 'Tasks', aggregate: 'count' },
+  { name: 'hours', type: 'number', label: 'Hours', aggregate: 'sum' },
+];
+
+const ownerDraft = (dimensions: string[], measures: string[]) => ({
+  name: 'tasks',
+  label: 'Tasks',
+  object: 'task',
+  dimensions: dimensions.map((name) => ({ name, field: name })),
+  measures: measures.map((name) => ({ name, aggregate: 'sum', field: name })),
+});
+
+/** What the chart plots, one line per entry: its category, then each series' value. */
+function chartEntries(): unknown[][] {
+  const schema = capturedChartSchemas[capturedChartSchemas.length - 1];
+  return ((schema?.data ?? []) as Array<Record<string, unknown>>).map((row) => [
+    row[schema.xAxisKey],
+    ...(schema.series as Array<{ dataKey: string }>).map((s) => row[s.dataKey]),
+  ]);
+}
+
+/** The table's measure cells, row by row: the numbers the chart must agree with. */
+const tableMeasures = (dimensionCount: number): number[][] =>
+  Array.from(document.querySelectorAll('tbody tr')).map((_, i) =>
+    rowCells(i).slice(dimensionCount).map(Number),
+  );
+
+function previewOwners(
+  rows: Array<Record<string, unknown>>,
+  dimensions: string[],
+  measures: string[],
+  fields: Array<Record<string, unknown>> = OWNER_FIELDS,
+  language = 'en',
+) {
+  installMetaRouter({ task: { name: 'task', fields: {} } });
+  queryDataset.mockResolvedValue({ rows, object: 'task', fields });
+  renderIn(language, <DatasetPreview {...baseProps} draft={ownerDraft(dimensions, measures)} />);
+}
+
+describe('DatasetPreview charts the empty group (objectstack#43569)', () => {
+  const EMPTY = { owner: null, tasks: 1 };
+  const ADA = { owner: 'Ada', tasks: 2 };
+  const BOB = { owner: 'Bob', tasks: 3 };
+
+  it.each([
+    ['first', [EMPTY, ADA, BOB], [['(None)', 1], ['Ada', 2], ['Bob', 3]]],
+    ['in the middle', [ADA, EMPTY, BOB], [['Ada', 2], ['(None)', 1], ['Bob', 3]]],
+    ['last', [ADA, BOB, EMPTY], [['Ada', 2], ['Bob', 3], ['(None)', 1]]],
+  ])('draws one labelled entry per table row with the empty group %s', async (_where, rows, expected) => {
+    previewOwners(rows, ['owner'], ['tasks']);
+
+    await waitFor(() => expect(chartEntries()).toEqual(expected));
+    expect(chartEntries().map(([, ...values]) => values)).toEqual(tableMeasures(1));
+  });
+
+  it('keeps every measure on its own group, under the captions the table prints', async () => {
+    previewOwners(
+      [{ owner: 'Ada', tasks: 2, hours: 20 }, { owner: null, tasks: 1, hours: 10 }, { owner: 'Bob', tasks: 3, hours: 30 }],
+      ['owner'],
+      ['tasks', 'hours'],
+    );
+
+    await waitFor(() => expect(chartEntries()).toEqual([['Ada', 2, 20], ['(None)', 1, 10], ['Bob', 3, 30]]));
+    expect(chartEntries().map(([, ...values]) => values)).toEqual(tableMeasures(1));
+    const { series } = capturedChartSchemas[capturedChartSchemas.length - 1];
+    expect(series.map((s: { label: string }) => s.label)).toEqual(['Tasks', 'Hours']);
+  });
+
+  it('draws one entry per table row over two dimensions, either of them empty', async () => {
+    // Two rows share the first dimension's empty group: both keep their value.
+    previewOwners(
+      [
+        { owner: null, stage: 'open', tasks: 1 },
+        { owner: null, stage: null, tasks: 4 },
+        { owner: 'Ada', stage: null, tasks: 2 },
+        { owner: 'Ada', stage: 'open', tasks: 3 },
+      ],
+      ['owner', 'stage'],
+      ['tasks'],
+    );
+
+    await waitFor(() => expect(chartEntries()).toEqual([['(None)', 1], ['(None)', 4], ['Ada', 2], ['Ada', 3]]));
+    expect(chartEntries().map(([, ...values]) => values)).toEqual(tableMeasures(2));
+  });
+
+  it('draws one entry per table row over three dimensions', async () => {
+    // The first two dimensions repeat: a chart pivoted on them would keep only
+    // the last of these values.
+    previewOwners(
+      [
+        { owner: null, stage: 'open', region: 'EU', tasks: 1 },
+        { owner: null, stage: 'open', region: 'US', tasks: 4 },
+      ],
+      ['owner', 'stage', 'region'],
+      ['tasks'],
+    );
+
+    await waitFor(() => expect(chartEntries()).toEqual([['(None)', 1], ['(None)', 4]]));
+  });
+
+  it("labels the empty group in the reader's language, as the dashboard does", async () => {
+    previewOwners([EMPTY, ADA], ['owner'], ['tasks'], OWNER_FIELDS, 'zh');
+
+    await waitFor(() => expect(axisCategories()).toEqual(['(未指定)', 'Ada']));
+  });
+
+  it('uses the name the dataset declares for the empty group', async () => {
+    const fields = OWNER_FIELDS.map((f) => (f.name === 'owner' ? { ...f, nullLabel: 'Unassigned' } : f));
+    previewOwners([EMPTY, ADA], ['owner'], ['tasks'], fields);
+
+    await waitFor(() => expect(axisCategories()).toEqual(['Unassigned', 'Ada']));
+  });
+});

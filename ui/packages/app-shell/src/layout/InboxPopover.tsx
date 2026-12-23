@@ -364,8 +364,8 @@ export function InboxPopover({
    * switched everyone else out of the app they were in without saying so.
    *
    * The resolver returns the app's ROUTE SEGMENT (ADR-0048 option A: its
-   * package id), never the raw hint. `currentAppName` is the app's `name` —
-   * what `ConsoleLayout` publishes — so splicing it in directly addressed the
+   * package id), never the raw hint. `currentAppName` is the app's key —
+   * what `ConsoleLayout` publishes, usually its `name` — so splicing it in directly addressed the
    * same app by a second URL: the approvals link built that way took a user on
    * `/apps/com.example.showcase/…` to `/apps/showcase_app/system/approvals`
    * (objectui#11818).

@@ -25,6 +25,10 @@ import * as React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor, within, act } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useParams } from 'react-router-dom';
+// First loads of the source's dynamic imports, paid here at collection (`check:test-source-alias`).
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/eval-permissions';
 
 const PKG = 'com.acme.app';
 
@@ -57,24 +61,20 @@ const PAIR = `${PKG}.custom`;
 /** objectstack#36904 — while set, the package is a read-only base whose `.custom` pair is listed. */
 const pkgs = vi.hoisted(() => ({ readOnlyBase: false }));
 
-vi.mock('./packages-io', async (importOriginal) => {
-  const mod = await importOriginal<typeof import('./packages-io')>();
-  return {
-    ...mod,
-    fetchPackages: vi.fn(async () => [{ id: 'com.acme.app', name: 'Acme', writable: !pkgs.readOnlyBase, namespace: 'acme' }]),
-    fetchListedPackageManifests: vi.fn(
-      async () =>
-        new Map(
-          pkgs.readOnlyBase
-            ? [
-                ['com.acme.app', { name: 'Acme', writable: false, manifest: { version: '1.0.0' } }],
-                ['com.acme.app.custom', { name: 'Acme (custom)', writable: true, manifest: {} }],
-              ]
-            : [],
-        ),
-    ),
-  };
-});
+vi.mock('./packageSummaryRead', () => ({
+  fetchListedPackageSummaries: vi.fn(
+    async () =>
+      new Map(
+        pkgs.readOnlyBase
+          ? [
+              ['com.acme.app', { name: 'Acme', writable: false, manifest: { version: '1.0.0' } }],
+              ['com.acme.app.custom', { name: 'Acme (custom)', writable: true, manifest: {} }],
+            ]
+          : [],
+      ),
+  ),
+  fetchPackageSummaries: vi.fn(async () => [{ id: 'com.acme.app', name: 'Acme', writable: !pkgs.readOnlyBase, namespace: 'acme' }]),
+}));
 
 vi.mock('@object-ui/react', async (importOriginal) => {
   const mod = await importOriginal<typeof import('@object-ui/react')>();
@@ -115,7 +115,7 @@ import '@objectstack/lint';
 import '@object-ui/plugin-detail';
 import { StudioDesignSurface } from './StudioDesignSurface';
 import { StudioPillarRedirect } from './StudioPillarRedirect';
-import { fetchListedPackageManifests } from './packages-io';
+import { fetchListedPackageSummaries } from './packageSummaryRead';
 import { addFieldFromFormToolbar } from './__tests__/dataPillarAddField';
 import { createEmptyDataSource } from './__tests__/emptyDataSource';
 import { registerBuiltinInspectors } from '../metadata-admin/inspectors';
@@ -267,7 +267,7 @@ describe('a Pending changes request on a read-only base opens the pair\'s addres
     pkgs.readOnlyBase = true;
     await openTask();
     // The pair is read off the package list after the entries read settles.
-    await waitFor(() => expect(fetchListedPackageManifests).toHaveBeenCalled());
+    await waitFor(() => expect(fetchListedPackageSummaries).toHaveBeenCalled());
     await act(async () => {
       await new Promise((r) => setTimeout(r, 50));
     });
@@ -297,7 +297,7 @@ describe('a Pending changes request for a permission set opens its matrix addres
   it('on a read-only base with a pair: /studio/PAIR/metadata/permission/NAME', async () => {
     pkgs.readOnlyBase = true;
     await openTask();
-    await waitFor(() => expect(fetchListedPackageManifests).toHaveBeenCalled());
+    await waitFor(() => expect(fetchListedPackageSummaries).toHaveBeenCalled());
     await act(async () => {
       await new Promise((r) => setTimeout(r, 50));
     });

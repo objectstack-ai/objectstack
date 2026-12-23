@@ -6,6 +6,7 @@
  */
 
 export * from './identifiers.zod';
+export { isSnakeCaseIdentifier } from './snake-case-identifier';
 export * from './mapping.zod';
 export * from './http.zod';
 export * from './enums.zod';

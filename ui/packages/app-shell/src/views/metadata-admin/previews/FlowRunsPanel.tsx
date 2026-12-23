@@ -2,7 +2,8 @@
 
 /**
  * FlowRunsPanel — run history for a flow, fetched from the automation engine
- * (`GET /api/v1/automation/{name}/runs`, the observability surface next to
+ * (`GET /api/v1/automation/{namespace}/{name}/runs`, or `/{name}/runs` for a flow
+ * whose package is not known; the observability surface next to
  * resume/screen). Renders each run's status / start time / duration with an
  * expandable step log (the `ExecutionLog.steps` ADR-0019 / objectstack-ai/objectstack#1479 shape). Body
  * steps that ran inside a structured control-flow region — a `loop` iteration,
@@ -28,6 +29,7 @@ import { apiBase } from './useFlowNodePalette.js';
 import { t as tr, tFormat } from '../i18n.js';
 import { flowNodeDisplayName } from './flow-canvas-parts.js';
 import { createAuthenticatedFetch } from '@object-ui/auth';
+import { flowDoorPath } from '../../studio-design/packages-io.js';
 
 /** The console's authenticated fetch: the stored bearer token beside the session cookie. */
 function authFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
@@ -240,11 +242,11 @@ export function groupChildren(children: StepTreeNode[], locale?: string): { labe
 
 type LoadState = 'loading' | 'ready' | 'unavailable';
 
-/** Fetch a flow's run history. Exposed for tests. */
-export async function fetchFlowRuns(flowName: string, signal?: AbortSignal): Promise<FlowRun[] | null> {
+/** Fetch the run history of a flow, of package `packageId` where known. Exposed for tests. */
+export async function fetchFlowRuns(flowName: string, signal?: AbortSignal, packageId?: string): Promise<FlowRun[] | null> {
   try {
     const res = await authFetch(
-      `${apiBase()}/automation/${encodeURIComponent(flowName)}/runs?limit=25`,
+      `${apiBase()}/automation/${await flowDoorPath(flowName, packageId)}/runs?limit=25`,
       { credentials: 'include', headers: { 'Content-Type': 'application/json' }, signal },
     );
     if (!res.ok) return null; // 404/501 — plugin absent or older backend
@@ -457,11 +459,17 @@ function RunRow({ run, locale, names }: { run: FlowRun; locale?: string; names: 
 
 export function FlowRunsPanel({
   flowName,
+  packageId,
   nodes,
   locale,
   published,
 }: {
   flowName: string;
+  /**
+   * objectstack#42773 — the package whose flow this is. Two packages may each
+   * hold a flow of the name, and only this tells whose runs to list.
+   */
+  packageId?: string;
   /** The flow's `nodes`, so a step reads by its node's name (objectui#13143). */
   nodes?: readonly unknown[];
   locale?: string;
@@ -485,7 +493,7 @@ export function FlowRunsPanel({
     let alive = true;
     setState('loading');
     (async () => {
-      const result = await fetchFlowRuns(flowName, controller.signal);
+      const result = await fetchFlowRuns(flowName, controller.signal, packageId);
       if (!alive) return;
       if (result === null) setState('unavailable');
       else {
@@ -497,7 +505,7 @@ export function FlowRunsPanel({
       alive = false;
       controller.abort();
     };
-  }, [flowName, reloadKey, published]);
+  }, [flowName, packageId, reloadKey, published]);
 
   if (published === false) {
     return (

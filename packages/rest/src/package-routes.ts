@@ -25,6 +25,7 @@ import { logError } from './log.js';
 import { rethrowUnjudgedCallerFault } from './exec-ctx-fault.js';
 import { platformReservedMarkerRefusal, walledCatalogWriteVerdict } from '@objectstack/metadata-core';
 import { unknownQueryParamRefusalMessage } from './query-allowlist.js';
+import { answerNotReady } from './not-ready-route-answer.js';
 
 /**
  * [#7033 / #7023] The authorization gate for the REST package transport.
@@ -284,8 +285,14 @@ async function readTenancyPosture(options: PackageRoutesOptions): Promise<Tenanc
  * [#22885] It answers the sandbox's own fault too (a denied capability, a
  * budget), which reached the raw message below until then. Every other throw
  * is answered below exactly as before.
+ *
+ * ## An environment that is still starting
+ *
+ * Asked before everything else: such a throw takes the answer every other door
+ * gives it ({@link answerNotReady}), with the retry fields and `Retry-After`.
  */
 function sendThrownError(res: any, error: unknown): void {
+  if (answerNotReady(res, error)) return;
   const fault = sandboxFaultAnswer(error);
   if (fault) {
     logError('[REST] package publish error:', error);

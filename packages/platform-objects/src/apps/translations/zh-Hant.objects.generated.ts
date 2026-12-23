@@ -336,9 +336,9 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         }
       },
       remove_sso_user: {
-        label: "Remove Pending User",
-        confirmText: "Remove this person, who has not signed in yet, and cancel their invitation? If they have signed in meanwhile, or the hosting organization cannot be reached, no one is removed.",
-        successMessage: "Pending user removed"
+        label: "移除待登入使用者",
+        confirmText: "移除這位尚未登入的人員並取消其邀請？如果對方在此期間已經登入，或無法聯絡到託管組織，則不會移除任何人。",
+        successMessage: "已移除待登入使用者"
       },
       resend_sso_invitation: {
         label: "重發邀請",
@@ -1765,86 +1765,86 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_calendar_feed: {
-    label: "Calendar Subscription",
-    pluralLabel: "Calendar Subscriptions",
+    label: "行事曆訂閱",
+    pluralLabel: "行事曆訂閱",
     description: "Private calendar subscription links. Each link shows one calendar view in a calendar app, with its owner's access.",
     fields: {
       id: {
-        label: "Calendar Subscription ID"
+        label: "行事曆訂閱 ID"
       },
       created_at: {
-        label: "Created At"
+        label: "建立時間"
       },
       updated_at: {
-        label: "Updated At"
+        label: "更新時間"
       },
       user_id: {
-        label: "Owner",
+        label: "擁有者",
         help: "The person this link belongs to. The link reads with this person's access."
       },
       label: {
-        label: "Name",
+        label: "名稱",
         help: "The calendar view's name when the link was created; calendar apps show it as the calendar's name."
       },
       object_name: {
-        label: "Object",
+        label: "物件",
         help: "The object the calendar view lists (its machine name)."
       },
       view_source: {
-        label: "View Source",
+        label: "檢視來源",
         help: "Whether the link serves a calendar view of the object or one of the owner's own views.",
         options: {
-          package: "Calendar view",
-          personal: "My view"
+          package: "日曆檢視",
+          personal: "我的檢視"
         }
       },
       view_name: {
-        label: "View",
+        label: "檢視",
         help: "The calendar view the link serves: the view's name for a calendar view, the view's id for one of My views."
       },
       record_url_base: {
-        label: "Record Address",
+        label: "記錄位址",
         help: "The console address each event's \"Open in the platform\" link starts from, captured when the link was made."
       },
       token_prefix: {
-        label: "Link Prefix",
+        label: "連結字首",
         help: "The start of the link's secret, to tell links apart. The rest of the secret is never stored."
       },
       token_hash: {
-        label: "Hashed Link Secret",
+        label: "連結密鑰雜湊",
         help: "Hash of the link's secret — never exposed to clients."
       },
       last_used_at: {
-        label: "Last Used At",
+        label: "最近使用時間",
         help: "When a calendar app last read this link, recorded at most once an hour."
       }
     },
     _views: {
       mine: {
-        label: "My Calendar Subscriptions",
+        label: "我的行事曆訂閱",
         emptyState: {
-          title: "You have no calendar subscriptions",
-          message: "Open a calendar view and choose Subscribe to calendar to get a private link for your calendar app."
+          title: "你還沒有行事曆訂閱",
+          message: "開啟一個日曆檢視，選擇「訂閱到日曆」，即可取得供行事曆應用程式使用的私人連結。"
         }
       }
     },
     _actions: {
       reset_calendar_feed: {
-        label: "Reset Link",
-        confirmText: "Reset this calendar link? The old link stops working at once, and every calendar app subscribed with it stops updating until you subscribe again with the new link.",
+        label: "重置連結",
+        confirmText: "重置這個行事曆連結？舊連結會立即失效，用它訂閱的行事曆應用程式將停止更新，直到你用新連結重新訂閱。",
         resultDialog: {
-          title: "New calendar link",
-          description: "Copy the new link now: it is shown only once. Anyone who has the link can see these events, so do not forward it.",
-          acknowledge: "I have copied the link",
+          title: "新的行事曆連結",
+          description: "請立即複製新連結，它只顯示這一次。任何取得連結的人都能看到這些日程，請勿轉寄。",
+          acknowledge: "我已複製連結",
           fields: {
-            url: "Calendar link"
+            url: "行事曆連結"
           }
         }
       },
       delete_calendar_feed: {
-        label: "Delete Link",
-        confirmText: "Delete this calendar link? Calendar apps subscribed with it stop updating at once.",
-        successMessage: "Calendar link deleted"
+        label: "刪除連結",
+        confirmText: "刪除這個行事曆連結？用它訂閱的行事曆應用程式會立即停止更新。",
+        successMessage: "行事曆連結已刪除"
       }
     }
   },
@@ -2448,7 +2448,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         help: "僅適用於 OIDC。從身分識別提供者已驗證的 ID 權杖讀取電子郵件、名稱和群組，不呼叫其 userinfo 端點。Microsoft Entra ID 需開啟此項：它的 userinfo 回應不含群組，也不含 preferred_username。預設關閉：設定了 userinfo 端點的提供者從該回應讀取宣告。請透過「編輯登入選項」修改。"
       },
       sign_out_of_idp: {
-        label: "Sign Out of the Company Sign-In Too",
+        label: "同時登出公司登入",
         help: "When someone signs out, also sign them out of the identity provider, so the next sign-in through it asks for their credentials again (for shared computers). SAML: single logout, which needs the IdP Logout URL; logout messages from the identity provider are accepted only when signed. OIDC: the identity provider’s end-session endpoint, read from its discovery document. Off by default: signing out ends only this system’s session. Change it with “Edit Sign-In Options”."
       },
       user_id: {
@@ -2504,15 +2504,15 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
             helpText: "可選。OIDC 發現文件 URL（https）。留空則推導為 `<issuer>/.well-known/openid-configuration`。在此填寫的端點會被此提供者信任。"
           },
           authorizationEndpoint: {
-            label: "Authorization URL",
+            label: "授權端點 URL",
             helpText: "Optional. OIDC authorization endpoint URL (https), kept instead of the one the discovery document names. An endpoint named here is trusted for this provider: name it when registration is refused because the discovery document names an authorization host the server does not trust."
           },
           tokenEndpoint: {
-            label: "Token URL",
+            label: "權杖端點 URL",
             helpText: "Optional. OIDC token endpoint URL (https), kept instead of the one the discovery document names. An endpoint named here is trusted for this provider: name it when registration is refused because the discovery document names a token host the server does not trust. Google: https://oauth2.googleapis.com/token"
           },
           jwksEndpoint: {
-            label: "JWKS URL",
+            label: "JWKS 端點 URL",
             helpText: "Optional. URL of the IdP’s signing-key set (JWKS, https), kept instead of the one the discovery document names. An endpoint named here is trusted for this provider: name it when registration is refused because the discovery document names a key-set host the server does not trust. Google: https://www.googleapis.com/oauth2/v3/certs"
           },
           userInfoEndpoint: {
@@ -2574,7 +2574,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
             placeholder: "urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress"
           },
           logoutUrl: {
-            label: "IdP Logout URL",
+            label: "IdP 登出 URL",
             helpText: "Optional. The IdP’s SAML single logout (redirect) endpoint. Needed only to turn on “Sign Out of the Company Sign-In Too” in Edit Sign-In Options."
           },
           mapEmail: {
@@ -2603,7 +2603,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
             placeholder: "groups"
           },
           mapAccountKey: {
-            label: "Map: Account key attribute",
+            label: "對應：帳號識別屬性",
             helpText: "Optional. Assertion attribute with one stable value per person that the IdP sets and the user cannot edit (Entra ID object id, Okta user id; never an email, name or other attribute a user can change), used as the account key instead of the NameID, so a sign-in from your sign-in page and one from the IdP’s app portal reach the same account, and an email change keeps it. Leave blank for the default: Microsoft Entra ID (IdP Entity ID on sts.windows.net or login.microsoftonline.com) uses http://schemas.microsoft.com/identity/claims/objectidentifier, every other IdP the NameID. Set it when the provider is registered: accounts already made keep the key they were made with.",
             placeholder: "http://schemas.microsoft.com/identity/claims/objectidentifier"
           }
@@ -2671,7 +2671,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
             helpText: "在 IdP 切換期間，接受由任一憑證簽署的斷言。之後不勾選此項再編輯一次，即可移除舊憑證。"
           },
           logoutUrl: {
-            label: "IdP Logout URL",
+            label: "IdP 登出 URL",
             helpText: "The IdP’s SAML single logout (redirect) endpoint, used when “Sign Out of the Company Sign-In Too” is on. Leave blank to keep the stored one."
           }
         },
@@ -3101,7 +3101,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       display_title: {
         label: "標題",
-        help: "記錄標題：投射的角色及被授予該角色的使用者（讀取時計算）"
+        help: "記錄標題：權限集及被授予該權限集的使用者（讀取時計算）"
       },
       connection_id: {
         label: "連線 ID"
@@ -3130,8 +3130,8 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         help: "來源屬性值（當來源類型攜帶該值時）"
       },
       role: {
-        label: "角色",
-        help: "投影到該使用者上的角色 / 權益"
+        label: "權限集",
+        help: "群組對應授予該使用者的權限集，按名稱記錄"
       },
       grant_key: {
         label: "授權鍵",
@@ -4030,7 +4030,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         }
       },
       bundle_member: {
-        label: "Bundle Member",
+        label: "集合成員",
         help: "Bundle member (e.g. the locale of an email template) this overlay row customizes. Null = the canonical member."
       },
       metadata: {
@@ -4133,7 +4133,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         label: "版本"
       },
       package_id: {
-        label: "Package ID"
+        label: "套件 ID"
       },
       operation_type: {
         label: "操作類型",
@@ -4231,51 +4231,51 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_metadata_commit: {
-    label: "Metadata Commit",
-    pluralLabel: "Metadata Commits",
+    label: "中繼資料提交",
+    pluralLabel: "中繼資料提交",
     description: "Package-scoped commit log grouping a turn’s metadata changes.",
     fields: {
       id: {
         label: "ID"
       },
       package_id: {
-        label: "Package"
+        label: "套件"
       },
       operation: {
-        label: "Operation",
+        label: "操作",
         options: {
-          apply: "apply",
-          revert: "revert"
+          apply: "套用",
+          revert: "復原"
         }
       },
       message: {
-        label: "Message",
+        label: "說明",
         help: "Change summary; for AI turns, the user instruction that produced it."
       },
       actor: {
-        label: "Actor"
+        label: "執行人"
       },
       ai_model: {
-        label: "AI Model"
+        label: "AI 模型"
       },
       parent_commit_id: {
-        label: "Parent Commit"
+        label: "上層提交"
       },
       event_seq_start: {
-        label: "Event Seq Start"
+        label: "起始事件序號"
       },
       event_seq_end: {
-        label: "Event Seq End"
+        label: "結束事件序號"
       },
       items: {
-        label: "Items",
+        label: "項目",
         help: "JSON: [{ type, name, existedBefore, prevVersion }] — the revert plan."
       },
       item_count: {
-        label: "Item Count"
+        label: "項目數"
       },
       created_at: {
-        label: "Created At"
+        label: "建立時間"
       }
     }
   },
@@ -4701,111 +4701,111 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_unit: {
-    label: "Unit of Measure",
-    pluralLabel: "Units of Measure",
+    label: "計量單位",
+    pluralLabel: "計量單位",
     description: "The organization's own units of measure, beside the standard units every organization has — one row per unit, named by a code in the organization namespace.",
     fields: {
       id: {
         label: "ID"
       },
       code: {
-        label: "Code",
+        label: "代碼",
         help: "The code a quantity stores, in exact uppercase: letters, digits and underscores, at least 4 characters or containing an underscore (BOX_12, JIN1). Standard codes such as KGM and H87 are available to every organization and are not added here. The code cannot be changed after the unit is created."
       },
       label: {
-        label: "Label",
+        label: "名稱",
         help: "The name shown beside a quantity in this unit, in the organization's own language."
       },
       dimension: {
-        label: "Dimension",
+        label: "計量類別",
         help: "What the unit measures. A package unit (a box, a bag) has no fixed ratio. The dimension cannot be changed after the unit is created.",
         options: {
-          mass: "Mass",
-          length: "Length",
-          area: "Area",
-          volume: "Volume",
-          time: "Time",
-          count: "Count",
-          package: "Package"
+          mass: "質量",
+          length: "長度",
+          area: "面積",
+          volume: "體積",
+          time: "時間",
+          count: "計數",
+          package: "包裝"
         }
       },
       ratio: {
-        label: "Ratio",
+        label: "換算比例",
         help: "1 of this unit = Ratio × the base unit of its dimension (mass KGM, length MTR, area MTK, volume MTQ, time SEC, count H87). Example: a unit of half a kilogram in the mass dimension has ratio 0.5. A package unit takes no ratio. Changing the ratio affects only records saved afterwards; records already saved keep the quantity and conversion they were saved with. A changed specification is a new unit, not an edited ratio."
       },
       decimal_places: {
-        label: "Decimal Places",
+        label: "小數位數",
         help: "How many decimal places a quantity in this unit displays with by default. It never rounds a stored value, and a field's own decimal places still limit what is stored."
       },
       retired: {
-        label: "Retired",
+        label: "已停用",
         help: "A retired unit stays on file so its code can never be reused, and records that already use it keep showing it. New records cannot use a retired unit. Retiring cannot be undone."
       }
     },
     _views: {
       all_units: {
-        label: "All",
+        label: "全部",
         description: "1 of this unit = Ratio × the base unit of its dimension (mass KGM, length MTR, area MTK, volume MTQ, time SEC, count H87). Example: a unit of half a kilogram in the mass dimension has ratio 0.5. A package unit takes no ratio.",
         emptyState: {
-          title: "No units of measure yet",
-          message: "Standard units such as kilogram (KGM) and piece (H87) are available already. Add a unit here only when your organization needs one they do not cover."
+          title: "還沒有計量單位",
+          message: "公斤（KGM）、件（H87）等標準單位已可直接使用。僅當組織需要標準單位未涵蓋的單位時，才在此新增。"
         }
       }
     },
     _validations: {
       unit_code_organization_namespace: {
-        message: "A unit code is uppercase letters, digits and underscores, at least 4 characters long or containing an underscore (for example BOX_12 or JIN1). Shorter codes are reserved for the standard units."
+        message: "單位代碼由大寫字母、數字和底線組成，至少 4 個字元或包含底線（例如 BOX_12 或 JIN1）。更短的代碼保留給標準單位。"
       },
       unit_code_immutable: {
-        message: "A unit's code cannot be changed after it is created. Create a new unit with the new code instead."
+        message: "單位建立後代碼不可變更。請用新代碼新建一個單位。"
       },
       unit_dimension_immutable: {
-        message: "A unit's dimension cannot be changed after it is created. Create a new unit with the new dimension instead."
+        message: "單位建立後計量類別不可變更。請用新計量類別新建一個單位。"
       },
       unit_ratio_required: {
-        message: "Enter the ratio to the base unit of this dimension."
+        message: "請填寫相對於該計量類別基本單位的換算比例。"
       },
       unit_package_has_no_ratio: {
-        message: "A package unit has no ratio: how much a package holds belongs to the item, not to the unit. Clear the ratio."
+        message: "包裝單位沒有換算比例：一個包裝裝多少屬於品項，而不屬於單位。請清空換算比例。"
       },
       unit_retired_one_way: {
-        message: "A retired unit cannot be brought back. Create a unit with a new code instead."
+        message: "已停用的單位不能恢復。請用新代碼新建一個單位。"
       }
     }
   },
   sys_standard_unit_setting: {
-    label: "Standard Unit Setting",
-    pluralLabel: "Standard Unit Settings",
+    label: "標準單位設定",
+    pluralLabel: "標準單位設定",
     description: "How many decimal places a quantity in a standard unit of measure (KGM, H87, …) displays with in this organization — one row per standard unit the organization has set.",
     fields: {
       id: {
         label: "ID"
       },
       code: {
-        label: "Standard Unit",
+        label: "標準單位",
         help: "The standard unit code (UN/ECE Recommendation 20) in exact uppercase, for example KGM for kilogram, GRM for gram or H87 for piece. The organization's own units carry their decimal places on the unit itself, under Units of Measure. The code cannot be changed after the setting is created."
       },
       decimal_places: {
-        label: "Decimal Places",
+        label: "小數位數",
         help: "How many decimal places a quantity in this unit displays with by default. It never rounds a stored value, and a field's own decimal places still limit what is stored and shown. Delete the setting to clear it."
       }
     },
     _views: {
       all_settings: {
-        label: "All",
+        label: "全部",
         description: "Decimal places a quantity in a standard unit displays with in this organization. A field's own decimal places still limit what is stored and shown.",
         emptyState: {
-          title: "No standard unit settings yet",
-          message: "Standard units display with the decimal places of the field that holds the quantity. Add a setting to give a standard unit, such as grams or kilograms, its own number of decimal places."
+          title: "還沒有標準單位設定",
+          message: "標準單位依存放數量的欄位的小數位數顯示。新增一項設定，可以為公克、公斤等標準單位指定自己的小數位數。"
         }
       }
     },
     _validations: {
       standard_unit_setting_code_standard: {
-        message: "Enter a standard unit code in exact uppercase, for example KGM or H87. An organization's own unit carries its decimal places on the unit itself, under Units of Measure."
+        message: "請輸入大寫的標準單位代碼，例如 KGM 或 H87。本組織自己的單位在「計量單位」中各自設定小數位數。"
       },
       standard_unit_setting_code_immutable: {
-        message: "A setting's unit cannot be changed after it is created. Delete it and add a setting for the other unit instead."
+        message: "設定建立後不能變更單位。請刪除它，再為另一個單位新增設定。"
       }
     }
   },

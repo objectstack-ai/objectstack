@@ -58,8 +58,10 @@ import {
     LOCALIZED_ANSWER_VARY,
     declaredRefusalMessage,
     INTERNAL_ERROR_MESSAGE,
+    applyRetryAfter,
     boundedDeclaredRefusalMessage,
     declaredHttpStatus,
+    declaredNotReady,
     fiveXxArmDisplacesDeclared4xx,
     agentSaveRefusalReason,
     formAddressRefusalHolder,
@@ -67,6 +69,7 @@ import {
     isSandboxOrigin,
     isSandboxOwnFault,
     mapDataError,
+    notReadyFieldsOf,
     packageScopedRefusalCandidates as sharedPackageScopedRefusalCandidates,
     resolveThrownHttpError,
     sandboxBusinessMessage,
@@ -77,6 +80,7 @@ import {
     withDeclaredUserMessage,
     withoutDeclaredCodePrefix,
 } from '@objectstack/types';
+import type { NotReadyAnswerFields } from '@objectstack/types';
 import type { DroppedFieldsEvent } from '@objectstack/spec/data';
 import type { ErrorCode } from '@objectstack/spec/api';
 import { standardErrorCodeForHttpStatus } from '@objectstack/spec/api';
@@ -137,6 +141,7 @@ export function sendThrownError(res: any, error: any, object?: string): void {
     const resolved = resolveErrorResponse(error, object);
     // [#5437] The client no longer reads a 5xx's own words; the operator must.
     logWithheldServerFault(error, resolved);
+    applyRetryAfter(res, resolved.body);
     res.status(resolved.status).json(resolved.body);
 }
 
@@ -499,6 +504,7 @@ function resolveErrorResponse(error: any, object?: string, options?: RouteErrorO
                 body: {
                     error: refusal ?? INTERNAL_ERROR_MESSAGE,
                     ...thrownCodeFields(error, error.status),
+                    ...declaredNotReady(error),
                 },
             });
         }
@@ -869,12 +875,13 @@ export function nestedRefusalEnvelope(refusal: { status: number; body: Record<st
     status: number;
     code: ErrorCode;
     message: string;
-    extra?: { declaredCode?: string; userMessage?: string };
+    extra?: { declaredCode?: string; userMessage?: string } & Partial<NotReadyAnswerFields>;
 } {
     const { status, body } = refusal;
     const extra = {
         ...(typeof body.declaredCode === 'string' ? { declaredCode: body.declaredCode } : {}),
         ...(typeof body.userMessage === 'string' ? { userMessage: body.userMessage } : {}),
+        ...notReadyFieldsOf(body),
     };
     return {
         status,
@@ -1210,6 +1217,7 @@ export function handleRouteError(res: any, error: any, object?: string, options?
     const resolved = resolveErrorResponse(error, object, options);
     logUnexpectedRouteError(error, resolved);
     if (answerVariesByLanguage(resolved.body)) res.header('Vary', [LOCALIZED_ANSWER_VARY]);
+    applyRetryAfter(res, resolved.body);
     res.status(resolved.status).json(resolved.body);
 }
 

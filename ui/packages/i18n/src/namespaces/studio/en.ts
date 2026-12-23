@@ -1226,6 +1226,12 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.refusal.action': 'the action “{action}”',
   'engine.studio.refusal.actionInput': '{input} on the action “{action}”',
   'engine.studio.held.actionNeedsInput': '{input} on the action “{action}” needs a value',
+  // objectstack#42818 — a refused publish, placed on an object's validation rule
+  // or a permission set's record scope policy.
+  'engine.studio.refusal.rule': 'the rule “{rule}”',
+  'engine.studio.refusal.policy': 'the policy “{policy}”',
+  'engine.studio.refusal.policyClause': '{clause} on the policy “{policy}”',
+  'engine.studio.held.celInvalidSet': 'an expression in this permission set has an error to fix',
   // objectstack#26730 — the Interfaces pillar's refusal strip, for a dashboard
   // widget and a report's properties; a refused publish kept on its Pending
   // changes entry, and the toast that announces it.
@@ -1354,6 +1360,8 @@ const STUDIO_EN: Record<string, string> = {
   'engine.edit.draftDiscarded': 'Draft discarded: {item}',
   'engine.edit.draftPending': 'Pending changes — save lives in a draft. Click Publish to release.',
   'engine.edit.unpublishedChanges': 'This item has unpublished changes. Publish or discard them here.',
+  // objectstack#42831 — on a read-only page, which offers neither button.
+  'engine.edit.unpublishedChangesReadOnly': 'This item has unpublished changes.',
   'engine.edit.unpublishedPublishDirty': 'Saving makes these changes live together with your edits.',
   'engine.edit.rollback': 'Rollback to this version',
   'engine.edit.rollbackConfirm': 'Restore version {version}? This writes the historical body back as the current published overlay.',
@@ -1373,6 +1381,13 @@ const STUDIO_EN: Record<string, string> = {
   // objectstack#39472 — a read-only package's app is customized in the console's design mode, which the item page links.
   'engine.edit.appDesignModeHint': 'This app’s menu and page layout are customized in the app’s design mode. Your changes there are saved as this environment’s customization.',
   'engine.edit.appDesignModeOpen': 'Open in design mode',
+  // objectstack#42831 — a package's item opened at an address that names no package: nothing is saved there.
+  // The second sentence is added where the package can be customized (a kernel package cannot), the third
+  // instead of it where this deployment's change is a row stored before customizations had a package.
+  'engine.edit.packagedReadOnlyHint': '{package} ships this item, so it is read-only here.',
+  'engine.edit.packagedReadOnlyCustomize': 'Open it in its package to customize it for this deployment.',
+  'engine.edit.packagedReadOnlyMigrate': 'This deployment’s change to it was saved before customizations had a package of their own. Run {command} to move it there, then open the item in its package to edit it.',
+  'engine.edit.packagedReadOnlyOpen': 'Open in its package',
   // objectui#5024 — the headline for a lock state this console has no
   // sentence for. Reachable without any change here: `layered()` casts the
   // wire value through unchecked, so a newer server can send a fifth state
@@ -1517,6 +1532,8 @@ const STUDIO_EN: Record<string, string> = {
   'engine.inspector.condition.optionLabelLiteral': 'Records store the option value "{value}", not its label "{label}": as written, this comparison never tells one record from another.',
   'engine.inspector.condition.optionUnknownLiteral': '"{value}" is not one of this field\'s option values. Records hold an option value, so as written this comparison never tells one record from another.',
   'engine.inspector.condition.optionUseValue': 'Use {value}',
+  'engine.inspector.optionValue.labelLiteral': '"{label}" is the label of an option. Records store the option value, "{value}".',
+  'engine.inspector.optionValue.unknownLiteral': '"{value}" is not one of this field\'s options.',
   'engine.inspector.condition.add': 'Add condition',
   'engine.inspector.condition.op.equals': 'equals',
   'engine.inspector.condition.op.notEquals': 'not equals',
@@ -2025,6 +2042,33 @@ const STUDIO_EN: Record<string, string> = {
   'engine.createForm.hook.object.help': 'The object whose row lifecycle (beforeInsert / afterUpdate / …) this hook runs on.',
   'engine.createForm.hook.description.label': 'Description',
   'engine.createForm.hook.description.help': 'What this hook does.',
+  'engine.createForm.webhook.label.label': 'Label',
+  'engine.createForm.webhook.label.help': 'Human-readable webhook name.',
+  'engine.createForm.webhook.name.label': 'Name',
+  'engine.createForm.webhook.name.help': 'Webhook key (snake_case), unique in the organization.',
+  'engine.createForm.webhook.object.label': 'Object',
+  'engine.createForm.webhook.object.help': 'The object whose record changes are sent. Leave empty to send the changes of every object.',
+  'engine.createForm.webhook.triggers.label': 'Trigger events',
+  'engine.createForm.webhook.triggers.help': 'The record events that send a request. Choose at least one.',
+  'engine.createForm.webhook.triggers.option.create': 'Record created',
+  'engine.createForm.webhook.triggers.option.update': 'Record updated',
+  'engine.createForm.webhook.triggers.option.delete': 'Record deleted',
+  'engine.createForm.webhook.triggers.option.bulk_update': 'Bulk update',
+  'engine.createForm.webhook.triggers.option.bulk_delete': 'Bulk delete',
+  'engine.createForm.webhook.url.label': 'URL',
+  'engine.createForm.webhook.url.help': 'The address that receives the requests.',
+  'engine.createForm.webhook.method.label': 'HTTP method',
+  'engine.createForm.webhook.method.help': 'The HTTP method of each request.',
+  'engine.createForm.webhook.secret.label': 'Signing secret',
+  'engine.createForm.webhook.secret.help': 'Signs each request (HMAC), so the receiver can check where it came from. Optional.',
+  'engine.createForm.webhook.headers.label': 'Request headers',
+  'engine.createForm.webhook.headers.help': 'Extra HTTP headers, as a JSON object: {"X-Source": "crm"}. Optional.',
+  'engine.createForm.webhook.timeoutMs.label': 'Timeout (ms)',
+  'engine.createForm.webhook.timeoutMs.help': 'How long to wait for an answer, in milliseconds.',
+  'engine.createForm.webhook.isActive.label': 'Active',
+  'engine.createForm.webhook.isActive.help': 'Turn off to keep the webhook without sending anything.',
+  'engine.createForm.webhook.description.label': 'Description',
+  'engine.createForm.webhook.description.help': 'What this webhook is for.',
   'engine.createForm.page.label.label': 'Label',
   'engine.createForm.page.label.help': 'Human-readable page title.',
   'engine.createForm.page.name.label': 'Name',
@@ -2344,7 +2388,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.packages.detail.publishDraftsPartial': 'Published {published}; {failed} failed.',
   'engine.packages.detail.publishDraftsRolledBack': 'Nothing was published — the batch rolled back (all-or-nothing): {cause}',
   'engine.packages.detail.publishDraftsOk': 'App published — all drafts are now live.',
-  'engine.packages.detail.reverted': 'Reverted to last published state.',
+  'engine.packages.detail.reverted': 'Unpublished changes discarded.',
   'engine.packages.detail.discardDraftsPartial': 'Discarded {discarded}; {failed} failed.',
   'engine.packages.detail.discardDraftsOk': 'All pending changes discarded — back to the published version.',
   'engine.packages.detail.discardTitle': 'Discard all pending changes ({count})?',
@@ -2373,7 +2417,6 @@ const STUDIO_EN: Record<string, string> = {
   'engine.packages.detail.exported': 'Package exported.',
   'engine.packages.detail.duplicate': 'Duplicate',
   'engine.packages.detail.duplicating': 'Duplicating…',
-  'engine.packages.detail.duplicated': 'Package duplicated into a new base.',
   // engine.studio.{access,if,data,auto,settings}, the data source pages
   // (engine.datasource, engine.externalDatasource, engine.datasourcePreview) and
   // the field types (engine.fieldType, engine.fieldTypeDesc, engine.fieldCategory)
@@ -2411,6 +2454,11 @@ const STUDIO_EN: Record<string, string> = {
   'engine.datasource.nameInvalid': 'Lowercase letters, digits, and underscores; must not start with a digit.',
   'engine.datasource.label': 'Label',
   'engine.datasource.labelPlaceholder': 'Human-friendly name',
+  'engine.datasource.package': 'Owning package',
+  'engine.datasource.packageHint': 'The datasource is saved in this package, and the objects you sync from it are created there too.',
+  'engine.datasource.packageNone': 'A datasource is saved in a package, and there is none that can hold it yet. Create one first; what you have typed here is kept.',
+  'engine.datasource.packagePick': 'Nothing is saved yet. Choose the package to save this datasource in:',
+  'engine.datasource.packageRefused': 'Nothing was saved: a datasource needs a package you can change, and none was found. Create a package or choose another one, then create the datasource again.',
   'engine.datasource.driver': 'Driver',
   'engine.datasource.driverPlaceholder': 'Choose a driver',
   'engine.datasource.schemaMode': 'Schema mode',
@@ -2939,6 +2987,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.publicForms.title': 'Title',
   'engine.studio.publicForms.description': 'Description',
   'engine.studio.publicForms.address': 'Address',
+  'engine.studio.publicForms.addressOptional': 'This form has no public link, so visitors cannot open it. Enter an address and publish to give it one.',
   'engine.studio.publicForms.addressEmpty': 'Enter an address.',
   'engine.studio.publicForms.addressShape': 'Use 2 to 64 lowercase letters, digits and hyphens, such as contact-us.',
   'engine.studio.publicForms.addressTaken': 'Another form already uses this address. Choose a different one.',
@@ -3568,6 +3617,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.agentBackground.offline': 'The background status could not be reached.',
   'engine.agentBackground.unreadable': 'The background status could not be read: {message}',
   'engine.agentBackground.readOnly': 'Only organization administrators can bind the account and switch background runs on or off. You can see the status and the runs; to change them, ask an organization administrator.',
+  'engine.agentBackground.nameShared': 'Another package also has an agent named “{name}”. Both use the account and the switch on this tab, so a change here applies to both.',
   'engine.agentBackground.someone': 'An administrator',
   'engine.agentBackground.listSeparator': ', ',
   'engine.agentBackground.unknownObject': 'the target object',
@@ -4195,8 +4245,8 @@ const STUDIO_EN: Record<string, string> = {
   // objectstack#37958 — the header's Export on a package with customizations,
   // and the Publish history tab: the package's publishes, newest first.
   'engine.studio.overview.exportCustomizations': 'Export customizations of {name}',
-  'engine.studio.overview.history.note': 'Every publish of this package, newest first.',
-  'engine.studio.overview.history.noteCustomizations': 'Every publish of the customizations of {name}, newest first.',
+  'engine.studio.overview.history.note': 'Every publish of the whole package, newest first. Changes saved live are not listed.',
+  'engine.studio.overview.history.noteCustomizations': 'Every publish of all the customizations of {name}, newest first. Changes saved live are not listed.',
   'engine.studio.overview.history.empty': 'Nothing has been published yet.',
   'engine.studio.overview.history.loading': 'Reading the publish history…',
   'engine.studio.overview.history.loadFailed': 'Could not read the publish history: {error}',
@@ -4234,11 +4284,21 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.packageMenu.revert': 'Revert to last publish',
   'engine.studio.packageMenu.manageInSetup': 'Manage in Setup…',
   'engine.studio.packageMenu.deleted': 'Package “{name}” deleted.',
-  'engine.studio.packageMenu.noChanges': 'Nothing has changed since the last publish.',
+  'engine.studio.packageMenu.noChanges': 'There are no unpublished changes.',
   'engine.studio.packageMenu.duplicateTitle': 'Duplicate “{name}” as a new package',
   'engine.studio.packageMenu.duplicateDescription': 'The copy is a new package you can change on its own. Its objects are renamed to the new package’s namespace.',
+  // objectstack#43598 — what a duplicate did, and the way to the copy.
+  'engine.studio.packageMenu.duplicateDone': '“{name}” is ready.',
+  'engine.studio.packageMenu.duplicatePartial': '“{name}” was created, but these items were not copied ({count}):',
+  'engine.studio.packageMenu.duplicateEmpty': '“{name}” was created, but it is empty: nothing was copied.',
+  'engine.studio.packageMenu.duplicateLinksRemoved': 'These forms were copied without their public link, which stays with the original: {forms}. To open one to visitors, give it a new address in the copy.',
+  'engine.studio.packageMenu.duplicateFormSeparator': ', ',
+  'engine.studio.packageMenu.duplicateOpen': 'Open the copy',
+  'engine.studio.packageMenu.duplicateClose': 'Close',
   'engine.studio.packageMenu.revertTitle': 'Revert “{name}” to its last publish?',
-  'engine.studio.packageMenu.revertDescription': 'Every change made since the last publish is discarded, and the package goes back to its last published version. Discarded changes cannot be recovered.',
+  'engine.studio.packageMenu.revertDescription': '{count} unpublished changes will be discarded and cannot be recovered. What is already live stays as it is, including changes saved live since the last publish.',
+  'engine.studio.packageMenu.revertDescriptionOne': '{count} unpublished change will be discarded and cannot be recovered. What is already live stays as it is, including changes saved live since the last publish.',
+  'engine.studio.packageMenu.revertDescriptionUncounted': 'All unpublished changes will be discarded and cannot be recovered. What is already live stays as it is, including changes saved live since the last publish.',
   'engine.studio.publishTitle': 'Review and publish every pending draft in this package together',
   'engine.studio.publishNoneTitle': 'No drafts pending publish',
   'engine.studio.publishedAll': 'Published all drafts in this package',
@@ -4292,6 +4352,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.customize.restoreBody': 'This deployment’s customization of “{item}” is deleted, and {package}’s version is served again.',
   'engine.studio.customize.restoreFlowBody': 'This deployment’s customization of “{item}” is deleted, and {package}’s flow runs again in its place, under the same on/off switch.',
   'engine.studio.customize.restoreDraft': 'Its unpublished draft is discarded first.',
+  'engine.studio.customize.restoreDraftUnknown': 'If it has an unpublished draft, that is discarded first.',
   'engine.studio.customize.restoreDone': '“{item}” is back to {package}’s version',
   // objectstack#28572 — one surface for a read-only base and its customization package.
   'engine.studio.customize.addedIn': 'In {pair}',
@@ -5079,6 +5140,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.flowSim.run': 'Run',
   'engine.flowSim.step': 'Step',
   'engine.flowSim.continue': 'Continue',
+  'engine.flowSim.runAnyway': 'Run anyway',
   'engine.flowSim.reset': 'Reset',
   'engine.flowSim.add': 'Add',
   'engine.flowSim.resumeBranch': 'Resume down the “{branch}” branch',
@@ -5101,6 +5163,8 @@ const STUDIO_EN: Record<string, string> = {
   'engine.flowSim.status.paused': 'paused',
   'engine.flowSim.status.done': 'done',
   'engine.flowSim.status.error': 'error',
+  // objectstack#43579 — the start condition does not hold: the flow would not start.
+  'engine.flowSim.status.notStarted': 'would not start',
   // objectui#10835 — the Debug run's step records (`FlowSimulator`, shown by
   // `FlowSimulatorPanel`): a step's status chip, an out-edge's error result, and
   // every note and error sentence the simulator writes. Node ids, labels, types,
@@ -5114,6 +5178,14 @@ const STUDIO_EN: Record<string, string> = {
   'engine.flowSim.edge.error': 'error',
   'engine.flowSim.note.stepLimit': 'Step limit ({max}) exceeded — the flow may contain an infinite loop.',
   'engine.flowSim.note.nodeNotFound': 'Node "{id}" not found.',
+  // objectstack#43579 — `{condition}` is the start node's CEL source, as written.
+  'engine.flowSim.note.startConditionMet': 'Start condition met: {condition}',
+  'engine.flowSim.note.startConditionNotMet':
+    'The flow would not start with these values. The start condition is false: {condition}',
+  'engine.flowSim.note.startConditionFailed':
+    'The start condition could not be evaluated, so the run fails here. Check how the condition is written, and that Set variables gives each field it reads ("previous" holds the values before the change).',
+  'engine.flowSim.note.startConditionIgnored':
+    'Ran anyway. In real use the flow would not go past its start condition: {condition}',
   'engine.flowSim.note.resumed': 'Resumed.',
   'engine.flowSim.note.decisionTaken': 'Decision: {decision} → {taken}.',
   'engine.flowSim.note.decisionNoneTaken': 'no out-edge taken',
@@ -5166,7 +5238,14 @@ const STUDIO_EN: Record<string, string> = {
   'engine.celTest.notObject': 'expected a JSON object.',
   'engine.bookPreview.nameTitle': 'Name your book',
   'engine.bookPreview.nameDescription': 'Enter a name in the Form tab to start authoring the documentation spine.',
-  'engine.bookPreview.treeTitle': 'Open the live-resolved navigation tree (actual docs per group)',
+  'engine.bookPreview.treeTitle':
+    'The documents in each group of the published book. Changes you have not published are not included.',
+  'engine.bookPreview.treeLoading': 'Loading documents…',
+  'engine.bookPreview.treeFailed': 'Could not load the documents: {message}',
+  'engine.bookPreview.unpublished': 'Not published yet. The documents are listed after you publish.',
+  'engine.bookPreview.noDocuments': 'No published document is in this group.',
+  'engine.bookPreview.noPackageDocuments': 'No published document of this package is in this group.',
+  'engine.bookPreview.otherPackage': 'This group takes documents from the package {package}. They are not listed here.',
   'engine.bookPreview.tree': 'Resolved tree',
   'engine.bookPreview.audience.public': 'Public',
   'engine.bookPreview.audience.permissionSet': 'Permission set: {name}',
@@ -5181,7 +5260,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.bookPreview.packageTitle': 'Membership rule is scoped to this package',
   'engine.bookPreview.derived': 'Members derived from the rule above — resolved against the live doc set.',
   'engine.bookPreview.noRule':
-    'No {include} rule and no explicit {pages} — this group matches nothing unless docs set {group}.',
+    'This group has no {include} rule and no explicit {pages}. A document joins it by setting {group}.',
   'engine.bookPreview.curatedTitle': 'Curated order via explicit pages',
   'engine.bookPreview.curated': 'curated',
   'engine.bookPreview.globTitle': 'Glob over doc names',
@@ -5405,6 +5484,8 @@ const STUDIO_EN: Record<string, string> = {
   'engine.validation.seedPlaceholderUnset': 'Set {fields} before saving: a new item is never saved with the placeholder its template starts from.',
   // objectstack#28179 — a row the served form marks required, left unset.
   'engine.validation.fieldRequired': 'This field is required.',
+  // objectstack#43588 — the reason a webhook with no trigger event is not saved.
+  'engine.validation.webhookWithoutTriggers': 'Choose at least one trigger event. Without one this webhook never fires.',
   'engine.embedded.saved': 'Saved.',
   'engine.embedded.readOnlyParent': 'The parent type is read-only — saving will still attempt a PUT and may be refused by the server.',
   'engine.embedded.saveIntoParent': 'Save into {parentType}',

@@ -88,6 +88,11 @@ export type {
   BodyTableSnapshot,
   BodyTableRowError,
 } from './RecordBodyTableEditor';
+// The guarded save of a record (and of its child rows in one batch) with its
+// "Save conflict" dialog, for the record page's edit state (objectstack#43692):
+// one guarded path for the forms and the page.
+export { useOccSave } from './occSave';
+export { masterDetailBaseRecords } from './masterDetailVersions';
 export { childLinesOpenUnderParentHandLock, deriveDetail, deriveColumns, deriveFormFields, findRelationshipField, resolveInlineMode } from './deriveMasterDetail';
 export type { DerivedDetail, InlineMode, ChildObjectSchemaLike } from './deriveMasterDetail';
 

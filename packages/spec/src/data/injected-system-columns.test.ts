@@ -222,16 +222,17 @@ describe('resolveInjectedSystemColumns — the deployment\'s platform-global dec
 });
 
 // ---------------------------------------------------------------------------
-// [ADR-0153 D4] The five `_sync_` provenance columns, on a `synced` object only.
+// [ADR-0153 D4] The six `_sync_` provenance columns, on a `synced` object only.
 // ---------------------------------------------------------------------------
 describe("resolveInjectedSystemColumns — the sync-in provenance columns of a managedBy: 'synced' object", () => {
   const synced = { name: 'erp_customer', managedBy: 'synced', fields: { code: { type: 'text' } } };
 
-  it('plans the five columns, in the order the constant declares them', () => {
+  it('plans the six columns, in the order the constant declares them', () => {
     const plan = resolveInjectedSystemColumns(synced);
     expect(plan.sync).toBe(true);
     expect(SYNC_PROVENANCE_COLUMNS).toEqual([
       '_sync_source', '_sync_external_id', '_sync_pulled_at', '_sync_run_id', '_sync_deleted_at',
+      '_sync_source_package',
     ]);
     for (const column of SYNC_PROVENANCE_COLUMNS) expect(plan.names.has(column)).toBe(true);
   });
@@ -269,6 +270,7 @@ describe("resolveInjectedSystemColumns — the sync-in provenance columns of a m
     expect(SYNC_PROVENANCE_FIELD_DEFS._sync_pulled_at.type).toBe('datetime');
     expect(SYNC_PROVENANCE_FIELD_DEFS._sync_deleted_at.type).toBe('datetime');
     expect(SYNC_PROVENANCE_FIELD_DEFS._sync_run_id.type).toBe('text');
+    expect(SYNC_PROVENANCE_FIELD_DEFS._sync_source_package.type).toBe('text');
   });
 
   it('every definition parses as a field, so the served columns describe themselves validly', () => {
