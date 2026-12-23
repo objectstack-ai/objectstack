@@ -25,6 +25,7 @@ import { isApiAccessDeniedError, isExternalWriteRefusal } from '@object-ui/core'
 import { errorCodeIs } from '@object-ui/types';
 import type { TranslateFn } from '@object-ui/i18n';
 import type { ApiError } from '@objectstack/spec/api';
+import { isNotExecutedAnswer } from './notExecutedAnswer.js';
 
 /**
  * The producer-side user-facing marking, taken from the SPEC's own declaration
@@ -526,11 +527,17 @@ export interface AnsweredLoadFailure {
  *    code, message } }` body under `details` first); **code** from the
  *    error's `code`, else the body's (`details.code`).
  *
+ * One answered failure reads as unanswered: "the environment is still
+ * starting, nothing was executed" (`isNotExecutedAnswer`, objectstack#43217).
+ * It reaches a view only once the adapter has sent the read again for its whole
+ * budget, and the console's connection banner then says so once for every view,
+ * with the code behind its details. Each view keeps its own sentence.
+ *
  * It returns text, never a verdict: callers still decide by kind which
  * surfaces may show it (a refused read keeps its fixed no-access sentence).
  */
 export function answeredLoadFailure(err: unknown): AnsweredLoadFailure | null {
-  if (!err || typeof err !== 'object') return null;
+  if (!err || typeof err !== 'object' || isNotExecutedAnswer(err)) return null;
   const e = err as Record<string, any>;
   const numeric = [e.httpStatus, e.status, e.statusCode].some((s) => typeof s === 'number');
   const answered = numeric || /HTTP \d{3}\b/.test(String(e.message ?? ''));

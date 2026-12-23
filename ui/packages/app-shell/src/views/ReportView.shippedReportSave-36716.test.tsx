@@ -48,12 +48,17 @@ vi.mock('sonner', () => ({
 
 vi.mock('@object-ui/plugin-report', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  ReportRenderer: () => null,
-  ReportBuilder: ({ report, onChange }: any) => (
+  ReportRenderer: ({ schema }: any) => <output data-testid="preview-blocks">{JSON.stringify(schema?.blocks?.map((b: any) => b.label))}</output>,
+  ReportBuilder: ({ report, onChange, name, description }: any) => (
     <div data-testid="report-builder" data-chart={String(report?.chart?.type)}>
       <button type="button" data-testid="stub-builder-edit" onClick={() => onChange({ ...report, chart: { ...report?.chart, type: 'pie' } })}>
         edit
       </button>
+      <button type="button" data-testid="stub-builder-rename" onClick={() => name.onChange('Renamed (43802)')}>
+        rename
+      </button>
+      {name.note}
+      {description.note}
     </div>
   ),
 }));
@@ -64,6 +69,13 @@ vi.mock('./metadata-admin/previews/useDatasetCatalog', () => ({
 vi.mock('@object-ui/plugin-dashboard', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   DrillDownDrawer: () => null,
+}));
+
+/** objectstack#43802 — the deployment's languages (`GET /i18n/locales`), read where a name is typed for an installed app. */
+const languages = vi.hoisted(() => ({ source: 'en' }));
+vi.mock('../layout/designModeMenuSave', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  fetchDeploymentLocales: async () => ({ codes: ['en', 'zh-CN'], defaultLocale: languages.source, sourceLocale: languages.source }),
 }));
 
 // The two package doors the target resolver asks: answered per case.
@@ -192,6 +204,7 @@ async function openEditAndSave() {
 }
 
 beforeEach(() => {
+  languages.source = 'en';
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   vi.spyOn(console, 'error').mockImplementation(() => {});
   walled.value = false;
@@ -205,6 +218,64 @@ afterEach(() => {
 });
 
 describe('the report builder saves a package-shipped report into <base>.custom (objectstack#36716)', () => {
+  it('a name typed outside the source language is saved as that language\'s translation, and the stored name stays (objectstack#43802)', async () => {
+    languages.source = 'zh-CN';
+    listed({ showcase: { writable: false, version: '3.2.0' } });
+    mount({ ...STORED, _packageId: 'showcase' });
+    const reports = client.value.layered;
+    client.value.layered = vi.fn(async (type: string, ...rest: unknown[]) =>
+      type === 'report' ? reports(type, ...rest) : { code: null, overlay: null, overlayScope: null, effective: null },
+    );
+    fireEvent.click(await screen.findByTestId('report-edit-button'));
+    await waitFor(() => expect(screen.getByTestId('report-builder-description-note')).toHaveTextContent('Shown only in English'));
+    expect(screen.queryByTestId('report-builder-name-note')).toBeNull();
+    fireEvent.click(screen.getByTestId('stub-builder-rename'));
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('design-mode-save'));
+    });
+
+    await waitFor(() => expect(client.value.save).toHaveBeenCalledTimes(2));
+    const [translation, report] = client.value.save.mock.calls;
+    expect(translation).toEqual([
+      'translation',
+      'hours_by_status_chart_report_en',
+      { name: 'hours_by_status_chart_report_en', locale: 'en', reports: { hours_by_status_chart: { label: 'Renamed (43802)' } } },
+      { mode: 'draft', packageId: 'showcase.custom', ifNoneMatch: '*' },
+    ]);
+    expect(report[2]).toMatchObject({ label: 'Hours by status (chart)', overrides: { package: 'showcase', basedOn: '3.2.0' } });
+  });
+
+  it('a joined report shows and previews its blocks as their readers do, and saves a block renamed so as a translation (objectstack#43802)', async () => {
+    languages.source = 'zh-CN';
+    listed({ showcase: { writable: false, version: '3.2.0' } });
+    const block = { type: 'summary', dataset: 'timesheet_metrics', rows: ['status'], values: ['hours'] };
+    const joined = {
+      name: 'hours_by_status_chart',
+      label: 'Hours',
+      type: 'joined',
+      blocks: [{ ...block, name: 'open', label: '未完成' }, { ...block, name: 'done', label: '已完成' }],
+    };
+    mount({ ...joined, blocks: [{ ...joined.blocks[0], label: 'Open' }, { ...joined.blocks[1], label: 'Done' }], _packageId: 'showcase' });
+    client.value.layered = vi.fn(async (type: string) =>
+      type === 'report'
+        ? { code: joined, overlay: null, overlayScope: null, effective: joined, draft: null }
+        : { code: null, overlay: null, overlayScope: null, effective: null },
+    );
+    fireEvent.click(await screen.findByTestId('report-edit-button'));
+    await waitFor(() => expect(screen.getByTestId('report-edit-language-note')).toHaveTextContent('Shown only in English'));
+    fireEvent.click(screen.getByRole('button', { name: /— open/ }));
+    fireEvent.change(await screen.findByDisplayValue('Open'), { target: { value: 'Unfinished' } });
+    expect(screen.getByTestId('preview-blocks')).toHaveTextContent('["Unfinished","Done"]');
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('design-mode-save'));
+    });
+
+    await waitFor(() => expect(client.value.save).toHaveBeenCalledTimes(2));
+    const [translation, report] = client.value.save.mock.calls;
+    expect(translation[2]).toMatchObject({ locale: 'en', reports: { hours_by_status_chart: { blocks: { open: { label: 'Unfinished' } } } } });
+    expect(report[2].blocks).toEqual(joined.blocks);
+  });
+
   it('a report a read-only package ships is saved and published in the app\'s customization package', async () => {
     listed({ showcase: { writable: false, version: '3.2.0' } });
     mount({ ...STORED, _packageId: 'showcase' });

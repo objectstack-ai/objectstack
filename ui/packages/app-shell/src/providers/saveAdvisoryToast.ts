@@ -294,6 +294,9 @@ function withoutExpected(ev: MetadataSaveAdvisoryEvent): MetadataSaveAdvisoryEve
  *    page, and a confirm that sends a buffer again: one press may write
  *    several items, each published by `publishSavedItem`, so the hold is per
  *    item and that publish settles it: {@link withAdvisoriesHeldPerItem}.
+ *  - the design mode's menu save (`designModeMenuSave.ts`), which publishes the
+ *    menu's translation as a step before the menu: {@link withHeldSaveAdvisories}
+ *    with a {@link HeldStep}.
  */
 interface HeldAdvisories {
   readonly type: string;
@@ -302,6 +305,21 @@ interface HeldAdvisories {
   readonly events: Array<{ ev: MetadataSaveAdvisoryEvent; t: TranslateFn; sink: SaveAdvisorySink }>;
   /** The findings the publish door itself announced for the item while held, by rule and message. */
   readonly announced: Set<string>;
+  /** Set when the item is a step of its save ({@link HeldStep}): its publish-door events are held too. */
+  readonly step?: HeldStep;
+}
+
+/**
+ * The held item is published as a step of a save that publishes more after it
+ * (objectstack#43966): its publish does not end the save, so the findings of
+ * its publish door wait for the save's outcome as those of its save door do.
+ */
+export interface HeldStep {
+  /**
+   * Whether the rest of the save, once landed, makes `finding` untrue: it is
+   * then never announced. Every other finding is.
+   */
+  readonly resolves: (finding: MetadataSaveAdvisoryEvent['advisories'][number]) => boolean;
 }
 
 /** The holds of the one-item saves in flight. */
@@ -310,8 +328,8 @@ const holds = new Set<HeldAdvisories>();
 /** The Studio saves in flight, each with a hold per item it wrote ({@link withAdvisoriesHeldPerItem}). */
 const passes = new Set<Map<string, HeldAdvisories>>();
 
-function newHold(item: { readonly type: string; readonly name: string }): HeldAdvisories {
-  return { type: item.type, name: item.name, events: [], announced: new Set() };
+function newHold(item: { readonly type: string; readonly name: string }, step?: HeldStep): HeldAdvisories {
+  return { type: item.type, name: item.name, events: [], announced: new Set(), step };
 }
 
 function itemKey(item: { readonly type: string; readonly name: string }): string {
@@ -341,13 +359,14 @@ function holdOf(ev: MetadataSaveAdvisoryEvent): HeldAdvisories | undefined {
  * Whether `ev` is held back by a save in flight ({@link withHeldSaveAdvisories},
  * {@link withAdvisoriesHeldPerItem}). A save-door event for a held item is
  * kept, not toasted. A publish-door event for it is toasted as usual, and its
- * findings are noted so that a release does not repeat them.
+ * findings are noted so that a release does not repeat them; for a step of a
+ * longer save ({@link HeldStep}) it is kept too.
  */
 function heldBack(ev: MetadataSaveAdvisoryEvent, t: TranslateFn, sink: SaveAdvisorySink): boolean {
   if (ev.member !== undefined) return false;
   const hold = holdOf(ev);
   if (!hold) return false;
-  if (ev.door === 'save') {
+  if (ev.door === 'save' || hold.step) {
     hold.events.push({ ev, t, sink });
     return true;
   }
@@ -355,10 +374,14 @@ function heldBack(ev: MetadataSaveAdvisoryEvent, t: TranslateFn, sink: SaveAdvis
   return false;
 }
 
-/** Announce what `hold` kept under `door`'s wording, less any finding the publish door already announced. */
+/**
+ * Announce what `hold` kept under `door`'s wording, each finding once: less any
+ * the publish door already announced, and any the rest of the save resolved.
+ */
 function release(hold: HeldAdvisories, door: MetadataSaveAdvisoryEvent['door']): void {
   for (const { ev, t, sink } of hold.events) {
-    const advisories = ev.advisories.filter((f) => !hold.announced.has(findingKey(f)));
+    const advisories = ev.advisories.filter((f) => !hold.announced.has(findingKey(f)) && !hold.step?.resolves(f));
+    for (const f of advisories) hold.announced.add(findingKey(f));
     if (advisories.length > 0) emitSaveAdvisories({ ...ev, door, advisories }, t, sink);
   }
 }
@@ -374,6 +397,10 @@ function release(hold: HeldAdvisories, door: MetadataSaveAdvisoryEvent['door']):
  *   The editor shows why the save did not go through, and a "Saved" toast
  *   beside that would contradict it.
  *
+ * `step` says the item is published before the save is over (objectstack#43966):
+ * both doors' findings then wait for `run`, by the same two rules, and those the
+ * landed save made untrue are dropped.
+ *
  * Only the toast changes: the draft door's response and the advisory event
  * still carry the findings.
  */
@@ -381,8 +408,9 @@ export async function withHeldSaveAdvisories<T>(
   item: { readonly type: string; readonly name: string },
   run: () => Promise<T>,
   landed: (result: T) => boolean,
+  step?: HeldStep,
 ): Promise<T> {
-  const hold = newHold(item);
+  const hold = newHold(item, step);
   holds.add(hold);
   let result: T;
   try {

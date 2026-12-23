@@ -1541,7 +1541,11 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Поле"
       },
       "sort.order": {
-        label: "Направление"
+        label: "Направление",
+        options: {
+          asc: "По возрастанию",
+          desc: "По убыванию"
+        }
       },
       searchableFields: {
         label: "Поля поиска",
@@ -1870,7 +1874,11 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Поле"
       },
       "interfaceConfig.sort.order": {
-        label: "Направление"
+        label: "Направление",
+        options: {
+          asc: "По возрастанию",
+          desc: "По убыванию"
+        }
       },
       "interfaceConfig.levels": {
         label: "Уровни",
@@ -2955,7 +2963,11 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Упорядочить по"
       },
       "order.direction": {
-        label: "Направление"
+        label: "Направление",
+        options: {
+          asc: "По возрастанию",
+          desc: "По убыванию"
+        }
       },
       drilldown: {
         label: "Детализация",

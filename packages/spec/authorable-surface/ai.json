@@ -198,6 +198,7 @@
     "ai/DatasetProvenance:dataset",
     "ai/DatasetProvenance:dateRanges",
     "ai/DatasetProvenance:dimensions",
+    "ai/DatasetProvenance:filterFields",
     "ai/DatasetProvenance:kind",
     "ai/DatasetProvenance:measures",
     "ai/DatasetProvenance:runtimeFilter",

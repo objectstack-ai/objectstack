@@ -153,6 +153,7 @@ import { emitMetadataRefresh, subscribeMetadataRefresh } from '../../assistant/a
 import { StudioRefusalStrip } from '../studio-design/StudioRefusalStrip.js';
 import {
   BUNDLE_MEMBER_PARAM,
+  bundleMemberOf,
   getMetadataResource,
   resolveResourceConfig,
   listAnchorsFor,
@@ -185,7 +186,8 @@ import {
   type ServerDiagnostics,
 } from './draftVerdict.js';
 import { describeIssuePath, issuePathDrawnBy, issueSlicePath, issueSliceFingerprint } from './issuePath.js';
-import { buildCreateModeBody, seedStructuralDefaults, unsetSeedPlaceholders } from './createBody.js';
+import { OPEN_ROW_LIST_REASON, brokenOpenRowLists } from './OpenRowListEditor.js';
+import { buildCreateModeBody, namedCreateBody, seedStructuralDefaults, unsetSeedPlaceholders } from './createBody.js';
 import { errorCodeIs, errorCodeIsAnyOf } from '@object-ui/types';
 import { useCanAuthorMetadata, useCanReadAuthoringTrail } from '../../hooks/useCanAuthorMetadata.js';
 import { environmentScopeSuffix, isEnvironmentScope, useWalledCatalogReadOnly } from './catalog-scope.js';
@@ -200,6 +202,7 @@ import { useMetadataAreaHost } from './metadataAreaHost.js';
 import { studioCreateLandsInApp } from '../studio-design/studioAppEdit.js';
 import { createTakenSentence, findTakenIdentifier } from '../studio-design/StudioPillarKit.js';
 import { declarationOnlyAuthoredObject } from './sharing-rule-catalog.js';
+import { useDiscardQuestion } from '../../chrome/DiscardQuestion.js';
 import { useRegisterUnsavedEdits } from '../../chrome/unsavedEdits.js';
 import { useNavigationWrites } from '../../hooks/useNavigationSync.js';
 import { RefusalMessage } from '../../components/RefusalMessage.js';
@@ -1091,8 +1094,13 @@ function MetadataResourceEditPageImpl({
         out.push({ path: field, message: t('engine.validation.fieldRequired', locale) });
       }
     }
+    // objectstack#43587 — the name a create form asks for, where no client
+    // validator judges the draft (a seed's schema states no name to judge).
+    if (createSchema && identityField in props && !hasClientValidator(type, 'create') && unset(draft[identityField])) {
+      out.push({ path: identityField, message: t('engine.validation.nameRequired', locale) });
+    }
     return out;
-  }, [requiredRowFields, config.requiredRows, draft, schema, locale]);
+  }, [requiredRowFields, config.requiredRows, draft, schema, locale, createSchema, identityField, type]);
   // Issues to DISPLAY (banner + inline). Suppressed on a pristine create form
   // so a blank new item doesn't open covered in required-field errors.
   const displayIssues = React.useMemo(
@@ -2303,10 +2311,13 @@ function MetadataResourceEditPageImpl({
         (builtBody as Record<string, unknown>)[identityField] ?? draft[identityField] ?? name,
       );
       const itemToSave = createMode
-        ? { ...builtBody, [identityField]: savedName }
+        ? namedCreateBody(builtBody, identityField, savedName, entry?.schema)
         : builtBody;
       if (!savedName) {
-        setError(t('engine.validation.nameRequired', locale));
+        // Said once: a form that draws it at the Name field says it there.
+        if (!requiredRowIssues.some((issue) => issue.path === identityField)) {
+          setError(t('engine.validation.nameRequired', locale));
+        }
         setSaving(false);
         return;
       }
@@ -2343,6 +2354,16 @@ function MetadataResourceEditPageImpl({
       // rows the form on screen offers and the author can edit report, so the
       // author can always fill what holds the save.
       if (requiredRowIssues.length > 0) {
+        setSaving(false);
+        return;
+      }
+      // objectstack#43587 — so does a list of open rows whose text is not a
+      // list of objects. Its editor says so under the text; named here only
+      // where that editor is not on screen (the Source tab).
+      const brokenRows = brokenOpenRowLists(schema, draft);
+      if (brokenRows.length > 0) {
+        const unseen = brokenRows.find((field) => !inlineIssueFieldsRef.current.has(field));
+        if (unseen) setError(`${labelForIssuePath(unseen)}: ${t(OPEN_ROW_LIST_REASON, locale)}`);
         setSaving(false);
         return;
       }
@@ -2398,8 +2419,18 @@ function MetadataResourceEditPageImpl({
       // refuses only a draft, so over a published item the publish would
       // replace it live. The same name in another package is allowed
       // (ADR-0150 D2/D9).
+      // objectstack#43566 — a create's address names no member: the one it
+      // writes is its body's own, and every step below names it, so the publish,
+      // its take-back, the re-read and the landing all address the draft saved.
+      const memberField = config.bundleMemberField;
+      const savedMember = createMode ? bundleMemberOf(itemToSave as Record<string, unknown>, memberField) : bundleMember;
+      const savedMemberScope = savedMember ? { member: savedMember } : {};
+      const takenScope = {
+        ...(activePackage ? { packageId: activePackage } : {}),
+        ...(memberField ? { bundle: { memberField, ...savedMemberScope } } : {}),
+      };
       if (createMode) {
-        const taken = await findTakenIdentifier(client, type, savedName, locale, activePackage ? { packageId: activePackage } : {});
+        const taken = await findTakenIdentifier(client, type, savedName, locale, takenScope);
         if (taken) {
           setError(createTakenSentence(type, translateMetadataType(type, locale, entry?.label ?? type), taken, locale));
           setSaving(false);
@@ -2457,7 +2488,7 @@ function MetadataResourceEditPageImpl({
               type,
               name: savedName,
               ...(activePackage ? { packageId: activePackage } : {}),
-              ...memberScope,
+              ...savedMemberScope,
               ...(draftVersion ? { draftVersion } : {}),
             },
             hadDraft,
@@ -2498,7 +2529,7 @@ function MetadataResourceEditPageImpl({
           // draft. Said in the translated taken-name sentence, naming the
           // holder's label as the check reads it, as the draft write's refusal is.
           if (createMode && isDraftVersionConflict(live.error)) {
-            const held = await findTakenIdentifier(client, type, savedName, locale, activePackage ? { packageId: activePackage } : {}).catch(() => null);
+            const held = await findTakenIdentifier(client, type, savedName, locale, takenScope).catch(() => null);
             setError(createTakenSentence(type, translateMetadataType(type, locale, entry?.label ?? type), held ?? { name: savedName, label: '' }, locale));
             return;
           }
@@ -2521,7 +2552,7 @@ function MetadataResourceEditPageImpl({
       // Refresh layered + draft state after save — scope to the same package
       // as the initial load (ADR-0048) so a same-name collision re-reads this
       // package's own row, not another's.
-      const refreshScope = { ...(ownerPackageId ? { packageId: ownerPackageId } : {}), ...memberScope };
+      const refreshScope = { ...(ownerPackageId ? { packageId: ownerPackageId } : {}), ...savedMemberScope };
       // objectui#11799 — a create's page navigates to the item, whose load
       // reads it afresh, so `/layers` is not asked here.
       // objectstack#29793, objectstack#30786 — …except for a type whose buffer
@@ -2530,7 +2561,7 @@ function MetadataResourceEditPageImpl({
       const [lay, draftRead] = await Promise.all([
         layerless ? layered : client.layered<any>(type, savedName, refreshScope),
         // objectui#11773 — read at the address the next save writes, so its answer pins that save.
-        readDraftForSave<any>(client, type, savedName, activePackage, bundleMember),
+        readDraftForSave<any>(client, type, savedName, activePackage, savedMember),
       ]);
       if (!layerless) setLayered(lay);
       if (wroteDraft && firstPublish && !activePackage) {
@@ -2620,6 +2651,7 @@ function MetadataResourceEditPageImpl({
         // saved draft doesn't exist — so it reloads a blank form.
         const landing = new URLSearchParams(searchParams);
         if (activePackage) landing.set('package', activePackage);
+        if (savedMember) landing.set(BUNDLE_MEMBER_PARAM, savedMember);
         const qs = landing.toString();
         navigate(`../${encodeURIComponent(savedName)}${qs ? `?${qs}` : ''}`, {
           relative: 'path',
@@ -2753,6 +2785,9 @@ function MetadataResourceEditPageImpl({
     item: string;
   } | null>(null);
 
+  // objectstack#43645 — Cancel asks first over an unsaved edit.
+  const discardQuestion = useDiscardQuestion();
+
   /** The item's own label from its loaded body, trimmed; empty when it carries none. */
   function ownItemLabel(): string {
     return typeof draft.label === 'string' ? draft.label.trim() : '';
@@ -2805,18 +2840,25 @@ function MetadataResourceEditPageImpl({
       // The body being deleted, read before the DELETE: its provenance decides
       // whether the delete writes navigation (objectstack#28680).
       const deletedBody = layered?.effective;
-      await client.reset(type, name, {
+      const answer = await client.reset<{ reset?: boolean; message?: string } | undefined>(type, name, {
         ...(activePackage ? { packageId: activePackage } : {}),
         ...memberScope,
       });
+      // objectstack#43370 — the door answers `200` with `reset: false` when it
+      // removed nothing (a customization stored under no package, an item
+      // somebody else removed first), and `message` says why. The page shows
+      // it, and stays: no way back to the list, no navigation write.
+      const nothingRemoved = answer?.reset === false;
       // objectui#11773 — the buffer below is re-read from the layers, with no
-      // draft read behind it, so nothing pins its next save.
-      forgetDraftVersion();
+      // draft read behind it, so nothing pins its next save. A delete that
+      // removed nothing re-reads nothing: the buffer is still the loaded one,
+      // and keeps the pins it was loaded with.
+      if (resetSemantic || !nothingRemoved) forgetDraftVersion();
       // objectstack#28680 — a real delete (no baseline remains) of a
       // package-less page or dashboard drops it from app navigation. A reset
       // leaves the item in place, so it writes nothing. Not awaited: each app
       // write reports itself (a toast with Undo, or its failure).
-      if (!resetSemantic && !activePackage) {
+      if (!resetSemantic && !activePackage && !nothingRemoved) {
         void navigationWrites.deleted(type, name, deletedBody);
       }
       if (resetSemantic) {
@@ -2835,10 +2877,11 @@ function MetadataResourceEditPageImpl({
         } else {
           setEditing(false);
         }
-      } else {
+      } else if (!nothingRemoved) {
         // No artifact baseline → return to the list view (in its scope).
         navigate(`../${scopeSuffix}`, { relative: 'path' });
       }
+      if (nothingRemoved && answer?.message) setError(answer.message);
     } catch (err: any) {
       setError(err?.message ?? String(err));
     } finally {
@@ -3577,7 +3620,11 @@ function MetadataResourceEditPageImpl({
         <Button
           variant="ghost"
           size="sm"
-          onClick={doCancelEdit}
+          onClick={() =>
+            isDirty
+              ? discardQuestion.ask({ lost: [t('engine.studio.save.cancelLoses', locale)], onDiscard: doCancelEdit })
+              : doCancelEdit()
+          }
           disabled={saving}
           className="h-7 w-7 p-0"
           title={t('engine.cancel', locale)}
@@ -4577,6 +4624,7 @@ function MetadataResourceEditPageImpl({
           destructive-change confirmation above: two different 409s. */}
       {draftConflictDialog}
       {packageAskDialog}
+      {discardQuestion.dialog}
       {/* objectui#13333 — reset / delete / discard-draft / discard the AI's draft, asked in-app. */}
       <AlertDialog
         open={pendingConfirm !== null}
