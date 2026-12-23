@@ -66,7 +66,7 @@ function adapterFor(apps: unknown[]) {
   } as unknown as Parameters<typeof MetadataProvider>[0]['adapter'];
 }
 
-function renderIndex(current: any) {
+function renderIndex(current: typeof MINE) {
   const fetcher = vi.fn(async () => ({ ok: true, status: 200, json: async () => ANSWER }) as unknown as Response);
   render(
     <I18nProvider instance={createI18n({ defaultLanguage: 'en', detectBrowserLanguage: false })} persistLanguage={false}>
