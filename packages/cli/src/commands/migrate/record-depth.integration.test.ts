@@ -196,11 +196,12 @@ describe('os migrate record-depth', () => {
     expect(payload.unitlessAssignments).toEqual([expect.objectContaining({
       name: 'Uma', position: 'rdc_lead', memberOf: [{ id: 'bu_home', name: 'Home' }, { id: 'bu_west', name: 'West' }],
     })]);
+    expect(payload.mixedDepths).toEqual([expect.objectContaining({ name: 'Pat' })]);
     expect(payload.notCovered.length).toBeGreaterThan(0);
     expect(await digest(db)).toBe(before);
   }, CASE_TIMEOUT_MS);
 
-  it('prints what is gained before what is lost, the assignments without a unit, the repair and what it does not cover', async () => {
+  it('prints what is gained before what is lost, the assignments without a unit, the posts of different depth, the repair and what it does not cover', async () => {
     const { printed, exitCode } = await run(['--database-url', `file:${db}`]);
     expect(exitCode).toBe(0);
     const lines = [
@@ -208,6 +209,8 @@ describe('os migrate record-depth', () => {
       'Reach lost (3)', 'Pat <pat@example.test> (Example Org)', 'write rdc_deal', 'reach before: East, West', 'reach after:  East', '- West', 'assign a second position there',
       'Assignments without a unit, held by people in several units (1)', 'Uma <uma@example.test> (Example Org)',
       'position rdc_lead, member of Home, West', 'read rdc_deal: unit_and_below',
+      'For information: people whose posts bring different depths in different units (1)', 'Pat <pat@example.test> (Example Org)',
+      'write rdc_deal: rdc_lead in East unit_and_below; rdc_viewer in West own',
       'Not covered by this list:', 'The reach of 3 changes: 1 gain, 3 lose (4 checked). Nothing was written',
     ];
     let from = 0;
@@ -233,7 +236,7 @@ describe('os migrate record-depth', () => {
   it('answers an empty list, and creates no file, for a database that is not there', async () => {
     const absent = join(dir, 'absent.db');
     const { payload, exitCode } = await run(['--database-url', `file:${absent}`, '--json']);
-    expect(payload).toMatchObject({ checked: 0, changed: 0, gaining: 0, losing: 0, people: [], unitlessAssignments: [] });
+    expect(payload).toMatchObject({ checked: 0, changed: 0, gaining: 0, losing: 0, people: [], unitlessAssignments: [], mixedDepths: [] });
     expect(exitCode).toBe(0);
     expect(() => readFileSync(absent)).toThrow(/ENOENT/);
   }, CASE_TIMEOUT_MS);

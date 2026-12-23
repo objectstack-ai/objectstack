@@ -21,7 +21,8 @@
  *
  * Beside the changes it lists every assignment without a unit that brings a
  * unit depth to a person who belongs to several units: that depth applies in
- * each of them, before and after.
+ * each of them, before and after. For information, it also lists the people
+ * whose posts bring different depths in different units.
  *
  * ## Who is resolved
  *
@@ -53,7 +54,7 @@ import type { ObjectAccessScope, PermissionSet } from '@objectstack/spec/securit
 import { clampPermissionSetsToAgentCeiling } from './agent-ceiling-clamp.js';
 import { describeOwd } from './explain-engine.js';
 import { PermissionEvaluator } from './permission-evaluator.js';
-import { DEPTH_READING_WRITES, holdingsAt, recordDepthOver, type HeldPost, type PermissionSetHolding } from './record-depth.js';
+import { DEPTH_READING_WRITES, depthByPost, holdingsAt, recordDepthOver, type HeldPost, type PermissionSetHolding } from './record-depth.js';
 import { readAcceptedEveryoneSets } from './suggested-audience-bindings.js';
 
 /** A business unit as the list names it: `name` is its id where the unit row carries none. */
@@ -84,7 +85,7 @@ export interface RecordReachSource {
   readonly position?: string;
   /** The assignment's unit; `null` for a holding without one. */
   readonly unit: RecordReachUnit | null;
-  /** `false` for a write depth whose post grants no write on the object. */
+  /** `false` for a write depth no write grant stands beside: none of its post, the direct grants or the `everyone` baseline. */
   readonly counts: boolean;
 }
 
@@ -98,7 +99,7 @@ export interface RecordReachSource {
  *  - `review_standing_set`: the set comes from the `everyone` baseline or a
  *    membership role, which have no unit to give;
  *  - `grant_write_with_depth`: a write depth counts beside a write grant of the
- *    same post, give the post that grant;
+ *    same post, a direct one or the `everyone` baseline's, add that grant;
  *  - `review_reports_depth`: a post brings `own_and_reports`, take it off if the
  *    person is not to reach the people below them.
  */
@@ -147,6 +148,15 @@ export interface RecordReachUnitlessAssignment extends RecordReachWho {
   readonly depths: ReadonlyArray<{ readonly access: 'read' | 'write'; readonly depth: UnitDepth; readonly objects: readonly string[] }>;
 }
 
+/** A person whose posts bring different depths on one object in different units. It only informs. */
+export interface RecordReachMixedDepths extends RecordReachWho {
+  readonly depths: ReadonlyArray<{
+    readonly access: 'read' | 'write';
+    readonly objects: readonly string[];
+    readonly posts: ReadonlyArray<{ readonly position: string; readonly unit: RecordReachUnit; readonly depth: ObjectAccessScope }>;
+  }>;
+}
+
 export interface RecordReachReport {
   /** How many (person, organization) pairs were compared: each member, and each holder of a valid assignment or grant there. */
   readonly checked: number;
@@ -157,6 +167,7 @@ export interface RecordReachReport {
   /** Everyone whose reach changes, the people who gain first. */
   readonly people: readonly RecordReachPerson[];
   readonly unitlessAssignments: readonly RecordReachUnitlessAssignment[];
+  readonly mixedDepths: readonly RecordReachMixedDepths[];
   readonly notCovered: readonly string[];
 }
 
@@ -172,7 +183,7 @@ export interface RecordReachInput {
 export const RECORD_REACH_NOT_COVERED: readonly string[] = [
   'It compares units, the manager chain and the whole organization, not records: a unit with no other member, or whose members own no record, reaches nothing more, and a record reached one way may be reached another way too.',
   'It reads validity windows as of now: an assignment that has ended or has not started is not counted.',
-  'It takes a hierarchy resolver that applies the legs it is handed. With one that does not, the reach changes only for a person who holds a write depth through a post that grants no write on the object.',
+  'It takes a hierarchy resolver that applies the legs it is handed. With one that does not, the reach changes only for a person who holds a write depth that no write grant of the same post, of a direct grant or of the defaults every member holds stands beside.',
   'Record shares, sharing rules, row-level rules and queues are not compared: they do not depend on a post.',
   'An object whose access follows its parent record is not listed: its parent is.',
   'A person\'s own requests are compared. An agent or a connected app acting for them reaches at most what they do.',
@@ -348,10 +359,6 @@ const NOTHING: RecordReach = { organizationWide: false, reports: false, units: [
 const isNothing = (reach: RecordReach): boolean => !reach.organizationWide && !reach.reports && reach.units.length === 0;
 const samePost = (a: HeldPost, b: HeldPost): boolean => a.position === b.position && a.unit === b.unit;
 
-/** The holdings of one post alone. */
-const through = (holdings: readonly Holding[], post: HeldPost): Holding[] =>
-  holdings.filter((holding) => holding.posts.some((held) => samePost(held, post))).map((holding) => ({ ...holding, posts: [post] }));
-
 /** One (object, access) a combination of rows holds a depth on: the two depths compared. */
 interface DepthPair {
   readonly object: string;
@@ -426,6 +433,7 @@ function beyond(a: RecordReach, b: RecordReach): RecordReach | null {
 /** The ways `held` bring a depth on the object of `pair`, post by post. */
 function sourcesOf({ evaluator, units }: Ground, { access, object, isPrivate }: DepthPair, held: readonly Holding[], person: Person): RecordReachSource[] {
   const sources: RecordReachSource[] = [];
+  const brought = depthByPost(evaluator, access, object, held, { isPrivate });
   for (const { set, posts, direct } of held) {
     const depth = evaluator.getDeclaredScope(access, object, [set], { isPrivate });
     if (depth === undefined || depth === 'own') continue;
@@ -436,7 +444,7 @@ function sourcesOf({ evaluator, units }: Ground, { access, object, isPrivate }: 
         heldBy: assigned ? 'assignment' : post.position === null && direct ? 'direct_grant' : 'standing',
         ...(post.position !== null && (assigned || post.position !== 'everyone') ? { position: post.position } : {}),
         unit: post.unit === null ? null : units.named([post.unit])[0]!,
-        counts: recordDepthOver(evaluator, access, object, through(held, post), { isPrivate }).scope !== 'own',
+        counts: brought.some((by) => samePost(by, post) && by.depth !== 'own'),
       });
     }
   }
@@ -460,7 +468,7 @@ function repairsFor(units: Units, before: ObjectAccessScope, sources: readonly R
     const held = { ...(position ? { position } : {}), permissionSet };
     if (!source.counts) {
       if (lost) {
-        add({ kind: 'grant_write_with_depth', ...held, text: `${broughtBy(source)} states a write depth here and grants no write on these objects, so that depth does not count. If the person is to write there, add the edit or delete grant ${position ? `to a permission set of position '${position}'` : `beside it`}.` });
+        add({ kind: 'grant_write_with_depth', ...held, text: `${broughtBy(source)} states a write depth here, and no write grant on these objects stands beside it, so that depth does not count. If the person is to write there, add the edit or delete grant ${position ? `to a permission set of position '${position}', or grant it to the person directly` : `beside it`}.` });
       }
       continue;
     }
@@ -516,16 +524,37 @@ function changesOf(ground: Ground, pairs: readonly DepthPair[], person: Person, 
 /** The unit depths the post `(position, no unit)` brings on its own. */
 function unitDepthsOf(ground: Ground, pairs: readonly DepthPair[], held: readonly Holding[], position: string): RecordReachUnitlessAssignment['depths'] {
   const grouped = new Map<string, { access: 'read' | 'write'; depth: UnitDepth; objects: string[] }>();
-  const own = through(held, { position, unit: null });
   for (const { access, object, isPrivate } of pairs) {
-    const { scope } = recordDepthOver(ground.evaluator, access, object, own, { isPrivate });
-    if (scope !== 'unit' && scope !== 'unit_and_below') continue;
-    const key = `${access} ${scope}`;
+    const depth = depthByPost(ground.evaluator, access, object, held, { isPrivate }).find((by) => samePost(by, { position, unit: null }))?.depth;
+    if (depth !== 'unit' && depth !== 'unit_and_below') continue;
+    const key = `${access} ${depth}`;
     const same = grouped.get(key);
     if (same) same.objects.push(object);
-    else grouped.set(key, { access, depth: scope, objects: [object] });
+    else grouped.set(key, { access, depth, objects: [object] });
   }
-  return [...grouped.values()].map((depth) => ({ ...depth, objects: depth.objects.sort() }));
+  return [...grouped.values()].map((brought) => ({ ...brought, objects: brought.objects.sort() }));
+}
+
+/**
+ * Where the posts `held` bring, in different units, bring different depths; an
+ * organization-wide depth ignores the units, so its objects are left out.
+ */
+function mixedDepthsOf(evaluator: PermissionEvaluator, units: Units, pairs: readonly DepthPair[], held: readonly Holding[]): RecordReachMixedDepths['depths'] {
+  const grouped = new Map<string, { access: 'read' | 'write'; objects: string[]; posts: Array<{ position: string; unit: RecordReachUnit; depth: ObjectAccessScope }> }>();
+  for (const { access, object, isPrivate, after } of pairs) {
+    if (after.scope === 'org') continue;
+    const posts = depthByPost(evaluator, access, object, held, { isPrivate }).flatMap(({ position, unit, sets, depth }) => {
+      // A post whose sets do not name the object has no depth there: the evaluator answers `org`, and none is declared.
+      const named = evaluator.getEffectiveScope(access, object, sets, { isPrivate }) !== 'org' || evaluator.getDeclaredScope(access, object, sets, { isPrivate }) !== undefined;
+      return position !== null && unit !== null && named ? [{ position, unit: units.named([unit])[0]!, depth }] : [];
+    });
+    if (!posts.some((a) => posts.some((b) => a.unit.id !== b.unit.id && a.depth !== b.depth))) continue;
+    const key = JSON.stringify([access, posts]);
+    const same = grouped.get(key);
+    if (same) same.objects.push(object);
+    else grouped.set(key, { access, objects: [object], posts });
+  }
+  return [...grouped.values()].map((mixed) => ({ ...mixed, objects: mixed.objects.sort() }));
 }
 
 /** Everyone who holds something in an organization, with the combination of rows they hold. */
@@ -577,24 +606,27 @@ export async function buildRecordReachReport(input: RecordReachInput): Promise<R
   if (!catalog) throw new Error('No security catalog is bound to this data engine, so the permission sets people hold cannot be read.');
 
   const people = await readPeople(ql, nowMs);
-  if (people.length === 0) return { checked: 0, gaining: 0, losing: 0, people: [], unitlessAssignments: [], notCovered: RECORD_REACH_NOT_COVERED };
+  if (people.length === 0) return { checked: 0, gaining: 0, losing: 0, people: [], unitlessAssignments: [], mixedDepths: [], notCovered: RECORD_REACH_NOT_COVERED };
   const defaults = await acceptedDefaultSets(catalog, ql, metadata);
   const evaluator = new PermissionEvaluator();
   const schemas: any[] = typeof ql.registry?.getAllObjects === 'function' ? ql.registry.getAllObjects() : [];
+  const units = new Units(await readAll(ql, 'sys_business_unit', ['name', 'parent_business_unit_id', 'organization_id']));
 
-  type Resolved = Held & { readonly pairs: readonly DepthPair[] };
+  type Resolved = Held & { readonly pairs: readonly DepthPair[]; readonly mixed: RecordReachMixedDepths['depths'] };
   const resolve = async ({ userId, organizationId }: Person): Promise<Resolved & { readonly derived: boolean }> => {
     const grants = await resolveUserAuthzGrants(ql, userId, { tenantId: organizationId, nowMs, withPermissionOrigins: true });
     const held: Held = { holdings: await holdingsOf(catalog, grants, defaults), external: grants.audience === 'external' };
     // A configured administrator holds more than their rows say.
     const derived = Object.values(grants.permissionOrigins ?? {}).some((origins) => origins.some((origin) => origin.kind === 'derived'));
-    return { ...held, pairs: depthsOf(evaluator, schemas, held), derived };
+    const pairs = depthsOf(evaluator, schemas, held);
+    return { ...held, pairs, mixed: mixedDepthsOf(evaluator, units, pairs, held.holdings), derived };
   };
 
   // Who can change, or holds an assignment without a unit: one resolution per combination of rows.
   const byCombination = new Map<string, Resolved>();
   const candidates: Person[] = [];
   const unitless: Person[] = [];
+  const mixed: Array<{ person: Person } & Pick<RecordReachMixedDepths, 'depths'>> = [];
   for (const person of people) {
     let held = byCombination.get(person.signature);
     if (!held) {
@@ -605,9 +637,9 @@ export async function buildRecordReachReport(input: RecordReachInput): Promise<R
     const anchored = person.assignments.some((row) => row.unit !== null);
     if (held.pairs.some((pair) => canDiffer(pair, anchored))) candidates.push(person);
     if (person.assignments.some((row) => row.unit === null)) unitless.push(person);
+    if (held.mixed.length > 0) mixed.push({ person, depths: held.mixed });
   }
 
-  const units = new Units(await readAll(ql, 'sys_business_unit', ['name', 'parent_business_unit_id', 'organization_id']));
   const asked = [...new Set([...candidates, ...unitless].map((person) => person.userId))];
   const memberUnits = new Map<string, string[]>();
   for (const row of await readBy(ql, 'sys_business_unit_member', 'user_id', asked, ['user_id', 'business_unit_id'])) {
@@ -637,7 +669,7 @@ export async function buildRecordReachReport(input: RecordReachInput): Promise<R
     }
   }
 
-  const named = [...changed, ...loose].map(({ person }) => person);
+  const named = [...changed, ...loose, ...mixed].map(({ person }) => person);
   const users = new Map((await readBy(ql, 'sys_user', 'id', [...new Set(named.map((p) => p.userId))], ['name', 'email'])).map((row) => [String(row.id), row]));
   const organizations = new Map((await readBy(ql, 'sys_organization', 'id', [...new Set(named.map((p) => p.organizationId))], ['name']))
     .map((row) => [String(row.id), text(row.name)]));
@@ -659,6 +691,7 @@ export async function buildRecordReachReport(input: RecordReachInput): Promise<R
     people: list,
     unitlessAssignments: loose.map(({ person, ...assignment }) => ({ ...whoIs(person), ...assignment }))
       .sort((a, b) => byName(a, b) || a.position.localeCompare(b.position)),
+    mixedDepths: mixed.map(({ person, depths }) => ({ ...whoIs(person), depths })).sort(byName),
     notCovered: RECORD_REACH_NOT_COVERED,
   };
 }

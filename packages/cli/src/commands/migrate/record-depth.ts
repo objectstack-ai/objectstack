@@ -74,8 +74,9 @@ function printSide(title: string, people: readonly RecordReachPerson[], side: 'g
  * the rule that a record depth (`readScope` / `writeScope`) is read post by
  * post: a unit depth applies in the business unit the post is anchored to, a
  * post without a unit in the person's own units, `own_and_reports` stands
- * beside another post's unit depth, and a write depth counts only where its own
- * post grants a write (ADR-0057 D1, ADR-0090 Addendum).
+ * beside another post's unit depth, and a write depth counts where its own post,
+ * a direct grant or the `everyone` baseline grants a write (ADR-0057 D1,
+ * ADR-0090 Addendum).
  *
  * Read-only, its only form. Run it against the deployment's database before
  * upgrading. Per person, object and read/write it compares the reach when one
@@ -85,8 +86,9 @@ function printSide(title: string, people: readonly RecordReachPerson[], side: 'g
  * it: give the assignment its unit, anchor it at a common parent unit, use a
  * second position, or replace a direct grant with a position. Then it names the
  * assignments without a unit that bring a unit depth to a person who belongs to
- * several units, whether or not that person's reach changes. The comparison
- * and the limits it states are `buildRecordReachReport`'s
+ * several units, whether or not that person's reach changes, and, for
+ * information, the people whose posts bring different depths in different units.
+ * The comparison and the limits it states are `buildRecordReachReport`'s
  * (`@objectstack/plugin-security`), whose "after" is the same function the
  * server answers with.
  *
@@ -200,7 +202,7 @@ export default class MigrateRecordDepth extends Command {
     const metadata = stack.kernel.getService('metadata');
     bindSecurityCatalogReader(engine, createSecurityCatalogReader({ registry: engine.registry, metadata }));
     const report: RecordReachReport = reads.absent('sys_user_position')
-      ? { checked: 0, gaining: 0, losing: 0, people: [], unitlessAssignments: [], notCovered: RECORD_REACH_NOT_COVERED }
+      ? { checked: 0, gaining: 0, losing: 0, people: [], unitlessAssignments: [], mixedDepths: [], notCovered: RECORD_REACH_NOT_COVERED }
       : await buildRecordReachReport({ ql: engine, metadata });
 
     if (json) {
@@ -214,6 +216,7 @@ export default class MigrateRecordDepth extends Command {
         losing: report.losing,
         people: report.people,
         unitlessAssignments: report.unitlessAssignments,
+        mixedDepths: report.mixedDepths,
         notCovered: report.notCovered,
         duration: timer.elapsed(),
       });
@@ -236,6 +239,16 @@ export default class MigrateRecordDepth extends Command {
         for (const { access, depth, objects } of assignment.depths) console.log(`    ${access} ${objects.join(', ')}: ${depth}`);
         console.log('');
       }
+    }
+    if (report.mixedDepths.length > 0) {
+      console.log(chalk.bold(`For information: people whose posts bring different depths in different units (${report.mixedDepths.length})`));
+      for (const person of report.mixedDepths) {
+        console.log(`• ${personLine(person)}`);
+        for (const { access, objects, posts } of person.depths) {
+          console.log(`    ${access} ${objects.join(', ')}: ${posts.map((post) => `${post.position} in ${post.unit.name} ${post.depth}`).join('; ')}`);
+        }
+      }
+      console.log('');
     }
     console.log(chalk.bold('Not covered by this list:'));
     for (const line of report.notCovered) console.log(chalk.dim(`  • ${line}`));

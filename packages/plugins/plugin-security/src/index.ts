@@ -184,6 +184,7 @@ export type {
   RecordReach,
   RecordReachChange,
   RecordReachInput,
+  RecordReachMixedDepths,
   RecordReachPerson,
   RecordReachRepair,
   RecordReachReport,
