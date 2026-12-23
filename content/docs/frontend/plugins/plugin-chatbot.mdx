@@ -829,9 +829,10 @@ export function AskChat({ api, conversationId }: { api: string; conversationId: 
 - What a turn's stream said stands until a read holds the end of that turn, or
   of one sent after it: a row of the turn in `messages` carries `turnEnd`. The store can
   be behind the stream, so a read sent right after a Stop can still have the
-  earlier window, and the line does not jump back to it. When the rows carry no
-  `turnId` or no `turnEnd`, what the stream said stands until the next turn, or
-  until the hook is mounted again.
+  earlier window, and the line does not jump back to it. After a Retry or a
+  resume, which run a turn again under its id, only a new `turnEnd` counts, not
+  one the turn had before. When the rows carry no `turnId` or no `turnEnd`, what
+  the stream said stands until the next turn, or until the hook is mounted again.
 - The window may name a message by the id the client gave it or by the id of its
   stored row. A host that folds several stored rows into one message lists the
   other rows' ids in that message's `rowIds`, and the line goes above it.

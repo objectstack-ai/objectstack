@@ -22,7 +22,7 @@
 import * as React from 'react';
 import { cn } from '@object-ui/components';
 import { useSafeTranslate } from '@object-ui/i18n';
-import type { ConversationWindow, TurnEndParsed } from '@objectstack/spec/ai';
+import type { ConversationWindow } from '@objectstack/spec/ai';
 import {
   CONVERSATION_WINDOW_PART_TYPE,
   ConversationWindowSchema,
@@ -55,9 +55,16 @@ export interface ConversationRead {
 /** The turn a chat request runs. */
 export interface SentTurn {
   turnId: string | null;
-  /** The turn end the thread ended on as it was sent. A resume runs that same turn on, and gives it a new end. */
-  lastEnd?: TurnEndParsed;
+  /**
+   * The ends this turn already had when the request was sent, as
+   * {@link turnEndKey}: a Retry and a resume run a turn again under its id, and
+   * the store can still hold the end of an earlier run. Empty for a new turn.
+   */
+  endsBefore: ReadonlySet<string>;
 }
+
+/** Any list that says which turn ended how: the thread's messages, or the rows of a read. */
+type TurnEndRows = ReadonlyArray<{ turnId?: string | null; turnEnd?: unknown }>;
 
 /** What the turns streamed in this chat last said about the window. */
 export interface StreamedWindow {
@@ -102,14 +109,29 @@ export function afterStreamedPart(
 /** Holds {@link StreamedWindow} for one chat. */
 export function useStreamedWindow(): {
   said: StreamedWindow | null;
-  /** Call as each request is sent, with its turn: the turn before it has said what it will say. */
-  recordSent: (turn: SentTurn) => void;
+  /** Call as each request is sent, with its turn's id: the turn before it has said what it will say. */
+  recordSent: (turnId: string | null) => void;
+  /** Call with the thread and with the rows of each read, as they come: the turn ends they show are known from then on. */
+  noteTurnEnds: (rows: TurnEndRows | undefined) => void;
   /** Pass as `useChat({ onData })`, which hears the live stream only, never a restored message. */
   onData: (part: { type: string; data?: unknown }) => void;
 } {
   const [said, setSaid] = React.useState<StreamedWindow | null>(null);
-  const sentRef = React.useRef<SentTurn>({ turnId: null });
-  const recordSent = React.useCallback((turn: SentTurn) => {
+  const sentRef = React.useRef<SentTurn>({ turnId: null, endsBefore: new Set() });
+  // Every end each turn was seen with. Collected as they are shown, not looked
+  // up at the send: a Retry has dropped the answer, and the end on it, by then.
+  const endsRef = React.useRef(new Map<string, Set<string>>());
+  const noteTurnEnds = React.useCallback((rows: TurnEndRows | undefined) => {
+    for (const { turnId, turnEnd } of rows ?? []) {
+      const key = turnId && turnEnd ? turnEndKey(turnEnd) : undefined;
+      if (!turnId || !key) continue;
+      const ends = endsRef.current.get(turnId);
+      if (ends) ends.add(key);
+      else endsRef.current.set(turnId, new Set([key]));
+    }
+  }, []);
+  const recordSent = React.useCallback((turnId: string | null) => {
+    const turn: SentTurn = { turnId, endsBefore: new Set(turnId ? endsRef.current.get(turnId) : undefined) };
     sentRef.current = turn;
     setSaid((prev) => prev && { ...prev, open: false, turns: [...prev.turns, turn] });
   }, []);
@@ -118,30 +140,39 @@ export function useStreamedWindow(): {
     const turn = sentRef.current;
     setSaid((prev) => afterStreamedPart(prev, part, now, turn));
   }, []);
-  return { said, recordSent, onData };
+  return { said, recordSent, noteTurnEnds, onData };
+}
+
+/**
+ * A turn end as one string, to tell two ends of ONE turn apart, or `undefined`
+ * for one the contract refuses. It is read as a reload reads it, through
+ * `extractTurnEnd`; an absent `stopped` reads as `false`.
+ */
+function turnEndKey(turnEnd: unknown): string | undefined {
+  const end = extractTurnEnd([{ type: TURN_END_PART_TYPE, data: turnEnd }]);
+  return end && JSON.stringify([end.stopped ?? false, { ...end, stopped: undefined, turnId: undefined }]);
 }
 
 /**
  * Whether a read holds a turn to its end: one of the turn's rows carries the
- * end, and it is not the one the turn had before this request ran it on. A row
+ * end, and it is none the turn already had when this request was sent. A row
  * alone says less, because the person's message is stored when the turn starts,
  * and the answer is no sign either, because a stopped turn often stores none.
- * The end is read as a reload reads it, through `extractTurnEnd`.
+ * A run that ends exactly as an earlier one did cannot be told from it, so the
+ * stream's word stays, as with a read that holds no end.
  */
-function holdsTurnEnd(rows: ConversationRead['messages'], { turnId, lastEnd }: SentTurn): boolean {
+function holdsTurnEnd(rows: ConversationRead['messages'], { turnId, endsBefore }: SentTurn): boolean {
   if (!turnId) return false;
-  const ends = (rows ?? [])
-    .filter((row) => row.turnId === turnId && row.turnEnd)
-    .map((row) => ({ type: TURN_END_PART_TYPE, data: row.turnEnd }));
-  const end = extractTurnEnd(ends);
-  return end !== undefined && JSON.stringify(end) !== JSON.stringify(lastEnd);
+  const last = (rows ?? []).filter((row) => row.turnId === turnId && row.turnEnd).pop();
+  const key = turnEndKey(last?.turnEnd);
+  return key !== undefined && !endsBefore.has(key);
 }
 
 /**
  * The window that counts now. What a turn streamed here said stands until the
  * conversation was read since and that read holds the end of that turn, or of
  * one sent after it; then the read decides. A read that never does (its rows
- * name no turn, or carry no turn end) leaves the stream's word, the newest one
+ * name no turn, or carry no turn end but one from before) leaves the stream's word, the newest one
  * there is, until the next turn says it anew or the chat is mounted again.
  */
 export function windowInForce(

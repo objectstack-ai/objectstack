@@ -364,7 +364,6 @@ function messageCacheKey(conversationId: string): string {
  */
 export function purgeChatCaches(): void {
   conversationReads.clear();
-  conversationReadListeners.forEach((listener) => listener());
   try {
     const doomed: string[] = [];
     for (let i = 0; i < localStorage.length; i += 1) {
@@ -382,6 +381,7 @@ export function purgeChatCaches(): void {
   } catch {
     /* ignore — private mode, quota, disabled storage */
   }
+  conversationReadListeners.forEach((listener) => listener());
 }
 
 /**
@@ -611,7 +611,10 @@ interface HeldConversationRead {
 const conversationReads = new Map<string, HeldConversationRead>();
 const conversationReadListeners = new Set<() => void>();
 
-function holdConversationRead(id: string, readAt: number, { conversationWindow, messages }: ServerConversation): void {
+function holdConversationRead(id: string, readAt: number, conversation: ServerConversation | null): void {
+  // A 200 answer whose body is `null` says nothing about the conversation.
+  if (!conversation) return;
+  const { conversationWindow, messages } = conversation;
   const held = conversationReads.get(id);
   // Two reads can cross: the one sent last is the newer.
   if (held && held.readAt > readAt) return;
@@ -982,7 +985,7 @@ export async function fetchConversation(apiBase: string, id: string): Promise<Se
   });
   if (res.status === 404 || res.status === 403) return null;
   if (!res.ok) throw Object.assign(new Error(`GET conversation failed: ${res.status}`), { status: res.status });
-  const conversation = (await res.json()) as ServerConversation;
+  const conversation = (await res.json()) as ServerConversation | null;
   holdConversationRead(id, readAt, conversation);
   return conversation;
 }

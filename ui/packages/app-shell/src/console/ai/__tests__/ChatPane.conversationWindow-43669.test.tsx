@@ -19,7 +19,7 @@ import '@testing-library/jest-dom/vitest';
 // here so collection pays that transform, not a clocked case (check-test-source-alias).
 import '@object-ui/plugin-grid';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import React from 'react';
 import { CONVERSATION_WINDOW_PART_TYPE, ConversationWindowSchema, TURN_END_PART_TYPE } from '@objectstack/spec/ai';
@@ -39,6 +39,7 @@ import { ChatPane } from '../ChatPane';
 import { hydratedMessagesToChatMessages } from '../aiChatHydration';
 import {
   aiMessageRowsToServerMessages,
+  fetchConversation,
   purgeChatCaches,
   toUIMessages,
   useChatConversation,
@@ -242,6 +243,12 @@ describe('the read of the conversation (objectstack#43669)', () => {
       expect(screen.getByText(words)).toBeInTheDocument();
     }
   });
+});
+
+it('a 200 answer whose body is `null` is no conversation, and no read of one (objectstack#43669)', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => json(null)));
+  await expect(fetchConversation(BASE, 'conv-1')).resolves.toBeNull();
+  expect(renderHook(() => useConversationRead('conv-1')).result.current).toBeUndefined();
 });
 
 /** What the store holds once the third turn ran: its end is on its last message. */

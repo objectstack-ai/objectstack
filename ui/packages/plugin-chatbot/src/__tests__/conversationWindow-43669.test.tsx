@@ -323,6 +323,37 @@ describe('a read whose store is behind the stream (objectstack#43669)', () => {
     await waitFor(() => expect(held.chat.isLoading).toBe(false));
     expect(sent[1]).toMatchObject({ turnId });
     expect(under()).toBe('Second answer');
+    // Sent after the second run spoke, and the store still holds the first run only.
+    update({ history: HISTORY, conversationRead: read('r3', { messages: rowsOf(turnId, { reason: 'refused' }) }) });
+    expect(under()).toBe('Second answer');
+  });
+
+  const refused = { reason: 'refused' };
+  it.each<[string, { history?: typeof HISTORY; first?: Turn[]; lastRead?: boolean }]>([
+    ['the thread had it from its stream', { first: [{ last: [turnEnd(refused)] }] }],
+    ['the thread had it, before a Retry that failed', { first: [{ last: [turnEnd(refused)] }, { breaks: true }] }],
+    ['the thread was opened with it', {
+      history: [...HISTORY.slice(0, 2), { ...HISTORY[2], id: 'client-2' }, { ...HISTORY[3], turnEnd: turnEnd(refused).data }],
+    }],
+    ['only the last read had it', { first: [{ breaks: true }], lastRead: true }],
+  ])('a Retry of a turn whose end is stored (%s): that end does not let the read decide, the new one does', async (_what, { history = HISTORY, first, lastRead }) => {
+    const { update } = show({ history });
+    turns = [...(first ?? []), { first: [windowPart({ firstMessageId: 'r2' })], breaks: true }];
+    if (first) await ask('Third question');
+    const turnId = first ? idOf('Third question') : 'client-2';
+    if (lastRead) update({ history, conversationRead: read(undefined, { readAt: Date.now() - 1000, messages: rowsOf(turnId, refused) }) });
+    while (sent.length < turns.length) {
+      const before = sent.length;
+      act(() => void held.chat.reload());
+      await waitFor(() => expect(sent).toHaveLength(before + 1));
+      await waitFor(() => expect(held.chat.isLoading).toBe(false));
+      expect(sent[before]).toMatchObject({ turnId });
+    }
+    expect(under()).toBe('First answer');
+    update({ history, conversationRead: read('r1', { messages: rowsOf(turnId, refused) }) });
+    expect(under()).toBe('First answer');
+    update({ history, conversationRead: read('r1', { messages: rowsOf(turnId, {}) }) });
+    expect(under()).toBe('First question');
   });
 
   it('a resumed turn has an end from before: only a new one lets the read decide', async () => {
@@ -335,6 +366,9 @@ describe('a read whose store is behind the stream (objectstack#43669)', () => {
     await waitFor(() => expect(held.chat.isLoading).toBe(false));
     expect(sent[0]).toMatchObject({ resume: { turnId: 'client-2' } });
     update({ history, conversationRead: read('r2', { messages: rowsOf('client-2', before) }) });
+    expect(under()).toContain('Second answer');
+    // The same end: `stopped` left out reads as `false`.
+    update({ history, conversationRead: read('r2', { messages: rowsOf('client-2', { ...before, stopped: false }) }) });
     expect(under()).toContain('Second answer');
     update({ history, conversationRead: read('r2', { messages: rowsOf('client-2', { ...before, resumesLeft: 1 }) }) });
     expect(under()).toBe('First answer');

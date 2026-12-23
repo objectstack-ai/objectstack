@@ -53,15 +53,21 @@ The read carries a turn's window, or its absence:
 - no later than that turn's end is sent on the stream;
 - for a stopped turn, no later than its stopped end is stored;
 - for any turn, one whose stream broke off too, no later than the read's
-  `messages` hold that turn's end (`AiConversationMessageSchema.turnEnd`; for
-  a resume, the end the resume gave it).
+  `messages` hold that turn's end (`AiConversationMessageSchema.turnEnd`).
 
-Before that the read may still say what held before the turn: the store can
-be behind the stream, most of all right after a stop. So a reader may keep
-what a turn's stream said until a read holds that turn's end, or the end of a
-turn it sent later, and then take what that read says. The console does. When
-no read ever holds one, the stream's word, the newest there is, stays until
-the next turn says it anew or the conversation is opened again.
+A turn can run again under its id when it already has a stored end: a resume
+that runs does so, and a request sent again with the same `turnId` that runs.
+The end meant here is then the one THIS run gives the turn. Until it is
+stored, `messages` can still hold the end of the earlier run.
+
+Before the read holds that end it may still say what held before the turn: the
+store can be behind the stream, most of all right after a stop. So a reader
+may keep what a turn's stream said until a read holds that turn's end, or the
+end of a turn it sent later, and then take what that read says. The console
+does. An end the turn already had when the request was sent does not count,
+nor does one equal to it, which a reader cannot tell from it. When no read
+ever holds an end that counts, the stream's word, the newest there is, stays
+until the next turn says it anew or the conversation is opened again.
 
 ## What the id names
 

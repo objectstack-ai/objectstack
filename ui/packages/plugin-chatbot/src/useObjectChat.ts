@@ -13,7 +13,7 @@ import { useChat } from '@ai-sdk/react';
 import { DefaultChatTransport } from 'ai';
 import { generateUniqueId } from './utils';
 import { emitAiUsageRefresh } from './aiUsageEvents';
-import { assignTurnIds, extractTurnEnd, storedAnswerParts, uiMessagesToChatMessages } from './mapMessages';
+import { assignTurnIds, storedAnswerParts, uiMessagesToChatMessages } from './mapMessages';
 import { resumeAddressesLastAnswer, resumeTurnRequest } from './resumeTurn';
 import { inFlightTurnOf, markStoppedTurns, requestTurnStop, turnStopUrl, type InFlightTurn } from './stopTurn';
 import { toRuntimeRole, toRuntimeTimestamp } from './chatMessageAdapter';
@@ -898,7 +898,7 @@ export function useObjectChat(options: UseObjectChatOptions = {}): UseObjectChat
   );
   // From which message on the assistant sees the conversation, as the turns
   // streamed here said it (see `chat/conversationWindow`).
-  const { said: streamedWindow, recordSent: recordWindowTurn, onData: onStreamedData } = useStreamedWindow();
+  const { said: streamedWindow, recordSent: recordWindowTurn, noteTurnEnds, onData: onStreamedData } = useStreamedWindow();
 
   // ADR-0028: the AI SDK caches the transport from the first render, so a
   // mid-session model switch in the picker would never reach the static
@@ -1005,10 +1005,7 @@ export function useObjectChat(options: UseObjectChatOptions = {}): UseObjectChat
         // objectstack#40245 — this client can take a round's text back.
         (req.body as Record<string, unknown>).streamRounds = true;
         stoppedTurn.recordSent(req.body);
-        recordWindowTurn({
-          turnId: sentTurnOf(req.body),
-          lastEnd: extractTurnEnd(messages[messages.length - 1]?.parts ?? []),
-        });
+        recordWindowTurn(sentTurnOf(req.body));
         // ADR-0028: always send the CURRENTLY selected model (see modelRef above)
         // so a mid-session picker switch routes, despite the cached transport.
         if (modelRef.current) (req.body as Record<string, unknown>).model = modelRef.current;
@@ -1171,6 +1168,9 @@ export function useObjectChat(options: UseObjectChatOptions = {}): UseObjectChat
     ...m,
     metadata: (aiMessages[idx] as any)?.metadata,
   }));
+  // The ends the thread and the last read show, before a Retry drops one.
+  useEffect(() => noteTurnEnds(apiMessages));
+  useEffect(() => noteTurnEnds(conversationRead?.messages), [conversationRead, noteTurnEnds]);
 
   const sendMessage = useCallback(
     (content: string, _files?: File[], fileParts?: readonly ChatFilePart[], extras?: ChatTurnExtras) => {
