@@ -114,6 +114,9 @@ import { createEmptyDataSource } from './__tests__/emptyDataSource';
 // record preview, the drafts panel's lint, the code editor): their first load
 // is paid here, at collection, never inside a case's clock (`check:test-source-alias`).
 import '@objectstack/lint';
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 import '@object-ui/plugin-detail';
 
 const dataSource = createEmptyDataSource();
