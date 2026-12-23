@@ -44,6 +44,7 @@ const MANIFEST = {
       acme_code: { type: 'text', label: 'Code', unique: true },
       acme_ro: { type: 'text', label: 'Read only', readonly: true },
       acme_lock: { type: 'text', label: 'Lock' },
+      business_unit: { type: 'text', label: 'Cost centre' },
     },
   }],
   permissions: [
@@ -240,6 +241,18 @@ describe('#42798: a bulk user import and the fields a package adds', () => {
     expect((await user('lock')).acme_lock).toBe('L');
   });
 
+  it('a package field named business_unit keeps the column: it is saved, and places nobody in a unit (#44077)', async () => {
+    const unit = await call(admin, 'POST', '/data/sys_business_unit', { name: 'Headquarters', code: 'HQ' });
+    expect(unit.status).toBe(201);
+    const { rows, summary } = await importUsers({ rows: [{ email: mail('centre'), business_unit: 'HQ' }] });
+    expect(rows[0]).toMatchObject({ action: 'created', addedFields: [{ field: 'business_unit', outcome: 'saved' }] });
+    expect(rows[0]).not.toHaveProperty('businessUnit');
+    expect(summary).toMatchObject({ ignoredColumns: [], businessUnits: { assigned: 0, unresolved: 0, refused: 0 } });
+    const row = await user('centre');
+    expect(row.business_unit).toBe('HQ');
+    expect(await ql.find('sys_business_unit_member', { where: { user_id: row.id }, context: SYS })).toEqual([]);
+  });
+
   it('a person who is no administrator, and a caller who is not signed in, are refused and nothing is written', async () => {
     const rows = [{ email: mail('intruder'), acme_badge: 'x' }, { email: mail('new1'), acme_badge: 'x' }];
     expect(await call(member, 'POST', IMPORT, { mode: 'upsert', passwordPolicy: 'none', rows }))
@@ -256,5 +269,8 @@ describe('#42798: a bulk user import and the fields a package adds', () => {
     expect((await call(admin, 'DELETE', `${INSTALL}/${APP}`)).status).toBe(200);
     const { summary } = await importUsers({ mode: 'upsert', rows: [{ email: mail('new1'), acme_badge: 'late' }] });
     expect(summary).toMatchObject({ updated: 1, addedFields: { saved: 0, refused: 0 }, ignoredColumns: [{ column: 'acme_badge', rows: 1 }] });
+    // And business_unit names a department again.
+    const { rows } = await importUsers({ mode: 'upsert', rows: [{ email: mail('centre'), business_unit: 'HQ' }] });
+    expect(rows[0]).toMatchObject({ action: 'updated', businessUnit: { businessUnit: 'HQ', outcome: 'assigned' } });
   }, 60_000);
 });

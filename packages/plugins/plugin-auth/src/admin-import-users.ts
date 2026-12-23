@@ -223,8 +223,8 @@ import {
   type ImportAddedFieldOutcome,
 } from './admin-import-users-added-fields.js';
 import {
+  BUSINESS_UNIT_COLUMN,
   businessUnitPass,
-  readNamedUnit,
   type ImportBusinessUnitOutcome,
   type ImportNamedUnit,
 } from './admin-import-users-business-unit.js';
@@ -721,6 +721,7 @@ async function assignRowPositions(
   existingUser: boolean,
   unit: ImportNamedUnit | null | undefined,
   organizationId: string | undefined,
+  nameOf: (unitId: string, context: Record<string, unknown>) => Promise<ImportNamedUnit>,
 ): Promise<ImportPositionOutcome[]> {
   const outcomes: ImportPositionOutcome[] = [];
   for (const position of positions) {
@@ -735,7 +736,7 @@ async function assignRowPositions(
           position,
           outcome: unit && heldIn && heldIn !== unit.id ? 'held_elsewhere' : 'already_assigned',
           ...(heldIn
-            ? { businessUnit: heldIn === unit?.id ? unit : await readNamedUnit(grant.engine, heldIn, grant.context) }
+            ? { businessUnit: heldIn === unit?.id ? unit : await nameOf(heldIn, grant.context) }
             : {}),
         });
         continue;
@@ -868,8 +869,11 @@ export async function runAdminImportUsers(
   // [#33113] The positions each row named, by ORIGINAL row number. `undefined`
   // means the row named none; `'unreadable'` that the cell was not a list.
   const positionsWanted: Array<string[] | 'unreadable' | undefined> = new Array(prepared.rows.length);
-  // [#44077] The business unit each row named.
-  const businessUnits = businessUnitPass(engine, deps.logger);
+  // [#42798] The fields an installed package adds, saved after the rows land.
+  const added = addedFieldsPass(engine, deps.logger);
+  // [#44077] The business unit each row named. A package's field of that name
+  // keeps the column.
+  const businessUnits = businessUnitPass(engine, deps.logger, added.fields.has(BUSINESS_UNIT_COLUMN));
   for (let i = 0; i < prepared.rows.length; i++) {
     const row = { ...prepared.rows[i] };
     // [#18028] Read the manager cell and STRIP it before anything else sees the
@@ -975,7 +979,6 @@ export async function runAdminImportUsers(
   // dry run, which assigns nothing. [#42798] The added fields are saved under
   // the same access, so a file that names one reads it as well, and [#44077] so
   // does a file that names a business unit.
-  const added = addedFieldsPass(engine, deps.logger);
   let actorAccess: ImportActorAccess | undefined;
   let grant: { engine: IdentityImportEngine; context: Record<string, unknown> } | undefined;
   let grantBlocked: { code: 'NOT_IMPLEMENTED' | 'PERMISSION_DENIED'; message: string } | undefined;
@@ -1447,7 +1450,7 @@ export async function runAdminImportUsers(
       }
       const unit = businessUnits.unitOf(i);
       const outcomes = await assignRowPositions(
-        grant!, r.id, wanted, r.action === 'updated', unit, join?.organizationId,
+        grant!, r.id, wanted, r.action === 'updated', unit, join?.organizationId, businessUnits.nameOf,
       );
       r.positions = outcomes;
       const failed: string[] = [];

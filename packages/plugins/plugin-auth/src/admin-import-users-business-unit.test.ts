@@ -38,6 +38,10 @@ function makeDeps(opts: {
   /** Thrown by the read of the units / the write of a membership. */
   readFails?: Error;
   writeFails?: Error;
+  /** Thrown by an update of a membership. */
+  updateFails?: Error;
+  /** Names of the `sys_user` fields an installed package adds. */
+  added?: string[];
 } = {}) {
   const tables: Record<string, Row[]> = {
     sys_user: opts.users ?? [],
@@ -62,6 +66,7 @@ function makeDeps(opts: {
   });
   const update = vi.fn(async (object: string, data: any, options?: any) => {
     assertEngineUpdateDispatch(data, options);
+    if (object === 'sys_business_unit_member' && opts.updateFails) throw opts.updateFails;
     Object.assign(tables[object]?.find((r) => r.id === data.id) ?? {}, data);
     return {};
   });
@@ -75,7 +80,15 @@ function makeDeps(opts: {
   const deps = {
     getAuthApi: async () => ({ createUser }),
     getAuthContext: async () => ({ password: { config: { minPasswordLength: 8, maxPasswordLength: 128 } } }),
-    getDataEngine: () => ({ find, insert, update }),
+    getDataEngine: () => ({
+      find,
+      insert,
+      update,
+      registry: {
+        getPackagedObjectOwner: () => ({ definition: { fields: { email: {}, name: {} } } }),
+        getPackagedObjectBase: () => ({ fields: Object.fromEntries(['email', 'name', ...(opts.added ?? [])].map((f) => [f, {}])) }),
+      },
+    }),
     phoneNumberEnabled: () => false,
     emailServiceAvailable: () => true,
     smsInviteAvailable: () => false,
@@ -177,6 +190,71 @@ describe('import-users: the business unit column', () => {
     expect(m.update).toHaveBeenCalledWith('sys_business_unit_member', { id: 'm-old', is_primary: true }, { context: ACTOR_CTX });
   });
 
+  it('a person already in the unit stays in it when only the primary flag is refused: positions held there, the flag reported apart', async () => {
+    const m = makeDeps({
+      units: [EAST],
+      users: [{ id: 'old', email: 'old@x.co' }],
+      members: [{ id: 'm-old', user_id: 'old', business_unit_id: 'bu-east', is_primary: false }],
+      updateFails: refusal('PERMISSION_DENIED', 403, 'You may not change it.'),
+    });
+    const data = await m.run({ mode: 'upsert', rows: [{ email: 'old@x.co', business_unit: 'E-S', positions: 'buyer' }] });
+    expect(data.rows[0]).toMatchObject({
+      ok: true,
+      action: 'updated',
+      businessUnit: {
+        businessUnit: 'E-S', outcome: 'already_assigned', primary: { outcome: 'refused', code: 'PERMISSION_DENIED' },
+      },
+      positions: [{ position: 'buyer', outcome: 'assigned', businessUnit: { id: 'bu-east' } }],
+      error: expect.stringContaining('You may not change it.'),
+    });
+    expect(data.rows[0].error).not.toContain('was not assigned');
+    expect(m.positionWrites()).toEqual([{ user_id: 'old', position: 'buyer', business_unit_id: 'bu-east' }]);
+    expect(data.summary).toMatchObject({
+      businessUnits: { assigned: 0, alreadyAssigned: 1, refused: 0 }, positions: { assigned: 1, refused: 0 },
+    });
+  });
+
+  it('a package field named like the column keeps it: the value is saved there and names no unit', async () => {
+    const m = makeDeps({ units: [EAST], added: ['business_unit'] });
+    const data = await m.run({ rows: [{ email: 'a@x.co', business_unit: 'E-S', positions: 'buyer' }] });
+    expect(data.rows[0]).toMatchObject({
+      ok: true, action: 'created', addedFields: [{ field: 'business_unit', outcome: 'saved' }],
+      positions: [{ position: 'buyer', outcome: 'assigned' }],
+    });
+    expect(m.tables.sys_user[0]).toMatchObject({ business_unit: 'E-S' });
+    expect(data.rows[0].businessUnit).toBeUndefined();
+    expect(data.summary).toMatchObject({ ignoredColumns: [], businessUnits: { assigned: 0, unresolved: 0, refused: 0 } });
+    expect(m.placements()).toEqual([]);
+    expect(m.positionWrites()).toEqual([{ user_id: 'u-1', position: 'buyer' }]);
+  });
+
+  it.each([
+    ['names whose codes tell the units apart', [EAST, SOUTH], 'Sales', /named "Sales" \(codes: E-S, S-S\)\. Use the unit's code/],
+    ['a name one of whose units has no code', [EAST, { ...SOUTH, code: null }], 'Sales', /\(codes: E-S\)\. Give each its own code/],
+    ['names with no code at all', [{ ...EAST, code: null }, { ...SOUTH, code: null }], 'Sales', /named "Sales"\. Give each its own code/],
+    ['a name whose units share one code', [EAST, { ...SOUTH, code: 'E-S' }], 'Sales', /\(codes: E-S\)\. Give each its own code/],
+    ['one code on two units', [EAST, { ...SOUTH, code: 'E-S' }], 'E-S', /have the code "E-S"\. Give each its own code/],
+  ])('an ambiguous value says to use the code only where that helps: %s', async (_what, units, business_unit, says) => {
+    const m = makeDeps({ units });
+    const data = await m.run({ rows: [{ email: 'a@x.co', business_unit }] });
+    expect(data.rows[0]).toMatchObject({ businessUnit: { businessUnit: business_unit, outcome: 'ambiguous' }, error: expect.stringMatching(says) });
+    expect(m.placements()).toEqual([]);
+  });
+
+  it('reads the memberships of a batch once, and names a unit positions are held in once', async () => {
+    const people = ['a', 'b', 'c'].map((n) => ({ id: n, email: `${n}@x.co` }));
+    const m = makeDeps({
+      units: [EAST, FIN],
+      users: people,
+      positions: people.map((p) => ({ id: `p-${p.id}`, user_id: p.id, position: 'buyer', business_unit_id: 'bu-fin' })),
+    });
+    await m.run({ mode: 'upsert', rows: people.map((p) => ({ email: p.email, business_unit: 'E-S', positions: 'buyer' })) });
+    const reads = (object: string) => m.find.mock.calls.filter(([o]) => o === object);
+    expect(m.placements()).toHaveLength(3);
+    expect(reads('sys_business_unit_member')).toHaveLength(1);
+    expect(reads('sys_business_unit').filter(([, q]) => q.where.id)).toHaveLength(1);
+  });
+
   it.each([
     ['absent', 'NOT_IMPLEMENTED'],
     ['unresolved', 'PERMISSION_DENIED'],
@@ -237,7 +315,7 @@ describe('import-users: the business unit column', () => {
     expect(data.rows[0]).toMatchObject({
       ok: true, action: 'created',
       positions: [{ position: 'buyer', outcome: 'refused', cause: 'business_unit_not_assigned' }],
-      error: expect.stringContaining('neither was any of its positions'),
+      error: expect.stringContaining('none of its positions was added'),
     });
     expect(data.summary.positions).toMatchObject({ assigned: 0, refused: 1 });
   });
