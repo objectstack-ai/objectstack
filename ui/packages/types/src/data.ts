@@ -1319,11 +1319,15 @@ export interface DataSource<T = any> {
  * `connectionState`. Both packages re-export this one declaration under the
  * same name.
  *
+ * `waking` is the data adapter's alone (objectstack#43217): the server answered
+ * that its environment is still starting, and the adapter is sending the reads
+ * again. A realtime socket never reports it.
+ *
  * Declared here once (objectui#6349, batch 10). Those two packages each used to
- * declare the same five states, and neither depends on the other, so the one
+ * declare the same states, and neither depends on the other, so the one
  * authority sits in this package, which both already depend on.
  */
-export type ConnectionState = 'disconnected' | 'connecting' | 'connected' | 'reconnecting' | 'error';
+export type ConnectionState = 'disconnected' | 'connecting' | 'connected' | 'reconnecting' | 'waking' | 'error';
 
 /**
  * How each incoming import row is committed against existing data. Imported from
