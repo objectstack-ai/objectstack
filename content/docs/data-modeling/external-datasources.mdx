@@ -107,7 +107,8 @@ with `400 INVALID_FILTER`: its last digits were lost before it arrived. So is a 
 with a fraction or an exponent that no JavaScript number holds (`"9007199254740993.0"`),
 unless `id` is declared as text.
 
-**A text `id` over an integer key takes digits only.** On SQLite, MySQL and PostgreSQL the
+**A text `id` over an integer key takes digits only.** On SQLite, a remote Turso database
+included, MySQL and PostgreSQL the
 remote column's own type is read. When it is an integer, a key written with a fraction or an
 exponent (`"1.0"`, `"1e3"`), or past 64 bits, is refused with a `400` and nothing is read or
 written, because the database could round it to a neighbouring row. The same goes for a

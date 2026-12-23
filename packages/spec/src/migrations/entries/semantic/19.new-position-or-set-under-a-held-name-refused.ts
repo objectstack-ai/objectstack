@@ -18,7 +18,9 @@ export const entry: SemanticMigration = {
     + 'Sets tab in Setup) and cancel the pending invitations that would assign it, then create the item; or create it '
     + 'under another name. The refusal, 409 RESOURCE_CONFLICT, names the holders the caller '
     + 'may read. A commit revert answers its result instead: the refused item is in failed[] with the same sentence, and '
-    + 'the commit\'s other items are reverted.',
+    + 'the commit\'s other items are reverted. The import of the organization customization package answers one 422 '
+    + 'INVALID_METADATA instead: the refused item is in details.refused[] with the code RESOURCE_CONFLICT and the same '
+    + 'sentence, beside every other item the import refuses, and none of the file\'s items is written.',
   reason:
     'An assignment names its position, and a grant its permission set, by name. A new position or permission set '
     + 'starts with no holders, so its name must be free of assignments first. Editing an existing '
@@ -27,5 +29,6 @@ export const entry: SemanticMigration = {
     + 'call. ADR-0087.',
   acceptanceCriteria:
     'Any script or automation that deletes a position or permission set and creates it again under the same name '
-    + 'removes its assignments in between; no such create answers 409 RESOURCE_CONFLICT, and no commit revert lists one in failed[].',
+    + 'removes its assignments in between; no such create answers 409 RESOURCE_CONFLICT, no commit revert lists one in '
+    + 'failed[], and no import of the organization customization package lists one, with that code, in details.refused[].',
 };
