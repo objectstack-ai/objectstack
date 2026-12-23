@@ -15,7 +15,8 @@ export const entry: SemanticMigration = {
     + 'rules refuse; a `unique` field with a fixed default; or a unique index whose fields all hold the same value '
     + 'for every new person. Also one that declares a field of the object itself again and changes more than its '
     + 'display properties, whether or not that stops a sign-up. Judged by `os validate`, `os build` and the package '
-    + 'install door (`POST /api/v1/marketplace/install-local`).',
+    + 'install door (`POST /api/v1/marketplace/install-local`). A server that starts with such a package ignores the '
+    + 'setting, or does not load a field that has no column yet, and logs an error on every start.',
   replacement:
     'Give the field a default that is not empty and that its own rules accept, or drop the setting and collect the '
     + 'value after sign-up. For a unique key, drop the default or add a field that differs per person, such as '

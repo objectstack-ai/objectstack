@@ -1,0 +1,591 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * What the boot does with an object extension that would stop people from being
+ * created or signed in (#42788; ruling records 7942120532 and 7950725563 on
+ * #42783).
+ *
+ * `os validate`, `os build` and the install door refuse such an extension. A
+ * boot can still meet one: a package built or installed before the refusal, a
+ * package registered by code, two packages that break sign-ups only together.
+ * The server always starts, and people can always sign up:
+ *
+ *  - A field whose column is NOT in the database yet is not loaded, and neither
+ *    is what reads it (its rules, indexes and placements). No data exists.
+ *  - A field whose column IS in the database keeps its data and its pages. Only
+ *    the setting that stops the sign-in library is ignored.
+ *  - A rule or an index that stops it is ignored; the fields it reads stay.
+ *  - One of the object's own fields declared again is served as declared, as
+ *    before, unless that stops sign-ups. Then only its display properties are.
+ *
+ * Each is logged at `error` on every boot until the package is fixed, naming
+ * the package, the object, the setting and the fix.
+ *
+ * ## Two judges
+ *
+ * The settings are judged by `judgeExtensionSignUp`, the judge the other doors
+ * ask. What it cannot read off a declaration is tried: the row the sign-in
+ * library itself writes ({@link SIGN_UP_ROWS}) goes through the engine's write
+ * preview, which stores nothing, on the object with every package merged in. If
+ * the preview refuses it, the extensions' defaults, demands and rules are put
+ * back one at a time over the object without them, and the one that brings the
+ * refusal in is ignored. So a rule is found by what it does, never by its text.
+ *
+ * ## When
+ *
+ *  - {@link ExtensionSignUpBoot.settle} with `beforeSchemaSync`, before each
+ *    schema sync of the boot: a unique index or a NOT NULL that stops sign-ups
+ *    never reaches a database that does not have it.
+ *  - {@link ExtensionSignUpBoot.judgeLate}, in the same tick as a registration
+ *    after `start()` (a ledger rehydrate, a reload). Such a package passed the
+ *    install door or ran before, so its fields are kept.
+ *  - {@link ExtensionSignUpBoot.settle} at `kernel:bootstrapped`, once every
+ *    plugin has started. A `beforeInsert` hook registered in code is visible
+ *    only now. It may fill the field, so what was taken for a missing value is
+ *    put back and logged as a warning. The findings are logged here.
+ *
+ * Every pass starts from the extension as its package wrote it, so a verdict is
+ * never built on an earlier one. A boot with nothing to report reads no column.
+ */
+
+import {
+  judgeExtensionSignUp,
+  SIGN_UP_ROWS,
+  type ExtensionSignUpFinding,
+} from '@objectstack/metadata-protocol';
+import { BASE_FIELD_DISPLAY_WHITELIST } from '@objectstack/spec/data';
+import { StorageNameMapping } from '@objectstack/spec/system';
+import { hookMatchesObject, hookNamesObject, type HookEntry } from './engine-top-level.js';
+import type { ObjectQL } from './engine.js';
+import { validateInsertValues } from './validation/record-validator.js';
+
+/** The `managedBy` of an object whose rows the sign-in library writes. */
+const SIGN_IN_LIBRARY = 'better-auth';
+
+type Body = Record<string, unknown>;
+
+const isRecord = (v: unknown): v is Body => v !== null && typeof v === 'object' && !Array.isArray(v);
+
+/** The settings of a field a boot may ignore, as the log names them. */
+type FieldSetting = 'required' | 'requiredWhen' | 'default' | 'storage.notNull' | 'unique' | 'redeclaration';
+
+/** One thing left out of an extension. */
+type Drop =
+  | { kind: 'field'; field: string }
+  | { kind: 'setting'; field: string; setting: FieldSetting }
+  | { kind: 'index'; at: number }
+  | { kind: 'rule'; at: number };
+
+const keyOf = (drop: Drop): string => JSON.stringify(drop);
+
+/** What is said about one setting. */
+interface Finding {
+  message: string;
+  rule: ExtensionSignUpFinding['rule'] | 'validation';
+  field: string | undefined;
+}
+
+/** One setting that stops sign-ups, and what the boot leaves out for it. */
+interface Refusal extends Finding {
+  drops: Drop[];
+}
+
+/** One package's extension of one managed object. */
+interface Entry {
+  object: string;
+  /** `undefined` for an extension the host registered under no package. */
+  packageId: string | undefined;
+  priority: number;
+  /** The extension as the package wrote it. */
+  original: Body;
+  /** The contribution now in the registry: `original` itself, or what was put in its place. */
+  served: unknown;
+  /** `keyOf` of each drop in `served`. */
+  drops: Map<string, Drop>;
+  /** The drops at the last settle, joined. */
+  settled: string;
+  refusals: Refusal[];
+  warnings: Finding[];
+  /** The object's own fields declared again, which are ignored only if trying shows that they stop sign-ups. */
+  redeclared: Map<string, Finding>;
+  /** Fields not loaded: their column was absent when the entry was first judged. */
+  notLoaded: Set<string>;
+  /** Whether a schema sync has seen this entry: after it, an absent column says nothing. */
+  synced: boolean;
+}
+
+export interface ExtensionSignUpLogger {
+  error(message: string, error?: Error, meta?: Record<string, unknown>): void;
+  warn(message: string, meta?: Record<string, unknown>): void;
+}
+
+const fieldEntries = (body: unknown): Array<[string, Body]> => {
+  const fields = isRecord(body) ? body.fields : undefined;
+  if (Array.isArray(fields)) {
+    return fields.filter((f): f is Body => isRecord(f) && typeof f.name === 'string').map((f) => [f.name as string, f]);
+  }
+  return isRecord(fields) ? Object.entries(fields).filter((e): e is [string, Body] => isRecord(e[1])) : [];
+};
+
+const listOf = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+
+/** Whether `body` names `field` anywhere, as a whole word. */
+const reads = (body: unknown, field: string): boolean =>
+  new RegExp(`(?<![A-Za-z0-9_])${field.replace(/[^A-Za-z0-9_]/g, '\\$&')}(?![A-Za-z0-9_])`).test(JSON.stringify(body) ?? '');
+
+const without = (body: Body, ...keys: string[]): Body =>
+  Object.fromEntries(Object.entries(body).filter(([k]) => !keys.includes(k)));
+
+/** `field` with `setting` ignored. */
+function ignoring(field: Body, setting: FieldSetting, ownerField: Body | undefined): Body {
+  switch (setting) {
+    case 'default': {
+      // Written as empty, not left out: the column may carry the old default
+      // in the database, which would fill a row that leaves the field out.
+      const out: Body = { ...field, defaultValue: { dialect: 'cel', source: 'null' } };
+      if (Array.isArray(out.options)) out.options = out.options.map((o) => (isRecord(o) ? without(o, 'default') : o));
+      return out;
+    }
+    case 'storage.notNull':
+      return { ...field, storage: without(field.storage as Body, 'notNull') };
+    case 'redeclaration': {
+      // The owner's field, with what an extension may change on it.
+      const shown = Object.entries(field).filter(([k]) => (BASE_FIELD_DISPLAY_WHITELIST.field as readonly string[]).includes(k));
+      return { ...ownerField, ...Object.fromEntries(shown) };
+    }
+    default:
+      return without(field, setting);
+  }
+}
+
+/** Judges the extensions of the sign-in library's objects at boot, and serves each without what stops sign-ups. */
+export class ExtensionSignUpBoot {
+  private readonly entries = new Map<string, Entry>();
+  private readonly columns = new Map<string, ReadonlySet<string> | undefined>();
+  private readonly logged = new Set<string>();
+
+  constructor(private readonly ql: ObjectQL, private readonly logger: ExtensionSignUpLogger) {}
+
+  /**
+   * Judge every extension by its settings, then by trying the sign-in library's
+   * own row, and serve what is left. Answers the packages whose served
+   * extension changed since the last settle. Runs only before the socket opens: while it tries, the
+   * object is briefly served without its extensions' rules.
+   */
+  async settle(options: { beforeSchemaSync: boolean }): Promise<Array<{ object: string; packageId: string | undefined }>> {
+    const byObject = this.collect();
+    for (const [object, entries] of byObject) {
+      for (const entry of entries) this.judge(entry);
+      await this.decideLoading(object, entries, options.beforeSchemaSync);
+      for (const entry of entries) this.serve(entry);
+      await this.tryRow(object, entries, options.beforeSchemaSync);
+      if (options.beforeSchemaSync) for (const entry of entries) entry.synced = true;
+    }
+    const changed: Array<{ object: string; packageId: string | undefined }> = [];
+    for (const entry of [...byObject.values()].flat()) {
+      const now = [...entry.drops.keys()].join();
+      if (now !== entry.settled) changed.push({ object: entry.object, packageId: entry.packageId });
+      entry.settled = now;
+    }
+    return changed;
+  }
+
+  /**
+   * Judge what registered after `start()` by its settings alone, in the same
+   * tick, before its schema sync. Every field is kept. What only trying finds is
+   * found by the {@link settle} at the end of the boot, or by the next boot.
+   */
+  judgeLate(): void {
+    for (const [object, entries] of this.collect()) {
+      for (const entry of entries) this.judge(entry);
+      this.dropReaders(object, entries);
+      for (const entry of entries) this.serve(entry);
+    }
+  }
+
+  /** Log every finding once: at the end of the boot, and again only for what a later registration brings. */
+  report(): void {
+    for (const entry of this.entries.values()) {
+      const meta = { packageId: entry.packageId, object: entry.object };
+      for (const refusal of entry.refusals) {
+        const from = entry.packageId === undefined || refusal.message.includes(`'${entry.packageId}'`) ? '' : `Package '${entry.packageId}': `;
+        const line = `[ObjectQLPlugin] ${from}${refusal.message} ${this.outcome(entry, refusal)}`;
+        if (this.logged.has(line)) continue;
+        this.logged.add(line);
+        this.logger.error(line, undefined, {
+          ...meta, rule: refusal.rule, ...(refusal.field ? { field: refusal.field } : {}),
+        });
+      }
+      for (const { message, rule, field } of entry.warnings) {
+        const line = `[ObjectQLPlugin] ${message}`;
+        if (this.logged.has(line)) continue;
+        this.logged.add(line);
+        this.logger.warn(line, { ...meta, rule, ...(field ? { field } : {}) });
+      }
+    }
+  }
+
+  // ── Entries ──────────────────────────────────────────────────────────
+
+  private entryKey(e: { object: string; packageId: string | undefined }): string {
+    return `${e.object}\u0000${e.packageId ?? ''}`;
+  }
+
+  /** The extensions of every object the sign-in library manages. A contribution registered anew is a new entry. */
+  private collect(): Map<string, Entry[]> {
+    const out = new Map<string, Entry[]>();
+    const seen = new Set<string>();
+    const { registry } = this.ql;
+    for (const { name: object } of registry.getAllObjects()) {
+      const contributors = registry.getObjectContributors(object).filter((c) => c.ownership === 'extend');
+      if (contributors.length === 0 || this.ownerOf(object)?.managedBy !== SIGN_IN_LIBRARY) continue;
+      out.set(object, contributors.map((c) => {
+        const key = this.entryKey({ object, packageId: c.packageId });
+        seen.add(key);
+        let entry = this.entries.get(key);
+        if (!entry || entry.served !== c.definition) {
+          entry = {
+            object, packageId: c.packageId, priority: c.priority,
+            original: c.definition as unknown as Body, served: c.definition,
+            drops: new Map(), settled: '', refusals: [], warnings: [], redeclared: new Map(), notLoaded: new Set(), synced: false,
+          };
+          this.entries.set(key, entry);
+        }
+        return entry;
+      }));
+    }
+    for (const key of [...this.entries.keys()]) if (!seen.has(key)) this.entries.delete(key);
+    return out;
+  }
+
+  private ownerOf(object: string): Body | undefined {
+    return this.ql.registry.getObjectOwner(object)?.definition as unknown as Body | undefined;
+  }
+
+  // ── The settings ─────────────────────────────────────────────────────
+
+  /** Run the shared judge over `entry`, leaving out what it refuses until it refuses nothing more. */
+  private judge(entry: Entry): void {
+    entry.drops = new Map();
+    entry.refusals = [];
+    entry.redeclared = new Map();
+    const owner = this.ownerOf(entry.object);
+    const hooks = this.beforeInsertHooksOf(entry);
+    for (;;) {
+      const verdict = judgeExtensionSignUp({
+        packageId: entry.packageId,
+        objectExtensions: [{ ...this.leaveOut(entry, true), extend: entry.object }],
+        hooks,
+        ownerOf: () => ({ packageId: this.ql.registry.getObjectOwner(entry.object)?.packageId, definition: owner }),
+        checkValues: validateInsertValues,
+      });
+      entry.warnings = verdict.warnings;
+      const found = verdict.refusals
+        .filter((finding) => {
+          if (finding.rule !== 'redeclared-owner-field' || this.demandsMore(entry, finding.field!)) return true;
+          // The other doors refuse it as it is. A running app may live with it, so here only trying decides.
+          entry.redeclared.set(finding.field!, finding);
+          return false;
+        })
+        .map((finding) => ({ finding, drop: this.dropFor(entry, finding) }))
+        .filter(({ drop }) => !entry.drops.has(keyOf(drop)));
+      if (found.length === 0) return;
+      for (const { finding, drop } of found) {
+        entry.drops.set(keyOf(drop), drop);
+        // One line per field: a second setting refused once the first is ignored joins its line.
+        const known = finding.field === undefined ? undefined : entry.refusals.find((r) => r.field === finding.field);
+        if (known) known.drops.push(drop);
+        else entry.refusals.push({ message: finding.message, rule: finding.rule, field: finding.field, drops: [drop] });
+      }
+    }
+  }
+
+  /** Whether declaring the object's own `field` again changes a setting that the row preview cannot answer for every table. */
+  private demandsMore(entry: Entry, field: string): boolean {
+    const again = new Map(fieldEntries(entry.original)).get(field)!;
+    const own = new Map(fieldEntries(this.ownerOf(entry.object))).get(field)!;
+    const notNull = (body: Body): boolean => isRecord(body.storage) && body.storage.notNull === true;
+    return (again.required === true && own.required !== true) || (Boolean(again.unique) && !own.unique)
+      || (notNull(again) && !notNull(own)) || (again.requiredWhen !== undefined && own.requiredWhen === undefined);
+  }
+
+  /** What to leave out for one finding of the shared judge. */
+  private dropFor(entry: Entry, finding: ExtensionSignUpFinding): Drop {
+    const fields = new Map(fieldEntries(entry.original));
+    const owned = new Set(fieldEntries(this.ownerOf(entry.object)).map(([name]) => name));
+    // Without its default the field is empty on a new row, and empty values
+    // never collide. The unique index stays true to its declaration, so nothing
+    // is left behind in the database. Not where the column refuses an empty value.
+    const canBeEmpty = (name: string): boolean => {
+      const body = fields.get(name);
+      return body !== undefined && !(isRecord(body.storage) && body.storage.notNull === true);
+    };
+    if (finding.field === undefined) {
+      const own = finding.index?.find((name) => !owned.has(name) && canBeEmpty(name));
+      return own === undefined
+        ? { kind: 'index', at: Number(/\.indexes\[(\d+)\]$/.exec(finding.path)![1]) }
+        : { kind: 'setting', field: own, setting: 'default' };
+    }
+    const settings: Record<string, FieldSetting> = {
+      required: 'required',
+      'required-when': 'requiredWhen',
+      'default-refused': 'default',
+      'not-null': 'storage.notNull',
+      unique: canBeEmpty(finding.field) ? 'default' : 'unique',
+      'redeclared-owner-field': 'redeclaration',
+    };
+    return { kind: 'setting', field: finding.field, setting: settings[finding.rule]! };
+  }
+
+  /**
+   * The package's hooks that run before a row of the object is created:
+   * declared, or registered in code. A code hook that names no package counts
+   * for every extension of the object it names, because it may be theirs.
+   */
+  private beforeInsertHooksOf(entry: Entry): unknown[] {
+    const { registry } = this.ql;
+    const declared = listOf(((entry.packageId === undefined ? undefined : registry.getPackage(entry.packageId)) as { manifest?: { hooks?: unknown } } | undefined)?.manifest?.hooks);
+    const bound = (this.ql as unknown as { hooks: Map<string, HookEntry[]> }).hooks.get('beforeInsert') ?? [];
+    return [
+      ...declared,
+      ...bound
+        .filter((hook) => (hook.packageId === undefined ? hookNamesObject(hook, entry.object) : hook.packageId === entry.packageId && hookMatchesObject(hook, entry.object)))
+        .map((hook) => ({ name: hook.hookName ?? 'registered in code', object: entry.object, events: ['beforeInsert'] })),
+    ];
+  }
+
+  // ── Loaded or not ────────────────────────────────────────────────────
+
+  /** A refused field whose column does not exist yet is not loaded, and neither is what reads it. */
+  private async decideLoading(object: string, entries: readonly Entry[], beforeSchemaSync: boolean): Promise<void> {
+    for (const entry of entries) {
+      for (const refusal of entry.refusals) {
+        const setting = refusal.drops.find((d) => d.kind === 'setting');
+        if (setting?.kind !== 'setting' || setting.setting === 'redeclaration') continue;
+        const { field } = setting;
+        if (!entry.synced && beforeSchemaSync) {
+          const columns = await this.columnsOf(object);
+          if (columns !== undefined && !columns.has(field)) entry.notLoaded.add(field);
+        }
+      }
+    }
+    this.dropReaders(object, entries);
+  }
+
+  /** Leave out each field that is not loaded while it is still refused, and what reads it in any package's extension. */
+  private dropReaders(object: string, entries: readonly Entry[]): void {
+    const gone = new Set<string>();
+    for (const entry of entries) {
+      for (const refusal of entry.refusals) {
+        for (const drop of refusal.drops) {
+          if (drop.kind === 'setting' && entry.notLoaded.has(drop.field)) gone.add(drop.field);
+        }
+      }
+    }
+    if (gone.size === 0) return;
+    const add = (entry: Entry, drop: Drop): void => { entry.drops.set(keyOf(drop), drop); };
+    const owned = new Set(fieldEntries(this.ownerOf(object)).map(([name]) => name));
+    for (const field of gone) {
+      for (const entry of entries) {
+        for (const [name, body] of fieldEntries(entry.original)) {
+          if (name === field) {
+            if (entry.notLoaded.has(field)) add(entry, { kind: 'field', field });
+          } else if (!owned.has(name) && body.requiredWhen !== undefined && reads(body.requiredWhen, field)) {
+            add(entry, { kind: 'setting', field: name, setting: 'requiredWhen' });
+          }
+        }
+        listOf(entry.original.indexes).forEach((index, at) => {
+          if (isRecord(index) && listOf(index.fields).includes(field)) add(entry, { kind: 'index', at });
+        });
+        listOf(entry.original.validations).forEach((rule, at) => {
+          if (reads(rule, field)) add(entry, { kind: 'rule', at });
+        });
+      }
+    }
+  }
+
+  /** The object's columns in the database now; `undefined` when the driver cannot say. Read once per boot. */
+  private async columnsOf(object: string): Promise<ReadonlySet<string> | undefined> {
+    if (!this.columns.has(object)) {
+      const driver = this.ql.getDriverForObject(object) as { listPhysicalColumns?: (table: string) => Promise<string[]> } | undefined;
+      let columns: ReadonlySet<string> | undefined;
+      try {
+        const table = StorageNameMapping.resolveTableName(this.ql.registry.getObject(object)!);
+        const listed = await driver?.listPhysicalColumns?.(table);
+        columns = listed && new Set(listed);
+      } catch {
+        // Unknown, so the field is kept and only its setting is ignored: that loses nothing.
+        columns = undefined;
+      }
+      this.columns.set(object, columns);
+    }
+    return this.columns.get(object);
+  }
+
+  // ── Trying ───────────────────────────────────────────────────────────
+
+  /** What the write preview refuses of the row the sign-in library writes, on the object as it is served now. */
+  private async refusedOf(object: string, row: Body): Promise<Map<string, string>> {
+    try {
+      const { results } = await this.ql.validate(object, row, { mode: 'insert', context: { isSystem: true } });
+      return new Map((results[0]?.errors ?? []).map((e) => [JSON.stringify([e.field, e.code, e.message]), e.message]));
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      return new Map([[message, message]]);
+    }
+  }
+
+  /**
+   * Try the sign-in library's own row, and ignore each setting or rule that
+   * makes the server refuse it. What the object refuses with none of its
+   * extensions' settings is not an extension's doing, and is not reported here.
+   */
+  private async tryRow(object: string, entries: readonly Entry[], beforeSchemaSync: boolean): Promise<void> {
+    const written = SIGN_UP_ROWS[object];
+    if (!written) return;
+    const row = Object.fromEntries(Object.entries(written).map(([name, v]) => [name, v.value]));
+    if ((await this.refusedOf(object, row)).size === 0) return;
+
+    // Fields declared again and defaults first, then what demands a value, then the rules that read them.
+    const candidates = [
+      ...entries.flatMap((entry) => [...entry.redeclared.keys()].map((field) =>
+        ({ entry, drop: { kind: 'setting', field, setting: 'redeclaration' } as Drop }))),
+      ...this.candidates(entries, (body) => (body.defaultValue !== undefined || Array.isArray(body.options) ? ['default'] : [])),
+      ...this.candidates(entries, (body) => (['required', 'requiredWhen'] as const).filter((s) => body[s] !== undefined)),
+      ...entries.flatMap((entry) => listOf(entry.original.validations).map((_, at) => ({ entry, drop: { kind: 'rule', at } as Drop }))),
+    ].filter(({ entry, drop }) => !entry.drops.has(keyOf(drop)) && !(drop.kind === 'setting' && entry.drops.has(keyOf({ kind: 'field', field: drop.field }))));
+    for (const { entry, drop } of candidates) entry.drops.set(keyOf(drop), drop);
+    for (const entry of entries) this.serve(entry);
+    const base = await this.refusedOf(object, row);
+
+    const hooked: Array<{ entry: Entry; drop: Drop }> = [];
+    for (const { entry, drop } of candidates) {
+      entry.drops.delete(keyOf(drop));
+      this.serve(entry);
+      const why = [...(await this.refusedOf(object, row))].find(([key]) => !base.has(key))?.[1];
+      if (why === undefined) continue;
+      entry.drops.set(keyOf(drop), drop);
+      this.serve(entry);
+      const finding = this.triedFinding(entry, drop, why);
+      if (!(drop.kind === 'setting' && drop.setting === 'redeclaration') && this.beforeInsertHooksOf(entry).some((h) => judgesHook(h, object))) {
+        // The preview runs no hook, and this package's own may fill what is missing.
+        hooked.push({ entry, drop });
+        if (!entry.warnings.some((w) => w.field !== undefined && w.field === finding.field)) entry.warnings.push(finding);
+        continue;
+      }
+      const same = finding.field === undefined ? undefined : entry.refusals.find((r) => r.field === finding.field);
+      if (same) same.drops.push(drop);
+      else entry.refusals.push({ message: finding.message, rule: finding.rule, field: finding.field, drops: [drop] });
+    }
+    for (const { entry, drop } of hooked) entry.drops.delete(keyOf(drop));
+    await this.decideLoading(object, entries, beforeSchemaSync);
+    for (const entry of entries) this.serve(entry);
+  }
+
+  private candidates(entries: readonly Entry[], settingsOf: (body: Body) => FieldSetting[]): Array<{ entry: Entry; drop: Drop }> {
+    return entries.flatMap((entry) => fieldEntries(entry.original).flatMap(([field, body]) =>
+      settingsOf(body).map((setting) => ({ entry, drop: { kind: 'setting', field, setting } as Drop }))));
+  }
+
+  private triedFinding(entry: Entry, drop: Drop, why: string): Finding {
+    const on = `on object '${entry.object}'${entry.packageId === undefined ? '' : ` (package '${entry.packageId}')`}`;
+    const stops = `The server refuses the '${entry.object}' row the sign-in library writes (${why.replace(/\.$/, '')}), so no such row could be created.`;
+    if (drop.kind === 'setting' && drop.setting === 'redeclaration') return entry.redeclared.get(drop.field)!;
+    if (drop.kind === 'setting') {
+      const rule = drop.setting === 'default' ? 'default-refused' : drop.setting === 'required' ? 'required' : 'required-when';
+      return {
+        rule, field: drop.field,
+        message: `Extension field '${drop.field}' ${on} has a \`${drop.setting === 'default' ? 'defaultValue' : drop.setting}\` that a new row cannot meet: `
+          + `change it, or give the field a default that every rule accepts. ${stops}`,
+      };
+    }
+    const body = listOf(entry.original.validations)[drop.kind === 'rule' ? drop.at : -1];
+    const name = isRecord(body) && typeof body.name === 'string' ? `'${body.name}'` : 'without a name';
+    return {
+      rule: 'validation', field: undefined,
+      message: `Extension validation rule ${name} ${on} refuses every new row: change it so that a new row passes. ${stops}`,
+    };
+  }
+
+  // ── Serving ──────────────────────────────────────────────────────────
+
+  /** The extension without its drops. `placeholders` keeps list positions, so a path still points into the original. */
+  private leaveOut(entry: Entry, placeholders = false): Body {
+    const { original, drops } = entry;
+    if (drops.size === 0) return original;
+    const has = (drop: Drop): boolean => drops.has(keyOf(drop));
+    const owner = new Map(fieldEntries(this.ownerOf(entry.object)));
+    const fields = fieldEntries(original)
+      .filter(([field]) => !has({ kind: 'field', field }))
+      .map(([field, body]): [string, Body] => {
+        let out = body;
+        for (const drop of drops.values()) {
+          if (drop.kind === 'setting' && drop.field === field) out = ignoring(out, drop.setting, owner.get(field));
+        }
+        return [field, out];
+      });
+    const list = (key: 'indexes' | 'validations', kind: 'index' | 'rule'): Body => {
+      const items = original[key];
+      if (!Array.isArray(items)) return {};
+      return { [key]: placeholders ? items.map((v, at) => (has({ kind, at }) ? null : v)) : items.filter((_, at) => !has({ kind, at })) };
+    };
+    const gone = [...drops.values()].flatMap((d) => (d.kind === 'field' ? [d.field] : []));
+    const place = Array.isArray(original.place) && gone.length > 0
+      ? { place: original.place.flatMap((p) => placementWithout(p, gone)) }
+      : {};
+    return {
+      ...original,
+      ...(original.fields === undefined ? {} : { fields: Array.isArray(original.fields) ? fields.map(([, body]) => body) : Object.fromEntries(fields) }),
+      ...list('indexes', 'index'),
+      ...list('validations', 'rule'),
+      ...place,
+    };
+  }
+
+  /** Put the extension, without its drops, in the registry in place of what is there. */
+  private serve(entry: Entry): void {
+    if (entry.drops.size === 0 && entry.served === entry.original) return;
+    const { registry } = this.ql;
+    registry.registerObject({ ...this.leaveOut(entry) } as never, entry.packageId as string, undefined, 'extend', entry.priority);
+    entry.served = registry.getObjectContributors(entry.object)
+      .find((c) => c.ownership === 'extend' && c.packageId === entry.packageId)?.definition;
+  }
+
+  /** The end of a log line: what this boot did about the refusal. */
+  private outcome(entry: Entry, refusal: Refusal): string {
+    const settings = refusal.drops.flatMap((d) => (d.kind === 'setting' ? [d] : []));
+    const absent = settings.find((d) => entry.drops.has(keyOf({ kind: 'field', field: d.field })));
+    if (absent) {
+      return `The server started without the field '${absent.field}' and the rules and indexes that read it: it has no column in the database yet, so no data is hidden.`;
+    }
+    if (settings.length > 0) {
+      const ignored = settings.map((d) => (d.setting === 'redeclaration' ? 'everything it changes but the display properties'
+        : d.field === refusal.field ? `its \`${d.setting}\`` : `the default of '${d.field}'`)).join(' and ');
+      const left = settings.flatMap((d) => (d.setting === 'storage.notNull'
+        ? [`If the column '${d.field}' is already NOT NULL in the database, sign-ups fail until it is relaxed: run \`os migrate plan\`, then \`os migrate apply\`.`]
+        : d.setting === 'unique'
+          ? [`If a unique index on '${d.field}' is already in the database, sign-ups fail until you drop it by hand.`]
+          : []));
+      return [`The server started and ignores ${ignored} until the package is fixed. The field and its stored data are kept.`, ...left].join(' ');
+    }
+    return refusal.rule === 'unique'
+      ? 'The server started and ignores the index until the package is fixed. If an earlier version already created it in the database, sign-ups fail until you drop it by hand.'
+      : 'The server started and ignores the rule until the package is fixed.';
+  }
+}
+
+/** Whether a declared or bound hook, as {@link ExtensionSignUpBoot} lists them, runs before a row of `object` is created. */
+function judgesHook(hook: unknown, object: string): boolean {
+  return isRecord(hook) && listOf(hook.events).includes('beforeInsert')
+    && [hook.object].flat().some((name) => name === object || name === '*');
+}
+
+/** A `place` entry without the fields that are not loaded: gone when it places one, shorter when its group lists one. */
+function placementWithout(entry: unknown, gone: readonly string[]): unknown[] {
+  if (!isRecord(entry)) return [entry];
+  if (typeof entry.field === 'string' && gone.includes(entry.field)) return [];
+  if (isRecord(entry.group) && Array.isArray(entry.group.fields)) {
+    return [{ ...entry, group: { ...entry.group, fields: entry.group.fields.filter((f) => !gone.includes(f as string)) } }];
+  }
+  return [entry];
+}

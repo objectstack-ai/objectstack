@@ -548,6 +548,22 @@ warning that names the field and the hook, because the hook may fill it. A hook 
 registers when the server starts is on no declaration, so these doors cannot see it: give
 the field a default too.
 
+A server can still start with such a package, for example one that was installed before this
+check existed. The server always starts and people can sign up, and it logs an error on every
+start, naming the package, the setting and the fix, until the package is fixed:
+
+| What the server finds | What it does |
+|:---|:---|
+| The field has no column in the database yet | The field is not loaded, and neither are the rules, indexes and placements that read it |
+| The field has a column | The field, its data and its pages stay. Only the setting is ignored: `required`, `requiredWhen`, `storage.notNull` or the default. A `unique` field with a fixed default loses the default |
+| A validation rule that refuses every new row, or a unique index over the object's own fields | Only the rule or the index is ignored |
+| One of the object's own fields declared again | Served as declared, unless that stops sign-ups. Then only its display properties apply |
+
+Two things an earlier version may have left in the database are yours to clear, and the error
+names both: a `NOT NULL` column (`os migrate plan`, then `os migrate apply`) and a unique index
+over the object's own fields (drop it by hand). A `beforeInsert` hook your code registers is
+visible to a running server, so there the field is served as written, with a warning.
+
 ---
 
 ## Merge order and conflicts
