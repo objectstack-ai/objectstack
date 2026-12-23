@@ -252,8 +252,6 @@ switch the webhook off with `isActive: false`.
 - A package publish names the webhook in `failed[]` and publishes nothing.
 - A move into a package answers `outcome: 'refused'`, names the webhook in
   `refused[]` and moves nothing.
-- A package duplicate answers `200` with `success: false`, names the webhook in
-  `failed[]` and makes the copy without it.
 
 What is not refused:
 
@@ -265,6 +263,8 @@ What is not refused:
   trigger succeeds, with the finding as an advisory on the answer. Its published
   read says `_diagnostics.valid: false`, and the Diagnostics page lists it. A
   managed package's own webhook is changed in the package, as before.
+- A **package duplicate** copies it, because every webhook of a copy arrives
+  switched off. Switching that copy on without a trigger is refused.
 - A **managed** install of a package that ships one is not refused, and neither
   is a restart. The webhook is listed and does not fire.
 
