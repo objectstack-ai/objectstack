@@ -34,7 +34,8 @@
  * "would this actor be allowed to write these `sys_user_position` rows?", so
  * it builds exactly that operation context and dry-runs the gate. An intent
  * with no position has no such row, so the gate judges its unit alone
- * (`assertUnitPlacement`). Any future
+ * (`assertUnitPlacement`), and judges it again at acceptance, on the authority
+ * the issuer holds then. Any future
  * tightening of the gate tightens invitations in the same commit — the two
  * can never drift, which is what ADR-0105 D8 means by "the existing
  * anti-escalation gate, reused verbatim".
@@ -46,6 +47,7 @@
  */
 
 import { resolveUserAuthzGrants } from '@objectstack/core';
+import { PermissionDeniedError } from './errors.js';
 
 const SYSTEM_CTX = { isSystem: true } as const;
 
@@ -63,7 +65,9 @@ export interface InvitationPlacementIntent {
 export interface InvitationPlacementService {
   /**
    * Authorize ISSUANCE. Throws (the gate's `PermissionDeniedError`) when the
-   * actor may not place into this unit / with these positions.
+   * actor may not place into this unit / with these positions, and for every
+   * actor when the unit does not exist or belongs to an organization other
+   * than the invitation's.
    */
   assertIssuable(args: {
     intent: InvitationPlacementIntent;
@@ -81,8 +85,13 @@ export interface InvitationPlacementService {
    * Apply placement for an accepted invitation: the unit membership, then the
    * position assignments. Idempotent: a row that already exists is not written
    * twice, so a retried/replayed acceptance converges instead of duplicating
-   * rows. A membership that cannot be written does not hold back the
-   * assignments; its error is thrown once they are done.
+   * rows.
+   *
+   * Nothing is written when the unit does not exist or belongs to another
+   * organization, or, for an intent with no position, when the issuer
+   * (`grantedBy`) may not place into the unit now. Past that, a row that cannot
+   * be written does not hold back the others. Either way it throws once, with
+   * every reason in the message; the caller adds whose invitation it was.
    *
    * `created` / `skipped` count the position assignments.
    */
@@ -178,6 +187,46 @@ export function createInvitationPlacementService(
   };
 
   /**
+   * The unit the intent names, when an invitation to `invitedTo` may name it:
+   * it exists, and its organization, where it has one, is the invitation's.
+   */
+  const invitableUnit = async (businessUnitId: string, invitedTo: string | null): Promise<any> => {
+    const unit = await ql.findOne('sys_business_unit', { where: { id: businessUnitId } }, { context: SYSTEM_CTX });
+    const reason = !unit
+      ? 'does not exist'
+      : unit.organization_id && invitedTo && String(unit.organization_id) !== invitedTo
+        ? 'is not a unit of the organization the invitation is for'
+        : null;
+    if (reason) {
+      throw new PermissionDeniedError(
+        `[Security] Access denied: business unit '${businessUnitId}' ${reason}.`,
+        { businessUnitId, organizationId: invitedTo },
+      );
+    }
+    return unit;
+  };
+
+  /**
+   * The issuer's grants as they are now, resolved through the one authz
+   * resolver. The gate judges authority from `context.positions` /
+   * `context.permissions` (`resolvePermissionSetsForContext`), so a hand-built
+   * `{ userId, tenantId }` resolves to the additive baseline and NOTHING else —
+   * every delegate would be refused, and the feature would be fail-closed but
+   * dead. There is no request here to resolve a context from, so we ask the
+   * userId-driven half of the shared resolver for exactly the envelope a
+   * transport would have carried. No user, an empty context: the gate owns that
+   * refusal.
+   */
+  const issuerContext = async (
+    issuerId: string | null | undefined,
+    organizationId: string | null | undefined,
+  ): Promise<Record<string, unknown>> => {
+    if (typeof issuerId !== 'string' || issuerId === '') return {};
+    const grants = await resolveUserAuthzGrants(ql, issuerId, { tenantId: organizationId ?? undefined });
+    return { ...grants, userId: issuerId, ...(organizationId ? { tenantId: organizationId } : {}) };
+  };
+
+  /**
    * Write the `sys_business_unit_member` row. It is the primary one when the
    * user has no other in the unit's organization (at most one per person and
    * organization), and `is_primary` is always written: the column defaults to
@@ -186,12 +235,8 @@ export function createInvitationPlacementService(
   const joinUnit = async (
     businessUnitId: string,
     userId: string,
-    invitedTo: string | null,
+    organizationId: string | null,
   ): Promise<'created' | 'made-primary' | 'unchanged'> => {
-    const unit = await ql.findOne('sys_business_unit', { where: { id: businessUnitId } }, { context: SYSTEM_CTX });
-    if (!unit) throw new Error(`business unit '${businessUnitId}' does not exist`);
-    const organizationId = unit.organization_id ? String(unit.organization_id) : invitedTo;
-
     const existing = await ql.findOne(
       'sys_business_unit_member',
       { where: { user_id: userId, business_unit_id: businessUnitId } },
@@ -219,28 +264,12 @@ export function createInvitationPlacementService(
 
   return {
     async assertIssuable({ intent, actorUserId, organizationId }) {
-      // Resolve the issuer's REAL grants through the one authz resolver. The
-      // gate judges authority from `context.positions` / `context.permissions`
-      // (`resolvePermissionSetsForContext`), so a hand-built `{ userId,
-      // tenantId }` resolves to the additive baseline and NOTHING else — every
-      // delegate would be refused, and the feature would be fail-closed but
-      // dead. There is no request here to resolve a context from, so we ask the
-      // userId-driven half of the shared resolver for exactly the envelope a
-      // transport would have carried.
-      const userId = typeof actorUserId === 'string' && actorUserId !== '' ? actorUserId : null;
-      const grants = userId
-        ? await resolveUserAuthzGrants(ql, userId, {
-            tenantId: organizationId ?? undefined,
-          })
-        : null;
-
-      const context = grants
-        ? { ...grants, userId, ...(organizationId ? { tenantId: organizationId } : {}) }
-        : {};
+      const context = await issuerContext(actorUserId, organizationId);
 
       // No position, no assignment row to dry-run: the unit is what is judged.
       if (intent.positions.length === 0) {
         await gate.assertUnitPlacement(intent.businessUnitId, context);
+        await invitableUnit(intent.businessUnitId, organizationId ?? null);
         return;
       }
 
@@ -257,16 +286,29 @@ export function createInvitationPlacementService(
         data: rowsFor(intent, organizationId ? { organization_id: organizationId } : {}),
         context,
       }, { inviteePending: true });
+      await invitableUnit(intent.businessUnitId, organizationId ?? null);
     },
 
     async apply({ intent, userId, organizationId, grantedBy }) {
-      let unitMembership: 'created' | 'made-primary' | 'unchanged' | 'failed';
-      let unitFailure: unknown;
+      const unit = await invitableUnit(intent.businessUnitId, organizationId ?? null);
+      if (intent.positions.length === 0) {
+        // Judged again on the authority the issuer holds now.
+        await gate.assertUnitPlacement(intent.businessUnitId, await issuerContext(grantedBy, organizationId));
+      }
+
+      const failures: string[] = [];
+      const failed = (what: string, err: unknown) =>
+        failures.push(`${what}: ${err instanceof Error ? err.message : String(err)}`);
+
+      let unitMembership: 'created' | 'made-primary' | 'unchanged' | undefined;
       try {
-        unitMembership = await joinUnit(intent.businessUnitId, userId, organizationId ?? null);
+        unitMembership = await joinUnit(
+          intent.businessUnitId,
+          userId,
+          unit.organization_id ? String(unit.organization_id) : organizationId ?? null,
+        );
       } catch (err) {
-        unitMembership = 'failed';
-        unitFailure = err;
+        failed('unit membership', err);
       }
 
       let created = 0;
@@ -292,18 +334,23 @@ export function createInvitationPlacementService(
           continue;
         }
 
-        await ql.insert(
-          'sys_user_position',
-          {
-            user_id: userId,
-            ...row,
-            ...(organizationId ? { organization_id: organizationId } : {}),
-            ...(grantedBy ? { granted_by: grantedBy } : {}),
-          },
-          { context: SYSTEM_CTX },
-        );
-        created++;
+        try {
+          await ql.insert(
+            'sys_user_position',
+            {
+              user_id: userId,
+              ...row,
+              ...(organizationId ? { organization_id: organizationId } : {}),
+              ...(grantedBy ? { granted_by: grantedBy } : {}),
+            },
+            { context: SYSTEM_CTX },
+          );
+          created++;
+        } catch (err) {
+          failed(`position '${String(row.position)}'`, err);
+        }
       }
+      if (failures.length > 0) throw new Error(failures.join('; '));
       logger?.info?.('[security] invitation placement applied', {
         userId,
         businessUnitId: intent.businessUnitId,
@@ -311,7 +358,6 @@ export function createInvitationPlacementService(
         created,
         skipped,
       });
-      if (unitMembership === 'failed') throw unitFailure;
       return { created, skipped };
     },
   };

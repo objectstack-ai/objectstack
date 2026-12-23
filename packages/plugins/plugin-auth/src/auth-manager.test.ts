@@ -1231,9 +1231,9 @@ describe('AuthManager', () => {
         }),
       ).resolves.toBeUndefined();
 
-      expect(
-        warnSpy.mock.calls.some((c) => String(c[0]).includes('invitation placement failed')),
-      ).toBe(true);
+      expect(warnSpy.mock.calls.filter((c) => String(c[0]).includes('invitation placement failed'))).toEqual([
+        [expect.any(String), { invitationId: 'inv-1', userId: 'u-3', businessUnitId: 'bu_plant_a', reason: 'bu vanished' }],
+      ]);
       warnSpy.mockRestore();
       // The host seam is independent of placement — it still runs.
       expect(onInvitationAccepted).toHaveBeenCalledTimes(1);

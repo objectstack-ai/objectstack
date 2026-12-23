@@ -413,7 +413,7 @@ export async function buildOrganizationPlugin(this: OrganizationPluginHost) {
           const { APIError } = await import('better-auth/api');
           throw new APIError('FORBIDDEN', {
             message:
-              'Invitation placement (business unit + positions) requires the delegated-administration runtime; this deployment cannot authorize it.',
+              'Invitation placement (a business unit, with or without positions) requires the delegated-administration runtime; this deployment cannot authorize it.',
             code: INVITE_PLACEMENT_UNSUPPORTED_CODE,
           });
         }
@@ -863,8 +863,14 @@ export async function applyInvitationAcceptedEffects(
       }
     } catch (err: any) {
       console.warn(
+        // Everything an administrator needs to place the person by hand.
         '[auth] invitation placement failed (membership kept):',
-        err?.message ?? String(err),
+        {
+          invitationId: invitation?.id,
+          userId: user?.id ?? member?.userId,
+          businessUnitId: intent.businessUnitId,
+          reason: err?.message ?? String(err),
+        },
       );
     }
   }

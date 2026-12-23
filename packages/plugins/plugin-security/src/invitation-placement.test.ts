@@ -105,7 +105,7 @@ describe('readPlacementIntent', () => {
 
 describe('assertIssuable — the gate decides, verbatim', () => {
   it('dry-runs the gate against the sys_user_position rows the acceptance would write', async () => {
-    const { svc, assert } = makeService();
+    const { svc, assert } = makeService({ ql: makeStore() });
 
     await svc.assertIssuable({ intent: INTENT, actorUserId: 'u_issuer', organizationId: 'org_1' });
 
@@ -128,7 +128,7 @@ describe('assertIssuable — the gate decides, verbatim', () => {
   //    nothing else — so EVERY delegate was refused and the whole feature was
   //    fail-closed but dead. The issuer's grants must be RESOLVED, not assumed.
   it("carries the issuer's real grants — a delegate's adminScope reaches the gate", async () => {
-    const ql = makeQl({
+    const ql = makeStore({
       sys_user: [{ id: 'u_issuer', email: 'plant.admin@x.test' }],
       sys_member: [{ user_id: 'u_issuer', organization_id: 'org_1', role: 'member' }],
       sys_user_position: [
@@ -147,7 +147,7 @@ describe('assertIssuable — the gate decides, verbatim', () => {
   });
 
   it('a unit with no position is judged by the unit check, with the issuer\'s context', async () => {
-    const { svc, assert, assertUnitPlacement } = makeService();
+    const { svc, assert, assertUnitPlacement } = makeService({ ql: makeStore() });
     await svc.assertIssuable({
       intent: { businessUnitId: 'bu_plant_a', positions: [] },
       actorUserId: 'u_issuer',
@@ -164,14 +164,14 @@ describe('assertIssuable — the gate decides, verbatim', () => {
     const assert = vi.fn(async () => {
       throw new Error("business unit 'bu_plant_b' is outside the delegated subtree");
     });
-    const { svc } = makeService({ assert });
+    const { svc } = makeService({ assert, ql: makeStore() });
     await expect(
       svc.assertIssuable({ intent: INTENT, actorUserId: 'u', organizationId: 'org_1' }),
     ).rejects.toThrow(/outside the delegated subtree/);
   });
 
   it('does not stamp organization_id when the deployment has no org context (single posture)', async () => {
-    const { svc, assert } = makeService();
+    const { svc, assert } = makeService({ ql: makeStore() });
     await svc.assertIssuable({ intent: INTENT, actorUserId: 'u', organizationId: null });
     expect(assert.mock.calls[0][0].data[0]).toEqual({
       position: 'qc_inspector',
@@ -180,7 +180,7 @@ describe('assertIssuable — the gate decides, verbatim', () => {
   });
 
   it('an issuer-less call reaches the gate with no principal — it owns that refusal', async () => {
-    const { svc, assert } = makeService();
+    const { svc, assert } = makeService({ ql: makeStore() });
     await svc.assertIssuable({ intent: INTENT, actorUserId: null, organizationId: 'org_1' });
     // Empty context ⇒ the gate's principal-less branch denies. Deciding here
     // instead would put a second refusal path on the security boundary.
@@ -297,16 +297,61 @@ describe('apply — the unit membership', () => {
     expect(kept.tables.sys_business_unit_member).toEqual([mine, other]);
   });
 
-  it('a membership that cannot be written is thrown, after the assignments are written', async () => {
+  /** Accept with inserts refused where `refuses` says so; the error `apply` throws. */
+  const acceptRefusing = async (refuses: (object: string, row: any) => boolean) => {
     const ql = makeStore();
     const insert = ql.insert;
     ql.insert = vi.fn(async (object: string, row: any, opts?: any) => {
-      if (object === 'sys_business_unit_member') throw new Error('membership refused');
+      if (refuses(object, row)) throw new Error(`${object} refused`);
       return insert(object, row, opts);
     });
     const { svc } = makeService({ ql });
-    await expect(svc.apply({ intent: INTENT, userId: 'u', organizationId: 'org_1' })).rejects.toThrow('membership refused');
+    const err: any = await svc.apply({ intent: INTENT, userId: 'u', organizationId: 'org_1' }).then(() => null, (e) => e);
+    return { ql, reason: err?.message };
+  };
+
+  it('a membership that cannot be written is reported, and the assignments are still written', async () => {
+    const { ql, reason } = await acceptRefusing((object) => object === 'sys_business_unit_member');
+    expect(reason).toBe('unit membership: sys_business_unit_member refused');
     expect(ql.tables.sys_user_position).toHaveLength(2);
+  });
+
+  it('when a position fails too, every reason is reported and the other position is written', async () => {
+    const { ql, reason } = await acceptRefusing(
+      (object, row) => object === 'sys_business_unit_member' || row.position === 'qc_inspector',
+    );
+    expect(reason).toBe("unit membership: sys_business_unit_member refused; position 'qc_inspector': sys_user_position refused");
+    expect(ql.tables.sys_user_position.map((r: any) => r.position)).toEqual(['line_lead']);
+  });
+
+  it('a unit of another organization, or one that does not exist, places nobody', async () => {
+    for (const businessUnitId of ['bu_elsewhere', 'bu_nowhere']) {
+      for (const positions of [[], ['qc_inspector']]) {
+        const ql = makeStore({ sys_business_unit: UNITS });
+        const { svc } = makeService({ ql });
+        const err: any = await svc.apply({ intent: { businessUnitId, positions }, userId: 'u', organizationId: 'org_1' })
+          .then(() => null, (e) => e);
+        expect([err?.code, err?.status]).toEqual(['PERMISSION_DENIED', 403]);
+        expect(ql.insert).not.toHaveBeenCalled();
+      }
+    }
+  });
+
+  it("a unit with no position is judged again on the issuer's authority at acceptance", async () => {
+    const accept = async (assertUnitPlacement: any) => {
+      const ql = makeStore();
+      const { svc } = makeService({ ql, assertUnitPlacement });
+      const err: any = await svc.apply({ intent: UNIT_ONLY, userId: 'u', organizationId: 'org_1', grantedBy: 'u_issuer' })
+        .then(() => null, (e) => e);
+      return { ql, err };
+    };
+    const admits = vi.fn(async () => {});
+    expect((await accept(admits)).ql.tables.sys_business_unit_member).toHaveLength(1);
+    expect(admits).toHaveBeenCalledWith('bu_plant_a', expect.objectContaining({ userId: 'u_issuer', tenantId: 'org_1' }));
+
+    const refused = await accept(vi.fn(async () => { throw new Error('outside the delegated subtree'); }));
+    expect(refused.err?.message).toBe('outside the delegated subtree');
+    expect(refused.ql.insert).not.toHaveBeenCalled();
   });
 
   it('an unreadable primary membership writes no guess', async () => {
@@ -319,17 +364,38 @@ describe('apply — the unit membership', () => {
   });
 });
 
+describe('assertIssuable — the unit belongs to the organization the invitation is for', () => {
+  const issue = (businessUnitId: string, positions: string[]) =>
+    // A gate that admits everything, as it does for a tenant-level administrator.
+    makeService({ ql: makeStore({
+      sys_business_unit: [
+        { id: 'bu_plant_a', organization_id: 'org_1' },
+        { id: 'bu_shared', organization_id: null },
+        { id: 'bu_other', organization_id: 'org_2' },
+      ],
+    }) }).svc
+      .assertIssuable({ intent: { businessUnitId, positions }, actorUserId: 'u_root', organizationId: 'org_1' })
+      .then(() => 'issued', (e: any) => [e?.code, e?.status]);
+
+  it.each([[[]], [['qc_inspector']]])('positions %j', async (positions: string[]) => {
+    expect(await issue('bu_plant_a', positions)).toBe('issued');
+    expect(await issue('bu_shared', positions)).toBe('issued');
+    expect(await issue('bu_other', positions)).toEqual(['PERMISSION_DENIED', 403]);
+    expect(await issue('bu_nowhere', positions)).toEqual(['PERMISSION_DENIED', 403]);
+  });
+});
+
 // [ADR-0090 D12, amended 2026-10-17] The organization administrator's
 // invitation is judged by the REAL gate, so it carries only positions inside
 // the organization boundary — the property the module header now argues from.
 describe("assertIssuable — an organization administrator's invitation stays inside the organization boundary", () => {
-  function makeOrganizationService() {
-    const ql = makeQl({
-      sys_business_unit: [
-        { id: 'bu_plant_a', name: 'plant_a', organization_id: 'org_1' },
-        { id: 'bu_other', name: 'other', organization_id: 'org_2' },
-      ],
-    });
+  const organizationStore = () => makeQl({
+    sys_business_unit: [
+      { id: 'bu_plant_a', name: 'plant_a', organization_id: 'org_1' },
+      { id: 'bu_other', name: 'other', organization_id: 'org_2' },
+    ],
+  });
+  function makeOrganizationService(ql = organizationStore(), isAdministrator = () => true) {
     bindTestSecurityCatalog(ql, {
       permissions: [
         { name: 'qc_set', objects: { qc_check: { allowRead: true, allowCreate: true } } },
@@ -343,7 +409,7 @@ describe("assertIssuable — an organization administrator's invitation stays in
     const gate = new DelegatedAdminGate({
       ql,
       // The issuer holds the walled organization-administrator set for org_1.
-      resolveSets: async (c: any) => (c?.userId === 'u_org_admin'
+      resolveSets: async (c: any) => (c?.userId === 'u_org_admin' && isAdministrator()
         ? [{ name: 'organization_admin', objects: { '*': { allowRead: true, modifyAllRecords: true } } } as any]
         : []),
     });
@@ -376,6 +442,21 @@ describe("assertIssuable — an organization administrator's invitation stays in
     }).then(() => null, (e: any) => [e?.code, e?.status]);
     expect(await invite('bu_plant_a')).toBeNull();
     expect(await invite('bu_other')).toEqual(['PERMISSION_DENIED', 403]);
+  });
+
+  it('a unit with no position is written while the issuer is an administrator, and not once they are not', async () => {
+    for (const still of [true, false]) {
+      const ql = organizationStore();
+      let administrator = true;
+      const svc = makeOrganizationService(ql, () => administrator);
+      const intent = { businessUnitId: 'bu_plant_a', positions: [] };
+      await svc.assertIssuable({ intent, actorUserId: 'u_org_admin', organizationId: 'org_1' });
+      administrator = still;
+      const code = await svc.apply({ intent, userId: 'u', organizationId: 'org_1', grantedBy: 'u_org_admin' })
+        .then(() => null, (e: any) => e?.code);
+      expect(code).toBe(still ? null : 'PERMISSION_DENIED');
+      expect(ql.tables.sys_business_unit_member ?? []).toHaveLength(still ? 1 : 0);
+    }
   });
 
   it("a unit of another organization is refused", async () => {
