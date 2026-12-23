@@ -20,12 +20,14 @@ import { fileURLToPath } from 'node:url';
 import { isEntrypoint } from '../../invoked-as.mjs';
 import { CLOCK_SKEW_MS, DEAD_LETTER_MS, DECLARED_DEAD_LETTER_MS } from '../fleet-write/dead-letter.mjs';
 import { RELAY_EVENT_TYPE, RELAY_REPO } from '../fleet-write/ops.mjs';
+import { ANSWER_APP, STATUS_NAME, statusId } from '../fleet-write/service-route.mjs';
 import { fixturePayload } from '../fleet-write/validate.mjs';
 import { OUTFILE, buildService, digestOf, lagOf } from './build.mjs';
 import { DATABASE, ROWS, addressOf, configFor, main as cloudflare, parseArgs as cloudflareArgs } from './cloudflare.mjs';
 import { EXIT_DIFFERENCES, EXIT_NOT_ENOUGH, LATE_AFTER_MS, compare, exitFor, parseArgs, readRuns, recordsOf, reportOf } from './compare.mjs';
 import { MAX_BODY_BYTES, handle } from './receive.mjs';
 import * as entry from './worker.mjs';
+import { WRITER_BATTERIES, writerBatteries } from './writer.battery.mjs';
 
 const SELF_TEST_BATTERIES = Object.freeze({
   'the door: only a delivery GitHub signed is read': 9,
@@ -35,10 +37,11 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'storage: one row a delivery, and a failure is said': 3,
   'the bundle: the relay sources themselves, stamped': 8,
   'the comparison: missed, doubled, extra, late, sender, verdict': 10,
-  'the comparison: coverage, input and the run list': 7,
-  'Cloudflare: the deploy, its order and its silence, and the records read back': 14,
+  'the comparison: coverage, input and the run list': 8,
+  'Cloudflare: the deploy, its order and its silence, and the records read back': 21,
+  ...WRITER_BATTERIES,
 });
-const SELF_TEST_BATTERY_FLOOR = 9;
+const SELF_TEST_BATTERY_FLOOR = 16;
 let selfTestReachedVerdict = false;
 
 const SECRET = 'a-test-secret-and-nothing-else';
@@ -164,7 +167,7 @@ async function bundleBattery(t) {
   t('a change to any file in the bundle starts a deploy', sources.filter((path) => !patterns.some((pattern) => pattern.test(path))), []);
   t('it holds the relay validator, op table and dead-letter files themselves', ['validate', 'ops', 'dead-letter'].map((name) => sources.includes(`scripts/pm/fleet-write/${name}.mjs`)), [true, true, true]);
   t('it imports built-ins of the runtime alone', [imports.length > 0, imports.filter((path) => !path.startsWith('node:') || /child_process|perf_hooks/.test(path))], [true, []]);
-  t('the entry exports its handler and nothing else: the runtime refuses to start on more', Object.keys(entry), ['default']);
+  t('the entry exports its handler and the class of the writer: the runtime refuses to start on more', Object.keys(entry), ['FleetWriter', 'default']);
   const config = readFileSync(new URL('./wrangler.jsonc', import.meta.url), 'utf8');
   t('the deploy configuration uploads the file the build writes', config.match(/"main": "([^"]+)"/)?.[1], relative(fileURLToPath(new URL('.', import.meta.url)), OUTFILE));
   t('it carries its commit and digest', [text.includes(stamp.commit), text.includes(stamp.sourceDigest), /^[0-9a-f]{64}$/.test(stamp.sourceDigest)], [true, true, true]);
@@ -199,8 +202,10 @@ function differenceBattery(t) {
 }
 
 function coverageBattery(t) {
-  const short = compare({ runs: peak.map((id) => runOf(id)), records: peak.map((id) => rowOf(id)), fromMs: MIDDLE - 3_600_000, toMs: MIDDLE + 3_600_000 });
-  t('under 72 h is not enough, whatever it holds', [exitFor(short), reportOf(short, { fromMs: FROM, toMs: TO }).includes('NOT ENOUGH')], [EXIT_NOT_ENOUGH, true]);
+  const around = (hours) => compare({ runs: peak.map((id) => runOf(id)), records: peak.map((id) => rowOf(id)), fromMs: MIDDLE - hours * 1_800_000, toMs: MIDDLE + hours * 1_800_000 });
+  const short = around(11);
+  t('12 h with a peak hour is enough', exitFor(around(12)), 0);
+  t('under 12 h is not enough, whatever it holds', [exitFor(short), reportOf(short, { fromMs: FROM, toMs: TO }).includes('NOT ENOUGH')], [EXIT_NOT_ENOUGH, true]);
   t('72 h without a peak hour is not enough', exitFor(compare({ runs: [runOf('a')], records: [rowOf('a')], fromMs: FROM, toMs: TO })), EXIT_NOT_ENOUGH);
   t('the report names a missed id', reportOf(compared([runOf('fw-lost')], []), { fromMs: FROM, toMs: TO }).includes('| Missed by the service | 1 | `fw-lost` |'), true);
   t('rows are read from a plain list and from wrangler, and anything else is refused', [recordsOf([rowOf('a')]).length, recordsOf([{ results: [rowOf('a')], success: true }]).length, (() => { try { recordsOf([{ success: false }]); return 'read'; } catch { return 'refused'; } })()], [1, 1, 'refused']);
@@ -220,7 +225,7 @@ function coverageBattery(t) {
 const SETTINGS = Object.freeze({ CLOUDFLARE_API_TOKEN: 'PLANTED-token', CLOUDFLARE_ACCOUNT_ID: 'PLANTED-account', OS_FLEET_WEBHOOK_SECRET: 'PLANTED-secret' });
 
 /** `cloudflare.mjs` against a stand-in for wrangler: what it was asked, what it was handed, and every line printed. */
-async function onCloudflare(argv, { databases = [], env = SETTINGS, rows = [], live = [0], fail = null } = {}) {
+async function onCloudflare(argv, { databases = [], env = SETTINGS, rows = [], live = [0], fail = null, fetchImpl = async () => new Response('{}', { status: 404 }) } = {}) {
   const asked = [];
   const seen = { config: null, secrets: null, sql: [], waits: 0 };
   const known = [...databases];
@@ -251,7 +256,7 @@ async function onCloudflare(argv, { databases = [], env = SETTINGS, rows = [], l
   console.log = (line) => lines.push(line);
   console.error = (line) => lines.push(line);
   try {
-    const code = await cloudflare(argv, { env, wrangler, buildBundle, sleep: async () => { seen.waits += 1; } });
+    const code = await cloudflare(argv, { env, wrangler, buildBundle, sleep: async () => { seen.waits += 1; }, now: () => NOW, fetchImpl: (url, init) => { asked.push(new URL(url).pathname.split('/').pop()); return fetchImpl(url, init); } });
     return { code, asked, seen, said: lines.join('\n') };
   } finally {
     [console.log, console.error] = [log, error];
@@ -260,8 +265,8 @@ async function onCloudflare(argv, { databases = [], env = SETTINGS, rows = [], l
 
 async function cloudflareBattery(t) {
   const first = await onCloudflare(['deploy'], { live: [3, 1, 0] });
-  t('a first deploy creates the database, then the table, then uploads', [first.code, first.asked], [0, ['d1 list', 'd1 create', 'd1 list', 'd1 execute', 'deploy']]);
-  t('a later deploy creates nothing', (await onCloudflare(['deploy'], { databases: [{ name: DATABASE, uuid: 'old-id' }] })).asked, ['d1 list', 'd1 execute', 'deploy']);
+  t('a first deploy creates the database, then the table, then uploads', [first.code, first.asked], [0, ['d1 list', 'd1 create', 'd1 list', 'd1 execute', 'check-runs', 'deploy']]);
+  t('a later deploy creates nothing', (await onCloudflare(['deploy'], { databases: [{ name: DATABASE, uuid: 'old-id' }] })).asked, ['d1 list', 'd1 execute', 'check-runs', 'deploy']);
   t('the uploaded configuration names the database and the bundle beside it', [first.seen.config.includes('"made-id"'), first.seen.config.includes('"main": "worker.mjs"'), first.seen.config.includes('SET_BY_THE_DEPLOY')], [true, true, false]);
   t('the Worker gets its secret with the upload, from a file that is gone afterwards', [first.seen.uploaded, (() => { try { readFileSync(first.seen.secrets); return 'there'; } catch { return 'gone'; } })()], [{ OS_FLEET_WEBHOOK_SECRET: SETTINGS.OS_FLEET_WEBHOOK_SECRET }, 'gone']);
   t('it waits for the live service to answer with this source, and prints the webhook URL', [first.seen.waits, first.said.includes('https://service.test/webhook')], [2, true]);
@@ -271,7 +276,23 @@ async function cloudflareBattery(t) {
   t('a missing setting is named, and nothing is sent', [bare.code, bare.asked, bare.said.includes('CLOUDFLARE_API_TOKEN, OS_FLEET_WEBHOOK_SECRET')], [3, [], true]);
   const refused = await onCloudflare(['deploy'], { fail: 'deploy' });
   t('⛔ no setting is ever printed, a failed command that quotes them included', [refused.code, [first, stale, bare, refused].some(({ said }) => said.includes('PLANTED'))], [1, false]);
-  t('the committed configuration still has both places the deploy fills in', (() => { try { configFor('{}', 'id'); return 'filled'; } catch { return 'refused'; } })(), 'refused');
+  t('a deploy replaces the running queue at once: its drain covers no 5 minutes', JSON.parse(first.seen.config).durable_objects.code_update_strategy, { mode: 'immediate' });
+  t('the service answers on one address: no preview URL for any other version', JSON.parse(first.seen.config).preview_urls, false);
+  t('without a mode the service records, and carries the writer it does not use', [JSON.parse(first.seen.config).vars, JSON.parse(first.seen.config).durable_objects.bindings], [{ FLEET_WRITE_SERVICE_MODE: 'record', OS_FLEET_APP_ID: '' }, [{ name: 'WRITER', class_name: 'FleetWriter' }]]);
+  const modes = { FLEET_WRITE_SERVICE_MODE: 'write', OS_FLEET_APP_ID: '123' };
+  t('the mode and the App id come from the settings', JSON.parse((await onCloudflare(['deploy'], { env: { ...SETTINGS, ...modes } })).seen.config).vars, modes);
+  const wrong = [await onCloudflare(['deploy'], { env: { ...SETTINGS, FLEET_WRITE_SERVICE_MODE: 'wrote' } }), await onCloudflare(['deploy'], { env: { ...SETTINGS, FLEET_WRITE_SERVICE_MODE: 'write' } })];
+  t('an unknown mode, and "write" without the App id, send nothing', wrong.map(({ code, asked }) => [code, asked]), [[3, []], [3, []]]);
+  const drains = [];
+  const liveService = async (url, init) => {
+    if (!String(url).endsWith('/drain')) return Response.json({ check_runs: [{ name: STATUS_NAME, app: { slug: ANSWER_APP }, external_id: statusId(true, NOW - 60_000), details_url: 'https://live.test/version' }] });
+    drains.push([String(url), JSON.parse(init.body).until > NOW, init.headers['x-hub-signature-256'] === sign(init.body, SETTINGS.OS_FLEET_WEBHOOK_SECRET)]);
+    return Response.json({ idle: drains.length === 1 });
+  };
+  const drained = await onCloudflare(['deploy'], { fetchImpl: liveService });
+  t('a live service that writes is asked, signed, to finish first, and only then replaced', [drained.code, drained.asked.slice(-3), drains], [0, ['check-runs', 'drain', 'deploy'], [['https://live.test/drain', true, true]]]);
+  t('one that is not idle, and one that cannot be reached, are said and deployed over', [(await onCloudflare(['deploy'], { fetchImpl: liveService })).said.includes('NOT idle'), await onCloudflare(['deploy'], { fetchImpl: async () => { throw new Error('unreachable'); } }).then(({ code, said }) => [code, said.includes('was not asked to finish first')])], [true, [0, true]]);
+  t('the committed configuration still has every place the deploy fills in', (() => { try { configFor('{}', 'id'); return 'filled'; } catch { return 'refused'; } })(), 'refused');
   t('no address in the output is an error', (() => { try { addressOf('{"type":"deploy","targets":[]}'); return 'read'; } catch { return 'refused'; } })(), 'refused');
 
   const folder = mkdtempSync(join(tmpdir(), 'fleet-write-service-test-'));
@@ -301,8 +322,11 @@ async function selfTest() {
     });
   };
   const names = Object.keys(SELF_TEST_BATTERIES);
-  const batteries = [doorBattery, recordBattery, textBattery, answerBattery, storageBattery, bundleBattery, differenceBattery, coverageBattery, cloudflareBattery];
+  const folder = mkdtempSync(join(tmpdir(), 'fleet-write-service-test-'));
+  let paceFiles = 0;
+  const batteries = [doorBattery, recordBattery, textBattery, answerBattery, storageBattery, bundleBattery, differenceBattery, coverageBattery, cloudflareBattery, ...writerBatteries(() => join(folder, `pace-${(paceFiles += 1)}.jsonl`))];
   for (const [i, battery] of batteries.entries()) await run(names[i] ?? `undeclared battery ${i}`, battery);
+  rmSync(folder, { recursive: true, force: true });
 
   if (names.length < SELF_TEST_BATTERY_FLOOR) {
     failed += 1;

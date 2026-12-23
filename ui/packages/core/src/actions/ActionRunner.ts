@@ -28,6 +28,7 @@ import { actionCopySource, actionCopyText, fillTemplateHoles, fillTransitionalCo
 import { hasDeclaredPredicate } from '../evaluator/declaredPredicate.js';
 import { globalUndoManager } from './UndoManager.js';
 import { warnOnDeprecatedObjectParams, warnOnUnknownActionKeys } from './actionKeys.js';
+import { announceActionWrite } from './actionWrites.js';
 import { readActionPayload } from './actionResponse.js';
 import { answerMessage } from './answerMessage.js';
 import { declaredOutcomeSeverity } from './outcomeSeverity.js';
@@ -1607,6 +1608,21 @@ function rowCarries(rowRecord: Record<string, unknown>, field: string): boolean 
  * `ActionRunner.conditionGate.test.ts`.
  */
 
+/** The action types that run on the server, past the data source. */
+const SERVER_ACTION_TYPES: ReadonlySet<string> = new Set(['script', 'api', 'flow']);
+
+/**
+ * Does dispatching this action run something on the server that the data source
+ * does not see? A type a host registered under a name of its own does not: the
+ * console's `crud_success`, `delete` and `navigate_edit` follow or make a write
+ * of the data source, which says itself which record it was (objectstack#43826).
+ */
+function runsPastDataSource(action: ActionDef, actionType: string): boolean {
+  return isUpdateOperationAction(action)
+    || SERVER_ACTION_TYPES.has(actionType)
+    || !!(action.api || action.endpoint);
+}
+
 export class ActionRunner {
   private handlers = new Map<string, ActionRunnerHandler>();
   private scripts = new Map<string, ActionRunnerHandler>();
@@ -2062,6 +2078,15 @@ export class ActionRunner {
    * and once for the successful one when the session ends.
    */
   private async dispatchCollected(action: ActionDef, actionType: string): Promise<ActionResult> {
+    try {
+      return await this.dispatchByType(action, actionType);
+    } finally {
+      if (runsPastDataSource(action, actionType)) announceActionWrite();
+    }
+  }
+
+  /** Where {@link dispatchCollected} sends the action. */
+  private async dispatchByType(action: ActionDef, actionType: string): Promise<ActionResult> {
       // ── `operation` is read BEFORE `type`, and this is the only order that
       // can work ────────────────────────────────────────────────────────────
       //

@@ -15,19 +15,30 @@
  * dispatcher reads active subscriptions only and says nothing about it, and
  * the rule itself names that key as the way to turn a webhook off.
  *
- * A READ verdict only: no write, publish or delete door consults it. The boot
- * load does not either: its line says a stored row fails the spec schema,
- * which such a webhook does not, and the dispatcher logs that row itself.
+ * The boot load does not ask: its line says a stored row fails the spec
+ * schema, which such a webhook does not, and the dispatcher logs that row
+ * itself.
  *
- * On a DRAFT the finding is a warning. A draft's `_diagnostics` state what
- * publishing it would refuse, and publishing this webhook is not refused, so
- * `valid` stays as the schema and the publish answer it
- * ({@link webhookFindingsAsDraftWarnings}).
+ * The save and publish doors refuse such a webhook through the same rule
+ * ([#43823], `validateFunctionalCompleteness` at the runtime gate), unless the
+ * live one it replaces already is one ({@link isActiveWebhookThatNeverFires}):
+ * then the finding is an advisory. So on a DRAFT the finding is a warning here
+ * ({@link webhookFindingsAsDraftWarnings}), and the read that asks what its
+ * publish refuses (`withPublishVerdict`) puts the refusal in its place.
  */
 
 import { WEBHOOK_WITHOUT_TRIGGERS, checkWebhookCompleteness } from '@objectstack/spec/kernel';
 import type { MetadataValidationResult } from '@objectstack/spec/kernel';
 import { pluralToSingular } from '@objectstack/spec/shared';
+
+/**
+ * Is `item` the body of an active webhook that can never fire: not switched
+ * off (`isActive: false`), and without a trigger?
+ */
+export function isActiveWebhookThatNeverFires(item: unknown): boolean {
+    return (item as { isActive?: unknown } | null | undefined)?.isActive !== false
+        && checkWebhookCompleteness(item).length > 0;
+}
 
 /**
  * `diagnostics` of `item`, with the predicate's findings added to `errors[]`
@@ -42,9 +53,8 @@ export function withWebhookCompletenessFindings(
     diagnostics: MetadataValidationResult | undefined,
 ): MetadataValidationResult | undefined {
     if (!diagnostics || pluralToSingular(type) !== 'webhook') return diagnostics;
-    if ((item as { isActive?: unknown } | null | undefined)?.isActive === false) return diagnostics;
+    if (!isActiveWebhookThatNeverFires(item)) return diagnostics;
     const findings = checkWebhookCompleteness(item);
-    if (findings.length === 0) return diagnostics;
     return {
         ...diagnostics,
         valid: false,

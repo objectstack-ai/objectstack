@@ -18,7 +18,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { I18nProvider, en } from '@object-ui/i18n';
 import { DATE_RANGE_PRESETS } from '@objectstack/spec/data';
 import { ChatbotEnhanced } from '../ChatbotEnhanced';
-import { DatasetProvenanceSchema, QUERY_DATASET_TOOL_NAME, QueryDatasetOutputSchema } from '@objectstack/spec/ai';
+import { DatasetProvenanceSchema, ObjectQuerySourceSchema, QUERY_DATASET_TOOL_NAME, QueryDatasetOutputSchema } from '@objectstack/spec/ai';
 import { detectAnswerSource, uiMessageToChatMessage } from '../mapMessages';
 
 afterEach(cleanup);
@@ -431,6 +431,120 @@ describe('objectstack#43411 — a metric answer states its row scope and its dat
       ]);
       openBlock();
       expect(conditions(screen.getByTestId('answer-source-section'))).toEqual(['closed_on Equals Today', 'AND stage Equals open']);
+    });
+  });
+
+  /**
+   * objectstack#43955 — several operators in one condition are an AND of that
+   * field's conditions, `$gte` with `$lte` is the range `$between` is, and a
+   * member of an `$or` that is itself an AND is never read as more "or"s.
+   */
+  describe('objectstack#43955 — several operators in one condition', () => {
+    const CLOSED_ON = { name: 'closed_on', label: 'Close date' };
+    const rowsOf = (el: HTMLElement) => {
+      const list = within(el).queryByTestId('answer-source-filter');
+      return list && within(list).getAllByRole('listitem').map((li) => li.textContent);
+    };
+    const servedOf = (el: HTMLElement) => within(el).queryByTestId('answer-source-filter-served')?.textContent;
+    /** The same filter under an object query, open, as its section. */
+    const objectSection = async (filter: unknown, language: string) => {
+      const source = { object: 'crm_opportunity', filter, scope: 'all_records', line: 'Read the matching records' };
+      expect(ObjectQuerySourceSchema.safeParse(source).success).toBe(true);
+      const { container } = render(
+        <I18nProvider config={{ defaultLanguage: language, detectBrowserLanguage: false }}>
+          <ChatbotEnhanced messages={[question, turn([toolPart('t1', 'query_records', wrapped({ source }))])]} />
+        </I18nProvider>,
+      );
+      await waitFor(() => expect(container.querySelector('[data-testid="answer-source"] button')).not.toBeNull());
+      fireEvent.click(container.querySelector('[data-testid="answer-source"] button')!);
+      return screen.getByTestId('answer-source-section');
+    };
+
+    const QUARTER_TO_DATE = { $gte: '{quarter_start}', $lte: '{today}' };
+
+    // `F` stands for the field: its label in a metric answer, its name in an object query.
+    it.each([
+      ['the bounds of no preset', { closed_on: QUARTER_TO_DATE }, ['F Between {quarter_start} – Today'], ['F 介于 {quarter_start} – 今天']],
+      ['the bounds of a preset', { closed_on: { $gte: '{quarter_start}', $lte: '{quarter_end}' } }, ['F This quarter'], ['F 本季度']],
+      ['a preset, spelled the long way and upper bound first', { closed_on: { $lte: '{current_month_end}', $gte: '{current_month_start}' } }, ['F This month'], ['F 本月']],
+      ['one day', { closed_on: { $gte: '{today}', $lte: '{today}' } }, ['F Today'], ['F 今天']],
+      ['two dates', { closed_on: { $gte: '2026-07-01', $lte: '2026-09-30' } }, ['F Between 2026-07-01 – 2026-09-30'], ['F 介于 2026-07-01 – 2026-09-30']],
+      [
+        'an upper bound that is not included is two conditions, never a range or a preset',
+        { closed_on: { $gte: '{quarter_start}', $lt: '{next_quarter_start}' } },
+        ['F Greater than or equal {quarter_start}', 'AND F Less than {next_quarter_start}'],
+        ['F 大于或等于 {quarter_start}', '且 F 小于 {next_quarter_start}'],
+      ],
+      [
+        'the bounds of a preset with `$lt` are not that preset',
+        { closed_on: { $gte: '{quarter_start}', $lt: '{quarter_end}' } },
+        ['F Greater than or equal {quarter_start}', 'AND F Less than {quarter_end}'],
+        ['F 大于或等于 {quarter_start}', '且 F 小于 {quarter_end}'],
+      ],
+      [
+        '`$gt` with `$lt`',
+        { closed_on: { $gt: '{yesterday}', $lt: '{today}' } },
+        ['F Greater than Yesterday', 'AND F Less than Today'],
+        ['F 大于 昨天', '且 F 小于 今天'],
+      ],
+      [
+        'three operators',
+        { closed_on: { ...QUARTER_TO_DATE, $ne: '{yesterday}' } },
+        ['F Between {quarter_start} – Today', 'AND F Does not equal Yesterday'],
+        ['F 介于 {quarter_start} – 今天', '且 F 不等于 昨天'],
+      ],
+      [
+        'beside another condition',
+        { stage: 'open', closed_on: QUARTER_TO_DATE },
+        ['stage Equals open', 'AND F Between {quarter_start} – Today'],
+        ['stage 等于 open', '且 F 介于 {quarter_start} – 今天'],
+      ],
+      [
+        'inside an `$or`, where the pair is one range',
+        { $or: [{ closed_on: QUARTER_TO_DATE }, { stage: 'open' }] },
+        ['F Between {quarter_start} – Today', 'OR stage Equals open'],
+        ['F 介于 {quarter_start} – 今天', '或 stage 等于 open'],
+      ],
+      [
+        'inside an `$and`',
+        { $and: [{ closed_on: { $gt: '{yesterday}', $lt: '{today}' } }, { stage: 'open' }] },
+        ['F Greater than Yesterday', 'AND F Less than Today', 'AND stage Equals open'],
+        ['F 大于 昨天', '且 F 小于 今天', '且 stage 等于 open'],
+      ],
+      [
+        'an `$or` of one member is that member',
+        { $or: [{ closed_on: '{today}', stage: 'open' }] },
+        ['F Equals Today', 'AND stage Equals open'],
+        ['F 等于 今天', '且 stage 等于 open'],
+      ],
+    ])('%s', async (_case, filter, en, zh) => {
+      for (const [language, rows] of [['en', en], ['zh', zh]] as const) {
+        const metric = await section({ runtimeFilter: filter, filterFields: [CLOSED_ON] }, language);
+        await waitFor(() => expect(rowsOf(metric)).toEqual(rows.map((row) => row.replace('F', 'Close date'))));
+        cleanup();
+        const object = await objectSection(filter, language);
+        await waitFor(() => expect(rowsOf(object)).toEqual(rows.map((row) => row.replace('F', 'closed_on'))));
+        cleanup();
+      }
+    });
+
+    it.each([
+      ['a member with two fields', { $or: [{ closed_on: '{today}', region: 'EMEA' }, { stage: 'open' }] }],
+      ['a member with two operators that are no range', { $or: [{ closed_on: { $gt: '{yesterday}', $lt: '{today}' } }, { stage: 'open' }] }],
+      ['a member with two fields of a related record', { $or: [{ account: { region: 'EMEA', tier: 'gold' } }, { stage: 'open' }] }],
+      ['a member with no condition, which every record matches', { $or: [{}, { stage: 'open' }] }],
+    ])('an `$or` whose rows would misstate it is shown as sent: %s', async (_case, filter) => {
+      expect(servedOf(await section({ runtimeFilter: filter, filterFields: [CLOSED_ON] }))).toBe(JSON.stringify(filter));
+      cleanup();
+      expect(servedOf(await objectSection(filter, 'en'))).toBe(JSON.stringify(filter));
+    });
+
+    it.each([
+      ['an operator the block has no words for', { closed_on: { ...QUARTER_TO_DATE, $regex: '^2026' } }],
+      ['a bound that is another field', { closed_on: { $gte: { $field: 'opened_on' }, $lte: '{today}' } }],
+      ['a `$not` around the pair', { $not: { closed_on: QUARTER_TO_DATE } }],
+    ])('CONTROL: %s is shown as sent', async (_case, filter) => {
+      expect(servedOf(await section({ runtimeFilter: filter, filterFields: [CLOSED_ON] }))).toBe(JSON.stringify(filter));
     });
   });
 });
