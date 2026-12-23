@@ -111,8 +111,18 @@ describe('a parent-id resume of a map whose item run was cancelled (#27971)', ()
 
   const launch = () => engine.execute('batch_flow', { params: { items: [{ id: 't1' }, { id: 't2' }] } });
   const parked = (flowName: string) => engine.listSuspendedRuns().filter(r => r.flowName === flowName);
+  const callerFlow = (name: string, callee: string, input?: Record<string, unknown>) => engine.registerFlow(name, {
+    name, label: name, type: 'autolaunched',
+    nodes: [
+      { id: 'cs', type: 'start', label: 'Start' },
+      { id: 'call', type: 'subflow', label: `Call ${callee}`, config: { flowName: callee, ...(input ? { input } : {}) } },
+      { id: 'ce', type: 'end', label: 'End' },
+    ],
+    edges: [{ id: 'c1', source: 'cs', target: 'call' }, { id: 'c2', source: 'call', target: 'ce' }],
+  } as never);
+  const variablesOf = (runId: string) => (engine as any).suspension.parked.suspendedRuns.get(runId)?.variables;
   const mapState = (runId: string) =>
-    (engine as any).suspension.parked.suspendedRuns.get(runId)?.variables?.['signoffs.$mapState'];
+    variablesOf(runId)?.['signoffs.$mapState'];
 
   it('records the cancelled item in its slot, outside count, and the map goes on to the next item', async () => {
     const paused = await launch();
@@ -139,6 +149,30 @@ describe('a parent-id resume of a map whose item run was cancelled (#27971)', ()
     expect(seen).toEqual({ results: [marker, { done: 'ran t2' }], nodeResults: [marker, { done: 'ran t2' }], count: 1 });
     expect(engine.listSuspendedRuns()).toEqual([]);
     expect((await engine.getRun(paused.runId!))?.status).toBe('completed');
+  });
+
+  it.each([
+    ['resumed by its own id', false],
+    ['resumed by the run that called it', true],
+  ])('goes on by the engine\'s own signal, %s: no value of the resume is taken', async (_name, called) => {
+    callerFlow('outer_flow', 'batch_flow', { items: [{ id: 't1' }, { id: 't2' }] });
+    const resumed = called ? await engine.execute('outer_flow') : await launch();
+    const [batch] = parked('batch_flow');
+    const own = { variables: { items: [], results: 'own', note: 'own' }, output: { count: 9 } };
+
+    // Both items are asked for, one after the other, and the run keeps its own values.
+    for (const tag of ['t1', 't2']) {
+      const [item] = parked('one_item');
+      expect(variablesOf(item!.runId).tag).toBe(tag);
+      await engine.cancelRun(item!.runId);
+      expect((await engine.resume(resumed.runId!, own)).success).toBe(true);
+      if (tag === 't2') continue;
+      const variables = variablesOf(batch!.runId);
+      expect(variables.items).toEqual([{ id: 't1' }, { id: 't2' }]);
+      expect(variables).not.toHaveProperty('note');
+    }
+    expect(seen).toMatchObject({ results: [{ $status: 'cancelled' }, { $status: 'cancelled' }], count: 0 });
+    expect((await engine.getRun(batch!.runId))?.status).toBe('completed');
   });
 
   it('records it one level down when the resumed id is a subflow parent of the map', async () => {
@@ -204,16 +238,6 @@ describe('a parent-id resume of a map whose item run was cancelled (#27971)', ()
   // [#28202] Cancelling a run never cascades, so the remedy names every run
   // the operator must cancel: the map's own, then each run waiting on it, up
   // to the one they resumed.
-  const callerFlow = (name: string, callee: string, input?: Record<string, unknown>) => engine.registerFlow(name, {
-    name, label: name, type: 'autolaunched',
-    nodes: [
-      { id: 'cs', type: 'start', label: 'Start' },
-      { id: 'call', type: 'subflow', label: `Call ${callee}`, config: { flowName: callee, ...(input ? { input } : {}) } },
-      { id: 'ce', type: 'end', label: 'End' },
-    ],
-    edges: [{ id: 'c1', source: 'cs', target: 'call' }, { id: 'c2', source: 'call', target: 'ce' }],
-  } as never);
-
   it('names the waiting run in the remedy when the map sits one subflow link below the resumed run', async () => {
     callerFlow('outer_flow', 'batch_flow', { items: [{ id: 't1' }] });
     const outer = await engine.execute('outer_flow');

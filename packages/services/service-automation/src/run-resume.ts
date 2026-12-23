@@ -907,6 +907,12 @@ function refuseMapItemSkip(this: Pick<RunResumeHost, 'logger'>, runId: string, c
     return null;
 }
 
+/** What `signal` says about who resumes, without the values and the branch it carries. */
+function whoResumes(signal: ResumeSignal | undefined): ResumeSignal {
+    const { output: _output, variables: _variables, branchLabel: _branchLabel, ...who } = signal ?? {};
+    return who;
+}
+
 /**
  * [#27971] The resume of a run whose deepest link is a `map:` one with no
  * successor in `chain` — the map is parked on an item whose suspension row is
@@ -964,13 +970,10 @@ async function continuePastCancelledMapItem(
     }
 
     if (signal && applyResumeSignal(new Map(), signal, link.nodeId).length > 0) return null;
-    // The item has no output, so the signal that tells its end carries none.
-    const { output: _output, ...rest } = signal ?? {};
+    // The map goes on by the engine's own signal: it tells the item's end and
+    // takes nothing the caller sent.
     return {
-        continueWith: engineBuilt({
-            ...rest,
-            variables: { ...(signal?.variables ?? {}), [mapItemCancelledVariable(link.nodeId)]: itemRunId },
-        }, itemRunId),
+        continueWith: engineBuilt({ ...whoResumes(signal), variables: { [mapItemCancelledVariable(link.nodeId)]: itemRunId } }, itemRunId),
     };
 }
 

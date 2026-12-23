@@ -1931,8 +1931,9 @@ route is refused **409 `RESUME_CHILD_PENDING`**, naming the item run to resume.
 
 **A cancelled item keeps its slot.** When an item's run is cancelled
 (`cancelRun`, which leaves the map's run parked), resuming the map's own run id
-moves the batch on, and that item's entry in `outputVariable` (and in the
-node's `results`) is the closed marker
+moves the batch on with its own values (nothing the resume sends is taken), and
+that item's entry in `outputVariable` (and in the node's `results`) is the
+closed marker
 `{ $status: 'cancelled', $itemRunId: '<the item run id>' }` instead of an
 output, so `results[i]` is still item `i`. The marker is never a run or a
 success: the node's `count` is the items that ran. A downstream step reads it
