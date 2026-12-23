@@ -1791,7 +1791,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
   sys_calendar_feed: {
     label: "اشتراك التقويم",
     pluralLabel: "اشتراكات التقويم",
-    description: "Private calendar subscription links. Each link shows one calendar view in a calendar app, with its owner's access.",
+    description: "روابط خاصة للاشتراك في التقويم. يعرض كل رابط طريقة عرض تقويم واحدة في تطبيق تقويم، بصلاحيات وصول مالكه.",
     fields: {
       id: {
         label: "معرّف اشتراك التقويم"
@@ -1804,19 +1804,19 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       user_id: {
         label: "المالك",
-        help: "The person this link belongs to. The link reads with this person's access."
+        help: "الشخص الذي يخصه هذا الرابط. يقرأ الرابط البيانات بصلاحيات وصول هذا الشخص."
       },
       label: {
         label: "الاسم",
-        help: "The calendar view's name when the link was created; calendar apps show it as the calendar's name."
+        help: "اسم طريقة عرض التقويم عند إنشاء الرابط؛ تعرضه تطبيقات التقويم على أنه اسم التقويم."
       },
       object_name: {
         label: "الكائن",
-        help: "The object the calendar view lists (its machine name)."
+        help: "الكائن الذي تعرضه طريقة عرض التقويم (اسمه البرمجي)."
       },
       view_source: {
         label: "مصدر طريقة العرض",
-        help: "Whether the link serves a calendar view of the object or one of the owner's own views.",
+        help: "يبيّن ما إذا كان الرابط يقدّم طريقة عرض تقويم للكائن أو إحدى طرق العرض الخاصة بالمالك.",
         options: {
           package: "طريقة عرض التقويم",
           personal: "طريقة العرض الخاصة بي"
@@ -1824,23 +1824,23 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       view_name: {
         label: "طريقة العرض",
-        help: "The calendar view the link serves: the view's name for a calendar view, the view's id for one of My views."
+        help: "طريقة عرض التقويم التي يقدّمها الرابط: اسم طريقة العرض إذا كانت طريقة عرض تقويم، أو معرّفها إذا كانت من «طرق العرض الخاصة بي»."
       },
       record_url_base: {
         label: "عنوان السجل",
-        help: "The console address each event's \"Open in the platform\" link starts from, captured when the link was made."
+        help: "عنوان وحدة التحكم الذي يبدأ به رابط «فتح في المنصة» في كل حدث، ويُحفظ عند إنشاء الرابط."
       },
       token_prefix: {
         label: "بادئة الرابط",
-        help: "The start of the link's secret, to tell links apart. The rest of the secret is never stored."
+        help: "بداية سرّ الرابط، للتمييز بين الروابط. لا يُخزَّن باقي السرّ أبدًا."
       },
       token_hash: {
         label: "سرّ الرابط المُجزَّأ",
-        help: "Hash of the link's secret — never exposed to clients."
+        help: "تجزئة سرّ الرابط — لا تُكشف أبدًا للعملاء."
       },
       last_used_at: {
         label: "آخر استخدام",
-        help: "When a calendar app last read this link, recorded at most once an hour."
+        help: "آخر مرة قرأ فيها تطبيق تقويم هذا الرابط، وتُسجَّل مرة واحدة في الساعة على الأكثر."
       }
     },
     _views: {
@@ -2473,7 +2473,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       sign_out_of_idp: {
         label: "تسجيل الخروج من حساب الشركة أيضًا",
-        help: "When someone signs out, also sign them out of the identity provider, so the next sign-in through it asks for their credentials again (for shared computers). SAML: single logout, which needs the IdP Logout URL; logout messages from the identity provider are accepted only when signed. OIDC: the identity provider’s end-session endpoint, read from its discovery document. Off by default: signing out ends only this system’s session. Change it with “Edit Sign-In Options”."
+        help: "عندما يسجّل شخص الخروج، يُسجَّل خروجه أيضًا من مزوّد الهوية، بحيث يطلب تسجيل الدخول التالي عبره بيانات الاعتماد مجددًا (لأجهزة الكمبيوتر المشتركة). SAML: تسجيل الخروج الموحَّد، ويحتاج إلى رابط تسجيل الخروج لمزوّد الهوية؛ ولا تُقبل رسائل تسجيل الخروج من مزوّد الهوية إلا إذا كانت موقَّعة. OIDC: نقطة نهاية إنهاء الجلسة لدى مزوّد الهوية، وتُقرأ من مستند الاكتشاف الخاص به. معطّل افتراضيًا: تسجيل الخروج ينهي جلسة هذا النظام فقط. غيّره من خلال «تعديل خيارات تسجيل الدخول»."
       },
       user_id: {
         label: "سجّله",
@@ -2529,15 +2529,15 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
           },
           authorizationEndpoint: {
             label: "رابط التفويض",
-            helpText: "Optional. OIDC authorization endpoint URL (https), kept instead of the one the discovery document names. An endpoint named here is trusted for this provider: name it when registration is refused because the discovery document names an authorization host the server does not trust."
+            helpText: "اختياري. رابط نقطة نهاية التفويض في OIDC (https)، يُستخدم بدلًا من الرابط الذي يذكره مستند الاكتشاف. تُعدّ نقطة النهاية المحددة هنا موثوقة لهذا المزوّد: حدّدها عندما يُرفض التسجيل لأن مستند الاكتشاف يذكر مضيف تفويض لا يثق به الخادم."
           },
           tokenEndpoint: {
             label: "رابط رمز الوصول",
-            helpText: "Optional. OIDC token endpoint URL (https), kept instead of the one the discovery document names. An endpoint named here is trusted for this provider: name it when registration is refused because the discovery document names a token host the server does not trust. Google: https://oauth2.googleapis.com/token"
+            helpText: "اختياري. رابط نقطة نهاية رمز الوصول في OIDC (https)، يُستخدم بدلًا من الرابط الذي يذكره مستند الاكتشاف. تُعدّ نقطة النهاية المحددة هنا موثوقة لهذا المزوّد: حدّدها عندما يُرفض التسجيل لأن مستند الاكتشاف يذكر مضيفًا لرموز الوصول لا يثق به الخادم. Google: https://oauth2.googleapis.com/token"
           },
           jwksEndpoint: {
             label: "رابط JWKS",
-            helpText: "Optional. URL of the IdP’s signing-key set (JWKS, https), kept instead of the one the discovery document names. An endpoint named here is trusted for this provider: name it when registration is refused because the discovery document names a key-set host the server does not trust. Google: https://www.googleapis.com/oauth2/v3/certs"
+            helpText: "اختياري. رابط مجموعة مفاتيح التوقيع لمزوّد الهوية (JWKS، https)، يُستخدم بدلًا من الرابط الذي يذكره مستند الاكتشاف. تُعدّ نقطة النهاية المحددة هنا موثوقة لهذا المزوّد: حدّدها عندما يُرفض التسجيل لأن مستند الاكتشاف يذكر مضيفًا لمجموعة المفاتيح لا يثق به الخادم. Google: https://www.googleapis.com/oauth2/v3/certs"
           },
           userInfoEndpoint: {
             label: "رابط userinfo",
@@ -2599,7 +2599,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
           },
           logoutUrl: {
             label: "رابط تسجيل الخروج لمزوّد الهوية",
-            helpText: "Optional. The IdP’s SAML single logout (redirect) endpoint. Needed only to turn on “Sign Out of the Company Sign-In Too” in Edit Sign-In Options."
+            helpText: "اختياري. نقطة نهاية تسجيل الخروج الموحَّد (إعادة التوجيه) في SAML لدى مزوّد الهوية. لا تلزم إلا لتشغيل «تسجيل الخروج من حساب الشركة أيضًا» في «تعديل خيارات تسجيل الدخول»."
           },
           mapEmail: {
             label: "التعيين: سمة البريد الإلكتروني",
@@ -2628,7 +2628,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
           },
           mapAccountKey: {
             label: "التعيين: سمة مفتاح الحساب",
-            helpText: "Optional. Assertion attribute with one stable value per person that the IdP sets and the user cannot edit (Entra ID object id, Okta user id; never an email, name or other attribute a user can change), used as the account key instead of the NameID, so a sign-in from your sign-in page and one from the IdP’s app portal reach the same account, and an email change keeps it. Leave blank for the default: Microsoft Entra ID (IdP Entity ID on sts.windows.net or login.microsoftonline.com) uses http://schemas.microsoft.com/identity/claims/objectidentifier, every other IdP the NameID. Set it when the provider is registered: accounts already made keep the key they were made with.",
+            helpText: "اختياري. سمة تأكيد لها قيمة ثابتة واحدة لكل شخص، يحددها مزوّد الهوية ولا يستطيع المستخدم تعديلها (معرّف الكائن في Entra ID أو معرّف المستخدم في Okta؛ وليس أبدًا بريدًا إلكترونيًا أو اسمًا أو أي سمة أخرى يمكن للمستخدم تغييرها). تُستخدم مفتاحًا للحساب بدلًا من NameID، بحيث يصل تسجيل الدخول من صفحة تسجيل الدخول لديك وتسجيل الدخول من بوابة التطبيقات لدى مزوّد الهوية إلى الحساب نفسه، ويبقى الحساب كما هو عند تغيير البريد الإلكتروني. اتركه فارغًا للقيمة الافتراضية: يستخدم Microsoft Entra ID (معرّف كيان مزوّد الهوية على sts.windows.net أو login.microsoftonline.com) القيمة http://schemas.microsoft.com/identity/claims/objectidentifier، ويستخدم أي مزوّد هوية آخر NameID. حدّده عند تسجيل المزوّد: تحتفظ الحسابات المنشأة مسبقًا بالمفتاح الذي أُنشئت به.",
             placeholder: "http://schemas.microsoft.com/identity/claims/objectidentifier"
           }
         }
@@ -2696,7 +2696,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
           },
           logoutUrl: {
             label: "رابط تسجيل الخروج لمزوّد الهوية",
-            helpText: "The IdP’s SAML single logout (redirect) endpoint, used when “Sign Out of the Company Sign-In Too” is on. Leave blank to keep the stored one."
+            helpText: "نقطة نهاية تسجيل الخروج الموحَّد (إعادة التوجيه) في SAML لدى مزوّد الهوية، وتُستخدم عند تشغيل «تسجيل الخروج من حساب الشركة أيضًا». اتركه فارغًا للإبقاء على القيمة المخزّنة."
           }
         },
         resultDialog: {
@@ -3655,7 +3655,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       package_id: {
         label: "الحزمة",
-        help: "The app the template comes from. Filled in by the platform; empty for templates created here."
+        help: "التطبيق الذي يأتي منه القالب. تملؤه المنصة؛ ويكون فارغًا للقوالب المنشأة هنا."
       },
       label: {
         label: "التسمية",
@@ -4257,7 +4257,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
   sys_metadata_commit: {
     label: "إيداع البيانات الوصفية",
     pluralLabel: "إيداعات البيانات الوصفية",
-    description: "Package-scoped commit log grouping a turn’s metadata changes.",
+    description: "سجل إيداعات على مستوى الحزمة يجمع تغييرات البيانات الوصفية في الدورة الواحدة.",
     fields: {
       id: {
         label: "المعرّف"
@@ -4274,7 +4274,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       message: {
         label: "الرسالة",
-        help: "Change summary; for AI turns, the user instruction that produced it."
+        help: "ملخص التغيير؛ وفي دورات الذكاء الاصطناعي، تعليمات المستخدم التي أنتجته."
       },
       actor: {
         label: "المنفِّذ"
@@ -4293,7 +4293,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       items: {
         label: "العناصر",
-        help: "JSON: [{ type, name, existedBefore, prevVersion }] — the revert plan."
+        help: "JSON: [{ type, name, existedBefore, prevVersion }] — خطة الاسترجاع."
       },
       item_count: {
         label: "عدد العناصر"
@@ -4727,22 +4727,22 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
   sys_unit: {
     label: "وحدة القياس",
     pluralLabel: "وحدات القياس",
-    description: "The organization's own units of measure, beside the standard units every organization has — one row per unit, named by a code in the organization namespace.",
+    description: "وحدات القياس الخاصة بالمؤسسة، إلى جانب الوحدات القياسية المتاحة لكل مؤسسة — صف واحد لكل وحدة، يُسمّى برمز في مساحة أسماء المؤسسة.",
     fields: {
       id: {
         label: "المعرّف"
       },
       code: {
         label: "الرمز",
-        help: "The code a quantity stores, in exact uppercase: letters, digits and underscores, at least 4 characters or containing an underscore (BOX_12, JIN1). Standard codes such as KGM and H87 are available to every organization and are not added here. The code cannot be changed after the unit is created."
+        help: "الرمز الذي تخزّنه الكمية، بأحرف كبيرة تمامًا: أحرف وأرقام وشرطات سفلية، بطول 4 أحرف على الأقل أو يتضمن شرطة سفلية (BOX_12، JIN1). الرموز القياسية مثل KGM وH87 متاحة لكل مؤسسة ولا تُضاف هنا. لا يمكن تغيير الرمز بعد إنشاء الوحدة."
       },
       label: {
         label: "التسمية",
-        help: "The name shown beside a quantity in this unit, in the organization's own language."
+        help: "الاسم الذي يظهر بجانب الكمية بهذه الوحدة، بلغة المؤسسة نفسها."
       },
       dimension: {
         label: "نوع القياس",
-        help: "What the unit measures. A package unit (a box, a bag) has no fixed ratio. The dimension cannot be changed after the unit is created.",
+        help: "ما تقيسه الوحدة. ليس لوحدة التعبئة (صندوق، كيس) نسبة ثابتة. لا يمكن تغيير نوع القياس بعد إنشاء الوحدة.",
         options: {
           mass: "الكتلة",
           length: "الطول",
@@ -4755,21 +4755,21 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       ratio: {
         label: "النسبة",
-        help: "1 of this unit = Ratio × the base unit of its dimension (mass KGM, length MTR, area MTK, volume MTQ, time SEC, count H87). Example: a unit of half a kilogram in the mass dimension has ratio 0.5. A package unit takes no ratio. Changing the ratio affects only records saved afterwards; records already saved keep the quantity and conversion they were saved with. A changed specification is a new unit, not an edited ratio."
+        help: "1 من هذه الوحدة = النسبة × الوحدة الأساسية لنوع قياسها (الكتلة KGM، الطول MTR، المساحة MTK، الحجم MTQ، الوقت SEC، العدد H87). مثال: وحدة مقدارها نصف كيلوغرام ونوع قياسها الكتلة نسبتها 0.5. لا تأخذ وحدة التعبئة نسبة. لا يؤثر تغيير النسبة إلا في السجلات المحفوظة بعده؛ أما السجلات المحفوظة سابقًا فتحتفظ بالكمية والتحويل اللذين حُفظت بهما. المواصفة المتغيّرة وحدة جديدة، وليست نسبة معدَّلة."
       },
       decimal_places: {
         label: "المنازل العشرية",
-        help: "How many decimal places a quantity in this unit displays with by default. It never rounds a stored value, and a field's own decimal places still limit what is stored."
+        help: "عدد المنازل العشرية التي تُعرض بها الكمية بهذه الوحدة افتراضيًا. لا تُقرَّب أي قيمة مخزّنة أبدًا، وتظل المنازل العشرية الخاصة بالحقل تحدّ مما يُخزَّن."
       },
       retired: {
         label: "موقوفة",
-        help: "A retired unit stays on file so its code can never be reused, and records that already use it keep showing it. New records cannot use a retired unit. Retiring cannot be undone."
+        help: "تبقى الوحدة الموقوفة محفوظة حتى لا يُعاد استخدام رمزها أبدًا، وتستمر السجلات التي تستخدمها في عرضها. لا يمكن للسجلات الجديدة استخدام وحدة موقوفة. لا يمكن التراجع عن الإيقاف."
       }
     },
     _views: {
       all_units: {
         label: "الكل",
-        description: "1 of this unit = Ratio × the base unit of its dimension (mass KGM, length MTR, area MTK, volume MTQ, time SEC, count H87). Example: a unit of half a kilogram in the mass dimension has ratio 0.5. A package unit takes no ratio.",
+        description: "1 من هذه الوحدة = النسبة × الوحدة الأساسية لنوع قياسها (الكتلة KGM، الطول MTR، المساحة MTK، الحجم MTQ، الوقت SEC، العدد H87). مثال: وحدة مقدارها نصف كيلوغرام ونوع قياسها الكتلة نسبتها 0.5. لا تأخذ وحدة التعبئة نسبة.",
         emptyState: {
           title: "لا توجد وحدات قياس بعد",
           message: "الوحدات القياسية مثل الكيلوغرام (KGM) والقطعة (H87) متاحة بالفعل. أضف وحدة هنا فقط عندما تحتاج مؤسستك إلى وحدة لا تشملها."
@@ -4800,24 +4800,24 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
   sys_standard_unit_setting: {
     label: "إعداد وحدة قياسية",
     pluralLabel: "إعدادات الوحدات القياسية",
-    description: "How many decimal places a quantity in a standard unit of measure (KGM, H87, …) displays with in this organization — one row per standard unit the organization has set.",
+    description: "عدد المنازل العشرية التي تُعرض بها الكمية بوحدة قياس قياسية (KGM، H87، …) في هذه المؤسسة — صف واحد لكل وحدة قياسية ضبطتها المؤسسة.",
     fields: {
       id: {
         label: "المعرّف"
       },
       code: {
         label: "الوحدة القياسية",
-        help: "The standard unit code (UN/ECE Recommendation 20) in exact uppercase, for example KGM for kilogram, GRM for gram or H87 for piece. The organization's own units carry their decimal places on the unit itself, under Units of Measure. The code cannot be changed after the setting is created."
+        help: "رمز الوحدة القياسية (التوصية 20 من UN/ECE) بأحرف كبيرة تمامًا، مثل KGM للكيلوغرام أو GRM للغرام أو H87 للقطعة. تُحدَّد المنازل العشرية لوحدات المؤسسة الخاصة في الوحدة نفسها، ضمن «وحدات القياس». لا يمكن تغيير الرمز بعد إنشاء الإعداد."
       },
       decimal_places: {
         label: "المنازل العشرية",
-        help: "How many decimal places a quantity in this unit displays with by default. It never rounds a stored value, and a field's own decimal places still limit what is stored and shown. Delete the setting to clear it."
+        help: "عدد المنازل العشرية التي تُعرض بها الكمية بهذه الوحدة افتراضيًا. لا تُقرَّب أي قيمة مخزّنة أبدًا، وتظل المنازل العشرية الخاصة بالحقل تحدّ مما يُخزَّن ويُعرض. احذف الإعداد لإلغائه."
       }
     },
     _views: {
       all_settings: {
         label: "الكل",
-        description: "Decimal places a quantity in a standard unit displays with in this organization. A field's own decimal places still limit what is stored and shown.",
+        description: "المنازل العشرية التي تُعرض بها الكمية بوحدة قياسية في هذه المؤسسة. تظل المنازل العشرية الخاصة بالحقل تحدّ مما يُخزَّن ويُعرض.",
         emptyState: {
           title: "لا توجد إعدادات للوحدات القياسية بعد",
           message: "تُعرض الوحدات القياسية بالمنازل العشرية للحقل الذي يحمل الكمية. أضف إعدادًا لمنح وحدة قياسية، مثل الغرام أو الكيلوغرام، عدد منازل عشرية خاصًا بها."

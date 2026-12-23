@@ -4773,6 +4773,7 @@ const es = {
     redirectPending: "Redirigiendo…",
     loading: "Cargando formulario…",
     requiredFields: "Campos obligatorios: {{fields}}",
+    unavailable: "Este formulario no existe o ya no admite respuestas.",
   },
   effectiveAccess: {
     title: 'Conjuntos de permisos efectivos',

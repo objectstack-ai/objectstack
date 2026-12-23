@@ -71,6 +71,7 @@ import {
 } from './widgets.js';
 import { useMetadataLocale, t, tFormat, translateSchemaIssue, translateEnumOption, translateSchemaFieldLabel, translateSchemaFieldHelp, type SupportedLocale } from './i18n.js';
 import { flatRowFieldSpec } from './flat-row-field-spec.js';
+import { OpenRowListEditor, isOpenRowList } from './OpenRowListEditor.js';
 import type { SchemaIssueDetail } from './i18n.js';
 import { prettifyFieldName as prettify, untranslatedFieldLabel } from './field-source-label.js';
 import { describeIssuePath, issuePathHead, issuePathRest, splitRowIssues, useIssuePrefixRegister } from './issuePath.js';
@@ -624,7 +625,10 @@ function inferWidget(
   // 3. Infer from JSON Schema
   if (schema) {
     const type = schema.type;
-    
+
+    // Rows that declare no properties have no columns: they are edited as JSON.
+    if (isOpenRowList(schema)) return 'json';
+
     // Array of enum → multi-select of the allowed values (picker, not free
     // text). Checked before the generic string-array case because a Zod
     // `z.enum` serialises as `items: { type: 'string', enum: [...] }`.
@@ -2778,6 +2782,11 @@ function FieldControl({
             {tFormat('engine.form.fallbackJson', locale, { widget: face.hint })}
           </div>
         </div>
+      );
+    }
+    if (isOpenRowList(schema)) {
+      return (
+        <OpenRowListEditor id={id} ariaLabelledBy={ariaLabelledBy} required={required} value={value} onChange={onChange} readOnly={readOnly} />
       );
     }
     return (

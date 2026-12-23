@@ -4769,6 +4769,7 @@ const fr = {
     redirectPending: "Redirection…",
     loading: "Chargement du formulaire…",
     requiredFields: "Champs obligatoires : {{fields}}",
+    unavailable: "Ce formulaire n’existe pas ou n’accepte plus de réponses.",
   },
   effectiveAccess: {
     title: 'Ensembles d’autorisations effectifs',

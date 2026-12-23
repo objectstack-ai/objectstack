@@ -71,6 +71,8 @@ async function fetchTranslations(lang: string): Promise<Record<string, unknown> 
 
 interface DeclaredChain {
   fallbackChain: string[];
+  /** The flows that read the chain; absent when the server did not say (objectstack#43800). */
+  fallbackFlows?: string[];
   sourceLocale?: string;
   /** `locales[].code`: what the server negotiates a request's tag against. */
   codes: string[];
@@ -90,18 +92,22 @@ async function fetchDeclaredChain(): Promise<DeclaredChain | null> {
     const json = answer.body as { data?: unknown } | null;
     const body = (json?.data && typeof json.data === 'object' ? json.data : json) as {
       fallbackChain?: unknown;
+      fallbackFlows?: unknown;
       sourceLocale?: unknown;
       locales?: unknown;
     } | null;
     const chain: unknown[] = Array.isArray(body?.fallbackChain) ? body.fallbackChain : [];
     const fallbackChain = chain.filter((code): code is string => typeof code === 'string' && code.length > 0);
     if (fallbackChain.length === 0) return null;
+    const fallbackFlows = Array.isArray(body?.fallbackFlows)
+      ? body.fallbackFlows.filter((name): name is string => typeof name === 'string')
+      : undefined;
     const sourceLocale = typeof body?.sourceLocale === 'string' && body.sourceLocale ? body.sourceLocale : undefined;
     const descriptors: unknown[] = Array.isArray(body?.locales) ? body.locales : [];
     const codes = descriptors
       .map((d) => (d && typeof d === 'object' ? (d as { code?: unknown }).code : undefined))
       .filter((code): code is string => typeof code === 'string' && code.length > 0);
-    return { fallbackChain, sourceLocale, codes };
+    return { fallbackChain, fallbackFlows, sourceLocale, codes };
   } catch {
     return null;
   }
@@ -141,6 +147,7 @@ function declaredFlowsFallback(lang: string, declared: DeclaredChain | null): De
     locale,
     fallbackChain: declared.fallbackChain,
     ...(declared.sourceLocale ? { defaultLocale: declared.sourceLocale } : {}),
+    ...(declared.fallbackFlows ? { flowNames: declared.fallbackFlows } : {}),
     bundles: {},
     ...(deferred.length > 0 ? { deferred } : {}),
   };

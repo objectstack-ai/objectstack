@@ -4937,6 +4937,7 @@ const zh = {
     redirectPending: '正在跳转…',
     loading: '正在加载表单…',
     requiredFields: '必填项：{{fields}}',
+    unavailable: '此表单不存在，或已停止接受提交。',
   },
   effectiveAccess: {
     title: '实际生效的权限集',

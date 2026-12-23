@@ -4768,6 +4768,7 @@ const pt = {
     redirectPending: "Redirecionando…",
     loading: "Carregando formulário…",
     requiredFields: "Campos obrigatórios: {{fields}}",
+    unavailable: "Este formulário não existe ou não aceita mais respostas.",
   },
   effectiveAccess: {
     title: 'Conjuntos de permissões efetivos',
