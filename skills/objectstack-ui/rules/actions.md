@@ -60,7 +60,7 @@ name draws nothing.
 - Copy holes are `{{ }}`: `confirmText`, `description` and a param's `helpText` read `record`; `successMessage` and each `outcomeMessages` entry read `result` and `record`; `errorMessage` takes none. A `bulkActionDefs` entry's `confirmText` reads `{{ count }}` and its params by bare name (`{{ tier }}`). In all of them `${record.name}`, `{name}`, logic in a hole and a blank sentence fail `os validate`.
 - A param's `helpText`, like `description`, is a sentence or an inline locale map (`{ en: 'Why {{ record.name }} is paused', 'zh-CN': '暂停原因' }`); the map is how a page button's inline `action` (no bundle reaches it) writes its hint per locale.
 - `undoable: true` — an Undo in the success toast (and `Ctrl+Z`). Snapshot: runtime on `operation: 'update'`, console on `type: 'api'`; else refused.
-- An action that writes each selected row is placed at `selection`: declare `execution: 'perRecord'` and write the row it is handed (`ctx.record`, `ctx.recordId`); a row whose run throws is listed with its message; `execution: 'aggregate'` there is refused (`action-dispatch-contract-mismatch`). On a list page the bar draws them from two ticked rows (one offers that record's own actions). A `bulkActionDefs` entry `{ name, operation: 'custom', execution: 'aggregate' }` runs the named action once for the selection. A script body or a flow receives the ids as the built-in `params._selectedIds` (`input._selectedIds`), at most 5000; one the caller cannot read refuses the whole call (`404 RECORD_NOT_FOUND`) before it starts. A throw is one outcome for the selection; a return value's top-level `succeeded` or `failed` is read as a `BulkActionResult` (`@objectstack/spec/ui`): `{ succeeded: [ids], failed: [{ id, message }] }`, both lists, the reason as `message`, not `error`; any other form (counts) is reported unreadable.
+- An action that writes each selected row is placed at `selection`: declare `execution: 'perRecord'` and write the row it is handed (`ctx.record`, `ctx.recordId`); a row whose run throws is listed with its message; `execution: 'aggregate'` there is refused (`action-dispatch-contract-mismatch`). On a list page the bar draws them from two ticked rows (one offers that record's own actions). A `bulkActionDefs` entry `{ name, operation: 'custom', execution: 'aggregate' }` runs the named action once for the selection. A script body or a flow receives the ids as the built-in `params._selectedIds` (`input._selectedIds`), at most 5000. A throw is one outcome for the selection; a return value's top-level `succeeded` or `failed` is read as a `BulkActionResult` (`@objectstack/spec/ui`): `{ succeeded: [ids], failed: [{ id, message }] }`, both lists, the reason as `message`, not `error`; any other form (counts) is reported unreadable.
 
 <!-- os:check -->
 ```typescript
@@ -105,7 +105,7 @@ export const AddToCampaignAction = defineAction({
     language: 'js',
     source: `
     const c = await ctx.api.object('campaign').findOne({ where: { id: input.campaign_id } });
-    if (c?.owner_id !== ctx.user.id) throw { code: 'NOT_OWNER' };
+    if (c.owner_id !== ctx.user.id) throw { code: 'NOT_OWNER' };
     await ctx.api.object('campaign_member').insert({
       campaign_id: input.campaign_id, lead_id: ctx.recordId,
     });
@@ -122,10 +122,12 @@ A `body` or registered `handler` receives `ctx`: `input` (the dialog params), `r
 the active organization as `ctx.user?.organizationId ?? ctx.session?.organizationId`.
 Bodies execute **trusted** (`ctx.api` /
 `ctx.engine` bypass RLS/FLS); an identity-assignment write is refused
-(objectstack-automation → Elevation stops at identity assignment). A record id in the action's own params (a lookup
-param, a handler's custom key) is input: only `recordId` and `_selectedIds` are read as the
-caller, so the body reads that row and refuses unless the app's rule for that object lets `ctx.user`
-use it (its owner; an active catalogue row). `ctx.session.positions` (absent when the caller holds none) is
+(objectstack-automation → Elevation stops at identity assignment).
+`recordId`, `_selectedIds` and each id a reference param carries are read as the caller first:
+one the caller cannot read refuses the whole call (`404 RECORD_NOT_FOUND`), so the body adds only
+the app's stricter rule (its owner; an active catalogue row). `checkAsCaller: false` on that param
+exempts it: the body then owns the check, as for an id in any other input (a `text` param, a
+handler's custom key). `ctx.session.positions` (absent when the caller holds none) is
 **not an authorization input** — ask the security service for privilege (ADR-0095).
 
 ### Refusing by code (`refusals`)
@@ -187,7 +189,7 @@ own: they narrow this action's picker, never widen it. `{ $record: 'path' }`
 there reads the row the dialog opened on (record header or list row): a
 field of the action's object or an `attachedOnRead` `block.leaf` (a list under
 `notIn`). A multi-row or no-record dispatch, or an empty value, leaves the
-entry out. The picker only narrows: the action still checks.
+entry out. The action still checks.
 
 **An action that adds a child line sets its price.** `lookupAutofill` fills only
 the form and the grid, and a stored `expression` reads only its own row, so a
