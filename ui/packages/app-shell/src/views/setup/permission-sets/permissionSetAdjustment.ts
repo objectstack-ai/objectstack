@@ -506,8 +506,9 @@ export interface LoggedRowChange extends LoggedCellChange {
  *    function the value before was the other one. Not said (`fromUnknown`)
  *    for a record scope or an app's visibility, which have more than two
  *    values; for a field, whose entry can spell a cell the save left as it
- *    was; for a bit closed on an object by the save that opened it on `'*'`;
- *    and for a version the door did not save (`savedByDoor`);
+ *    was; for a closed bit in a version that carries a `'*'` entry, since the
+ *    door also stores a `false` against what the edited `'*'` gives; and for a
+ *    version the door did not save (`savedByDoor`);
  *  - only the version before carries it: it follows the app again (`toApp`).
  *
  * Print only: the stored rows are the server's, and nothing here is written back.
@@ -540,9 +541,8 @@ export function loggedCellChanges(
     for (const cell of new Set([...Object.keys(beforeObjects[object] ?? {}), ...Object.keys(afterObjects[object] ?? {})])) {
       const from = stored(beforeObjects, object, cell, objectCellValue);
       const to = stored(afterObjects, object, cell, objectCellValue);
-      const openedOnEvery = object !== '*' && to === false
-        && stored(afterObjects, '*', cell, objectCellValue) === true && stored(beforeObjects, '*', cell, objectCellValue) !== true;
-      push('object', object, cell, from, to, !SCOPE_CELLS.has(cell) && !openedOnEvery);
+      const closedAgainstEvery = to === false && afterObjects['*'] !== undefined;
+      push('object', object, cell, from, to, !SCOPE_CELLS.has(cell) && !closedAgainstEvery);
     }
   }
   const beforeFields = recordOf(before?.fields);

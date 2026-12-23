@@ -331,15 +331,18 @@ describe('[#41801] the change log', () => {
     ]);
   });
 
-  it('a bit closed by the save that opened it on every object claims no value before', () => {
-    const every = { '*': { allowExport: true } };
-    expect(loggedCellChanges(null, { objects: { ...every, crm_note: { allowExport: false } } })).toEqual([
+  it('a bit closed in a version that carries a \'*\' entry claims no value before; one opened does', () => {
+    const unknown = { from: undefined, to: false, widened: false, fromUnknown: true };
+    expect(loggedCellChanges(null, { objects: { '*': { allowExport: true, allowDelete: false }, crm_note: { allowExport: false, allowRead: true } } })).toEqual([
       { ...object('*', 'allowExport'), from: false, to: true, widened: true },
-      { ...object('crm_note', 'allowExport'), from: undefined, to: false, widened: false, fromUnknown: true },
+      { ...object('*', 'allowDelete'), ...unknown },
+      { ...object('crm_note', 'allowExport'), ...unknown },
+      { ...object('crm_note', 'allowRead'), from: false, to: true, widened: true },
     ]);
-    // Opened by an earlier save, the object had it.
+    // Also when an earlier version put the '*' entry there.
+    const every = { '*': { allowExport: true } };
     expect(loggedCellChanges({ objects: every }, { objects: { ...every, crm_note: { allowExport: false } } })).toEqual([
-      { ...object('crm_note', 'allowExport'), from: true, to: false, widened: false },
+      { ...object('crm_note', 'allowExport'), ...unknown },
     ]);
   });
 
