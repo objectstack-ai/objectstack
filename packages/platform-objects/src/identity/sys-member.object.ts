@@ -363,12 +363,14 @@ export const SysMember = ObjectSchema.create({
     // hop is read under the READER's own authority: a user the reader may not
     // read, or one that no longer exists, leaves the title null, never the id.
     // `user_id` is not read bare beside its hop (refused,
-    // `traversal-bare-and-traversed`). `role` is nullable, so a row without
-    // one is titled by its user alone rather than failing to evaluate.
+    // `traversal-bare-and-traversed`). The role is its option's LABEL in the
+    // reader's language (`label()`), not the stored value; a stored value no
+    // option declares shows as itself. `role` is nullable, so a row without
+    // one is titled by its user alone, with no empty parentheses.
     display_title: Field.formula({
       label: 'Title',
       returnType: 'text',
-      expression: F`(isBlank(trim(record.user_id.name)) ? record.user_id.email : record.user_id.name) + (record.role != null ? ' (' + record.role + ')' : '')`,
+      expression: F`(isBlank(trim(record.user_id.name)) ? record.user_id.email : record.user_id.name) + (record.role != null ? ' (' + label(record.role) + ')' : '')`,
       description: 'Record title: the member and, when recorded, their role (computed on read)',
     }),
     

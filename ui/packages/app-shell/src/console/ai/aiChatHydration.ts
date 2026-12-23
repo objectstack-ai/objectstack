@@ -33,7 +33,9 @@ import {
   extractFileAttachments,
   extractLocalAttachments,
   extractModelNote,
+  extractTables,
   isModelNotePart,
+  TABLE_PART_TYPE,
 } from '@object-ui/plugin-chatbot/core';
 import type { HydratedUIMessage, HydratedUIMessagePart } from '../../hooks/useChatConversation.js';
 
@@ -97,7 +99,7 @@ function partToolState(part: HydratedUIMessagePart): ChatbotEnhancedToolInvocati
 
 /** Exported for tests — maps persisted/cached history to renderable messages. */
 export function hydratedMessagesToChatMessages(messages: HydratedUIMessage[]): ChatMessage[] {
-  return citationsOnTurnAnswer(mapHydratedMessages(messages));
+  return tablesOnTurnAnswer(citationsOnTurnAnswer(mapHydratedMessages(messages)));
 }
 
 /**
@@ -127,6 +129,54 @@ function citationsOnTurnAnswer(mapped: ChatMessage[]): ChatMessage[] {
     }
   }
   return out;
+}
+
+/**
+ * objectstack#43425 — the turn's live result tables, all under its answer. The
+ * live stream draws them after the turn's last text; a turn stored as several
+ * assistant messages has each on the round that called the tool. They move to
+ * the turn's last assistant message, read together as one message's parts, so
+ * rounds that show the same records are one table (`extractTables`).
+ *
+ * A round whose tables moved also lets go of the `table` its result carries:
+ * `useObjectChat` maps the restored messages again, and the reader would find
+ * the table there a second time.
+ */
+function tablesOnTurnAnswer(mapped: ChatMessage[]): ChatMessage[] {
+  const out = [...mapped];
+  let turn: number[] = [];
+  const closeTurn = () => {
+    const answer = turn.pop();
+    const rounds = turn.filter((i) => out[i].tables);
+    turn = [];
+    if (answer === undefined || rounds.length === 0) return;
+    const read = [...rounds, answer].flatMap((i) => out[i].tables ?? []);
+    out[answer] = { ...out[answer], tables: extractTables(read.map((data) => ({ type: TABLE_PART_TYPE, data }))) };
+    for (const i of rounds) {
+      const { tables: _moved, ...round } = out[i];
+      out[i] = {
+        ...round,
+        toolInvocations: round.toolInvocations?.map((tool) =>
+          extractTables([{ type: `tool-${tool.toolName}`, output: tool.result }])
+            ? { ...tool, result: withoutTable(tool.result) }
+            : tool,
+        ),
+      };
+    }
+  };
+  out.forEach((message, i) => {
+    if (message.role === 'user') closeTurn();
+    else if (message.role === 'assistant') turn.push(i);
+  });
+  closeTurn();
+  return out;
+}
+
+/** A tool result without its `table` key, in the form it was stored in: an object, its JSON, or that JSON in a text output. */
+function withoutTable(result: unknown): unknown {
+  if (typeof result === 'string') return JSON.stringify(withoutTable(JSON.parse(result)));
+  const { table: _moved, ...rest } = result as Record<string, unknown>;
+  return rest.type === 'text' && 'value' in rest ? { ...rest, value: withoutTable(rest.value) } : rest;
 }
 
 function mapHydratedMessages(messages: HydratedUIMessage[]): ChatMessage[] {
@@ -224,6 +274,8 @@ function mapHydratedMessages(messages: HydratedUIMessage[]): ChatMessage[] {
     // labelled Stopped after a reload. Continue is drawn only under an answer.
     // objectstack#40182 — and the answer's live result tables: their QUERIES
     // only, so each table reads its rows afresh, as the viewer, when drawn.
+    // objectstack#43425 — off the cache's `data-table` parts, or the
+    // `query_records` results the server persisted.
     const { charts, recordCitations, turnEnd, tables } =
       message.role === 'assistant'
         ? storedAnswerData(message.parts)

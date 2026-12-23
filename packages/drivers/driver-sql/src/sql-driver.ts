@@ -9805,19 +9805,12 @@ export class SqlDriver implements IDataDriver {
     }));
     queryPlanHost.install((driver) => ({
       analyzeQuery: (...a) => driver.analyzeQuery(...a),
-      applyFilters: (...a) => driver.applyFilters(...a),
-      applyTenantScope: (...a) => driver.applyTenantScope(...a),
       get config() { return driver.config; },
-      get getBuilder() { return driver.getBuilder.bind(driver); },
-      get isMssql() { return driver.isMssql; },
       get isMysql() { return driver.isMysql; },
-      get isOracle() { return driver.isOracle; },
       get isPostgres() { return driver.isPostgres; },
       get isSqlite() { return driver.isSqlite; },
       get knex() { return driver.knex; },
-      mapSortField: (...a) => driver.mapSortField(...a),
-      primeMssqlGuidColumns: (...a) => driver.primeMssqlGuidColumns(...a),
-      primeOracleRawUuidColumns: (...a) => driver.primeOracleRawUuidColumns(...a), remoteColumn: (...a) => driver.remoteColumn(...a), // [#42785]
+      get readHost() { return crudHost.of(driver); },
     }));
     rotationHost.install((driver) => ({
       assertSchemaMutable: (...a) => driver.assertSchemaMutable(...a),

@@ -90,6 +90,16 @@ describe('navigation item `dataSource` — accepted on every branch that spreads
   });
 });
 
+describe('an `object` entry\'s `recordId` names the bound value `{data}` (#41604)', () => {
+  it('parses through the app door with the binding beside it, and keeps the text as authored', () => {
+    const r = AppSchema.safeParse(withNav([
+      { id: 'nav_system', type: 'object', objectName: 'sys_environment', recordId: '{data}', dataSource: API_BINDING },
+    ]));
+    expect(r.success, JSON.stringify(r.error?.issues)).toBe(true);
+    expect((r.data!.navigation![0] as { recordId?: string }).recordId).toBe('{data}');
+  });
+});
+
 describe('navigation item `dataSource` — the page element binding\'s refusals, at the nav item\'s path', () => {
   const entry = (dataSource: unknown) => ({ id: 'nav_environments', type: 'object', objectName: 'sys_environment', dataSource });
 

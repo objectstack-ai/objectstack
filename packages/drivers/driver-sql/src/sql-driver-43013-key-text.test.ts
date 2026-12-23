@@ -292,4 +292,20 @@ describe('which column types round a key text (sqlite)', () => {
     expect(reads).toHaveBeenCalledTimes(1);
     await driver.disconnect();
   });
+
+  it('[#43599] never reads it for a table of our own, whose generated id may start like a number', async () => {
+    const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
+    await driver.initObjects([{ name: 'own', fields: { name: { type: 'text' } } }]);
+    const statements: string[] = [];
+    driver.getKnex().on('query', (q: { sql: string }) => { statements.push(q.sql); });
+    for (const id of ['3e7bkOF7gXbUhJyA', '1.5', '99999999999999999999']) {
+      await driver.create('own', { id, name: 'a' }, BYPASS);
+      expect(await driver.find('own', { where: { id } } as never, BYPASS), id).toMatchObject([{ id }]);
+      expect(await driver.count('own', { where: { id: { $in: [id] } } } as never, BYPASS), id).toBe(1);
+      await driver.updateMany('own', { where: { id } } as never, { name: 'b' }, BYPASS);
+      await driver.delete('own', id, BYPASS);
+    }
+    expect(statements.filter((sql) => sql.includes('pragma_table_info'))).toEqual([]);
+    await driver.disconnect();
+  });
 });

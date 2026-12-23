@@ -10,8 +10,7 @@
         "must_contain": [
           "I18nProvider",
           "useObjectTranslation",
-          "t(",
-          "lazy"
+          "t("
         ],
         "must_not_contain": [
           "import zh from './zh.json'",

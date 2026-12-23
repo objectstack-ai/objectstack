@@ -170,6 +170,8 @@ import {
   actionPageResponse,
   actionRedemptionPage,
   type ActionTokenOutcome,
+  approveNeedsOutputs,
+  isDecisionRefusal,
   rejectReasonIssues,
 } from './approval-service/action-page.js';
 import {
@@ -4832,8 +4834,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * submitter abandons the revision window instead of resubmitting. The run
    * is then paused at the revise-window node (no reject edge), so it is
    * terminally cancelled via {@link ApprovalResumeSurface.cancelRun} rather
-   * than resumed. A pending request whose step has no `reject` branch ends its
-   * run the same way, with the runs that wait on it.
+   * than resumed, with the runs that wait on it. A pending request whose step
+   * has no `reject` branch ends its runs the same way.
    *
    * ## A tolerated resume failure is told in FIELDS too (#15970)
    *
@@ -5007,38 +5009,18 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     let resumed = false;
     let resumeError: string | undefined;
     let resumeFailure: ResumeFailureReport | undefined;
-    if (inReviseWindow) {
-      // ADR-0044: the run is paused at the revise-window node, which has no
-      // reject out-edge to resume down — terminally cancel it instead.
-      if (runId) {
-        resumeError = this.runs.missingRunCapability(runId, requestId, 'the recall', 'cancelRun');
-        if (!resumeError) {
-          // [#28230] Read the batch above the item while the item's
-          // suspension still carries the linkage: `cancelRun` removes it.
-          const batch = await this.runs.batchAboveItem(runId);
-          let cancelled: unknown;
-          try {
-            cancelled = await this.automation!.cancelRun!(runId, `approval request ${requestId} recalled during revision`);
-          } catch (err: any) {
-            resumeError = err?.message ?? String(err);
-            this.logger?.error?.('[approvals] cancelRun after revise-window recall failed — the run may be stranded', {
-              request: requestId, run: runId, error: resumeError,
-            });
-          }
-          // [#28183] `cancelRun` never touches a parent, so a batch whose
-          // `map` item this was would stay parked with nothing to wake it.
-          if (cancelled === true) ({ resumeError, resumeFailure } = await this.runs.resumeBatchOfRecalledItem(runId, requestId, batch, 'recall', delegated));
-        }
-      }
-    } else if (runId && noBranch) {
+    if (runId && (inReviseWindow || noBranch)) {
+      // No `reject` branch to go down: the revise-window node has none
+      // (ADR-0044), or the step has none. The run is cancelled instead, with
+      // the runs above it that wait on it, and a batch above them goes on.
       resumeError = this.runs.missingRunCapability(runId, requestId, 'the recall', 'cancelRun')
-        ?? await this.runs.waitsElsewhere(runId, requestId, 'the recall');
+        ?? (noBranch && await this.runs.waitsElsewhere(runId, requestId, 'the recall'));
       if (!resumeError) {
         const ended = await this.runs.cancelRunsOfVoidedRequest(
-          requestId, runId, raw.record_run_id ? String(raw.record_run_id) : undefined, delegated, noBranch,
+          requestId, runId, raw.record_run_id ? String(raw.record_run_id) : undefined, delegated, noBranch ?? 'revise-window',
         );
         ({ resumeError, resumeFailure } = ended);
-        if (ended.left.length > 0 || !ended.cancelled.includes(runId)) {
+        if (ended.left.length > 0 || (noBranch && !ended.cancelled.includes(runId))) {
           resumeError = `the recall was recorded on request ${requestId}, but the flow run(s) `
             + `${(ended.left.length > 0 ? ended.left : [runId]).map((id) => `'${id}'`).join(', ')} behind it could not be cancelled and may stay parked`;
         }
@@ -6179,6 +6161,18 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     if (Date.parse(token.expires_at) < this.clock.now().getTime()) {
       return { ok: false, reason: 'expired' };
     }
+    const standing = await this.linkStanding(token);
+    if (!standing.ok) return standing;
+    if (approveNeedsOutputs(token.action, standing.request)) {
+      return { ok: false, reason: 'outputs_required', request: standing.request };
+    }
+    return { ok: true, token, request: standing.request };
+  }
+
+  /** Is the request a link names still pending, with the link's slot still on it? */
+  private async linkStanding(token: any): Promise<
+    { ok: true; request: ApprovalRequestRow } | Extract<ActionTokenOutcome, { ok: false }>
+  > {
     const request = await this.getRequest(token.request_id, SYSTEM_CTX);
     if (!request || request.status !== 'pending') {
       return { ok: false, reason: 'not_pending', request: request ?? undefined };
@@ -6188,7 +6182,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       // with the slot (ADR-0043 invalidation row).
       return { ok: false, reason: 'not_approver', request };
     }
-    return { ok: true, token, request };
+    return { ok: true, request };
   }
 
   /** GET confirm page: validate WITHOUT consuming — never mutates. */
@@ -6199,8 +6193,13 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
   }
 
   /**
-   * POST redemption: consume the token FIRST (a failed decide still burns
-   * it — replay-safe), then decide as the bound approver.
+   * POST redemption: consume the token FIRST, then decide as the bound
+   * approver. The consuming write is conditional on the token being unspent,
+   * so of two POSTs at once one decides and the other is told `consumed`.
+   *
+   * A link is spent by a decision and by nothing else: when `decide` fails and
+   * the request still waits on this slot, the token is given back
+   * ({@link settleFailedRedemption}).
    *
    * A reject records the reason the approver typed on the confirm page
    * (`input.comment`), judged as every reject door judges it
@@ -6216,9 +6215,15 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     if (rejecting && rejectReasonIssues(input?.comment).length > 0) {
       return { ok: false, reason: 'reason_required', action: 'reject', request: res.request, approverId: res.token.approver_id };
     }
-    await this.engine.update('sys_approval_token', {
-      id: res.token.id, consumed_at: this.clock.now().toISOString(),
-    }, { context: SYSTEM_CTX });
+    const consumedAt = this.clock.now().toISOString();
+    try {
+      await this.engine.update('sys_approval_token', { id: res.token.id, consumed_at: consumedAt }, {
+        expect: { consumed_at: null }, context: SYSTEM_CTX,
+      });
+    } catch (err: any) {
+      if (err?.code === 'CONCURRENT_UPDATE') return { ok: false, reason: 'consumed' };
+      throw err;
+    }
     // The token IS the authentication (#3783): it is single-use, hashed at rest
     // and bound to one approver SLOT, which `resolveActionToken` has just
     // re-checked is still pending. The person behind that slot goes on the
@@ -6240,14 +6245,38 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     const requestOrg = typeof res.request.organization_id === 'string' && res.request.organization_id !== ''
       ? res.request.organization_id
       : undefined;
-    const out = await this.decide(res.token.request_id, {
-      decision: res.token.action,
-      actorId: res.token.approver_id,
-      comment: rejecting ? (input!.comment as string) : 'Via action link',
-    }, person
-      ? withDeciderCredential({ isSystem: true, userId: person, ...(requestOrg ? { tenantId: requestOrg } : {}) }, 'action_link')
-      : SYSTEM_CTX);
-    return { ok: true, action: res.token.action, request: out.request, approverId: res.token.approver_id };
+    try {
+      const out = await this.decide(res.token.request_id, {
+        decision: res.token.action,
+        actorId: res.token.approver_id,
+        comment: rejecting ? (input!.comment as string) : 'Via action link',
+      }, person
+        ? withDeciderCredential({ isSystem: true, userId: person, ...(requestOrg ? { tenantId: requestOrg } : {}) }, 'action_link')
+        : SYSTEM_CTX);
+      return { ok: true, action: res.token.action, request: out.request, approverId: res.token.approver_id };
+    } catch (err) {
+      return this.settleFailedRedemption(res.token, err);
+    }
+  }
+
+  /**
+   * A link's decision failed after its token was consumed. While the request
+   * still waits on the link's slot, nothing was decided: the token is given
+   * back. A refusal is then answered as a page; any other failure is thrown,
+   * as is one whose decision was recorded (a run that did not resume).
+   */
+  private async settleFailedRedemption(token: any, err: unknown): Promise<ActionTokenOutcome> {
+    let standing: Awaited<ReturnType<ApprovalService['linkStanding']>>;
+    try {
+      standing = await this.linkStanding(token);
+      if (standing.ok) {
+        await this.engine.update('sys_approval_token', { id: token.id, consumed_at: null }, { context: SYSTEM_CTX });
+      }
+    } catch {
+      throw err;
+    }
+    if (!isDecisionRefusal(err)) throw err;
+    return standing.ok ? { ok: false, reason: 'refused', request: standing.request } : standing;
   }
 
   /**
