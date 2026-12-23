@@ -2,21 +2,22 @@
  * The shrink-only baseline of the test-wait rules (`no-fixed-sleep-in-test`,
  * `no-read-once-after-find`; objectstack#43501).
  *
- * A baseline is `file (relative to ui/) -> line key -> how many`. The key is a
- * hash of the TEXT of the line, whitespace aside, so a place keeps its entry
- * when lines move above it, and a new or edited line has no entry and is
- * refused in a baselined file too.
+ * A baseline is `file (relative to ui/) -> [line key, …]`, one key per place, so
+ * a text that stands there twice is listed twice. The key is a hash of the TEXT
+ * of the line, whitespace aside: a place keeps its entry when lines move above
+ * it, and a new or edited line has no entry and is refused in a baselined file
+ * too.
  *
  * What holds "only shrinks":
  *  - The rule reports an entry its file no longer uses, and prints the entry to
  *    write instead.
  *  - `line-baseline.test.js` compares each baseline with the merge base and
- *    refuses an entry that was added or raised, and one whose file is gone. The
+ *    refuses a key that was added, and an entry whose file is gone. The
  *    entry of a renamed file may move to the new name, unchanged.
  *
  * What it cannot see: a line with the SAME text as a baselined one, added in the
- * same change that removes that one from the same file. The count is unchanged,
- * so the swap passes.
+ * same change that removes that one from the same file. The number of them is
+ * unchanged, so the swap passes.
  *
  * A place with a real reason is not a baseline entry. It carries
  * `eslint-disable-next-line <rule> -- <reason>`, and the reason is required.
@@ -32,6 +33,8 @@ const UI_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
 export const lineKey = (text) =>
   createHash('sha256').update(text.replace(/\s+/g, ' ').trim()).digest('hex').slice(0, 10);
+
+const countOf = (entry, key) => entry.filter((k) => k === key).length;
 
 /** The key of the whole lines `node` stands on. */
 export const placeKey = (sourceCode, node) =>
@@ -84,7 +87,7 @@ const besideDirective = ({ type, node }) =>
 export function reportPlaces(context, nodes, { name, baseline, messageId, data = () => ({}) }) {
   const { sourceCode, id: rule } = context;
   const file = path.relative(UI_ROOT, context.filename).split(path.sep).join('/');
-  const entry = (context.options[0]?.baseline ?? baseline)[file] ?? {};
+  const entry = (context.options[0]?.baseline ?? baseline)[file] ?? [];
   const { directives } = sourceCode.getDisableDirectives();
   const refuse = (node, note = '') => context.report({ node, messageId, data: { ...data(node), rule, note } });
 
@@ -106,17 +109,18 @@ export function reportPlaces(context, nodes, { name, baseline, messageId, data =
   }
 
   for (const [key, places] of found) {
-    const allowed = entry[key] ?? 0;
+    const allowed = countOf(entry, key);
     for (const node of places.slice(allowed)) {
       refuse(node, allowed ? ` (The baseline allows ${allowed} of this exact line in this file; this is one more.)` : '');
     }
   }
 
-  const left = Object.entries(entry)
-    .map(([key, n]) => [key, Math.min(n, found.get(key)?.length ?? 0)])
-    .filter(([, n]) => n > 0);
-  if (left.length < Object.keys(entry).length || left.some(([key, n]) => n < entry[key])) {
-    const line = `${JSON.stringify(file)}: ${JSON.stringify(Object.fromEntries(left))},`;
+  const left = [...entry];
+  for (const key of new Set(entry)) {
+    for (let n = countOf(entry, key); n > (found.get(key)?.length ?? 0); n--) left.splice(left.indexOf(key), 1);
+  }
+  if (left.length < entry.length) {
+    const line = `${JSON.stringify(file)}: ${JSON.stringify(left)},`;
     const fix = left.length
       ? `replace the line of this file with: ${line}`
       : `delete the line of ${JSON.stringify(file)}.`;
@@ -125,24 +129,19 @@ export function reportPlaces(context, nodes, { name, baseline, messageId, data =
 }
 
 /**
- * What `now` holds beyond `before`: `[file, key, how many]` rows, empty when it
- * only shrank. A file that `isGone` hands its allowance on, so a renamed test
- * file moves its entry to the new name.
+ * What `now` holds beyond `before`, as `[file, key]` rows: empty when it only
+ * shrank. A file that `isGone` hands its keys on, so a renamed test file moves
+ * its entry to the new name.
  */
 export function baselineGrowth(before, now, isGone) {
-  const freed = new Map();
-  for (const [file, entry] of Object.entries(before)) {
-    if (now[file] || !isGone(file)) continue;
-    for (const [key, n] of Object.entries(entry)) freed.set(key, (freed.get(key) ?? 0) + n);
-  }
+  const freed = Object.keys(before).filter((file) => !now[file] && isGone(file)).flatMap((file) => before[file]);
   const grown = [];
   for (const [file, entry] of Object.entries(now)) {
-    for (const [key, n] of Object.entries(entry)) {
-      const over = n - (before[file]?.[key] ?? 0);
-      if (over <= 0) continue;
-      const moved = before[file] ? 0 : Math.min(over, freed.get(key) ?? 0);
-      freed.set(key, (freed.get(key) ?? 0) - moved);
-      if (over > moved) grown.push([file, key, over - moved]);
+    const allowed = before[file] ? [...before[file]] : freed;
+    for (const key of entry) {
+      const at = allowed.indexOf(key);
+      if (at < 0) grown.push([file, key]);
+      else allowed.splice(at, 1);
     }
   }
   return grown;

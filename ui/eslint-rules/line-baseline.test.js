@@ -31,7 +31,7 @@ const lint = (code, entry) =>
     .map(({ messageId, line, message }) => ({ messageId, line, message }));
 
 describe('the rule against its baseline', () => {
-  const entry = { [lineKey(OLD)]: 2 };
+  const entry = [lineKey(OLD), lineKey(OLD)];
 
   it('lets a recorded line through wherever it moved to', () => {
     expect(lint(`${OLD}\nboot();\n    ${OLD}`, entry)).toEqual([]);
@@ -51,7 +51,7 @@ describe('the rule against its baseline', () => {
 
   it('reports a fixed line, with the entry to write', () => {
     expect(lint(OLD, entry)).toMatchObject([
-      { messageId: 'stale', message: expect.stringContaining(`"${FILE}": {"${lineKey(OLD)}":1},`) },
+      { messageId: 'stale', message: expect.stringContaining(`"${FILE}": ["${lineKey(OLD)}"],`) },
     ]);
     expect(lint(`boot();`, entry)).toMatchObject([
       { messageId: 'stale', message: expect.stringContaining(`delete the line of "${FILE}"`) },
@@ -60,31 +60,31 @@ describe('the rule against its baseline', () => {
 
   it('takes a line with a reason out of the baseline', () => {
     const reasoned = `// eslint-disable-next-line object-ui/sleep -- nothing may arrive\n${OLD}`;
-    expect(lint(reasoned, {})).toEqual([]);
-    expect(lint(reasoned, { [lineKey(OLD)]: 1 })).toMatchObject([{ messageId: 'stale' }]);
+    expect(lint(reasoned, [])).toEqual([]);
+    expect(lint(reasoned, [lineKey(OLD)])).toMatchObject([{ messageId: 'stale' }]);
   });
 });
 
 describe('baselineGrowth', () => {
-  const before = { 'a.test.ts': { k1: 2, k2: 1 }, 'b.test.ts': { k1: 1 } };
+  const before = { 'a.test.ts': ['k1', 'k1', 'k2'], 'b.test.ts': ['k1'] };
   const growth = (now, gone = []) => baselineGrowth(before, now, (file) => gone.includes(file));
 
   it('is empty for the same and for a smaller baseline', () => {
     expect(growth(before)).toEqual([]);
-    expect(growth({ 'a.test.ts': { k1: 1 } })).toEqual([]);
+    expect(growth({ 'a.test.ts': ['k1'] })).toEqual([]);
   });
 
-  it('names a raised count, an added line and an added file', () => {
-    expect(growth({ 'a.test.ts': { k1: 3, k2: 1 } })).toEqual([['a.test.ts', 'k1', 1]]);
-    expect(growth({ 'a.test.ts': { k3: 1 } })).toEqual([['a.test.ts', 'k3', 1]]);
-    expect(growth({ ...before, 'c.test.ts': { k1: 1 } })).toEqual([['c.test.ts', 'k1', 1]]);
+  it('names one more of a line, an added line and an added file', () => {
+    expect(growth({ 'a.test.ts': ['k1', 'k1', 'k1'] })).toEqual([['a.test.ts', 'k1']]);
+    expect(growth({ 'a.test.ts': ['k3'] })).toEqual([['a.test.ts', 'k3']]);
+    expect(growth({ ...before, 'c.test.ts': ['k1'] })).toEqual([['c.test.ts', 'k1']]);
   });
 
   it('lets a renamed file keep its lines, and no more than those', () => {
     const { 'a.test.ts': moved, ...rest } = before;
     expect(growth({ ...rest, 'c.test.ts': moved }, ['a.test.ts'])).toEqual([]);
-    expect(growth({ ...rest, 'c.test.ts': moved })).not.toEqual([]);
-    expect(growth({ ...rest, 'c.test.ts': { k1: 3 } }, ['a.test.ts'])).toEqual([['c.test.ts', 'k1', 1]]);
+    expect(growth({ ...rest, 'c.test.ts': moved })).toHaveLength(3);
+    expect(growth({ ...rest, 'c.test.ts': [...moved, 'k1'] }, ['a.test.ts'])).toEqual([['c.test.ts', 'k1']]);
   });
 });
 
