@@ -89,6 +89,15 @@ describe('ConditionChipRow — focus after a filter goes away (objectstack#43935
     expect(add()).toHaveTextContent('Filter');
   });
 
+  it('the whole label is ringed while its button has keyboard focus, not the text alone', () => {
+    render(<Host filters={group([due])} />);
+    expect(label('due')).toHaveClass('focus-visible:outline-none');
+    expect(screen.getByTestId('filter-chip-due')).toHaveClass(
+      'has-[[data-filter-stop]:focus-visible]:ring-2',
+      'has-[[data-filter-stop]:focus-visible]:ring-ring',
+    );
+  });
+
   it('a filter closed unfinished with Escape goes the same way', () => {
     render(<Host filters={group([due, name])} />);
     press('filter-chip-open-due');

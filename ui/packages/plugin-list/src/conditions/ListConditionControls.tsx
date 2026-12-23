@@ -641,6 +641,9 @@ export interface ConditionChipRowProps {
 const CHIP_CLASS =
   'inline-flex h-6 max-w-[280px] shrink-0 items-center gap-1 rounded-md border px-2 text-sm leading-none';
 
+/** The ring of the row's other buttons, around the whole chip while the button that opens it has keyboard focus. */
+const FILTER_CHIP_FOCUS = 'has-[[data-filter-stop]:focus-visible]:ring-2 has-[[data-filter-stop]:focus-visible]:ring-ring';
+
 /**
  * A control of the condition row below `sm`: 44 px on both sides (WCAG 2.5.5),
  * as the bar's Filter and Sort triggers were before they moved here
@@ -844,12 +847,12 @@ export function ConditionChipRow({
             return (
               <span
                 key={row.id}
-                className={cn(CHIP_CLASS, row === unfinished?.row ? 'border-dashed text-muted-foreground' : 'bg-background text-foreground')}
+                className={cn(CHIP_CLASS, FILTER_CHIP_FOCUS, row === unfinished?.row ? 'border-dashed text-muted-foreground' : 'bg-background text-foreground')}
                 data-testid={`filter-chip-${row.field}`}
               >
                 {filterPopover(
                   row.id,
-                  <button type="button" className="min-w-0 truncate" data-testid={`filter-chip-open-${row.field}`} {...FILTER_STOP}>
+                  <button type="button" className="min-w-0 truncate focus-visible:outline-none" data-testid={`filter-chip-open-${row.field}`} {...FILTER_STOP}>
                     {text}
                   </button>,
                   row.id,
@@ -874,10 +877,10 @@ export function ConditionChipRow({
             );
           })
         : appliedRows.length > 0 && (
-            <span className={cn(CHIP_CLASS, 'bg-background text-foreground')} data-testid="filter-chip-advanced">
+            <span className={cn(CHIP_CLASS, FILTER_CHIP_FOCUS, 'bg-background text-foreground')} data-testid="filter-chip-advanced">
               {filterPopover(
                 'advanced',
-                <button type="button" className="min-w-0 truncate" data-testid="filter-chip-open-advanced" {...FILTER_STOP}>
+                <button type="button" className="min-w-0 truncate focus-visible:outline-none" data-testid="filter-chip-open-advanced" {...FILTER_STOP}>
                   {t('listConditions.filter.advanced')}
                   <span className="ml-1 tabular-nums text-muted-foreground">{appliedRows.length}</span>
                 </button>,

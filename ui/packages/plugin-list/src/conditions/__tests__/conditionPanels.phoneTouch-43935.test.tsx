@@ -1,7 +1,8 @@
 /**
- * objectstack#43935 — on a phone every control of a list's filter, sort and
- * field panels is 44 px high, as the buttons of the sheet around them are.
- * They were 32 px, some 28 px. From `sm` up nothing changes.
+ * objectstack#43935 — on a phone the controls these files draw in a list's
+ * filter, sort and field panels are 44 px high, as the buttons of the sheet
+ * around them are. They were 24 to 32 px. From `sm` up nothing changes. The
+ * record picker of a lookup condition is a shared part and not held here.
  *
  * jsdom lays nothing out, so these cases hold the classes the heights rest on;
  * the heights were read in a browser at 390 and 1280.
