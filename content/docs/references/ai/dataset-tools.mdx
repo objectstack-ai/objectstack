@@ -93,6 +93,7 @@ const result = DatasetNextStepSchema.parse(data);
 | **measures** | `{ name: string; label: string; description?: string }[]` | ✅ | The selected measures, in selection order |
 | **dimensions** | `{ name: string; label: string }[]` | ✅ | The dimensions the figures are grouped by, in selection order. A dimension that only bounds the figures by a date window is listed in `dateRanges` and not here; one that does both is in both |
 | **runtimeFilter** | `any` | optional | The caller's `selection.runtimeFilter`, echoed as sent; absent when none was sent. The dataset's own `filter` is never echoed |
+| **filterFields** | `{ name: string; label: string }[]` | optional | The fields `runtimeFilter` names, each with the label a reader shows it by, in the order the filter first names them. A field is listed only when a dimension this caller may use labels it; one that is not listed is shown by its name. Absent when none is listed, never an empty list: no filter was sent, or no field it names has such a label, or two of its fields would read the same |
 | **dateRanges** | `{ name: string; label: string; dateRange: Enum<'today' \| 'yesterday' \| 'this_week' \| 'last_week' \| 'this_month' \| 'last_month' \| …> \| [string, string] }[]` | optional | The date windows the figures are bounded by: one entry per `selection.timeDimensions[]` entry that carries a `dateRange`, in selection order. Absent when none does, never an empty list |
 | **scope** | `Enum<'visible_to_you' \| 'all_records'>` | optional | The row scope the figures cover, in the words an object query's `source` states it. `visible_to_you`: a row-level restriction applied to this caller on an object the query read, or could not be ruled out, so the figures cover only the records the caller may see. `all_records`: stated only when the service answered that none applied. It says that a restriction applied or may have, never which one nor how many records it left out. Absent when the producer does not judge it, so absence claims neither |
 
@@ -117,6 +118,13 @@ const result = DatasetNextStepSchema.parse(data);
 | :--- | :--- | :--- | :--- |
 | **name** | `string` | ✅ | Dimension name |
 | **label** | `string` | ✅ | Dimension label at the caller's locale |
+
+### Nested Shape: `DatasetProvenance.filterFields[number]`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **name** | `string` | ✅ | Field name, as `runtimeFilter` spells the key |
+| **label** | `string` | ✅ | The label the field may be shown by, at the caller's locale |
 
 ### Nested Shape: `DatasetProvenance.dateRanges[number]`
 
@@ -393,6 +401,7 @@ const result = DatasetNextStepSchema.parse(data);
 | **measures** | `{ name: string; label: string; description?: string }[]` | ✅ | The selected measures, in selection order |
 | **dimensions** | `{ name: string; label: string }[]` | ✅ | The dimensions the figures are grouped by, in selection order. A dimension that only bounds the figures by a date window is listed in `dateRanges` and not here; one that does both is in both |
 | **runtimeFilter** | `any` | optional | The caller's `selection.runtimeFilter`, echoed as sent; absent when none was sent. The dataset's own `filter` is never echoed |
+| **filterFields** | `{ name: string; label: string }[]` | optional | The fields `runtimeFilter` names, each with the label a reader shows it by, in the order the filter first names them. A field is listed only when a dimension this caller may use labels it; one that is not listed is shown by its name. Absent when none is listed, never an empty list: no filter was sent, or no field it names has such a label, or two of its fields would read the same |
 | **dateRanges** | `{ name: string; label: string; dateRange: Enum<'today' \| 'yesterday' \| 'this_week' \| 'last_week' \| 'this_month' \| 'last_month' \| …> \| [string, string] }[]` | optional | The date windows the figures are bounded by: one entry per `selection.timeDimensions[]` entry that carries a `dateRange`, in selection order. Absent when none does, never an empty list |
 | **scope** | `Enum<'visible_to_you' \| 'all_records'>` | optional | The row scope the figures cover, in the words an object query's `source` states it. `visible_to_you`: a row-level restriction applied to this caller on an object the query read, or could not be ruled out, so the figures cover only the records the caller may see. `all_records`: stated only when the service answered that none applied. It says that a restriction applied or may have, never which one nor how many records it left out. Absent when the producer does not judge it, so absence claims neither |
 

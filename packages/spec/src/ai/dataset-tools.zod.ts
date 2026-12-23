@@ -429,6 +429,11 @@ export const QueryDatasetInputSchema = lazySchema(() => strictObject(
  * still parses. `dateRanges` takes the name of the selection key it echoes
  * (`timeDimensions[].dateRange`), in the plural: `timeDimensions` would name
  * grouping entries too, and a "window" is also what `offset` and `limit` cut.
+ *
+ * `runtimeFilter` is keyed by field names, and `filterFields` says by which
+ * label each of them may be shown: `runtimeFilter` stays the caller's own words,
+ * and a reader draws the label beside it. It follows the same rule, left out
+ * when it has nothing to say.
  */
 export const DatasetProvenanceSchema = lazySchema(() => z.object({
   kind: z.literal('dataset').describe('The answer was computed from a governed dataset'),
@@ -454,6 +459,15 @@ export const DatasetProvenanceSchema = lazySchema(() => z.object({
   runtimeFilter: FilterConditionSchema.optional().describe(
     'The caller\'s `selection.runtimeFilter`, echoed as sent; absent when none was sent. The dataset\'s own '
     + '`filter` is never echoed',
+  ),
+  filterFields: z.array(z.object({
+    name: z.string().describe('Field name, as `runtimeFilter` spells the key'),
+    label: z.string().describe('The label the field may be shown by, at the caller\'s locale'),
+  })).min(1).optional().describe(
+    'The fields `runtimeFilter` names, each with the label a reader shows it by, in the order the filter first '
+    + 'names them. A field is listed only when a dimension this caller may use labels it; one that is not listed '
+    + 'is shown by its name. Absent when none is listed, never an empty list: no filter was sent, or no field it '
+    + 'names has such a label, or two of its fields would read the same',
   ),
   dateRanges: z.array(z.object({
     name: z.string().describe('Dimension name'),
