@@ -35,7 +35,7 @@ export function PaletteInput({ chip, placeholder, value, onValueChange }: {
           id={chipId}
           title={chip}
           data-testid="palette-context-chip"
-          className="ml-3 max-w-[45%] shrink-0 truncate rounded-md bg-muted px-2 py-1 text-xs font-medium"
+          className="ms-3 max-w-[45%] shrink-0 truncate rounded-md bg-muted px-2 py-1 text-xs font-medium"
         >
           {chip}
         </span>

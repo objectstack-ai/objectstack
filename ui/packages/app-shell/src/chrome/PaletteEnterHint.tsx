@@ -108,13 +108,13 @@ export function PaletteEnterHint({ value, actionLabel }: {
       className="col-span-2 flex min-h-9 items-center gap-2 border-t px-3 py-1.5 text-xs text-muted-foreground"
     >
       {/* No arrow keys on a phone. */}
-      <span className="mr-auto hidden shrink-0 items-center gap-2 sm:flex" data-testid="palette-move-hint">
+      <span className="me-auto hidden shrink-0 items-center gap-2 sm:flex" data-testid="palette-move-hint">
         <Kbd aria-hidden="true">↑↓</Kbd>
         {t('console.commandPalette.moveHint', { defaultValue: 'Select' })}
       </span>
       {action && (
         <>
-          <span className="ml-auto truncate">{label()}</span>
+          <span className="ms-auto truncate">{label()}</span>
           <Kbd aria-hidden="true" className="shrink-0">↵</Kbd>
         </>
       )}

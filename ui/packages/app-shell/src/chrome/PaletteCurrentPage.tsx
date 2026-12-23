@@ -124,7 +124,7 @@ export interface PaletteCurrentPageRow {
   /** The second line: why the row is off, or which app holds the star. */
   note?: string;
   noteTestId?: string;
-  /** At the row's end: how many selected records it runs on. */
+  /** At the row's end: how many records are selected. An action may skip some of them. */
   scope?: string;
   destructive?: boolean;
   disabled?: boolean;
@@ -302,7 +302,7 @@ export function PaletteCurrentPageGroup({
               className={cn(destructive && 'text-destructive data-[selected=true]:text-destructive')}
             >
               {/* An entry whose control draws no icon keeps its label in line. */}
-              {Icon ? <Icon className="mr-2 h-4 w-4 shrink-0" /> : <span className="mr-2 h-5 w-5 shrink-0" aria-hidden="true" />}
+              {Icon ? <Icon className="me-2 h-4 w-4 shrink-0" /> : <span className="me-2 h-5 w-5 shrink-0" aria-hidden="true" />}
               {note ? (
                 <span className="flex min-w-0 flex-col">
                   <span className="truncate">{label}</span>
@@ -312,7 +312,7 @@ export function PaletteCurrentPageGroup({
                 <span className="truncate">{label}</span>
               )}
               {scope && (
-                <span className="ml-auto shrink-0 pl-2 text-xs text-muted-foreground" data-testid="palette-selection-scope">{scope}</span>
+                <span className="ms-auto shrink-0 ps-2 text-xs text-muted-foreground" data-testid="palette-selection-scope">{scope}</span>
               )}
             </CommandItem>
           ))}
