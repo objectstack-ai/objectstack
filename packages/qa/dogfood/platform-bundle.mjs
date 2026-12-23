@@ -1,7 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 //
-// The `isolated` project's load of the platform: ONE bundle, built new at the
-// start of every run (#36646).
+// The `isolated` project's load of the platform: ONE bundle, built new for every
+// run that has a file of that project (#36646).
 //
 // Every isolated file starts with an empty module registry, and used to load the
 // platform module by module: 760 to 950 modules through vite, about 7 s a file,
@@ -22,6 +22,15 @@
 // - It is written to a folder of its own under the system temp directory, never
 //   reused, and removed when the run's process exits. A run that was killed leaves
 //   its folder behind; the next run on that machine removes it.
+//
+// ## When it is built
+//
+// In `setup` below, a `globalSetup` of the `isolated` project alone. vitest awaits
+// it once, in its own process, before the first worker starts, and only for a
+// project that has a file in the run. So `vitest list --filesOnly`, and a run of
+// only `shared-showcase` files, build nothing and work in a checkout where nothing
+// is built, while a run that needs the bundle and cannot have it ends there, red.
+// ⛔ Not in `configResolved`: that also runs for a command that runs no test.
 //
 // ## One copy of every module
 //
@@ -51,6 +60,7 @@ const BUNDLE_FILE = new RegExp(`/${DIR_PREFIX}[^/]+/[^/]+\\.mjs$`);
 const WORKSPACE_SPECIFIER = /^@(?:objectstack|object-ui)\//;
 const SCRIPT = /\.[cm]?[jt]sx?$/;
 const LABEL = '[platform bundle]';
+const PLUGIN = 'dogfood-platform-bundle';
 
 /** What esbuild must do as the unbundled load does: Node's own conditions, no annotation trusted. */
 const LIKE_NODE = {
@@ -93,7 +103,10 @@ function isLinked(name, fromDir) {
   }
 }
 
-/** Remove the folders of runs that were killed. A folder's name carries its run's host and process id. */
+/**
+ * Remove the folders of runs that were killed. A folder's name carries its run's host
+ * and process id. One that cannot be removed, such as another user's, stays.
+ */
 function removeLeftovers(tmp) {
   const own = new RegExp(`^${DIR_PREFIX}(.*)-(\\d+)-[^-]+$`);
   for (const name of fs.readdirSync(tmp)) {
@@ -101,8 +114,14 @@ function removeLeftovers(tmp) {
     if (host !== os.hostname()) continue;
     try {
       process.kill(Number(pid), 0);
+      continue;
     } catch (e) {
-      if (e.code === 'ESRCH') fs.rmSync(path.join(tmp, name), { recursive: true, force: true });
+      if (e.code !== 'ESRCH') continue;
+    }
+    try {
+      fs.rmSync(path.join(tmp, name), { recursive: true, force: true });
+    } catch {
+      // It costs disk space, and no run reads it.
     }
   }
 }
@@ -126,9 +145,11 @@ function importsByVariable(file, source) {
 
 /**
  * The module the bundle calls for an import whose specifier is only known at run
- * time: the bundle's own copy when it has one, else what the importing module
- * would have got from Node. `names` and `files` map a specifier and an absolute
- * file to a chunk. ⛔ Text only: vite bundles this file with the config, so a
+ * time: the bundle's own copy when it has one, else the file that `require.resolve`
+ * names from the importing module. For a registry package with two entries that is
+ * the `require` one, where Node's own `import()` would take the `import` one: Node
+ * has no stable call that resolves an import from another module's place. `names`
+ * and `files` map a specifier and an absolute file to a chunk. ⛔ Text only: vite bundles this file with the config, so a
  * function of it printed into the text would carry names vite made up.
  */
 const osImportSource = ({ names, files }) => `
@@ -372,18 +393,36 @@ function mapFrame(frame, maps) {
 /** Calls that need a module registry the bundle does not take part in. */
 const NEEDS_OWN_COPY = /\bvi\s*\.\s*(resetModules|mock|doMock)\s*\(\s*(?:['"]([^'"]*)['"])?/g;
 
+/**
+ * The `globalSetup` of the `isolated` project: "a test of it is about to run". vitest
+ * loads this file a second time to call it, so the plugin of the project does the work.
+ */
+export async function setup(project) {
+  await project.vite.config.plugins.find(({ name }) => name === PLUGIN).api.bundleOnce();
+}
+
 /** The vite plugin of the `isolated` project. */
 export function platformBundle() {
+  let alias;
   let bundle;
+  const build = async () => {
+    const started = performance.now();
+    const built = await buildBundle(alias);
+    const modules = Object.keys(built.metafile.inputs).length;
+    console.log(`${LABEL} ${modules} modules, ${Math.round(performance.now() - started)} ms`);
+    return built;
+  };
+  /** One build per run, whoever asks first and however many ask at once. */
+  const bundleOnce = () => (bundle ??= build());
   return {
-    name: 'dogfood-platform-bundle',
+    name: PLUGIN,
     enforce: 'pre',
-    config: () => ({ test: { server: { deps: { external: [BUNDLE_FILE] } } } }),
-    async configResolved({ resolve: { alias } }) {
-      const started = performance.now();
-      bundle = await buildBundle(alias);
-      const modules = Object.keys(bundle.metafile.inputs).length;
-      console.log(`${LABEL} ${modules} modules, ${Math.round(performance.now() - started)} ms`);
+    api: { bundleOnce },
+    config: () => ({
+      test: { globalSetup: [fileURLToPath(import.meta.url)], server: { deps: { external: [BUNDLE_FILE] } } },
+    }),
+    configResolved(config) {
+      alias = config.resolve.alias;
     },
     configureVitest({ vitest, project }) {
       // vitest maps the frames of a test's error, but neither those of its `cause` nor of an
@@ -391,14 +430,19 @@ export function platformBundle() {
       const maps = new Map();
       for (const { config } of [vitest, project]) config.onStackTrace = (_error, frame) => mapFrame(frame, maps);
       if (vitest.config.watch) {
-        vitest.logger.warn(`${LABEL} built once, at start. Restart after a change outside packages/qa/dogfood.`);
+        vitest.logger.warn(`${LABEL} built once, for the first isolated file. Restart after a change outside packages/qa/dogfood.`);
+      }
+      if (vitest.config.changed || vitest.config.related?.length) {
+        vitest.logger.warn(`${LABEL} --changed and related see no change outside packages/qa/dogfood. Name the test files instead.`);
       }
     },
     async resolveId(source, importer, options) {
       const found = await this.resolve(source, importer, { ...options, skipSelf: true });
       if (!found || !inRepo(found.id) || inside(HERE, found.id) || found.id.includes('?')) return found;
-      const chunk = bundle.entries.get(found.id);
-      if (chunk) return path.join(bundle.dir, chunk);
+      // Built by now, except under `--changed` and `related`: they read the imports to choose the files.
+      const { dir, entries } = await bundleOnce();
+      const chunk = entries.get(found.id);
+      if (chunk) return path.join(dir, chunk);
       throw new Error(
         `${LABEL} this file imports ${source}, which is ${fromRepo(found.id)}, a file that is not in the platform bundle. ` +
           'Loaded beside the bundle, it would bring second copies of the modules it shares with it. The bundle holds what the ' +
