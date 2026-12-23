@@ -675,7 +675,7 @@ export class SharingRuleService implements ISharingRuleService {
   /**
    * Are the organizations declared rules are served in known? `false` after
    * {@link setDeclaredRuleScopesUnknown}: {@link listEveryRule} then leaves out
-   * every declared rule, so a pass that must cover them all waits.
+   * every declared rule, so a pass that must cover them all is not done.
    */
   get declaredRuleScopesKnown(): boolean {
     return this.declaredScopes !== null;

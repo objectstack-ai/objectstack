@@ -42,8 +42,8 @@
  *  - everything done → to the instant the run started;
  *  - some people failed → to just before the earliest date of theirs in the
  *    window, so the next run takes them again;
- *  - a read of the rows or rules failed, the first run failed, or the process
- *    is stopping → not moved.
+ *  - a read of the rows or rules failed, some rules could not be listed, the
+ *    first run failed, or the process is stopping → not moved.
  *
  * So a missed run is caught up by the next one, however long the gap. A run
  * also reaches {@link PASSED_DATES_OVERLAP_MS} behind the watermark, for a row
@@ -141,8 +141,8 @@ export interface PassedDateRecomputeDeps {
   queues?: QueueLookThrough;
   logger?: OptionalSharingLogger;
   /**
-   * Can the rules be listed whole? `false` leaves the run out, watermark
-   * unmoved: a date applied to some of the rules is not applied.
+   * Can the rules be listed whole? While `false`, a run applies the dates to
+   * the rules it can list and leaves the watermark, so the rest follow later.
    */
   everyRuleListed?: () => boolean;
   /** The clock; `Date.now` unless a test drives it. */
@@ -153,7 +153,7 @@ export interface PassedDateRecomputeDeps {
 
 /** What one run did. */
 export interface PassedDateRecomputeReport {
-  /** `false` when the run could not be completed (stopped, or a read failed): the watermark did not move. */
+  /** `false` when the run could not be completed (stopped, a read failed, rules not all listed): the watermark did not move. */
   readonly completed: boolean;
   readonly rows: number;
   readonly people: number;
@@ -219,7 +219,6 @@ export class PassedDateRecompute {
     const report = {
       completed: false, rows: 0, people: 0, grantsCreated: 0, grantsUpdated: 0, grantsRevoked: 0, primaryUnitsChanged: 0, failed: 0,
     };
-    if (this.deps.everyRuleListed?.() === false) return report;
     const cutoff = this.now();
     let failedAt = Number.POSITIVE_INFINITY;
     let watermark: number | null = null;
@@ -254,6 +253,8 @@ export class PassedDateRecompute {
       return report;
     }
 
+    // Judged after the work: rules listed short at any moment of it are owed.
+    if (this.deps.everyRuleListed?.() === false) return { ...report, completed: false };
     if (report.failed === 0) await this.writeWatermark(cutoff);
     // Nothing before the earliest date that failed is owed again. A first run
     // has no window to fall back to, so it is repeated whole.

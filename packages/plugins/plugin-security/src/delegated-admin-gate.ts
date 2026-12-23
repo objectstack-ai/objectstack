@@ -1443,9 +1443,10 @@ export class DelegatedAdminGate {
    * the row from when it points the row at another user (`t.prev`'s `user_id`), as
    * the gate judges it: its business units through the caller's own read
    * ({@link targetUserUnits}), as the holder the write names is judged but on
-   * every membership, ended ones included, since the row is taken away, and whether a refusal may name it — only when the caller's own
-   * read returned it at its stored value ({@link mayName}). A pre-image naming
-   * no holder answers no holder and no units, and asks the read nothing.
+   * every membership, ended ones included, since the row is taken away, and
+   * whether a refusal may name it — only when the caller's own read returned it
+   * at its stored value ({@link mayName}). A pre-image naming no holder answers
+   * no holder and no units, and asks the read nothing.
    */
   private async storedHolderJudged(
     context: any,
