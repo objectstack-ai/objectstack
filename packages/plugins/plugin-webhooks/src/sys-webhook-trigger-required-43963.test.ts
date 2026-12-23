@@ -24,7 +24,7 @@ import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { resolveThrownHttpError } from '@objectstack/types';
 import type { CryptoContext, CryptoHandle, ICryptoProvider } from '@objectstack/spec/contracts';
-import { SysSecret } from '@objectstack/platform-objects/system';
+import type { EngineQueryOptions } from '@objectstack/spec/data';
 import { SysWebhook } from './sys-webhook.object.js';
 import { migrateLegacyWebhookSecrets } from './migrate-webhook-secrets.js';
 import { DEFAULT_ORGANIZATION_ID, installDefaultOrganization } from './default-organization.testkit.js';
@@ -56,13 +56,31 @@ function testCrypto(): ICryptoProvider {
 }
 
 
+/**
+ * The cipher store the encrypted signing-secret column writes into, as the
+ * platform declares it: keyed by scope, never by organization, so it carries no
+ * tenant column (`systemFields: { tenant: false }`, as `sys_secret` itself).
+ */
+const sysSecretObject = {
+  name: 'sys_secret', label: 'Secret',
+  systemFields: { tenant: false },
+  fields: {
+    namespace: { type: 'text' as const, label: 'Namespace' },
+    key: { type: 'text' as const, label: 'Key' },
+    kms_key_id: { type: 'text' as const, label: 'KMS' },
+    alg: { type: 'text' as const, label: 'Alg' },
+    version: { type: 'number' as const, label: 'Version' },
+    ciphertext: { type: 'textarea' as const, label: 'Ciphertext' },
+  },
+};
+
 async function boot() {
   const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
   drivers.push(driver);
   const engine = new ObjectQL();
   engine.registerDriver(driver, true);
   await engine.init();
-  engine.registry.registerObject(SysSecret as any, 'test');
+  engine.registry.registerObject(sysSecretObject as any, 'test');
   engine.registry.registerObject(SysWebhook as any, 'test');
   engine.setCryptoProvider(testCrypto());
   await engine.syncSchemas();
@@ -98,12 +116,12 @@ async function stored(h: Harness, row: Record<string, unknown>): Promise<string>
 }
 
 async function rowOf(h: Harness, id: string): Promise<any | null> {
-  const rows = (await h.engine.find('sys_webhook', { where: { id }, context: SYS } as any)) as any[];
+  const rows = (await h.engine.find('sys_webhook', { where: { id }, context: SYS } satisfies EngineQueryOptions)) as any[];
   return rows[0] ?? null;
 }
 
 async function count(h: Harness): Promise<number> {
-  return ((await h.engine.find('sys_webhook', { context: SYS } as any)) as any[]).length;
+  return ((await h.engine.find('sys_webhook', { context: SYS } satisfies EngineQueryOptions)) as any[]).length;
 }
 
 async function refusalOf(run: () => Promise<unknown>): Promise<unknown> {
@@ -197,7 +215,7 @@ describe('sys_webhook: a webhook stored active with no trigger before the rule',
     expect((await rowOf(h, b))?.active).toBe(false);
 
     const c = await stored(h, { active: true, triggers: null });
-    await h.engine.delete('sys_webhook', { where: { id: c }, context: SYS } as any);
+    await h.engine.delete('sys_webhook', { where: { id: c }, context: SYS } satisfies EngineQueryOptions);
     expect(await rowOf(h, c)).toBeNull();
   });
 
