@@ -14,7 +14,7 @@
  * `formFields` are added there.
  */
 import { describe, it, expect } from 'vitest';
-import { isInlineRowFormOffered } from '@objectstack/spec/data';
+import { isInlineRowFormOffered } from '@objectstack/spec/browser-safe';
 import { attachInlineSubforms } from '../MetadataProvider';
 
 /** The parent, its group placing the child carrying `group`'s keys (`formColumns`, `inlineEdit`). */

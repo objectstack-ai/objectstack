@@ -393,6 +393,7 @@ const ko = {
       remove: '{{name}} 제거',
       exceedsMaxSize: '"{{name}}"이(가) 최대 크기({{max}} MB)를 초과합니다',
       typeNotAccepted: '"{{name}}"은(는) 허용되는 파일 형식이 아닙니다({{accept}})',
+      acceptImages: '이미지',
       uploadFailed: '"{{name}}" 업로드 실패: {{error}}',
       uploadIncomplete: '"{{name}}" 업로드가 완료되지 않았습니다: 파일 ID가 반환되지 않아 저장된 내용이 없습니다',
       restricted: '제한된 파일',
@@ -3035,7 +3036,8 @@ const ko = {
     objectView: {
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {
-        inviteLine: "클라우드에서 관리됩니다. 클라우드 조직에서 멤버를 초대하세요. '권한 없음' 사용자는 기본 접근 권한만 있으니 권한 세트나 직위를 지정하세요.",
+        inviteLine: "클라우드에서 관리됩니다. 이 페이지에서 멤버를 추가하세요. '권한 없음' 사용자는 기본 접근 권한만 있으니 권한 세트나 직위를 지정하세요.",
+        inviteLineNoAdd: "클라우드에서 관리됩니다. 플랫폼 관리자가 이 페이지에서 멤버를 추가합니다. '권한 없음' 사용자는 기본 접근 권한만 있으니 권한 세트나 직위를 지정하세요.",
         unauthorized: "권한 없음",
         unauthorizedHint: "로그인한 모든 구성원이 가진 기본 권한 외에 권한 세트가 없습니다. 권한 세트나 직위를 부여하세요.",
         // objectstack#41302 — the roster state the hosting cloud reports for a row.

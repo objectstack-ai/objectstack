@@ -348,6 +348,7 @@ const zhHant = {
       remove: '移除 {{name}}',
       exceedsMaxSize: '“{{name}}” 超過大小上限（{{max}} MB）',
       typeNotAccepted: '“{{name}}” 不是允許的檔案型別（{{accept}}）',
+      acceptImages: '圖片',
       uploadFailed: '上傳 “{{name}}” 失敗：{{error}}',
       uploadIncomplete: '“{{name}}” 上傳未完成：未返回檔案 ID，未儲存任何內容',
       restricted: '受限檔案',
@@ -3194,7 +3195,8 @@ const zhHant = {
     objectView: {
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {
-        inviteLine: '此環境由雲端託管，請在雲端組織中邀請成員。「未授權」的使用者只有基礎權限，請為其分配權限集或職位。',
+        inviteLine: '此環境由雲端託管，請直接在本頁新增成員。「未授權」的使用者只有基礎權限，請為其分配權限集或職位。',
+        inviteLineNoAdd: '此環境由雲端託管，成員由平台管理員在本頁新增。「未授權」的使用者只有基礎權限，請為其分配權限集或職位。',
         unauthorized: '未授權',
         unauthorizedHint: '除每位已登入成員都有的基礎權限外，未持有任何權限集。請為其分配權限集或職位。',
         // objectstack#41302 — the roster state the hosting cloud reports for a row.
@@ -4783,7 +4785,7 @@ const zhHant = {
     title: '操作引數',
     description: '請填寫以下資訊以繼續操作。',
     selectPlaceholder: '請選擇 {{label}}',
-    requiredError: '{{label}} 為必填項',
+    requiredError: '{{label}}為必填項',
     placementIncomplete: '還需選擇{{label}}：安置需要同時選業務單元和至少一個職位，或者都不選。',
     lookupPlaceholder: '{{label}} 的記錄 ID',
     lookupHelpText: '該引數未配置引用物件，無法使用記錄選擇器。請直接填寫記錄 ID，或聯絡管理員修正該動作引數。',

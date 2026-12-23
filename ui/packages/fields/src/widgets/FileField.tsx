@@ -441,9 +441,10 @@ export function FileField({ value, onChange, field, readonly, onUploadingChange,
           </div>
         )}
 
-        {/* Validation errors */}
+        {/* Refused picks and failed uploads, announced as one message: nothing
+            else on the field changes when a pick is refused. */}
         {errors.length > 0 && (
-          <div className="space-y-0.5">
+          <div role="alert" className="space-y-0.5">
             {errors.map((err, i) => (
               <p key={i} className="text-xs text-destructive">{err}</p>
             ))}
@@ -665,7 +666,7 @@ export function FileCell({
         </Button>
       )}
       {errors.length > 0 && (
-        <span className="w-full truncate text-xs text-destructive" title={errors.join('; ')}>
+        <span role="alert" className="w-full truncate text-xs text-destructive" title={errors.join('; ')}>
           {errors[0]}
         </span>
       )}

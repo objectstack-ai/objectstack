@@ -36,7 +36,7 @@ import * as React from 'react';
 import { Link, useParams, useNavigate, useSearchParams, useLocation } from 'react-router-dom';
 import { ListView, conditionCandidatesOf, conditionOptionsOf, useLookupValueNames } from '@object-ui/plugin-list';
 import { relatedCreateSeedOf } from '@object-ui/plugin-detail/core';
-import { useNavigationOverlay, useRowPredicate, useSpecUiRenderSchemas } from '@object-ui/react';
+import { useNavigationOverlay, useRowPredicate, useSpecUiRenderSchemasWhen } from '@object-ui/react';
 import {
   Button,
   Empty,
@@ -64,6 +64,7 @@ import {
   parseUserFilterParams,
   applyUserFilterParams,
   parseListStateParams,
+  listUrlNeedsSchemas,
   applyListStateParams,
   LIST_FILTER_PARAM,
   type ListStatePatch,
@@ -345,8 +346,9 @@ export function ObjectDataPage({ dataSource, objects }: any) {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   // The spec schemas the list state a URL carries is judged by, loaded on
-  // demand (#40029): a cold first visit suspends until they have loaded.
-  const listUrlSchemas = useSpecUiRenderSchemas();
+  // demand (#40029): only an address that carries a filter, sort or grouping
+  // waits for them (objectstack#42813).
+  const listUrlSchemas = useSpecUiRenderSchemasWhen(listUrlNeedsSchemas(searchParams));
   const perms = usePermissions();
   const { can } = perms;
   const { canRead } = useFieldPermissions(objectName ?? '');

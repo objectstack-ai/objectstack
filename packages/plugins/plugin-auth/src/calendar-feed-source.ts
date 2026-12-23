@@ -41,6 +41,7 @@
 
 import { parseFilterAST } from '@objectstack/spec/data';
 import { resolveFilterTokens, filterTokenContextFrom } from '@objectstack/core';
+import { resolveThrownHttpError } from '@objectstack/types';
 
 import type { CalendarFeedEvent, CalendarFeedTime } from './calendar-feed-ics.js';
 
@@ -167,18 +168,25 @@ function packageViewReads(served: CalendarFeedServedRead | undefined, metadata: 
   }
   if (!metadata) return undefined;
   return {
-    view: (name) => metadata.get('view', name).catch(() => undefined),
+    view: (name) => metadata.get('view', name),
     object: (name) => (typeof metadata.getObject === 'function' ? metadata.getObject(name) : metadata.get('object', name)),
   };
+}
+
+/** Whether a read that rejected refused what it was asked (a 4xx), and did not fail. */
+function refusesName(err: unknown): boolean {
+  return resolveThrownHttpError(err, 500).status < 500;
 }
 
 /**
  * Resolve the calendar view a link names, as its owner reaches it now, or
  * `undefined` when it no longer serves a calendar.
  *
- * A served read that refuses (an ambiguous name) or fails answers no
- * view, and the object's own list views are not looked at in its place: one of
- * that name could state another audience than the view that could not be read.
+ * A read that refuses the name (a 4xx: two packages hold it) answers no view.
+ * A read that FAILS rejects, as the feed's other reads do, so the door answers
+ * a fault and not a link that is gone. After either, the object's own list
+ * views are not looked at in the view's place: one of that name could state
+ * another audience than the view that could not be read.
  */
 export async function resolveCalendarView(input: {
   source: CalendarFeedViewSource;
@@ -210,8 +218,9 @@ export async function resolveCalendarView(input: {
   let item: Record<string, any> | undefined;
   try {
     item = asRecord(await reads.view(itemName));
-  } catch {
-    return undefined;
+  } catch (err) {
+    if (refusesName(err)) return undefined;
+    throw err;
   }
   if (item) {
     // The audience is asked at both positions a view item can state it, as the
@@ -221,7 +230,13 @@ export async function resolveCalendarView(input: {
     const config = asRecord(item.config) ?? item;
     return calendarViewOf(config, objectName, labelText(item.label ?? config.label, viewName), ownerContext);
   }
-  const object = asRecord(await reads.object(objectName).catch(() => undefined));
+  let object: Record<string, any> | undefined;
+  try {
+    object = asRecord(await reads.object(objectName));
+  } catch (err) {
+    if (refusesName(err)) return undefined;
+    throw err;
+  }
   const listView = asRecord(asRecord(object?.listViews)?.[viewName]);
   return listView ? calendarViewOf(listView, objectName, viewName, ownerContext) : undefined;
 }

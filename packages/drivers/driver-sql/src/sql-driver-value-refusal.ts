@@ -35,6 +35,10 @@
  * error rides along as a non-enumerable `cause`, as on the other envelopes.
  *
  * SQL Server and Oracle are not read here; their refusals stay faults.
+ *
+ * One refusal is not about a value: a write that found its rows by a field of an
+ * external object that has no remote column
+ * ({@link rowsByFieldWithoutRemoteColumnRefusal}), on every dialect.
  */
 
 import type { FieldErrorCode } from '@objectstack/spec/api';
@@ -42,6 +46,7 @@ import type { ValueShapeFieldDef } from '@objectstack/spec/data';
 import { validationFailure, VALIDATION_FAILED_STATUS } from '@objectstack/types';
 import type { SqlDriver } from './sql-driver.js';
 import { indexedKeyColumns } from './schema-drift.js';
+import { rowsByFieldWithoutRemoteColumnRefusal } from './sql-driver-field-mapping.js';
 import { lockConflictRefusal } from './sql-driver-lock-conflict.js';
 import { NUMERIC_SCALAR_TYPES, unsupportedFilterError } from './sql-driver-top-level.js';
 
@@ -269,6 +274,8 @@ export function writeValueRefusal(
   const { code, message } = e as { code: string; message: string };
   const conflict = lockConflictRefusal(error);
   if (conflict) return conflict;
+  const unmapped = rowsByFieldWithoutRemoteColumnRefusal(host, object, Object.keys(host.valueShapeFields[object] ?? {}), error);
+  if (unmapped) return withCause(unmapped, error);
 
   const written = new Set<string>();
   for (const row of rows) for (const column of Object.keys(row ?? {})) written.add(column);
