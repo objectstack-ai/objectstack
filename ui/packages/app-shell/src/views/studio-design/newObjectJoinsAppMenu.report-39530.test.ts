@@ -14,12 +14,9 @@
  * the designer was opened from when it is one of the base's apps, else the
  * base's one app; saved as that app's override, in the pair, through the
  * real `saveAppMenu` (its doors passed in, so the mock below is not reached).
- * Kept in this file, not a new one: the `unit` project shares one module
- * graph per worker, and another file loading the join unmocked first would
- * hand this file's mock a cached real binding.
  */
 
-import { describe, expect, it, vi } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../layout/designModeMenuSave.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../layout/designModeMenuSave')>()),
@@ -27,8 +24,17 @@ vi.mock('../../layout/designModeMenuSave.js', async (importOriginal) => ({
     throw new Error('doors unavailable');
   }),
 }));
-import { addNewObjectToAppMenu, addNewReportToAppMenu, appMenuEntry } from './newObjectJoinsAppMenu';
 import type { AppMenuSaveDoors, AppMenuSaveTexts } from '../../layout/designModeMenuSave';
+
+// The `unit` project runs `isolate: false`: a file that ran earlier in the same
+// worker and loaded `newObjectJoinsAppMenu` leaves a cached copy bound to the
+// REAL `consoleAppMenuDoors`, and a static import here would read that copy.
+// So the module is taken after `resetModules`, at module scope, where no
+// test or hook timeout covers the load. The reset at the end keeps the copy bound
+// to the mock from reaching the files that run after this one.
+vi.resetModules();
+const { addNewObjectToAppMenu, addNewReportToAppMenu, appMenuEntry } = await import('./newObjectJoinsAppMenu');
+afterAll(() => vi.resetModules());
 
 const PKG = 'com.example.crm';
 const TEXTS: AppMenuSaveTexts = { notListed: 'not listed', pendingDraft: 'pending', noVersion: 'no version', notWritable: 'no' };

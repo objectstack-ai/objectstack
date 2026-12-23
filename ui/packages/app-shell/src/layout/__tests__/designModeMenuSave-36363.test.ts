@@ -8,7 +8,7 @@
  * for the reader and pruned of what the reader may not open.
  */
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const emitMetadataRefresh = vi.hoisted(() => vi.fn());
 vi.mock('../../assistant/assistantBus', async (importOriginal) => ({
@@ -17,17 +17,26 @@ vi.mock('../../assistant/assistantBus', async (importOriginal) => ({
 }));
 
 import { TranslationItemSchema, translateApp } from '@objectstack/spec/system';
-import { withEntryIds, moveBy, inShownOrder, insertEntry, patchEntry, type Menu } from '../designModeMenuModel';
-import {
+import type { Menu } from '../designModeMenuModel';
+import type { AppMenuSaveDoors, DeploymentLocales } from '../designModeMenuSave';
+
+// The `unit` project runs `isolate: false`: a file that ran earlier in the same
+// worker and loaded `designModeMenuSave` leaves a cached copy bound to the
+// REAL `emitMetadataRefresh`, and a static import here would read that copy.
+// So the modules are taken after `resetModules`, at module scope, where no
+// test or hook timeout covers the load. The reset at the end keeps the copy bound
+// to the mock from reaching the files that run after this one.
+vi.resetModules();
+const { withEntryIds, moveBy, inShownOrder, insertEntry, patchEntry } = await import('../designModeMenuModel');
+const {
   __resetDefaultLocale,
   fetchDeploymentLocales,
   isSameLanguage,
   labelLanguageOf,
   menuTranslationName,
   saveAppMenu,
-  type AppMenuSaveDoors,
-  type DeploymentLocales,
-} from '../designModeMenuSave';
+} = await import('../designModeMenuSave');
+afterAll(() => vi.resetModules());
 
 const TEXTS = { notListed: 'not listed', pendingDraft: 'pending draft', noVersion: 'no version', notWritable: 'not writable' };
 const NAV = [{ id: 'leads', type: 'object', objectName: 'crm_lead' }];
