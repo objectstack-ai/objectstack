@@ -24,6 +24,11 @@ import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import { I18nProvider } from '@object-ui/i18n';
 import { registerAllFields } from '@object-ui/fields';
 import { RecordDuplicateContext } from '../../views/recordDuplicateHost';
+// The source's own dynamic imports, paid at collection (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
 
 registerAllFields();
 

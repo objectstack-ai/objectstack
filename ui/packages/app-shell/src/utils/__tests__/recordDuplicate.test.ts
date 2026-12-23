@@ -19,6 +19,8 @@ import { fileURLToPath } from 'node:url';
 import { describe, it, expect } from 'vitest';
 import { FIELD_TYPES } from '@objectstack/spec/browser-safe';
 import { buildRecordDuplicate, type DuplicableObject } from '../recordDuplicate';
+// The source's own dynamic imports, paid at collection (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
 
 const TRANSITIONS = { pending: ['assigned'], assigned: ['done'] };
 

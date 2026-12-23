@@ -18,6 +18,8 @@ import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom';
 import { I18nProvider } from '@object-ui/i18n';
 import { recordDuplicateState } from '../utils/recordFormNavigation';
 import { RecordFormPage } from './RecordFormPage';
+// The source's own dynamic imports, paid at collection (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
 
 vi.mock('@object-ui/auth', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
