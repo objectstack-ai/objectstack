@@ -947,6 +947,14 @@ export class ProtocolSaveFacet {
                 const resolved = base ?? address.packageId;
                 if (resolved !== null) request = { ...request, packageId: resolved };
             }
+            // [#42953, ADR-0150 D3] …and, of every type, never a row a disable
+            // hides ({@link disabledSaveAddressRefusal}).
+            if (!environmentOwnAction) {
+                const disabledRefusal = disabledSaveAddressRefusal(
+                    host, request.type, request.name, request.packageId ?? null, address,
+                );
+                if (disabledRefusal) throw disabledRefusal;
+            }
         }
 
         const singularType = pluralToSingular(request.type);
@@ -4146,6 +4154,50 @@ export function disabledDraftAddressRefusal(
     const err = new Error(
         `Name the package this ${verb} is for, then send it again: on the REST door add ?package= with the package id, `
         + `in process pass packageId. ${outcome}`,
+    ) as Error & { code: 'RESOURCE_CONFLICT'; status: 409 };
+    err.code = 'RESOURCE_CONFLICT';
+    err.status = 409;
+    return err;
+}
+
+/**
+ * [#42953, ADR-0150 D3] The refusal of a publish-mode save naming no package
+ * whose resolved row a disable hides, so the save would change what no read
+ * shows; `undefined` for any other row. Asked of every type, after
+ * {@link packagelessHolderRefusal}, which judges only the types the registry
+ * reads by package and passes a name the registry also holds as the
+ * environment's own item. A `package` item is exempt, as the reads never hide
+ * one (`withheldByDisable`). Two rows:
+ *
+ *  - a DISABLED package's row (`packageId`): the `?package=` remedy, which
+ *    reaches that row. FROM (`main` 9ff8a754): the save rewrote it;
+ *  - the stored package-unbound row beside rows of disabled packages only
+ *    (`address`): the by-name read and the list show neither row, so the
+ *    remedy is the enable, as naming the package leaves the unbound row where
+ *    it is. FROM: the save rewrote it and answered success.
+ *
+ * Neither names the disabled package.
+ */
+function disabledSaveAddressRefusal(
+    host: Pick<ProtocolHost, 'engine'>,
+    shownType: string,
+    name: string,
+    packageId: string | null,
+    address: { readonly candidates: readonly string[]; readonly unbound: boolean },
+): (Error & { code: 'RESOURCE_CONFLICT'; status: 409 }) | undefined {
+    if (pluralToSingular(shownType) === 'package') return undefined;
+    const registry = host.engine?.registry as HolderRegistry | undefined;
+    if (packageId === null) {
+        return address.unbound && address.candidates.length > 0
+            && address.candidates.every((id) => registry?.isPackageDisabled?.(id) === true)
+            ? disabledHoldersCustomizationRefusal('save', shownType, name)
+            : undefined;
+    }
+    if (registry?.isPackageDisabled?.(packageId) !== true) return undefined;
+    const err = new Error(
+        `Name the package this save is for, then send it again: on the REST door add ?package= with the package id, `
+        + `in process pass packageId. Nothing was written. The row of ${shownType} '${name}' that a save naming no package `
+        + `reaches belongs to a disabled package, and no read shows it until that package is enabled.`,
     ) as Error & { code: 'RESOURCE_CONFLICT'; status: 409 };
     err.code = 'RESOURCE_CONFLICT';
     err.status = 409;

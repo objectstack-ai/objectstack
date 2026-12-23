@@ -115,6 +115,8 @@ type Row = Record<string, unknown>;
 type Stores = Map<string, Map<string, Row>>;
 
 const BODIES: Record<string, (label: string) => Row> = {
+    translation: (label) => ({ name: NAME, label }),
+    capability: (label) => ({ name: NAME, label, scope: 'org' }),
     app: (label) => ({ name: NAME, label }),
     view: (label) => ({ name: NAME, label, object: 'acmeoff_task', viewKind: 'list', columns: [{ field: 'name', label: 'Name' }] }),
     action: (label) => ({ name: NAME, label, objectName: 'acmeoff_task', type: 'url', target: 'https://example.com' }),
@@ -161,6 +163,8 @@ async function arrange(type: string, seeds: readonly Seed[], shipper?: string) {
     return {
         engine, rows, stored,
         save: (packageId?: string) => protocol.saveMetaItem({ ...at, item: BODIES[type]('new'), mode: 'draft', ...(packageId ? { packageId } : {}) }),
+        put: (packageId?: string) => protocol.saveMetaItem({ ...at, item: BODIES[type]('new'), ...(packageId ? { packageId } : {}) }),
+        read: () => protocol.getMetaItem(at),
         publish: (packageId?: string) => protocol.publishMetaItem({ ...at, ...(packageId ? { packageId } : {}) }),
         discard: (packageId?: string) => protocol.deleteMetaItem({ ...at, state: 'draft', ...(packageId ? { packageId } : {}) }),
         readDraft: () => protocol.getMetaItem({ ...at, state: 'draft' }),
@@ -468,5 +472,70 @@ describe('[#43328] the per-item publish naming no package never promotes a draft
     it('CONTROL: a publish with no draft keeps its NO_DRAFT beside the disabled package\'s row', async () => {
         const d = await arrange('view', [['liveOff', 'active', OFF]]);
         expect(await refused(() => d.publish())).toMatchObject({ status: 404, code: 'NO_DRAFT' });
+    });
+});
+
+describe('[#42953] the publish-mode save naming no package never writes a published row a disable hides', () => {
+    const live: Seed = ['liveOff', 'active', OFF];
+    const own: Seed = ['live', 'active', null];
+    const ALSO_BY_NAME = ['translation', 'capability', 'form'];
+
+    async function expectSaveRefusal(d: Awaited<ReturnType<typeof arrange>>, remedy: string) {
+        const before = d.stored();
+        const error = await refused(() => d.put());
+        expect(error).toMatchObject({ status: 409, code: 'RESOURCE_CONFLICT' });
+        expect(error.message).toContain(remedy);
+        expect(error.message).not.toContain(OFF);
+        expect(d.stored()).toEqual(before);
+    }
+
+    it.each(['app', 'skill', ...NOT_BY_PACKAGE, ...ALSO_BY_NAME])('%s, the disabled package\'s own row: 409 with the ?package= remedy, the row unchanged', async (type) => {
+        await expectSaveRefusal(await arrange(type, [live]), 'Name the package this save is for');
+    });
+
+    it.each(['position', 'doc', 'capability'])('%s: naming the package writes its row', async (type) => {
+        const d = await arrange(type, [live]);
+        await d.put(OFF);
+        expect(d.stored()).toEqual([`active:new@${OFF}`]);
+    });
+
+    it('capability, an enabled package shipping the name in code beside the disabled package\'s row: refused, the row unchanged', async () => {
+        await expectSaveRefusal(await arrange('capability', [live], ON), 'Name the package this save is for');
+    });
+
+    // The read and the list show neither row, so a save that answered success changed what nobody sees.
+    it.each(['app', 'skill', ...NOT_BY_PACKAGE, 'capability'])('%s, a row of no package beside it: 409 with the enable as the remedy, both rows unchanged', async (type) => {
+        for (const seeds of [[own, live], [live, own]]) {
+            const d = await arrange(type, seeds);
+            expect((await d.read())?.item).toBeUndefined();
+            await expectSaveRefusal(d, 'Enable the package');
+            // The remedy it states: the same save is no longer refused as hidden.
+            d.engine.registry.enablePackage(OFF);
+            // This fixture's `view` and `action` then fail their own content check, as in the publish above.
+            const again = await d.put().then(() => 'saved', (error: any) => error.code);
+            expect(again).toBe(type === 'view' || type === 'action' ? 'INVALID_METADATA' : 'saved');
+        }
+    });
+
+    it.each(['skill', 'position', 'doc'])('CONTROL: %s, an enabled package\'s row beside it takes the save, the hidden one stays', async (type) => {
+        const d = await arrange(type, [live, ['liveOn', 'active', ON]]);
+        await d.put();
+        expect(d.stored()).toEqual([`active:liveOff@${OFF}`, `active:new@${ON}`]);
+    });
+
+    it.each(['skill', 'position', 'doc', 'capability'])('CONTROL: %s, the environment\'s own row alone, or the package enabled again: written as before', async (type) => {
+        const alone = await arrange(type, [own]);
+        await alone.put();
+        expect(alone.stored()).toEqual(['active:new@null']);
+        const again = await arrange(type, [live]);
+        again.engine.registry.enablePackage(OFF);
+        await again.put();
+        expect(again.stored()).toEqual([`active:new@${OFF}`]);
+    });
+
+    it('CONTROL: package, which a disable never hides: the save writes its row', async () => {
+        const d = await arrange('package', [live]);
+        await d.put();
+        expect(d.stored()).toEqual([`active:new@${OFF}`]);
     });
 });
