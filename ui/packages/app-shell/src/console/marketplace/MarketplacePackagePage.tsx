@@ -353,7 +353,8 @@ function MarketplacePackagePageBody() {
   const [targetNamespace, setTargetNamespace] = useState('');
   const [namespaceError, setNamespaceError] = useState<string | null>(null);
   const namespaceInputRef = useRef<HTMLInputElement | null>(null);
-  const [installResult, setInstallResult] = useState<{ ok: boolean; message: string } | null>(null);
+  // `landed`: the package was installed, whatever `ok` says of what was asked.
+  const [installResult, setInstallResult] = useState<{ ok: boolean; message: string; landed?: boolean } | null>(null);
   const [deploy, setDeploy] = useState<DeployState | null>(null);
   // objectstack#41380 — when the open install request started, for its elapsed-time hint.
   const [installStartedAt, setInstallStartedAt] = useState<number | null>(null);
@@ -374,6 +375,11 @@ function MarketplacePackagePageBody() {
   // objectstack#39881 — an unmanaged copy of this package the hosted
   // environment holds (`UnmanagedCopyInstalled.tsx`): installed, as a copy.
   const [cloudCopy, setCloudCopy] = useState<CloudUnmanagedCopyInfo | null>(null);
+  // objectstack#43811 — the addresses the app opens in `environmentId` to
+  // callers who are not signed in: the control plane's install answer, else its
+  // installation read. `null` until either answered; `openAddresses` itself is
+  // `null` when they were not read.
+  const [hostedOpen, setHostedOpen] = useState<{ environmentId: string; openAddresses?: OpenAddress[] | null } | null>(null);
   const [sampleDataBusy, setSampleDataBusy] = useState<'reseed' | 'purge' | null>(null);
   const [sampleDataMsg, setSampleDataMsg] = useState<{ ok: boolean; text: string } | null>(null);
   // objectstack#39798 — an install that found an earlier install's sample rows, and the choice being carried out.
@@ -632,6 +638,7 @@ function MarketplacePackagePageBody() {
     const currentEnvId = getRuntimeConfig().defaultEnvironmentId ?? '';
     let cancelled = false;
     setCloudCopy(null);
+    setHostedOpen(null);
     (async () => {
       const info = await getCloudInstallationInfo(packageId, currentEnvId, listedManifestId);
       if (cancelled || !info) return;
@@ -641,9 +648,24 @@ function MarketplacePackagePageBody() {
       }
       setCloudInstall(info);
       setCloudInstalledVersion(info.version);
+      setHostedOpen({ environmentId: currentEnvId, openAddresses: info.openAddresses });
     })();
     return () => { cancelled = true; };
   }, [packageId, marketplaceEnabled, isAdmin, listedManifestId]);
+
+  // objectstack#43811 — an install answers before its environment serves the
+  // new version, so its addresses can be unread then. Once the environment
+  // serves it, they are read again, once, and the caution gives way to them.
+  const hostedUnreadEnv = hostedOpen?.openAddresses === null ? hostedOpen.environmentId : null;
+  const hostedServed = deploy?.phase === 'served' || served.state?.phase === 'live';
+  useEffect(() => {
+    if (!packageId || hostedUnreadEnv === null || !hostedServed) return;
+    let cancelled = false;
+    void getCloudInstallationInfo(packageId, hostedUnreadEnv).then((info) => {
+      if (!cancelled && info) setHostedOpen({ environmentId: hostedUnreadEnv, openAddresses: info.openAddresses });
+    });
+    return () => { cancelled = true; };
+  }, [packageId, hostedUnreadEnv, hostedServed]);
 
   useEffect(() => {
     let cancelled = false;
@@ -901,19 +923,25 @@ function MarketplacePackagePageBody() {
       setCloudInstalledVersion(installedVersion || 'installed');
       // Refresh the installation handle so reseed/purge can target it
       // without the user having to reload the page.
+      const envId = getRuntimeConfig().defaultEnvironmentId || selectedEnv;
+      let info: CloudInstallationInfo | null = null;
       try {
-        const currentEnvId = getRuntimeConfig().defaultEnvironmentId;
-        const envId = currentEnvId || selectedEnv;
         if (envId) {
-          const info = await getCloudInstallationInfo(packageId, envId);
+          info = await getCloudInstallationInfo(packageId, envId);
           if (info) setCloudInstall(info);
         }
       } catch { /* non-fatal */ }
+      // objectstack#43811 — the answer speaks for the version just installed:
+      // its list marks what an update added, and its `null` is not settled by a
+      // read made before the environment serves that version. An answer without
+      // the key leaves it to the read.
+      const told = installResp?.openAddresses;
+      setHostedOpen({ environmentId: envId, openAddresses: told === undefined ? info?.openAddresses : told });
       if (installMode === 'unmanaged') {
         // Asked for a copy, answered without one: an environment that forwards
         // no mode installed the package MANAGED. Said out loud, since the
         // opposite of what was asked happened.
-        setInstallResult({ ok: false, message: t('marketplace.install.unmanagedIgnored', { name }) });
+        setInstallResult({ ok: false, message: t('marketplace.install.unmanagedIgnored', { name }), landed: true });
       } else if (installLandsInThisEnvironment(selectedEnv) && data) {
         // objectui#12087 — the runtime answers this install while it still
         // serves the PRE-install kernel, so nothing is refreshed yet: the wait
@@ -933,6 +961,7 @@ function MarketplacePackagePageBody() {
           message: updatedTo
             ? t('marketplace.update.success', { version: updatedTo })
             : t('marketplace.install.success'),
+          landed: true,
         };
         const client = adapter?.getClient();
         const manifestId = data?.package?.manifest_id;
@@ -1199,8 +1228,10 @@ function MarketplacePackagePageBody() {
   /**
    * Delete the sample data this package seeded. Use before going live
    * with a clean production environment. The control plane deletes the records
-   * the package's seed datasets declare, and the environment's cascade takes
-   * the records added under them (the confirm says so).
+   * the package's seed datasets declare, except the ones that records people
+   * added depend on: those stay with the added records, and the answer counts
+   * them in `kept`. While any stay, the install still has sample data, so the
+   * purge stays on offer.
    */
   const doPurgeSampleData = async () => {
     if (!cloudInstall) return;
@@ -1209,14 +1240,12 @@ function MarketplacePackagePageBody() {
     try {
       const r = await purgeSampleData(cloudInstall.installationId);
       if (r.ok) {
-        setCloudInstall({ ...cloudInstall, withSampleData: false });
+        setCloudInstall({ ...cloudInstall, withSampleData: r.kept !== undefined });
         const removed = r.deleted ?? 0;
-        setSampleDataMsg({
-          ok: true,
-          text: removed > 0
-            ? t('marketplace.detail.purgeSuccess', { count: removed })
-            : t('marketplace.detail.purgeNoData'),
-        });
+        const texts: string[] = [];
+        if (removed > 0) texts.push(t('marketplace.detail.purgeSuccess', { count: removed }));
+        if (r.kept) texts.push(t('marketplace.detail.purgeKept', { count: r.kept.count }));
+        setSampleDataMsg({ ok: true, text: texts.length > 0 ? texts.join(' ') : t('marketplace.detail.purgeNoData') });
       } else if (errorCodeIs(r, 'ENVIRONMENT_KERNEL_UNAVAILABLE')) {
         setCloudSampleDataRefused(true);
         setSampleDataMsg({ ok: false, text: t('marketplace.detail.sampleDataKernelUnavailable') });
@@ -1501,8 +1530,9 @@ function MarketplacePackagePageBody() {
   // install answered. A cloud purge draws none.
   const purgeConfirmCount = purgeConfirm?.target === 'local' ? localSampleCount : null;
   // objectstack#43160 — the runtime keeps a sample row a person's record
-  // depends on and counts it here; the control plane's purge keeps none, so a
-  // cloud purge is confirmed in its own words.
+  // depends on and counts it here. The control plane's purge keeps such rows
+  // too, but answers their count only after the purge, so a cloud purge is
+  // confirmed in its own words, without a number.
   const purgeConfirmKept = purgeConfirm?.target === 'local' && keptSamples && keptSamples.manifestId === localInstall?.manifestId
     ? keptSamples.count
     : null;
@@ -1529,6 +1559,12 @@ function MarketplacePackagePageBody() {
   const openAddressesNow = localInstall && !localInstall.notLoaded
     && (openAddressesTold === undefined || (openAddressesTold === null && localInstall.openAddresses))
     ? <OpenAddressesNote source={localInstall} framed />
+    : null;
+  // objectstack#43811 — the same for an app the control plane installed, read
+  // from its answers. Not beside the local arm's, which speaks for an app this
+  // runtime installed itself.
+  const hostedOpenAddresses = !localInstall && openAddressesTold === undefined
+    ? <OpenAddressesNote source={hostedOpen} framed />
     : null;
   const earlierSampleDataDialog = (
     <EarlierSampleDataPrompt
@@ -2248,6 +2284,7 @@ function MarketplacePackagePageBody() {
 
       {notLoadedNotice}
       {openAddressesNow}
+      {!installOpen && hostedOpenAddresses}
       {sampleDataNote}
 
       {!installOpen && deployNote}
@@ -2691,6 +2728,7 @@ function MarketplacePackagePageBody() {
               {installResult.message}
             </div>
           ))}
+          {(deploy || served.state || installResult?.landed) && hostedOpenAddresses}
 
           {/* ADR-0090 D5 — after a successful install into THIS runtime,
               surface the package's suggested audience bindings for the admin

@@ -394,7 +394,7 @@
         "$TURBO_ROOT$/examples/app-showcase/src/ui/views/task.view.ts",
         "$TURBO_ROOT$/examples/app-showcase/src/data/objects/index.ts",
         "$TURBO_ROOT$/examples/app-showcase/src/data/objects/external/index.ts",
-        "$TURBO_ROOT$/examples/app-showcase/src/data/extensions/account.extension.ts",
+        "$TURBO_ROOT$/examples/app-showcase/src/data/extensions/**",
         "$TURBO_ROOT$/examples/app-showcase/src/security/permission-sets.ts",
         "$TURBO_ROOT$/examples/app-showcase/src/ui/apps/index.ts",
         "$TURBO_ROOT$/sdui.manifest.json",

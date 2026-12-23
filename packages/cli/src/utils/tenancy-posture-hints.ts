@@ -10,14 +10,14 @@
  * table, and the two tables were byte-identical (modulo the expression that
  * spells the package name) under no cross-check of any kind. `isolated` at
  * least carried a package literal the spec-owned roster could be pinned against
- * (#12464 / PR #12496); `single` and `group` touch no roster, so there was
- * nothing anywhere that could ever have noticed those two drift apart — reword
+ * (#12464 / PR #12496); the other entries touch no roster, so there was
+ * nothing anywhere that could ever have noticed them drift apart — reword
  * one command's copy and every gate stays green while the two commands describe
  * the same posture differently to the same operator.
  *
- * ⭐ The two UNCOVERED entries were the worse half, which is why all three moved
+ * ⭐ The UNCOVERED entries were the worse half, which is why the whole table moved
  * here together. Single-sourcing only `isolated` would have closed the half that
- * was already covered and left the other two exactly as silent as before.
+ * was already covered and left the others exactly as silent as before.
  *
  * What moved is the TABLE — and, since #12579, the package name the `isolated`
  * sentence interpolates moved with it. It is declared once, at the const below,
@@ -31,9 +31,7 @@
  * that contract: it is operator advice, in the imperative voice of a terminal,
  * read by exactly two CLI commands and by nothing else. That was measured
  * rather than assumed before this module was placed here — no reader outside
- * `packages/cli` consumes any of the three strings (the near hits are a comment
- * in `plugin-auth` that happens to phrase `group` similarly, and ADR-0105's own
- * different sentence about a shared database).
+ * `packages/cli` consumes any of the strings.
  *
  * Publishing it from `packages/spec` instead would widen public surface to buy
  * nothing: it would export operator prose to every consumer of the protocol
@@ -117,7 +115,8 @@
 export const ORGANIZATIONS_RUNTIME_PKG = '@objectstack/organizations';
 
 /**
- * One-line descriptions of the accepted postures, keyed by the vocabulary
+ * One-line descriptions of the postures a deployment can request
+ * (`REQUESTABLE_TENANCY_POSTURES`, `@objectstack/types`), keyed by the vocabulary
  * `@objectstack/spec/security` owns.
  *
  * A posture declared there but not described here is still listed by both
@@ -135,7 +134,6 @@ export const ORGANIZATIONS_RUNTIME_PKG = '@objectstack/organizations';
 
 export const TENANCY_POSTURE_FIX_HINTS: Readonly<Record<string, string>> = {
   single: 'one organization, no organization wall — the default',
-  group: 'organization wall enforced by the open engine, one shared database',
   isolated:
     `organization wall + the ${ORGANIZATIONS_RUNTIME_PKG} runtime `
     + "(the legacy spelling 'multi' is accepted and normalizes to this)",

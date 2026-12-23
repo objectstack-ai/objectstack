@@ -775,7 +775,7 @@ describe('importUnmanagedPackage — the verb', () => {
         expect(table('sys_metadata').filter((r) => r.package_id === 'com.example.crm-copy')).toEqual([]);
     });
 
-    for (const posture of ['isolated', 'group', 'nonsense']) {
+    for (const posture of ['isolated', 'nonsense']) {
         it(`refuses on a requested '${posture}' posture with UNMANAGED_INSTALL_WALLED_POSTURE / 409 and ZERO writes`, async () => {
             process.env.OS_TENANCY_POSTURE = posture;
             const { protocol, writes, packages } = makeProtocol();

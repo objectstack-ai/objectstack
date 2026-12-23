@@ -878,6 +878,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.inspector.pageBlock.list.remove': 'Remove',
   'engine.inspector.pageBlock.list.removeItem': 'Remove item',
   'engine.inspector.pageBlock.objectPlaceholder': 'snake_case object',
+  'engine.inspector.pageBlock.fieldsCleared': 'The new object does not have these fields, so they were removed from this block: {fields}',
   'engine.inspector.pageBlock.fieldPlaceholder': 'field name',
   // Page block inspector — curated property labels (#3913) and the prose
   // placeholders (#3979).

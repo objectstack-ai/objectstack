@@ -240,8 +240,13 @@ submit:
 ## Approving across organizations (ADR-0105 D9) [#cross-org-approvers]
 
 <Callout type="info">
-Requires the `group` tenancy posture. Under `single` or `isolated` the runtime
-**refuses** an approver that declares `organization`, rather than ignoring it.
+No longer available. This needed the `group` tenancy posture, which
+[a deployment can no longer request](/docs/deployment/tenancy-modes#moving-a-group-deployment).
+Under `single` and `isolated` the runtime **refuses** an approver that declares
+`organization`, rather than ignoring it. To have one company's request signed off
+by someone at the group, model the companies as business units of one organization
+and name the group's position as the approver. The rest of this section describes
+the keys for flows that still carry them.
 </Callout>
 
 A group-shaped deployment routinely needs a plant's document signed off by

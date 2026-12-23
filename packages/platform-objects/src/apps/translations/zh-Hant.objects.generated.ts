@@ -4888,6 +4888,100 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       }
     }
   },
+  sys_lifecycle_state: {
+    label: "生命週期狀態",
+    pluralLabel: "生命週期狀態",
+    description: "生命週期清理的時鐘狀態：排程的保留期清理上一次在此資料儲存上完成的時間。每個時鐘一列。",
+    fields: {
+      id: {
+        label: "時鐘 ID",
+        help: "約定的時鐘 ID。`lifecycle` 是 ObjectQL 的生命週期清理。每個時鐘一列。"
+      },
+      last_swept_at: {
+        label: "上次清理時間",
+        help: "上一次清理在此資料儲存上無政策錯誤完成的時間。如果資料儲存是由本程序從空庫建立的，則為發現庫為空的時間，因為其中不可能有更早的列。"
+      },
+      created_at: {
+        label: "建立時間"
+      },
+      updated_at: {
+        label: "更新時間"
+      }
+    }
+  },
+  sys_recycle_bin: {
+    label: "回收站項目",
+    pluralLabel: "回收站",
+    description: "每次刪除操作一個項目：保存被刪除的列，直到清除期限為止，以便依原 ID 還原。",
+    fields: {
+      id: {
+        label: "ID",
+        help: "項目 ID。每次刪除操作一個項目。"
+      },
+      object_name: {
+        label: "物件",
+        help: "刪除操作所針對的物件，即級聯集合的主記錄所屬物件。"
+      },
+      record_id: {
+        label: "記錄 ID",
+        help: "刪除操作所針對記錄的 ID，還原後保持不變。"
+      },
+      record_count: {
+        label: "列數",
+        help: "快照包含的列數：主記錄及其級聯刪除的明細。"
+      },
+      snapshot: {
+        label: "快照",
+        help: "刪除時的級聯集合：先是主記錄，然後依級聯順序是其明細，再加上刪除時被清空的 set_null 參照。不包含秘密通道的參照。"
+      },
+      deleted_by: {
+        label: "刪除者",
+        help: "刪除這些列的主體。每個人可以還原自己刪除的項目。"
+      },
+      deleted_at: {
+        label: "刪除時間",
+        help: "刪除操作在級聯走訪之前開始的時間：即開始擷取的時刻，而不是項目寫入的時刻。"
+      },
+      retention_days: {
+        label: "保留期（天）",
+        help: "刪除時由保留期解析器給出的天數，沒有時取設定的預設值：正整數。"
+      },
+      purge_after: {
+        label: "清除期限",
+        help: "清除期限，刪除時依 deleted_at 加 retention_days 寫入。在此之前不會清除任何項目。"
+      },
+      organization_id: {
+        label: "組織",
+        help: "項目所保存記錄的所屬組織。刪除該組織會同時刪除其項目。"
+      }
+    }
+  },
+  sys_seed_landed_key: {
+    label: "已寫入的種子鍵",
+    pluralLabel: "已寫入的種子鍵",
+    description: "哪些已宣告的種子列已寫入本組織，每個種子鍵一列：某列被刪除後，重放種子資料時不會再次插入已記錄的鍵。",
+    fields: {
+      id: {
+        label: "ID"
+      },
+      object_name: {
+        label: "物件",
+        help: "該鍵所屬的種子資料物件。"
+      },
+      seed_key: {
+        label: "種子鍵",
+        help: "種子列的自然鍵：其資料集的 externalId 欄位名稱，以及比對該列時所用的值，以 JSON 編碼（`[[\"name\",\"Acme\"]]`）。"
+      },
+      organization_id: {
+        label: "組織",
+        help: "種子列寫入的組織。刪除該組織會同時刪除其列。"
+      },
+      created_at: {
+        label: "寫入時間",
+        help: "種子載入器首次在本組織中記錄該鍵的時間。"
+      }
+    }
+  },
   sys_exchange_rate: {
     label: "匯率",
     pluralLabel: "匯率",
