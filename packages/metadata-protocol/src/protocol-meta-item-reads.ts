@@ -1658,13 +1658,14 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
             item = host.registryMemberServedAt(request.type, request.name, memberAddress, item, member);
         }
     }
-    // [#43523, epic ruling 6817768147] Whether this read found a stored row it
-    // declines and serves another body: the `version` below is then `null`,
-    // never that row's token beside the shipped item. Judged here, before the
-    // artifact's envelope restates the served item's provenance. A `flow` and an
-    // `action` (whose bare read is not `packagelessScopedRead`'s) keep theirs.
+    // [#43523, epic ruling 6817768147] Whether the package-less stored row this
+    // read found is declined and another body is served: the `version` below is
+    // then `null`, never that row's token beside the shipped item. Judged here,
+    // before the artifact's envelope restates the served item's provenance. A
+    // row bound to the shipper keeps its token (the registry serves its body),
+    // and so do a `flow` and an `action`, whose reads are judged above.
     const servesInPlaceOfDeclinedRow = packagelessScopedRead !== undefined && request.type !== 'flow'
-        && storedRowDeclined && adoptedRow === undefined && !isTenantAuthored(item);
+        && storedRowDeclined && adoptedRow === undefined && isPackageLessRow(storedRow) && !isTenantAuthored(item);
     // [ADR-0150 D3/D5, red line 2] …and the code layers' answer at such an
     // address is the package's own item or nothing
     // ({@link registryAnswerAtAddress}): a package that holds no item of the
@@ -1873,7 +1874,7 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
         // [#22114] The active row's version token ({@link readVersionToken}).
         // No row was found at any candidate this read consults — which
         // include the save's own address — so `null` needs no second read.
-        // [#43523] …nor where the row found is declined and another body is served.
+        // [#43523] …nor where another body is served in place of the row found.
         // ABSENT on a `previewDrafts` read: it serves a pending draft where
         // one exists and the active item where none does, so no single
         // lifecycle's token describes it, and it is a render path — an

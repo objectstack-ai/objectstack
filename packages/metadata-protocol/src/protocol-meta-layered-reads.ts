@@ -558,13 +558,6 @@ async function getGenericMetaItemLayered(host: LayeredReadHost, request: {
     if (code === null && codeDegraded?.degraded) {
         host.throwMetadataServiceUnavailable(codeDegraded.errors);
     }
-    // [#43523, #21059] …and the exact address's own registry entry is no code
-    // layer when it is a stored row the hydrator registered (the tenant marker,
-    // as `runtimeOnly` above reads it): {@link exactQualifierItem} answered the
-    // package's own stored item in place of the shipper's artifact, so whether
-    // `code` held it moved with the order of registration. It is the overlay
-    // layer below. After the availability check: the registry was read.
-    if (exactAddress && isTenantAuthored(code)) code = null;
 
     // ── [#36601] The published layer's version, only when the caller asked ──
     //
@@ -726,6 +719,18 @@ async function getGenericMetaItemLayered(host: LayeredReadHost, request: {
             overlayScope = null;
             overlayRow = undefined;
         }
+    }
+    // [#43523, #21059] …and the package's own stored item is the overlay layer
+    // alone. Hydrated into the registry (the tenant marker, as `runtimeOnly`
+    // above reads it), it answered the code step at this address in place of
+    // the shipper's artifact ({@link exactQualifierItem}), so `code` held it or
+    // nothing by the order of registration, under a contract that says `null`
+    // when no artifact ships the item. Only while that row is the effective
+    // layer: `effective` is the same document with or without this. A `flow`
+    // and an `action` keep their code layer, which their own arms above judge.
+    if (exactAddress && overlayRow !== undefined && request.type !== 'flow' && request.type !== 'action'
+        && isTenantAuthored(code) && !host.declinesStoredRow(request.type, request.name, overlayRow)) {
+        code = null;
     }
 
     // ── [#21442] A row-less name a stored view container expands ──

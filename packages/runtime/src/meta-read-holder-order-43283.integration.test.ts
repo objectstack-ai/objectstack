@@ -23,6 +23,16 @@
  *
  * ## TO: one answer per cell, in both orders (the tables below)
  *
+ * ## The rest of the card's reads (FROM: `main` 8890abbb0 over this composition)
+ *
+ *  - The layered read at hr's address (naming hr, or naming no package with crm
+ *    disabled): hr's stored row stood in the CODE layer too, on a `dashboard`
+ *    or `report` with crm registered last only, on a `page` in both orders.
+ *  - A `page` or an `app` that crm ships, with only the environment's
+ *    package-less row stored: crm's item with crm registered first, that row
+ *    with crm registered last, on the read, the execution read and the
+ *    preview naming no package; and that row's version beside crm's item.
+ *
  * ## CONTROLs, the same before and after
  *
  *  - a name two packages SHIP, and a name two packages hold only as stored
@@ -39,8 +49,10 @@
 
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { RestServer } from '@objectstack/rest';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
@@ -66,6 +78,8 @@ const bodyOf = (type: string, label: string): Row =>
   ({ ...((getMetadataCreateSeed(type) as Row | undefined) ?? {}), ...(TYPE_BODY[type] ?? {}), name: X, label });
 const short = (packageId: string | null) => (packageId === null ? 'environment' : packageId.split('.').pop()!);
 const labelOf = ([packageId, state]: Stored) => `${short(packageId)} ${state}`;
+/** A stored row's checksum: what its version token is keyed on. */
+const checksumOf = (stored: Stored) => `sha256:${createHash('sha256').update(labelOf(stored)).digest('hex')}`;
 
 let cleanup: Array<() => void | Promise<void>> = [];
 let warnSpy: ReturnType<typeof vi.spyOn>;
@@ -109,7 +123,7 @@ async function compose({ type, environmentId, ships, rows, disabled = [] }: Cell
   ship('shipped first');
   for (const stored of rows) {
     await (engine as any).insert('sys_metadata', {
-      type, name: X, package_id: stored[0], state: stored[1], metadata: JSON.stringify(bodyOf(type, labelOf(stored))), version: 1,
+      type, name: X, package_id: stored[0], state: stored[1], metadata: JSON.stringify(bodyOf(type, labelOf(stored))), version: 1, checksum: checksumOf(stored),
     }, { context: { isSystem: true } });
   }
   await protocol.loadMetaFromDb();
@@ -275,5 +289,123 @@ describe('CONTROL — a name only a disabled package holds hides the environment
         }, 60_000);
       }
     }
+  }
+});
+
+/** hr's own stored item is the overlay layer at hr's address, never the code layer: `code` is what an artifact ships (the read contract). */
+describe('the layered read at hr\'s address reports hr\'s stored item as its overlay alone, in both registration orders', () => {
+  const HELD: ReadonlyArray<readonly [name: string, rows: readonly Stored[]]> = [
+    ['hr\'s row', [[HR, 'active']]],
+    ['the environment\'s row and hr\'s', ACTIVE],
+  ];
+  for (const type of ['dashboard', 'report', 'page']) {
+    for (const [kernel, environmentId] of KERNELS) {
+      for (const [name, rows] of HELD) {
+        for (const disabled of [[], [CRM]]) {
+          for (const order of ORDERS) {
+            it(`${type} · ${kernel} · ${name} · disabled: ${disabled.map(short).join('') || 'none'} · ${order}`, async () => {
+              const p = await compose({ type, environmentId, ships: [[CRM, order]], rows, disabled });
+              // With crm disabled, hr is the one served holder, so the read naming no package reads its address.
+              for (const at of disabled.length > 0 ? [HR, undefined] : [HR]) {
+                const layered = await p.protocol.getMetaItemLayered({ type, name: X, ...(at ? { packageId: at } : {}) }, { withVersion: true });
+                expect([layered.code, layered.overlay?.label, layered.effective?.label], at ?? 'no package').toEqual([null, 'hr active', 'hr active']);
+                expect(layered.overlayVersion).toBe(await p.protocol.receiptVersion(checksumOf([HR, 'active'])));
+              }
+            }, 60_000);
+          }
+        }
+      }
+    }
+  }
+});
+
+/** The `GET /meta/:type/:name` door over a composition's protocol. */
+function httpRead(p: { protocol: any; engine: any }) {
+  const nothing = () => {};
+  const server = { get: nothing, post: nothing, put: nothing, delete: nothing, patch: nothing, use: nothing, listen: async () => {}, close: async () => {} };
+  const rest: any = new RestServer(server as any, p.protocol, { api: { requireAuth: false } } as any, undefined, undefined, undefined, undefined, (async () => p.engine) as any);
+  rest.resolveExecCtx = async () => ({ userId: 'u', isSystem: true, permissions: [], systemPermissions: ['studio.access', 'manage_metadata'], positions: [], roles: [] });
+  rest.registerRoutes();
+  const route = rest.getRoutes().find((r: any) => r.method === 'GET' && r.path === '/api/v1/meta/:type/:name');
+  return async (type: string, query: Row = {}) => {
+    const res: any = { statusCode: 200, body: undefined, header: () => res, setHeader: nothing, write: nothing, end: nothing, send: nothing };
+    res.status = (code: number) => { res.statusCode = code; return res; };
+    res.json = (body: unknown) => { res.body = JSON.parse(JSON.stringify(body)); return res; };
+    await route.handler({ method: 'GET', path: `/api/v1/meta/${type}/${X}`, params: { type, name: X }, query, body: {}, headers: {} }, res);
+    const answered = res.body?.data ?? res.body;
+    return { status: res.statusCode as number, label: (answered?.item ?? answered)?.label, version: answered?.version };
+  };
+}
+
+describe('a sealed type\'s package-less row customizes nothing: the read naming no package serves the shipped item, version null, in both registration orders (epic ruling 6817768147 on #32568)', () => {
+  const SHIPPED = 'shipped by crm';
+  const STORED: ReadonlyArray<readonly [name: string, rows: readonly Stored[], preview: Record<string, string>]> = [
+    ['the environment\'s row', [[null, 'active']], { none: SHIPPED, hr: SHIPPED }],
+    ['the environment\'s row and its draft', [[null, 'active'], [null, 'draft']], { none: ENV_DRAFT, hr: ENV_DRAFT }],
+    ['the environment\'s row and hr\'s draft', [[null, 'active'], [HR, 'draft']], { none: 'hr draft', hr: SHIPPED }],
+  ];
+  const kernelsOf = (type: string) => (type === 'page' || type === 'app' ? KERNELS : KERNELS.slice(0, 1));
+  for (const type of ['page', 'app', 'dataset', 'tool']) {
+    for (const [kernel, environmentId] of kernelsOf(type)) {
+      for (const [name, rows, preview] of STORED) {
+        for (const disabled of [[], [HR]]) {
+          for (const order of ORDERS) {
+            it(`${type} · ${kernel} · ${name} · disabled: ${disabled.map(short).join('') || 'none'} · ${order}`, async () => {
+              const p = await compose({ type, environmentId, ships: [[CRM, order]], rows, disabled });
+              const served = await p.protocol.getMetaItem({ type, name: X });
+              expect([served.item.label, served.item._packageId, served.version]).toEqual([SHIPPED, CRM, null]);
+              expect((await p.protocol.getMetaItemForExecution({ type, name: X })).item.label).toBe(SHIPPED);
+              const previewed = preview[disabled.length > 0 ? 'hr' : 'none'];
+              expect(await p.preview()).toBe(previewed);
+              // Over HTTP: the same item, and no version of the declined row (the cached branch publishes none).
+              const http = httpRead(p);
+              const read = await http(type);
+              expect([read.status, read.label, read.version ?? null]).toEqual([200, SHIPPED, null]);
+              expect((await http(type, { preview: 'draft' })).label).toBe(previewed);
+              // The row the answer leaves out is still removable, and a save is refused as it was.
+              await expect(p.protocol.saveMetaItem({ type, name: X, mode: 'publish', item: bodyOf(type, 'saved'), parentVersion: served.version }))
+                .rejects.toMatchObject({ code: 'NOT_OVERRIDABLE', status: 403 });
+              await p.protocol.deleteMetaItem({ type, name: X });
+              expect(await p.engine.find('sys_metadata', { where: { name: X, state: 'active' } })).toEqual([]);
+            }, 60_000);
+          }
+        }
+      }
+    }
+  }
+
+  for (const type of ['page', 'app']) {
+    for (const [kernel, environmentId] of KERNELS) {
+      for (const order of ORDERS) {
+        it(`CONTROL ${type} · ${kernel} · crm disabled · ${order}: the name is withheld, never the environment's row`, async () => {
+          const p = await compose({ type, environmentId, ships: [[CRM, order]], rows: [[null, 'active']], disabled: [CRM] });
+          expect([await p.read(), await p.preview()]).toEqual(['none', 'none']);
+        }, 60_000);
+
+        it(`CONTROL ${type} · ${kernel} · crm stores a row of its own beside the environment's · ${order}: that row, with its version`, async () => {
+          const p = await compose({ type, environmentId, ships: [[CRM, order]], rows: [[null, 'active'], [CRM, 'active']] });
+          const served = await p.protocol.getMetaItem({ type, name: X });
+          expect([served.item.label, served.version]).toEqual(['crm active', await p.protocol.receiptVersion(checksumOf([CRM, 'active']))]);
+        }, 60_000);
+
+        for (const opsOrder of ORDERS) {
+          it(`CONTROL ${type} · ${kernel} · crm (${order}) and ops (${opsOrder}) ship it: 409 naming both; one disabled, the other's`, async () => {
+            const p = await compose({ type, environmentId, ships: [[CRM, order], [OPS, opsOrder]], rows: [[null, 'active']] });
+            expect(await p.read()).toBe('RESOURCE_CONFLICT 409 crm ops');
+            p.engine.registry.disablePackage(OPS);
+            const served = await p.protocol.getMetaItem({ type, name: X });
+            expect([served.item.label, served.version]).toEqual([SHIPPED, null]);
+          }, 60_000);
+        }
+      }
+    }
+  }
+
+  for (const order of ORDERS) {
+    it(`CONTROL dashboard · ${order}: an overlay type's package-less row stays the shipper's customization, with its version`, async () => {
+      const p = await compose({ type: 'dashboard', environmentId: 'env_qa', ships: [[CRM, order]], rows: [[null, 'active']] });
+      const served = await p.protocol.getMetaItem({ type: 'dashboard', name: X });
+      expect([served.item.label, served.version]).toEqual([ENV, await p.protocol.receiptVersion(checksumOf([null, 'active']))]);
+    }, 60_000);
   }
 });
