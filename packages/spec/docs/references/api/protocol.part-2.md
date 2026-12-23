@@ -861,6 +861,7 @@ Install package response
 | **updatedAt** | `string` | ✅ | Last update timestamp (ISO 8601) |
 | **metadata** | `Record<string, any>` | optional | Conversation metadata |
 | **packageId** | `string` | optional | The package id of the app the conversation was started in, as the create recorded it (`CreateAiConversationRequestSchema.packageId`). Absent when no app was recorded: the create named none, or named a package that ships no app the creating caller could see, which the server drops without an error. Never null. It labels the owner's own conversations for the per-app list (`ListAiConversationsRequestSchema.packageId`); it grants no access and is not read as the app a chat turn runs in. |
+| **conversationWindow** | `{ firstMessageId: string }` | optional | From which message on the assistant sees this conversation directly (`ConversationWindowSchema`), as the newest turn that ran left it: the same shape as the streamed `data-conversation-window` part, with the id of the stored row in `messages`, so a reloaded conversation can still mark the start. A server that sends it puts a string `id` on every row of `messages`. Absent when that turn cut nothing, and from a server that does not report the window. Never null. A request that ran nothing does not change it. Declared for the read by id (`GET /api/v1/ai/conversations/:id`) only: the other conversation routes leave it out, and a missing key there says nothing about the window. |
 
 
 ---

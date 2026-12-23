@@ -230,7 +230,7 @@ describe('object-master-detail-form — `title` / `submitText` / `cancelText` ar
 
     expect((await submitButton()).textContent).toBe('Save PO');
     expect((await cancelButton()).textContent).toBe('Discard');
-    expect(await saveEdit(container, ds)).toEqual(['PO已保存']);
+    expect(await saveEdit(container, ds)).toEqual(['PO 已保存']);
   });
 
   it('CONTROL: with nothing authored, the zh pack\'s defaults show (objectui#11039)', async () => {

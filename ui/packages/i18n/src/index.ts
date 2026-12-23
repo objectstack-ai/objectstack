@@ -38,6 +38,7 @@ export {
   getDirection,
   getAvailableLanguages,
   pickInitialLanguage,
+  interpolateNames,
   type I18nConfig,
   type TranslationKeys,
 } from './i18n.js';

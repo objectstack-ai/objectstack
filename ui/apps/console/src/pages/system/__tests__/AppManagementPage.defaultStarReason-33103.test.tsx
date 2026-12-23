@@ -22,7 +22,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
-import { I18nProvider } from '@object-ui/i18n';
+import { I18nProvider, interpolateNames } from '@object-ui/i18n';
 import { builtInLocales } from '@object-ui/i18n/locales';
 
 const { saveItem, deleteItem, refresh, apps } = vi.hoisted(() => ({
@@ -69,7 +69,7 @@ function renderPage(language: 'en' | 'zh' = 'en') {
 
 /** The star of the named app, found by its accessible name in that pack. */
 function star(pack: { appManagement: { setDefaultNamed: string } }, name: string): HTMLButtonElement {
-  const label = pack.appManagement.setDefaultNamed.replace('{{name}}', name);
+  const label = interpolateNames(pack.appManagement.setDefaultNamed, { name });
   return screen.getByRole('button', { name: label }) as HTMLButtonElement;
 }
 
