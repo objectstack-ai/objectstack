@@ -94,6 +94,7 @@ describe('ConditionChipRow — focus after a filter goes away (objectstack#43935
     expect(label('due')).toHaveClass('focus-visible:outline-none');
     expect(screen.getByTestId('filter-chip-due')).toHaveClass(
       'has-[[data-filter-stop]:focus-visible]:ring-2',
+      'has-[[data-filter-stop]:focus-visible]:ring-inset',
       'has-[[data-filter-stop]:focus-visible]:ring-ring',
     );
   });
