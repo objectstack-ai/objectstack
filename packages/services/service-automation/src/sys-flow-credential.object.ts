@@ -16,13 +16,15 @@ import { ObjectSchema, Field } from '@objectstack/spec/data';
  * one class of reads; this object removes the class: the metadata save door
  * moves every explicit value here and stores the definition without it.
  *
- * One row per credential POSITION of one flow in one lifecycle state:
- * `(flow_name, state, node_id, credential_key)`. `node_id` because a flow's
+ * One row per credential POSITION of one flow of one package in one lifecycle
+ * state: `(flow_package, flow_name, state, node_id, credential_key)`. The
+ * package because two packages may each hold a flow of one name (ADR-0150 D4),
+ * and a credential belongs to one of them. `node_id` because a flow's
  * node ids are one space across every region (the carry-forward walks them the
  * same way), and `state` because a DRAFT save must not rotate the live hook —
  * a draft's row is promoted when the draft is published. The unique index
- * keys on `position`, a fixed-width digest of the `(node_id, credential_key)`
- * pair, because a node id is author text with no declared bound and an index
+ * keys on `position`, a fixed-width digest of the package, the node id and the
+ * credential key, because a node id is author text with no declared bound and an index
  * key must have one (MySQL refuses an unbounded keyed column).
  *
  * `value` is `type: 'secret'` — the #7799 seam, unchanged: the engine encrypts
@@ -30,8 +32,13 @@ import { ObjectSchema, Field } from '@objectstack/spec/data';
  * provider), masks it on every read path, and only the privileged
  * `resolveSecretField()` dereferences it, at verification and execution time.
  *
- * Env-wide, like the engine's flow map, which keys flows by bare name: every
- * metadata row is env-wide (ADR-0131 D6), a flow's stored rows included.
+ * A row an earlier release wrote has a digest without the package. The first
+ * boot of this rule gives it to the one package that holds the name; where two
+ * do, whose it is cannot be told, and it serves neither until its author saves
+ * it again (`flow-credential-channel.ts`).
+ *
+ * Env-wide: every metadata row is env-wide (ADR-0131 D6), a flow's stored rows
+ * included.
  *
  * Writers: the automation plugin's credential channel (the metadata save door,
  * the publish promotion, a delete, the one-time migration), under a system
@@ -72,12 +79,13 @@ export const SysFlowCredential = ObjectSchema.create({
       description: 'The machine name of the flow this credential belongs to.',
     }),
 
-    // [ADR-0150 D8 row R9] The package that holds the flow `flow_name` names,
-    // beside the name (ADR-0126 §4). Backfilled at boot from the flow's one
-    // package holder (`stored-reference-package-backfill.ts`); empty for an
-    // environment-authored flow and for a name no single package holds.
-    // Nothing reads it yet, no writer stamps it, and the unique key is
-    // unchanged. Width: the package-id class (`sys_metadata.package_id`).
+    // [ADR-0150 D8 row R9] The package whose flow this credential is, beside
+    // the name (ADR-0126 §4). The channel stamps it at every write; a row of an
+    // earlier release is backfilled at boot from the flow's one package holder
+    // (`stored-reference-package-backfill.ts`), except one whose owner cannot
+    // be told. Empty for an environment-authored flow. ⛔ Not proof of the owner
+    // on its own: `position` says whether this rule wrote the row. Width: the
+    // package-id class (`sys_metadata.package_id`).
     flow_package: Field.text({
       label: 'Flow Package',
       required: false,
@@ -116,7 +124,7 @@ export const SysFlowCredential = ObjectSchema.create({
       readonly: true,
       // The producer is the channel: a SHA-256 hex digest, 64 characters.
       maxLength: 64,
-      description: 'SHA-256 of the (node id, credential key) pair, computed by the channel — the bounded key the unique index carries.',
+      description: 'SHA-256 of the app, node id and credential key, computed by the channel — the bounded key the unique index carries.',
     }),
 
     value: Field.secret({
@@ -135,7 +143,7 @@ export const SysFlowCredential = ObjectSchema.create({
   },
 
   indexes: [
-    // One credential per position per state — the channel's upsert key.
+    // One credential per position per state; `position` carries the package.
     { fields: ['flow_name', 'state', 'position'], unique: 'global' },
   ],
 

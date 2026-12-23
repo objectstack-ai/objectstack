@@ -4963,7 +4963,7 @@ ComponentRegistry.register('form',
                   variant="outline"
                   onClick={handleCancel}
                   disabled={isSubmitting || disabled}
-                  className="w-full sm:w-auto"
+                  className="w-full sm:w-auto min-h-[44px] sm:min-h-0"
                 >
                   {/* `??`, not `||`: an authored `cancelLabel: ''` is an
                       explicit choice (an icon-only / deliberately blank
@@ -4976,7 +4976,7 @@ ComponentRegistry.register('form',
                   type="reset"
                   variant="outline"
                   disabled={isSubmitting || disabled}
-                  className="w-full sm:w-auto"
+                  className="w-full sm:w-auto min-h-[44px] sm:min-h-0"
                 >
                   {resetLabel ?? t('common.reset')}
                 </Button>
@@ -4985,7 +4985,7 @@ ComponentRegistry.register('form',
               <Button
                 type="submit"
                 disabled={isSubmitting || disabled}
-                className="w-full sm:w-auto"
+                className="w-full sm:w-auto min-h-[44px] sm:min-h-0"
               >
                 {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                 {submitLabel ?? t('common.submit')}

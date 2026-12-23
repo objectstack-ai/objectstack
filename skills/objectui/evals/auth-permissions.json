@@ -4,14 +4,14 @@
     {
       "id": 1,
       "prompt": "Add login authentication to my ObjectUI app. I need a login page, route protection, and the user's role to control which dashboard cards are visible via schema expressions.",
-      "expected_output": "Provides AuthProvider setup, LoginForm usage, AuthGuard for routes, and pattern for injecting user role into SchemaRendererProvider dataSource for expression-based visibility.",
+      "expected_output": "Provides AuthProvider setup, LoginForm usage, AuthGuard for routes, and the host publishing the user's role through PredicateScopeProvider (never through SchemaRendererProvider's dataSource, which publishes no expression root) for expression-based visibility.",
       "files": [],
       "assertions": {
         "must_contain": [
           "AuthProvider",
           "AuthGuard",
           "LoginForm",
-          "SchemaRendererProvider",
+          "PredicateScopeProvider",
           "role"
         ],
         "must_not_contain": [
