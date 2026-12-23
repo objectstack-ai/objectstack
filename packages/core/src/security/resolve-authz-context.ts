@@ -1303,12 +1303,9 @@ const PRINCIPAL_FIRST_READ_ROWS = { sys_member: 200, sys_user_position: 200, sys
  * assignments or permission-set grants §3 to §6 resolve from — given the
  * `first` read of them, bounded by {@link PRINCIPAL_FIRST_READ_ROWS}.
  *
- * A principal under the bound issues that one read. A read that came back AT
- * it is a first page, not the holding, and is read again to completion: a held
- * row can narrow as well as grant (a membership of the external population
- * withholds the baseline, a set's field row or row policy restricts what
- * another set opens), so a list cut short could answer with more than the
- * principal holds.
+ * Every row a principal holds counts, and a list that cannot be read to its end
+ * is refused. A principal under the bound issues that one read. A read that came
+ * back AT it is a first page, and is read again to completion.
  */
 async function completePrincipalRows(
   ql: any,

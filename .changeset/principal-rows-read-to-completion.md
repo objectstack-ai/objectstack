@@ -7,4 +7,4 @@ fix(core): a signed-in user's memberships, positions and permission-set grants a
 Clause-②: no
 Metadata-protocol: none
 
-The first read of each is bounded: 200 memberships, 200 position assignments, 100 permission-set grants. A user at or over a bound was answered from that first page alone. The rest is now read as well, in id order. When it cannot be read, the request is refused as "permissions unavailable" rather than answered from part of the list. A user under every bound, which is the ordinary case, costs no additional read.
+Every membership, position assignment and permission-set grant a user holds counts. The rows are read to the end, in id order after a first read of 200, 200 and 100. When they cannot be read to the end, the request is refused with the existing 503, because its permissions could not be determined. A user under every one of those numbers, which is the ordinary case, costs no additional read.

@@ -132,11 +132,11 @@
  * added or dropped, and every `grants` envelope is byte-identical. Every
  * fixture resolves one leg sooner: the ledger no longer waits on wave 1.
  *
- * ⚠️ A ninth recorded move (a held row can narrow as well as grant, so a list
- * cut short could answer with more than the principal holds): a read of the
- * principal's OWN memberships, position assignments or permission-set grants
- * that comes back AT its bound (200 / 200 / 100) is a first page, and is read
- * to completion. ONE golden moved, `read-limits-truncate`, whose 205
+ * ⚠️ A ninth recorded move (every row a person holds counts; a list that cannot
+ * be read to its end is refused): a read of the principal's OWN memberships,
+ * position assignments or permission-set grants that comes back AT its bound
+ * (200 / 200 / 100) is a first page, and is read to completion. ONE golden
+ * moved, `read-limits-truncate`, whose 205
  * memberships came back at the bound: `grants.accessible_org_ids` gains the
  * five the bound cut (`org_0200` … `org_0204`), and `queries` gains the
  * completion read (`sys_member {user_id}`, limit 1,000), a leg of its own

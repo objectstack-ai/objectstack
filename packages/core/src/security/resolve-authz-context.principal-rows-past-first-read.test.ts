@@ -5,10 +5,8 @@
  * read to completion, however many it holds.
  *
  * Each first read is bounded (200 / 200 / 100). A read that comes back AT its
- * bound is a first page: the rest is read in id order. A list cut short there
- * could answer with MORE than the principal holds, because a held row narrows
- * as well as grants — the membership of the external population, which withholds
- * the `everyone` baseline, is the one pinned here.
+ * bound is a first page: the rest is read in id order. Every row a person holds
+ * counts; a list that cannot be read to its end is refused.
  *
  * The rows that matter are inserted last, so an unordered bounded read never
  * returns them.
