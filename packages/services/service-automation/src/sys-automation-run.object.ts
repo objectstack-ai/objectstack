@@ -21,7 +21,10 @@ import { F } from '@objectstack/spec';
  * subject to retention (#2585, ADR-0057 posture): a write-time per-flow cap
  * (default 100) plus a periodic age sweep (default 30 days) — see
  * `ObjectStoreSuspendedRunStore` / `AutomationServicePluginOptions`. Paused
- * rows are live resumable state and are never pruned. `correlation` ties back
+ * rows are live resumable state and are never pruned. While a run that a
+ * `subflow` node called is being resumed, a `running` row marks it (id =
+ * `adv_`-prefixed, `correlation` = `advancing:<runId>`): no run of its own,
+ * written and removed by the resume (./called-run-mark.ts). `correlation` ties back
  * to the pausing node's external state (e.g. `sys_approval_request.id`,
  * mirrored by `sys_approval_request.flow_run_id`).
  *
