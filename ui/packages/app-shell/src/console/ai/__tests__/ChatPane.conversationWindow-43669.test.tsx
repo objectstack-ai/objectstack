@@ -19,7 +19,7 @@ import '@testing-library/jest-dom/vitest';
 // here so collection pays that transform, not a clocked case (check-test-source-alias).
 import '@object-ui/plugin-grid';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import React from 'react';
 import { CONVERSATION_WINDOW_PART_TYPE, ConversationWindowSchema, TURN_END_PART_TYPE } from '@objectstack/spec/ai';
@@ -42,6 +42,7 @@ import {
   purgeChatCaches,
   toUIMessages,
   useChatConversation,
+  useConversationRead,
 } from '../../../hooks/useChatConversation';
 
 window.matchMedia = ((query: string) => ({
@@ -120,7 +121,10 @@ afterEach(() => {
 function Host({ scope = 'ask' }: { scope?: string }) {
   const conversation = useChatConversation({ userId: 'u1', scope, apiBase: BASE, activeId: 'conv-1' });
   const pending = React.useRef(null);
+  const read = useConversationRead(conversation.conversationId);
   return (
+    <>
+    <output data-testid="read-at">{read?.readAt}</output>
     <ChatPane
       key={conversation.conversationId ?? 'pending'}
       agents={AGENTS}
@@ -135,6 +139,7 @@ function Host({ scope = 'ask' }: { scope?: string }) {
       onSent={vi.fn()}
       onShare={vi.fn()}
     />
+    </>
   );
 }
 const page = (scope?: string) => (
@@ -160,13 +165,16 @@ async function ask(words: string, answer = 'Third answer') {
   await screen.findByText(answer);
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Stop response' })).toBeNull());
 }
-/** Press Stop on the running turn, and wait until the first look at the store is in. */
-async function stopAndLook() {
-  const before = reads;
+/** Do what makes the page read the conversation again, and wait until the chat has that read. */
+async function untilRead(cause: () => unknown) {
+  const before = screen.getByTestId('read-at').textContent;
+  await cause();
+  await waitFor(() => expect(screen.getByTestId('read-at').textContent).not.toBe(before));
+}
+/** Press Stop on the running turn, which looks at the store at once. */
+async function stop() {
   fireEvent.click(await screen.findByRole('button', { name: 'Stop response' }));
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Stop response' })).toBeNull());
-  await waitFor(() => expect(reads).toBe(before + 1));
-  await act(async () => { await new Promise((done) => setTimeout(done, 20)); });
 }
 /** The words under the line; null with no line. More than one line fails. */
 function under(): string | null {
@@ -345,13 +353,11 @@ describe('a read whose store is behind the stream (objectstack#43669)', () => {
     askOnly('Third question');
     await screen.findByText('Third ans');
     expect(under()).toContain('Second answer');
-    await stopAndLook();
+    await untilRead(stop);
     expect(under()).toContain('Second answer');
     // The person's message is stored first; the turn's end is not there yet.
     store.messages = [...ROWS, { id: 'r9', role: 'user', content: 'Third question', turnId: sent.turnId }];
-    view.rerender(page('ask:other'));
-    await waitFor(() => expect(reads).toBe(3));
-    await act(async () => { await new Promise((done) => setTimeout(done, 20)); });
+    await untilRead(() => view.rerender(page('ask:other')));
     expect(under()).toContain('Second answer');
     // Now it is, on the person's own message, and beside it the turn's window.
     store = {
@@ -372,7 +378,7 @@ describe('a read whose store is behind the stream (objectstack#43669)', () => {
     });
     askOnly('Third question');
     await screen.findByText('Third ans');
-    await stopAndLook();
+    await untilRead(stop);
     if (words === null) expect(under()).toBeNull();
     else expect(under()).toContain(words);
   });
@@ -383,7 +389,7 @@ describe('a read whose store is behind the stream (objectstack#43669)', () => {
     cutting();
     askOnly('Third question');
     await screen.findByText('Third ans');
-    await stopAndLook();
+    await untilRead(stop);
     expect(under()).toContain('Second answer');
     turn = ({ turnId }) => ({ parts: [windowPart('r2'), ...text('Fourth answer'), turnEnd(turnId)] });
     await ask('Fourth question', 'Fourth answer');
