@@ -40,6 +40,7 @@ import { useAdapter } from '@object-ui/react';
 import {
   DATE_RANGE_PRESETS,
   DATE_RANGE_PRESET_MACRO_WINDOWS,
+  isDateMacroToken,
   isDateRangePresetName,
   referenceTargetOf,
 } from '@objectstack/spec/browser-safe';
@@ -501,10 +502,19 @@ function datePresetOf(range: DateWindow['dateRange']): string | undefined {
   });
 }
 
+/** `last_week_start` as "Start of last week" and `tomorrow` as "Tomorrow", the `en` pack's own words. */
+function boundWordsEn(token: string): string {
+  const [, period = 'this', unit, edge] = /^(?:(last|next)_)?([a-z]+)_(start|end)$/.exec(token) ?? [];
+  if (!unit) return token.charAt(0).toUpperCase() + token.slice(1);
+  return `${edge === 'start' ? 'Start' : 'End'} of ${period} ${unit}`;
+}
+
 /**
- * A date in the words the dashboard's date filter uses: a preset by its name,
- * and a bound, where `{today}` and `{yesterday}` read as the presets of the
- * same name and any other value is drawn as sent.
+ * A date in words: a preset by its name, as the dashboard's date filter draws
+ * it, and a bound. `{today}` and `{yesterday}` read as the presets of the same
+ * name, and every other fixed date token (`{quarter_start}`) has a whole phrase
+ * of its own in each locale pack. A parameterised token (`{7_days_ago}`) and
+ * any other value are drawn as sent.
  */
 function useDateWords(): { preset: (name: string) => string; bound: (value: string) => string } {
   const tt = useSafeTranslate();
@@ -515,7 +525,11 @@ function useDateWords(): { preset: (name: string) => string; bound: (value: stri
   };
   const bound = (value: string): string => {
     const token = /^\$?\{(\w+)\}$/.exec(value)?.[1];
-    return isDateRangePresetName(token) ? preset(token) : value;
+    if (isDateRangePresetName(token)) return preset(token);
+    if (!token || /^\d/.test(token) || !isDateMacroToken(token)) return value;
+    // `{current_week_start}` and `{week_start}` are one token, so they share one key.
+    const key = token.replace(/^current_/, '');
+    return tt(`dashboard.filters.bound.${key}`, boundWordsEn(key));
   };
   return { preset, bound };
 }

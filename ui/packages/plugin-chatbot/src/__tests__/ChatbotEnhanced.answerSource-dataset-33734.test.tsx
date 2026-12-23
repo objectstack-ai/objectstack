@@ -16,7 +16,7 @@ import '@testing-library/jest-dom/vitest';
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { I18nProvider, en } from '@object-ui/i18n';
-import { DATE_RANGE_PRESETS } from '@objectstack/spec/data';
+import { DATE_MACRO_TOKENS, DATE_RANGE_PRESETS } from '@objectstack/spec/data';
 import { ChatbotEnhanced } from '../ChatbotEnhanced';
 import { DatasetProvenanceSchema, ObjectQuerySourceSchema, QUERY_DATASET_TOOL_NAME, QueryDatasetOutputSchema } from '@objectstack/spec/ai';
 import { detectAnswerSource, uiMessageToChatMessage } from '../mapMessages';
@@ -464,22 +464,24 @@ describe('objectstack#43411 — a metric answer states its row scope and its dat
 
     // `F` stands for the field: its label in a metric answer, its name in an object query.
     it.each([
-      ['the bounds of no preset', { closed_on: QUARTER_TO_DATE }, ['F Between {quarter_start} – Today'], ['F 介于 {quarter_start} – 今天']],
+      ['the bounds of no preset', { closed_on: QUARTER_TO_DATE }, ['F Between Start of this quarter – Today'], ['F 介于 本季度初 – 今天']],
       ['the bounds of a preset', { closed_on: { $gte: '{quarter_start}', $lte: '{quarter_end}' } }, ['F This quarter'], ['F 本季度']],
       ['a preset, spelled the long way and upper bound first', { closed_on: { $lte: '{current_month_end}', $gte: '{current_month_start}' } }, ['F This month'], ['F 本月']],
       ['one day', { closed_on: { $gte: '{today}', $lte: '{today}' } }, ['F Today'], ['F 今天']],
+      ['month to date', { closed_on: { $gte: '{month_start}', $lte: '{today}' } }, ['F Between Start of this month – Today'], ['F 介于 本月初 – 今天']],
+      ['year to date', { closed_on: { $gte: '{year_start}', $lte: '{today}' } }, ['F Between Start of this year – Today'], ['F 介于 今年年初 – 今天']],
       ['two dates', { closed_on: { $gte: '2026-07-01', $lte: '2026-09-30' } }, ['F Between 2026-07-01 – 2026-09-30'], ['F 介于 2026-07-01 – 2026-09-30']],
       [
         'an upper bound that is not included is two conditions, never a range or a preset',
         { closed_on: { $gte: '{quarter_start}', $lt: '{next_quarter_start}' } },
-        ['F Greater than or equal {quarter_start}', 'AND F Less than {next_quarter_start}'],
-        ['F 大于或等于 {quarter_start}', '且 F 小于 {next_quarter_start}'],
+        ['F Greater than or equal Start of this quarter', 'AND F Less than Start of next quarter'],
+        ['F 大于或等于 本季度初', '且 F 小于 下季度初'],
       ],
       [
         'the bounds of a preset with `$lt` are not that preset',
         { closed_on: { $gte: '{quarter_start}', $lt: '{quarter_end}' } },
-        ['F Greater than or equal {quarter_start}', 'AND F Less than {quarter_end}'],
-        ['F 大于或等于 {quarter_start}', '且 F 小于 {quarter_end}'],
+        ['F Greater than or equal Start of this quarter', 'AND F Less than End of this quarter'],
+        ['F 大于或等于 本季度初', '且 F 小于 本季度末'],
       ],
       [
         '`$gt` with `$lt`',
@@ -490,20 +492,20 @@ describe('objectstack#43411 — a metric answer states its row scope and its dat
       [
         'three operators',
         { closed_on: { ...QUARTER_TO_DATE, $ne: '{yesterday}' } },
-        ['F Between {quarter_start} – Today', 'AND F Does not equal Yesterday'],
-        ['F 介于 {quarter_start} – 今天', '且 F 不等于 昨天'],
+        ['F Between Start of this quarter – Today', 'AND F Does not equal Yesterday'],
+        ['F 介于 本季度初 – 今天', '且 F 不等于 昨天'],
       ],
       [
         'beside another condition',
         { stage: 'open', closed_on: QUARTER_TO_DATE },
-        ['stage Equals open', 'AND F Between {quarter_start} – Today'],
-        ['stage 等于 open', '且 F 介于 {quarter_start} – 今天'],
+        ['stage Equals open', 'AND F Between Start of this quarter – Today'],
+        ['stage 等于 open', '且 F 介于 本季度初 – 今天'],
       ],
       [
         'inside an `$or`, where the pair is one range',
         { $or: [{ closed_on: QUARTER_TO_DATE }, { stage: 'open' }] },
-        ['F Between {quarter_start} – Today', 'OR stage Equals open'],
-        ['F 介于 {quarter_start} – 今天', '或 stage 等于 open'],
+        ['F Between Start of this quarter – Today', 'OR stage Equals open'],
+        ['F 介于 本季度初 – 今天', '或 stage 等于 open'],
       ],
       [
         'inside an `$and`',
@@ -545,6 +547,53 @@ describe('objectstack#43411 — a metric answer states its row scope and its dat
       ['a `$not` around the pair', { $not: { closed_on: QUARTER_TO_DATE } }],
     ])('CONTROL: %s is shown as sent', async (_case, filter) => {
       expect(servedOf(await section({ runtimeFilter: filter, filterFields: [CLOSED_ON] }))).toBe(JSON.stringify(filter));
+    });
+  });
+
+  /**
+   * objectstack#44206 — a bound that is a fixed date token reads in the words
+   * of `dashboard.filters.bound`, wherever a bound is drawn: a filter of either
+   * kind of answer, `$between`, and a metric answer's date window.
+   */
+  describe('objectstack#44206 — a date token alone reads in words', () => {
+    const CLOSED_ON = { name: 'closed_on', label: 'Close date' };
+    const words = (el: HTMLElement) => within(el).getByRole('listitem').textContent;
+
+    it.each([
+      ['quarter to date', ['{quarter_start}', '{today}'], 'Start of this quarter – Today', '本季度初 – 今天'],
+      ['month to date, spelled the long way', ['{current_month_start}', '{today}'], 'Start of this month – Today', '本月初 – 今天'],
+      ['year to date', ['{year_start}', '{today}'], 'Start of this year – Today', '今年年初 – 今天'],
+      ['tomorrow to the end of next week', ['{tomorrow}', '{next_week_end}'], 'Tomorrow – End of next week', '明天 – 下周最后一天'],
+      ['from the start of last year until now', ['{last_year_start}', '{now}'], 'Start of last year – Now', '去年年初 – 现在'],
+    ])('%s, as a date window and as `$between`', async (_case, bounds, en, zh) => {
+      for (const [language, text] of [['en', `Close date Between ${en}`], ['zh', `Close date 介于 ${zh}`]] as const) {
+        const asWindow = await section({ dateRanges: [{ ...CLOSED_ON, dateRange: bounds }] }, language);
+        await waitFor(() => expect(words(within(asWindow).getByTestId('answer-source-date-ranges'))).toBe(text));
+        cleanup();
+        const asFilter = await section({ runtimeFilter: { closed_on: { $between: bounds } }, filterFields: [CLOSED_ON] }, language);
+        await waitFor(() => expect(words(within(asFilter).getByTestId('answer-source-filter'))).toBe(text));
+        cleanup();
+      }
+    });
+
+    it.each(['{7_days_ago}', '{current_today}', '{current_iso_week}', '{fiscal_year_start}', '{constructor}', 'quarter_start'])(
+      'CONTROL: %s is no fixed date token and stays as sent',
+      async (value) => {
+        const el = await section({ runtimeFilter: { closed_on: value }, filterFields: [CLOSED_ON] });
+        expect(words(within(el).getByTestId('answer-source-filter'))).toBe(`Close date Equals ${value}`);
+      },
+    );
+
+    it('with no locale provider, every fixed token reads in the `en` pack\'s words', () => {
+      const { range, bound } = en.dashboard.filters as unknown as Record<'range' | 'bound', Record<string, string>>;
+      for (const token of DATE_MACRO_TOKENS) {
+        const source = { object: 'crm_opportunity', filter: { closed_on: `{${token}}` }, scope: 'all_records', line: 'Read the matching records' };
+        renderTurn([toolPart('t1', 'query_records', wrapped({ source }))]);
+        openBlock();
+        const expected = range[token] ?? bound[token.replace(/^current_/, '')];
+        expect(words(screen.getByTestId('answer-source-filter')), token).toBe(`closed_on Equals ${expected}`);
+        cleanup();
+      }
     });
   });
 });
