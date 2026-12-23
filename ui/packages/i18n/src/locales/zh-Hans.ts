@@ -964,6 +964,7 @@ const zh = {
     loadErrorUnknownFieldMessage: '该视图的查询引用了字段“{{field}}”,但{{object}}没有这个字段。清除筛选条件通常即可恢复;如果视图本身就是这样保存的,需要管理员修正。',
     loadErrorApiDisabledTitle: '该对象未开放 API 访问',
     loadErrorApiDisabledMessage: '此页面无法加载记录,因为该对象未通过 API 开放。这是对象自身的设置,而不是权限问题 —— 需要管理员为其启用 API 访问,此页面才能正常工作。',
+    refreshFailed: '无法刷新这些记录，显示的内容可能不是最新的。',
     retry: '重试',
     managedBy: {
       system: {

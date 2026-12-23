@@ -964,6 +964,7 @@ const zhHant = {
     loadErrorUnknownFieldMessage: '該檢視的查詢引用了欄位“{{field}}”,但{{object}}沒有這個欄位。清除篩選條件通常即可恢復;如果檢視本身就是這樣儲存的,需要管理員修正。',
     loadErrorApiDisabledTitle: '該物件未開放 API 訪問',
     loadErrorApiDisabledMessage: '此頁面無法載入記錄,因為該物件未通過 API 開放。這是物件自身的設定,而不是權限問題 —— 需要管理員為其啟用 API 訪問,此頁面才能正常工作。',
+    refreshFailed: '無法重新整理這些記錄，顯示的內容可能不是最新的。',
     retry: '重試',
     managedBy: {
       system: {

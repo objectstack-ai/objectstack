@@ -918,6 +918,7 @@ const pt = {
     loadErrorUnknownFieldMessage: "A consulta desta visualização cita o campo “{{field}}”, que {{object}} não tem. Limpar os filtros costuma resolver; se a visualização estiver salva assim, um administrador precisa corrigi-la.",
     loadErrorApiDisabledTitle: "Este objeto não está disponível pela API",
     loadErrorApiDisabledMessage: "Esta página não consegue carregar seus registros porque o objeto não está exposto pela API. Isso é uma configuração do próprio objeto, não uma permissão — um administrador precisa habilitar o acesso via API para que esta página funcione.",
+    refreshFailed: 'Não foi possível atualizar estes registros. Eles podem estar desatualizados.',
     retry: "Tentar novamente",
     managedBy: {
       system: {
