@@ -536,7 +536,7 @@ function PreflightPanel({ preflight, view }: { preflight: DeclaredPreflight | un
   return (
     <section
       className={cn(
-        'grid gap-2 rounded-md border p-3',
+        'grid grid-cols-1 gap-2 rounded-md border p-3',
         problem ? 'border-destructive/50 bg-destructive/10' : 'bg-muted/40',
       )}
       data-testid="action-preflight-panel"
@@ -556,7 +556,7 @@ function PreflightPanel({ preflight, view }: { preflight: DeclaredPreflight | un
         </p>
       )}
       {problem && (
-        <div role="alert" className="grid gap-1 text-xs text-destructive">
+        <div role="alert" className="grid grid-cols-1 gap-1 text-xs text-destructive">
           <p>{t(PREFLIGHT_PROBLEM_KEYS[view.status])}</p>
           {/* The technical reason is its own node, verbatim in every locale:
               it names a URL, a path or the spec's refusal. */}
@@ -622,10 +622,10 @@ function CarryOverParam({
 }) {
   const text = carryOverDisplayText(value);
   return (
-    <div className="grid gap-2" data-testid={`param-carry-over-${name}`}>
+    <div className="grid grid-cols-1 gap-2" data-testid={`param-carry-over-${name}`}>
       <Collapsible className="rounded-md border bg-muted/40">
         <CollapsibleTrigger className="group flex w-full items-center justify-between gap-2 rounded-md px-3 py-2 text-left text-sm font-medium">
-          <span>
+          <span className="min-w-0">
             {label}
             {required && <span className="text-destructive ml-1" aria-hidden="true">*</span>}
           </span>
@@ -1041,10 +1041,15 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
     }}>
       {/* Bounded (objectui#12080): a flex column at most 90vh tall, in which
           only the body below can give up height (`min-h-0`) and scroll, so the
-          header and the footer always stay on screen. */}
+          header and the footer always stay on screen.
+          `break-words`, inherited by everything here, breaks a word too long
+          for its line, such as an address in a help text (objectstack#43776).
+          It needs a column that a word cannot widen, hence `grid-cols-1` on
+          every grid of this dialog: a grid with no declared column is as wide
+          as its longest word. */}
       <DialogContent
         ref={returnFocus.contentRef}
-        className={cn('flex max-h-[90vh] flex-col', isLongList && `sm:max-w-3xl ${DIALOG_VIEWPORT_GUTTER}`)}
+        className={cn('flex max-h-[90vh] flex-col break-words', isLongList && `sm:max-w-3xl ${DIALOG_VIEWPORT_GUTTER}`)}
         onOpenAutoFocus={initialFocus.onOpenAutoFocus}
         onCloseAutoFocus={(event) => {
           initialFocus.onCloseAutoFocus(event);
@@ -1068,7 +1073,7 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
             the dialog's edges, so the scrollbar sits on the border and a
             control's focus ring is not clipped at the sides. */}
         <div
-          className={cn('-mx-6 grid min-h-0 flex-1 gap-4 overflow-y-auto px-6 py-4', isLongList && 'sm:grid-cols-2')}
+          className={cn('-mx-6 grid min-h-0 flex-1 grid-cols-1 gap-4 overflow-y-auto px-6 py-4', isLongList && 'sm:grid-cols-2')}
           data-testid="action-param-body"
         >
           {/* The declared read first, then any host chrome (objectstack#31808). */}
@@ -1092,12 +1097,12 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
             // fell back to (`6cc910b6d`).
             if (rawParam.unresolvedField) {
               return (
-                <div key={param.name} className="grid gap-2">
+                <div key={param.name} className="grid grid-cols-1 gap-2">
                   <Label>{param.label}</Label>
                   <div
                     role="alert"
                     data-testid={`param-unresolved-${param.name}`}
-                    className="grid gap-1 rounded-md border border-destructive/50 bg-destructive/10 p-3 text-xs text-destructive"
+                    className="grid grid-cols-1 gap-1 rounded-md border border-destructive/50 bg-destructive/10 p-3 text-xs text-destructive"
                   >
                     <p>{t('actionDialog.unresolvedParam')}</p>
                     {/* The locator is its own node rather than an interpolation
@@ -1242,7 +1247,7 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
             // instead of above it; help text appears underneath).
             if (field.type === 'boolean') {
               return (
-                <div key={param.name} className="grid gap-1" data-field={param.name}>
+                <div key={param.name} className="grid grid-cols-1 gap-1" data-field={param.name}>
                   <div className="flex items-start gap-2">
                     <Suspense fallback={<div className="size-4 mt-0.5 animate-pulse rounded-sm bg-muted" aria-hidden="true" />}>
                       <Widget
@@ -1273,7 +1278,7 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
                         aria-required={param.required || undefined}
                       />
                     </Suspense>
-                    <Label htmlFor={param.name} className="font-normal cursor-pointer">
+                    <Label htmlFor={param.name} className="min-w-0 font-normal cursor-pointer">
                       {param.label}
                       {/* Visual-only: the state is announced via `aria-required` on
                           the control; without `aria-hidden` the bare `*` would fold
@@ -1292,7 +1297,7 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
             }
 
             return (
-            <div key={param.name} className="grid gap-2" data-field={param.name}>
+            <div key={param.name} className="grid grid-cols-1 gap-2" data-field={param.name}>
               <Label htmlFor={param.name}>
                 {param.label}
                 {/* Visual-only (objectui#3299): `aria-required` on the widget is
