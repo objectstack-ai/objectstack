@@ -1,0 +1,188 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * The rule these pins hold: an item inside a package answer is served as its
+ * own type's door serves it to the same caller, a credential to nobody, and a
+ * package is read by the callers `/packages` admits.
+ */
+
+// Pays the source's first dynamic load at collection, never inside a clocked case.
+import '@objectstack/spec/ui';
+import { describe, expect, it, vi } from 'vitest';
+import {
+    createMetaItemReadGate,
+    createMetaListReadGate,
+    createPackageAnswer,
+    metaTypeReadRefusal,
+    STORED_VERSION_DOOR_POLICY,
+    type MetaItemReadGateSources,
+} from './meta-item-read-gate.js';
+import { manifestKeepingWithheld } from './package-answer.js';
+import { registerPackageRoutes } from './package-routes.js';
+
+const BOOKS = [{ name: 'inside', _packageId: 'com.example.crm', audience: { systemPermission: 'crm.docs' }, groups: [{ key: 'g', include: '*' }] }];
+const DOCS = [{ name: 'page', _packageId: 'com.example.crm' }];
+
+const sources = (caller: Record<string, unknown> | undefined, reads: string[] = []): MetaItemReadGateSources => ({
+    resolveCaller: async () => caller as never,
+    resolveSecurityService: async () => undefined,
+    listMetaItems: (type) => {
+        reads.push(type);
+        return Promise.resolve({ items: type === 'book' ? BOOKS : type === 'doc' ? DOCS : [] });
+    },
+    serviceProbe: () => async () => false,
+    navPruneLogged: new Set(),
+});
+const holding = (...systemPermissions: string[]) => ({ userId: 'u1', systemPermissions });
+
+const manifest = () => ({
+    id: 'com.example.crm', name: 'CRM', version: '1.0.0', type: 'app',
+    objects: [{ name: 'crm_lead', fields: {} }],
+    datasources: [{ name: 'pg', driver: 'postgres', config: { host: 'h', password: 'S3' } }],
+    webhooks: [{ name: 'w', url: 'https://x.test', secret: 'S3' }],
+    skills: [{ name: 's', label: 'S', instructions: 'PROMPT' }],
+    dashboards: [{ name: 'open' }, { name: 'closed', requiredPermissions: ['crm.board'] }],
+    apps: [{ name: 'crm', navigation: [{ id: 'a', type: 'object' }, { id: 'b', type: 'object', requiredPermissions: ['crm.nav'] }] }],
+    navigationContributions: [{ app: 'setup', items: [{ id: 'c' }, { id: 'd', requiredPermissions: ['crm.nav'] }] }],
+    picklistExtensions: [{ extend: 'stage' }],
+});
+const record = () => ({ manifest: manifest(), status: 'installed', enabled: true, settings: { apiKey: 'S3' } });
+
+const answer = (caller: Record<string, unknown> | undefined, body: unknown = record()) =>
+    createPackageAnswer(sources(caller))(body) as Promise<any>;
+
+describe('a package answer', () => {
+    it.each([
+        ['a Setup reader', holding('setup.access')],
+        ['a Studio reader', holding('studio.access')],
+        ['a full administrator', holding('setup.access', 'studio.access', 'manage_metadata', 'manage_platform_settings')],
+        ['the system', { isSystem: true }],
+        ['a caller nobody resolved', undefined],
+    ])('carries no credential to %s', async (_who, caller) => {
+        expect(JSON.stringify(await answer(caller))).not.toContain('S3');
+    });
+
+    it('leaves out a collection whose type the caller may not read, and serves it to one who may', async () => {
+        expect((await answer(holding('studio.access'))).manifest).not.toHaveProperty('datasources');
+        const served = await answer(holding('studio.access', 'manage_platform_settings'));
+        expect(served.manifest.datasources).toEqual([{ name: 'pg', driver: 'postgres', config: { host: 'h' } }]);
+    });
+
+    it('serves a skill as the skill door serves it', async () => {
+        expect((await answer(holding('setup.access'))).manifest.skills).toEqual([{ name: 's', label: 'S' }]);
+        expect((await answer(holding('studio.access'))).manifest.skills).toEqual([{ name: 's', label: 'S', instructions: 'PROMPT' }]);
+    });
+
+    it('leaves out a dashboard the caller may not open, and the navigation entries they may not', async () => {
+        const { manifest: served } = await answer(holding('setup.access'));
+        expect(served.dashboards).toEqual([{ name: 'open' }]);
+        expect(served.apps[0].navigation.map((e: any) => e.id)).toEqual(['a']);
+        expect(served.navigationContributions[0].items.map((e: any) => e.id)).toEqual(['c']);
+        const holder = (await answer(holding('setup.access', 'crm.board', 'crm.nav'))).manifest;
+        expect(holder.dashboards).toHaveLength(2);
+        expect(holder.apps[0].navigation).toHaveLength(2);
+        expect(holder.navigationContributions[0].items).toHaveLength(2);
+    });
+
+    it('serves an app whole to whoever may write packages', async () => {
+        const { manifest: served } = await answer(holding('studio.access', 'manage_metadata'));
+        expect(served.apps[0].navigation).toHaveLength(2);
+        expect(served.navigationContributions[0].items).toHaveLength(2);
+    });
+
+    it('judges a doc and a book of the package by the package they belong to, and stamps nothing', async () => {
+        const body = { id: 'com.example.crm', version: '1.0.0', docs: [{ name: 'page', content: 'TEXT' }], books: [{ ...BOOKS[0], _packageId: undefined }] };
+        const reader = await answer(holding('setup.access'), body);
+        expect(reader).toMatchObject({ docs: [], books: [] });
+        const holder = await answer(holding('setup.access', 'crm.docs'), body);
+        expect(holder.docs).toEqual([{ name: 'page', content: 'TEXT' }]);
+        expect(holder.books).toHaveLength(1);
+        expect(holder.books[0]._packageId).toBeUndefined();
+    });
+
+    it('keeps an export\'s own keys, and narrows its items alike', async () => {
+        const exported = {
+            id: 'com.example.crm', version: '1.0.0', label: 'CRM', withheldMaps: [{ type: 'connector', name: 'c', path: 'providerConfig.headers' }],
+            skills: manifest().skills, viewItems: [{ name: 'v', requiredPermissions: ['crm.board'] }],
+        };
+        const served = await createPackageAnswer(sources(holding('setup.access')))(exported, 'export');
+        expect(served).toEqual({ ...exported, skills: [{ name: 's', label: 'S' }], viewItems: [] });
+    });
+
+    it('reads each list once for a whole list of packages, and changes no input', async () => {
+        const reads: string[] = [];
+        const one = createPackageAnswer(sources(holding('setup.access'), reads));
+        const body = { ...record(), manifest: { ...manifest(), docs: [{ name: 'page' }] } };
+        const before = structuredClone(body);
+        for (let i = 0; i < 3; i += 1) await one(body);
+        expect(body).toEqual(before);
+        expect(reads.length).toBe(new Set(reads).size);
+    });
+
+    it('answers nothing for a body that is no package shape', async () => {
+        expect(await answer(holding('studio.access'), 'S3')).toBeUndefined();
+        expect(await answer(holding('studio.access'), [record()])).toBeUndefined();
+    });
+});
+
+describe('the type `package` on the metadata doors', () => {
+    it('is the same answer on the item gate and on the list gate', async () => {
+        const src = () => sources(holding('setup.access'));
+        const expected = await answer(holding('setup.access'));
+        const item = await createMetaItemReadGate(src(), 'package', 'x', [record()], STORED_VERSION_DOOR_POLICY)(record());
+        expect(item).toEqual({ kind: 'serve', document: expected });
+        expect(await createMetaListReadGate(src(), 'package')([record()])).toEqual([expected]);
+    });
+
+    it('is read by the callers `/packages` admits', () => {
+        const type = 'package';
+        for (const capability of ['studio.access', 'setup.access']) {
+            expect(metaTypeReadRefusal('GET', type, holding(capability))).toBeUndefined();
+        }
+        for (const caller of [holding(), holding('manage_metadata'), holding('manage_platform_settings')]) {
+            expect(metaTypeReadRefusal('GET', type, caller)).toMatchObject({ status: 403, code: 'PERMISSION_DENIED' });
+        }
+        expect(metaTypeReadRefusal('GET', type, undefined)).toMatchObject({ status: 401 });
+    });
+});
+
+describe('a served package saved over the same version', () => {
+    const author = holding('studio.access', 'manage_metadata');
+
+    it('keeps what the answer withheld from this caller', async () => {
+        const stored = manifest();
+        const one = createPackageAnswer(sources(author));
+        const served = await one(stored);
+        expect(await manifestKeepingWithheld({ ...served, name: 'CRM 2' }, stored, one)).toEqual({ ...stored, name: 'CRM 2' });
+    });
+
+    it('is the author\'s own under another version or id', async () => {
+        const stored = manifest();
+        const one = createPackageAnswer(sources(author));
+        for (const change of [{ version: '1.0.1' }, { id: 'com.example.other' }]) {
+            const incoming = { ...(await one(stored)), ...change };
+            expect(await manifestKeepingWithheld(incoming, stored, one)).toBe(incoming);
+        }
+    });
+
+    it.each([['with', true], ['without', false]])('on the publish route, %s a host answer', async (_n, wired) => {
+        const stored = manifest();
+        const answer = createPackageAnswer(sources(author));
+        const served = wired ? await answer(stored) : await createPackageAnswer(sources({ isSystem: true }))(stored);
+        const publish = vi.fn(async () => ({ success: true }));
+        let handler: any;
+        registerPackageRoutes(
+            { post: (_path: string, h: unknown) => { handler = h; } } as never,
+            () => ({ publish, get: async (id: string, version: string) => ({ id, version, manifest: stored }) }) as never,
+            '/api/v1',
+            {
+                resolveTenancyPosture: async () => undefined,
+                resolveExecutionContext: async () => author,
+                ...(wired ? { resolvePackageAnswer: async () => answer } : {}),
+            },
+        );
+        const res: any = { json: () => undefined, header: () => res, status: () => res };
+        await handler({ params: {}, query: {}, method: 'POST', body: { manifest: { ...served, name: 'CRM 2' }, metadata: {} } }, res);
+        expect(publish).toHaveBeenCalledWith({ manifest: { ...stored, name: 'CRM 2' }, metadata: {} });
+    });
+});
