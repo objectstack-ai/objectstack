@@ -6,7 +6,7 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-import { AUTH_PRIMARY_BUTTON_CLASS, AuthErrorBanner } from '@object-ui/auth';
+import { AUTH_PRIMARY_BUTTON_CLASS, AuthErrorBanner, AuthFormHeader } from '@object-ui/auth';
 import { Card } from '@object-ui/components';
 import { useObjectTranslation } from '@object-ui/i18n';
 import {
@@ -55,9 +55,9 @@ export function RefusedAddressNotice({ error, onContinue }: { error: SsoCallback
       data-testid="refused-address-notice"
       className="flex flex-col gap-5 rounded-xl border-border/60 px-7 py-7 shadow-sm shadow-primary/5"
     >
-      <h1 className="text-xl font-semibold tracking-tight text-foreground">
-        {t('auth.login.errors.ssoAddressRefusedTitle', { defaultValue: 'The system could not be opened' })}
-      </h1>
+      <AuthFormHeader
+        title={t('auth.login.errors.ssoAddressRefusedTitle', { defaultValue: 'The system could not be opened' })}
+      />
       <div className="flex flex-col gap-1.5">
         <AuthErrorBanner message={ssoCallbackRefusalMessage(t, error.code)} />
         <RefusalTechnicalDetails error={error} />
