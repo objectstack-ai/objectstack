@@ -3682,9 +3682,9 @@ config: {
   one run may write 500 records that each start a flow, and the chain is two
   runs long.
 - A write a person or an integration makes starts a new chain.
-- A notification or a durable `http` call that a run queues stays in the chain. A
-  flow that starts from its delivery, such as one on `sys_inbox_message`, is the
-  next run.
+- A notification or a durable `http` call that a run queues stays in the chain,
+  and so does a webhook delivery for a record the run wrote. A flow that starts
+  from such a delivery, for example one on `sys_inbox_message`, is the next run.
 - A `subflow` or `map` child adds nothing to the chain. Nesting has its own
   limit.
 - A run counts only while it started less than an hour before the write that
