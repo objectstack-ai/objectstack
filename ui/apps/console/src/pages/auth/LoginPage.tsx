@@ -306,9 +306,10 @@ export function LoginPage() {
 
   // objectstack#43537, #43697 — a sign-in was refused, and the person who comes
   // back from it is already signed in. They are held here with the reason until
-  // they press the way on, whatever the code (`holdsSignedInPerson`). Someone who signs in on this
-  // page read the reason above the form and goes on as after any sign-in; an
-  // OAuth or mobile hand-off on the address goes first, `error` or not.
+  // they press the way on, whatever the code (`holdsSignedInPerson`). Someone
+  // who signs in on this page read the reason above the form and goes on as
+  // after any sign-in; an OAuth or mobile hand-off on the address goes first,
+  // `error` or not.
   const [signedOutArrival, setSignedOutArrival] = useState(false);
   useLayoutEffect(() => {
     if (!isLoading && !user) setSignedOutArrival(true);
