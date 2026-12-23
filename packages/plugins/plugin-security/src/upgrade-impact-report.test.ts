@@ -90,7 +90,7 @@ function fakeEngine(fake: Fake) {
 }
 
 /** One registered item: a code artifact unless `tenant`. */
-interface Item { type: string; name: string; packageId?: string; member?: string; tenant?: boolean }
+interface Item { type: string; name: string; packageId?: string; member?: string; tenant?: boolean; body?: Row }
 
 /** One served object: its owner, its overlay and extenders, and the actions it serves. */
 interface ObjectFixture {
@@ -98,7 +98,7 @@ interface ObjectFixture {
   owner?: { packageId: string; fields: string[] };
   overlay?: { packageId?: string; fields: string[] };
   extenders?: Array<{ packageId: string; fields: string[] }>;
-  actions?: Array<{ name: string; packageId?: string; tenant?: boolean }>;
+  actions?: Array<{ name: string; packageId?: string; tenant?: boolean; body?: Row }>;
 }
 
 const bodyOf = (i: Item) => ({
@@ -106,6 +106,7 @@ const bodyOf = (i: Item) => ({
   _packageId: i.packageId ?? 'sys_metadata',
   _provenance: i.tenant ? 'org' : 'package',
   ...(i.member === undefined ? {} : { locale: i.member }),
+  ...(i.body ?? {}),
 });
 
 /** A double of the `SchemaRegistry` reads, answering as the real one does. */
@@ -145,6 +146,7 @@ function fakeRegistry(r: {
           name: a.name,
           ...(a.packageId ? { _packageId: a.packageId } : {}),
           ...(a.tenant ? { _provenance: 'org' } : {}),
+          ...(a.body ?? {}),
         })),
       }));
     },
@@ -158,6 +160,8 @@ function fakeRegistry(r: {
     },
     getPackage: (id) => packages[id],
     isPackageDisabled: disabled,
+    isObjectPackageDisabled: (name) => disabled(objects.find((o) => o.name === name)?.owner?.packageId),
+    isActionWithheldByDisabledPackage: (action) => disabled((action as { _packageId?: string })._packageId),
     packageScopedHoldersOf(type, name, _caller, options) {
       const ids = items.filter((i) => i.type === type && i.name === name && !i.tenant && i.packageId).map((i) => i.packageId!);
       return [...new Set(ids)].filter((id) => options?.includeDisabledPackages === true || !disabled(id));
@@ -355,6 +359,63 @@ describe('action: a switched-off action, renamed or declared on a second object'
       registry: { objects: objects({ second: true }) },
     });
     expect((await collectUpgradeImpactFindings(d.engine, d)).sharedActionSwitches).toEqual([]);
+  });
+
+  // [#43760] "No object" is one more place a switched-off name can be in use.
+  const objectLess = (over: Partial<Item> = {}): Item => ({ type: 'action', name: 'acme_convert', packageId: OTHER_VENDOR, ...over });
+  const shared = async (registry: Parameters<typeof fakeRegistry>[0]) => {
+    const d = deployment({ ledger: [switchedOff('action', 'acme_convert')], registry });
+    return (await collectUpgradeImpactFindings(d.engine, d)).sharedActionSwitches;
+  };
+  const NO_OBJECT = { name: 'acme_convert', packageId: VENDOR, objects: ['lead'], onNoObject: true };
+
+  it('[#43760] on one object and by an action on no object: a finding, told to the administrator in words for it', async () => {
+    const d = deployment({ ledger: [switchedOff('action', 'acme_convert')], registry: { objects: objects({}), items: [objectLess()] } });
+    const r = await boot(d, 'single');
+    expect(r.report.sharedActionSwitches).toEqual([NO_OBJECT]);
+    expect(errorLines(r).some((m) => m.includes('by an action that belongs to no object'))).toBe(true);
+    expect((r.messaging.emit.mock.calls[0][0].payload as any).body).toContain(
+      "Action 'acme_convert': you switched it off, and the name is now used on lead and also by an action that belongs to no object, so");
+  });
+
+  it('[#43760] on two objects and on no object: the finding names all three places', async () => {
+    expect(await shared({ objects: objects({ second: true }), items: [objectLess()] })).toEqual([{ ...NO_OBJECT, objects: ['contact', 'lead'] }]);
+  });
+
+  it('[#43760] an action on no object the environment wrote, or host code registered with no package, counts: the row stops it too', async () => {
+    expect(await shared({ objects: objects({}), items: [objectLess({ packageId: undefined, tenant: true })] })).toEqual([NO_OBJECT]);
+    expect(await shared({ objects: objects({}), items: [objectLess({ packageId: undefined })] })).toEqual([NO_OBJECT]);
+  });
+
+  it('[#43760] CONTROL: on no object alone, once or in two packages, is one place', async () => {
+    expect(await shared({ items: [objectLess()] })).toEqual([]);
+    expect(await shared({ items: [objectLess(), objectLess({ packageId: VENDOR })] })).toEqual([]);
+  });
+
+  it('[#43760] CONTROL: a standalone action that names an object is that object\'s, counted once', async () => {
+    for (const body of [{ objectName: 'lead' }, { object: 'lead' }]) {
+      expect(await shared({ objects: objects({}), items: [objectLess({ packageId: VENDOR, body })] })).toEqual([]);
+    }
+  });
+
+  it('[#43760] only what the server serves counts: not a disabled package\'s action, nor its object\'s', async () => {
+    const packages = { [OTHER_VENDOR]: { source: 'code', disabled: true } };
+    expect(await shared({ objects: objects({}), items: [objectLess()], packages })).toEqual([]);
+    expect(await shared({ objects: objects({ second: true }), packages })).toEqual([]);
+  });
+
+  it('[#43760] only what the row stops counts: not an api action on another origin, which the browser calls itself', async () => {
+    const api = (target: string) => ({ type: 'api', target });
+    expect(await shared({ objects: objects({}), items: [objectLess({ body: api('https://partner.example/x') })] })).toEqual([]);
+    expect(await shared({ objects: objects({}), items: [objectLess({ body: api('/api/v1/x') })] })).toEqual([NO_OBJECT]);
+    const [lead, contact] = objects({ second: true });
+    expect(await shared({ objects: [lead, { ...contact, actions: [{ name: 'acme_convert', body: api('//partner.example/x') }] }] })).toEqual([]);
+  });
+
+  it('[#43760] a finding on objects alone keeps its shape, so the key under which it was already told', async () => {
+    const d = deployment({ ledger: [switchedOff('action', 'acme_convert')], registry: { objects: objects({ second: true }) } });
+    // The key `main` gave this finding set before "no object" was counted.
+    expect(upgradeImpactDedupKey(await collectUpgradeImpactFindings(d.engine, d))).toBe('system.upgrade_impact:31f73ce398fe88b2e29a4a7be5d618e5');
   });
 });
 

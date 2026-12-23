@@ -253,6 +253,7 @@ describe("an installed object's tabs in the design mode (objectstack#36737)", ()
     await open();
     fireEvent.click(screen.getByRole('button', { name: 'Hide Campaign members' }));
     fireEvent.click(screen.getByTestId('design-mode-cancel'));
+    fireEvent.click(screen.getByTestId('discard-question-discard'));
     await flush();
     expect(written).toEqual([]);
     expect(screen.queryByTestId('record-tabs-editor')).toBeNull();

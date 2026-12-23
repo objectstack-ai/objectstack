@@ -7,7 +7,7 @@
  */
 
 import { pickLocalized } from '@object-ui/i18n';
-import { formatMeasure, isIntegerAggregate } from '@object-ui/core';
+import { formatMeasure, isIntegerAggregate, keepCurrencySymbolOrder } from '@object-ui/core';
 import type { ObjectChartSchema } from '@object-ui/types';
 
 /**
@@ -1150,7 +1150,7 @@ export function compactTickFormatter(locale: string, tickExponent?: number, curr
       ? { ...opts, style: 'currency', currency, minimumFractionDigits: 0 }
       : undefined;
     try {
-      return new Intl.NumberFormat(locale, money ?? opts).format(num);
+      return keepCurrencySymbolOrder(new Intl.NumberFormat(locale, money ?? opts).format(num));
     } catch {
       if (money) {
         try {

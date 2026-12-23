@@ -3008,8 +3008,8 @@ export const ObjectView: React.FC<ObjectViewProps> = ({
           side="right"
           className={cn('flex w-full flex-col gap-0 p-0 sm:max-w-2xl', formWidthClass)}
         >
-          {/* `pr-12` keeps the title clear of the Sheet's own close button. */}
-          <SheetHeader className="p-4 pr-12">
+          {/* `pe-12` keeps the title clear of the Sheet's own close button. */}
+          <SheetHeader className="p-4 pe-12">
             <SheetTitle>{getFormTitle()}</SheetTitle>
             {formDescriptionText && (
               <SheetDescription>{formDescriptionText}</SheetDescription>

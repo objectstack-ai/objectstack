@@ -28,7 +28,7 @@
  * the subtree, and use `resolveModalTarget` to ask — without opening anything —
  * whether a target names something this hook can render.
  */
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import {
   Button,
   Dialog,
@@ -50,7 +50,7 @@ import {
   SheetTitle,
   cn,
 } from '@object-ui/components';
-import { servedPackageId } from '@object-ui/core';
+import { servedPackageId, type ActionContext, type ActionDef } from '@object-ui/core';
 import { SchemaRenderer, useMetadata } from '@object-ui/react';
 import { useObjectLabel, useObjectTranslation } from '@object-ui/i18n';
 import { LazyModalForm } from '../views/lazyFormSurfaces.js';
@@ -182,6 +182,9 @@ export function useActionModal(dataSource?: any) {
   const { t } = useObjectTranslation();
   const { objectLabel } = useObjectLabel();
 
+  // What had the focus when the bottom drawer opened (below).
+  const drawerOpener = useRef<Element | null>(null);
+
   const close = useCallback((r: ActionResult) => {
     setState((s) => {
       s?.resolve(r);
@@ -257,9 +260,13 @@ export function useActionModal(dataSource?: any) {
     [getItem],
   );
 
+  // The runner hands over the action beside its target. An action started from
+  // the navigation, the command palette, the account menu or a dashboard comes
+  // through here, and opens the page of the package it carries
+  // (objectstack#43695).
   const modalHandler = useCallback(
-    async (schema: any): Promise<ActionResult> => {
-      const d = await resolveModalTarget(schema);
+    async (schema: any, _context?: ActionContext, action?: ActionDef): Promise<ActionResult> => {
+      const d = await resolveModalTarget(schema, servedPackageId(action));
       if (!d) {
         const name = normalizeModalSchema(schema).targetName;
         // Wording lives in `utils/modalTargetDiagnostics` — the SAME source the
@@ -367,7 +374,20 @@ export function useActionModal(dataSource?: any) {
       } else if (placement === 'bottom') {
         modalElement = (
           <Drawer open onOpenChange={onOpenChange}>
-            <DrawerContent>
+            {/* As in the authored `drawer` (objectstack#44072): vaul lets a drawer
+                take no focus, so its own element takes it, not a field that would
+                raise a phone's keyboard, and it goes back on close to where it was. */}
+            <DrawerContent
+              className="outline-none"
+              onOpenAutoFocus={(event) => {
+                drawerOpener.current = document.activeElement;
+                (event.currentTarget as HTMLElement).focus({ preventScroll: true });
+              }}
+              onCloseAutoFocus={(event) => {
+                event.preventDefault();
+                (drawerOpener.current as HTMLElement | null)?.focus({ preventScroll: true });
+              }}
+            >
               {d.title && (
                 <DrawerHeader>
                   <DrawerTitle>{d.title}</DrawerTitle>

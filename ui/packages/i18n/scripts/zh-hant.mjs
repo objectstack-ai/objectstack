@@ -418,4 +418,9 @@ export const ZH_HANT_TARGETS = Object.freeze([
     target: 'src/namespaces/grid-import/zh-Hant.ts',
     generate: generateZhHantNamespaceCatalogue,
   }),
+  Object.freeze({
+    source: 'src/namespaces/settings-pages/zh-Hans.ts',
+    target: 'src/namespaces/settings-pages/zh-Hant.ts',
+    generate: generateZhHantNamespaceCatalogue,
+  }),
 ]);

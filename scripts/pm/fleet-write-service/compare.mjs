@@ -54,7 +54,8 @@ import { RELAY_REPO } from '../fleet-write/ops.mjs';
 
 export const EDGE_MS = 10 * 60_000;
 export const LATE_AFTER_MS = 15_000;
-export const MIN_HOURS = 72;
+/** The maintainer's ruling of 2026-12-23 on #43325; it was 72. */
+export const MIN_HOURS = 12;
 export const PEAK_PER_HOUR = 600;
 
 export const EXIT_DIFFERENCES = 1;

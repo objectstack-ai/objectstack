@@ -24,6 +24,10 @@
  * reads as its key.
  */
 
+// First loads of the source's dynamic imports, paid here at collection (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
 import * as React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, cleanup, act, waitFor, screen, fireEvent } from '@testing-library/react';
@@ -361,6 +365,9 @@ describe('objectstack#35955 + objectstack#39377 — under the design mode, the l
     await pressSave();
     await act(async () => {
       fireEvent.click(screen.getByTestId('design-mode-cancel'));
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('discard-question-discard'));
     });
     await settle();
     expect(meta.client.save).not.toHaveBeenCalled();
