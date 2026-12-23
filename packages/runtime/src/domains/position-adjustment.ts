@@ -85,6 +85,7 @@ import { POSITION_EXTENSION_TYPE, adjustablePositionOwner, securityCatalogReader
 import { unknownQueryParamRefusalMessage } from '@objectstack/rest';
 import { readEffectiveTenancyPosture } from './activation-gate.js';
 import { catalogNotImplemented } from './own-door-bridge.js';
+import { decodePathSegment } from '../path-segment.js';
 import { fieldsFromZodIssues, validationFailure } from '../validation-failure.js';
 import { multiReplicaPairCreationRefusal, multiReplicaPackageChangeError } from '../multi-replica-package-refusal.js';
 import type { HttpProtocolContext, HttpDispatcherResult } from '../http-dispatcher.js';
@@ -276,7 +277,7 @@ export async function handlePositionAdjustmentWrite(
         if (parts.length !== 3 || !parts[1]) {
             return { handled: true, response: deps.error('Path must be PUT /security/positions/:name/adjustment', 400) };
         }
-        const name = decodeURIComponent(parts[1]);
+        const name = decodePathSegment(parts[1], 'position name');
         const unknownQuery = unknownQueryParamRefusalMessage(query, POSITION_ADJUSTMENT_QUERY_PARAMS);
         if (unknownQuery !== undefined) {
             return { handled: true, response: deps.error(unknownQuery, 400, { code: 'VALIDATION_ERROR' }) };

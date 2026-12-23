@@ -261,14 +261,17 @@ The console calls `loadAppBundle(appName)` when it enters an app. One request,
 `GET /api/v1/meta/app/{appId}/bundle`, returns the app, the objects its
 navigation reaches with the objects that reference them, and their views,
 pages and dashboards. Each one is the envelope its own
-`GET /meta/{type}/{name}` read would return to this caller.
+`GET /meta/{type}/{name}` read would return to this caller, and for a page or
+dashboard name that several packages ship, what that read returns with
+`?package=` for the package the route picks.
 
 - A by-name read of an item the bundle holds is answered from the bundle and
   never sent: `getObjectSchema`, `getView`, `getPage`, `getApp`, `getItems`,
   and the client's `meta.getItem(type, name)` with no options.
 - An item the bundle does not hold keeps its by-name read. That covers objects
-  outside the app, reads made with options, and an item withheld from the
-  caller, which is absent from the bundle and gets its own read's refusal.
+  outside the app, reads made with options, a shared name the route picks no
+  package for, and an item withheld from the caller, which is absent from the
+  bundle and gets its own read's refusal.
 - Calling `loadAppBundle` again for the same app sends `If-None-Match` with the
   held `ETag` exactly as served (a weak `W/` validator included), and a `304`
   keeps the bundle already held.

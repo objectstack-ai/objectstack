@@ -395,6 +395,7 @@ export function UnifiedSidebar({
     checkPermission: checkPerm,
     checkCapability: checkCap,
     can,
+    entryData,
   } = useNavMemberGates();
 
   // App-level context selectors (e.g. Studio's package scope). Their
@@ -422,8 +423,10 @@ export function UnifiedSidebar({
       currentUserId,
       currentOrgId,
       contextValues: JSON.parse(contextValuesKey) as Record<string, string>,
+      // objectstack#41604 — an entry's own bound value, its `recordId`'s `{data}`.
+      entryData,
     }),
-    [currentUserId, currentOrgId, contextValuesKey],
+    [currentUserId, currentOrgId, contextValuesKey, entryData],
   );
 
   // Area management.

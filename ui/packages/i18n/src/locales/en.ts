@@ -4036,6 +4036,7 @@ const en = {
       forcedPasswordChangeDescription: 'An administrator set a temporary password for you. Choose a new password of your own to continue.',
       forcedPasswordChangeNewPasswordLabel: 'New password',
       forcedPasswordChangeConfirmPasswordLabel: 'Confirm new password',
+      forcedPasswordChangeSignOutOthersLabel: 'Sign out other devices',
       forcedPasswordChangeRuleText: 'Use at least {min} characters.',
       forcedPasswordChangeSubmitButton: 'Change password & continue',
       forcedPasswordChangeSubmittingButton: 'Updating…',
@@ -4167,6 +4168,10 @@ const en = {
       atLeast: 'Use at least {{min}} characters.',
       tooShort: 'This password is too short. Use at least {{min}} characters.',
       tooLong: 'This password is too long. Use at most {{max}} characters.',
+    },
+    // The checkbox on the console's change-password forms, ticked to start with.
+    passwordChange: {
+      signOutOthers: 'Sign out other devices',
     },
     register: {
       title: 'Create an account',
