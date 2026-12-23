@@ -227,7 +227,7 @@ describe('the report builder saves a package-shipped report into <base>.custom (
       type === 'report' ? reports(type, ...rest) : { code: null, overlay: null, overlayScope: null, effective: null },
     );
     fireEvent.click(await screen.findByTestId('report-edit-button'));
-    expect(await screen.findByTestId('report-builder-description-note')).toHaveTextContent('Shown only in English');
+    await waitFor(() => expect(screen.getByTestId('report-builder-description-note')).toHaveTextContent('Shown only in English'));
     expect(screen.queryByTestId('report-builder-name-note')).toBeNull();
     fireEvent.click(screen.getByTestId('stub-builder-rename'));
     await act(async () => {
@@ -262,7 +262,7 @@ describe('the report builder saves a package-shipped report into <base>.custom (
         : { code: null, overlay: null, overlayScope: null, effective: null },
     );
     fireEvent.click(await screen.findByTestId('report-edit-button'));
-    expect(await screen.findByTestId('report-edit-language-note')).toHaveTextContent('Shown only in English');
+    await waitFor(() => expect(screen.getByTestId('report-edit-language-note')).toHaveTextContent('Shown only in English'));
     fireEvent.click(screen.getByRole('button', { name: /— open/ }));
     fireEvent.change(await screen.findByDisplayValue('Open'), { target: { value: 'Unfinished' } });
     expect(screen.getByTestId('preview-blocks')).toHaveTextContent('["Unfinished","Done"]');

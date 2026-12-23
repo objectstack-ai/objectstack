@@ -11,7 +11,7 @@
 
 import * as React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { I18nProvider } from '@object-ui/i18n';
 // Paid at collection, never inside a case's clocked window (check:test-source-alias).
 import '@objectstack/lint';
@@ -342,7 +342,7 @@ describe('the dashboard panel in a Chinese console', () => {
 
   it('shows the names its readers see and says in which language an edit shows', async () => {
     render(<Host />);
-    expect(await screen.findByTestId('dashboard-edit-language-note')).toHaveTextContent('新名称只在中文');
+    await waitFor(() => expect(screen.getByTestId('dashboard-edit-language-note')).toHaveTextContent('新名称只在中文'));
     expect(boxes()[0].value).toBe('应收账款账龄');
     expect(boxes()[1].value).toBe('逾期情况');
   });

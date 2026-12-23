@@ -440,7 +440,7 @@ describe('DashboardView in-page edit (objectstack#36372)', () => {
     });
     mount();
     await openEdit();
-    expect(await screen.findByTestId('dashboard-edit-language-note')).toHaveTextContent('Shown only in English');
+    await waitFor(() => expect(screen.getByTestId('dashboard-edit-language-note')).toHaveTextContent('Shown only in English'));
     fireEvent.click(screen.getByText('stub-rename'));
     await act(async () => {
       fireEvent.click(barSave());
