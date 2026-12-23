@@ -20,16 +20,20 @@ only what the README does not say.
 
 ## Run it
 
-- Pass `--keep`: you need the work directory to check stills.
-- A run takes about 15 to 20 minutes on 4 cores. Run it in the background with its output in a log file, stay in
-  the turn until it ends, and build nothing next to it.
-- When the run stops because a screen or label is missing, look at the running app, then correct the storyboard
-  or the walk. Never draw or fake a screen to get past it.
+- Pass `--keep` on every run.
+- A run takes about 15 to 20 minutes on 4 cores. Run it in the background with its output in a log file
+  outside the repository, stay in the turn until it ends, and build nothing next to it.
+- When the run stops because a screen or label is missing, it has stopped the app too. Look at the screens in the
+  work directory, or boot the app again yourself, then correct the storyboard or the walk. Never draw or fake a
+  screen to get past it.
 
 ## Change a film
 
 - Every claim in the narration is visible on screen, or listed in `sourceFacts`.
-- Look at stills yourself before you render a whole film.
+- Look at stills yourself before you compose a whole film. After any change except one to `compose.py`, they need
+  a new recording: start the run, stop it with SIGTERM when its log says `→ film`, and draw the stills from the
+  newest `product-demo-*` directory in the system temp directory. For a change to `compose.py`, a work directory
+  from an earlier run will do.
 - Both films share the composing, title and sound code. Compare stills of the film you did not mean to change,
   before and after.
 - The storyboards keep text per language, but only English is recorded: another language also needs its own
