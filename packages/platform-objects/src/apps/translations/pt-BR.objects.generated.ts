@@ -1398,7 +1398,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       is_primary: {
         label: "Atribuição principal",
-        help: "A unidade de negócios principal da pessoa; cada pessoa tem apenas uma. Ao ativar aqui, ela é desativada nas outras unidades de negócios da pessoa. Se não for definida, a primeira unidade de negócios em que a pessoa entra passa a ser a principal."
+        help: "A unidade de negócios principal da pessoa; cada pessoa tem apenas uma. A primeira unidade de negócios em que a pessoa entra é a principal. Ao ativar aqui, ela é desativada nas outras unidades de negócios da pessoa."
       },
       effective_from: {
         label: "Vigente desde"

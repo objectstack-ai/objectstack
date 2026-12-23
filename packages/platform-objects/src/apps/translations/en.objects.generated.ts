@@ -1398,7 +1398,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       is_primary: {
         label: "Primary Assignment",
-        help: "The person's main business unit; a person has one. Turning it on here turns it off on their other business units. If you leave it unset, the first business unit a person joins becomes the main one."
+        help: "The person's main business unit; a person has one. The first business unit a person joins is the main one. Turning it on here turns it off on their other business units."
       },
       effective_from: {
         label: "Effective From"

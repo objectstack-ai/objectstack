@@ -1398,7 +1398,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       is_primary: {
         label: "主任职",
-        help: "此人的主业务单元，每人只有一个。在这里打开后，此人在其他业务单元的这一项会自动关闭。不设置时，此人加入的第一个业务单元就是主业务单元。"
+        help: "此人的主业务单元，每人只有一个。此人加入的第一个业务单元就是主业务单元。在这里打开后，此人在其他业务单元的这一项会自动关闭。"
       },
       effective_from: {
         label: "生效时间"

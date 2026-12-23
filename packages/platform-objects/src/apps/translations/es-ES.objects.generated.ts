@@ -1398,7 +1398,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       is_primary: {
         label: "Asignación principal",
-        help: "La unidad de negocio principal de la persona; cada persona tiene una sola. Al activarla aquí, se desactiva en sus demás unidades de negocio. Si no se define, la primera unidad de negocio a la que se une la persona pasa a ser la principal."
+        help: "La unidad de negocio principal de la persona; cada persona tiene una sola. La primera unidad de negocio a la que se une la persona es la principal. Al activarla aquí, se desactiva en sus demás unidades de negocio."
       },
       effective_from: {
         label: "Vigente desde"

@@ -6,7 +6,9 @@
  *
  *  - A person has one primary department. A second one added with only the
  *    person and the unit (what "Add to business unit" on the user page sends)
- *    leaves the first primary; turning the flag on for the second moves it.
+ *    leaves the first primary; turning the flag on for the second moves it. The
+ *    first one is sent as the create form sends it: the untouched checkbox as
+ *    `false`.
  *  - Nobody is added to a unit that is switched off.
  *  - A unit with members, or that owns records, is not deleted; switching it
  *    off works and leaves both in place.
@@ -60,7 +62,7 @@ describe('department membership rules and unit deletion over HTTP', () => {
   afterAll(async () => { await stack?.stop?.(); });
 
   it('the first department is the primary one, a second leaves it so, and turning the second on moves the flag', async () => {
-    const first = await call('POST', MEMBER, { user_id: userId, business_unit_id: units.East });
+    const first = await call('POST', MEMBER, { user_id: userId, business_unit_id: units.East, is_primary: false });
     expect(first.status, JSON.stringify(first.body)).toBe(201);
     const second = await call('POST', MEMBER, { user_id: userId, business_unit_id: units.South });
     expect(second.status, JSON.stringify(second.body)).toBe(201);

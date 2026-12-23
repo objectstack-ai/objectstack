@@ -12,7 +12,7 @@ Skills-docs: none — no published skill teaches business unit membership or the
 
 **A person has at most one primary business unit in an organization.** `sys_business_unit_member.is_primary` defaulted to `true`, so the second unit a person was added to was stored as a second primary one, and `sys_user.primary_business_unit_id` took either.
 
-- Left unset, the flag is on for the first unit a person joins and off for the later ones.
+- The first unit a person joins is the primary one, also when the create sends `false` (the create form sends an untouched checkbox that way). Later ones are not, unless the create says `true`.
 - Turning it on for one membership turns it off on the person's others, in the same transaction.
 - Turning it off, or deleting the primary membership, chooses no other one.
 

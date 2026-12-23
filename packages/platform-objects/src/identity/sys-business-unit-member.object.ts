@@ -96,13 +96,13 @@ export const SysBusinessUnitMember = ObjectSchema.create({
       },
     ),
 
-    // No `defaultValue`: whether an unset flag means yes depends on the person's
-    // other memberships, so the write rules answer it. A default of `true`
+    // No `defaultValue`: whether a new membership is the primary one depends on
+    // the person's other memberships, so the write rules answer it. A default of `true`
     // stored the second department of a person as a second primary one.
     is_primary: Field.boolean({
       label: 'Primary Assignment',
       required: false,
-      description: 'The person\'s main business unit; a person has one. Turning it on here turns it off on their other business units. If you leave it unset, the first business unit a person joins becomes the main one.',
+      description: 'The person\'s main business unit; a person has one. The first business unit a person joins is the main one. Turning it on here turns it off on their other business units.',
       group: 'Assignment',
     }),
 

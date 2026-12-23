@@ -12,8 +12,10 @@
  * ## The rules
  *
  *  1. **At most one primary department per person in an organization.**
- *     - A membership written without the flag becomes the primary one only when
- *       the person has none yet.
+ *     - A new membership becomes the primary one when the person has none yet,
+ *       whether the flag was left out or sent as `false`: a create form sends an
+ *       untouched checkbox as `false`, so the two cannot be told apart there.
+ *       When the person has one, neither touches it.
  *     - Naming a membership primary MOVES the flag: the person's other primary
  *       memberships of that organization are switched off by the same write.
  *     - One statement (a batch insert, a predicate update) that names two
@@ -209,8 +211,8 @@ async function beforeInsert(engine: WriteRulesEngine, ctx: any): Promise<void> {
 
   const userId = idOf(data.user_id);
   if (userId === null) return;
-  const unnamed = data.is_primary === undefined || data.is_primary === null;
-  if (!unnamed && !isTrue(data.is_primary)) return;
+  const unnamed = data.is_primary === undefined || data.is_primary === null || isFalse(data.is_primary);
+  if (!unnamed && !isTrue(data.is_primary)) return; // no boolean: the field's own validation refuses it
   const organizationId =
     idOf(data.organization_id) ?? idOf(ctx?.session?.organizationId) ?? idOf(unit?.organization_id);
   const claim: PrimaryClaim = { organizationId, rowKey: `new:${ctx?.dispatch?.index ?? 0}`, named: !unnamed, data };

@@ -127,11 +127,18 @@ describe('a person has at most one primary department (real engine, shipped obje
     expect(await flags(engine)).toEqual({ m1: false, m2: true, m3: true, m4: true });
   });
 
-  it('explicitly off stays off, and taking the flag off or deleting the primary one chooses no other', async () => {
+  it('sent as false, as a create form sends an untouched checkbox: the same as left unset', async () => {
     const engine = await boot();
-    await add(engine, 'm0', 'west', { is_primary: false });
-    expect(await flags(engine)).toEqual({ m0: false });
+    await add(engine, 'm1', 'east', { is_primary: false });
+    await add(engine, 'm2', 'south', { is_primary: false });
+    expect(await flags(engine)).toEqual({ m1: true, m2: false });
+    expect(await projected(engine)).toBe('east');
+  });
+
+  it('taking the flag off, or deleting the primary one, chooses no other', async () => {
+    const engine = await boot();
     await add(engine, 'm1', 'east');
+    await add(engine, 'm0', 'west');
     await patch(engine, 'm1', { is_primary: false });
     expect(await flags(engine)).toEqual({ m0: false, m1: false });
     await patch(engine, 'm1', { is_primary: true });

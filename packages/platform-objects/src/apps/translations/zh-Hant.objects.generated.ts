@@ -1398,7 +1398,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       is_primary: {
         label: "主任職",
-        help: "此人的主業務單位，每人只有一個。在這裡開啟後，此人在其他業務單位的這一項會自動關閉。不設定時，此人加入的第一個業務單位就是主業務單位。"
+        help: "此人的主業務單位，每人只有一個。此人加入的第一個業務單位就是主業務單位。在這裡開啟後，此人在其他業務單位的這一項會自動關閉。"
       },
       effective_from: {
         label: "生效時間"
