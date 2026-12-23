@@ -748,6 +748,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.inspector.pageBlock.list.remove': '删除',
   'engine.inspector.pageBlock.list.removeItem': '删除项',
   'engine.inspector.pageBlock.objectPlaceholder': 'snake_case 对象名',
+  'engine.inspector.pageBlock.fieldsCleared': '新对象没有这些字段，已从这个区块中移除：{fields}',
   'engine.inspector.pageBlock.fieldPlaceholder': '字段名',
   // 页面区块检查器 —— curated 属性 label(#3913)。
   // 键形状与 en 侧一一对应,由 `previews/__tests__/block-config-i18n.test.ts`
