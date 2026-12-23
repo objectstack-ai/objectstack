@@ -1357,7 +1357,8 @@ export default defineConfig({
             // The `grid-import` namespace: `grid.import.*`, the import wizard's strings,
             // moved out of the packs. Every catalogue is `import()`ed by
             // `packages/i18n/src/namespaces/grid-import/index.ts` when the wizard opens,
-            // one group per catalogue; the loader rides `plugin-grid`'s chunk.
+            // one group per catalogue. The loader module takes no group of its own, as
+            // `organization`'s does not: it is eager and sits in `i18n-runtime` below.
             { name: 'i18n-ns-grid-import-en', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]grid-import[\\/]en\.ts$/, priority: 84 },
             { name: 'i18n-ns-grid-import-zh-Hans', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]grid-import[\\/]zh-Hans\.ts$/, priority: 84 },
             { name: 'i18n-ns-grid-import-zh-Hant', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]grid-import[\\/]zh-Hant\.ts$/, priority: 84 },
