@@ -4832,8 +4832,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * submitter abandons the revision window instead of resubmitting. The run
    * is then paused at the revise-window node (no reject edge), so it is
    * terminally cancelled via {@link ApprovalResumeSurface.cancelRun} rather
-   * than resumed. A pending request whose step has no `reject` branch ends its
-   * run the same way, with the runs that wait on it.
+   * than resumed, with the runs that wait on it. A pending request whose step
+   * has no `reject` branch ends its runs the same way.
    *
    * ## A tolerated resume failure is told in FIELDS too (#15970)
    *
@@ -5007,38 +5007,18 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     let resumed = false;
     let resumeError: string | undefined;
     let resumeFailure: ResumeFailureReport | undefined;
-    if (inReviseWindow) {
-      // ADR-0044: the run is paused at the revise-window node, which has no
-      // reject out-edge to resume down — terminally cancel it instead.
-      if (runId) {
-        resumeError = this.runs.missingRunCapability(runId, requestId, 'the recall', 'cancelRun');
-        if (!resumeError) {
-          // [#28230] Read the batch above the item while the item's
-          // suspension still carries the linkage: `cancelRun` removes it.
-          const batch = await this.runs.batchAboveItem(runId);
-          let cancelled: unknown;
-          try {
-            cancelled = await this.automation!.cancelRun!(runId, `approval request ${requestId} recalled during revision`);
-          } catch (err: any) {
-            resumeError = err?.message ?? String(err);
-            this.logger?.error?.('[approvals] cancelRun after revise-window recall failed — the run may be stranded', {
-              request: requestId, run: runId, error: resumeError,
-            });
-          }
-          // [#28183] `cancelRun` never touches a parent, so a batch whose
-          // `map` item this was would stay parked with nothing to wake it.
-          if (cancelled === true) ({ resumeError, resumeFailure } = await this.runs.resumeBatchOfRecalledItem(runId, requestId, batch, 'recall', delegated));
-        }
-      }
-    } else if (runId && noBranch) {
+    if (runId && (inReviseWindow || noBranch)) {
+      // No `reject` branch to go down: the revise-window node has none
+      // (ADR-0044), or the step has none. The run is cancelled instead, with
+      // the runs above it that wait on it, and a batch above them goes on.
       resumeError = this.runs.missingRunCapability(runId, requestId, 'the recall', 'cancelRun')
-        ?? await this.runs.waitsElsewhere(runId, requestId, 'the recall');
+        ?? (noBranch && await this.runs.waitsElsewhere(runId, requestId, 'the recall'));
       if (!resumeError) {
         const ended = await this.runs.cancelRunsOfVoidedRequest(
-          requestId, runId, raw.record_run_id ? String(raw.record_run_id) : undefined, delegated, noBranch,
+          requestId, runId, raw.record_run_id ? String(raw.record_run_id) : undefined, delegated, noBranch ?? 'revise-window',
         );
         ({ resumeError, resumeFailure } = ended);
-        if (ended.left.length > 0 || !ended.cancelled.includes(runId)) {
+        if (ended.left.length > 0 || (noBranch && !ended.cancelled.includes(runId))) {
           resumeError = `the recall was recorded on request ${requestId}, but the flow run(s) `
             + `${(ended.left.length > 0 ? ended.left : [runId]).map((id) => `'${id}'`).join(', ')} behind it could not be cancelled and may stay parked`;
         }
