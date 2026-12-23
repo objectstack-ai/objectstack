@@ -35,10 +35,10 @@ const STANDING_BATCH = 8;
  * Nobody is reported, so the slate is left as it was resolved, when:
  *
  *  - there is no organization to be a member of (a request that carries none);
- *  - the organization keeps no memberships: the deployment has no `sys_member`
- *    object, or no row of it names this organization. A person whose own rows
- *    name other organizations only is still reported there, because those rows
- *    are the tenancy fact by themselves;
+ *  - the deployment keeps no memberships ({@link deploymentKeepsMemberships}):
+ *    it has no `sys_member` object, or no row of any organization. An
+ *    organization none of whose rows are left is NOT that case: in a deployment
+ *    that keeps memberships it has no member, so everyone is reported;
  *  - the read failed, or came back at {@link MEMBER_SCREEN_READ_LIMIT} and may
  *    be missing the very row that proves a membership. A live slate is never
  *    emptied on evidence nobody could read; it is logged, and each door judges
@@ -50,9 +50,9 @@ const STANDING_BATCH = 8;
  * per-user predicate).
  *
  * One read for the whole batch, never one per person. One more, of a single
- * row, only when nobody in the batch is a member here and somebody holds no row
- * at all: it tells an organization that keeps memberships from one that does
- * not. The standing is asked only of the people the reads found outside.
+ * row, only when nobody in the batch holds a row at all: it tells a deployment
+ * that keeps memberships from one that does not. The standing is asked only of
+ * the people the reads found outside.
  */
 export async function peopleOutsideOrganization(
   deps: CurrentMembersDeps,
@@ -85,6 +85,7 @@ export async function peopleOutsideOrganization(
       );
       return nobody;
     }
+    if (!list.length && !await deploymentKeepsMemberships(deps)) return nobody;
     const organizationsOf = new Map<string, string[]>();
     for (const row of list as Array<Record<string, unknown>>) {
       const named = String(row?.organization_id ?? '');
@@ -96,11 +97,6 @@ export async function peopleOutsideOrganization(
     for (const person of people) {
       const held = organizationsOf.get(person) ?? [];
       if (!held.includes(org)) outside.set(person, held);
-    }
-    const nobodyIsAMember = outside.size === people.length;
-    if (nobodyIsAMember && [...outside.values()].some((held) => !held.length)
-      && !await organizationKeepsMemberships(deps, org)) {
-      for (const [person, held] of [...outside]) if (!held.length) outside.delete(person);
     }
   } catch (err) {
     if (!isObjectAbsentError(err, 'sys_member')) {
@@ -124,13 +120,19 @@ export async function peopleOutsideOrganization(
 }
 
 /**
- * Does `organizationId` keep memberships at all: does one `sys_member` row name
- * it? `false` for a deployment without the object. A failed read throws.
+ * Does this deployment keep memberships at all: is there one `sys_member` row,
+ * of any organization? `false` for a deployment without the object. A failed
+ * read throws.
+ *
+ * ⛔ Asked of the deployment and never of one organization: an organization
+ * whose last member was removed has no row either, and reading that as "keeps
+ * none" would leave its approvers unjudged from that removal on. A removal can
+ * bring this answer about only where it takes the last row of the deployment.
  */
-export async function organizationKeepsMemberships(deps: CurrentMembersDeps, organizationId: string): Promise<boolean> {
+export async function deploymentKeepsMemberships(deps: CurrentMembersDeps): Promise<boolean> {
   try {
     const rows = await deps.engine.find('sys_member', {
-      where: { organization_id: organizationId }, fields: ['id'], limit: 1, context: deps.systemContext,
+      where: {}, fields: ['id'], limit: 1, context: deps.systemContext,
     } satisfies EngineQueryOptions);
     return Array.isArray(rows) && rows.length > 0;
   } catch (err) {

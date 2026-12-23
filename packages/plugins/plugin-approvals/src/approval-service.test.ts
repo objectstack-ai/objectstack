@@ -2089,7 +2089,9 @@ describe('ApprovalService (node era)', () => {
 
     it('refuses a user who is provably a member of other organizations only, in the same words as a missing user', async () => {
       putAccounts(engine, { id: 'u_other' });
-      engine._tables['sys_member'] = [{ id: 'm1', user_id: 'u_other', organization_id: 't2' }];
+      engine._tables['sys_member'] = [
+        { id: 'm1', user_id: 'u_other', organization_id: 't2' }, { id: 'm2', user_id: 'u9', organization_id: 't1' },
+      ];
       const id = await openOn(['u9']);
       const missing = await svc.reassign(id, { actorId: 'u9', to: 'u_missing' }, asUser('u9')).catch((e: Error) => e.message);
       const elsewhere = await svc.reassign(id, { actorId: 'u9', to: 'u_other' }, asUser('u9')).catch((e: Error) => e.message);
@@ -2142,7 +2144,7 @@ describe('ApprovalService (node era)', () => {
       expect(targetLookups(reads)).toEqual([]);
     });
 
-    it('moves the slot to a user id of a member here, and where the organization keeps no memberships to any account', async () => {
+    it('moves the slot to a user id of a member here, and where the deployment keeps no memberships to any account', async () => {
       putAccounts(engine, { id: 'u7' }, { id: 'u8' });
       const id = await openOn(['u9', 'u2']);
       engine._tables['sys_member'] = [{ id: 'm1', user_id: 'u7', organization_id: 't1' }, { id: 'm2', user_id: 'u7', organization_id: 't2' }];
@@ -2776,7 +2778,10 @@ describe('ApprovalService (node era)', () => {
 
     it('keeps the slate when escalateTo is a user whose only membership is another organization', async () => {
       putAccounts(engine, { id: 'u_far' });
-      engine._tables['sys_member'] = [{ id: 'm1', user_id: 'u_far', organization_id: 't2' }];
+      engine._tables['sys_member'] = [
+        { id: 'm1', user_id: 'u_far', organization_id: 't2' },
+        ...['u9', 'u2'].map((user) => ({ id: `m_${user}`, user_id: user, organization_id: 't1' })),
+      ];
       const id = await overdueReassign('u_far');
       await expectKeptAndNotified(id, 'u_far', 'it names no user in this request\'s organization.');
     });
@@ -8877,7 +8882,17 @@ describe('ApprovalService — who decides on a request is a member of its organi
       expect(consumed().every((at) => at === null)).toBe(true);
     });
 
-    it('CONTROL: an organization that keeps no memberships has no member to ask for', async () => {
+    it.each(['u9', 'u9@example.com'])('an organization whose last member was removed has nobody a link decides as (slot \'%s\')', async (slot) => {
+      const { approve } = await linkFor(slot);
+      engine._tables['sys_member'] = [member('u_else', 't2')];
+      expect(await svc.redeemActionToken(approve)).toMatchObject({ ok: false, reason: 'not_approver' });
+      // The same once no account carries the slot any more, so it names no person.
+      engine._tables['sys_user'] = [];
+      expect(await svc.redeemActionToken(approve)).toMatchObject({ ok: false, reason: 'not_approver' });
+      expect(consumed().every((at) => at === null)).toBe(true);
+    });
+
+    it('CONTROL: a deployment that keeps no memberships has no member to ask for', async () => {
       engine._tables['sys_member'] = [];
       const { approve } = await linkFor('u9');
       expect(await svc.redeemActionToken(approve)).toMatchObject({ ok: true, action: 'approve' });
@@ -8969,16 +8984,21 @@ describe('ApprovalService — who decides on a request is a member of its organi
       expect([slateOf(byPosition), slateOf(toLeft)]).toEqual(['u9', 'u_ext']);
     });
 
-    it('nobody is dropped where there is no membership to hold: no organization, or one that keeps none', async () => {
+    it('an organization whose last member was removed has nobody to put on a slate', async () => {
+      engine._tables['sys_member'] = [member('u_else', 't2')];
+      expect(await slate(PEOPLE.map((value) => ({ type: 'user', value })))).toEqual([]);
+      await expect(slate([{ type: 'position', value: 'desk' }], {}, { onEmptyApprovers: 'fail' })).rejects.toThrow(/^NO_APPROVERS:/);
+    });
+
+    it('nobody is dropped where there is no membership to hold: no organization, or a deployment that keeps none', async () => {
       const { pending_approvers: noOrg } = await svc.openNodeRequest(
         openInput(['u_left', 'u9']), { userId: 'u1', positions: [], permissions: [] } as any,
       ) as any;
       expect(noOrg).toEqual(['u_left', 'u9']);
-      // Rows of other organizations are a fact about the person who holds them, and no one else.
-      engine._tables['sys_member'] = [member('u_else', 't2')];
-      expect(await slate([{ type: 'position', value: 'desk' }])).toEqual(['u9', 'u_left']);
-      delete engine._tables['sys_member'];
-      expect(await slate([{ type: 'position', value: 'desk' }])).toEqual([...PEOPLE].sort());
+      for (const rows of [[], undefined]) {
+        if (rows) engine._tables['sys_member'] = rows; else delete engine._tables['sys_member'];
+        expect(await slate([{ type: 'position', value: 'desk' }])).toEqual([...PEOPLE].sort());
+      }
     });
 
     it('an unreadable or truncated membership read empties no slate, and is logged', async () => {

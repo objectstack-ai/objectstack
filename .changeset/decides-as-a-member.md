@@ -23,7 +23,7 @@ Skills-docs: none — no published skill states who may read, decide or continue
 - **Resume and screen read** (`POST /automation/:name/runs/:runId/resume`, `GET .../screen`, MCP `resume_run`): the starter, or a `sys_automation_run` reader, is a member of the run's organization.
 - **`GET /notifications`** lists and counts the notices of the caller's organizations, and those that name no organization.
 
-Not asked for a membership: a platform administrator, a system caller, and a request or run that names no organization, which any member of some organization reaches. An organization that keeps no `sys_member` rows leaves nobody off a slate. An external user has a membership (role `external`) and is a member here.
+Not asked for a membership: a platform administrator, a system caller, and a request or run that names no organization, which any member of some organization reaches. A deployment that keeps no `sys_member` rows at all leaves nobody off a slate; an organization without members, in one that does, has nobody to put on it. An external user has a membership (role `external`) and is a member here.
 
 What to do: a person who is to decide in an organization needs a membership there. Add them with an invitation, or `POST /api/v1/auth/organization/add-member`.
 

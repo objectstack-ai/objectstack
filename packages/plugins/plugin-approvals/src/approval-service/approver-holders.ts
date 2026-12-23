@@ -676,7 +676,7 @@ export class ApproverHolders {
    * person an approver names one by one, he is then asked whether he is a
    * current member of the request's organization
    * (`ApproverResolver.applyOooDelegation`, `current-members.ts`), and one who
-   * is not opens no slot where the organization keeps memberships. This verdict
+   * is not opens no slot where the deployment keeps memberships. This verdict
    * stays the one `plugin-sharing` reads `sys_user.manager_id` by.
    *
    * The fail-open half is not timidity, it is this file's ruled posture on

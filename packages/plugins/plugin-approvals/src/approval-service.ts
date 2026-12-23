@@ -235,7 +235,7 @@ import {
 } from './approval-service/held-readings-store.js';
 import { ApprovalActors } from './approval-service/approval-actors.js';
 import { ApproverHolders } from './approval-service/approver-holders.js';
-import { organizationKeepsMemberships, peopleOutsideOrganization } from './approval-service/current-members.js';
+import { deploymentKeepsMemberships, peopleOutsideOrganization } from './approval-service/current-members.js';
 import { approvalOrgScope, type ApprovalOrgScope } from './approval-service/organization-scope.js';
 import { ApproverResolver } from './approval-service/approver-resolver.js';
 import { ApprovalRuns } from './approval-service/approval-runs.js';
@@ -5891,8 +5891,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    *     {@link actingAddresses}), and that user is a current member of the
    *     request's organization: the screen every slate is built through
    *     (`peopleOutsideOrganization`, `approval-service/current-members.ts`),
-   *     which judges nobody for a request with no organization or an
-   *     organization that keeps no memberships;
+   *     which judges nobody for a request with no organization or in a
+   *     deployment that keeps no memberships;
    *   - `position:<p>` — someone holds `p` in the request's organization
    *     ({@link ApproverHolders.expandPositionUsers}, the routing read a position approver
    *     opens on);
@@ -6221,7 +6221,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * ({@link peopleOutsideOrganization}, which also says who is not judged): the
    * page is not shown and the token is not spent for a person who is not a
    * member now. A slot that names no person is nobody's membership, so it
-   * decides only for an organization that keeps none. The platform
+   * decides only in a deployment that keeps none. The platform
    * administrators' slot names the platform's standing, not a member. An
    * unreadable directory admits nobody: the read's failure is thrown, and the
    * link stays live.
@@ -6230,7 +6230,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     if (!organizationId || isPlatformAdminAddress(slot)) return true;
     const directory = { engine: this.engine, logger: this.logger, systemContext: SYSTEM_CTX };
     const person = await this.personForTokenSlot(slot);
-    if (person === null) return !await organizationKeepsMemberships(directory, organizationId);
+    if (person === null) return !await deploymentKeepsMemberships(directory);
     return !(await peopleOutsideOrganization(directory, [person], organizationId, 'throw')).has(person);
   }
 
