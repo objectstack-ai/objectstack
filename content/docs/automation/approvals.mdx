@@ -2018,7 +2018,10 @@ What passes the hold:
   a run (`flowRootRunId`, beside `flowRunId`). A write a hook makes outside that
   context, as another caller, is refused.
 - **The runs of a newer approval on the record**, while that approval is not over:
-  the outcome of the older one waits for it.
+  the outcome of the older one waits for it. They pass for the record itself; a
+  write to its lines is held against them as against any other caller, so a step
+  that writes a line as a user fails while an older outcome waits. Submit the
+  record to the newer approval once the outcome of the older one is on it.
 - **A system context**, the approval status mirror among them.
 - **A write that carries only the mirror field.**
 - **The revise window** of a returned request, as on any object.

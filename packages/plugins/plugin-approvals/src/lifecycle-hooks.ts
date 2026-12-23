@@ -856,8 +856,9 @@ async function writesAsNewerApproval(engine: Pick<MinimalEngine, 'find'>, marked
 /**
  * The hold's judgement of one marked request against one write: `true` where
  * the write is refused. `changedFields` is the update's changed fields for the
- * record itself, where a write that carries only the mirror field passes; a
- * line write passes no field.
+ * record itself, where a write that carries only the mirror field passes, and
+ * so does a run of a newer approval; a line write passes no field, and is held
+ * against that run too.
  */
 async function passageHoldsAgainst(
   engine: Pick<MinimalEngine, 'find'>,
@@ -871,7 +872,7 @@ async function passageHoldsAgainst(
     if (typeof mirror === 'string' && mirror && changedFields.every((f) => f === mirror)) return false;
   }
   if (!(await approvalInPassage(engine, marked))) return false;
-  return !(await writesAsNewerApproval(engine, marked, writer));
+  return !changedFields || !(await writesAsNewerApproval(engine, marked, writer));
 }
 
 /**

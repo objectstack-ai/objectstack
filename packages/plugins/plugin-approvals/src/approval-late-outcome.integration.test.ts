@@ -21,7 +21,7 @@ import { SqlDriver } from '@objectstack/driver-sql';
 import { AutomationServicePlugin, type AutomationEngine } from '@objectstack/service-automation';
 import { ApprovalService, RECONCILER_AGE_BOUND_MS } from './approval-service.js';
 import { registerApprovalNode } from './approval-node.js';
-import { bindApprovalLockHook } from './lifecycle-hooks.js';
+import { bindApprovalLockHook, bindDetailRowLockHook } from './lifecycle-hooks.js';
 import { SysApprovalRequest } from './sys-approval-request.object.js';
 import { SysApprovalAction } from './sys-approval-action.object.js';
 import { SysApprovalApprover } from './sys-approval-approver.object.js';
@@ -52,6 +52,11 @@ const MEMO = {
     },
   },
 };
+/** A `master_detail` line of the invoice. */
+const LINE = {
+  name: 'crm_invoice_line', label: 'Invoice Line',
+  fields: { name: text('name'), invoice: { name: 'invoice', type: 'master_detail' as const, reference: 'crm_invoice', required: true } },
+};
 /** Closes on its approval's outcome. */
 const INVOICE = { ...MEMO, name: 'crm_invoice', label: 'Invoice', closedStates: { approval_status: ['approved', 'rejected'] } };
 /** The two again, with a status field that cannot take `recalled`. */
@@ -76,6 +81,10 @@ const writes = (fields: Record<string, unknown>) => ({
   id: 'write', type: 'update_record', label: 'Write',
   config: { objectName: 'crm_invoice', filter: { id: { dialect: 'cel', source: 'record.id' } }, fields },
 });
+const addsLine = {
+  id: 'add', type: 'create_record', label: 'Add',
+  config: { objectName: 'crm_invoice_line', fields: { invoice: { dialect: 'cel', source: 'record.id' }, name: 'added', organization_id: ORG } },
+};
 const FLOWS = [
   // Flows that write on the record themselves, between two steps or after the last one.
   ...['system', 'user'].flatMap((runAs) => [
@@ -87,6 +96,14 @@ const FLOWS = [
       edge('start', 'only'), edge('only', 'slow', 'approve'), { ...edge('only', 'end', 'reject'), id: 'only_reject' }, edge('slow', 'write'), edge('write', 'end'),
     ]), runAs },
   ]),
+  // Flows that add a line to the record as the user, between two steps or after the last one.
+  { ...flow('adds_line_between', [step('first', 'approval_status'), addsLine, step('second', 'approval_status')], [
+    edge('start', 'first'), edge('first', 'add', 'approve'), { ...edge('first', 'end', 'reject'), id: 'first_reject' }, edge('add', 'second'),
+    edge('second', 'end', 'approve'), { ...edge('second', 'end', 'reject'), id: 'second_reject' },
+  ]), runAs: 'user' },
+  { ...flow('adds_line_after', [step('only', 'approval_status'), addsLine], [
+    edge('start', 'only'), edge('only', 'add', 'approve'), { ...edge('only', 'end', 'reject'), id: 'only_reject' }, edge('add', 'end'),
+  ]), runAs: 'user' },
   // Its run fails once it was submitted again, before its next request opens.
   flow('fails_on_resubmit', [step('only', 'approval_status'), REVISE, { id: 'stop', type: 'stop', label: 'Stop' }], [
     ...decided('only'), edge('only', 'revise', 'revise'), edge('revise', 'stop', 'resubmit'), edge('stop', 'only', undefined, 'back'),
@@ -143,7 +160,7 @@ beforeAll(async () => {
   });
   await driver.connect();
   ql.registerDriver(driver, true);
-  for (const def of [MEMO, INVOICE, PLAIN_MEMO, PLAIN_INVOICE, SysApprovalRequest, SysApprovalAction, SysApprovalApprover, SysApprovalDelegation, SysApprovalToken]) {
+  for (const def of [MEMO, INVOICE, LINE, PLAIN_MEMO, PLAIN_INVOICE, SysApprovalRequest, SysApprovalAction, SysApprovalApprover, SysApprovalDelegation, SysApprovalToken]) {
     ql.registry.registerObject(def as any, 'approvals-test', 'approvals-test');
   }
   for (const { def, owner } of DIRECTORY) ql.registry.registerObject(def as any, owner);
@@ -174,6 +191,7 @@ beforeAll(async () => {
     async execute() { return { success: true, suspend: true, correlation: 'hold' }; },
   });
   bindApprovalLockHook(ql as any, logger);
+  bindDetailRowLockHook(ql as any, logger);
   ql.registerHook('beforeUpdate', async (ctx: any) => {
     if (refuseOpening && ctx.input?.data?.approval_status === 'pending') throw new Error('the app refuses it');
     if (refusedStatus !== undefined && ctx.input?.data?.approval_status === refusedStatus) throw Object.assign(new Error('the app refuses it'), refusedAs && { code: refusedAs });
@@ -1002,6 +1020,55 @@ describe('a flow that writes on the record itself', () => {
     await (svc as any).clearMarks([(await requestsOn(id))[1]]);
     seen.push(await marks(id), await write(run));
     expect(seen).toEqual(['written', 'refused', [true, false], 'refused']);
+  });
+
+  it.each<[string, (line: string, invoice: string, context: any) => Promise<unknown>]>([
+    ['added', (_line, invoice, context) => ql.insert('crm_invoice_line', { name: 'two', invoice, organization_id: ORG }, { context })],
+    ['changed', (line, _invoice, context) => ql.update('crm_invoice_line', { id: line, name: 'two' }, { context })],
+    ['deleted', (line, _invoice, context) => ql.delete('crm_invoice_line', { where: { id: line }, context })],
+  ])('does not pass the hold of an older outcome on a line of the record that is %s', async (_how, write) => {
+    const id = await due();
+    const line = `${id}_line`;
+    await ql.insert('crm_invoice_line', { id: line, name: 'one', invoice: id, organization_id: ORG }, { context: { ...SYS, tenantId: ORG } as any });
+    const lines = async () => await ql.find('crm_invoice_line', { where: { invoice: id }, context: SYS });
+    const before = await lines();
+    await start('writes_after_user', id);
+    const newer = (await requestsOn(id))[1];
+    const context = { ...as('owner'), tenantId: ORG, flowRunId: newer.flow_run_id, flowRootRunId: newer.flow_run_id };
+    const answer = (door: Promise<unknown>) => door.then(() => 'written', (err: any) => err.code);
+    const seen: unknown[] = [];
+    meanwhile = async () => {
+      seen.push(await answer(write(line, id, context)));
+      // The record itself is open to it.
+      seen.push(await answer(ql.update(object, { id, name: 'two' }, { context } as any)));
+    };
+    try { await approve(id); } finally { meanwhile = async () => undefined; }
+    expect(seen).toEqual(['RECORD_LOCKED', 'written']);
+    expect(await lines()).toEqual(before);
+  });
+
+  it.each([
+    ['between two steps: its approval ends there and the older outcome lands', 'adds_line_between', 0, 'did not go on'],
+    ['after its last step: its own outcome is written and the older one gives way', 'adds_line_after', 1, 'was decided on the record since'],
+  ] as const)('fails at a step that adds a line as the user beside an older outcome, %s', async (_what, name, written, says) => {
+    const id = await due();
+    await start(name, id);
+    await expect(approve(id)).rejects.toThrow(/RESUME_FAILED/);
+
+    const requests = await requestsOn(id);
+    expect((await automation.getRun(requests[1].flow_run_id))?.status).toBe('failed');
+    expect(await recordOf(object, id)).toMatchObject({ approval_status: 'approved', amount: 500 });
+    expect(await lastLine(requests[1 - written].id)).toContain(says);
+    expect(await ql.find('crm_invoice_line', { where: { invoice: id }, context: SYS })).toEqual([]);
+    expect(await marks(id)).toEqual([false, false]);
+  });
+
+  it('adds a line as the user where no older outcome waits', async () => {
+    const id = await record(object);
+    await start('adds_line_between', id);
+    await approve(id);
+    expect(await ql.find('crm_invoice_line', { where: { invoice: id }, context: SYS })).toMatchObject([{ name: 'added' }]);
+    expect((await requestsOn(id)).map((r) => r.status)).toEqual(['approved', 'pending']);
   });
 
   it.each(['recalled', 'abandoned'])('does not pass the hold of an older outcome once its approval is %s', async (how) => {
