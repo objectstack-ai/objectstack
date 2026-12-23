@@ -235,3 +235,12 @@ export * from './package-scoped-resolution.js';
 // Studio's skill picker and the hosted run share, so an agent the door admits
 // never fails a run on a skill that does not resolve.
 export * from './agent-skill-resolution.js';
+
+// [#44203, epic #35896] The PURE ordering of extension placements — the
+// rounds-based anchor splice and the placement-order sort — sunk here from
+// `@objectstack/objectql`'s `applyExtensionPlacements` so the author-time
+// surface (`@objectstack/lint`, which depends on this package and never on a
+// runtime) reproduces which of two groups or lists with the same anchor a page
+// takes by the one rule the registry folds it with, instead of a copy.
+// `objectql` imports these and keeps the registry/engine-touching wrapper.
+export * from './extension-placement-order.js';

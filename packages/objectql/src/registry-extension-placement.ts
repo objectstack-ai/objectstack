@@ -59,6 +59,12 @@
 
 import { isRelatedListsRemainder, readFieldGroupMembership, relatedListEntryName } from '@objectstack/spec/data';
 import type { ServiceObject } from '@objectstack/spec/data';
+// [#44203] The PURE ordering of placements — the rounds-based anchor splice and
+// the placement-order sort — lives in `@objectstack/metadata-core` so a package
+// that may not import a runtime (`@objectstack/lint`) can read the one rule
+// instead of a copy. This module keeps the registry/engine-touching wrapper.
+import { anchorOf, anchorText, inPlacementOrder, placeInRounds } from '@objectstack/metadata-core';
+import type { PlacementJob, Slot } from '@objectstack/metadata-core';
 import type { ObjectContributor } from './registry-top-level.js';
 
 /**
@@ -124,13 +130,6 @@ export interface ExtensionPlacementNote {
 
 type AnyRecord = Record<string, unknown>;
 
-/** One ordered item a pass splices into: its name, and the anchor that placed it there. */
-interface Slot<T> {
-  readonly name: string;
-  readonly value: T;
-  readonly placedAfter?: string;
-}
-
 function isRecord(value: unknown): value is AnyRecord {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -148,97 +147,6 @@ export function arrangementDeclared(kind: 'lists' | 'groups', object: unknown): 
   if (!PLACEMENT_ARRANGES_DECLARED_ONLY) return true;
   const value = isRecord(object) ? object[kind === 'lists' ? 'relatedLists' : 'fieldGroups'] : undefined;
   return Array.isArray(value) && value.length > 0;
-}
-
-/**
- * Splice `slot` into `slots` after / before its anchor, or at `endIndex()`
- * when it names none. Returns false when it names an anchor `slots` does not
- * hold (the item then goes to the end).
- */
-function splice<T>(slots: Slot<T>[], name: string, value: T, after: string | undefined, before: string | undefined, endIndex: () => number): boolean {
-  if (after !== undefined) {
-    const at = slots.findIndex((slot) => slot.name === after);
-    if (at !== -1) {
-      let index = at + 1;
-      while (index < slots.length && slots[index].placedAfter === after) index += 1;
-      slots.splice(index, 0, { name, value, placedAfter: after });
-      return true;
-    }
-  } else if (before !== undefined) {
-    const at = slots.findIndex((slot) => slot.name === before);
-    if (at !== -1) {
-      slots.splice(at, 0, { name, value });
-      return true;
-    }
-  }
-  slots.splice(endIndex(), 0, { name, value });
-  return after === undefined && before === undefined;
-}
-
-/** One splice a pass queues: where it goes, and what to do once it is placed. */
-interface PlacementJob<T> {
-  readonly slots: Slot<T>[];
-  readonly name: string;
-  readonly value: T;
-  readonly after: string | undefined;
-  readonly before: string | undefined;
-  readonly endIndex: () => number;
-  /** Called once, with whether the anchor it names was found. */
-  readonly placed: (anchored: boolean) => void;
-}
-
-/**
- * [#35901] Run a pass's splices so that an anchor another placement brings
- * is found whatever order the two are written or registered in (`os validate`
- * accepts such an anchor, so the merge must too). Rounds in placement order:
- * each round places every job whose anchor is present (or that names none);
- * a job whose anchor is absent waits for the next round. When a round places
- * nothing, the jobs still waiting name an anchor nobody brings, and go to the
- * end in placement order.
- */
-function placeInRounds<T>(jobs: readonly PlacementJob<T>[]): void {
-  const holds = (job: PlacementJob<T>): boolean => {
-    const anchor = job.after ?? job.before;
-    return anchor === undefined || job.slots.some((slot) => slot.name === anchor);
-  };
-  let waiting = [...jobs];
-  let progressed = true;
-  while (waiting.length > 0 && progressed) {
-    progressed = false;
-    const next: PlacementJob<T>[] = [];
-    for (const job of waiting) {
-      if (!holds(job)) {
-        next.push(job);
-        continue;
-      }
-      job.placed(splice(job.slots, job.name, job.value, job.after, job.before, job.endIndex));
-      progressed = true;
-    }
-    waiting = next;
-  }
-  for (const job of waiting) job.placed(splice(job.slots, job.name, job.value, job.after, job.before, job.endIndex));
-}
-
-/** The extensions in placement order: ascending priority, then package id. */
-function inPlacementOrder(extensions: readonly PlacementContributor[]): PlacementContributor[] {
-  return extensions
-    .map((extension, index) => ({ extension, index }))
-    .sort((a, b) => {
-      if (a.extension.priority !== b.extension.priority) return a.extension.priority - b.extension.priority;
-      const pa = a.extension.packageId ?? '';
-      const pb = b.extension.packageId ?? '';
-      if (pa !== pb) return pa < pb ? -1 : 1;
-      return a.index - b.index;
-    })
-    .map(({ extension }) => extension);
-}
-
-function anchorOf(entry: AnyRecord): { after?: string; before?: string } {
-  return { after: stringOrUndefined(entry.after), before: stringOrUndefined(entry.before) };
-}
-
-function anchorText(after: string | undefined, before: string | undefined): string {
-  return after !== undefined ? `after '${after}'` : `before '${before}'`;
 }
 
 /** The child object a list name (`child` or `child.field`) names. */
