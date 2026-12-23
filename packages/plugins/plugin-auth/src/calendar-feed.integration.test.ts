@@ -782,6 +782,21 @@ describe('the calendar feed reads a view as its owner, judged on every read', ()
     }
   });
 
+  it('creates sent together make one link: the others are told of it (#42847)', async () => {
+    await ql.delete(CALENDAR_FEED_OBJECT, { where: { user_id: BOB }, multi: true, ...SYS } as never);
+    sessionUser = { id: BOB, org: ORG };
+    try {
+      const answers = await Promise.all(Array.from({ length: 6 }, () =>
+        call('POST', CALENDAR_FEED_CREATE_ROUTE, { body: { object: EVENT, view: 'calendar' } })));
+      expect(answers.map((a) => a.status).sort()).toEqual([201, 409, 409, 409, 409, 409]);
+      const rows = await ql.find(CALENDAR_FEED_OBJECT, { where: { user_id: BOB }, ...SYS } as never) as Array<{ id: string }>;
+      expect(rows).toHaveLength(1);
+      for (const told of answers.filter((a) => a.status === 409)) expect(told.body.error.details.id).toBe(rows[0].id);
+    } finally {
+      sessionUser = undefined;
+    }
+  });
+
   it('with no public origin the link is the path alone: the request\'s Host and X-Forwarded-Host never name its origin', async () => {
     await ql.delete(CALENDAR_FEED_OBJECT, { where: { user_id: BOB }, multi: true, ...SYS } as never);
     sessionUser = { id: BOB, org: ORG };
