@@ -48,8 +48,9 @@ export const ACTION_NAME_UNDEFINED_EXPLANATION: RuleExplanation = {
       'warning, because another installed package may bind an action to that object too. For any ' +
       'other object this stack does not define, an information line says the name was not checked: ' +
       'its actions live in a package this run cannot see. That line fails no run, `--strict` ' +
-      'included. Saving a page over the metadata API checks this name too, against the objects the server holds, and reports a miss as a warning: the ' +
-      'action may be published in the same batch as the page.',
+      'included. Saving a page over the metadata API checks this name too, against the objects the ' +
+      'server holds, and reports a miss as a warning: the action may be published in the same batch ' +
+      'as the page.',
     'Not judged elsewhere: whether a view\'s action belongs to the view\'s own object, and whether ' +
       'it declares the location the surface filters on. Both are real but distinct questions: only ' +
       'the related list answers both, and a `row-table` row action the first.',

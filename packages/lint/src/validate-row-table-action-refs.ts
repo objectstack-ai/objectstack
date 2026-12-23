@@ -93,12 +93,14 @@ function judgeUndefinedObject(
   object: string,
   action: string,
 ): Pick<RowTableActionRefFinding, 'severity' | 'message' | 'hint'> | undefined {
-  // A per-package run carries its siblings in `packages[]`.
-  const siblings = packagesOf(stack).map((entry) => entry.manifest as AnyRec | undefined);
-  if (siblings.some((body) => recordsOf(body?.objects).some((o) => o.name === object))) return undefined;
+  // A run over one package carries its siblings in `packages[]`. Reading them
+  // gives it the verdict and the words of the run over the whole artifact, so
+  // the command that makes both runs prints one line.
+  const bodies = [stack, ...packagesOf(stack).map((entry) => (entry.manifest ?? {}) as AnyRec)];
+  if (bodies.some((body) => recordsOf(body.objects).some((o) => o.name === object))) return undefined;
 
-  const bound = [stack, ...siblings]
-    .flatMap((body) => recordsOf(body?.actions))
+  const bound = bodies
+    .flatMap((body) => recordsOf(body.actions))
     .filter((a) => a.objectName === object)
     .map((a) => strName(a.name))
     .filter((name): name is string => name !== undefined);
@@ -118,7 +120,7 @@ function judgeUndefinedObject(
   }
   if (declared.includes(action)) return undefined;
 
-  const owners = actionOwners(stack, action);
+  const owners = [...new Set(bodies.flatMap((body) => actionOwners(body, action)))].sort();
   return {
     severity: 'warning',
     message:

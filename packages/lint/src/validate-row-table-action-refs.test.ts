@@ -176,6 +176,8 @@ describe('validateRowTableActionRefs — an object this stack does not define', 
     expect(judge('nope', 'hr_person', { packages })).toEqual([]);
     expect(judge('archive', 'sys_invitation', { packages })).toEqual([]);
     expect(judge('nope', 'sys_invitation', { packages }).map((f) => f.severity)).toEqual(['warning']);
+    // Where else the name is defined reads the siblings too, so both runs say the same sentence.
+    expect(judge('archive', 'sys_member', { packages })[0].message).toContain('(defined only on object "sys_invitation")');
   });
 
   it('refuses no run: neither severity is an error for `os build`', () => {
