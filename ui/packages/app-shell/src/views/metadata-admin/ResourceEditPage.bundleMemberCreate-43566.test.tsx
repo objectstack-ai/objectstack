@@ -17,6 +17,8 @@ import '@testing-library/jest-dom/vitest';
 // The source under test reaches dynamic imports of these modules: their first load is paid here, at collection, never inside a case's clock (`check:test-source-alias`).
 import '@objectstack/lint';
 import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
+import '@objectstack/formula/eval-permissions';
 import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -179,7 +181,7 @@ describe('MetadataResourceEditPage — a create addresses the bundle member its 
     expect(server.live.get(`${NAME}|en-US`)).toMatchObject({ subject: 'Shipped' });
 
     await create('zh-CN', '另一份');
-    expect(await screen.findByTestId('resource-edit-error', {}, { timeout: 8000 })).toHaveTextContent(NAME);
+    await waitFor(() => expect(screen.getByTestId('resource-edit-error')).toHaveTextContent(NAME), { timeout: 8000 });
     expect(server.writes).toEqual([]);
     expect(server.live.get(`${NAME}|zh-CN`)).toMatchObject({ subject: '已发货' });
     expect(server.drafts.size).toBe(0);
@@ -201,7 +203,7 @@ describe('MetadataResourceEditPage — a create addresses the bundle member its 
     expect(server.writes).toEqual(['PUT -', 'POST publish -']);
 
     await create(CANONICAL, 'Again');
-    expect(await screen.findByTestId('resource-edit-error', {}, { timeout: 8000 })).toHaveTextContent(NAME);
+    await waitFor(() => expect(screen.getByTestId('resource-edit-error')).toHaveTextContent(NAME), { timeout: 8000 });
     expect(server.writes).toEqual(['PUT -']);
     expect(server.live.get(`${NAME}|${CANONICAL}`)).toMatchObject({ subject: 'Shipped' });
     expect(server.drafts.size).toBe(0);
