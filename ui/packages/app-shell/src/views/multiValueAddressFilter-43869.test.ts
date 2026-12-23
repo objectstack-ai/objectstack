@@ -3,7 +3,6 @@
 import { describe, it, expect } from 'vitest';
 import { askMembershipOnMultiValueFields } from './multiValueAddressFilter';
 import { groupFilterChips, type FilterTriple } from './drillUrlFilters';
-import { buildSaveAsViewSpec } from './ObjectDataPage';
 
 const FIELDS = {
   colors: { type: 'multiselect' },
@@ -50,15 +49,6 @@ describe('objectstack#43869 — an address condition on a field that holds sever
   it('changes nothing without a definition', () => {
     const triples: FilterTriple[] = [['colors', '=', 'red']];
     expect(askMembershipOnMultiValueFields(triples, undefined)).toBe(triples);
-  });
-
-  it('"Save as view" keeps the condition in the form the server reads', () => {
-    const asked = askMembershipOnMultiValueFields([['colors', '=', 'red'], ['status', '=', 'open']], FIELDS);
-    const spec = buildSaveAsViewSpec({ type: 'grid', label: 'V', name: 'v' }, ['title'], asked);
-    expect(spec.filter).toEqual([
-      { field: 'colors', operator: 'contains', value: 'red' },
-      { field: 'status', operator: 'equals', value: 'open' },
-    ]);
   });
 
   it('the chip names a member as the caller does, and keeps a typed fragment', () => {

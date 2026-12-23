@@ -36,9 +36,13 @@ vi.mock('./metadata-admin/useMetadata', () => ({ useMetadataClient: () => ({}) }
 
 import { I18nProvider } from '@object-ui/i18n';
 import { builtInLocales } from '@object-ui/i18n/locales';
-// The page reaches a dynamic `import('@objectstack/lint')`: its load is paid here.
+// The page reaches these through dynamic imports: their load is paid here.
 import '@objectstack/lint';
-import { ObjectDataPage } from './ObjectDataPage';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import { ObjectDataPage, buildSaveAsViewSpec } from './ObjectDataPage';
+import { askMembershipOnMultiValueFields } from './multiValueAddressFilter';
 import { ExpressionProvider } from '../providers/ExpressionProvider';
 
 const OBJECT_NAME = 'ticket_43869';
@@ -126,5 +130,12 @@ describe('objectstack#43869 — a menu entry on a field that holds several value
     await waitFor(() => expect(list.asked().length).toBeGreaterThan(0));
     for (const filter of list.asked()) expect(JSON.stringify(filter)).toContain(JSON.stringify([field, '=', value]));
     expect(chip(field)).toBe(shown);
+  });
+  it('"Save as view" keeps the condition in the form the server reads', () => {
+    const asked = askMembershipOnMultiValueFields([['marks', '=', 'urgent'], ['status', '=', 'urgent']], TICKET.fields);
+    expect(buildSaveAsViewSpec({ type: 'grid', label: 'V', name: 'v' }, ['name'], asked).filter).toEqual([
+      { field: 'marks', operator: 'contains', value: 'urgent' },
+      { field: 'status', operator: 'equals', value: 'urgent' },
+    ]);
   });
 });
