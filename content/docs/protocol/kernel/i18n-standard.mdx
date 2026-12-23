@@ -238,7 +238,9 @@ metadata labels one more rule applies (#15711, #33634): the inline `label:`
 authored on the metadata **is** the source locale's text (`sourceLocale`, else
 `defaultLocale`), so a request for that locale stops at the authored label
 without consulting any other locale's bundle — a `zh-CN` workspace with a courtesy `en` bundle serves
-Chinese to `zh-CN` and English to `en`. And the step is taken only for metadata
+Chinese to `zh-CN` and English to `en`. A request for the same language in
+another script or region (`zh-TW` there) reads its own bundle, then that Chinese
+text, before `en` (#43803). And the step is taken only for metadata
 whose own package declares `i18n` (#43800): the labels of a package without it
 read the requested locale, then the authored label. The packages of one
 artifact share its block unless one carries its own, and metadata that belongs to

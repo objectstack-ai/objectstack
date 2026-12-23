@@ -3617,6 +3617,92 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       }
     }
   },
+  sys_identity_email: {
+    label: "Konto-E-Mail",
+    pluralLabel: "Konto-E-Mails",
+    description: "Protokoll ausgehender Konto-E-Mails: E-Mails zu Bestätigung, Passwortzurücksetzung und Anmeldung, die eine Person und keine Organisation betreffen",
+    fields: {
+      id: {
+        label: "E-Mail-ID"
+      },
+      message_id: {
+        label: "Message-ID",
+        help: "Vom Transport vergebene Message-ID nach RFC 5322"
+      },
+      from_address: {
+        label: "Von"
+      },
+      to_addresses: {
+        label: "An",
+        help: "Durch Kommas getrennte Empfängeradressen"
+      },
+      cc_addresses: {
+        label: "Cc"
+      },
+      bcc_addresses: {
+        label: "Bcc"
+      },
+      reply_to: {
+        label: "Antwort an"
+      },
+      subject: {
+        label: "Betreff"
+      },
+      body_text: {
+        label: "Inhalt (Text)"
+      },
+      body_html: {
+        label: "Inhalt (HTML)"
+      },
+      headers_json: {
+        label: "Header (JSON)",
+        help: "Benutzerdefinierte Header, die beim Senden mit der Nachricht übergeben wurden, als JSON-Objekt Name → Wert. Wird in beiden Zustellmodi geschrieben (es ist ebenso Prüfnachweis wie Zustelleingabe). Fehlt bei Zeilen, die vor Einführung dieser Spalte geschrieben wurden; diese gelten als „keine benutzerdefinierten Header“. Wird nie über den allgemeinen Datenpfad zurückgegeben – Header sind der übliche Ort für Anmeldedaten; die Zustellpfade lesen sie über den privilegierten Zugriff der Engine."
+      },
+      attachments_json: {
+        label: "Anhänge (JSON)",
+        help: "Anhänge als JSON-Array von { filename, contentType?, size, hash, cid?, contentForm, inline?, storageKey?, contentReclaimedAt? }. Inhalte bis zum Budget von plugin-email (SYS_EMAIL_ATTACHMENT_LIMIT_BYTES, insgesamt 256 KiB Rohdaten – im ungünstigsten Fall ~350 KB Base64) stehen als Base64 in `inline`; größere Inhalte gehen an die Dateispeicher-Funktion, und das Element trägt stattdessen `storageKey`, sodass die Zeile in jedem Fall begrenzt bleibt. filename/contentType/size/hash sind DAUERHAFTER Prüfnachweis; Inhalte außerhalb der Zeile sind ein Zustellartefakt und werden eine Kulanzfrist nach Erreichen eines Endzustands der Zeile gelöscht; dann wird `storageKey` durch `contentReclaimedAt` ersetzt."
+      },
+      status: {
+        label: "Status",
+        help: "Lebenszyklusstatus – queued, wenn die Nachricht zum Versand übergeben wird, vor dem ersten Zustellversuch",
+        options: {
+          queued: "in Warteschlange",
+          sent: "gesendet",
+          logged: "nur protokolliert (nicht zugestellt)",
+          failed: "fehlgeschlagen"
+        }
+      },
+      error: {
+        label: "Fehler",
+        help: "Warum die Nachricht fehlgeschlagen ist – ein Transportfehler oder die Validierung, die sie vor der Zustellung abgelehnt hat."
+      },
+      attempt_count: {
+        label: "Versuche",
+        help: "Anzahl der vom Dienst durchgeführten Zustellversuche"
+      },
+      sent_at: {
+        label: "Gesendet am",
+        help: "Wird gesetzt, wenn der Status zu „sent“ wechselt"
+      },
+      related_object: {
+        label: "Zugehöriges Objekt",
+        help: "Objektname des zugehörigen Datensatzes (z. B. lead, opportunity)"
+      },
+      related_id: {
+        label: "Zugehöriger Datensatz",
+        help: "Datensatz-ID innerhalb von related_object"
+      },
+      sent_by: {
+        label: "Gesendet von"
+      },
+      created_at: {
+        label: "Erstellt am"
+      },
+      updated_at: {
+        label: "Aktualisiert am"
+      }
+    }
+  },
   sys_email_template: {
     label: "E-Mail-Vorlage",
     pluralLabel: "E-Mail-Vorlagen",
@@ -4656,6 +4742,149 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       updated_at: {
         label: "Aktualisiert am"
+      }
+    }
+  },
+  sys_migration_journal: {
+    label: "Migrationsprotokolleintrag",
+    pluralLabel: "Migrationsprotokoll",
+    description: "Nur ergänzbare Aufzeichnung der Migrationsläufe: welche Blöcke übernommen, welche kompensiert wurden und wo ein abgebrochener Lauf stehen blieb.",
+    fields: {
+      id: {
+        label: "ID"
+      },
+      run_id: {
+        label: "Ausführungs-ID",
+        help: "Kennzeichnet einen Lauf eines Plans. Jede Zeile ist durch (run_id, seq) eindeutig."
+      },
+      seq: {
+        label: "Laufende Nummer",
+        help: "Innerhalb eines Laufs ab 0 aufsteigende Nummer. Sie bestimmt die Reihenfolge: created_at kann bei grober Uhrauflösung gleich sein und abweichen, deshalb sortiert die Wiederherstellung nie danach."
+      },
+      kind: {
+        label: "Art",
+        help: "Art des Ereignisses. Siehe MIGRATION_JOURNAL_KINDS in @objectstack/spec/system.",
+        options: {
+          run_started: "Lauf gestartet",
+          chunk_started: "Block gestartet",
+          chunk_done: "Block abgeschlossen",
+          compensated: "Kompensiert",
+          run_done: "Lauf abgeschlossen",
+          run_failed: "Lauf fehlgeschlagen"
+        }
+      },
+      migration_id: {
+        label: "Migrations-ID",
+        help: "Die benannte Migration, zu der dieser Lauf gehört, falls vorhanden; verweist auf sys_migration.id."
+      },
+      plan_hash: {
+        label: "Plan-Hash",
+        help: "Bei „Lauf gestartet“: Hash der Planstruktur. Eine Fortsetzung mit abweichendem Plan-Hash wird abgelehnt, denn ein geänderter Plan würde mit dem alten Protokoll Blockgrenzen anwenden, die das Protokoll nie beschrieben hat."
+      },
+      chunk_index: {
+        label: "Blocknummer",
+        help: "Bei „Block gestartet“, „Block abgeschlossen“ und „Kompensiert“: die im gesamten Lauf gezählte Blocknummer."
+      },
+      attempt: {
+        label: "Versuch",
+        help: "Der Versuch, der dieses Ereignis erzeugt hat. Ein Wert über 1 bedeutet, dass ein früheres Ergebnis unbekannt war und der Callback vor dem erneuten Schreiben anhand des natürlichen Schlüssels nachprüfen sollte."
+      },
+      detail: {
+        label: "Details (JSON)",
+        help: "JSON-Inhalt: der Blockplan bei „Lauf gestartet“, der Fehler bei „Lauf fehlgeschlagen“ oder bei einer fehlgeschlagenen Kompensation."
+      },
+      created_at: {
+        label: "Erstellt am",
+        help: "Uhrzeit für Menschen, die die Aufzeichnung lesen. Die Reihenfolge bestimmt nie dieser Wert, sondern seq."
+      }
+    },
+    _views: {
+      recent: {
+        label: "Neueste"
+      }
+    }
+  },
+  sys_metadata_activation: {
+    label: "Metadaten-Aktivierung",
+    pluralLabel: "Metadaten-Aktivierungen",
+    description: "Aktivierungsverzeichnis für Metadatenelemente: eine Zeile je Element, dessen Aktivierung gegenüber dem Standard geändert wurde. Keine Zeile bedeutet den Standard, also aktiv. Elemente aus Paketen sowie in diesem System angelegte Positionen und Berechtigungssätze werden hier erfasst.",
+    fields: {
+      id: {
+        label: "ID"
+      },
+      metadata_type: {
+        label: "Metadatentyp",
+        help: "Registrierungstyp des Elements ('flow', 'action', 'position', 'permission', 'sharing_rule', 'webhook', 'queue', 'assignment_rule', 'agent')."
+      },
+      name: {
+        label: "Name",
+        help: "Der technische Name des Elements."
+      },
+      package_id: {
+        label: "Paket",
+        help: "Das Paket, das das Element liefert. Leer, wenn kein Paket es liefert, das Element also in diesem System angelegt wurde."
+      },
+      active: {
+        label: "Aktiv",
+        help: "Gibt an, ob das Element in diesem Geltungsbereich aktiv ist."
+      }
+    }
+  },
+  sys_trusted_key: {
+    label: "Vertrauenswürdiger Schlüssel",
+    pluralLabel: "Vertrauenswürdige Schlüssel",
+    description: "Öffentliche Schlüssel von Herausgebern, deren Signaturen auf Plugin-Artefakten diese Umgebung akzeptiert. Nur öffentliche Schlüssel; geschrieben von `os plugin trust`.",
+    fields: {
+      id: {
+        label: "ID"
+      },
+      key_id: {
+        label: "Schlüssel-ID",
+        help: "Die Schlüssel-ID, die eine Signatur nennt (`ed25519:KEYID:SIG`, gesetzt mit `os plugin sign --key-id`). In der Umgebung eindeutig und nie wiederverwendet, auch nicht bei widerrufenen Zeilen."
+      },
+      public_key: {
+        label: "Öffentlicher Schlüssel",
+        help: "Der öffentliche Ed25519-Schlüssel, SPKI PEM. Niemals ein privater Schlüssel."
+      },
+      fingerprint: {
+        label: "Fingerabdruck",
+        help: "sha256 der SPKI-DER-Bytes des Schlüssels: `sha256:` und 64 hexadezimale Ziffern in Kleinbuchstaben."
+      },
+      source: {
+        label: "Quelle",
+        help: "Herkunft des Schlüssels. `local`: auf diesem Host mit `os plugin trust add` hinzugefügt. `platform` und `cloud` sind für Schlüssel reserviert, die aus der Signaturkette des Marketplace zwischengespeichert werden; bisher schreibt sie nichts.",
+        options: {
+          local: "Lokal",
+          platform: "Plattform",
+          cloud: "Cloud"
+        }
+      },
+      status: {
+        label: "Status",
+        help: "Aktive Schlüssel (`active`) prüfen Plugin-Signaturen; ein widerrufener Schlüssel (`revoked`) wird namentlich abgelehnt und nie wieder aktiviert.",
+        options: {
+          active: "Aktiv",
+          revoked: "Widerrufen"
+        }
+      },
+      added_by: {
+        label: "Hinzugefügt von",
+        help: "Wer den Schlüssel hinzugefügt hat: bei einem `local`-Schlüssel das Betriebssystemkonto, das `os plugin trust add` ausgeführt hat."
+      },
+      added_at: {
+        label: "Hinzugefügt am",
+        help: "Wann der Schlüssel dieser Umgebung hinzugefügt wurde."
+      },
+      created_at: {
+        label: "Erstellt am"
+      },
+      updated_at: {
+        label: "Aktualisiert am"
+      }
+    },
+    _views: {
+      all: {
+        label: "Alle vertrauenswürdigen Schlüssel"
       }
     }
   },

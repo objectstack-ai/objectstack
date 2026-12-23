@@ -14,7 +14,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { PackageScopedNameRefusedError } from '@objectstack/core';
-import { EXTENSION_WRITER_RECORDED_TYPES, refuseAmbiguousExtensionRollback } from './protocol-extension-rollback-refusal.js';
+import { EXTENSION_WRITER_RECORDED_TYPES, deletedExtensionRollbackRefusal, refuseAmbiguousExtensionRollback } from './protocol-extension-rollback-refusal.js';
 
 const hostOf = (rows: ReadonlyArray<Record<string, unknown>>) => {
     const asked: Array<[string, string]> = [];
@@ -91,5 +91,32 @@ describe('[#39698] refuseAmbiguousExtensionRollback', () => {
             await expect(refuseAmbiguousExtensionRollback(host, type, 'x'), type).resolves.toBeUndefined();
             expect(asked, type).toEqual([]);
         }
+    });
+});
+
+describe('[#43919] deletedExtensionRollbackRefusal: may the recorded package take a deleted extension back', () => {
+    const PAIR = 'com.acme.crm.custom';
+    const judge = (type: string, state: { installed?: boolean; writable?: boolean; disabled?: boolean }) => deletedExtensionRollbackRefusal({
+        engine: { registry: { isPackageDisabled: () => state.disabled === true } } as any,
+        isWritablePackage: () => state.writable !== false,
+        uninstalledNamedBaseRefusal: () => (state.installed === false ? new Error('not installed') : null),
+    }, type, 'crm_account', 3, PAIR) as any;
+
+    it.each(['object_extension', 'picklist_extension'])('%s: installed, writable and enabled: admitted', (type) => {
+        expect(judge(type, {})).toBeUndefined();
+    });
+
+    it.each(['object_extension', 'picklist_extension'].flatMap((type) => ([
+        // An uninstalled package is neither writable nor disabled: named as uninstalled.
+        [type, 'uninstalled', { installed: false, writable: false }, 'WRITABLE_PACKAGE_REQUIRED', 422],
+        [type, 'read-only', { writable: false }, 'WRITABLE_PACKAGE_REQUIRED', 422],
+        [type, 'disabled', { disabled: true }, 'RESOURCE_CONFLICT', 409],
+    ] as const)))('%s, its package %s: refused, naming the package and never prescribing the `package` selector the door refuses', (type, _state, state, code, status) => {
+        const refused = judge(type, state);
+        expect({ code: refused?.code, status: refused?.status, packageId: refused?.packageId }).toEqual({ code, status, packageId: PAIR });
+        expect(refused.message).toContain(`'${PAIR}'`);
+        expect(refused.message).not.toContain('package=');
+        // Whole on the REST door, whose client message is cut at 500 characters.
+        expect(refused.message.length).toBeLessThan(500);
     });
 });

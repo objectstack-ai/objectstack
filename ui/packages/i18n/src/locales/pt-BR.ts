@@ -216,8 +216,8 @@ const pt = {
     noPermissionToEdit: "Você não tem permissão para editar registros de {{object}}. Os campos são somente leitura.",
     noPermissionToEditRecord: "Você não tem permissão para editar este registro. Os campos são somente leitura.",
     submitFailed: "Não foi possível salvar. Tente novamente.",
-    environmentStarting: "O ambiente está sendo iniciado, por isso este salvamento não foi enviado. Tudo o que você preencheu continua aqui. Clique em “{{button}}” novamente em instantes.",
-    environmentStartingNoButton: "O ambiente está sendo iniciado, por isso este salvamento não foi enviado. O que você preencheu continua aqui. Tente novamente em instantes.",
+    environmentStarting: "O sistema está sendo iniciado, por isso este salvamento não foi enviado. Tudo o que você preencheu continua aqui. Clique em “{{button}}” novamente em instantes.",
+    environmentStartingNoButton: "O sistema está sendo iniciado, por isso este salvamento não foi enviado. O que você preencheu continua aqui. Tente novamente em instantes.",
     noPermissionToOpenRecord: "Você não tem acesso a este registro.",
     recordNotFoundOrHidden: "Este registro não existe ou você não tem acesso a ele.",
     openRecordFailed: "Não foi possível abrir este registro. Tente novamente.",
@@ -2565,7 +2565,8 @@ const pt = {
       },
     },
     initializing: "Abrindo seu console…",
-    wakingEnvironment: "Ativando seu ambiente… A primeira abertura pode levar cerca de meio minuto.",
+    wakingEnvironment: "Ativando seu sistema… A primeira abertura pode levar cerca de meio minuto.",
+    environmentUnreachable: "Não é possível acessar o sistema no momento",
     skipToContent: "Pular para o conteúdo",
     breadcrumb: {
       system: "Sistema",
@@ -2779,7 +2780,7 @@ const pt = {
     },
     commandPalette: {
       title: "Paleta de comandos",
-      placeholder: "Digite um comando ou pesquise…",
+      placeholder: "Pesquise ou digite o que deseja fazer…",
       noResults: "Nenhum resultado encontrado.",
       objects: "Objetos",
       packages: "Pacotes",
@@ -2804,6 +2805,12 @@ const pt = {
       enterApplyTheme: "Aplicar tema",
       enterOpen: "Abrir",
       currentPage: "Página atual",
+      thisRecord: "Este registro",
+      currentView: "Visualização atual",
+      selectedRows: "Seleção ({{n}})",
+      onSelectedRows: "seleção: {{n}}",
+      selectionChip: "Seleção: {{n}} · {{object}}",
+      moveHint: "Selecionar",
       formerName: "Antigo nome {{keyword}}",
       navActions: "Executar uma ação",
       runsMarker: "Executa",
@@ -2879,6 +2886,9 @@ const pt = {
         truncated: 'Nem todos os campos de usuário foram contados; esta conta de serviço de IA pode ter mais.',
         report: 'Transferidos: {{updated}}, não movidos: {{failed}}, ainda com a conta de serviço de IA: {{remaining}}.',
       },
+    },
+    banDialog: {
+      agentDescription: 'Banir esta conta de serviço de IA? As chaves de API dela são recusadas imediatamente, até que a conta seja retomada. Depois deste banimento, só um administrador da plataforma pode retomá-la, e o responsável deve ser um membro ativo da organização dela. As mesmas chaves então voltam a funcionar.',
     },
     // objectstack#35403 — the Change Owner action, its dialog and its bulk report.
     changeOwner: {

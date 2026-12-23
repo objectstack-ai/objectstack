@@ -1208,8 +1208,8 @@
 
           /** The waking line in the language the last load booted in, or nothing. */
           function wakingLine(lang) {
-            if (/^en(-|$)/i.test(lang)) return 'Waking up your environment — the first open can take about half a minute…';
-            if (/^zh(-(hans|cn|sg)\b|$)/i.test(lang)) return '环境正在唤醒，首次打开可能需要半分钟…';
+            if (/^en(-|$)/i.test(lang)) return 'Waking up your system — the first open can take about half a minute…';
+            if (/^zh(-(hans|cn|sg)\b|$)/i.test(lang)) return '系统正在唤醒，首次打开可能需要半分钟…';
             return '';
           }
 

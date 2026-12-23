@@ -1724,21 +1724,30 @@ list offers "New OBJECT" for the app's objects the query names and "Create
 "words" as OBJECT" for up to three of them, the page's own object first; each
 opens the object's create page (`/apps/APP/OBJECT/new`), the second with the
 words in its title field. An object is offered exactly where its list offers
-New. A footer names what Enter does to the selected entry.
+New. A footer names what Enter does to the selected entry and, from the `sm`
+width up, that the arrow keys select.
 
-The palette leads with a "Current page" group: on an object's list, the list's
-favorites entry and "Add view"; on a record page, every action the record's
-header draws, its ⋯ menu included, then the record's star. Typing filters these
-rows by their labels, ahead of the record hits. Each row runs the page's own
-control and is listed only while the page draws that control. "Add view" is
-published by the page beside the control (`usePublishPageCommand`,
-`chrome/paletteCommands.ts`). The record's actions are reported by its header
-(`RecordHeaderState.drawnActions` of `@object-ui/components`, read through
-`chrome/palettePageActions.ts`) with the order, label, icon, verdict and handler
-of its own control. So an action the header draws off is listed off, with the
-header's reason, and one that asks for a confirmation or for values asks the
-same way. A page with no record header lists no actions, and a record open in a
-drawer or a pane lists none either.
+The palette leads with what the page behind it offers. On a record page that is
+one group, "This record": every action the record's header draws, its ⋯ menu
+included, then the record's star. On an object's list it is "Current view", "Add
+view" and the list's favorites entry; while rows are ticked, a group above it
+holds the actions of the list's selection bar, its More included, each with the
+number of ticked rows. A chip in the input says what these rows act on:
+the record's name, or how many rows are ticked. Typing filters them by their
+labels, ahead of the record hits.
+
+Each row runs the page's own control and is listed only while the page draws
+that control. "Add view" is published by the page beside the control
+(`usePublishPageCommand`, `chrome/paletteCommands.ts`). The record's actions are
+reported by its header (`RecordHeaderState.drawnActions` of
+`@object-ui/components`, read through `chrome/palettePageActions.ts`), the ticked
+rows' by the selection bar of `@object-ui/plugin-grid` (`useReportListSelection`,
+read through `useListSelection`, both of `@object-ui/components`), with the
+order, label, icon, verdict and handler of the control itself. So an action drawn
+off is listed off, with its reason, and one that asks for a confirmation or for
+values asks the same way. A page with no record header lists no actions, a record
+open in a drawer or a pane lists none, and a related list's or a page block's
+selection is not listed either.
 
 ```tsx
 import { useCommandPalette } from '@object-ui/app-shell';
