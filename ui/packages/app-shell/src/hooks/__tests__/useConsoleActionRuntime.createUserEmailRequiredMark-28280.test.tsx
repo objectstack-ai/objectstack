@@ -32,6 +32,9 @@ import '@testing-library/jest-dom';
 import React from 'react';
 import { ActionRunner } from '@object-ui/core';
 import { I18nProvider } from '@object-ui/i18n';
+// Pay the source's dynamic imports at collection, never inside a case's
+// clocked window (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
 // Module scope, per AGENTS.md 测试纪律: the dialog's widgets sit behind
 // `React.lazy`, and this barrel statically re-exports them.
 import '@object-ui/fields';
