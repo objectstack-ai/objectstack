@@ -29,6 +29,9 @@ const ROW_REMAINS =
   `No row of page/${NAME} is bound to package '${PKG}', so nothing was deleted: its package-less row remains.`;
 const ALREADY_GONE = `No page '${NAME}' found — nothing to delete.`;
 
+/** The published row's version at load: what a Save of the loaded body is pinned to. */
+const LOADED_VERSION = 'hmac-sha256:loaded';
+
 type Answer = { success: true; reset: boolean; message: string };
 
 /** The item's stored layers, and what the delete door answers. */
@@ -45,6 +48,7 @@ const mockClient = {
     code: server.code,
     overlay: server.overlay,
     overlayScope: server.overlay ? 'env' : null,
+    overlayVersion: server.overlay ? LOADED_VERSION : null,
     effective: server.overlay ?? server.code,
     editable: true,
     deletable: true,
@@ -52,8 +56,8 @@ const mockClient = {
   })),
   getDraft: vi.fn(async () => null),
   get: vi.fn(async () => null),
-  save: vi.fn(async () => ({})),
-  publish: vi.fn(async () => ({})),
+  save: vi.fn(async (..._args: unknown[]) => ({})),
+  publish: vi.fn(async (..._args: unknown[]) => ({})),
   reset: vi.fn(async () => {
     if (server.answer.reset) server.overlay = null;
     return server.answer;
@@ -79,11 +83,16 @@ import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
 import '@objectstack/metadata-core';
 import { MetadataResourceEditPage } from './ResourceEditPage';
-import { getMetadataPreview, registerMetadataPreview } from './preview-registry';
+import { getMetadataPreview, registerMetadataPreview, type MetadataPreviewProps } from './preview-registry';
 
-/** Canvas stand-in that says which body the page holds: this suite is about the delete door. */
-function StubPageCanvas({ draft }: { draft?: { label?: string } }) {
-  return <div data-testid="page-canvas">{draft?.label}</div>;
+/** Canvas stand-in that says which body the page holds, and edits it: this suite is about the delete door. */
+function StubPageCanvas({ draft, onPatch }: MetadataPreviewProps) {
+  return (
+    <>
+      <div data-testid="page-canvas">{String(draft.label)}</div>
+      <button type="button" data-testid="page-canvas-edit" onClick={() => onPatch?.({ label: 'Edited' })} />
+    </>
+  );
 }
 const realPagePreview = getMetadataPreview('page');
 
@@ -173,6 +182,22 @@ describe('ResourceEditPage — a delete of an item with no shipped version (obje
 
     expect(screen.queryByTestId('list-view')).toBeNull();
     expectSaid(ALREADY_GONE);
+  });
+
+  it('nothing removed: a Save after it is still pinned to what the page loaded', async () => {
+    server.answer = { success: true, reset: false, message: ALREADY_GONE };
+    await openAndConfirm('delete-icon');
+
+    fireEvent.click(screen.getByTestId('page-canvas-edit'));
+    const save = screen.getByRole('button', { name: /^Save/ });
+    await waitFor(() => expect(save).toBeEnabled());
+    fireEvent.click(save);
+    await waitFor(() => expect(mockClient.publish).toHaveBeenCalledTimes(1), { timeout: 8000 });
+    await settle();
+
+    // No draft was pending at load, and the published row was at this version.
+    expect(mockClient.save.mock.calls[0]?.[3]).toMatchObject({ ifNoneMatch: '*' });
+    expect(mockClient.publish.mock.calls[0]?.[2]).toMatchObject({ ifMatch: LOADED_VERSION });
   });
 
   it('row removed: the page goes back to the list', async () => {

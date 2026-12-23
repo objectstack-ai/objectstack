@@ -2813,10 +2813,12 @@ function MetadataResourceEditPageImpl({
       // removed nothing (a customization stored under no package, an item
       // somebody else removed first), and `message` says why. The page shows
       // it, and stays: no way back to the list, no navigation write.
-      const nothingRemoved = answer?.reset === false ? answer.message : undefined;
+      const nothingRemoved = answer?.reset === false;
       // objectui#11773 — the buffer below is re-read from the layers, with no
-      // draft read behind it, so nothing pins its next save.
-      forgetDraftVersion();
+      // draft read behind it, so nothing pins its next save. A delete that
+      // removed nothing re-reads nothing: the buffer is still the loaded one,
+      // and keeps the pins it was loaded with.
+      if (resetSemantic || !nothingRemoved) forgetDraftVersion();
       // objectstack#28680 — a real delete (no baseline remains) of a
       // package-less page or dashboard drops it from app navigation. A reset
       // leaves the item in place, so it writes nothing. Not awaited: each app
@@ -2844,7 +2846,7 @@ function MetadataResourceEditPageImpl({
         // No artifact baseline → return to the list view (in its scope).
         navigate(`../${scopeSuffix}`, { relative: 'path' });
       }
-      if (nothingRemoved) setError(nothingRemoved);
+      if (nothingRemoved && answer?.message) setError(answer.message);
     } catch (err: any) {
       setError(err?.message ?? String(err));
     } finally {
