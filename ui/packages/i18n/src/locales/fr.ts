@@ -397,6 +397,7 @@ const fr = {
       remove: 'Supprimer {{name}}',
       exceedsMaxSize: '« {{name}} » dépasse la taille maximale ({{max}} Mo)',
       typeNotAccepted: '« {{name}} » n’est pas un type de fichier accepté ({{accept}})',
+      acceptImages: 'images',
       uploadFailed: 'Échec du téléversement de « {{name}} » : {{error}}',
       uploadIncomplete: 'Le téléversement de « {{name}} » n’a pas abouti : aucun identifiant de fichier n’a été renvoyé, rien n’a été enregistré',
       restricted: 'Fichier restreint',

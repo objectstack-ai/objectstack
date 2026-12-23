@@ -176,6 +176,10 @@ export type ExternalDatasourceRefusalReason =
   | 'not_federation_source'
   /** A schema filter is in force and the driver named no schema for some tables. */
   | 'schema_filter_unattributed'
+  /** [#42915] The table's own name contains a dot, which no binding can spell. */
+  | 'table_name_dotted'
+  /** [#43039] The name fits tables of more than one schema, and no schema was stated. */
+  | 'table_name_ambiguous'
   /** The draft door's body names no `table`. */
   | 'table_required';
 
