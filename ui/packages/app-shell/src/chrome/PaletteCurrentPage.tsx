@@ -7,14 +7,17 @@
  */
 
 /**
- * The ⌘K palette's "Current page" group (objectstack#36286): drawn at the top
- * of the palette, it offers what the page behind the palette offers. Typing
- * filters its rows by their labels, ahead of the record hits
- * (objectstack#43809).
+ * The ⌘K palette's groups for the page behind it (objectstack#36286): drawn at
+ * the top of the palette, they offer what that page offers. Typing filters
+ * their rows by their labels, ahead of the record hits (objectstack#43809).
+ * A record page has one, 「This record」; an object's list has 「Current view」,
+ * and above it, while rows are ticked, the selection's.
  *
  * Each row runs the page's own entry, behind the page's own condition, and is
  * drawn only where the page draws that entry:
  *
+ * - On an object's list with rows ticked, every action its selection bar draws
+ *   for them, its More included, in the bar's order (objectstack#43809).
  * - On an object's list (`ObjectView`), the list's favorites entry of its ⋮
  *   More menu: `useObjectListFavorite`, with the plural label the list is
  *   titled by.
@@ -29,12 +32,13 @@
  *   visited under.
  *
  * A page favorite starred in another app (objectstack#39945) is not toggled
- * from here either: the group offers what that page's star offers, 「在 X 中
+ * from here either: the palette offers what that page's star offers, 「在 X 中
  * 打开」 (the stored address) and 「取消收藏」, as two rows.
  *
  * 「Add view」 is published by the page beside its own control
- * (`paletteCommands.ts`), and the record's actions are reported by the header
- * that draws them (`palettePageActions.ts`): neither is recomputed here.
+ * (`paletteCommands.ts`), the record's actions are reported by the header that
+ * draws them (`palettePageActions.ts`), and the selection's by the selection
+ * bar (`useListSelection`): none is recomputed here.
  *
  * The page is read off the address, matched against the route table the
  * console's own route reads are matched against (`APP_ROUTE_METADATA_READS`),
@@ -45,7 +49,7 @@
 
 import type { ElementType } from 'react';
 import { matchPath, matchRoutes, useNavigate } from 'react-router-dom';
-import { CommandGroup, CommandItem, cn } from '@object-ui/components';
+import { CommandGroup, CommandItem, cn, useListSelection, type RecordHeaderDrawnAction } from '@object-ui/components';
 import { ArrowUpRight, Plus, Star, StarOff } from 'lucide-react';
 import { useObjectLabel, useObjectTranslation } from '@object-ui/i18n';
 import { APP_ROUTE_METADATA_READS } from '../console/appRouteMetadataReads.js';
@@ -57,7 +61,7 @@ import { useRecentItemLabel } from '../hooks/useRecentItemLabel.js';
 import { useObjectListFavorite } from '../layout/SidebarItemMenu.js';
 import { useFavoriteElsewhere, type FavoriteElsewhere } from '../layout/favoriteOwner.js';
 import { confirmUnsavedLeave } from './unsavedEdits.js';
-import { servedObjectPluralLabel } from '../hooks/servedObjectLabel.js';
+import { servedObjectLabel, servedObjectPluralLabel } from '../hooks/servedObjectLabel.js';
 import { getIcon } from '../utils/getIcon.js';
 import { ADD_VIEW_KIND, FAVORITE_ADD_KIND, FAVORITE_REMOVE_KIND, PAGE_ACTION_KIND } from './PaletteEnterHint.js';
 import { usePageCommands } from './paletteCommands.js';
@@ -108,8 +112,10 @@ interface CurrentPageObjectDef {
   pluralLabel?: unknown;
 }
 
-/** One row of the group. */
+/** One row of the page's groups. */
 export interface PaletteCurrentPageRow {
+  /** The heading of the group it is drawn under; rows of one group follow each other. */
+  heading: string;
   /** The row's cmdk value: its kind (`PaletteEnterHint`) first. */
   value: string;
   testId: string;
@@ -118,15 +124,53 @@ export interface PaletteCurrentPageRow {
   /** The second line: why the row is off, or which app holds the star. */
   note?: string;
   noteTestId?: string;
+  /** At the row's end: how many selected records it runs on. */
+  scope?: string;
   destructive?: boolean;
   disabled?: boolean;
   run: () => void;
 }
 
+/** The record a record page shows, under the title it was last visited by. */
+function useRecordVisitTitle(page: PaletteCurrentPage | null): string | undefined {
+  const { recentItems } = useRecentItems();
+  const recentLabel = useRecentItemLabel();
+  if (page?.kind !== 'record') return undefined;
+  // The record page records its visit under the favorite's id, with its title.
+  const id = recordFavoriteItem(page.appSegment, page.objectName, page.recordId, undefined).id;
+  const visit = recentItems.find((item) => item.type === 'record' && item.id === id);
+  return visit ? recentLabel(visit) : undefined;
+}
+
 /**
- * The group's rows for `page`, in their order: a record page's own actions
- * first, as its header draws them, then the favorites entry, then a list's
- * 「Add view」. Nothing is read while `page` is `null`.
+ * What the rows act on, for the chip in the palette's input (objectstack#43809):
+ * the record's name on a record page, the count of ticked rows on a list;
+ * `undefined` when there is neither.
+ */
+export function usePaletteCurrentPageChip(
+  page: PaletteCurrentPage | null,
+  objectDef: CurrentPageObjectDef | undefined,
+): string | undefined {
+  const { t, language } = useObjectTranslation();
+  const { objectLabel, objectPluralLabel } = useObjectLabel();
+  const { count } = useListSelection(page?.kind === 'list');
+  const recordTitle = useRecordVisitTitle(page);
+  if (page?.kind === 'record') return recordTitle;
+  if (count === 0 || !objectDef) return undefined;
+  return t('console.commandPalette.selectionChip', {
+    n: count,
+    object: count === 1
+      ? servedObjectLabel(objectDef, language, objectLabel, objectDef.name)
+      : servedObjectPluralLabel(objectDef, language, objectPluralLabel),
+    defaultValue: '{{n}} {{object}} selected',
+  });
+}
+
+/**
+ * The rows for `page`, in their order: a list's selected rows' actions, as its
+ * selection bar draws them, then its 「Add view」 and its favorites entry; a
+ * record page's own actions, as its header draws them, then the favorites
+ * entry. Nothing is read while `page` is `null`.
  */
 export function usePaletteCurrentPageRows(
   page: PaletteCurrentPage | null,
@@ -144,24 +188,26 @@ export function usePaletteCurrentPageRows(
   const { isFavorite, toggleFavorite } = useFavorites();
   const favoriteElsewhere = useFavoriteElsewhere(page?.appSegment);
   const navigate = useNavigate();
-  const { recentItems } = useRecentItems();
-  const recentLabel = useRecentItemLabel();
+  const recordTitle = useRecordVisitTitle(page);
   const pageActions = usePalettePageActions(page?.kind === 'record');
+  const selection = useListSelection(page?.kind === 'list');
   const pageCommands = usePageCommands();
   if (!page) return [];
 
   let favorite: { isFavorite: boolean; toggle: () => void; elsewhere: FavoriteElsewhere | null } | null = listFavorite;
   if (page.kind === 'record') {
-    const id = recordFavoriteItem(page.appSegment, page.objectName, page.recordId, undefined).id;
-    // The record page records its visit under the favorite's id, with its title.
-    const visit = recentItems.find((item) => item.type === 'record' && item.id === id);
-    const item = recordFavoriteItem(page.appSegment, page.objectName, page.recordId, visit ? recentLabel(visit) : undefined);
+    const item = recordFavoriteItem(page.appSegment, page.objectName, page.recordId, recordTitle);
     favorite = { isFavorite: isFavorite(item.id), toggle: () => toggleFavorite(item), elsewhere: favoriteElsewhere(item.id) };
   }
 
-  const rows: PaletteCurrentPageRow[] = pageActions.map((action) => ({
-    value: `${PAGE_ACTION_KIND} current page ${page.objectName} ${action.key}`,
-    testId: 'palette-current-page-action',
+  /** An action the page draws, as its own control resolved it. */
+  const actionRow = (
+    action: RecordHeaderDrawnAction,
+    of: string,
+    rest: Pick<PaletteCurrentPageRow, 'heading' | 'testId' | 'scope'>,
+  ): PaletteCurrentPageRow => ({
+    ...rest,
+    value: `${PAGE_ACTION_KIND} ${of} ${page.objectName} ${action.key}`,
     Icon: action.icon ? getIcon(action.icon) : null,
     label: action.label,
     note: action.disabled ? action.disabledReason : undefined,
@@ -169,11 +215,36 @@ export function usePaletteCurrentPageRows(
     destructive: action.destructive,
     disabled: action.disabled,
     run: action.run,
-  }));
+  });
+  const heading = page.kind === 'record'
+    ? t('console.commandPalette.thisRecord', { defaultValue: 'This record' })
+    : t('console.commandPalette.currentView', { defaultValue: 'Current view' });
+  const rows: PaletteCurrentPageRow[] = [
+    ...selection.actions.map((action) => actionRow(action, 'selection', {
+      heading: t('console.commandPalette.selectedRows', { n: selection.count, defaultValue: 'Selected ({{n}})' }),
+      testId: 'palette-selection-action',
+      scope: t('console.commandPalette.onSelectedRows', { n: selection.count, defaultValue: 'on {{n}} selected' }),
+    })),
+    ...pageActions.map((action) => actionRow(action, 'current page', { heading, testId: 'palette-current-page-action' })),
+  ];
+  // The list's own command, as the page publishes it, in the switcher's words.
+  const addView = page.kind === 'list' ? pageCommands.find((published) => published.id === 'add-view') : undefined;
+  if (addView) {
+    rows.push({
+      heading,
+      value: `${ADD_VIEW_KIND} current page ${page.objectName}`,
+      testId: 'palette-current-page-add-view',
+      Icon: Plus,
+      label: t('view.switcher.addView', { defaultValue: 'Add view' }),
+      disabled: addView.disabled,
+      run: addView.run,
+    });
+  }
   const elsewhere = favorite?.elsewhere ?? null;
   if (elsewhere) {
     rows.push(
       {
+        heading,
         value: `favorite-open current page ${page.kind} ${page.objectName}`,
         testId: 'palette-current-page-favorite-open',
         Icon: ArrowUpRight,
@@ -183,6 +254,7 @@ export function usePaletteCurrentPageRows(
         run: () => confirmUnsavedLeave(() => navigate(elsewhere.href)),
       },
       {
+        heading,
         value: `${FAVORITE_REMOVE_KIND} current page ${page.kind} ${page.objectName}`,
         testId: 'palette-current-page-favorite',
         Icon: StarOff,
@@ -192,6 +264,7 @@ export function usePaletteCurrentPageRows(
     );
   } else if (favorite) {
     rows.push({
+      heading,
       value: `${favorite.isFavorite ? FAVORITE_REMOVE_KIND : FAVORITE_ADD_KIND} current page ${page.kind} ${page.objectName}`,
       testId: 'palette-current-page-favorite',
       Icon: favorite.isFavorite ? StarOff : Star,
@@ -201,22 +274,10 @@ export function usePaletteCurrentPageRows(
       run: favorite.toggle,
     });
   }
-  // The list's own command, as the page publishes it, in the switcher's words.
-  const addView = page.kind === 'list' ? pageCommands.find((published) => published.id === 'add-view') : undefined;
-  if (addView) {
-    rows.push({
-      value: `${ADD_VIEW_KIND} current page ${page.objectName}`,
-      testId: 'palette-current-page-add-view',
-      Icon: Plus,
-      label: t('view.switcher.addView', { defaultValue: 'Add view' }),
-      disabled: addView.disabled,
-      run: addView.run,
-    });
-  }
   return rows;
 }
 
-/** The group. `run` closes the palette and runs the entry, as every palette command does. */
+/** The groups. `run` closes the palette and runs the entry, as every palette command does. */
 export function PaletteCurrentPageGroup({
   rows,
   run,
@@ -224,31 +285,39 @@ export function PaletteCurrentPageGroup({
   rows: readonly PaletteCurrentPageRow[];
   run: (command: () => void) => void;
 }) {
-  const { t } = useObjectTranslation();
-  if (rows.length === 0) return null;
+  const headings = [...new Set(rows.map((row) => row.heading))];
   return (
-    <CommandGroup heading={t('console.commandPalette.currentPage', { defaultValue: 'Current page' })}>
-      {rows.map(({ value, testId, Icon, label, note, noteTestId, destructive, disabled, run: runRow }) => (
-        <CommandItem
-          key={value}
-          data-testid={testId}
-          value={value}
-          disabled={disabled}
-          onSelect={() => run(runRow)}
-          className={cn(destructive && 'text-destructive data-[selected=true]:text-destructive')}
-        >
-          {/* An entry whose control draws no icon keeps its label in line. */}
-          {Icon ? <Icon className="mr-2 h-4 w-4 shrink-0" /> : <span className="mr-2 h-4 w-4 shrink-0" aria-hidden="true" />}
-          {note ? (
-            <span className="flex min-w-0 flex-col">
-              <span className="truncate">{label}</span>
-              <span className="truncate text-xs text-muted-foreground" data-testid={noteTestId}>{note}</span>
-            </span>
-          ) : (
-            <span className="truncate">{label}</span>
-          )}
-        </CommandItem>
+    <>
+      {headings.map((heading) => (
+        <CommandGroup key={heading} heading={heading}>
+          {rows.filter((row) => row.heading === heading).map(({
+            value, testId, Icon, label, note, noteTestId, scope, destructive, disabled, run: runRow,
+          }) => (
+            <CommandItem
+              key={value}
+              data-testid={testId}
+              value={value}
+              disabled={disabled}
+              onSelect={() => run(runRow)}
+              className={cn(destructive && 'text-destructive data-[selected=true]:text-destructive')}
+            >
+              {/* An entry whose control draws no icon keeps its label in line. */}
+              {Icon ? <Icon className="mr-2 h-4 w-4 shrink-0" /> : <span className="mr-2 h-5 w-5 shrink-0" aria-hidden="true" />}
+              {note ? (
+                <span className="flex min-w-0 flex-col">
+                  <span className="truncate">{label}</span>
+                  <span className="truncate text-xs text-muted-foreground" data-testid={noteTestId}>{note}</span>
+                </span>
+              ) : (
+                <span className="truncate">{label}</span>
+              )}
+              {scope && (
+                <span className="ml-auto shrink-0 pl-2 text-xs text-muted-foreground" data-testid="palette-selection-scope">{scope}</span>
+              )}
+            </CommandItem>
+          ))}
+        </CommandGroup>
       ))}
-    </CommandGroup>
+    </>
   );
 }

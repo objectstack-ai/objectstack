@@ -7,11 +7,12 @@
  */
 
 /**
- * The ⌘K palette's footer (objectstack#36286): what Enter does to the entry
+ * The ⌘K palette's footer: that the arrow keys select (objectstack#43809), and
+ * (objectstack#36286) what Enter does to the entry
  * the keyboard is on — open the record, create one, switch app, apply a
  * theme, add the current page to the favorites or take it off, add a view to
- * the list, run one of the record page's own actions, named by its label
- * (objectstack#43809), run a menu action (objectstack#39168), or open the page
+ * the list, run one of the actions the record page or the list's selection bar
+ * draws, named by its label (objectstack#43809), run a menu action (objectstack#39168), or open the page
  * the entry names.
  *
  * The entry is named by its cmdk `value`, and every palette entry's value
@@ -39,7 +40,7 @@ export type PaletteEnterAction =
 /** The leading word of a current-page favorites row's value (`PaletteCurrentPage`). */
 export const FAVORITE_ADD_KIND = 'favorite-add';
 export const FAVORITE_REMOVE_KIND = 'favorite-remove';
-/** The leading word of the current-page 「Add view」 row, and of a row of the record header's own actions. */
+/** The leading word of the current-page 「Add view」 row, and of a row the page's own controls draw. */
 export const ADD_VIEW_KIND = 'view-add';
 export const PAGE_ACTION_KIND = 'page-action';
 /** The leading word of a navigation `action` entry's row (`PaletteNavActions`, objectstack#39168): Enter runs it. */
@@ -104,11 +105,16 @@ export function PaletteEnterHint({ value, actionLabel }: {
     <div
       data-testid="palette-enter-hint"
       data-enter-action={action ?? undefined}
-      className="col-span-2 flex min-h-9 items-center justify-end gap-2 border-t px-3 py-1.5 text-xs text-muted-foreground"
+      className="col-span-2 flex min-h-9 items-center gap-2 border-t px-3 py-1.5 text-xs text-muted-foreground"
     >
+      {/* No arrow keys on a phone. */}
+      <span className="mr-auto hidden shrink-0 items-center gap-2 sm:flex" data-testid="palette-move-hint">
+        <Kbd aria-hidden="true">↑↓</Kbd>
+        {t('console.commandPalette.moveHint', { defaultValue: 'Select' })}
+      </span>
       {action && (
         <>
-          <span className="truncate">{label()}</span>
+          <span className="ml-auto truncate">{label()}</span>
           <Kbd aria-hidden="true" className="shrink-0">↵</Kbd>
         </>
       )}

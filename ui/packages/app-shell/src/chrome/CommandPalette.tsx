@@ -36,7 +36,6 @@ import {
   DialogTitle,
   CommandEmpty,
   CommandGroup,
-  CommandInput,
   CommandItem,
   CommandList,
   CommandSeparator,
@@ -108,9 +107,11 @@ import { PaletteEnterHint } from './PaletteEnterHint.js';
 import {
   PaletteCurrentPageGroup,
   paletteCurrentPage,
+  usePaletteCurrentPageChip,
   usePaletteCurrentPageRows,
   type PaletteCurrentPageRow,
 } from './PaletteCurrentPage.js';
+import { PaletteInput } from './PaletteInput.js';
 import { useNavDocTargetCheck } from '../hooks/useNavDocTargetCheck.js';
 import { PaletteNavActionGroup, navActionName, usePaletteNavActionRunner } from './PaletteNavActions.js';
 
@@ -293,24 +294,30 @@ function AppCommandPaletteBody(props: AppCommandPaletteProps) {
   const { open } = useCommandPalette();
   const { pathname } = useLocation();
   // objectstack#36286 — what the page behind the palette offers: its record's
-  // own actions (objectstack#43809), its favorites entry, its list's 「Add
-  // view」. Nothing is asked for while the palette is closed.
+  // own actions, its ticked rows' (objectstack#43809), its favorites entry, its
+  // list's 「Add view」. Nothing is asked for while the palette is closed.
   const servedObject = (name: string) => (props.objects ?? []).find((object) => object?.name === name);
   const page = open ? paletteCurrentPage(pathname, (name) => servedObject(name) !== undefined) : null;
-  const pageRows = usePaletteCurrentPageRows(page, page ? servedObject(page.objectName) : undefined);
-  return <CommandPaletteBody {...props} gates={gates} pageRows={pageRows} />;
+  const pageObject = page ? servedObject(page.objectName) : undefined;
+  const pageRows = usePaletteCurrentPageRows(page, pageObject);
+  const pageChip = usePaletteCurrentPageChip(page, pageObject);
+  return <CommandPaletteBody {...props} gates={gates} pageRows={pageRows} pageChip={pageChip} />;
 }
 
 /**
  * `gates`: the member's navigation gates in the app scope, `null` in the
  * `studio` scope, which has no navigation and lists no app report.
  * `pageRows`: the entries of the page behind the palette, before the query
- * filters them; none in the `studio` scope.
+ * filters them, and `pageChip` what they act on; none in the `studio` scope.
  */
 function CommandPaletteBody(
-  props: CommandPaletteProps & { gates: NavMemberGatesWithReads | null; pageRows: readonly PaletteCurrentPageRow[] },
+  props: CommandPaletteProps & {
+    gates: NavMemberGatesWithReads | null;
+    pageRows: readonly PaletteCurrentPageRow[];
+    pageChip?: string;
+  },
 ) {
-  const { gates, pageRows } = props;
+  const { gates, pageRows, pageChip } = props;
   const inStudio = props.scope === 'studio';
   const { apps, activeApp, objects, onAppChange, dataSource } = inStudio ? NO_APP : props;
   const { open, setOpen } = useCommandPalette();
@@ -741,7 +748,8 @@ function CommandPaletteBody(
       onValueChange={setSelectedValue}
       wide={showPreview}
     >
-      <CommandInput
+      <PaletteInput
+        chip={pageChip}
         placeholder={t('console.commandPalette.placeholder')}
         value={inputValue}
         onValueChange={setInputValue}
@@ -1174,7 +1182,7 @@ const PALETTE_WIDE_CLASS = `sm:max-w-3xl ${DIALOG_VIEWPORT_GUTTER}`;
  * container the pane's width query reads (`@container/palette`).
  */
 const PALETTE_COMMAND_CLASS =
-  '@container/palette grid grid-cols-[minmax(0,1fr)_auto] [&>[cmdk-input-wrapper]]:col-span-2 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-muted-foreground [&_[cmdk-group]:not([hidden])_~[cmdk-group]]:pt-0 [&_[cmdk-group]]:px-2 [&_[cmdk-input-wrapper]_svg]:h-5 [&_[cmdk-input-wrapper]_svg]:w-5 [&_[cmdk-input]]:h-12 [&_[cmdk-item]]:px-2 [&_[cmdk-item]]:py-3 [&_[cmdk-item]_svg]:h-5 [&_[cmdk-item]_svg]:w-5';
+  '@container/palette grid grid-cols-[minmax(0,1fr)_auto] [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-muted-foreground [&_[cmdk-group]:not([hidden])_~[cmdk-group]]:pt-0 [&_[cmdk-group]]:px-2 [&_[cmdk-input-wrapper]_svg]:h-5 [&_[cmdk-input-wrapper]_svg]:w-5 [&_[cmdk-input]]:h-12 [&_[cmdk-item]]:px-2 [&_[cmdk-item]]:py-3 [&_[cmdk-item]_svg]:h-5 [&_[cmdk-item]_svg]:w-5';
 
 /** The theme commands, matched by their label and their value (objectui#11812, objectstack#33061). */
 const THEME_COMMANDS = [

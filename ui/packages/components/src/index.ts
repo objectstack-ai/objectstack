@@ -155,6 +155,8 @@ export type { RecordHeaderBar, RecordHeaderGroupParts, RecordHeaderStageParts, R
 // console's command palette lists a record page's own actions from it.
 export { useReportDrawnHeaderActions } from './renderers/layout/record-header-drawn-actions';
 export type { RecordHeaderDrawnAction, RecordHeaderDrawnActions } from './renderers/layout/record-header-drawn-actions';
+export { createDrawnActionsStore, type DrawnActionsStore } from './renderers/layout/drawn-actions-store';
+export { useListSelection, useReportListSelection, type ListSelection } from './renderers/layout/list-selection-actions';
 export type { PageHeaderActionsProps } from './renderers/layout/containers';
 // The form's host slots (objectstack#28104, objectstack#28106): the console's
 // create page names the fields an AI chat draft filled, and the form marks them
