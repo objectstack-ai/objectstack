@@ -18,7 +18,8 @@ export const entry: SemanticMigration = {
     'Requests naming no package on the history (GET /api/v1/meta/TYPE/NAME/history, historyMetaItem), the diff '
     + '(GET .../diff, diffMetaItem) and the rollback (POST .../rollback, rollbackMetaItem) of a view, form, '
     + 'datasource, seed, translation, position or external_catalog. (1) An item whose name two or more active rows '
-    + 'hold: two packages\', or a package\'s beside the environment\'s. (2) The rollback and the diff of a version '
+    + 'hold: two packages\', a package\'s beside the environment\'s, or a row a base package holds beside its '
+    + 'paired .custom package\'s override. (2) The rollback and the diff of a version '
     + 'that another package, whose row of the item is gone, saved from this release on. (3) The rollback of a '
     + 'deleted item whose versions record a package',
   replacement:

@@ -151,7 +151,7 @@ describe('the history and rollback doors take `?package=`, the `/layers` spellin
     for (const { door, method, path, body } of DOORS) {
         it(`${door}: REFUSAL — \`?package=\` on a type not stored per package is a 400 naming the parameter`, async () => {
             const { drive } = boot({ real: true });
-            const answer = await drive(method, path, { package: 'com.acme.alpha' }, body, { type: 'view', name: 'shared_view' });
+            const answer = await drive(method, path, { package: 'com.acme.alpha' }, body, { type: 'capability', name: 'shared_capability' });
             expect(answer.status, JSON.stringify(answer.body)).toBe(400);
             expect(answer.body?.code, JSON.stringify(answer.body)).toBe('VALIDATION_ERROR');
             expect(answer.body?.error, JSON.stringify(answer.body)).toContain('"package" selector');
@@ -222,7 +222,7 @@ describe('the diff door takes `?package=`, the `/layers` spelling (#33308)', () 
 
     it('REFUSAL — `?package=` on a type not stored per package is a 400 naming the parameter', async () => {
         const { drive } = boot({ real: true });
-        const answer = await drive('GET', DIFF, { package: 'com.acme.alpha' }, {}, { type: 'view', name: 'shared_view' });
+        const answer = await drive('GET', DIFF, { package: 'com.acme.alpha' }, {}, { type: 'capability', name: 'shared_capability' });
         expect(answer.status, JSON.stringify(answer.body)).toBe(400);
         expect(answer.body?.code, JSON.stringify(answer.body)).toBe('VALIDATION_ERROR');
         expect(answer.body?.error, JSON.stringify(answer.body)).toContain('"package" selector');

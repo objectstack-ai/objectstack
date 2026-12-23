@@ -637,15 +637,21 @@ describe('[#28576] the close reaches only what the ceremony moves: every row it 
         const pairRow = rowOf(VIEW, PAIR);
         expect(columnsOf(await read(protocol))).toEqual(['title']);
 
-        // [#29848] The rollback's row is the one the read serves, the pair's
-        // declared row, never the first active row of the name in store order:
-        // version 1 is the package-less row's undeclared body, so the override
-        // write gate answers it there (D2), not the close, and nothing is written.
+        // [#43742] Two rows hold the name, so the rollback naming no package is
+        // refused naming both holders, not by the close. Naming the pair, or
+        // the base whose read serves the pair's declared row, it addresses
+        // that row: version 1 is the package-less row's, so it is not found
+        // there. Nothing is written either way.
         const packagelessRow = rowOf(VIEW, null);
         const rolledBack = await refusalOf((protocol as any).rollbackMetaItem({ type: 'view', name: VIEW, toVersion: 1 }));
-        expect(rolledBack).toMatchObject({ status: 403, code: 'NOT_OVERRIDABLE' });
-        expect(rolledBack?.message).toContain('declares no override');
+        expect(rolledBack).toMatchObject({ status: 409, code: 'RESOURCE_CONFLICT' });
+        expect(rolledBack?.message).toContain(PAIR);
         expect(rolledBack?.message).not.toContain('os migrate packageless-overlays');
+        for (const packageId of [PAIR, BASE]) {
+            const named = await refusalOf((protocol as any).rollbackMetaItem({ type: 'view', name: VIEW, packageId, toVersion: 1 }));
+            expect(named).toMatchObject({ status: 404, code: 'VERSION_NOT_FOUND' });
+            expect(named?.message).not.toContain('os migrate packageless-overlays');
+        }
         expect(rowOf(VIEW, PAIR)).toEqual(pairRow);
         expect(rowOf(VIEW, null)).toEqual(packagelessRow);
         // The package-less save and DELETE are not the close's to refuse:
