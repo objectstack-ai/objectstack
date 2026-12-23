@@ -52,6 +52,8 @@
     "ConversationSessionSchema": "ai/ConversationSession",
     "ConversationSummary": "ai/ConversationSummary",
     "ConversationSummarySchema": "ai/ConversationSummary",
+    "ConversationWindow": "ai/ConversationWindow",
+    "ConversationWindowSchema": "ai/ConversationWindow",
     "DatasetNextStep": "ai/DatasetNextStep",
     "DatasetNextStepDecision": "ai/DatasetNextStepDecision",
     "DatasetNextStepSchema": "ai/DatasetNextStep",

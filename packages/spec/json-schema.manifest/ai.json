@@ -28,6 +28,7 @@
     "ai/ConversationMessage",
     "ai/ConversationSession",
     "ai/ConversationSummary",
+    "ai/ConversationWindow",
     "ai/DatasetNextStep",
     "ai/DatasetNextStepDecision",
     "ai/DatasetProvenance",

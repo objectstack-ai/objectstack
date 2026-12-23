@@ -282,6 +282,11 @@ const ru = {
     unsavedChanges: "У вас есть несохранённые изменения. Вы уверены, что хотите покинуть страницу?",
     stepOf: "Шаг {{current}} из {{total}}",
     createTitle: "Создать {{object}}",
+    duplicateTitle: "Дублировать {{object}}",
+    duplicateNotice: "Скопировано из «{{record}}». Ничего не сохранится, пока вы не нажмёте «{{button}}».",
+    duplicateRestarted: "{{field}}: снова «{{value}}».",
+    duplicateNotCopied: "Не копируется: {{items}}.",
+    duplicateReadFailed: "Не удалось прочитать запись, поэтому она не скопирована",
     editTitle: "Редактировать {{object}}",
     viewTitle: "Просмотреть {{object}}",
     createTargetOrg: "Создаётся в {{org}}",
@@ -2932,6 +2937,16 @@ const ru = {
       transferRefused: 'Передача отклонена: {{message}}',
       report: 'Передано: {{updated}}, не удалось перенести: {{failed}}, осталось: {{remaining}}.',
       failure: '{{object}} {{id}}: {{message}}',
+      agent: {
+        title: 'Записи этой служебной учётной записи ИИ',
+        loading: 'Подсчёт записей этой служебной учётной записи ИИ…',
+        countFailed: 'Не удалось подсчитать записи этой служебной учётной записи ИИ: {{message}}',
+        noClient: 'Здесь нельзя подсчитать записи этой служебной учётной записи ИИ.',
+        summary: 'Записей, которые вы можете читать: {{total}}; владелец — {{owned}}, назначено — {{assigned}}.',
+        none: 'У этой служебной учётной записи ИИ нет записей, которые вы можете читать.',
+        truncated: 'Подсчитаны не все пользовательские поля; у этой служебной учётной записи ИИ может быть больше записей.',
+        report: 'Передано: {{updated}}, не удалось перенести: {{failed}}, осталось: {{remaining}}.',
+      },
     },
     // objectstack#35403 — the Change Owner action, its dialog and its bulk report.
     changeOwner: {

@@ -282,6 +282,11 @@ const zh = {
     conflictOverwrite: '覆盖保存',
     stepOf: '第 {{current}} 步，共 {{total}} 步',
     createTitle: '新建{{object}}',
+    duplicateTitle: '复制{{object}}',
+    duplicateNotice: '内容来自「{{record}}」，点「{{button}}」后才会保存。',
+    duplicateRestarted: '{{field}}已改回「{{value}}」。',
+    duplicateNotCopied: '{{items}}不会复制。',
+    duplicateReadFailed: '读取这条记录失败，未能复制',
     editTitle: '编辑{{object}}',
     viewTitle: '查看{{object}}',
     createTargetOrg: '创建到{{org}}',
@@ -2952,6 +2957,16 @@ const zh = {
       transferRefused: '交接被拒绝：{{message}}',
       report: '已交接 {{updated}} 条，{{failed}} 条未能移交，仍有 {{remaining}} 条在此人手上。',
       failure: '{{object}} {{id}}：{{message}}',
+      agent: {
+        title: '此 AI 服务账号手上的记录',
+        loading: '正在统计此 AI 服务账号手上的记录…',
+        countFailed: '无法统计此 AI 服务账号手上的记录：{{message}}',
+        noClient: '此处无法统计此 AI 服务账号手上的记录。',
+        summary: '你可读取的记录中有 {{total}} 条在此 AI 服务账号手上：拥有 {{owned}} 条，被指派 {{assigned}} 条。',
+        none: '此 AI 服务账号手上没有你可读取的记录。',
+        truncated: '并非所有用户字段都已统计，此 AI 服务账号手上可能还有更多记录。',
+        report: '已交接 {{updated}} 条，{{failed}} 条未能移交，仍有 {{remaining}} 条在此 AI 服务账号手上。',
+      },
     },
     // objectstack#35403 — the Change Owner action, its dialog and its bulk report.
     changeOwner: {

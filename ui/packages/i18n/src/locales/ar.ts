@@ -291,6 +291,11 @@ const ar = {
     unsavedChanges: "لديك تغييرات غير محفوظة. هل أنت متأكد أنك تريد المغادرة؟",
     stepOf: "الخطوة {{current}} من {{total}}",
     createTitle: "إنشاء {{object}}",
+    duplicateTitle: "نسخ {{object}}",
+    duplicateNotice: "منسوخ من «{{record}}». لن يُحفظ شيء حتى تضغط على «{{button}}».",
+    duplicateRestarted: "عاد {{field}} إلى «{{value}}».",
+    duplicateNotCopied: "لن يُنسخ: {{items}}.",
+    duplicateReadFailed: "تعذرت قراءة هذا السجل، لذلك لم يُنسخ",
     editTitle: "تعديل {{object}}",
     viewTitle: "عرض {{object}}",
     createTargetOrg: "الإنشاء في {{org}}",
@@ -3050,6 +3055,16 @@ const ar = {
       transferRefused: 'رُفض التسليم: {{message}}',
       report: 'سُلّم {{updated}}، وتعذّر نقل {{failed}}، ولا يزال {{remaining}} لديه.',
       failure: '{{object}} {{id}}: {{message}}',
+      agent: {
+        title: 'السجلات التي يحتفظ بها حساب خدمة الذكاء الاصطناعي هذا',
+        loading: 'جارٍ عدّ السجلات التي يحتفظ بها حساب خدمة الذكاء الاصطناعي هذا…',
+        countFailed: 'تعذّر عدّ السجلات التي يحتفظ بها حساب خدمة الذكاء الاصطناعي هذا: {{message}}',
+        noClient: 'لا يمكن عدّ السجلات التي يحتفظ بها حساب خدمة الذكاء الاصطناعي هذا هنا.',
+        summary: 'يحتفظ بـ {{total}} من السجلات التي يمكنك قراءتها: مالك لـ {{owned}}، ومُسند إليه {{assigned}}.',
+        none: 'لا يحتفظ حساب خدمة الذكاء الاصطناعي هذا بأي سجلات يمكنك قراءتها.',
+        truncated: 'لم تُعدّ كل حقول المستخدم؛ قد يحتفظ حساب خدمة الذكاء الاصطناعي هذا بالمزيد.',
+        report: 'سُلّم {{updated}}، وتعذّر نقل {{failed}}، ولا يزال {{remaining}} لديه.',
+      },
     },
     // objectstack#35403 — the Change Owner action, its dialog and its bulk report.
     changeOwner: {

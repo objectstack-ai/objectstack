@@ -1,7 +1,7 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
 import type { PluginContext } from '@objectstack/core';
-import { defineActionDescriptor, isExpressionEnvelopeShaped, ScreenConfigSchema, ScriptConfigSchema } from '@objectstack/spec/automation';
+import { defineActionDescriptor, isExpressionEnvelopeShaped, SCREEN_FIELD_TYPES, SCREEN_FIELD_TYPE_SYNONYMS, ScreenConfigSchema, ScriptConfigSchema } from '@objectstack/spec/automation';
 import type { FlowEdgeParsed, FlowNodeParsed, FlowParsed, ScreenConfigParsed, ScriptConfigParsed } from '@objectstack/spec/automation';
 import type { ScreenProgressSpec } from '@objectstack/spec/contracts';
 import type { AutomationEngine } from '../engine.js';
@@ -319,7 +319,13 @@ export function registerScreenNodes(engine: AutomationEngine, ctx: PluginContext
                 properties: {
                   name: { type: 'string', title: 'Name' },
                   label: { type: 'string', title: 'Label' },
-                  type: { type: 'string', title: 'Type' },
+                  // The contract's own set, so the picker offers what the save
+                  // accepts; the synonyms parse and are not offered.
+                  type: {
+                    type: 'string', title: 'Type',
+                    description: 'What the user fills in. Leave it empty for a one-line text input.',
+                    enum: [...SCREEN_FIELD_TYPES], xEnumDeprecated: [...SCREEN_FIELD_TYPE_SYNONYMS],
+                  },
                   required: { type: 'boolean', title: 'Required' },
                   // Declared in #4045 — all three are forwarded into the
                   // ScreenSpec the client renders, but no form offered them, so

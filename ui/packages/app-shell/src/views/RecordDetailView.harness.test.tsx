@@ -64,7 +64,7 @@ import { recentItemObject } from '../console/home/recentItemTypeLabel';
 import { NavigationProvider, useNavigationContext } from '../context/NavigationContext';
 import { RecentItemsProvider, useRecentItems, type RecentItem } from '../context/RecentItemsProvider';
 import { RecordDetailView } from './RecordDetailView';
-import { usePageCommands, type PublishedPageCommand } from '../chrome/paletteCommands';
+import { usePalettePageActions } from '../chrome/palettePageActions';
 import { __resetRecordApprovalsStore } from '../hooks/useRecordApprovals';
 import { __clearRecordEditableCache } from '../../../plugin-detail/src/useRecordEditable';
 
@@ -4054,12 +4054,12 @@ describe('RecordDetailView.paletteEdit-36286', () => {
     ...extra,
   });
 
-  /** What the ⌘K palette reads: the commands the page publishes. */
-  let published: readonly PublishedPageCommand[] = [];
+  /** What the ⌘K palette reads: the entries the page's header reports (objectstack#43809). */
+  let published: ReturnType<typeof usePalettePageActions> = [];
   function CommandsProbe() {
-    const commands = usePageCommands();
+    const actions = usePalettePageActions(true);
     React.useEffect(() => {
-      published = commands;
+      published = actions;
     });
     return null;
   }
@@ -4114,7 +4114,7 @@ describe('RecordDetailView.paletteEdit-36286', () => {
       { timeout: 5000 },
     );
   }
-  const editCommand = () => published.find((command) => command.id === 'edit-record');
+  const editCommand = () => published.find((action) => action.key === 'sys_edit');
 
   beforeAll(() => {
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 });
@@ -4170,7 +4170,7 @@ describe('RecordDetailView.paletteEdit-36286', () => {
     await waitFor(() => expect(ds.findOne).toHaveBeenCalled());
     await waitFor(() => expect(screen.getAllByText('Wayne deal').length).toBeGreaterThan(0), { timeout: 5000 });
     await act(async () => {});
-    expect(editCommand()).toBeUndefined();
+    expect(published).toEqual([]);
   });
 });
 

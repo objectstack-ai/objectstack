@@ -4,11 +4,10 @@
  * Page commands — what the page behind the ⌘K palette offers it, published by
  * the page beside the control that runs it (objectstack#36286).
  *
- * The palette's "Current page" group lists a page's 「Add view」 and 「Edit」.
- * Neither can be recomputed where the palette is mounted: the list's create
- * card is state inside its view switcher, and the record's Edit is offered
- * by a verdict only the record page holds (approval lock, `edit.visibleWhen`
- * / `disabledWhen`, the state lock, the edit state). So the page publishes
+ * The palette's "Current page" group lists a list page's 「Add view」, which
+ * cannot be recomputed where the palette is mounted: the list's create card is
+ * state inside its view switcher. (A record page's actions, its Edit included,
+ * are reported by its header: `palettePageActions.ts`.) So the page publishes
  * the command it draws, with the handler its own control runs and the
  * verdict its own control is drawn under, for exactly as long as that
  * control is drawn; the palette lists what is published. Nothing is derived
@@ -24,7 +23,7 @@
 import { useLayoutEffect, useRef, useSyncExternalStore } from 'react';
 
 /** The commands a page can publish, one per control. */
-export type PageCommandId = 'add-view' | 'edit-record';
+export type PageCommandId = 'add-view';
 
 export interface PageCommand {
   id: PageCommandId;

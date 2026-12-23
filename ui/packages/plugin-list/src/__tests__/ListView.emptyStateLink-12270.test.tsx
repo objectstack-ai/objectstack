@@ -57,7 +57,7 @@ async function mountEmpty(viewType: 'grid' | 'gallery', extra: Partial<ListViewS
   const { container } = render(
     <ActionProvider onNavigate={onNavigate} onToast={onToast}>
       <SchemaRendererProvider dataSource={ds as unknown as DataSource}>
-        <ListView schema={schema} dataSource={ds as unknown as DataSource} />
+        <ListView schema={schema} dataSource={ds as unknown as DataSource} onAddRecord={vi.fn()} />
       </SchemaRendererProvider>
     </ActionProvider>,
   );
