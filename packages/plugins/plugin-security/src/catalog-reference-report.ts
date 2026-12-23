@@ -102,8 +102,8 @@
  *
  * ## When it runs
  *
- * At `kernel:bootstrapped`, from `SecurityPlugin.start`: every `kernel:ready`
- * handler has settled, so every code, package and environment definition this
+ * After the boot (`runAfterBoot`), from `SecurityPlugin.start`: every
+ * `kernel:ready` handler and the position-holder carry have settled, so every code, package and environment definition this
  * boot registers is in the catalog. A package installed into the running process later is not
  * re-judged until the next boot, which is why every line says "at this boot".
  *
