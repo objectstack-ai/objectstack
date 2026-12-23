@@ -228,6 +228,8 @@ const ar = {
     noPermissionToEdit: "ليس لديك إذن لتعديل سجلات {{object}}. الحقول للقراءة فقط.",
     noPermissionToEditRecord: "ليس لديك إذن لتعديل هذا السجل. الحقول للقراءة فقط.",
     submitFailed: "تعذّر الحفظ. يرجى المحاولة مرة أخرى.",
+    environmentStarting: "البيئة قيد التشغيل، لذلك لم يُرسَل هذا الحفظ. كل ما أدخلته ما زال هنا. انقر على «{{button}}» مرة أخرى بعد قليل.",
+    environmentStartingNoButton: "البيئة قيد التشغيل، لذلك لم يُرسَل هذا الحفظ. ما أدخلته ما زال هنا. حاول مرة أخرى بعد قليل.",
     noPermissionToOpenRecord: "ليس لديك إذن للوصول إلى هذا السجل.",
     recordNotFoundOrHidden: "هذا السجل غير موجود، أو ليس لديك إذن للوصول إليه.",
     openRecordFailed: "تعذّر فتح هذا السجل. يرجى المحاولة مرة أخرى.",
@@ -5045,6 +5047,7 @@ const ar = {
     redirectPending: "جارٍ إعادة التوجيه…",
     loading: "جارٍ تحميل النموذج…",
     requiredFields: "الحقول المطلوبة: {{fields}}",
+    unavailable: "هذا النموذج غير موجود أو لم يعد يستقبل الردود.",
   },
   effectiveAccess: {
     title: 'مجموعات الأذونات الفعلية',

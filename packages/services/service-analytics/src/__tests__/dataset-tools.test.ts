@@ -395,6 +395,7 @@ describe('query_dataset', () => {
       measures: [{ name: 'revenue', label: '营收', description: '已赢单金额合计' }],
       dimensions: [{ name: 'stage', label: 'Stage' }],
       runtimeFilter: { region: 'emea' },
+      filterFields: [{ name: 'region', label: 'Region' }],
       scope: 'all_records',
     });
     expect(out.rows).toEqual([{ stage: 'won', revenue: 100 }]);
@@ -1967,6 +1968,83 @@ describe('[#42678] query_dataset sourceLine — the filter the figure was comput
     expect(line.startsWith(bare)).toBe(true);
     expect(line).toContain('{"Sales stage":{"$in":["阶段_0"');
     expect(line.endsWith('…')).toBe(true);
+  });
+
+  /**
+   * [#43847] The labels the line writes are in `provenance.filterFields`, which
+   * the in-product chat draws, under the same admission and ambiguity rules.
+   */
+  describe('provenance.filterFields states the labels the line writes', () => {
+    const answer = async (runtimeFilter: Record<string, unknown> | undefined, options: { ctx?: ExecutionContext; datasetName?: string; withhold?: string } = {}) => {
+      const { ctx = ADMIN, datasetName = 'deals', withhold } = options;
+      const { service } = await bootWired([{ deal_count: 3 }]);
+      // `withhold`: the caller is admitted to every member but this dimension, and the query is answered.
+      const analytics = withhold === undefined ? service : Object.create(service, {
+        admitDatasetCatalogEntry: {
+          value: async (...args: Parameters<AnalyticsService['admitDatasetCatalogEntry']>) => {
+            const admission = await service.admitDatasetCatalogEntry(...args);
+            if (!admission.admitted) return admission;
+            return { ...admission, dimensions: new Set([...admission.dimensions].filter((name) => name !== withhold)), withheld: true };
+          },
+        },
+      });
+      const out = await createDatasetTools({ analytics, loadDatasets: async () => [DEALS, MONTHLY] }).queryDataset(
+        { datasetName, selection: { measures: ['deal_count'], ...(runtimeFilter ? { runtimeFilter } : {}) } },
+        ctx,
+      );
+      expect(QueryDatasetOutputSchema.safeParse(out).success).toBe(true);
+      // One source for both: the line is what `provenance` alone composes.
+      expect(out.sourceLine).toBe(composeDatasetSourceLine(out.provenance, [ctx.locale]));
+      return { provenance: out.provenance, filterFields: out.provenance.filterFields, line: out.sourceLine! };
+    };
+    const STAGE = { name: 'stage', label: 'Sales stage' };
+    const CLOSE = { name: 'close_date', label: 'Close date' };
+
+    it('the dimension named for the field, and the one dimension over it, in the order the filter names them', async () => {
+      const { filterFields, provenance, line } = await answer({ stage: 'won', close_date: '{today}', amount: { $gt: 1 } });
+      expect(filterFields).toEqual([STAGE, CLOSE]);
+      // The filter itself stays the caller's words, and no dimension it does not name is told.
+      expect(provenance.runtimeFilter).toEqual({ stage: 'won', close_date: '{today}', amount: { $gt: 1 } });
+      expect(filterIn(line)).toEqual({ 'Sales stage': 'won', 'Close date': '{today}', amount: { $gt: 1 } });
+      expect(JSON.stringify((await answer({ stage: 'won' })).provenance)).not.toContain('Close date');
+    });
+
+    it('is read at the caller\'s locale', async () => {
+      expect((await answer({ stage: 'won' }, { ctx: ME })).filterFields).toEqual([{ name: 'stage', label: '销售阶段' }]);
+    });
+
+    it('a field inside $and, $or and $not is listed, once', async () => {
+      const { filterFields } = await answer({
+        $and: [{ stage: 'won' }, { $or: [{ close_date: { $null: true } }, { $not: { stage: { $in: ['stage', 'account'] } } }] }],
+      });
+      expect(filterFields).toEqual([STAGE, CLOSE]);
+    });
+
+    it('is absent where nothing may be listed: no filter, an empty one, a field no dimension labels, a period-grouped dimension of another name, two fields that would read the same', async () => {
+      const nothing: Array<[Record<string, unknown> | undefined, string?]> = [
+        [undefined],
+        [{}],
+        [{ amount: { $gt: 1 } }],
+        // `close_month` groups the date; `stage` here is a dimension over another field.
+        [{ close_date: { $gte: '2026-07-01' }, stage: 'won' }, 'deals_monthly'],
+        [{ $and: [{ stage: 'won' }, { account: 'a1' }] }],
+      ];
+      for (const [filter, datasetName] of nothing) {
+        const { provenance } = await answer(filter, { datasetName });
+        expect(Object.keys(provenance), JSON.stringify(filter)).not.toContain('filterFields');
+      }
+      // CONTROL: the same dataset labels the field its one dimension reads.
+      expect((await answer({ account: 'a1' }, { datasetName: 'deals_monthly' })).filterFields).toEqual([{ name: 'account', label: 'Account stage' }]);
+    });
+
+    it('a label of a dimension the caller is not admitted to is never told, in the block or the line', async () => {
+      const filter = { stage: 'won', close_date: '{today}' };
+      const { filterFields, provenance, line } = await answer(filter, { withhold: 'phase' });
+      expect(filterFields).toEqual([CLOSE]);
+      expect(JSON.stringify(provenance) + line).not.toContain('Sales stage');
+      // CONTROL: the caller admitted to it is told.
+      expect((await answer(filter)).filterFields).toEqual([STAGE, CLOSE]);
+    });
   });
 });
 

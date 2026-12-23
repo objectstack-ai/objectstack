@@ -8,7 +8,7 @@
  *   node scripts/pm/fleet-write-service/compare.mjs --records records.json --from ISO --to ISO --runs runs.json   # runs from a file
  *   … --save-runs runs.json   keep the runs it read, so the same comparison can be repeated after GitHub drops them
  *
- * `records.json` is what `wrangler d1 execute --json` prints (README.md), or a plain list of rows. Read the records from
+ * `records.json` is what `cloudflare.mjs records` writes, or what `wrangler d1 execute --json` prints. Read the records from
  * EDGE_MS before `--from` to EDGE_MS after `--to`: a request near an edge has its run on one side and its record on the
  * other. The report is Markdown on stdout, made to be posted on the card: request ids, logins and counts, no payload.
  *

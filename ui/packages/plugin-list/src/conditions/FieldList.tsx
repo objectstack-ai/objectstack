@@ -312,8 +312,9 @@ export function FieldList({
         {section === 'addable' && <Plus className="ml-auto h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />}
       </>
     );
+    // 44 px below `sm` (WCAG 2.5.5), as the row's own buttons and the search are (objectstack#43935).
     const rowClass = cn(
-      'flex h-8 min-w-0 flex-1 items-center gap-2 rounded-sm px-2 text-left text-sm text-foreground',
+      'flex h-8 min-w-0 flex-1 items-center gap-2 rounded-sm px-2 text-left text-sm text-foreground max-sm:h-11',
       'disabled:cursor-not-allowed disabled:opacity-50',
       isActive && 'bg-accent text-accent-foreground',
     );
@@ -400,7 +401,7 @@ export function FieldList({
         {canMove && (
           <button
             type="button"
-            className="flex h-8 w-5 shrink-0 cursor-grab items-center justify-center rounded-sm text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="flex h-8 w-5 shrink-0 cursor-grab items-center justify-center rounded-sm text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-sm:h-11 max-sm:w-8"
             aria-label={t('listConditions.fieldList.move', { label })}
             aria-describedby={`${testId}-move-hint`}
             title={t('listConditions.fieldList.moveHint')}
@@ -423,7 +424,7 @@ export function FieldList({
         {section === 'shown' && onHide && (
           <button
             type="button"
-            className="flex h-8 w-7 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="flex h-8 w-7 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-sm:h-11 max-sm:w-11"
             aria-label={t('listConditions.fieldList.hide', { label })}
             title={t('listConditions.fieldList.hide', { label })}
             data-testid={`${testId}-hide-${field.value}`}
@@ -465,7 +466,7 @@ export function FieldList({
           placeholder={placeholder}
           aria-label={placeholder}
           aria-controls={`${testId}-options`}
-          className="h-8 border-0 pl-7 text-sm shadow-none focus-visible:ring-0"
+          className="h-8 border-0 pl-7 text-sm shadow-none focus-visible:ring-0 max-sm:h-11"
           data-testid={`${testId}-search`}
         />
       </div>
