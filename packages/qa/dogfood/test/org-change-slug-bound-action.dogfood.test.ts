@@ -27,7 +27,7 @@
  *  - the gate admits it with multi-org on and hides it with multi-org off,
  *    under `@objectstack/formula`'s `celEngine`, the console's engine;
  *  - in the header's stable `order` sort it follows the rename and precedes
- *    leave, so it sits in the `⋯` overflow, where the platform copy sat;
+ *    leave, where the platform copy sat;
  *  - the boot names no collision for it: the platform object declares no
  *    `change_slug` of its own.
  *
@@ -119,14 +119,11 @@ describe('a cloud-shaped composition binds change_slug to sys_organization, and 
 
   it('carries the multiOrgEnabled gate, lowered as the platform lowers its own', () => {
     const changeSlug = actions.find((a) => a.name === 'change_slug');
-    const setActive = actions.find((a) => a.name === 'set_active_organization');
     expect(changeSlug?.visible).toEqual({ dialect: 'cel', source: featureGatePredicate('multiOrgEnabled') });
-    // The reference is `set_active_organization`: of the platform's own
-    // `sys_organization` actions it is the one whose only gate is
-    // `requiresFeature: 'multiOrgEnabled'` (no `visible` of its own, no
-    // membership reach), so its served predicate is the multi-org gate exactly
-    // as the platform lowers it, and nothing else.
-    expect(changeSlug?.visible).toEqual(setActive?.visible);
+    // CONTROL: the platform's own `set_active_organization` is served with the
+    // same term, ANDed after its authored `visible`.
+    const setActive = actions.find((a) => a.name === 'set_active_organization');
+    expect(setActive?.visible?.source?.endsWith(` && ${featureGatePredicate('multiOrgEnabled')}`)).toBe(true);
   });
 
   it('the gate admits it with multi-org on and hides it with multi-org off', () => {
@@ -141,7 +138,7 @@ describe('a cloud-shaped composition binds change_slug to sys_organization, and 
     expect(evaluate(false)).toBe(false);
   });
 
-  it('sorts after the rename and before leave in the record header, so it sits in the overflow', () => {
+  it('sorts after the rename and before leave in the record header', () => {
     const header = actions
       // `record` covers the record page too (objectstack#36495).
       .filter((a) => (a.locations ?? []).some((l: string) => l === 'record_page' || l === 'record'))

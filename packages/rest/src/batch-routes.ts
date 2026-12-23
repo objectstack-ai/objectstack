@@ -70,6 +70,7 @@ import { applyDroppedFieldsHeader, handleRouteError, type RouteErrorOptions } fr
  * (`toRowApiError`, `@objectstack/metadata-protocol`).
  */
 const PACKAGE_SCOPED_CANDIDATES: RouteErrorOptions = { packageScopedCandidates: true };
+import { lockVersionedRows, lockableVersionedRows } from './batch-version-lock.js';
 import type { ServerScopedDataRequest } from './data-action-routes.js';
 import {
     apiAccessDenialFromEnable,
@@ -531,6 +532,14 @@ export function registerBatchEndpoints(this: BatchRouteHost, basePath: string): 
                 // refusal: an error carrying that code from inside the callback
                 // is not "this runtime cannot roll back", and keeps its own answer.
                 let entered = false;
+                // [#43202] Asked as the caller, and before the transaction opens
+                // (`batch-version-lock.ts`): which versioned rows it may lock.
+                const lockable = await lockableVersionedRows(
+                    ql,
+                    ops.filter((op) => op.expectedVersion !== undefined)
+                        .map((op) => ({ object: op.object, id: String(batchOpRowAddress(op, op.data)) })),
+                    context,
+                );
                 const runOps = async (trxCtx: any): Promise<any[]> => {
                     entered = true;
                     // [#42729] The version phase: every operation that carries
@@ -546,14 +555,15 @@ export function registerBatchEndpoints(this: BatchRouteHost, basePath: string): 
                     // `ConcurrentUpdateError` out of the transaction, which the
                     // catch answers 409 CONCURRENT_UPDATE (`currentVersion`,
                     // `currentRecord`) naming the op, and nothing is written.
-                    // The limit: this phase is a read. `PATCH` / `DELETE` also
-                    // pass the compared version to their write as `expect`, so
-                    // one of N writers holding a version wins; two batches
-                    // holding one version can both pass here and the later one
-                    // overwrites. Do not add a per-op `expect` to the writes
-                    // below: the roll-up above would make it refuse the batch's
-                    // own header write. Closing the gap needs the rows held from
-                    // this phase to the writes (row locks), not a per-op check.
+                    // [#43202] The rows the caller can read are locked first,
+                    // all of them, and held until this transaction ends: of N
+                    // batches holding one version, one commits and the others
+                    // read what it left and answer 409 (`batch-version-lock.ts`
+                    // says why all before the first comparison, and which
+                    // drivers cannot lock). Do not trade the locks for a per-op
+                    // `expect` on the writes below: the roll-up above would make
+                    // it refuse the batch's own header write.
+                    await lockVersionedRows(ql, lockable, trxCtx?.transaction);
                     for (const [index, op] of ops.entries()) {
                         if (op.expectedVersion === undefined) continue;
                         failedOperation = { index, object: op.object };

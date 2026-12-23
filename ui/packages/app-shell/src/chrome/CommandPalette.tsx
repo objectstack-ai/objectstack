@@ -65,7 +65,7 @@ import { useTheme } from './ThemeProvider.js';
 import { navEntriesShownToMember, useNavMemberGates, type NavMemberGates, type NavMemberGatesWithReads } from '../hooks/useNavMemberGates.js';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { resolveKeyedI18nLabel, getRecordDisplayName, appRouteSegment } from '../utils/index.js';
-import { appAddressSegment, filterActiveApps } from '../utils/appRoute.js';
+import { appAddressSegment, appIdentityKey, filterActiveApps, isSameApp } from '../utils/appRoute.js';
 import { navigationNames } from '../console/appObjectScope.js';
 import { getIcon } from '../utils/getIcon.js';
 import { AppMark } from '../layout/AppMark.js';
@@ -516,7 +516,7 @@ function CommandPaletteBody(props: CommandPaletteProps & { gates: NavMemberGates
         .filter((i) => i.type === 'object' && typeof i.objectName === 'string')
         .map((i) => i.objectName as string),
     // navItems is rebuilt every render (filtered list); use a stable signature.
-    [activeApp?.name, navItems.map((i) => i.objectName || '').join('|')],
+    [activeApp?.name, activeApp?._packageId, navItems.map((i) => i.objectName || '').join('|')],
   );
 
   // A hit is labelled from the row as the viewer may read it: the hook removes
@@ -981,16 +981,19 @@ function CommandPaletteBody(props: CommandPaletteProps & { gates: NavMemberGates
             <CommandGroup heading={t('console.commandPalette.switchApp')}>
               {appItems
                 .map(app => {
+                  // objectstack#43614 — cmdk tells rows apart by their value,
+                  // so two packages' same-named apps need two.
+                  const key = appIdentityKey(apps, app);
                   return (
                     <CommandItem
-                      key={app.name}
-                      value={`app ${resolveKeyedI18nLabel(app.label, t)} ${app.name}`}
+                      key={key}
+                      value={`app ${resolveKeyedI18nLabel(app.label, t)} ${key}`}
                       onSelect={() => runCommand(() => confirmUnsavedLeave(() => onAppChange(appAddressSegment(apps, app) ?? app.name)))}
                     >
                       {/* objectstack#36157 — the app's own mark, as the switcher draws it. */}
                       <AppMark app={app} size="sm" className="mr-2" />
                       <span>{resolveKeyedI18nLabel(app.label, t)}</span>
-                      {app.name === activeApp?.name && (
+                      {isSameApp(app, activeApp) && (
                         <span className="ml-auto text-xs text-muted-foreground">{t('console.commandPalette.current')}</span>
                       )}
                     </CommandItem>

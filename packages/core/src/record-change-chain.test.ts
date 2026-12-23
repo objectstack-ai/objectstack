@@ -69,4 +69,10 @@ describe('record-change chain', () => {
       expect(readRecordChangeChain(other)).toBeUndefined();
     }
   });
+
+  it('reads a stored depth that is not a whole number of at least 1 as no chain', () => {
+    for (const depth of [0, -5, 2.5, null, Number.MAX_VALUE * 2]) {
+      expect(readRecordChangeChain({ ...link(2), depth })).toBeUndefined();
+    }
+  });
 });

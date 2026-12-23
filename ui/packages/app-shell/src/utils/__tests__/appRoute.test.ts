@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { appRouteSegment, matchAppBySegment, appAddressSegment, canonicalAppPathname, filterActiveApps, resolveHostAppSegment, resolveApprovalsHostSegment, isApprovalsInboxLink, appStudioDesignPath, appStudioSurfacePath, appStudioObjectPath, appStudioRoutePath } from '../appRoute';
+import { appRouteSegment, matchAppBySegment, appAddressSegment, canonicalAppPathname, isSameApp, appIdentityKey, filterActiveApps, resolveHostAppSegment, resolveApprovalsHostSegment, isApprovalsInboxLink, appStudioDesignPath, appStudioSurfacePath, appStudioObjectPath, appStudioRoutePath } from '../appRoute';
 
 /**
  * ADR-0048 (option A) — package-id route segment.
@@ -71,6 +71,61 @@ describe('appAddressSegment', () => {
 
   it('answers undefined for no app', () => {
     expect(appAddressSegment([CLM], undefined)).toBeUndefined();
+  });
+});
+
+/**
+ * objectstack#43614 — an app is its name AND its package. `appIdentityKey` is
+ * the one string the shell knows it by, and `matchAppBySegment` reads it back.
+ */
+describe('isSameApp / appIdentityKey', () => {
+  const vendorA = { name: 'sales', _packageId: 'com.vendor.a' };
+  const vendorB = { name: 'sales', _packageId: 'com.vendor.b' };
+  const local = { name: 'sales' };
+  const crm = { name: 'crm', _packageId: 'com.acme.crm' };
+
+  it('one name in two packages is two apps; a re-read copy of one app is that app', () => {
+    expect(isSameApp(vendorA, vendorB)).toBe(false);
+    expect(isSameApp(vendorA, local)).toBe(false);
+    expect(isSameApp(vendorA, { ...vendorA })).toBe(true);
+    expect(isSameApp(local, { name: 'sales', _packageId: null })).toBe(true);
+    expect(isSameApp(vendorA, undefined)).toBe(false);
+    expect(isSameApp(undefined, undefined)).toBe(false);
+  });
+
+  it('keeps the name as the key of an app whose name nobody shares', () => {
+    expect(appIdentityKey([crm, vendorA], crm)).toBe('crm');
+    expect(appIdentityKey([crm], { ...crm })).toBe('crm');
+    expect(appIdentityKey(undefined, crm)).toBe('crm');
+  });
+
+  it('is the address of an app whose name another package\'s app shares', () => {
+    expect(appIdentityKey([vendorA, vendorB], vendorA)).toBe('com.vendor.a');
+    expect(appIdentityKey([vendorA, vendorB], vendorB)).toBe('com.vendor.b');
+    expect(appIdentityKey([vendorA, local], local)).toBe('sales');
+  });
+
+  it('answers undefined for no app', () => {
+    expect(appIdentityKey([crm], undefined)).toBeUndefined();
+  });
+
+  it.each([
+    ['two packages', [vendorA, vendorB, crm]],
+    ['a package and a package-less app', [vendorA, local, crm]],
+    ['a package-less app listed first', [local, vendorA, vendorB]],
+    ['a package\'s second app shares a name', [crm, { name: 'sales', _packageId: 'com.acme.crm' }, vendorB]],
+    ['the same, the other package listed first', [vendorB, crm, { name: 'sales', _packageId: 'com.acme.crm' }]],
+  ])('every app has its own key and its own address, and each reads back to it: %s', (_case, apps) => {
+    const keys = apps.map((app) => appIdentityKey(apps, app));
+    const addresses = apps.map((app) => appAddressSegment(apps, app));
+    expect(new Set(keys).size).toBe(apps.length);
+    expect(new Set(addresses).size).toBe(apps.length);
+    expect(keys.map((key) => matchAppBySegment(apps, key))).toEqual(apps);
+    expect(addresses.map((segment) => matchAppBySegment(apps, segment))).toEqual(apps);
+  });
+
+  it('a name several packaged apps share still opens the first of them, as an old bookmark did', () => {
+    expect(matchAppBySegment([vendorA, vendorB], 'sales')).toBe(vendorA);
   });
 });
 
