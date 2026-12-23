@@ -640,6 +640,14 @@ describe('[#44182] the rollback naming no package never writes a published row a
         }
     });
 
+    // Read by package, and an enabled package ships the name: `packagelessHolderRefusal` finds a holder and answers nothing.
+    it.each(['app', 'skill', 'action'])('%s, an enabled package shipping the name in code: 409 with the ?package= remedy, which works', async (type) => {
+        const d = await arrangeVersion(type, OFF, [live], ON);
+        expect(await expectRollbackRefusal(d)).toContain('?package=');
+        await d.rollback(VERSION, OFF);
+        expect(d.stored()).toEqual([`active:old@${OFF}`]);
+    });
+
     // Rows of two packages leave the row of no package as the address.
     it.each(['view', 'position', 'translation', 'form'])('%s, a row of no package beside the rows of two disabled packages: 409 with the enable as the remedy, which works', async (type) => {
         const d = await arrangeVersion(type, null, [own, live, ['liveOn', 'active', ON]]);
