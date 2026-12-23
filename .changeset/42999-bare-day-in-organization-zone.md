@@ -1,0 +1,25 @@
+---
+'@objectstack/spec': minor
+'@objectstack/core': patch
+'@objectstack/objectql': minor
+'@objectstack/plugin-security': minor
+---
+
+feat(spec): a bare day that bounds a date-time field is the day of the organization's time zone
+
+Clause-②: yes (widening)
+Metadata-protocol: semantic
+
+<!-- adr-0087: registered bare-day-bounds-a-datetime-in-the-organization-zone -->
+
+**Behaviour change for an organization whose time zone is set and is not UTC.** A bare day (`2026-10-01`, or a macro such as `{today}`) compared with a `datetime` field by `$gte`, `$gt`, `$lt`, `$lte` or `$between` used to be read as midnight UTC. It now means that calendar day in the organization's time zone (`localization.timezone`), from the day's first instant there. In Asia/Shanghai, "created today" is no longer empty for the first eight hours of the day.
+
+It holds in every place the engine lowers a filter: `find`, `findOne`, `count`, `aggregate` (`where`, a per-aggregation `filter`, `having`), nested relation conditions, and the filters of `update` and `delete`, so a bulk change by day covers the rows a list under the same filter shows. Row access moves with it: a policy's `using` and `check`, a field permission's `when`, a membership key's `filter`, the delegator's half of a delegated read, and the access explanation.
+
+Unchanged: equality with a bare day (`$eq`, `$ne`, `$in`, `$nin`), a `date` field, a comparand that is an instant, an organization with no time zone or with `UTC`, and work that carries no time zone in its context, such as a flow. Analytics queries that run their own SQL still read the UTC day; they follow in a later release note.
+
+## Migration
+
+FROM a bare day that was meant as the UTC day TO the instant: `{ created_at: { $gte: '2026-10-01T00:00:00Z' } }` in place of `{ created_at: { $gte: '2026-10-01' } }`. For an upper bound that kept a whole UTC day, `{ $lte: '2026-10-01' }` becomes `{ $lt: '2026-10-02T00:00:00Z' }`. A filter that means the organization's own day needs no change. Check row-level security policies and bulk deletes first.
+
+New in `@objectstack/spec/data`: `FilterLoweringOptions.dayZone` (type `FilterDayZone`), the zone together with the reader that names the declared `datetime` columns; `TEMPORAL_ZONE_AXIS`, the shared cases for a seam that takes a zone; and `zonedDateStartToUtcMs`, `calendarPartsInTz`, `calendarPartsInTzOrUtc` and `CalendarParts`, moved from `@objectstack/core`, which still exports them.

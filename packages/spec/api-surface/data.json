@@ -124,6 +124,7 @@
     "CUSTOM_SHARING_MODELS (const)",
     "CalendarDateValue (type)",
     "CalendarDateValueSchema (const)",
+    "CalendarParts (interface)",
     "ClockTimeValue (type)",
     "ClockTimeValueSchema (const)",
     "ColumnApplyOn (type)",
@@ -390,6 +391,7 @@
     "FilterArraySchema (const)",
     "FilterCondition (type)",
     "FilterConditionSchema (const)",
+    "FilterDayZone (interface)",
     "FilterLogicCase (interface)",
     "FilterLogicRow (interface)",
     "FilterLoweringOptions (interface)",
@@ -946,6 +948,7 @@
     "TEMPORAL_ROWS (const)",
     "TEMPORAL_TIME_CASES (const)",
     "TEMPORAL_TIME_ROWS (const)",
+    "TEMPORAL_ZONE_AXIS (const)",
     "TENANT_SCOPE_FIELD_DEF (const)",
     "TEXT_FILTER_OPERATORS (const)",
     "TEXT_OPERATOR_DOOR_CASES (const)",
@@ -964,6 +967,7 @@
     "TemporalTimeCase (interface)",
     "TemporalTimeRow (interface)",
     "TemporalWriterForm (type)",
+    "TemporalZoneCase (interface)",
     "TenancyConfig (type)",
     "TenancyConfigSchema (const)",
     "TextFilterOperator (type)",
@@ -1051,6 +1055,8 @@
     "booleanComparandDoorVerdict (function)",
     "booleanComparandFieldVerdict (function)",
     "booleanComparandRefusalMessage (function)",
+    "calendarPartsInTz (function)",
+    "calendarPartsInTzOrUtc (function)",
     "canServeApiOperation (function)",
     "canonicalAstOperator (function)",
     "canonicalizeSqlType (function)",
@@ -1325,6 +1331,7 @@
     "valueSchemaFor (function)",
     "virtualFieldAggregateRemedy (function)",
     "wallClockToUtcMs (function)",
+    "zonedDateStartToUtcMs (function)",
     "zonedWallClockToUtcMs (function)"
   ]
 }

@@ -51,7 +51,7 @@ import { assertProjectionNamesAField, refuseProjectionOfUnknownColumns } from '.
 import { PLATFORM_PROVISIONED_COLUMNS, declaredColumnSet, rowsWithDeclaredColumnsOnly, rowsWithSelectedColumnsAnswered, selectedStoredColumns, withDeclaredColumnsOnly, withSelectedColumnsAnswered } from './declared-read-columns.js';
 import {
   ENGINE_FIND_OPTION_KEYS, ENGINE_QUERY_SLOTS, ENGINE_WIRE_ONLY_SLOTS, applyFormulaPlan,
-  assertOrderByIsMaterializable, assertProjectionHasNoDottedPaths, declaredDatetimeLowering, emptySearchSetError,
+  assertOrderByIsMaterializable, assertProjectionHasNoDottedPaths, declaredDatetimeLowering, emptySearchSetError, inContextDay,
   foldEngineOptionAliases, lowerWhereFilterArray, mergeReadContext, planFormulaProjection,
   refuseSearchOverrideNamingNoField, refuseSearchOverrideNamingNoSearchableField, rejectUnknownEngineOptions,
   resolveWhereFilterTokens, rowsWithoutFormulaWidening, whereResolvedTokenJudge, withFileOwnerKey,
@@ -110,7 +110,8 @@ export class FindFacet {
    * [#20802] Stage 2 of `where` admission on every verb, whole: resolve the
    * placeholders, then LOWER EACH NESTED-RELATION CONDITION
    * ({@link lowerRelationConditions}), then run the shared lowering
-   * ({@link resolveThenLowerWhere}'s second half, `lowerFilterCondition`).
+   * ({@link resolveThenLowerWhere}'s second half, `lowerFilterCondition`), a
+   * bare day read in the context's zone ({@link inContextDay}).
    *
    * The order is ADR-0053 D-D1 item 3's, extended by one step: tokens first,
    * so a condition on the related object carries the resolved values (one
@@ -124,7 +125,7 @@ export class FindFacet {
       where, execCtx, whereResolvedTokenJudge(object, operation, this._registry.getObject(object)),
     );
     const related = await this.lowerRelationConditions(object, operation, resolved, execCtx);
-    return lowerFilterCondition(related, lowering);
+    return lowerFilterCondition(related, inContextDay(lowering, execCtx));
   }
 
   /**

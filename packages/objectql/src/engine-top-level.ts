@@ -1144,7 +1144,8 @@ function whereResolvedTokenJudge(
  * position's admission, whole: resolve the placeholders
  * ({@link resolveWhereFilterTokens}), THEN run the shared lowering
  * (`lowerFilterCondition`, `@objectstack/spec/data`) — the `$between` split,
- * the whole-day upper bound and the NULL-polarity guards.
+ * the whole-day upper bound, the day's zone ({@link inContextDay}) and the
+ * NULL-polarity guards.
  *
  * The order is the amendment's item 3: the lowering reads the comparand the
  * comparison will run with, so a date macro (`{today}`, `{current_month_end}`)
@@ -1177,7 +1178,30 @@ export function resolveThenLowerWhere<W>(
   lowering: FilterLoweringOptions,
   judgeResolved: ResolvedTokenJudge,
 ): W {
-  return lowerFilterCondition(resolveWhereFilterTokens(where, context, judgeResolved), lowering);
+  return lowerFilterCondition(resolveWhereFilterTokens(where, context, judgeResolved), inContextDay(lowering, context));
+}
+
+/**
+ * [ADR-0053 D-D1 items 11-18] `lowering`, with a bare day read in the
+ * execution context's zone: the organization's (`ExecutionContext.timezone`),
+ * the one {@link resolveWhereFilterTokens} names `{today}` in. Applied by the
+ * engine's stage functions, never by a verb, so `update` and `delete` move
+ * with the reads and no filter position can lower without it.
+ *
+ * Every reader an engine position passes answers from the object's declaration
+ * ({@link declaredDatetimeLowering}, `having`'s aggregated column types), so
+ * the reader IS the declared one. A position with no reader has no declaration
+ * to read; the zone is never applied type-blind, so there the bare day keeps
+ * the storage rule's midnight UTC (item 13).
+ */
+export function inContextDay(
+  lowering: FilterLoweringOptions,
+  context: Parameters<typeof filterTokenContextFrom>[0],
+): FilterLoweringOptions {
+  const timezone = context?.timezone;
+  const isDeclaredDatetimeColumn = lowering.isDatetimeColumn;
+  if (!timezone || isDeclaredDatetimeColumn === undefined) return lowering;
+  return { ...lowering, dayZone: { timezone, isDeclaredDatetimeColumn } };
 }
 
 /**
@@ -1325,7 +1349,7 @@ function judgeWhereAdmission(
           schemaOf: schemaOf ?? (() => undefined),
           replace: (site) => lowerRelationSite(site, []),
         });
-    lowerFilterCondition(related, declaredDatetimeLowering(schema));
+    lowerFilterCondition(related, inContextDay(declaredDatetimeLowering(schema), context));
     return { ok: true };
   } catch (thrown) {
     const refusal = admissionRefusalOf(thrown);

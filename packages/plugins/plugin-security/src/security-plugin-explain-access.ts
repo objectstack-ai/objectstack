@@ -300,6 +300,11 @@ async function explainForCallerSettledOnce(
     // their own find reads under `isolated`, and without a permission set
     // their organization authored.
     if (explainedTenantId !== undefined) explained.tenantId = explainedTenantId;
+    // [ADR-0053 D-D1 item 14] ...and that organization's zone, which the
+    // request already carries for the caller's: a bare day in a rule is
+    // explained at the instant enforcement bounds it. Resolved in no
+    // organization, the user is not in the zone of the caller's either.
+    if (explainedTenantId === callerTenantId && callerContext?.timezone != null) explained.timezone = callerContext.timezone;
     // [ADR-0151 D5 · O4] ...and explained as the kind of principal they are.
     // The resolver stamps only an AI service account (`'agent'`); a person,
     // whose own requests every door stamps `'human'`, read no kind here, so

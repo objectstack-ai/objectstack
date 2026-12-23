@@ -192,6 +192,10 @@ export * from './calendar-day';
 // `@objectstack/core` re-exports it. Beside it, the working calendar's codes,
 // column names and resolved-calendar types (the arithmetic is formula's).
 export * from './wall-clock';
+// [ADR-0053 D-D1 item 17] Where a calendar day starts in a reference timezone,
+// beside the filter lowering that anchors a bare day with it;
+// `@objectstack/core` re-exports it.
+export * from './day-start';
 export * from './work-calendar';
 // [ADR-0053 D-D1, amended 2026-09-30 — #5930] The shared `FilterCondition →
 // FilterCondition` lowering the seams run once, after the comparand doors and
