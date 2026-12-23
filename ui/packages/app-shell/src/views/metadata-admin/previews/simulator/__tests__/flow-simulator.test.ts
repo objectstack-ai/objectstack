@@ -650,6 +650,7 @@ describe('FlowSimulator — the start condition', () => {
   it.each([
     ['a bare string', 'amount > 200'],
     ['an envelope', { dialect: 'cel', source: 'amount > 200' }],
+    ['an envelope with no dialect', { source: 'amount > 200' }],
   ])('stops at the start and names the condition when it is false (%s)', (_name, condition) => {
     const sim = run(condition, { amount: 50 });
     expect(sim.state.status).toBe('notStarted');
@@ -664,8 +665,12 @@ describe('FlowSimulator — the start condition', () => {
     expect(sim.step()).toBeNull();
   });
 
-  it('runs the flow when the condition holds, and says it was checked', () => {
-    const sim = run('amount > 200', { amount: 500 });
+  it.each([
+    ['a bare string', 'amount > 200'],
+    ['an envelope', { dialect: 'cel', source: 'amount > 200' }],
+    ['an envelope with no dialect', { source: 'amount > 200' }],
+  ])('runs the flow when the condition holds, and says it was checked (%s)', (_name, condition) => {
+    const sim = run(condition, { amount: 500 });
     expect(sim.state.status).toBe('done');
     expect(visited(sim)).toEqual(['s', 'u', 'e']);
     expect(sim.state.steps[0].note).toContain('amount > 200');

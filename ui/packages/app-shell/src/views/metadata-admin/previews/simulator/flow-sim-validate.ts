@@ -201,11 +201,16 @@ export function evalGuard(condition: unknown, variables: Record<string, unknown>
  * - `undefined`, `null` and `''` are "no condition": the flow starts.
  * - `previous` is `null` unless the author set it. The runtime always binds it,
  *   to `null` when there is no earlier record, so `previous == null` evaluates.
+ * - An envelope with a `source` and no `dialect` is CEL. The start node's
+ *   `config` has no schema that asks for `dialect`, as an edge's has, so the
+ *   runtime registers it and the gate runs its source.
  * - A condition that cannot be evaluated is a fault, never a pass.
  */
 export function evalStartCondition(condition: unknown, variables: Record<string, unknown>, locale?: string): GuardEvaluation {
   if (condition === undefined || condition === null || condition === '') return { kind: 'absent' };
-  return evalGuard(condition, { previous: null, ...variables }, locale);
+  const sourceOnly =
+    typeof condition === 'object' && !('dialect' in condition) && typeof (condition as { source?: unknown }).source === 'string';
+  return evalGuard(sourceOnly ? { dialect: 'cel', ...condition } : condition, { previous: null, ...variables }, locale);
 }
 
 /**
