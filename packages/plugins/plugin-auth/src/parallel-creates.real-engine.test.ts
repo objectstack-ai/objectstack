@@ -15,6 +15,8 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // Paid at collection, not inside a clocked case: the source reaches it through a dynamic import.
 import '@objectstack/core/egress';
+import { BASE_ERROR_CODES } from 'better-auth';
+import { organization } from 'better-auth/plugins/organization';
 import { Hono } from 'hono';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
@@ -22,7 +24,7 @@ import type { PluginContext } from '@objectstack/core';
 import { AuthManager } from './auth-manager.js';
 import { AuthPlugin } from './auth-plugin.js';
 import { authIdentityObjects } from './manifest.js';
-import { duplicateVerdict } from './create-recorded-first.js';
+import { duplicateVerdict, RESTATED_VENDOR_VERDICTS } from './create-recorded-first.js';
 import { memoizeScrypt } from './__tests__/scrypt-memo.testkit';
 
 const BASE = 'http://localhost:3000';
@@ -221,5 +223,15 @@ describe('which refused duplicates are a verdict', () => {
     ['another failure', new Error('the database went away'), undefined],
   ])('%s', (_name, error, code) => {
     expect(duplicateVerdict(error)?.code).toBe(code);
+  });
+});
+
+describe('the restated verdicts are better-auth\'s own', () => {
+  it('each code and message equals the installed vendor\'s entry (a vendor rename turns this red)', () => {
+    const vendor = { ...BASE_ERROR_CODES, ...organization().$ERROR_CODES } as Record<string, { code: string; message: string } | undefined>;
+    expect(RESTATED_VENDOR_VERDICTS).toHaveLength(4);
+    for (const { code, message } of RESTATED_VENDOR_VERDICTS) {
+      expect({ code: vendor[code]?.code, message: vendor[code]?.message }, code).toEqual({ code, message });
+    }
   });
 });

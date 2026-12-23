@@ -60,6 +60,11 @@ const USER_EXISTS: VendorVerdict = {
   message: 'User already exists. Use another email.',
 };
 
+/** Every verdict restated here, for the test that holds each equal to better-auth's own entry. */
+export const RESTATED_VENDOR_VERDICTS: readonly VendorVerdict[] = [
+  ORGANIZATION_EXISTS, ALREADY_INVITED, ALREADY_A_MEMBER, USER_EXISTS,
+];
+
 /**
  * The verdict an administrator door owes for a refused duplicate: the pair a
  * membership is unique on, or a user's email. `undefined` for anything else.
