@@ -76,6 +76,7 @@ import type { RelatedRecordBinding } from './validation/rule-validator.js';
 import { SUMMARY_GROUPED_AGGREGATE_CHUNK } from './summary-aggregate.js';
 import { declaredColumnSet, rowsWithDeclaredColumnsOnly, selectedStoredColumns, storedColumnsLeftUnwritten, withDeclaredColumnsOnly, withSelectedColumnsAnswered } from './declared-read-columns.js';
 import { externalPredicateWriteRefusal, isExternalDriverFloor } from './external-driver-floor.js';
+import { refuseNullWhereMultiWrite } from './null-where-multi-write.js';
 import { ENGINE_UPDATE_REJECT_MESSAGE, engineUpdateDispatchRejectError, resolveEngineUpdateDispatch, scalarUpdateId } from './engine-update-dispatch.js';
 import type { EngineUpdateDispatchData, EngineUpdateDispatchInput } from './engine-update-dispatch.js';
 import { holdsOnlyFederatedAddress, withPayloadIdAsWhereReadsIt, withoutAddressOnFederatedWrite } from './engine-update-payload-id.js';
@@ -215,6 +216,12 @@ export class UpdateFacet {
      // carve an append-only system ledger out of the transaction. Before any
      // hook, default or validation runs, so a refusal costs nothing.
      this.enforceTransactionOrigin(object, driver, 'update', options?.context?.transaction);
+
+     // A `multi: true` write whose condition is present but empty is refused
+     // here, before the fold below deletes an empty `filter` key.
+     refuseNullWhereMultiWrite(object, 'update', options, resolveEngineUpdateDispatch(
+       data as EngineUpdateDispatchData, options as EngineUpdateDispatchInput | undefined,
+     ).kind);
 
      // Fold the `filter` alias into `where` FIRST (#4346): everything below —
      // token resolution, the by-id fast path, the #2982 AST seeding — reads

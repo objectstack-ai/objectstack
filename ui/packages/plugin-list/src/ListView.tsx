@@ -37,6 +37,7 @@ import {
   PHONE_CHIP_ACTIVE,
   type ListPhonePanels,
 } from './phone/PhoneListPanels';
+import { lowerMultiValueMembership, multiValueFieldNames } from './multiValueMembership';
 import { UserFilters, countedFilterFields, defaultUserFilterConditions, type UserFiltersHandle } from './UserFilters';
 import { useUserFilterCounts } from './userFilterCounts';
 import { ConditionChipRow, SortPanel } from './conditions/ListConditionControls';
@@ -67,7 +68,7 @@ import { useDensityMode, resolveInlineAriaProps } from '@object-ui/react';
 import type { DataTableSchema, DependsOnInput, ListViewExportOptions, ListViewSchema, ObjectMapConfig } from '@object-ui/types';
 import { AUDIT_FIELD_NAMES, detectStatusField, isSystemManagedField } from '@object-ui/types';
 import { usePullToRefresh } from '@object-ui/mobile';
-import { type ListViewVisualization, resolveConditionalFormatting, buildExpandFields, buildExportFileName, resolveAffordance, resolveOwnRowDelete, ownsOwnRowDoorRow, type AffordanceVerdict, isObjectExportOffered, type SchemaLike, partitionRowsByPredicate, normalizeListViewSchema, isListViewVisualization, rowHeightToDensityMode, mergeFilterNodes, toFilterNodeSafely, FilterOperatorError, columnIdentity, columnRequestField, columnRequestFields, collectPredicateFieldRefs, collectGroupingFieldRefs, listViewPredicates, PLATFORM_RECORD_COLUMNS, EXPANDABLE_FIELD_TYPES, UNMATERIALIZED_FIELD_TYPES, readObjectSortability, isPlatformSortableField, leadWithNameField, filterPlatformSortableSort, applyNonGridRowCeiling, type NonGridCeilingResult, resolveNameField, declaredNameField, resolveDependsOnFields, GANTT_CONFIG_SPELLING, kanbanDeclaredLanes, csvBlob, readWithheldFieldNames, refersToWithheldField, omitFilterFieldsNamed, viewBindingFieldRefs, withHeaderSortPick, shownQuantityUnitReads, fieldLockPredicates, type FieldHandLockDef } from '@object-ui/core';
+import { type ListViewVisualization, resolveConditionalFormatting, buildExpandFields, buildExportFileName, resolveAffordance, resolveOwnRowDelete, ownsOwnRowDoorRow, type AffordanceVerdict, isObjectExportOffered, type SchemaLike, partitionRowsByPredicate, normalizeListViewSchema, isListViewVisualization, rowHeightToDensityMode, mergeFilterNodes, toFilterNode, toFilterNodeSafely, FilterOperatorError, columnIdentity, columnRequestField, columnRequestFields, collectPredicateFieldRefs, collectGroupingFieldRefs, listViewPredicates, PLATFORM_RECORD_COLUMNS, EXPANDABLE_FIELD_TYPES, UNMATERIALIZED_FIELD_TYPES, readObjectSortability, isPlatformSortableField, leadWithNameField, filterPlatformSortableSort, applyNonGridRowCeiling, type NonGridCeilingResult, resolveNameField, declaredNameField, resolveDependsOnFields, GANTT_CONFIG_SPELLING, kanbanDeclaredLanes, csvBlob, readWithheldFieldNames, refersToWithheldField, omitFilterFieldsNamed, viewBindingFieldRefs, withHeaderSortPick, shownQuantityUnitReads, fieldLockPredicates, type FieldHandLockDef } from '@object-ui/core';
 import { useObjectLabel, useSafeFieldLabel, createSafeTranslation, useDisplayLocale, pickLocalized, recordCurrencyField, recordCurrencyReadField } from '@object-ui/i18n';
 // Two resolvers, two vocabularies — the repo spells the distinction into the
 // NAMES (objectui#4167). `resolveInlineI18nLabel` is the spec's own
@@ -1230,6 +1231,9 @@ export function normalizeFilters(filters: any[]): any[] {
  * the merged node, whichever of the sources carried it, since the data door
  * refuses the name and with it the whole list. Empty outside the preview,
  * where the node is exactly what it was.
+ *
+ * `multiValued` (objectstack#43856): the fields that hold several values, on
+ * which "is any of" is asked as membership (`multiValueMembership.ts`).
  */
 export function buildEffectiveFilter(
   baseFilter: unknown,
@@ -1237,8 +1241,9 @@ export function buildEffectiveFilter(
   userFilterConditions: any[],
   queueSittingConditions: ReadonlyArray<QueueSittingCondition> = NO_QUEUE_SITTING_CONDITIONS,
   draftOnly: ReadonlySet<string> = NO_DRAFT_ONLY_FIELDS,
+  multiValued: ReadonlySet<string> = NO_MULTI_VALUE_FIELDS,
 ): any[] | Record<string, any> | undefined {
-  const merged = mergeEffectiveFilterSources(baseFilter, currentFilters, userFilterConditions, queueSittingConditions);
+  const merged = mergeEffectiveFilterSources(baseFilter, currentFilters, userFilterConditions, queueSittingConditions, multiValued);
   if (draftOnly.size === 0) return merged;
   return omitFilterFieldsNamed(merged, draftOnly, new Set()) as any[] | Record<string, any> | undefined;
 }
@@ -1248,14 +1253,15 @@ function mergeEffectiveFilterSources(
   currentFilters: FilterBuilderRowGroup,
   userFilterConditions: any[],
   queueSittingConditions: ReadonlyArray<QueueSittingCondition>,
+  multiValued: ReadonlySet<string> = NO_MULTI_VALUE_FIELDS,
 ): any[] | Record<string, any> | undefined {
-  const userFilter = convertFilterGroupToAST(currentFilters);
+  const userFilter = convertFilterGroupToAST(currentFilters, multiValued);
   return mergeFilterNodes(
-    baseFilter,
+    lowerMultiValueMembership(toFilterNode(baseFilter), multiValued),
     userFilter.length > 0 ? userFilter : undefined,
     // Normalize the per-field conditions (expands `in` into an `or` of `=`),
     // each of which is already its own node.
-    ...normalizeFilters(userFilterConditions),
+    ...normalizeFilters(lowerMultiValueMembership(userFilterConditions, multiValued)),
     // The "In a queue" toggle (objectstack ADR-0142 D3), AND-ed like the rest.
     ...queueSittingConditions.map((c) => [...c]),
   );
@@ -1433,7 +1439,7 @@ export function appliedFilterGroup(group: FilterBuilderRowGroup): FilterBuilderR
   return kept.length === rows.length ? group : { ...group, conditions: kept };
 }
 
-export function convertFilterGroupToAST(group: FilterBuilderRowGroup): any[] {
+export function convertFilterGroupToAST(group: FilterBuilderRowGroup, multiValued: ReadonlySet<string> = NO_MULTI_VALUE_FIELDS): any[] {
   if (!group || !group.conditions || group.conditions.length === 0) return [];
 
   const conditions = group.conditions
@@ -1504,7 +1510,7 @@ export function convertFilterGroupToAST(group: FilterBuilderRowGroup): any[] {
     });
 
   // Normalize in/not-in conditions for backend compatibility
-  const normalized = normalizeFilters(conditions);
+  const normalized = normalizeFilters(lowerMultiValueMembership(conditions, multiValued));
   if (normalized.length === 0) return [];
   if (normalized.length === 1) return normalized[0];
   
@@ -2120,6 +2126,8 @@ function describeRefusedPageSize(
  */
 const DRAFT_ONLY_FIELD_KEY = '_draftOnly';
 const NO_DRAFT_ONLY_FIELDS: ReadonlySet<string> = new Set<string>();
+/** No field that holds several values is known (yet). */
+const NO_MULTI_VALUE_FIELDS: ReadonlySet<string> = new Set<string>();
 const NO_DRAFT_ONLY_QUERY_DROPS: readonly string[] = [];
 
 /** The names `objectDef` marks {@link DRAFT_ONLY_FIELD_KEY}, in either field-map shape. */
@@ -2727,6 +2735,9 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     if (draftOnlyFields.size === 0) return withheldFields;
     return new Set([...draftOnlyFields, ...withheldFields]);
   }, [draftOnlyFields, withheldFields]);
+  // objectstack#43856 — the fields that hold several values, where "is any of"
+  // is asked as membership. Every read of the filter waits for the definition.
+  const multiValuedFields = React.useMemo(() => multiValueFieldNames(objectDef?.fields), [objectDef?.fields]);
 
   /**
    * objectstack#34807 — the view's `searchableFields` as every query this list
@@ -3373,7 +3384,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   // (`listEffectiveFilter.ts`): the node the fetch sends, on every layout.
   useListEffectiveFilterReport(
     onEffectiveFilterChange,
-    () => buildEffectiveFilter(authoredFilter, appliedFilters, appliedUserFilterConditions, appliedQueueSittingConditions, queryDropFields),
+    () => buildEffectiveFilter(authoredFilter, appliedFilters, appliedUserFilterConditions, appliedQueueSittingConditions, queryDropFields, multiValuedFields),
     objectDefLoaded,
   );
 
@@ -4453,7 +4464,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       try {
         // Construct filter — shared with the export path so the file a user
         // downloads is built from the same three sources as the rows on screen.
-        const finalFilter = buildEffectiveFilter(authoredFilter, appliedFilters, appliedUserFilterConditions, appliedQueueSittingConditions, queryDropFields);
+        const finalFilter = buildEffectiveFilter(authoredFilter, appliedFilters, appliedUserFilterConditions, appliedQueueSittingConditions, queryDropFields, multiValuedFields);
 
         // Convert sort to query format
         // Use array format to ensure order is preserved (Object keys are not guaranteed ordered)
@@ -5658,7 +5669,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   let selfQueryFilter: unknown = authoredFilter;
   if (currentView === 'gantt' || currentView === 'tree' || currentView === 'chart' || currentView === 'timesheet' || gridOwnsGroupedFetch || kanbanLanesPaged || kanbanLaneStatisticHosted) {
     try {
-      const value = buildEffectiveFilter(authoredFilter, appliedFilters, appliedUserFilterConditions, appliedQueueSittingConditions, queryDropFields);
+      const value = buildEffectiveFilter(authoredFilter, appliedFilters, appliedUserFilterConditions, appliedQueueSittingConditions, queryDropFields, multiValuedFields);
       const key = JSON.stringify(value ?? null);
       const cached = selfQueryFilterRef.current;
       if (cached && cached.key === key) {
@@ -6802,7 +6813,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
           // file, no message. Here it lands in the catch below, which names it
           // in the toolbar the way the data fetch's own `try` names it in the
           // load-error panel — and nothing is exported unfiltered.
-          const finalFilter = buildEffectiveFilter(authoredFilter, appliedFilters, appliedUserFilterConditions, appliedQueueSittingConditions, queryDropFields);
+          const finalFilter = buildEffectiveFilter(authoredFilter, appliedFilters, appliedUserFilterConditions, appliedQueueSittingConditions, queryDropFields, multiValuedFields);
           const blob = await dataSource!.exportDownload!(schema.objectName!, {
             format: format as 'csv' | 'xlsx' | 'json',
             fields: fields.length ? fields : undefined,
@@ -7228,7 +7239,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     onPersonalizationChangeRef.current?.(personalizationKey ? (personalizationKey.split(',') as ListPersonalizationPart[]) : []);
   }, [personalizationKey]);
   const toolbarFiltersKey = onToolbarFiltersChange
-    ? JSON.stringify({ conditions: [...(chipsChanged ? userFilterConditions : []), ...appliedQueueSittingConditions], chipsChanged })
+    ? JSON.stringify({ conditions: [...(chipsChanged ? lowerMultiValueMembership(userFilterConditions, multiValuedFields) : []), ...appliedQueueSittingConditions], chipsChanged })
     : null;
   const onToolbarFiltersChangeRef = React.useRef(onToolbarFiltersChange);
   React.useEffect(() => {
@@ -7441,6 +7452,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       appliedUserFilterConditions.filter((condition) => !Array.isArray(condition) || condition[0] !== field),
       appliedQueueSittingConditions,
       queryDropFields,
+      multiValuedFields,
     ),
     search: searchTerm,
     searchFields: searchFieldsSent,
