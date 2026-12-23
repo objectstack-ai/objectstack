@@ -63,6 +63,7 @@ import { recordNotFoundError } from '@objectstack/metadata-protocol';
 import type { ResumeFailureDetails } from '@objectstack/spec/api';
 import { parseEnumParam, parseIntegerParam, parseStringParam } from '../query-param.js';
 import { capabilityUnavailable } from './unavailable.js';
+import { isSyncPurgeDoor, refuseUngrantedSyncPurge, respondToSyncPurge } from './automation-sync-purge.js';
 // [#9446] The ONE #9378 status table, now shared with the `/actions` door.
 import {
     classifyFlowRefusal,
@@ -4203,6 +4204,13 @@ export async function handleAutomationRequest(deps: DomainHandlerDeps, path: str
         if (refusal) return refusal;
     }
 
+    // [ADR-0153 D4] SYNCED-ROW PURGE GATE — `setup.write` in the caller's
+    // organization, a person's act, ahead of the service probe and of any body check.
+    if (isSyncPurgeDoor(parts, m)) {
+        const refusal = refuseUngrantedSyncPurge(deps, context, connectorConnectionDelegatedCaller(context));
+        if (refusal) return refusal;
+    }
+
     // [ADR-0126 §5] ACTIVATION-WRITE GATE — the install-wide enable/disable
     // switch needs the platform operator in a walled posture. Placed directly
     // AFTER the authoring gate and BEFORE the service probe / body checks, for
@@ -4516,6 +4524,9 @@ export async function handleAutomationRequest(deps: DomainHandlerDeps, path: str
     if (parts[0] === RECORD_UPDATE_STARTS_SEGMENT && parts.length === 1 && m === 'POST') {
         return respondToRecordUpdateStarts(deps, automationService, body, query, context);
     }
+
+    // [ADR-0153 D4] POST /_sync-purge → remove one mapping's synced rows.
+    if (isSyncPurgeDoor(parts, m)) return respondToSyncPurge(deps, automationService, body, query, context);
 
     // Routes with :name
     if (parts.length >= 1) {

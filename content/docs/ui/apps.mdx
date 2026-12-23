@@ -162,6 +162,14 @@ Links to a dashboard:
 { id: 'nav_analytics', type: 'dashboard', label: 'Analytics', dashboardName: 'sales_overview', icon: 'bar-chart' }
 ```
 
+A member who may read none of the data behind a dashboard does not see its entry:
+the server leaves it out of the app it returns when every widget reads a dataset
+that member is refused. One widget they can read keeps the entry. So does anything
+the server cannot decide, such as a dataset that is missing or broken. A `report`
+entry with a `reportName` follows the same rule, and a direct link still opens the
+page, which says there is no access. `visible` and `requiredPermissions` still
+apply and can only narrow further.
+
 ### Page Navigation
 
 Links to a custom page:
@@ -530,11 +538,12 @@ the same thing in either one. What differs is which tree the shell renders:
 </Callout>
 
 An area carries no gate of its own — gating lives on the items inside it, and
-the two item-level mechanisms are enforced in *different places*:
+the item-level mechanisms are enforced in *different places*:
 
 | Item property | Enforced where | What it actually does |
 | :--- | :--- | :--- |
 | `requiredPermissions`, `requiresService` | **Server**, in both trees — then re-checked in the shell | The entry is not served: it is absent from the rendered `/meta` body (the stored-version doors below answer by who is asking) |
+| `dashboardName` on a `dashboard` entry, `reportName` on a `report` entry | **Server**, in both trees | The entry is not served to a member who is refused every dataset behind it (see [Dashboard Navigation](#dashboard-navigation)) |
 | `visible` (CEL), `requiresObject` | **Client only**, at every level | Hides an entry the browser has already received |
 
 Since #4722 the authoritative server-side filter (`filterAppForUser`) runs the
@@ -559,8 +568,9 @@ who may **save** the app (the one `PUT /api/v1/meta/app/<name>` admits:
 gated entries included, because Studio's designer saves back what it loaded
 (its editors merge the pending draft over the layered view) and a pruned load
 would delete the entries withheld from its author. Every other caller reads it
-without the entries `requiredPermissions` or the docs audience withhold from
-them, left out as the single-app read leaves them out, on every layer, in the
+without the entries withheld from them by `requiredPermissions`, by the docs
+audience, or because they are refused every dataset behind a dashboard or
+report, left out as the single-app read leaves them out, on every layer, in the
 draft, and on both sides of a diff. These doors apply no per-deployment gate:
 an entry whose `requiresService` names a service this deployment lacks is part
 of the stored version, for every caller. The exemption lifts no whole refusal:

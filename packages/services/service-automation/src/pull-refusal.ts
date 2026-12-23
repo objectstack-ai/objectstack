@@ -92,6 +92,12 @@ export type ConnectorPullRefusalReason =
      */
     | 'delete_policy_unhonourable'
     /**
+     * [ADR-0153 D4] A purge is removing the mapping's rows (`./sync-purge.ts`).
+     * Refused before anything is read: a row the pull writes now could be
+     * removed by the purge, past the position the pull commits.
+     */
+    | 'sync_purge_running'
+    /**
      * [ADR-0153 D7] The run record (`sys_sync_run`) failed the pull, in one of
      * four places. Before any read, so nothing was read: the run row could not
      * be opened (before the mapping is read), could not be told what the pull

@@ -349,6 +349,9 @@ export {
   SyncProvenanceWriteRefusedError,
   SYNC_PROVENANCE_WRITE_REFUSED_CODE,
 } from './sync-provenance-write.js';
+// [ADR-0153 D4] What a delete of a long set of rows would be refused for, asked
+// before its first statement (the synced-row purge, `@objectstack/service-automation`).
+export { findRestrictingReferences, type RestrictingReference } from './restricting-references.js';
 // [#32768] What `ObjectQL#judgeFieldWriteLock` answers for a field its
 // `readonlyWhen` locks now: the drop reason and the strict refusal's phrase.
 export type { FieldWriteLock } from './engine-field-write-lock.js';

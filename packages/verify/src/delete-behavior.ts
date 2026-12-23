@@ -65,7 +65,7 @@
 
 import { FieldSchema, REFERENCE_VALUE_TYPES, isMultiValueField, referenceTargetOf } from '@objectstack/spec/data';
 import { declaredCollection } from './artifact-collections.js';
-import { deriveCrudCases, fillRelationalRefs, laterBy, uniqueFields, type CrudCase } from './derive.js';
+import { deriveCrudCases, fillRelationalRefs, fixtureUnitCodes, laterBy, uniqueFields, type CrudCase } from './derive.js';
 import type { VerifyStack } from './harness.js';
 
 /** A behaviour a declaration can state (`FieldSchema.deleteBehavior`). */
@@ -275,12 +275,18 @@ function references(value: unknown, id: string): boolean {
  * here a unique string always takes a plain `-n` (an email before its `@`), a
  * date, URL or phone number included, and every `date` / `datetime` field
  * counts toward the next one's offset, whether its value is a string or not.
+ * Unit codes are the shared {@link fixtureUnitCodes}'s: a `-n` makes one no unit.
  */
 function fixtureBody(body: Record<string, unknown>, objectDef: any, n: number): Record<string, unknown> {
   const unique = uniqueFields(objectDef);
+  const unitCodes = fixtureUnitCodes(body, objectDef, n);
   const out: Record<string, unknown> = {};
   let dates = 0;
   for (const [name, def] of Object.entries<any>(objectDef?.fields ?? {})) {
+    if (unitCodes.has(name)) {
+      out[name] = unitCodes.get(name);
+      continue;
+    }
     if (def?.required !== true || !(name in body)) continue;
     let value = body[name];
     if (def?.type === 'date' || def?.type === 'datetime') value = laterBy(value, dates++);

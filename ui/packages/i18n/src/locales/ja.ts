@@ -322,6 +322,9 @@ const ja = {
       copy: '値をコピー',
       show: 'QR コードを表示',
       hide: 'QR コードを非表示',
+      alt: 'QR コード',
+      tooLong: 'この値は長すぎるため、QR コードにできません。',
+      failed: 'QR コードを描画できませんでした。非表示にしてからもう一度表示すると、再試行できます。',
     },
     // The scan button text and lookup fields show inside the mobile shell.
     scan: {
@@ -792,6 +795,11 @@ const ja = {
     yes: "はい",
     no: "いいえ",
     systemFields: "システム",
+    // A column that shows a field of the related record.
+    relatedColumn: {
+      noAccess: "閲覧権限がありません",
+      sortUnsupported: "関連項目での並べ替えはまだサポートされていません",
+    },
     // objectui#10881 — the grouped grid's two refusals: over a data source
     // that cannot answer the group header query, and over rows a host
     // handed in while declaring them one page of more. `queryGroupHeaders`
@@ -1887,6 +1895,34 @@ const ja = {
         last_30_days: "過去 30 日間",
         last_90_days: "過去 90 日間",
         next_30_days: "今後 30 日間",
+      },
+      bound: {
+        tomorrow: "明日",
+        now: "現在",
+        week_start: "今週の初日",
+        week_end: "今週の最終日",
+        month_start: "今月の初日",
+        month_end: "今月の最終日",
+        quarter_start: "今四半期の初日",
+        quarter_end: "今四半期の最終日",
+        year_start: "今年の初日",
+        year_end: "今年の最終日",
+        last_week_start: "先週の初日",
+        last_week_end: "先週の最終日",
+        last_month_start: "先月の初日",
+        last_month_end: "先月の最終日",
+        last_quarter_start: "前四半期の初日",
+        last_quarter_end: "前四半期の最終日",
+        last_year_start: "昨年の初日",
+        last_year_end: "昨年の最終日",
+        next_week_start: "来週の初日",
+        next_week_end: "来週の最終日",
+        next_month_start: "来月の初日",
+        next_month_end: "来月の最終日",
+        next_quarter_start: "来四半期の初日",
+        next_quarter_end: "来四半期の最終日",
+        next_year_start: "来年の初日",
+        next_year_end: "来年の最終日",
       },
     },
     total: "合計",
