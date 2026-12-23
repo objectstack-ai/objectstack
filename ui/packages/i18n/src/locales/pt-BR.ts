@@ -397,6 +397,7 @@ const pt = {
       remove: 'Remover {{name}}',
       exceedsMaxSize: '"{{name}}" excede o tamanho máximo ({{max}} MB)',
       typeNotAccepted: '"{{name}}" não é um tipo de arquivo aceito ({{accept}})',
+      acceptImages: 'imagens',
       uploadFailed: 'Falha ao enviar "{{name}}": {{error}}',
       uploadIncomplete: 'O envio de "{{name}}" não foi concluído: nenhum ID de arquivo foi retornado, então nada foi salvo',
       restricted: 'Arquivo restrito',

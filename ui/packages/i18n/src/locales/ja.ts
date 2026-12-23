@@ -393,6 +393,7 @@ const ja = {
       remove: '{{name}} を削除',
       exceedsMaxSize: '「{{name}}」は最大サイズ（{{max}} MB）を超えています',
       typeNotAccepted: '「{{name}}」は許可されていないファイル形式です（{{accept}}）',
+      acceptImages: '画像',
       uploadFailed: '「{{name}}」のアップロードに失敗しました：{{error}}',
       uploadIncomplete: '「{{name}}」のアップロードが完了しませんでした：ファイル ID が返されなかったため、何も保存されていません',
       restricted: '制限付きファイル',

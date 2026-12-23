@@ -1,5 +1,6 @@
 import { render, screen, fireEvent, waitFor, act, cleanup } from '@testing-library/react';
 import '@testing-library/jest-dom';
+import type { ReactNode } from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { LookupField } from './widgets/LookupField';
 import { ActionProvider } from '@object-ui/react';
@@ -1020,7 +1021,8 @@ describe('FileField and FileCell — a type outside `accept` is refused with a h
     it('pick: a .txt is refused with the hint, never uploaded, never handed over', async () => {
         const { upload, onChange } = renderField();
         fireEvent.change(input(), { target: { files: [txt()] } });
-        expect(await screen.findByText(HINT)).toBeInTheDocument();
+        // By role: the refusal is announced, not only drawn (objectstack#43453).
+        expect((await screen.findByRole('alert')).textContent).toMatch(HINT);
         expect(upload).not.toHaveBeenCalled();
         expect(onChange).not.toHaveBeenCalled();
     });
@@ -1028,7 +1030,8 @@ describe('FileField and FileCell — a type outside `accept` is refused with a h
     it('drop: a .txt is refused with the same hint instead of vanishing', async () => {
         const { upload, onChange } = renderField();
         fireEvent.drop(dropzone(), { dataTransfer: { files: [txt()] } });
-        expect(await screen.findByText(HINT)).toBeInTheDocument();
+        // By role: the refusal is announced, not only drawn (objectstack#43453).
+        expect((await screen.findByRole('alert')).textContent).toMatch(HINT);
         expect(upload).not.toHaveBeenCalled();
         expect(onChange).not.toHaveBeenCalled();
     });
@@ -1040,6 +1043,22 @@ describe('FileField and FileCell — a type outside `accept` is refused with a h
         await waitFor(() => expect(onChange).toHaveBeenCalledTimes(1));
         expect(upload).toHaveBeenCalledTimes(1);
         expect((upload.mock.calls[0][0] as File).name).toBe('invoice.pdf');
+    });
+
+    it('a failed upload is announced too, in the field and in the grid cell', async () => {
+        const adapter: UploadAdapter = { name: 'down', upload: vi.fn(async () => { throw new Error('network down'); }) };
+        const draw = (control: ReactNode) => {
+            render(<UploadProvider adapter={adapter}>{control}</UploadProvider>);
+            fireEvent.change(input(), { target: { files: [pdf()] } });
+        };
+        const FAILED = 'Failed to upload "invoice.pdf": network down';
+
+        draw(<FileField field={{ name: 'invoice_file', label: 'Invoice', type: 'file' } as any} value={undefined} onChange={vi.fn()} />);
+        expect((await screen.findByRole('alert')).textContent).toBe(FAILED);
+        cleanup();
+
+        draw(<FileCell value={null} onChange={vi.fn()} aria-label="Invoice" />);
+        expect((await screen.findByRole('alert')).textContent).toBe(FAILED);
     });
 
     it('CONTROL: an accepted file, by extension or by MIME wildcard, shows no hint and uploads', async () => {
@@ -1077,7 +1096,8 @@ describe('FileField and FileCell — a type outside `accept` is refused with a h
             </UploadProvider>,
         );
         fireEvent.change(input(), { target: { files: [txt()] } });
-        expect(await screen.findByText(HINT)).toBeInTheDocument();
+        // By role: the refusal is announced, not only drawn (objectstack#43453).
+        expect((await screen.findByRole('alert')).textContent).toMatch(HINT);
         expect(upload).not.toHaveBeenCalled();
         expect(onChange).not.toHaveBeenCalled();
     });
