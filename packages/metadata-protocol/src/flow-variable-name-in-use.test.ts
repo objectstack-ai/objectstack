@@ -20,6 +20,8 @@ type Rec = Record<string, any>;
 
 const RULE = 'flow-variable-name-unreadable';
 const APP = 'app.test';
+/** A package that customizes {@link APP}: its flow overrides the shipped one. */
+const CUSTOM = `${APP}.custom`;
 const at = { type: 'flow', name: 'pay', packageId: APP };
 
 /** A flow that declares each of `names`, and whose assignment sets each of `sets`. */
@@ -46,8 +48,12 @@ const matches = (row: Rec, where: Rec = {}): boolean => Object.entries(where).ev
     return row[key] === want;
 });
 
-/** The protocol over in-memory tables: `live` stored as the flow's live row, `shipped` held by the registry for `APP`. */
-function protocolOver({ live, shipped }: { live?: Rec; shipped?: Rec } = {}) {
+/**
+ * The protocol over in-memory tables: `live` stored as the flow's live row,
+ * `shipped` held by the registry for `APP`; `sealed`, as the artifact of a managed
+ * package, which only an override in `CUSTOM` may replace.
+ */
+function protocolOver({ live, shipped, sealed }: { live?: Rec; shipped?: Rec; sealed?: boolean } = {}) {
     const tables = new Map<string, Rec[]>();
     const rowsOf = (table: string) => tables.get(table) ?? (tables.set(table, []), tables.get(table)!);
     let nextId = 0;
@@ -57,23 +63,25 @@ function protocolOver({ live, shipped }: { live?: Rec; shipped?: Rec } = {}) {
         });
     }
     const manifest = { manifest: { id: APP, type: 'app', version: '1.0.0', namespace: 'test', dependencies: {} } };
+    const custom = { manifest: { id: CUSTOM, type: 'app', version: '1.0.0', namespace: 'custom', dependencies: { [APP]: '^1.0.0' } } };
+    const served = (type: string, name: string) =>
+        (type === 'flow' && shipped?.name === name ? { ...shipped, _packageId: APP, ...(sealed ? { _provenance: 'package' } : {}) } : undefined);
     const engine: Rec = {
-        manifests: new Map(),
+        manifests: new Map(sealed ? [[APP, {}]] : []),
         registry: {
             ...NO_PACKAGE_SCOPED_READS,
             registerItem: () => {},
             registerObject: () => {},
             unregisterItem: () => {},
-            getItem: (type: string, name: string) =>
-                (type === 'flow' && shipped?.name === name ? { ...shipped, _packageId: APP } : undefined),
+            getItem: served,
             getObject: () => undefined,
-            listItems: () => [],
+            listItems: (type: string) => (sealed && type === 'flow' && shipped ? [served(type, shipped.name)] : []),
             applyNavContributions: (x: unknown) => x,
             getObjectOwner: () => undefined,
-            getPackage: (id: string) => (id === APP ? manifest : undefined),
-            getAllPackages: () => [manifest],
+            getPackage: (id: string) => (id === APP ? manifest : id === CUSTOM ? custom : undefined),
+            getAllPackages: () => [manifest, custom],
             isPackageDisabled: () => false,
-            getArtifactItem: () => undefined,
+            getArtifactItem: (type: string, name: string) => (sealed ? served(type, name) : undefined),
         },
         async find(table: string, query?: Rec) {
             const hits = rowsOf(table).filter((row) => matches(row, query?.where));
@@ -215,6 +223,17 @@ describe('#43647 — a flow in use with such a name is still edited', () => {
         const { save } = protocolOver({ shipped: pay(['金额']) });
         expect(ruled((await save(pay(['金额'], { label: 'Mine' }))).advisories)).toEqual([['flows[0].variables.0.name', 'warning']]);
         expect(ruled((await refusal(save(pay(['a b'])))).issues)).toHaveLength(1);
+    });
+
+    it('the first override of it from another package lands too: the shipped flow the override names is the one in use', async () => {
+        const { protocol, stored } = protocolOver({ shipped: pay(['金额']), sealed: true });
+        const override = (names: string[]) => protocol.saveMetaItem({
+            type: 'flow', name: 'pay', packageId: CUSTOM, item: pay(names, { label: 'Ours', overrides: { package: APP, basedOn: '1.0.0' } }),
+        });
+        expect(ruled((await refusal(override(['a b']))).issues)).toEqual([['flows[0].variables.0.name', 'error']]);
+        expect(stored('active')).toEqual([]);
+        expect(ruled((await override(['金额'])).advisories)).toEqual([['flows[0].variables.0.name', 'warning']]);
+        expect(stored('active')).toEqual([expect.objectContaining({ label: 'Ours' })]);
     });
 
     it('CONTROL: another live flow excuses nothing', async () => {
