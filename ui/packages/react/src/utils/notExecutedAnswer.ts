@@ -62,9 +62,9 @@ export function isNotExecutedAnswer(err: unknown): boolean {
 
 /** The English of the two sentences, for a `t` that has no pack loaded. */
 const WITH_BUTTON_EN =
-  'The environment is starting up, so this save was not submitted. Everything you entered is still here. Click "{{button}}" again in a moment.';
+  'The system is starting up, so this save was not submitted. Everything you entered is still here. Click "{{button}}" again in a moment.';
 const WITHOUT_BUTTON_EN =
-  'The environment is starting up, so this save was not submitted. What you entered is still here. Try again in a moment.';
+  'The system is starting up, so this save was not submitted. What you entered is still here. Try again in a moment.';
 
 /**
  * The sentence a person reads when their save met a starting environment

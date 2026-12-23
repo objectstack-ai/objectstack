@@ -535,18 +535,15 @@ describe('[#40349] one of two holders deleted: a rollback restores only the rema
         expect((await rig.values()).registry).toEqual([...VENDOR, 'partner__c']);
     }, 60_000);
 
-    it('with no holder left, a rollback answers as before (400, the write names no package), its own version or another\'s, nothing written', async () => {
-        for (const values of ['trade_show__c', 'partner__c']) {
+    it('[#43919] with no holder left, a version goes back into the package it records, its own or the other\'s', async () => {
+        for (const [value, holder] of [['trade_show__c', PAIR], ['partner__c', PARTNER]] as const) {
             const rig = await partnerDeleted();
-            const toVersion = await versionWith(rig, values);
+            const toVersion = await versionWith(rig, value);
             await rig.protocol.deleteMetaItem({ type: TYPE, name: LIST, packageId: PAIR });
-            const logBefore = await log(rig);
 
-            const caught = await rig.refusalOf(() => rig.protocol.rollbackMetaItem({ type: TYPE, name: LIST, toVersion }));
-            expect(caught, `the rollback to [${values}] was admitted`).toBeDefined();
-            expect({ code: caught.code, status: caught.status }).toEqual({ code: 'VALIDATION_ERROR', status: 400 });
-            expect(await rig.rows()).toEqual([]);
-            expect(await log(rig)).toEqual(logBefore);
+            await rig.protocol.rollbackMetaItem({ type: TYPE, name: LIST, toVersion });
+            expect(await rig.rows(), `the version with ${value}`).toEqual([{ name: LIST, package_id: holder, state: 'active' }]);
+            expect((await rig.values()).served).toEqual([...VENDOR, value]);
         }
     }, 60_000);
 });
