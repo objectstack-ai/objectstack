@@ -173,4 +173,11 @@ describe("Home's Ask AI opens the assistant's one entry (objectstack#37858)", ()
     expect(askAiEntry.calls).toEqual([{ agent: 'ask' }]);
     expect(navigateMock).not.toHaveBeenCalled();
   });
+
+  it('draws the assistant\'s icon, as every entry does (objectstack#43759)', async () => {
+    render(<HomePage />);
+    const button = await screen.findByTestId('home-ask-ai');
+    expect(button.querySelectorAll('svg')).toHaveLength(1);
+    expect(button.querySelector('svg.lucide-sparkles')).not.toBeNull();
+  });
 });
