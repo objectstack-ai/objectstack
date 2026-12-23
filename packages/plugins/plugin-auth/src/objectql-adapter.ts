@@ -12,6 +12,7 @@ import {
   filterRevokedSessionRows,
   hideRevokedSessionRow,
   reconcileSessionDelete,
+  withoutRevokedSessions,
 } from './session-tombstone.js';
 import {
   injectClientSecretOnRead,
@@ -1162,7 +1163,11 @@ export function createObjectQLAdapterFactory(
         const bridged = objectName !== model;
         // Same as `findOne`: the vendor's `findAccountOwnerByKey` reads here.
         const where = asked ? samlAccountKeyWhere(objectName, asked) : asked;
-        const filter = where ? convertWhere(model, bridged ? remapWhere(where) : where) : {};
+        // A read of sessions is asked for the ones still held (`session-tombstone.ts`).
+        const filter = await withoutRevokedSessions(
+          objectName,
+          where ? convertWhere(model, bridged ? remapWhere(where) : where) : {},
+        );
 
         const orderBy = sortBy
           ? [{ field: bridged ? camelToSnake(sortBy.field) : sortBy.field, order: sortBy.direction as 'asc' | 'desc' }]
@@ -1336,7 +1341,7 @@ export function createObjectQLAdapterFactory(
       ): Promise<number> => {
         const objectName = resolveProtocolName(model);
         const bridged = objectName !== model;
-        const filter = convertWhere(model, bridged ? remapWhere(where) : where);
+        const filter = await withoutRevokedSessions(objectName, convertWhere(model, bridged ? remapWhere(where) : where));
 
         // A door that ends every session an account holds also ends the ones
         // it opened as others — see `user-session-sweep-ends-opened-as.ts`.
@@ -1528,6 +1533,14 @@ async function removedByThisDelete(deletion: Promise<unknown>, objectName: strin
  *    last-team rule and the team memberships a removed member leaves with
  *    (`team`), a role's holders and grants where dynamic access control is on
  *    (`member`, `organizationRole`), and the lists of each.
+ *  - `session`: the sessions a person ends or lists, and the ones a sweep of
+ *    an account runs the delete hooks for, asked for without the ended ones
+ *    (`withoutRevokedSessions`, `session-tombstone.ts`).
+ *  - `oauthAccessToken`, `oauthRefreshToken` and `oauthClient`, read by
+ *    `@better-auth/oauth-provider` (1.7.29) when a session ends: the tokens
+ *    issued in the session, which it revokes, and the applications holding
+ *    them, which it tells. `oauthClient` is also the list of the applications
+ *    a person or an organization registered.
  */
 const WHOLE_SET_MODELS: ReadonlySet<string> = new Set([
   'ssoProvider',
@@ -1536,6 +1549,10 @@ const WHOLE_SET_MODELS: ReadonlySet<string> = new Set([
   'team',
   'teamMember',
   'organizationRole',
+  'session',
+  'oauthAccessToken',
+  'oauthRefreshToken',
+  'oauthClient',
 ]);
 
 /** A limit no set of rows reaches: the largest 32-bit signed integer, which every driver takes as a limit. */

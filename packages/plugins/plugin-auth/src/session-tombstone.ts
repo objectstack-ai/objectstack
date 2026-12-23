@@ -320,6 +320,20 @@ export async function filterRevokedSessionRows<T>(objectName: string, rows: T[])
 }
 
 /**
+ * `filter` for a read of many rows, narrowed to the sessions still held when
+ * it reads `sys_session`: {@link filterRevokedSessionRows}' rule, asked of the
+ * store. Any other object, and {@link SESSION_ERASURE_PATHS}, read as asked.
+ */
+export async function withoutRevokedSessions(
+  objectName: string,
+  filter: Record<string, any>,
+): Promise<Record<string, any>> {
+  if (objectName !== SystemObjectName.SESSION || 'revoked_at' in filter) return filter;
+  const path = await currentAuthEndpointPath();
+  return path && SESSION_ERASURE_PATHS.has(path) ? filter : { ...filter, revoked_at: null };
+}
+
+/**
  * Reconcile one physical `sys_session` delete with ADR-0069 D4.
  *
  * Returns `true` when the caller should go ahead and delete the row, `false`
