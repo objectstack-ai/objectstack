@@ -24,6 +24,7 @@ import {
   RadioGroupItem,
   cn,
 } from '@object-ui/components';
+import { AdministratorCapabilityNotice } from '@object-ui/fields';
 import { Loader2 } from 'lucide-react';
 import { useMembersCopy } from './membersCopy.js';
 import {
@@ -321,6 +322,8 @@ export interface MoveTarget {
   name: string;
   label: string;
   outsideScope: boolean;
+  /** The position grants a set whose holder counts as an administrator: said before the move. */
+  administrator?: boolean;
 }
 
 /** Move a person to another position in one request: pick the position, keep or change the row's settings. */
@@ -438,6 +441,7 @@ export function MoveMemberDialog({
             showUnits={!!loadUnits}
             unitRequired={unitRequired === true}
           />
+          {target?.administrator && <AdministratorCapabilityNotice />}
           <p className="rounded-md bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
             {c('move.where', { name: view.personLabel, position: positionLabel })}
           </p>

@@ -10,18 +10,46 @@
 
 import '@objectstack/lint';
 import { describe, it, expect, vi } from 'vitest';
+import { hashSpec } from '@objectstack/metadata-core';
+import { ObjectStackProtocolImplementation } from './protocol.js';
 import { ProtocolPackageMoveInFacet } from './protocol-package-move-in.js';
 
 const TARGET = 'com.probe.zeta';
 
 const flowRow = (name: string, checksum: string | null = null) => ({
-    id: `row-${name}`, type: 'flow', name, state: 'active', package_id: null, member: null, checksum,
+    id: `row-${name}`, type: 'flow', name, state: 'active', package_id: null, bundle_member: null, checksum,
     metadata: JSON.stringify({ name, label: name, type: 'autolaunched', nodes: [], edges: [] }),
 });
 
 /** A refusal as a door throws one: a 4xx status, and a code when it has one. */
 const refusal = (message: string, status: number, code?: string) =>
     Object.assign(new Error(message), { status, ...(code ? { code } : {}) });
+
+/** One question the door put to the store. */
+interface RowsQuery { where: Record<string, unknown>; fields?: readonly string[]; limit?: number; context?: unknown }
+
+/** Whether a stored row answers a filter: equality (an absent column is null), `$in` and `$or`, the shapes this door asks. */
+function rowAnswers(row: Record<string, unknown>, where: Record<string, unknown>): boolean {
+    return Object.entries(where).every(([key, wanted]) => {
+        if (key === '$or') return (wanted as Array<Record<string, unknown>>).some((arm) => rowAnswers(row, arm));
+        if (key.startsWith('$')) throw new Error(`[test double] unsupported filter '${key}'`);
+        const held = row[key] ?? null;
+        if (wanted !== null && typeof wanted === 'object') {
+            const { $in: list, ...rest } = wanted as { $in?: unknown[] };
+            if (!Array.isArray(list) || Object.keys(rest).length > 0) throw new Error(`[test double] unsupported filter on '${key}'`);
+            return list.includes(held);
+        }
+        return held === wanted;
+    });
+}
+
+/** The rows a store answers `query` with: filtered, bounded, and only the columns it names. */
+function answerRows(rows: ReadonlyArray<Record<string, unknown>>, query: RowsQuery): Array<Record<string, unknown>> {
+    const matched = rows.filter((row) => rowAnswers(row, query.where));
+    const hits = typeof query.limit === 'number' ? matched.slice(0, query.limit) : matched;
+    const { fields } = query;
+    return fields === undefined ? hits : hits.map((row) => Object.fromEntries(fields.map((f) => [f, row[f] ?? null])));
+}
 
 function stubHost(rows: ReadonlyArray<Record<string, unknown>>, opts: { rollback?: boolean } = {}) {
     const put = vi.fn(async () => undefined);
@@ -33,7 +61,7 @@ function stubHost(rows: ReadonlyArray<Record<string, unknown>>, opts: { rollback
         engine,
         refuseOrganizationScopedWrite: vi.fn(),
         ensureOverlayIndex: vi.fn(async () => undefined),
-        findEnvironmentRows: vi.fn(async () => rows),
+        findEnvironmentRows: vi.fn(async (_table: string, query: RowsQuery) => answerRows(rows, query)),
         isArtifactBacked: vi.fn(() => false),
         uninstalledNamedBaseRefusal: vi.fn(() => undefined),
         isWritablePackage: vi.fn(() => true),
@@ -55,7 +83,7 @@ function stubHost(rows: ReadonlyArray<Record<string, unknown>>, opts: { rollback
     return { host, put };
 }
 
-const move = (host: unknown, items: Array<{ type: string; name: string }>, dryRun?: boolean) =>
+const move = (host: unknown, items: Array<{ type: string; name: string; member?: string }>, dryRun?: boolean) =>
     ProtocolPackageMoveInFacet.moveIntoPackage(host as never, { targetPackageId: TARGET, items, ...(dryRun ? { dryRun } : {}) });
 
 describe('the move door facet (#38150)', () => {
@@ -79,8 +107,10 @@ describe('the move door facet (#38150)', () => {
         expect(host.receiptVersion).toHaveBeenCalledWith('h1');
         const deletes = host.facade.deleteMetaItem.mock.calls.map((c: any[]) => c[0]);
         expect(deletes[0]).toMatchObject({ name: 'f1', packageId: null, dropStorage: false, parentVersion: 'token:h1' });
-        // A row stored with no version is deleted unpinned.
-        expect(deletes[1]).not.toHaveProperty('parentVersion');
+        // [#38301] A row stored with no checksum is named by the version it is
+        // served as, the hash of its stored body: never deleted unpinned.
+        expect(host.receiptVersion).toHaveBeenCalledWith(hashSpec(JSON.parse(flowRow('f2').metadata), 'flow'));
+        expect(deletes[1]).toMatchObject({ name: 'f2', parentVersion: `token:${hashSpec(JSON.parse(flowRow('f2').metadata), 'flow')}` });
 
         // The conflict the delete door throws is the item's refusal, with its code.
         const raced = stubHost([flowRow('f1', 'h1')]);
@@ -247,7 +277,7 @@ describe('move-in into the organization customization package: the type gate bef
         return stubbed;
     };
     const positionRow = (name: string) => ({
-        id: `row-${name}`, type: 'position', name, state: 'active', package_id: null, member: null, checksum: null,
+        id: `row-${name}`, type: 'position', name, state: 'active', package_id: null, bundle_member: null, checksum: null,
         metadata: JSON.stringify({ name, label: name }),
     });
     const moveInto = (host: unknown, items: Array<{ type: string; name: string }>) =>
@@ -268,5 +298,245 @@ describe('move-in into the organization customization package: the type gate bef
         const answer = await moveInto(host, [{ type: 'position', name: 'rep' }]);
         expect(answer.outcome).toBe('moved');
         expect(host.saveMetaItem).toHaveBeenCalledWith(expect.objectContaining({ type: 'position', name: 'rep', packageId: ORG }));
+    });
+});
+
+/** A stored row of any type, loose and published unless `over` says otherwise. */
+const storedRow = (type: string, body: { name: string } & Record<string, unknown>, over: Record<string, unknown> = {}) => ({
+    id: `row-${type}-${body.name}-${String(over.state ?? 'active')}-${String(over.bundle_member ?? '')}`,
+    type, name: body.name, state: 'active', package_id: null, bundle_member: null, checksum: null,
+    metadata: JSON.stringify(body), ...over,
+});
+const refusals = (answer: { refused: ReadonlyArray<{ type: string; name: string; code: string }> }) =>
+    answer.refused.map((r) => `${r.type}/${r.name}:${r.code}`);
+
+/**
+ * [#38301] What phase 0 judges, it judges as the real move will: the dry run
+ * and the move answer one refusal, and no door runs first.
+ */
+describe('[#38301] phase 0 asks what the real move would refuse', () => {
+    const foreignSet = storedRow('permission', { name: 'sales_set', label: 'Sales', objects: {}, packageId: 'com.probe.plain' });
+
+    it('a permission set whose body names another package is refused VALIDATION_ERROR by the dry run and by the move, and no door runs', async () => {
+        for (const dryRun of [true, false]) {
+            const { host } = stubHost([foreignSet, flowRow('f1')]);
+            const answer = await move(host, [{ type: 'flow', name: 'f1' }, { type: 'permission', name: 'sales_set' }], dryRun);
+            expect(answer.outcome, `dryRun: ${dryRun}`).toBe('refused');
+            expect(refusals(answer)).toEqual(['permission/sales_set:VALIDATION_ERROR']);
+            expect(answer.refused[0].error).toContain('com.probe.plain');
+            expect(host.facade.deleteMetaItem).not.toHaveBeenCalled();
+            expect(host.saveMetaItem).not.toHaveBeenCalled();
+        }
+    });
+
+    it('the pending draft of a set is judged beside its published body', async () => {
+        const { host } = stubHost([
+            storedRow('permission', { name: 'sales_set', label: 'Sales', objects: {} }),
+            { ...foreignSet, id: 'row-draft', state: 'draft' },
+        ]);
+        expect(refusals(await move(host, [{ type: 'permission', name: 'sales_set' }], true))).toEqual(['permission/sales_set:VALIDATION_ERROR']);
+    });
+
+    it('CONTROL: a set naming the target, or no package, would move', async () => {
+        const { host } = stubHost([
+            storedRow('permission', { name: 'own_set', label: 'Own', objects: {}, packageId: TARGET }),
+            storedRow('permission', { name: 'plain_set', label: 'Plain', objects: {} }),
+        ]);
+        expect((await move(host, [{ type: 'permission', name: 'own_set' }, { type: 'permission', name: 'plain_set' }], true)).outcome).toBe('would_move');
+    });
+
+    it('an object\'s pending draft that declares a `__c` field is refused, as the save door refuses that draft', async () => {
+        const object = (fields: Record<string, unknown>) => ({ name: 'zeta_deal', label: 'Deal', fields });
+        const { host } = stubHost([
+            storedRow('object', object({ title: { type: 'text' } })),
+            storedRow('object', object({ note__c: { type: 'text' } }), { state: 'draft' }),
+        ]);
+        expect(refusals(await move(host, [{ type: 'object', name: 'zeta_deal' }], true))).toEqual(['object/zeta_deal:VALIDATION_ERROR']);
+    });
+});
+
+/** [#38301] The set rule reads every body that moves, the pending draft included. */
+describe('[#38301] the set rule judges a draft beside its published body', () => {
+    const report = (dataset: string) => ({ name: 'pipeline', label: 'Pipeline', type: 'summary', dataset, rows: ['stage'], values: ['total'] });
+    const dataset = (name: string, over: Record<string, unknown> = {}) => storedRow('dataset', { name, label: name, object: 'zeta_deal', ...over });
+    const published = storedRow('report', report('ds_now'));
+    const draft = storedRow('report', report('ds_next'), { state: 'draft' });
+
+    it('a draft that names a loose dataset left behind is refused REFERENCE_LEFT_BEHIND, naming it and the draft', async () => {
+        const { host } = stubHost([published, draft, dataset('ds_now'), dataset('ds_next')]);
+        const answer = await move(host, [{ type: 'report', name: 'pipeline' }, { type: 'dataset', name: 'ds_now' }]);
+        expect(answer.outcome).toBe('refused');
+        expect(refusals(answer)).toEqual(['report/pipeline:REFERENCE_LEFT_BEHIND']);
+        expect(answer.refused[0].references).toEqual([{ type: 'dataset', name: 'ds_next' }]);
+        expect(answer.refused[0].error).toMatch(/^The pending draft of report 'pipeline' names dataset 'ds_next'/);
+        expect(host.facade.deleteMetaItem).not.toHaveBeenCalled();
+    });
+
+    it('CONTROL: with what both bodies name selected, the item moves', async () => {
+        const { host } = stubHost([published, draft, dataset('ds_now'), dataset('ds_next')]);
+        const answer = await move(host, [
+            { type: 'report', name: 'pipeline' }, { type: 'dataset', name: 'ds_now' }, { type: 'dataset', name: 'ds_next' },
+        ]);
+        expect(answer.outcome).toBe('moved');
+        expect(answer.moved.map((m) => `${m.name}:${m.states.join('+')}`)).toEqual(['pipeline:active+draft', 'ds_now:active', 'ds_next:active']);
+    });
+
+    it('both bodies naming what stays behind is one refusal listing both, worded for the item', async () => {
+        const { host } = stubHost([published, draft, dataset('ds_now'), dataset('ds_next')]);
+        const answer = await move(host, [{ type: 'report', name: 'pipeline' }], true);
+        expect(answer.refused).toHaveLength(1);
+        expect(answer.refused[0].references).toEqual([{ type: 'dataset', name: 'ds_now' }, { type: 'dataset', name: 'ds_next' }]);
+        expect(answer.refused[0].error).toMatch(/^The report 'pipeline' names/);
+    });
+
+    it('the platform\'s own record is no loose item left behind: naming it refuses nothing', async () => {
+        const { host } = stubHost([published, dataset('ds_now', { _provenance: 'platform' })]);
+        expect((await move(host, [{ type: 'report', name: 'pipeline' }], true)).outcome).toBe('would_move');
+    });
+});
+
+/**
+ * [#38301] A bundled item is stored a row per member, in `bundle_member`. The
+ * door moves the one member a request names, else the canonical one.
+ */
+describe('[#38301] a bundled item moves by the member its row holds', () => {
+    const template = (locale: string, over: Record<string, unknown> = {}) => storedRow(
+        'email_template', { name: 'welcome', label: `Welcome ${locale}`, locale, subject: locale },
+        { bundle_member: locale === 'en-US' ? null : locale, ...over },
+    );
+    // Stored first: a read that takes any row of the name takes this one.
+    const rows = [template('zh-CN'), template('en-US')];
+    const savedLocales = (host: ReturnType<typeof stubHost>['host']) => host.saveMetaItem.mock.calls.map((c: any[]) => c[0].item.locale);
+    const deletedMembers = (host: ReturnType<typeof stubHost>['host']) => host.facade.deleteMetaItem.mock.calls.map((c: any[]) => c[0].member);
+
+    it('naming no member moves the canonical member, whichever row is stored first; the others stay loose', async () => {
+        for (const member of [undefined, 'en-US']) {
+            const { host } = stubHost(rows);
+            const answer = await move(host, [{ type: 'email_template', name: 'welcome', ...(member ? { member } : {}) }]);
+            expect(answer.outcome).toBe('moved');
+            expect(savedLocales(host)).toEqual(['en-US']);
+            expect(deletedMembers(host)).toEqual([undefined]);
+            expect(host.recordPackageCommit.mock.calls.map((c: any[]) => c[0].items)).toEqual([[
+                { type: 'email_template', name: 'welcome', existedBefore: false, prevVersion: null },
+            ]]);
+        }
+    });
+
+    it('a named member moves that member', async () => {
+        const { host } = stubHost(rows);
+        const answer = await move(host, [{ type: 'email_template', name: 'welcome', member: 'zh-CN' }]);
+        expect(answer.outcome).toBe('moved');
+        expect(answer.moved.map((m) => m.member)).toEqual(['zh-CN']);
+        expect(savedLocales(host)).toEqual(['zh-CN']);
+        expect(deletedMembers(host)).toEqual(['zh-CN']);
+        expect(host.recordPackageCommit.mock.calls.map((c: any[]) => c[0].items[0].member)).toEqual(['zh-CN']);
+    });
+
+    it('every member selected moves the bundle whole, the canonical one listed once however it is named', async () => {
+        const { host } = stubHost(rows);
+        const item = { type: 'email_template', name: 'welcome' };
+        const answer = await move(host, [item, { ...item, member: 'en-US' }, { ...item, member: 'zh-CN' }]);
+        expect(answer.outcome).toBe('moved');
+        expect(savedLocales(host)).toEqual(['en-US', 'zh-CN']);
+    });
+
+    it('a member with no loose row is refused NOT_LOOSE: another member is never moved in its place', async () => {
+        const { host } = stubHost([template('zh-CN')]);
+        for (const item of [{ type: 'email_template', name: 'welcome' }, { type: 'email_template', name: 'welcome', member: 'fr-FR' }]) {
+            const answer = await move(host, [item]);
+            expect(refusals(answer)).toEqual(['email_template/welcome:NOT_LOOSE']);
+        }
+        // Nor does a member name an item of a type that has none.
+        const flows = stubHost([flowRow('f1')]);
+        expect(refusals(await move(flows.host, [{ type: 'flow', name: 'f1', member: 'zh-CN' }]))).toEqual(['flow/f1:NOT_LOOSE']);
+        expect(host.facade.deleteMetaItem).not.toHaveBeenCalled();
+    });
+});
+
+/** [#38301] What phase 0 asks the store for: the filter is the store's work, never the process's. */
+describe('[#38301] phase 0 reads what it judges and no more', () => {
+    const PACKAGE_LESS = [{ package_id: null }, { package_id: '' }, { package_id: 'sys_metadata' }];
+    const queries = (host: ReturnType<typeof stubHost>['host']) => host.findEnvironmentRows.mock.calls.map((c) => c[1]);
+
+    it('the bodies read are the asked names\' package-less rows; an item that can name nothing asks nothing else', async () => {
+        const { host } = stubHost([flowRow('f1'), flowRow('f2'), { ...flowRow('f1'), id: 'bound', package_id: 'app.existing' }]);
+        await move(host, [{ type: 'position', name: 'rep' }, { type: 'position', name: 'lead' }], true);
+        expect(queries(host)).toEqual([{
+            where: { type: { $in: ['position', 'positions'] }, name: { $in: ['rep', 'lead'] }, $or: PACKAGE_LESS },
+            context: { isSystem: true },
+        }]);
+    });
+
+    it('the loose items left behind are read by address, without a body; a body is read only for a name an item writes', async () => {
+        const rows = [
+            storedRow('report', { name: 'pipeline', label: 'Pipeline', type: 'summary', dataset: 'ds_now' }),
+            storedRow('dataset', { name: 'ds_now', label: 'Now', object: 'zeta_deal' }),
+            storedRow('dataset', { name: 'ds_other', label: 'Other', object: 'zeta_deal' }),
+        ];
+        const { host } = stubHost(rows);
+        expect(refusals(await move(host, [{ type: 'report', name: 'pipeline' }], true))).toEqual(['report/pipeline:REFERENCE_LEFT_BEHIND']);
+        const [asked, behind, confirmed, ...more] = queries(host);
+        expect(more).toEqual([]);
+        expect(asked.where).toMatchObject({ name: { $in: ['pipeline'] }, $or: PACKAGE_LESS });
+        expect(behind.where).toMatchObject({ state: 'active', $or: PACKAGE_LESS });
+        expect((behind.where.type as { $in: string[] }).$in).toContain('dataset');
+        expect(behind.fields).toEqual(['id', 'type', 'name', 'package_id', 'state']);
+        expect(confirmed.where).toEqual({
+            state: 'active', type: { $in: ['dataset', 'datasets'] }, name: { $in: ['ds_now'] }, $or: PACKAGE_LESS,
+        });
+    });
+});
+
+/**
+ * [#38301] The three targets the door is asked about besides a plain base,
+ * judged by the protocol's own predicates over a registry that holds them (a
+ * dry run, so the door's own judgement and nothing else). The route refuses a
+ * read-only target ahead of the protocol with the same code
+ * (`packages-readonly-remedy-pair-route.test.ts`, `move items into`).
+ */
+describe('[#38301] a read-only, a disabled and a `.custom` target', () => {
+    const BASE = 'com.probe.shipped';
+    const PAIR = `${BASE}.custom`;
+    const DISABLED = 'com.probe.off';
+    const packages: Record<string, unknown> = {
+        [BASE]: { enabled: true, manifest: { id: BASE, namespace: 'shipped' } },
+        [PAIR]: { enabled: true, manifest: { id: PAIR, namespace: 'shipped_custom' } },
+        [DISABLED]: { enabled: false, status: 'disabled', manifest: { id: DISABLED, namespace: 'off' } },
+    };
+    const rows = [flowRow('f1'), ...['deal', 'shipped_custom_deal'].map((name) => storedRow('object', { name, label: name, fields: { title: { type: 'text' } } }))];
+    const dryRun = (targetPackageId: string, items: Array<{ type: string; name: string }>) => {
+        const engine = {
+            manifests: new Map([[BASE, (packages[BASE] as { manifest: unknown }).manifest]]),
+            registry: {
+                getPackage: (id: string) => packages[id],
+                getAllPackages: () => Object.values(packages),
+                getItem: () => undefined,
+                listItems: () => [],
+            },
+            find: async (table: string, query: RowsQuery) => {
+                const hits = table === 'sys_metadata' ? answerRows(rows, { ...query, limit: undefined }) : [];
+                return typeof query?.limit === 'number' ? hits.slice(0, query.limit) : hits;
+            },
+        };
+        return new ObjectStackProtocolImplementation(engine as never).moveIntoPackage({ targetPackageId, items, dryRun: true });
+    };
+
+    it('read-only: every item is refused WRITABLE_PACKAGE_REQUIRED', async () => {
+        const answer = await dryRun(BASE, [{ type: 'flow', name: 'f1' }, { type: 'object', name: 'deal' }]);
+        expect(answer.outcome).toBe('refused');
+        expect(refusals(answer)).toEqual(['flow/f1:WRITABLE_PACKAGE_REQUIRED', 'object/deal:WRITABLE_PACKAGE_REQUIRED']);
+    });
+
+    it('disabled: taken as a save into it is; no code refuses it', async () => {
+        const answer = await dryRun(DISABLED, [{ type: 'flow', name: 'f1' }]);
+        expect(answer.refused).toEqual([]);
+        expect(answer.outcome).toBe('would_move');
+    });
+
+    it('`.custom`: takes a loose item, an object by the pair\'s own prefix, else NAMESPACE_PREFIX', async () => {
+        const taken = await dryRun(PAIR, [{ type: 'flow', name: 'f1' }, { type: 'object', name: 'shipped_custom_deal' }]);
+        expect(taken.refused).toEqual([]);
+        expect(taken.outcome).toBe('would_move');
+        expect(refusals(await dryRun(PAIR, [{ type: 'object', name: 'deal' }]))).toEqual(['object/deal:NAMESPACE_PREFIX']);
     });
 });

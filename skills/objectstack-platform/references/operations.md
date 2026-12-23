@@ -37,9 +37,7 @@ dangling dashboard widget binding renders an empty chart. Both are caught at
 author time by one command:
 
 ```bash
-os validate     # the gates below — no artifact
-# or
-os build        # same gates, plus the artifact
+os validate     # the gates below; `os build` runs them too
 ```
 
 1. **Zod protocol schema** — the stack conforms to `@objectstack/spec`.
@@ -155,7 +153,7 @@ Memory and MongoDB may loudly refuse a query capability SQL serves.
 | **SQL** | `@objectstack/driver-sql` | Production (PostgreSQL, MySQL, SQLite) | `SqlDriver` (`pg` / `mysql` / `better-sqlite3` clients) |
 | **MongoDB** | `@objectstack/driver-mongodb` | Production (document store) | `MongoDBDriver` |
 | **SQLite WASM** | `@objectstack/driver-sqlite-wasm` | Browser / WebContainer | `SqliteWasmDriver` — in-process, no server |
-| **Turso** | `@objectstack/driver-turso` | Edge, serverless, multi-tenant | **Cloud / EE only**. The open-core CLI recognizes `libsql://` URLs but **fails loudly** (`UnsupportedDriverError`) |
+| **Turso** | `@objectstack/driver-turso` | Edge, serverless, multi-tenant | Optional package: a `libsql://` URL loads it; if missing, `MissingDriverPackageError` names the install command |
 
 ### Wiring a driver yourself
 
@@ -215,8 +213,8 @@ Pass `createHonoApp` its own `rateLimit: { budget: { enabled: true, windowMs, ma
 | `os dev` hangs at "Loading metadata…" | Circular import in `objectstack.config.ts` — run `os validate` |
 | Migrations apply locally but not in cloud | `env` scoping on the dataset excludes the target environment |
 | Adapter 404s on auto-generated routes | `enable.apiEnabled: false` on the object, or missing `os build` |
-| LiteKernel test passes, ObjectKernel boot fails | Test missed a plugin the CLI auto-registers — compare your test's `use()` list against the `os dev` boot log |
+| LiteKernel test passes, ObjectKernel boot fails | Compare your test's `use()` list against the `os dev` boot log |
 | Hot reload misses new objects | Barrel `src/objects/index.ts` not re-exporting |
-| Login works but **Setup / Studio missing** | The user isn't a platform admin: Setup/Studio are gated by `setup.access` / `studio.access` on `admin_full_access`, auto-granted only to the first registered **human** (`bootstrapPlatformAdmin`). Either sign up first or check `sys_user_permission_set` for a cross-tenant (`organization_id = NULL`) `admin_full_access` link on your user. Don't edit nav code first. |
+| Login works but **Setup / Studio missing** | The user isn't a platform admin: Setup/Studio are gated by `setup.access` / `studio.access` on `admin_full_access`, auto-granted only to the first registered **human**. Either sign up first or check `sys_user_permission_set` for your user's `admin_full_access` link owned by the Default Organization (slug `default`, else the only one). An error log `platform-admin promotion WITHHELD` means none was named and nothing was granted. Don't edit nav code first. |
 | Boot exits: `Public origin: '…' registers …, but '…' already registered` (`PublicOriginRegistrationError`) | plugin-auth's `baseUrl` (`os serve` fills it from `OS_AUTH_URL`, else `BETTER_AUTH_URL`, `OS_BASE_URL`; a loopback one registers nothing) and plugin-approvals' `publicBaseUrl` name two public origins. Set both to the same address, or drop `publicBaseUrl`. |
 | The official image exits at start naming `OS_DATABASE_URL` / `OS_AUTH_SECRET` / `OS_SECRET_KEY` | The image presets `OS_DEPLOYMENT_DURABILITY_CHECK_ENABLED=true`: with any of the three unset, `os start` exits 1 before it writes a database file or a secret. Set the named ones on the run command. Upgrading a container that ran on the image's defaults? **Keep its generated values**, read from the old container's `/home/node/.objectstack` (`docker exec <container> cat <file>`, or its volume): `OS_AUTH_SECRET` is the contents of `auth-secret`, `OS_SECRET_KEY` the contents of `dev-crypto-key`, and the data is `data/objectstack.db` (`OS_DATABASE_URL=file:…` on the kept volume, or migrate it). Fresh values leave every saved credential unreadable and sign everyone out. |

@@ -823,7 +823,7 @@ const isFieldCell = (f: AccessAdjustmentFinding): boolean => f.cell?.startsWith(
  * leads to (`{{renamedTo}}`). A name with no label read is left out: the
  * notice then names it by its API name, as before.
  */
-function adjustmentLabelsOf(
+export function adjustmentLabelsOf(
   findings: readonly AccessAdjustmentFinding[],
   manifestOf: (base: string) => unknown,
   engine: AccessUpgradeReportEngine,
@@ -1107,7 +1107,7 @@ export const ACCESS_UPGRADE_NOTICE_LISTED_LIMIT = 20;
  * scalar params, `NotificationScalarParam`), resolved per recipient as the
  * metadata routes serve it.
  */
-type AccessNoticeParam =
+export type AccessNoticeParam =
   | string
   | { key: string; fallback: string }
   | { object: string; fallback: string }
@@ -1118,7 +1118,7 @@ type AccessNoticeParam =
   | AccessSentenceParam;
 
 /** One listed finding: its sentence, its params, and whether it asks the administrator to act. */
-interface AccessNoticeItem {
+export interface AccessNoticeItem {
   id: UpgradeReportTopicMessageId;
   params: Record<string, AccessNoticeParam>;
   needsAction: boolean;
@@ -1262,7 +1262,7 @@ export function accessAdjustmentSentence(f: AccessAdjustmentFinding): string {
 }
 
 /** Each finding as one listed item, in the order the log reports them; the fail-open adjustments first. */
-function accessNoticeItems(report: AccessUpgradeReport): AccessNoticeItem[] {
+export function accessNoticeItems(report: AccessUpgradeReport): AccessNoticeItem[] {
   const items: AccessNoticeItem[] = [];
   const adjustments = report.adjustments.map((f) => adjustmentNoticeItem(f, report.adjustmentLabels ?? {}));
   items.push(...adjustments.filter((item) => item.needsAction));

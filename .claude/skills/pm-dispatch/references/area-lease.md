@@ -3,8 +3,8 @@
 ## 分不分区,动态定
 
 - 区是席内文件簇租约,只防两 dev 同改一批文件,⛔ 不定席取何卡:照座位贴点名专题(`area:*`、epic)与级;一 `area:*` 可切几区或并入现有区。
-- 坐席、交接或换班时席位重判:分不分、分几区、边界;⛔ 不沿用上一班的表。
-- 分区阈值(经验):可认领卡 ≥15 张且跨 ≥3 个互不相干模块簇;不足照常按卡认领。
+- 坐席、交接或换班时席位重判:分不分、分几区、边界。
+- 分区阈值:可认领卡 ≥15 张且跨 ≥3 个互不相干模块簇;不足照常按卡认领。
 - 边界按卡触及的文件与包聚类;⛔ 不按卡标题或词汇分。
 - 排空区并入邻区,积压即再拆,⛔ 不抬一容器 dev 上限(住项目记忆)。
 - 租约表(区→路径→线程会话)住座位贴,任一列变或线程轮换即重写,为唯一记录。
@@ -31,11 +31,11 @@
   - `Pre-claim lane:` 所改路径的 `domain:*`(只记文件归属),点名依据路径;交出只照留道行闭集。
   - `Pre-claim deps:` 卡点名的 `Blocked-by:`、「after #N」逐个已合;热文件照下文重叠检查。
   - `Prior rulings read:` 照 `decision-analysis.md`;grep `docs/adr/**`、链卡(⛔ 行在内)与反向 pin 测试;记录冲突,或路线改门的可见行为超出本卡裁决,同作不过。
-- 重叠检查:认领前与每次推前跑 `overlap-check.mjs`;exit 1 排所列 PR 后(p1/p2 卡遇拆分 PR 除外),3 补前提重跑。
-- 区排卡于未合 PR 后(重叠 exit 1、`Pre-claim deps:` 未合、串行队)⇒ 卡同笔挂 `pm:blocked`+`Blocked-by:`;每个控制点(醒来、dev 批返回、派批前、收轮前)现读所等各 PR 并照 `execution-duties.md` 解锁行扫本区:已合即重跑三查认领,同批派;前台 `Agent` 批全返回前回合不收,订阅事件与线程消息都排到回合末 ⇒ 派批前所等 PR(含关所等卡者)已入合并队列(含本区刚落的)即先读到合并或弹出再派;批含 p0 或主干红修复即不等;每 PR 只等一次,一批合计封顶 45 分,等时照常落地;未合而属本区者同轮确保已 `subscribe_pr_activity`;他区他席的 PR ⛔ 不订(一 PR 只一会话收事件),写进座位贴串行队交席;⛔ 派完即停不算等。
+- 重叠检查:认领前与每次推前跑 `overlap-check.mjs`,`check-handover.mjs --inflight` 命中的无 PR 卡加跑 `--base=origin/<其认领分支>`(先 fetch),PR 行只读首跑,剔本分支未改且该分支与 `main` 本就冲突的路径;exit 1 排所列 PR 或该卡后(p1/p2 卡遇拆分 PR 除外),3 补前提重跑。
+- 区排卡于未合 PR 后(重叠 exit 1、`Pre-claim deps:` 未合、串行队)⇒ 卡同笔挂 `pm:blocked`+`Blocked-by:`;每个控制点(醒来、dev 批返回、派批前、收轮前)现读所等各 PR 并照 `execution-duties.md` 解锁行扫本区:已合即重跑三查认领,同批派;派批前所等 PR(含关所等卡者)已入合并队列(含本区刚落的)即先读到合并或弹出再派;批含 p0 或主干红修复即不等;每 PR 只等一次,一批合计封顶 45 分,等时照常落地;未合而属本区者同轮确保已 `subscribe_pr_activity`;他区他席的 PR ⛔ 不订,写进座位贴串行队交席;⛔ 派完即停不算等。
 - 认领加宽:补 `Claim amendment` 前重跑 `check-handover.mjs --inflight --paths=PATH[,PATH…] --card=N`(只填新增文件与本卡号);无交即补;撞他人认领 ⇒ 该部分排其后(`Notify: serial`)或拆成带 `Blocked-by:` 的卡,⛔ 不越过;拆分认领 ⛔ 不挡 p1/p2 卡。
 - 认领照 `execution-duties.md` 派发原子对与〈定档〉,`Claim:` 带 `Area: <区>`、`Scope-record: OWNER/NAME#issuecomment-ID`、`Grade:`(卡现 `priority:*`,无则 `none`);`label-write.mjs` 比对记录与卡现标签、父单,不覆盖、缺行或记录已旧即零写拒,卡入维护者待选。
-- 认领后回读(SKILL.md 标签写四步)只查 `pm:dispatched` 与 assignee,缺即重挂;首推即开 draft PR。
+- 认领后回读(SKILL.md 标签写四步)只查 `pm:dispatched` 与 assignee,缺即重挂;开 PR 照 `os-dev.md` 资源纪律 5。
 - 认领前照 `dispatch-runbook.md` 派发前置核前提;开线程请求交席位攒批(`coordinator.md` 三)。
 - 写码与开发期读码全经 `os-dev` 等子代理(一卡或一组耦合卡,文件面不相交)。
 - 同系列卡可从前卡分支起步(AGENTS.md §2 主干形,⛔ 不叠 PR);新测试建按卡命名新文件(AGENTS.md 共享 harness 规则适用除外),由重叠检查定排队。
@@ -47,13 +47,13 @@
 - 留道:修法已清的卡碰任何域路径都在本席开发与 L1/L2,先于 `domains/spec.md` 的移道;交出闭集:他席已认领、cloud 路由、披露纪律卡、ADR。
 - 送审:≤50 行、只改文本或测试、`Clause-②: no` 且无他契约面 PR 由 L1 线程或隔离子代理照 `l1-review-checklist.md` 读 ACCEPT,区落地;余者归 L1 线程,先于 `contract-review.md` 不起第二个 agent;effort 照〈定档〉。
 - 契约记录只欠 `contract-review.md` 四面,head 移动照其例外;同 patch-id 干净合 main 只保 ACCEPT。
-- 落地:区先读 `check-governed-merges.mjs --pr N`;非受管 PR 照 `landing-operations.md` 自落,受拒报原文。
+- 落地:区先读 `check-governed-merges.mjs --pr N`;非受管 PR 照 `landing-operations.md` 自落。
 - PASS 且全绿的非受管 PR 10 分钟内落地;挂前查已有落地评论,有即 ⛔ 不挂。
 - 受管面与超 3000 行 PR 区 ⛔ 不落,交席位;席照 SKILL.md〈路径分叉〉①–④ 一笔交棒。
 - 席位每轮照 `execution-duties.md` 四件套行复查全部已 PASS 受管 PR。
 - 性能卡与 PR 提速数字只引已过 L1 的 bench PR 读数;⛔ 不引估算或未过 L1 本地测量。
 - 席只裁路由(拆并延、归区;区边界扩缩并释放);改可见行为或解读 ADR 照 SKILL.md〈升级与决策〉呈维护者;自起达档分析四触发照 `decision-analysis.md`。
-- 卡碰租约外文件 ⇒ 区交席位;席三选一:扩区;该区只认领此卡(文件级 `File surface:`,`check-handover.mjs --inflight` 复查);转他席。⛔ 不呈维护者,只留否决窗口。
+- 卡碰租约外文件 ⇒ 区交席位;席三选一:扩区;该区只认领此卡(文件级 `File surface:`,`--inflight` 复查);转他席。⛔ 不呈维护者,只留否决窗口。
 - 租约外是共享热文件(如 `packages/core`)⇒ 默认逐卡认领、租约路径不动。
 - 两卡排同一超 2,000 行源文件 ⇒ 席立其拆分卡,`Blocked-by:` 同文件 p1/p2 卡与其上 open PR,余卡排其后;严重拖累车队效率须即拆者,席写实测代价呈维护者。拆分取状态归属形:模块自有状态、构造器收窄依赖,原文件成组合根、公开方法一行委托,无 host 块,签名与文档注释各一份;先交席审状态归属图,再一状态簇一 PR 带行为测试;纯移动 facade 形仅凭维护者明令,已成 facade 者 `facade-delegation-registry.json` 行照留。
 - 仅呈维护者选项组过独立评审(档位照 `decision-analysis.md`),多卡一批;席自裁 ⛔ 不起评审,自读码。均带 `Prior rulings read:` 行,开工前呈 ⛔ 不在施工中途。
@@ -64,6 +64,6 @@
 
 ## 交接与换号
 
-- 用量近 80% 即交接:停派任何级;在途照 `os-dev.md` 资源纪律 5 推完并点名,每工作分支留 draft PR;余照 `seat-post-protocol.md` 清单。
+- 用量近 80% 即交接:停派任何级;在途照 `os-dev.md` 资源纪律 5 推完并点名分支末 sha;余照 `seat-post-protocol.md` 清单。
 - 交接与各区现状落座位贴评论:所有权、open PR、下一步、待批、坑;⛔ 不只留项目或记忆。
 - 换号 = 新号坐自己的席(席不过户);旧号卡逐卡 `Release:` 回队,新号照常认领。

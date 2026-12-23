@@ -475,9 +475,8 @@ export class AutomationEngine implements IAutomationService {
         );
         this.connectorDoors = new ConnectorDoorsModule(
             options,
-            () => this.slots.readFlowSlots(),
+            () => this.slots,
             () => this.flows,
-            (name, callerPackageId) => this.slots.sharedFlowNameRefusal(name, callerPackageId),
         );
         this.dispatch = new DispatchModule(
             options,
@@ -2012,7 +2011,7 @@ export class AutomationEngine implements IAutomationService {
     }
 
     /**
-     * [#20790] Every credential the registered flow `name` holds, by class —
+     * [#20790] Every credential the flow `name` (or slot key) holds, by class —
      * a literal in its definition, or one the channel holds for one of its
      * credential positions. `[]` for an unknown name. The clone door's input:
      * a flow that holds any credential is never cloned in one step, because a

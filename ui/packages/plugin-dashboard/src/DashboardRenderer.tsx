@@ -53,7 +53,17 @@ import { useDashboardAutoRefresh, type DashboardAutoRefresh } from './useDashboa
 import { DashboardFilterBar } from './DashboardFilterBar';
 import { WidgetFilterMark, WidgetResizeHandle } from './designAffordances';
 import { DatasetQueryCoalescerContext, useDatasetQueryCoalescer } from './datasetQueryBatch';
-import { filterFieldSource, jsonColumnOperatorsFor, useFilterFieldFacts, warnFilterLoweredWithoutFacts, type FilterFieldSource } from './filterFieldFacts';
+import {
+  boundUntypedFilterNames,
+  filterFieldSource,
+  jsonColumnOperatorsFor,
+  settleUntypedFilters,
+  settleUntypedFiltersForWidget,
+  useFilterFieldFacts,
+  warnFilterLoweredWithoutFacts,
+  warnUntypedFilterWithoutFacts,
+  type FilterFieldSite,
+} from './filterFieldFacts';
 
 /**
  * One `header.actions[]` entry, as the node's declaration types it: the spec's
@@ -450,21 +460,27 @@ const DashboardRendererInner = forwardRef<HTMLDivElement, DashboardRendererProps
     // with skeletons inside, and sends no widget query until it remounts
     // under the provider with the resolved defaults.
     const filtersAwaitingSession = filterDefs.some((def) => def.awaitingSession);
-    const { variables: filterValues, setVariable: setFilterValue, resetVariables: resetFilterValues } = usePageVariables();
+    const { variables: filterVariables, setVariable: setFilterValue, resetVariables: resetFilterValues } = usePageVariables();
     // objectstack#35992 — a `select` / `lookup` filter bound to a field holding
     // several values is lowered to `$contains` per member, which needs the
     // bound field's definition: read once per widget source (a dataset's base
     // object, or a `provider: 'object'` widget's object) when the dashboard
     // declares such a filter at all (`./filterFieldFacts`).
-    const filterFieldSources: FilterFieldSource[] = [];
-    if (filterDefs.some((def) => def.type === 'select' || def.type === 'lookup')) {
+    // A filter that declares no `type` takes its type from the same definitions.
+    const filterFieldSites: FilterFieldSite[] = [];
+    if (filterDefs.some((def) => def.untyped || def.type === 'select' || def.type === 'lookup')) {
       const entries: DashboardWidgetSlotEntry[] = schema.widgets ?? [];
       for (const entry of entries) {
-        const source = isSlotComponentEntry(entry) ? undefined : filterFieldSource(entry);
-        if (source) filterFieldSources.push(source);
+        if (isSlotComponentEntry(entry)) continue;
+        const source = filterFieldSource(entry);
+        if (source) filterFieldSites.push({ widget: entry, source });
       }
     }
-    const filterFieldFactsFor = useFilterFieldFacts(dataSource, filterFieldSources, dashboardPackageId);
+    const filterFieldFactsFor = useFilterFieldFacts(
+      dataSource,
+      filterFieldSites.map((site) => site.source),
+      dashboardPackageId,
+    );
 
     // ── i18n: convention-based label resolution for dashboard / widget /
     // action text. The dashboard name (`schema.name`) keys all lookups; when
@@ -475,6 +491,16 @@ const DashboardRendererInner = forwardRef<HTMLDivElement, DashboardRendererProps
     // `dashboard.refreshDashboard`, `dashboard.refreshing`), the same three
     // `DashboardGridLayout` reads, each through `tt` like the package's other one-off labels.
     const tt = useSafeTranslate();
+    // What the filter bar draws and every query below is lowered from: the
+    // filters that declare no `type` settled to their bound field's
+    // (`./filterFieldFacts`). A filter named in `settling` waits for that
+    // field's definition: a skeleton stands for its control, and a widget it
+    // would filter holds its query.
+    const settledFilters = settleUntypedFilters(filterDefs, filterVariables, filterFieldSites, filterFieldFactsFor, {
+      yes: tt('common.yes', 'Yes'),
+      no: tt('common.no', 'No'),
+    });
+    const filterValues = settledFilters.values;
     // The record-count badge is a number face; it groups in the display locale,
     // not the MACHINE's (objectui#9909).
     const displayLocale = useDisplayLocale();
@@ -1123,16 +1149,27 @@ const DashboardRendererInner = forwardRef<HTMLDivElement, DashboardRendererProps
         // definition is in flight the widget's query is HELD (a skeleton draws
         // instead), so no `=` / `$in` the server refuses on a field holding
         // several values goes out first. A definition that cannot be read
-        // keeps the `=` / `$in` lowering, and says so per filter.
+        // keeps the `=` / `$in` lowering, and says so per filter. A filter that
+        // declares no `type` waits for the same answer: its lowering is the one
+        // the bound field's type takes, and text when it cannot be read.
         const fieldSource = widgetArm ? filterFieldSource(widgetArm) : undefined;
         const memberFilters = widgetArm && fieldSource ? boundMemberFilterNames(widgetArm, filterDefs, filterValues) : [];
-        const fieldFacts = fieldSource && memberFilters.length > 0 ? filterFieldFactsFor(fieldSource) : undefined;
+        const untypedFilters = widgetArm && fieldSource ? boundUntypedFilterNames(widgetArm, filterDefs, filterValues) : [];
+        const fieldFacts = fieldSource && memberFilters.length + untypedFilters.length > 0
+            ? filterFieldFactsFor(fieldSource)
+            : undefined;
         if (fieldSource && fieldFacts?.status === 'unavailable') {
             for (const name of memberFilters) warnFilterLoweredWithoutFacts(name, fieldSource, fieldFacts.reason);
+            for (const name of untypedFilters) warnUntypedFilterWithoutFacts(name, fieldSource, fieldFacts.reason);
         }
-        const holdForFieldFacts = fieldFacts?.status === 'pending' || filtersAwaitingSession;
-        const scopedFilter = widgetArm && filterDefs.length > 0
-            ? buildWidgetScopedFilter(widgetArm, filterDefs, filterValues, undefined, jsonColumnOperatorsFor(fieldFacts))
+        const holdForFieldFacts = fieldFacts?.status === 'pending'
+            || untypedFilters.some((name) => settledFilters.settling.has(name))
+            || filtersAwaitingSession;
+        const widgetFilters = widgetArm && filterDefs.length > 0
+            ? settleUntypedFiltersForWidget(widgetArm, filterDefs, filterValues, fieldFacts)
+            : undefined;
+        const scopedFilter = widgetArm && widgetFilters
+            ? buildWidgetScopedFilter(widgetArm, widgetFilters.defs, widgetFilters.values, undefined, jsonColumnOperatorsFor(fieldFacts))
             : undefined;
         const componentSchema = ((): SchemaRendererProps['schema'] => {
             // No cast (objectui#11466): `getComponentSchema` returns
@@ -1486,7 +1523,8 @@ const DashboardRendererInner = forwardRef<HTMLDivElement, DashboardRendererProps
       </div>
     ) : (filterDefs.length > 0 || (designMode && onAddFilter)) && (
       <DashboardFilterBar
-        defs={filterDefs}
+        defs={settledFilters.defs}
+        settling={settledFilters.settling}
         values={filterValues}
         onChange={setFilterValue}
         onReset={resetFilterValues}

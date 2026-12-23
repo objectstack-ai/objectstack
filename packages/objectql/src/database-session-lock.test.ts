@@ -17,6 +17,7 @@ import { createHash } from 'node:crypto';
 import {
   acquireDatabaseSessionLock,
   DATABASE_SESSION_LOCK_ANSWER_MS,
+  databaseSessionLockMysqlName,
   databaseSessionLockPgKey,
   tryDatabaseSessionLock,
 } from './database-session-lock.js';
@@ -100,6 +101,37 @@ describe('tryDatabaseSessionLock: once, never waiting, never a line', () => {
     const held = fakeDriver('mysql', () => ({ locked: 0 }));
     await expect(tryDatabaseSessionLock(held.driver, NAME)).resolves.toBe('held');
     expect(held.destroyed).toEqual([held.connection]);
+  });
+
+  it('MySQL, `perDatabase`: asks which database it is on, then tries that database\'s own lock, the name acquire takes', async () => {
+    const answers = (sql: string) => (sql.endsWith('as db') ? { db: 'shop' } : sql.endsWith('as marked') ? { marked: 1 } : { locked: 1 });
+    const own = databaseSessionLockMysqlName(NAME, 'shop');
+    const tried = fakeDriver('mysql', answers);
+    const lock = await tryDatabaseSessionLock(tried.driver, NAME, { perDatabase: true, ownLocks: [] });
+    expect(tried.statements.map((s) => s.sql)).toEqual([
+      'select if(@@lower_case_table_names = 0, database(), lower(database())) as db',
+      'select GET_LOCK(?, 0) as marked',
+      'select GET_LOCK(?, 0) as locked',
+    ]);
+    expect(tried.statements[2].bindings).toEqual([own]);
+    await (lock as { release(): Promise<void> }).release();
+    expect(tried.statements.at(-1)).toMatchObject({ sql: 'select RELEASE_LOCK(?)', bindings: [own] });
+
+    const acquired = fakeDriver('mysql', answers);
+    await acquireDatabaseSessionLock(acquired.driver, { name: NAME, waitMs: 1_000, onWait: vi.fn(), refuse: () => new Error('no'), perDatabase: true });
+    expect(acquired.statements.at(-1)!.bindings).toEqual([own]);
+  });
+
+  it('Postgres, `perDatabase`: the statement and the key are unchanged', async () => {
+    const f = fakeDriver('postgres', () => ({ locked: true }));
+    await tryDatabaseSessionLock(f.driver, NAME, { perDatabase: true });
+    expect(f.statements.map((s) => [s.sql, s.bindings])).toEqual([['select pg_try_advisory_lock(?::bigint) as locked', [KEY]]]);
+  });
+
+  it('MySQL, `perDatabase`, on no database: the try fails and its session is closed — never "free", never "held"', async () => {
+    const f = fakeDriver('mysql', () => ({ db: null }));
+    await expect(tryDatabaseSessionLock(f.driver, NAME, { perDatabase: true })).rejects.toThrow('is on no database');
+    expect(f.destroyed).toEqual([f.connection]);
   });
 
   it('a failed try is handed on as it is, its session closed — never read as "free" or "held"', async () => {

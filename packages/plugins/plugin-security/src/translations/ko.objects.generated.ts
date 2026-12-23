@@ -48,6 +48,10 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         label: "부여자",
         help: "이 권한 세트를 부여한 사용자입니다."
       },
+      granted_at_account_creation: {
+        label: "계정 생성 시 부여됨",
+        help: "사용자를 만들거나 SSO 사용자를 추가하여 계정이 생성될 때 이 권한 세트를 받은 경우 '예'입니다. 이러한 할당에는 종료일이나 사유가 필요하지 않습니다. 플랫폼이 입력하며, 그 외의 할당과 기록이 시작되기 전의 할당에서는 비어 있습니다."
+      },
       valid_from: {
         label: "유효 시작",
         help: "할당이 이 시각부터 적용됩니다. 비워 두면 즉시 적용됩니다. 예약 작업을 기다리지 않고 제시간에 시작됩니다."

@@ -113,8 +113,8 @@ messages: flat dotted ids ('common.save'); dashboards, metadataForms, settingsCo
   served app.
 - A child table's titles are keys of the PARENT object: the field group placing it
   (`relatedList`) heads its grid, at `_sections.{group}.label`. The child's
-  `fields.{field}.inlineTitle` / `.relatedListTitle` are retired (since 19.1):
-  `os migrate meta --from 18` moves each string to the parent's key.
+  `fields.{field}.inlineTitle` / `.relatedListTitle` are retired (in 19.1):
+  `os migrate meta --from 19.0` moves each string to the parent's key.
 - A form's `sections` are read before `_sections`, key by key.
 - `columns` is a sibling of `fields`: a `format: 'table'` field's `path`, then a column's
   (`resultDialog: { columns: { rows: { email: '邮箱', 'error.message': '原因' } } }`).

@@ -661,6 +661,7 @@ export {
   type PermissionSetAdjustmentRefusal,
   type PermissionSetHolderAddress,
 } from './permission-set-adjustment-diff.js';
+export { keepStoredCells } from './permission-set-adjustment-kept-cells.js';
 
 // [ADR-0168, epic phase 2] The impact of a proposed access change, per person,
 // worked out with the one position function and the composed catalog; and the

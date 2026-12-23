@@ -34,9 +34,11 @@
  * The text is the action's declared `disabledReason` (objectstack#26619), its
  * `I18nLabel` map collapsed to the active language, and the generic
  * `actions.notAvailableForRecord` sentence when the action declares none (or
- * declares a blank one). These four renderers read the action as authored, so
- * an inline locale map is the translation they honour; the surfaces that run
- * actions through `useActionTextLocalizer` hand them the bundle's sentence.
+ * declares a blank one). `action:button` and `action:icon` read the action as
+ * authored, so an inline locale map is the translation they honour. The members
+ * of an authored `action:menu` / `action:group` run through
+ * `useActionTextLocalizer` first (objectstack#41390), as the surfaces that hand
+ * actions to a bar do, so they show the bundle's sentence when there is one.
  *
  * Which `disabled` earns the reason is each caller's to say, and the answer is
  * the same at all four: only the DECLARED `disabled` predicate, evaluated true.

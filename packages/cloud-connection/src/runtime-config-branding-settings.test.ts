@@ -287,3 +287,71 @@ describe('RuntimeConfigPlugin — an uploaded logo is handed out as the branding
         expect((await serve({ url: 'http://acme.test/api/v1/runtime/config' })).logoUrl).toBe('/api/v1/storage/files/f_logo');
     });
 });
+
+describe('RuntimeConfigPlugin — the host\'s per-request default logo', () => {
+    const HOST_LOGO = 'https://host.test/logo.svg';
+    const ORG_LOGO = 'https://cloud.test/logos/acme.png';
+    type Resolver = NonNullable<RuntimeConfigPluginConfig['resolveDefaultLogoUrl']>;
+    const withResolver = (resolveDefaultLogoUrl: Resolver, stub = newStub()) => mount({
+        settings: settingsService(stub),
+        pluginConfig: { logoUrl: HOST_LOGO, resolveDefaultLogoUrl },
+    });
+
+    it('is served when no Branding logo is saved, for the request it was asked about', async () => {
+        const byHost: Record<string, string> = { 'acme.test': ORG_LOGO, 'globex.test': 'https://cloud.test/logos/globex.png' };
+        const { serve, warnings } = await withResolver(async (c) => byHost[c.req.header('host') ?? '']);
+        expect((await serve({ headers: { host: 'acme.test' } })).logoUrl).toBe(ORG_LOGO);
+        expect((await serve({ headers: { host: 'globex.test' } })).logoUrl).toBe('https://cloud.test/logos/globex.png');
+        // An environment with no logo of its own keeps the host's, silently.
+        expect((await serve({ headers: { host: 'initech.test' } })).logoUrl).toBe(HOST_LOGO);
+        expect(warnings).toEqual([]);
+    });
+
+    it('is served where the Branding namespace is not offered', async () => {
+        const { serve } = await withResolver(() => ORG_LOGO, newStub({ offered: false }));
+        expect((await serve()).logoUrl).toBe(ORG_LOGO);
+    });
+
+    it('a saved Branding logo wins, and the resolver is not asked', async () => {
+        let asked = 0;
+        const { serve } = await withResolver(
+            () => { asked += 1; return ORG_LOGO; },
+            newStub({ saved: { logo_url: { value: 'https://acme.test/logo.svg', source: 'tenant' } } }),
+        );
+        expect((await serve()).logoUrl).toBe('https://acme.test/logo.svg');
+        expect(asked).toBe(0);
+    });
+
+    it.each([
+        ['a relative path', '/logos/acme.png'],
+        ['a protocol-relative path', '//cloud.test/logos/acme.png'],
+        ['http:', 'http://cloud.test/logos/acme.png'],
+        ['data:', 'data:image/svg+xml,SECRET'],
+        ['javascript:', 'javascript:alert(1)'],
+        ['a value that is not a string', 42 as unknown as string],
+    ])('%s is ignored: the host logo is served, with one warning', async (_name, answer) => {
+        const { serve, warnings } = await withResolver(() => answer);
+        expect((await serve()).logoUrl).toBe(HOST_LOGO);
+        expect((await serve()).logoUrl).toBe(HOST_LOGO);
+        expect(warnings).toHaveLength(1);
+        expect(warnings[0]).toContain('resolveDefaultLogoUrl');
+        // The refused address is not repeated in the log.
+        expect(warnings[0]).not.toContain(String(answer));
+    });
+
+    it.each<[string, Resolver]>([
+        ['throws', () => { throw new Error('control plane down'); }],
+        ['rejects', async () => { throw new Error('control plane down'); }],
+    ])('a resolver that %s serves the host logo and warns once', async (_name, resolver) => {
+        const { serve, warnings } = await withResolver(resolver);
+        expect((await serve()).logoUrl).toBe(HOST_LOGO);
+        expect((await serve()).logoUrl).toBe(HOST_LOGO);
+        expect(warnings).toHaveLength(1);
+        expect(warnings[0]).toContain('control plane down');
+    });
+
+    it('without a resolver the host logo is served, as before', async () => {
+        const { serve } = await mount({ settings: settingsService(newStub()), pluginConfig: { logoUrl: HOST_LOGO } });
+        expect((await serve()).logoUrl).toBe(HOST_LOGO);
+    });
+});

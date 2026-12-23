@@ -10,7 +10,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { objectPermissionGrants, type EffectiveObjectPermission } from '@objectstack/spec/security';
-import { derivePermissionSetAdjustment } from './permission-set-adjustment-diff.js';
+import { derivePermissionSetAdjustment, fieldValuesIn, objectEntryIn, objectEntryValues } from './permission-set-adjustment-diff.js';
 import { fieldPermissionVote } from './effective-object-permissions.js';
 
 /** `crm_sales_user` as `examples/app-crm` ships it, trimmed to what the cases read. */
@@ -165,6 +165,27 @@ describe('what the edit leaves out of the set in force is judged too', () => {
     // Without a `'*'` entry the object is granted nothing afterwards: no widening.
     const added = { ...APP, objects: { ...APP.objects, crm_case: { allowRead: true } } };
     expect(derive(asEdited(), added)).toMatchObject({ ok: true, derivation: { empty: true, widened: [] } });
+  });
+
+  it('a customer-added entry sent as it is in force stays; left out, what the set gives without it is a widening', () => {
+    const app = { ...APP, objects: { ...APP.objects, '*': { allowRead: true, allowCreate: true } } };
+    const inForce = {
+      ...app,
+      objects: { ...app.objects, crm_case: { allowCreate: false }, crm_lead: { allowRead: true, allowEdit: true, readScope: 'unit' } },
+      fields: { ...APP.fields, 'crm_lead.score': { editable: false } },
+    };
+    const { name: _n, label: _l, ...edited } = JSON.parse(JSON.stringify(inForce));
+    const same = derivePermissionSetAdjustment({ name: APP.name, app, inForce, edited });
+    expect(same.ok && same.derivation).toMatchObject({
+      cells: { objects: { crm_case: { allowRead: false, allowCreate: false }, crm_lead: { allowEdit: true } }, fields: { 'crm_lead.score': { editable: false } } },
+      widened: [],
+    });
+    delete edited.objects.crm_case;
+    const without = derivePermissionSetAdjustment({ name: APP.name, app, inForce, edited });
+    expect(without.ok && without.derivation.widened).toEqual([
+      { kind: 'object', target: 'crm_case', cell: 'allowRead', from: false, to: true },
+      { kind: 'object', target: 'crm_case', cell: 'allowCreate', from: false, to: true },
+    ]);
   });
 
   it('a record scope: taken off widens, `unit` set where none was widens, `own` set where none was does not', () => {
@@ -387,6 +408,102 @@ describe('a field the set does not name follows its object, as authorization rea
       widened: [{ kind: 'field', target: 'crm_account.unnamed', cell: 'editable', from: false, to: undefined }],
     });
     expect(restored.ok && holderEdits(restored.derivation.composed, 'crm_account.unnamed')).toBe(true);
+  });
+});
+
+describe('a cell the edit closes is stored when the set would otherwise give it', () => {
+  const app = { name: 'crm_ops', objects: { '*': { allowRead: true, allowCreate: true }, crm_account: { allowRead: true } } };
+  const run = (objects: any, fields?: any, inForce: any = app) =>
+    derivePermissionSetAdjustment({ name: app.name, app, inForce, edited: { objects: { ...app.objects, ...objects }, ...(fields ? { fields } : {}) } });
+
+  it('an added object entry spells false what the \'*\' entry gives, and asks nothing', () => {
+    const closed = run({ crm_case: {} });
+    expect(closed.ok && closed.derivation).toMatchObject({
+      empty: false, widened: [], composed: { objects: { crm_case: { allowRead: false, allowCreate: false } } },
+    });
+    expect(closed.ok && closed.derivation.cells).toEqual({ objects: { crm_case: { allowRead: false, allowCreate: false } } });
+    const readOnly = run({ crm_case: { allowRead: true } });
+    expect(readOnly.ok && readOnly.derivation.cells).toEqual({ objects: { crm_case: { allowRead: true, allowCreate: false } } });
+    // The '*' entry may be withheld from a private object, so a bit the entry gives is still confirmed.
+    expect(readOnly.ok && readOnly.derivation.widened).toEqual([{ kind: 'object', target: 'crm_case', cell: 'allowRead', from: false, to: true }]);
+    // Sent again as in force, the row is the same.
+    const again = closed.ok ? run({ crm_case: {} }, undefined, closed.derivation.composed) : closed;
+    expect(again.ok && closed.ok && again.derivation).toMatchObject({ cells: closed.ok ? closed.derivation.cells : {}, widened: [] });
+  });
+
+  it('nothing is stored where the \'*\' entry gives nothing', () => {
+    const out = derivePermissionSetAdjustment({
+      name: app.name, app, inForce: app, edited: { objects: { ...app.objects, '*': {}, crm_case: {} } },
+    });
+    expect(out.ok && out.derivation.cells).toEqual({ objects: { '*': { allowRead: false, allowCreate: false } } });
+  });
+
+  it('a platform object entry the edit adds closed is refused, not dropped', () => {
+    expect(run({ sys_user: {} })).toMatchObject({ ok: false, refusal: { reason: 'platform_object' } });
+  });
+
+  it('an unnamed field closed beside its object opened in the same edit is stored', () => {
+    const out = run({ crm_account: { allowRead: true, allowEdit: true } }, { 'crm_account.notes': { readable: true, editable: false } });
+    expect(out.ok && out.derivation.cells).toEqual({
+      objects: { crm_account: { allowEdit: true } }, fields: { 'crm_account.notes': { editable: false } },
+    });
+    expect(out.ok && out.derivation.widened.filter((w) => w.cell === 'editable')).toEqual([]);
+  });
+
+  it('a stored entry of an unnamed field reads both cells as the edit says', () => {
+    // The app's set gives no read on the lead; the customer opens it, and hides the field.
+    const closedLead = { ...app, objects: { crm_lead: { allowRead: false } } };
+    const out = derivePermissionSetAdjustment({
+      name: app.name, app: closedLead, inForce: closedLead,
+      edited: { objects: { crm_lead: { allowRead: true, allowEdit: true } }, fields: { 'crm_lead.notes': { readable: false, editable: false } } },
+    });
+    expect(out.ok && out.derivation.cells.fields).toEqual({ 'crm_lead.notes': { readable: false, editable: false } });
+    expect(out.ok && out.derivation.widened.filter((w) => w.kind === 'field')).toEqual([]);
+  });
+});
+
+describe('the row comes from the app\'s set and the edit alone, and composed back it reads as the edit', () => {
+  const APPS: Record<string, any> = {
+    plain: { name: 'crm_ops', objects: { crm_account: { allowRead: true, allowEdit: true, readScope: 'unit' }, crm_lead: { allowRead: true } }, fields: { 'crm_account.revenue': { readable: false } } },
+    wildcard: { name: 'crm_ops', objects: { '*': { allowRead: true, allowCreate: true, allowEdit: true }, crm_lead: { allowRead: true } } },
+    superuser: { name: 'crm_ops', objects: { '*': { allowRead: true, viewAllRecords: true, modifyAllRecords: true } } },
+    unread: { name: 'crm_ops', objects: { crm_lead: {} }, systemPermissions: ['crm_import'], tabPermissions: { crm: 'visible' } },
+  };
+  const ENTRIES = [undefined, {}, { allowRead: true }, { allowRead: true, allowEdit: true }, { allowRead: true, allowCreate: true, readScope: 'own' }];
+  const FIELDS = [undefined, ...[true, false].flatMap((readable) => [true, false].map((editable) => ({ readable, editable })))];
+  const WILDCARDS = [undefined, {}, { allowRead: true }];
+  const cases = Object.entries(APPS).flatMap(([label, app]) => ENTRIES.flatMap((lead) => ENTRIES.flatMap((added) => FIELDS.flatMap((field) =>
+    WILDCARDS.filter((w) => w === undefined || app.objects['*']).map((wildcard) => {
+      const edited = JSON.parse(JSON.stringify({ objects: app.objects, fields: app.fields ?? {}, systemPermissions: app.systemPermissions ?? [], tabPermissions: app.tabPermissions ?? {} }));
+      if (lead && edited.objects.crm_lead) edited.objects.crm_lead = lead;
+      if (added) edited.objects.crm_case = added;
+      if (field) { edited.fields['crm_lead.notes'] = field; edited.fields['crm_case.notes'] = field; }
+      if (wildcard) edited.objects['*'] = wildcard;
+      return { label, app, edited };
+    })))));
+
+  /** What the set answers for every object and field the edit names, as the derivation reads it. */
+  const reading = (set: any, edited: any) => ({
+    objects: Object.keys(edited.objects).map((o) => {
+      const entry = objectEntryIn(set.objects ?? {}, o) ?? objectEntryValues(undefined);
+      // With no bit there is nothing for a scope to bound.
+      return [o, Object.entries(entry).filter(([cell, v]) => v === true || (/Scope$/.test(cell) && Object.values(entry).includes(true)))];
+    }),
+    fields: Object.keys(edited.fields).map((f) => [f, fieldValuesIn({ fields: set.fields ?? {}, objects: set.objects ?? {} }, f)]),
+    systemPermissions: [...(set.systemPermissions ?? [])].sort(),
+    tabPermissions: set.tabPermissions ?? {},
+  });
+
+  it(`holds for a table of ${cases.length} sets and edits`, () => {
+    for (const { label, app, edited } of cases) {
+      const at = `${label} ${JSON.stringify(edited)}`;
+      const first = derivePermissionSetAdjustment({ name: app.name, app, inForce: app, edited });
+      if (!first.ok) throw new Error(`${at}: ${first.refusal.message}`);
+      expect(reading(first.derivation.composed, edited), at).toEqual(reading(edited, edited));
+      const again = derivePermissionSetAdjustment({ name: app.name, app, inForce: first.derivation.composed, edited });
+      expect(again.ok && again.derivation.cells, at).toEqual(first.derivation.cells);
+      expect(again.ok && again.derivation.widened, at).toEqual([]);
+    }
   });
 });
 

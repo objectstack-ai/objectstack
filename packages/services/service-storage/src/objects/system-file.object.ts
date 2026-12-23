@@ -199,8 +199,13 @@ export const SystemFile = ObjectSchema.create({
     // integrity: the row names the user who uploaded it. The storage
     // service's own writes, all under the system context, keep what they
     // supply.
+    //
+    // Bounded because schema sync indexes every `owner_id` without a
+    // declaration, and MySQL cannot key an unbounded text column. The value is
+    // a user's id: the `varchar(255)` primary key `driver-sql` creates.
     owner_id: Field.text({
       label: 'Owner ID',
+      maxLength: 255,
       description: 'User who uploaded the file (authorship, not the field-reference owner)',
       readonly: true,
     }),

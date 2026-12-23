@@ -26,6 +26,9 @@
  * (the menu's own seam, as `StudioMenu.test.tsx` doubles them).
  */
 
+// The source under test reaches these through a dynamic `import()`: pay their load at
+// collection, never inside a case's clocked window (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
 import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -63,6 +66,12 @@ const reads = vi.hoisted(() => {
   };
   return { PKG, PAIR, state, client };
 });
+
+// The menu asks the package list whether the package has a pair (objectstack#43260); this deployment lists none.
+vi.mock('./packages-io', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./packages-io')>()),
+  fetchListedPackageIds: async () => new Set<string>(),
+}));
 
 vi.mock('../metadata-admin/useMetadata', async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>();
@@ -161,7 +170,7 @@ beforeEach(() => {
   reads.state.options = {};
   reads.state.hold = null;
   fetchMock = vi.fn(async (url: string) => {
-    if (String(url).endsWith('/api/v1/packages')) {
+    if (String(url).endsWith('/api/v1/packages/summary')) {
       return {
         headers: new Headers(),
         ok: true,

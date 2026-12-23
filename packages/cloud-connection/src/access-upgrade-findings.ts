@@ -36,7 +36,15 @@ export type AccessUpgradeCheckAnswer =
     }
     | { outcome: 'stopped'; stop?: string; reading: string; error?: string };
 
-/** One finding per line, for the refusal's `details.findings`: what it is and what un-made it. */
+/** The finding's sentence as the check worded it for the reader's locale (#42711), else this module's English. */
+const said = (finding: AccessFinding, english: string): string =>
+    typeof finding.describe === 'string' && finding.describe !== '' ? finding.describe : english;
+
+/**
+ * One finding per line, for the refusal's `details.findings`: what it is and
+ * what un-made it. A check handed the reader's locale worded each finding
+ * itself (`describe`), and that sentence is kept.
+ */
 export function describeAccessFindings(report: AccessUpgradeFindings): AccessFinding[] {
     const out: AccessFinding[] = [];
     const reEnabled = new Set(report.reEnablements.map((r) => `${r.type}:${r.name}`));
@@ -45,26 +53,26 @@ export function describeAccessFindings(report: AccessUpgradeFindings): AccessFin
         const through = candidates.flatMap((c) => c.positions ?? []);
         out.push({
             kind: 're-enablement', type: r.type, name: r.name, packageId: r.packageId, candidates,
-            describe: `${r.type} '${r.name}' is switched off in this system and the upgrade no longer ships it; `
+            describe: said(r, `${r.type} '${r.name}' is switched off in this system and the upgrade no longer ships it; `
                 + `the package ships ${candidates.map((c) => `'${c.name}'`).join(', ')} with no switch, `
                 + 'active by default — suspected to be its new name'
                 + (through.length > 0 ? `, granted through position(s) ${[...new Set(through)].map((p) => `'${p}'`).join(', ')}` : '')
-                + '.',
+                + '.'),
         });
     }
     for (const o of report.orphans) {
         if (reEnabled.has(`${o.type}:${o.name}`)) continue;
         out.push({
             kind: 'orphan', type: o.type, name: o.name, packageId: o.packageId, switchedOff: o.switchedOff,
-            describe: `${o.type} '${o.name}' carries a ${o.switchedOff ? 'switch-off' : 'switch'} in this system, `
-                + 'and the upgrade no longer ships it, so the switch would cover nothing.',
+            describe: said(o, `${o.type} '${o.name}' carries a ${o.switchedOff ? 'switch-off' : 'switch'} in this system, `
+                + 'and the upgrade no longer ships it, so the switch would cover nothing.'),
         });
     }
     for (const col of report.collisions) {
         out.push({
             kind: 'collision', type: 'sharing_rule', name: col.rule, rowId: col.rowId, organizationId: col.organizationId,
-            describe: `the upgrade declares sharing rule '${col.rule}', whose name a sharing rule authored in this system `
-                + 'holds, so the declared rule would be served nowhere in that scope.',
+            describe: said(col, `the upgrade declares sharing rule '${col.rule}', whose name a sharing rule authored in this system `
+                + 'holds, so the declared rule would be served nowhere in that scope.'),
         });
     }
     for (const b of report.brokenReferences) {
@@ -73,17 +81,17 @@ export function describeAccessFindings(report: AccessUpgradeFindings): AccessFin
             kind: 'broken-reference', type: b.type, name: b.name,
             ...(b.rowId !== undefined ? { rowId: b.rowId, organizationId: b.organizationId ?? null } : {}),
             missing,
-            describe: `${b.type === 'permission' ? 'permission set' : 'sharing rule'} '${b.name}', authored in this system, `
-                + `names ${missing.map((m) => `${m.kind} '${m.name}'`).join(', ')}, which the upgrade no longer ships.`,
+            describe: said(b, `${b.type === 'permission' ? 'permission set' : 'sharing rule'} '${b.name}', authored in this system, `
+                + `names ${missing.map((m) => `${m.kind} '${m.name}'`).join(', ')}, which the upgrade no longer ships.`),
         });
     }
     for (const u of report.uncoveredDenies) {
         const fields = (u.fields as Array<{ field: string; denies: string }>);
         out.push({
             kind: 'uncovered-deny', type: 'permission', name: u.customerSet, managedSet: u.managedSet, object: u.object, fields,
-            describe: `the upgraded set '${u.managedSet}' denies ${fields.map((f) => `${f.denies} on '${f.field}'`).join(', ')}, `
+            describe: said(u, `the upgraded set '${u.managedSet}' denies ${fields.map((f) => `${f.denies} on '${f.field}'`).join(', ')}, `
                 + `and permission set '${u.customerSet}', authored in this system and granting '${u.object}', has no entry `
-                + 'for it, so the field stays open through it.',
+                + 'for it, so the field stays open through it.'),
         });
     }
     // [ruling 7882563871] An adjustment this upgrade changes, as the check

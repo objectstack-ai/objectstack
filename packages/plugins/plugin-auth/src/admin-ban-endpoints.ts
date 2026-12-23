@@ -53,8 +53,15 @@
  * banned user is signed out and refused at sign-in by the vendor's OWN session
  * hook (`BANNED_USER`), which is untouched. The write itself lives in the
  * package-internal `user-ban-write.ts` (#14360), shared with the SCIM
- * deprovisioning hook in `auth-manager.ts` — one write, two callers. The default ban reason is
- * `'No reason'` because ObjectStack configures no `defaultBanReason`.
+ * deprovisioning hook in `auth-manager.ts` — one write, two callers. A ban
+ * the administrator gives no reason stores none (#42235): the vendor's own
+ * handler would store the English `'No reason'` (ObjectStack configures no
+ * `defaultBanReason`), which no locale can label. An administrator's ban
+ * carries no cause (`ban_cause`, the platform's closed code), so the write
+ * clears any cause a ban before it recorded, in the same write as the
+ * vendor's columns (a cause never outlives the ban it was written with, on
+ * every writer of the ban state: `user-ban-write.ts`). The takeover of an AI
+ * service account's stop is therefore one write.
  *
  * ⚠️ Shadowing a vendor route detaches every better-auth hook keyed on its
  * path. `/admin/ban-user` carried one: the break-glass last-local-credential
@@ -105,8 +112,7 @@
  * A banned account keeps nothing running in its name
  * (`removed-account-registrations.ts`, `service-account-owner-leaves.ts`).
  * After the ban write, the door suspends every AI service account the person
- * is accountable for (`banned`, reason `Accountable owner banned by an
- * administrator`), disables every OAuth application the account registered
+ * is accountable for (`banned`, cause `owner_banned`), disables every OAuth application the account registered
  * and revokes every SCIM credential it minted, each revoke recorded against
  * the administrator as a reset records it. It answers what it ended under
  * `revoked`, as the administrator's forced reset does: counts only, `failed`
@@ -123,10 +129,11 @@
  * RESOURCE_CONFLICT`), and a ban of it never carries an expiry: one asked
  * with an expiry is refused (`400 INVALID_REQUEST`), and the write clears any
  * expiry the row holds, a lapsed one included: its stop lasts until it is
- * resumed. The ban reason decides who may resume the account: a stop in
+ * resumed. The ban's cause decides who may resume the account (its English
+ * reason, on a row written before the cause existed): a stop in
  * force that its own family wrote (a suspension, or its owner's leaving,
- * deactivation or ban) takes the administrator's reason, as on any other
- * user, so only a platform administrator resumes it; a stop that is already a
+ * deactivation or ban) takes the administrator's reason and loses its cause,
+ * as on any other user, so only a platform administrator resumes it; a stop that is already a
  * platform administrator's keeps its reason and answers `alreadySuspended`,
  * losing only an expiry it carried from before (an audit row records that
  * write). Both doors read the row's kind from the data engine first; a read
@@ -159,7 +166,7 @@ import { endRegistrationsOfARemovedAccount } from './removed-account-registratio
 import { suspendAccountsOfBannedOwner } from './service-account-owner-leaves.js';
 import { isUserBanInForce } from '@objectstack/core';
 import { isAgentAccountRow, readUserRow } from './service-account-identity.js';
-import { isServiceAccountSuspensionReason } from './service-account-lifecycle.js';
+import { isServiceAccountFamilyStop, isServiceAccountSuspensionReason } from './service-account-lifecycle.js';
 import { runAsPlatformAdministratorBan } from './service-account-stop-guard.js';
 import { readJsonRequestBody } from './request-json-body.js';
 import { endSessionsOpenedAsBy } from './user-session-sweep-ends-opened-as.js';
@@ -421,8 +428,9 @@ export async function runAdminBanUser(
   // bans themselves is immediately signed out and cannot undo it.
   if (userId === actor.id) return invalid('You cannot ban yourself');
 
+  // No reason given stores none (module header): never an English placeholder.
   const banReason =
-    typeof body.banReason === 'string' && body.banReason.length > 0 ? body.banReason : 'No reason';
+    typeof body.banReason === 'string' && body.banReason.length > 0 ? body.banReason : null;
 
   // Seconds until the ban lifts; absent means it never expires.
   let banExpires: Date | undefined;
@@ -452,7 +460,7 @@ export async function runAdminBanUser(
     if (banExpires) return AGENT_ROW_TIMED_BAN_REFUSAL;
     if (isUserBanInForce(kind.row as never)) {
       const storedReason = kind.row.ban_reason ?? kind.row.banReason ?? null;
-      takeOverFamilyStop = isServiceAccountSuspensionReason(storedReason) && !isServiceAccountSuspensionReason(banReason);
+      takeOverFamilyStop = isServiceAccountFamilyStop(kind.row) && !isServiceAccountSuspensionReason(banReason);
       if (!takeOverFamilyStop) {
         const expires = kind.row.ban_expires ?? kind.row.banExpires;
         if (expires !== undefined && expires !== null && expires !== '') {
@@ -490,8 +498,17 @@ export async function runAdminBanUser(
   // A ban with no expiry is in force until it is lifted: its expiry is always
   // written, `null` when none was named — for a person as for an AI service
   // account (whose timed ban is refused above: its stop lasts until it is resumed).
-  const ban = () => applyUserBan(writer, userId, { banReason, banExpires: banExpires ?? null });
-  await (takeOverFamilyStop ? runAsPlatformAdministratorBan(userId, banReason, isServiceAccountSuspensionReason, ban) : ban());
+  // An administrator's ban carries no cause: one a ban before it recorded is cleared.
+  const ban = () =>
+    applyUserBan(writer, userId, { banReason, banExpires: banExpires ?? null, banCause: null }, deps.getDataEngine());
+  await (takeOverFamilyStop
+    ? runAsPlatformAdministratorBan(
+        userId,
+        banReason,
+        { isFamilyStop: isServiceAccountFamilyStop, isFamilyReason: isServiceAccountSuspensionReason },
+        ban,
+      )
+    : ban());
   // Sign the banned user out everywhere, exactly as the vendor handler does.
   await ctx.internalAdapter.deleteUserSessions(userId);
   // ...and end what the account ran in its name; an unban restores none of it.
@@ -581,7 +598,7 @@ const agentKindUnread = (act: 'banned' | 'lifted', why: UnreadCause): EndpointRe
 });
 
 /** The ban columns the doors read of the target's row. */
-const TARGET_BAN_FIELDS = ['banned', 'ban_reason', 'ban_expires'] as const;
+const TARGET_BAN_FIELDS = ['banned', 'ban_reason', 'ban_cause', 'ban_expires'] as const;
 
 /** Why the target row could not be read: no engine composed, or a read that threw. */
 type UnreadCause = 'no-engine' | 'read-failed';

@@ -11,10 +11,10 @@ import { organizationClient, twoFactorClient } from 'better-auth/client/plugins'
 import type {
   AuthClient, AuthClientConfig, AuthUser, AuthClientSession, SignInCredentials, SignUpData,
   AuthOrganization, AuthOrganizationMember, AuthInvitation, AuthInvitationPreview, AuthInvitationOneStepInput, AuthInvitationOneStepOutcome, AuthPublicConfig,
-  SignInWithProviderOptions, SignInTwoFactorCodeKind, TwoFactorChallenge, TwoFactorMethod,
+  SignInWithProviderOptions, SignOutOptions, SignInTwoFactorCodeKind, TwoFactorChallenge, TwoFactorMethod,
 } from './types.js';
 import { AUTH_INVITATION_STATUSES, isAuthInvitationStatus } from './invitation-status.js';
-import { markSignOutRoundTrip } from './signOutRoundTrip.js';
+import { clearSignOutRoundTrip, markSignOutReturnTo, markSignOutRoundTrip } from './signOutRoundTrip.js';
 import { linkedAccountsMethods } from './linkedAccounts.js';
 import { takeEarlyBootRead } from './earlyBootReads.js';
 
@@ -398,13 +398,14 @@ function getWindowOrigin(): string | undefined {
 /**
  * Resolve one of the SPA's own routes as a path the server can send the
  * browser back to — including the SPA basename when mounted under a subpath
- * (e.g. `/_console/reset-password`, `/_console/login`). Two callers:
+ * (e.g. `/_console/reset-password`, `/_console/login`). Its callers:
  *
  *   - password-reset emails carry it as `?callbackURL=<value>`; better-auth
  *     sends users to `<value>?token=…` after verifying the token.
  *   - sign-out sends it as `callbackURL`; better-auth turns it into the
  *     provider's `post_logout_redirect_uri`, where the identity provider
- *     sends the browser once it has ended its own session.
+ *     sends the browser once it has ended its own session. The root (`/`) is
+ *     where the direct sign-in door lands a person it signed in.
  *
  * Resolution order:
  *   1. `<base href="…">` in the document head (matches how Console &
@@ -412,7 +413,7 @@ function getWindowOrigin(): string | undefined {
  *      tracks whatever path the host SPA is served from.
  *   2. `route` as given — sensible default for a SPA at the origin root.
  */
-function resolveSpaRoute(route: '/reset-password' | '/login'): string {
+function resolveSpaRoute(route: '/' | '/reset-password' | '/login'): string {
   try {
     if (typeof document !== 'undefined') {
       const baseEl = document.querySelector('base');
@@ -463,12 +464,44 @@ function providerLogoutURL(data: { url?: unknown; redirect?: unknown } | null | 
 const inconclusiveSessionReads = new WeakSet<AuthClient>();
 
 /**
+ * Of those, the ones the server did not judge at all: a transport error, no
+ * answer in time, or a status {@link isServerFault} names. Asking again can
+ * still find the session (see `bootSession.ts`).
+ */
+const unjudgedSessionReads = new WeakSet<AuthClient>();
+
+/**
+ * A status by which the server says it could not answer now. The console's
+ * pre-React check spells it again (`apps/console/src/lib/auth-preflight.ts`).
+ */
+function isServerFault(status: number): boolean {
+  return status >= 500 || status === 408 || status === 429;
+}
+
+/**
  * Whether `client`'s last `getSession()` answered `null` without the server
  * saying "no session". `false` for any client this module did not build: for
  * an injected client, `null` is its own statement that there is no session.
  */
 export function sessionReadWasInconclusive(client: AuthClient): boolean {
   return inconclusiveSessionReads.has(client);
+}
+
+/**
+ * Whether `client`'s last `getSession()` answered `null` because the server
+ * could not answer, so the stored token is still unjudged. `false` for any
+ * client this module did not build.
+ */
+export function sessionReadWasUnjudged(client: AuthClient): boolean {
+  return unjudgedSessionReads.has(client);
+}
+
+/**
+ * `client.getSession()`, given up when `signal` aborts. Only a client this
+ * module built listens to the signal; any other is asked as it always was.
+ */
+export function getSessionWithin(client: AuthClient, signal: AbortSignal): ReturnType<AuthClient['getSession']> {
+  return (client as { getSession: (signal?: AbortSignal) => ReturnType<AuthClient['getSession']> }).getSession(signal);
 }
 
 /**
@@ -640,12 +673,8 @@ export function createAuthClient(config: AuthClientConfig): AuthClient {
       code?: string;
     };
     if (!response.ok) {
-      const err = new Error(
-        payload?.message ?? `Auth request failed with status ${response.status}`,
-      ) as Error & { code?: string; status?: number };
-      if (payload?.code) err.code = payload.code;
-      err.status = response.status;
-      throw err;
+      // `toAuthError` keeps the refusal's code, status and `details` (its cause).
+      throw toAuthError({ ...payload, status: response.status });
     }
     return payload ?? {};
   }
@@ -860,7 +889,7 @@ export function createAuthClient(config: AuthClientConfig): AuthClient {
       if (error) throw toAuthError(error);
     },
 
-    async signOut() {
+    async signOut(options?: SignOutOptions) {
       // `callbackURL` is where the identity provider sends the browser after
       // ending its own session: this SPA's sign-in page, or, under the
       // deployment's `afterSignOut: 'identity-provider'`, the direct sign-in
@@ -873,6 +902,10 @@ export function createAuthClient(config: AuthClientConfig): AuthClient {
       // has now; forgotten before the request, so a failed sign-out (which
       // still leaves this tab without its token) forgets it too. The return
       // is read first, from the config this tab already holds.
+      //
+      // An earlier sign-out's note goes first: this one writes its own, or
+      // none (a page restored by the Back button can sign out twice).
+      clearSignOutRoundTrip();
       const loginPath = resolveSpaRoute('/login');
       const callbackURL = await signOutReturn(loginPath);
       forgetConfig();
@@ -896,14 +929,21 @@ export function createAuthClient(config: AuthClientConfig): AuthClient {
       // page holds instead of starting a direct sign-in (objectstack#33183).
       // Returning through the door instead, the browser never lands on the
       // sign-in page on the way back, so there is no hold to carry.
+      //
+      // A `returnTo` never becomes the `callbackURL`: a provider redirects
+      // only to an address registered with it, and answers any other with its
+      // own signed-out page. The tab's note carries it instead
+      // (objectstack#42893).
       const url = providerLogoutURL(data);
       if (url && typeof window !== 'undefined') {
-        if (callbackURL === loginPath) markSignOutRoundTrip(loginPath);
+        if (callbackURL === loginPath) markSignOutRoundTrip(loginPath, Date.now(), options?.returnTo);
+        else markSignOutReturnTo(options?.returnTo, [resolveSpaRoute('/'), loginPath]);
         window.location.assign(url);
       }
     },
 
-    async getSession() {
+    // `signal` is this module's own, for `getSessionWithin`; not in the contract.
+    async getSession(signal?: AbortSignal) {
       // better-fetch RETHROWS transport errors (it does not wrap them in
       // `{ error }`); a network hiccup must read as "signed out for now",
       // not an exception in every AuthProvider boot.
@@ -912,14 +952,21 @@ export function createAuthClient(config: AuthClientConfig): AuthClient {
       // false, and a `null` answer then is not a statement that there is no
       // session (see `sessionReadWasInconclusive`).
       let answered = true;
+      // Whether one of them met a server that could not answer now.
+      let faulted = false;
       inconclusiveSessionReads.delete(client);
+      unjudgedSessionReads.delete(client);
       let data: unknown = null;
       try {
-        const res = await betterAuth.getSession();
+        const res = await betterAuth.getSession(signal ? { fetchOptions: { signal } } : undefined);
         if (!res.error) data = res.data;
-        else if (res.error.status !== 401) answered = false;
+        else if (res.error.status !== 401) {
+          answered = false;
+          faulted = isServerFault(res.error.status);
+        }
       } catch {
-        answered = false; /* transport error — fall through to the retry/null path */
+        answered = false; /* transport error — fall through to the null path */
+        faulted = true;
       }
       if (data) {
         const payload = data as unknown as { user: AuthUser; session: AuthClientSession };
@@ -938,18 +985,25 @@ export function createAuthClient(config: AuthClientConfig): AuthClient {
       // bounces a freshly signed-in user back to the login page forever.
       // Retry once WITHOUT the bearer: a cookie session means the stored
       // token was stale — adopt the live session (and its token) instead.
-      if (TokenStorage.get()) {
+      // Only once the server has judged the bearer: after a fault the cookie's
+      // "no session" says nothing about the token, and must not remove it
+      // (objectstack#43338).
+      if (TokenStorage.get() && !faulted) {
         try {
           const rawFetch = fetchFn || globalThis.fetch.bind(globalThis);
           const resp = await rawFetch(`${origin}${basePath}/get-session`, {
             method: 'GET',
             credentials: 'include',
             headers: { 'Content-Type': 'application/json' },
+            ...(signal ? { signal } : {}),
           });
           if (resp.ok) {
-            const body = (await resp.json().catch(() => null)) as
-              | { user?: AuthUser; session?: AuthClientSession }
-              | null;
+            const body = (await resp.json().catch((err: Error) => {
+              // Not JSON names no user; a body cut off on the way is a network
+              // error, and must not read as "no session".
+              if (err.name === 'SyntaxError') return null;
+              throw err;
+            })) as { user?: AuthUser; session?: AuthClientSession } | null;
             if (body?.user && body?.session) {
               if (body.session.token) TokenStorage.set(body.session.token);
               else TokenStorage.clear();
@@ -960,14 +1014,20 @@ export function createAuthClient(config: AuthClientConfig): AuthClient {
             // sign-in starts clean. (Transport errors keep the token: they
             // prove nothing about its validity.)
             TokenStorage.clear();
-          } else if (resp.status !== 401) {
+          } else if (resp.status === 401) {
+            // The same answer in the other form (ADR-0112 UNAUTHENTICATED).
+            TokenStorage.clear();
+          } else {
             answered = false;
+            faulted = isServerFault(resp.status);
           }
         } catch {
           answered = false; /* network hiccup — treat as signed out, keep the token */
+          faulted = true;
         }
       }
       if (!answered) inconclusiveSessionReads.add(client);
+      if (faulted) unjudgedSessionReads.add(client);
       // No session: whatever reads the config next is the sign-in page (a
       // session that expired lands there without a sign-out), so it reads it
       // fresh rather than the copy cached while signed in.
@@ -1515,13 +1575,11 @@ export function createAuthClient(config: AuthClientConfig): AuthClient {
           }
         | null;
       if (!response.ok) {
-        const code = body?.code ?? body?.error?.code;
-        const err = new Error(
-          body?.message ?? body?.error?.message ?? `Invitation acceptance failed with status ${response.status}`,
-        ) as Error & { code?: string; status?: number };
-        if (code) err.code = code;
-        err.status = response.status;
-        throw err;
+        // `toAuthError` keeps the refusal's code, status and `details` (its cause).
+        throw toAuthError(
+          { ...body, status: response.status },
+          `Invitation acceptance failed with status ${response.status}`,
+        );
       }
       // A success answers in the envelope, `{ success: true, data }`.
       const data = body?.data;

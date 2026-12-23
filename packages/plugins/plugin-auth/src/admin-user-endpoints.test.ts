@@ -263,6 +263,7 @@ describe('runAdminCreateUser', () => {
       const set = await runAdminSetUserPassword(m.deps, makeRequest({ userId: 'u1', newPassword: 'admin123' }), ACTOR);
       for (const res of [created, set]) {
         expect({ status: res.status, code: res.body.error?.code }).toEqual({ status: 400, code: 'PASSWORD_POLICY_VIOLATION' });
+        expect(res.body.error?.details).toEqual({ cause: 'dev_seed_password' });
       }
       expect(m.createUser).not.toHaveBeenCalled();
       expect(m.deps.assertPasswordComplexity).not.toHaveBeenCalled();

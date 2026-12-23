@@ -34,7 +34,7 @@ import { redactPropagatedDriverFault } from '@objectstack/types';
 import type { EngineTransactionInfo, EngineTransactionOptions, IDataDriver } from '@objectstack/core';
 import { rollbackFailedRefusal, rolledBackRefusal } from './summary-errors.js';
 import { TransactionUnsupportedError } from './transaction-errors.js';
-import { isDetachedUnitHandle, newUnitCommitQueue, settleUnitCommitQueue, type UnitCommitQueue } from './unit-detach.js';
+import { drainAwaitedRuns, isDetachedUnitHandle, newUnitCommitQueue, settleUnitCommitQueue, type UnitCommitQueue } from './unit-detach.js';
 import { isClosedTrioHandle } from './engine-execute-transactions.js';
 import type { TransactionScope } from './engine-top-level.js';
 import type { ObjectQL } from './engine.js';
@@ -136,8 +136,11 @@ export class TransactionsSectionFacet {
       throw redactPropagatedDriverFault(rollbackFailed ? rollbackFailedRefusal(err) : rolledBackRefusal(err));
     }
     // Outside the `try`: the unit has committed, and nothing a waiting run
-    // does may reach the rollback path. Each run is started, never awaited.
+    // does may reach the rollback path. Each run is started, never awaited,
+    // but for the ones the unit's owner owes a wait (#42804): those run now,
+    // one by one, with the unit's connection released.
     settleUnitCommitQueue(commitQueue, true);
+    await drainAwaitedRuns(commitQueue);
     return result;
   }
 

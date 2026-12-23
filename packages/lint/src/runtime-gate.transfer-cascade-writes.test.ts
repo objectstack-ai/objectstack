@@ -190,6 +190,19 @@ describe('an object_extension write', () => {
     expect(gate('object_extension', item, context, outranking)).toEqual([]);
   });
 
+  it('charges a conflict the live extension already caused to no re-save of it (#42541)', () => {
+    const pinned = { type: 'user', label: 'Owner', reference: 'sys_user', readonly: true };
+    const entry = (label: string) => extension('deal', { owner_id: { ...pinned, label } });
+    const errorsWith = (liveObjectExtension?: StoredObjectExtension) => runRuntimeAuthoringRules({
+      type: 'object_extension',
+      item: entry('Renamed'),
+      context: { objects: [served('deal'), served(...NOTE())] },
+      ...(liveObjectExtension ? { liveObjectExtension } : {}),
+    }).errors.filter((e) => e.rule.startsWith('transfer-cascade-'));
+    expect(errorsWith(entry('Owner') as unknown as StoredObjectExtension)).toEqual([]);
+    expect(errorsWith()).toHaveLength(1);
+  });
+
   it('charges a stored conflict to no extension that only changes why the parent or the child is ineligible', () => {
     const pinned = { type: 'user', label: 'Owner', reference: 'sys_user', readonly: true };
     expect(gate('object_extension', extension('deal', { owner_id: pinned }), [served('deal', OFF), served(...NOTE())]))
