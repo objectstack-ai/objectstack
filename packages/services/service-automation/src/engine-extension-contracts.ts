@@ -76,6 +76,14 @@ export interface FlowTriggerBinding {
      * never as verified.
      */
     readonly resolveSecret?: () => Promise<string | undefined>;
+    /**
+     * record_change: asked ahead of a write that would start this flow, before
+     * anything is stored. A returned reason means the write must be refused
+     * with it (the run would be past the record-change chain limit);
+     * `undefined` means it may go on. A trigger that does not ask lets the
+     * write stand, and the engine refuses the run alone.
+     */
+    readonly refuseWrite?: () => string | undefined;
 }
 
 /**

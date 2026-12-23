@@ -14,25 +14,25 @@ a row or a number here — fix the code, or the census, and regenerate.
 
 | Measure | Value |
 |---|---:|
-| Write call sites | 40 |
-| Object name statically decidable | 34 |
-| Object name chosen at run time | 6 |
+| Write call sites | 38 |
+| Object name statically decidable | 31 |
+| Object name chosen at run time | 7 |
 | Object name spelled inline | 0 |
-| Object name spelled through a `const` | 34 |
+| Object name spelled through a `const` | 31 |
 | Object name is an `object: string` parameter | 1 |
-| Object name is some other run-time expression | 5 |
-| Against a tenancy-enabled object | 34 |
+| Object name is some other run-time expression | 6 |
+| Against a tenancy-enabled object | 31 |
 | Against an object declaring tenancy off | 0 |
-| Threading a tenant context | 40 |
+| Threading a tenant context | 38 |
 | Provably carrying none (options read, no context key) | 0 |
 | …and decidably tenancy-enabled | 0 |
 | Options argument unreadable | 0 |
 | …and decidably tenancy-enabled | 0 |
-| Threading a decidably elevated (`isSystem`) context | 31 |
+| Threading a decidably elevated (`isSystem`) context | 29 |
 | Threading a decidably non-elevated context | 0 |
 | Threading a context of undecidable elevation | 9 |
 | Receiver carried a readable engine type | 30 |
-| Receiver erased, placed by the object NAME | 10 |
+| Receiver erased, placed by the object NAME | 8 |
 | Receiver erased, placed by an `object: string` PARAMETER | 0 |
 | Receiver erased, placed by an `UNTYPED_RECEIVERS` row | 0 |
 
@@ -58,9 +58,10 @@ a row or a number here — fix the code, or the census, and regenerate.
 | `packages/services/service-automation/src/connector-credentials.ts` | `insert` | `sys_connector_credential` | enabled | context, elevation undecidable | 1 |
 | `packages/services/service-automation/src/connector-credentials.ts` | `update` | `sys_connector_credential` | enabled | context, elevation undecidable | 1 |
 | `packages/services/service-automation/src/connector-credentials.ts` | `update` | `sys_connector_credential` | enabled | elevated | 3 |
-| `packages/services/service-automation/src/flow-credential-channel.ts` | `delete` | `sys_flow_credential` | enabled | elevated | 5 |
+| `packages/services/service-automation/src/flow-credential-channel.ts` | `insert` | `DATA_MIGRATION_FLAG_OBJECT` | undecidable | elevated | 1 |
+| `packages/services/service-automation/src/flow-credential-channel.ts` | `delete` | `sys_flow_credential` | enabled | elevated | 1 |
 | `packages/services/service-automation/src/flow-credential-channel.ts` | `insert` | `sys_flow_credential` | enabled | elevated | 1 |
-| `packages/services/service-automation/src/flow-credential-channel.ts` | `update` | `sys_flow_credential` | enabled | elevated | 2 |
+| `packages/services/service-automation/src/flow-credential-channel.ts` | `update` | `sys_flow_credential` | enabled | elevated | 3 |
 | `packages/services/service-automation/src/flow-credential-migration.ts` | `insert` | `DATA_MIGRATION_FLAG_OBJECT` | undecidable | elevated | 1 |
 | `packages/services/service-automation/src/flow-credential-migration.ts` | `update` | `DATA_MIGRATION_FLAG_OBJECT` | undecidable | elevated | 1 |
 | `packages/services/service-automation/src/flow-dispatch-key-package-backfill.ts` | `insert` | `sys_flow_dispatch` | enabled | elevated | 1 |
