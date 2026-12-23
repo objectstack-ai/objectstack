@@ -1474,7 +1474,22 @@ export async function failAncestors(
     }
 }
 
-/** The body of `SuspendedRunsModule#persistSuspendedRun`, moved unedited; that method's docblock is its contract. */
+/**
+ * Seat `run` in the engine's map of parked runs, and answer the entry seated:
+ * the map half of {@link persistSuspendedRun}, which a restore parked
+ * only-if-absent (`SuspendedRunsModule#parkSuspendedRunIfAbsent`) does too.
+ *
+ * [#38988] The held entry keeps the log as it stood at the pause
+ * (`heldStepLog`): the store copies the run it is handed, the map does not,
+ * and other branches of a fan-out go on logging into `run.steps`.
+ */
+export function seatSuspendedRun(this: Pick<RunResumeHost, 'suspendedRuns'>, run: SuspendedRun): SuspendedRun {
+    const held = { ...run, steps: heldStepLog(run.steps) };
+    this.suspendedRuns.set(held.runId, held);
+    return held;
+}
+
+/** The body of `SuspendedRunsModule#persistSuspendedRun`; that method's docblock is its contract. */
 export async function persistSuspendedRun(this: Pick<RunResumeHost, 'suspendedRuns' | 'store' | 'cacheOnlySuspensions' | 'logger'>, run: SuspendedRun): Promise<void> {
     // [#16129] THE MAP WRITE IS FIRST, and `cacheOnlySuspensions` is written
     // only after the save below settles => for the whole duration of that
@@ -1499,11 +1514,7 @@ export async function persistSuspendedRun(this: Pick<RunResumeHost, 'suspendedRu
     // below, which re-seats this entry. The base window itself is
     // deliberately unchanged: while the save is still in flight a per-id
     // read still evicts, and bound 1 still carries it.
-    // [#38988] The held entry keeps the log as it stood at the pause
-    // (`heldStepLog`): the store below copies the run it is handed, the map
-    // does not, and other branches of a fan-out go on logging into `run.steps`.
-    run = { ...run, steps: heldStepLog(run.steps) };
-    this.suspendedRuns.set(run.runId, run);
+    run = seatSuspendedRun.call(this, run);
     if (this.store) {
         try {
             await this.store.save(run);

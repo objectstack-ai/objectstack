@@ -20,7 +20,7 @@
  */
 
 import { describeThrownForLog } from './thrown-cause-diagnostics.js';
-import { parksSuspensionIfAbsent, type SuspensionParkOutcome } from './suspension-park-if-absent.js';
+import type { SuspensionParkOutcome } from './suspension-park-if-absent.js';
 // The values below (`MAX_CONSUMED_SUSPENSIONS`, `MAX_RESTORE_CHAIN_HOPS`,
 // `buildRunTrigger`, `chainEntryOf`, `nestedChildRunId` and `waitOfPausedRun`) are read only
 // inside the function bodies, at call time, never while a module is
@@ -79,6 +79,7 @@ export interface ConsumedSuspensionRestoreHost {
     readonly resuming: SuspensionModule['resuming'];
     readonly getRun: AutomationEngine['getRun'];
     readonly persistSuspendedRun: SuspendedRunsModule['persistSuspendedRun'];
+    readonly parkSuspendedRunIfAbsent: SuspendedRunsModule['parkSuspendedRunIfAbsent'];
     readonly recordLog: RunModule['recordLog'];
 }
 
@@ -302,7 +303,7 @@ export function journalConsumedSuspension(
  * one restore of a run win across processes.
  */
 export async function restoreOneConsumedSuspension(
-    this: Pick<ConsumedSuspensionRestoreHost, 'restoring' | 'refuseRestore' | 'resuming' | 'loadSuspendedRunStrict' | 'logger' | 'store' | 'resolveConsumedSuspensionWitnesses' | 'consumedSuspensions' | 'getRun' | 'persistSuspendedRun' | 'recordLog'>,
+    this: Pick<ConsumedSuspensionRestoreHost, 'restoring' | 'refuseRestore' | 'resuming' | 'loadSuspendedRunStrict' | 'logger' | 'store' | 'resolveConsumedSuspensionWitnesses' | 'consumedSuspensions' | 'getRun' | 'persistSuspendedRun' | 'parkSuspendedRunIfAbsent' | 'recordLog'>,
     runId: string,
     options?: { requestedBy?: string; reason?: string },
     chainRestoreOf?: string,
@@ -457,39 +458,35 @@ export async function restoreOneConsumedSuspension(
         // parked", so the store decides at the write: the pause is parked only
         // if no pause is stored for the run yet. The loser writes nothing and
         // says so. A store that cannot ask that question re-arms through the
-        // plain upsert, as before.
-        const exclusive = parksSuspensionIfAbsent(this.store) ? this.store : undefined;
-        let parked = false;
-        if (exclusive) {
-            let outcome: SuspensionParkOutcome | undefined;
-            try {
-                outcome = await exclusive.parkIfAbsent(consumed.run);
-            } catch (err) {
-                // The write below is the one a restore always made; it reports
-                // its own failure (a pause kept in memory only, at `error`).
-                // What this call loses is only the exclusion, so it says that.
-                this.logger.warn(
-                    `[automation] restoreConsumedSuspension('${runId}') could not park the suspension only-if-absent, ` +
-                        `so it re-arms through the plain write instead — a restore of this run racing this one in ` +
-                        `another process is not excluded by this call. The store failure is in this record's meta.`,
-                    describeThrownForLog(err),
-                );
-            }
-            if (outcome === 'present') {
-                // Changes nothing: the journal entry taken above goes back.
-                if (journalled !== undefined && !this.consumedSuspensions.has(runId)) {
-                    this.consumedSuspensions.set(runId, journalled);
-                }
-                return this.refuseRestore(
-                    runId,
-                    'RUN_SUSPENDED',
-                    `Run '${runId}' was put back on its suspension by another restore while this one ran — it is ` +
-                        `already resumable, and this restore wrote nothing`,
-                );
-            }
-            parked = outcome === 'parked';
+        // plain upsert, as before. A park that lands seats the run in this
+        // engine as the plain write does (`parkSuspendedRunIfAbsent`).
+        let outcome: SuspensionParkOutcome | undefined;
+        try {
+            outcome = await this.parkSuspendedRunIfAbsent(consumed.run);
+        } catch (err) {
+            // The write below is the one a restore always made; it reports
+            // its own failure (a pause kept in memory only, at `error`).
+            // What this call loses is only the exclusion, so it says that.
+            this.logger.warn(
+                `[automation] restoreConsumedSuspension('${runId}') could not park the suspension only-if-absent, ` +
+                    `so it re-arms through the plain write instead — a restore of this run racing this one in ` +
+                    `another process is not excluded by this call. The store failure is in this record's meta.`,
+                describeThrownForLog(err),
+            );
         }
-        if (!parked) await this.persistSuspendedRun(consumed.run);
+        if (outcome === 'present') {
+            // Changes nothing: the journal entry taken above goes back.
+            if (journalled !== undefined && !this.consumedSuspensions.has(runId)) {
+                this.consumedSuspensions.set(runId, journalled);
+            }
+            return this.refuseRestore(
+                runId,
+                'RUN_SUSPENDED',
+                `Run '${runId}' was put back on its suspension by another restore while this one ran — it is ` +
+                    `already resumable, and this restore wrote nothing`,
+            );
+        }
+        if (outcome !== 'parked') await this.persistSuspendedRun(consumed.run);
 
         // The run IS paused again, so the run log has to say so — otherwise
         // the repair is invisible on every surface that reads it and the

@@ -46,6 +46,11 @@ import { InMemorySuspendedRunStore, ObjectStoreSuspendedRunStore, type Suspended
 const TABLE = 'sys_automation_run';
 const SYSTEM = { isSystem: true };
 
+/** The engine's flow slot module, read for the one member no public door moves (as engine.test.ts reads it). */
+function slotsOf(engine: AutomationEngine): { moveFlowRecords(moved: Array<{ from: string; to: string }>): void } {
+    return (engine as unknown as { slots: { moveFlowRecords(moved: Array<{ from: string; to: string }>): void } }).slots;
+}
+
 /** A logger that keeps the operator's restore trace, the one line a restore writes once. */
 function traceLogger(restores: string[]): never {
     const l: Record<string, unknown> = {
@@ -274,9 +279,32 @@ describe('restore once: two engines over one database file', () => {
         expect(await b.engine.hasSuspendedRun(runId)).toBe(true);
         expect((await b.engine.getRun(runId))?.status).toBe('paused');
         expect(b.restores).toHaveLength(1);
+        // The restoring engine holds the pause it parked, as the plain write seated it.
+        expect(b.engine.listSuspendedRuns()).toEqual([
+            { runId, flowName: 'strand_flow', nodeId: 'pause', correlation: 'approval:req_1' },
+        ]);
 
         b.state.throws = false;
         expect((await b.engine.resume(runId)).success).toBe(true);
+    });
+
+    it('a single restore after the flow\'s slot moved parks the run under the names it is filed under now', async () => {
+        const file = databaseFile();
+        const a = await replica(file);
+        const b = await replica(file);
+        const runId = await strand(a);
+        await terminalLanded(b, runId);
+
+        // On the restoring engine the run's key moved to a package's slot since it was stranded.
+        slotsOf(b.engine).moveFlowRecords([{ from: 'strand_flow', to: 'com.acme.alpha/strand_flow' }]);
+
+        expect((await b.engine.restoreConsumedSuspension(runId)).restored).toBe(true);
+        const pauses = await pausesOf(a.ql, runId);
+        expect(pauses).toHaveLength(1);
+        expect(pauses[0]).toMatchObject({ flow_name: 'strand_flow', flow_package: 'com.acme.alpha' });
+        expect(b.engine.listSuspendedRuns()).toEqual([
+            { runId, flowName: 'com.acme.alpha/strand_flow', nodeId: 'pause', correlation: 'approval:req_1' },
+        ]);
     });
 });
 
