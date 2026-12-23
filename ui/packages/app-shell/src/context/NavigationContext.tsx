@@ -19,9 +19,13 @@ interface NavigationContextValue {
   context: NavigationContextType;
   /** Set the navigation context */
   setContext: (context: NavigationContextType) => void;
-  /** Current app name when in app context */
+  /**
+   * The open app's key when in app context (`appIdentityKey`): its name, or its
+   * address where another app shares that name. Read it back to the app with
+   * `matchAppBySegment` / `resolveHostAppSegment`; never compare it to a name.
+   */
   currentAppName?: string;
-  /** Set the current app name */
+  /** Publish the open app's key. */
   setCurrentAppName: (appName?: string) => void;
   /**
    * Human-readable title of the currently displayed record (when on a record
