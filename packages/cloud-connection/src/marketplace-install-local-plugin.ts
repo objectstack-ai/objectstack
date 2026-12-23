@@ -373,6 +373,7 @@ import { ConnectionCredentialStore } from './connection-credential-store.js';
 import { readJsonRequestBody } from './request-json-body.js';
 import { unchangedAdjustmentsIn, unchangedAdjustmentsOf } from './marketplace-install-local-adjustment-record.js';
 import { InstallProgressBoard, installProgressPhasesFor, INSTALL_PROGRESS_QUERY_PARAMS } from './marketplace-install-local-progress.js';
+import { openAddressesAtInstall, recordOpenAddresses } from './marketplace-install-local-open-addresses.js';
 import { countSeedRows, matchSeedRows, purgeSeedRows, seedDatasetOfReceiptItem, type KeptSampleRows, type PurgeSeedDataset } from './marketplace-install-local-purge.js';
 import { noSampleDataInstallError } from './marketplace-install-local-config-app-refusal.js';
 import {
@@ -2494,6 +2495,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             return;
         }
 
+        const loaded: Array<{ entry: InstalledEntry; unit: string[] }> = [];
         for (const entry of this.inDependencyOrder(ctx, entries)) {
             try {
                 // [#21762] ADR-0087 D1: the handshake runs "before loading a
@@ -2589,10 +2591,14 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 // marked so Setup offers the load (#39798, ruling 7591829901 D2).
                 await this.maybeHealSampleData(ctx, entry, converted);
                 ctx.logger?.info?.(`[MarketplaceInstallLocal] rehydrated ${entry.manifestId}@${entry.version}`);
+                loaded.push({ entry, unit: installedUnitPackageIds(entry.manifestId, entry.manifest) });
             } catch (err: any) {
                 ctx.logger?.error?.(`[MarketplaceInstallLocal] rehydrate failed for ${entry.manifestId}`, err instanceof Error ? err : new Error(String(err)));
             }
         }
+        // [#43415] Once every package is registered, so a route two of them
+        // declare is read with its final owner.
+        await recordOpenAddresses(ctx, this.ledger, loaded);
     };
 
     /**
@@ -4497,6 +4503,13 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             ctx.logger?.warn?.(`[MarketplaceInstallLocal] hot-register failed for ${manifestId} (will load on next restart): ${registerError}`);
         }
 
+        // [#43415] Which addresses the version just registered opens to callers
+        //     who are not signed in. A version the kernel could not load opens
+        //     none until the restart, which records them.
+        const openAddresses = await openAddressesAtInstall(
+            ctx, manifestId, hotLoadError === undefined ? installedUnitPackageIds(manifestId, manifest) : [], previousEntry,
+        );
+
         // 4. Persist on disk
         const entry: InstalledEntry = {
             packageId,
@@ -4521,6 +4534,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             ...vendorAddedSetsOf(accessAdjustments, manifestId),
             // [ADR-0168 D2] And the adjustments it left as they were, for Setup's upgrade notices.
             ...unchangedAdjustmentsOf(accessAdjustments, manifestId, previousEntry),
+            ...openAddresses.record,
         };
         try {
             this.ledger.write(entry);
@@ -4717,6 +4731,11 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 // install, with where it is accepted. Omitted when there is
                 // none, so that answer's key set is unchanged.
                 ...(pendingSuggestions.length > 0 ? { pendingSuggestions } : {}),
+                // [#43415] Each address the package opens to callers who are not
+                // signed in; over an installed version, `new` marks the added
+                // ones. Omitted when there is none, so that answer's key set is
+                // unchanged.
+                ...openAddresses.answer,
                 translationsLoaded: seededSummary.translationsLoaded,
                 seeded: seededSummary.seeded,
                 // #6721: the RESOLVED ledger directory on THIS host — the same
@@ -4861,6 +4880,10 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                             ? { sampleDataNotLoaded: e.sampleDataNotLoaded }
                             : {}),
                         ...(operator ? { installedBy: e.installedBy } : {}),
+                        // [#43415] The addresses the package opens to callers who
+                        // are not signed in, to every caller like the marker:
+                        // `/openapi.json` lists the same ones.
+                        ...(!marker && e.openAddresses ? { openAddresses: e.openAddresses } : {}),
                     };
                 }),
                 total: entries.length,

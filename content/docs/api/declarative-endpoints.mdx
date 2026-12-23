@@ -284,9 +284,14 @@ guide — for an entry carrying `authRequired: false` that is a security review,
 rename.
 </Callout>
 
-An app **installed on a running server** is served without a restart, but not its
-`authRequired: false` endpoints: those answer `404`, `/openapi.json` leaves them out, and the
-server log names each one. They answer when the app is part of what the server boots with.
+An app **installed on a running server** is served without a restart, its
+`authRequired: false` endpoints included: they answer from the install until the app is
+uninstalled. Whoever installs it is told. The install answer lists each such address in
+`openAddresses` (`method`, `path`, the endpoint's `name` and its `packageId`), and
+`os package install`, the package's marketplace page and the package import in Setup show the
+list. An upgrade lists them again and marks the added ones `new`. The install record keeps
+the list, and the app's marketplace page shows it for as long as the app is installed. An
+endpoint the server leaves out, or whose route another package keeps, is not on it.
 
 ## `api` is code-only
 

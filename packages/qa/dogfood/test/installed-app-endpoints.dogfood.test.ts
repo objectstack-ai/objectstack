@@ -59,18 +59,20 @@ const GAMMA_1 = gamma('1.0.0', [
   find('gamma_open', 'gamma/open', 'gamma_item', OPEN),
   { name: 'gamma_run', path: '/api/v1/apps/gamma/run', method: 'POST', type: 'flow', target: 'gamma_flow' },
 ]);
-/** Drops `gamma_old`, moves `gamma_items`, adds `gamma_new`. */
+/** Drops `gamma_old`, moves `gamma_items`, adds `gamma_new` and a second one that needs no sign-in. */
 const GAMMA_2 = gamma('1.1.0', [
   find('gamma_items', 'gamma/moved', 'gamma_item'),
   find('gamma_new', 'gamma/new', 'gamma_item'),
   find('gamma_open', 'gamma/open', 'gamma_item', OPEN),
+  find('gamma_status', 'gamma/status', 'gamma_item', OPEN),
 ]);
-/** Shares beta's namespace as its declared dependent (ADR-0141 D5), under a name that sorts first. */
+/** Shares beta's namespace as its declared dependent (ADR-0141 D5), under names that sort first. `aaa_open` loses its route to beta, `beta_unmetered` fails a check. */
 const ADDON = {
   id: 'com.qa.addon', name: 'addon', namespace: 'beta', version: '1.0.0', type: 'app',
   dependencies: { [BETA.id]: '*' },
   objects: [object('beta_extra')],
-  apis: [find('aaa_beta', 'beta/items', 'beta_extra'), find('beta_extras', 'beta/extras', 'beta_extra')],
+  apis: [find('aaa_beta', 'beta/items', 'beta_extra'), find('beta_extras', 'beta/extras', 'beta_extra'),
+    find('aaa_open', 'beta/open', 'beta_extra', OPEN), find('beta_unmetered', 'beta/unmetered', 'beta_extra', { authRequired: false })],
 };
 
 let root: string;
@@ -130,9 +132,18 @@ async function announced({ server, admin }: Session, namespace: string) {
 }
 const both = (...names: string[]) => ({ meta: names, openapi: names });
 
-async function install({ server, admin }: Session, manifest: unknown): Promise<void> {
+/** Install `manifest`; what the answer lists as open to callers without a sign-in (`undefined`: no list). */
+async function install({ server, admin }: Session, manifest: unknown): Promise<unknown> {
   const response = await server.apiAs(admin, 'POST', INSTALL, { manifest });
   expect(response.status, await response.clone().text()).toBe(200);
+  return (await response.json() as { data: { openAddresses?: unknown } }).data.openAddresses;
+}
+const opens = (name: string, path: string) =>
+  ({ kind: 'endpoint', method: 'GET', path: `/api/v1/apps/${path}`, name, packageId: 'com.qa.gamma' });
+/** The list the install record keeps, as the installed-apps listing answers it. */
+async function kept({ server, admin }: Session, manifestId: string): Promise<unknown> {
+  const { data } = await (await server.apiAs(admin, 'GET', INSTALL)).json() as { data: { items: Array<{ manifestId: string; openAddresses?: unknown }> } };
+  return data.items.find((item) => item.manifestId === manifestId)?.openAddresses;
 }
 async function toggle({ server, admin }: Session, verb: 'enable' | 'disable'): Promise<void> {
   expect((await server.apiAs(admin, 'PATCH', `/packages/${BETA.id}/${verb}`)).status).toBe(200);
@@ -141,6 +152,8 @@ async function toggle({ server, admin }: Session, verb: 'enable' | 'disable'): P
 const NOT_FOUND = '404 ENDPOINT_NOT_FOUND';
 const NOWHERE = [NOT_FOUND, NOT_FOUND, NOT_FOUND];
 const SERVED = ['200', '403 PERMISSION_DENIED', '401 UNAUTHENTICATED'];
+/** One that needs no sign-in: the guest reaches it, and is judged by what a guest may read, like the member. */
+const SERVED_OPEN = ['200', '403 PERMISSION_DENIED', '403 PERMISSION_DENIED'];
 
 describe('endpoints of an app installed on a running server', () => {
   it('install, restart, upgrade, reinstall and uninstall: served and announced for exactly that time', async () => {
@@ -149,32 +162,39 @@ describe('endpoints of an app installed on a running server', () => {
     expect(await callers(session, 'gamma/items')).toEqual(NOWHERE);
     expect(await announced(session, 'gamma')).toEqual(both());
 
-    await install(session, GAMMA_1);
+    // The answer lists the one that needs no sign-in, and the record keeps it.
+    const open = [opens('gamma_open', 'gamma/open')];
+    expect(await install(session, GAMMA_1)).toEqual(open);
+    expect(await kept(session, 'com.qa.gamma')).toEqual(open);
     expect(await callers(session, 'gamma/items')).toEqual(SERVED);
     // One that starts the app's own flow, too.
     expect(await answer(await session.server.apiAs(session.admin, 'POST', '/apps/gamma/run', {}))).toBe('200');
-    // The one that needs no sign-in is not served, to anybody, and neither face announces it.
-    expect(await callers(session, 'gamma/open')).toEqual(NOWHERE);
-    expect(await announced(session, 'gamma')).toEqual(both('gamma_items', 'gamma_old', 'gamma_run'));
+    expect(await callers(session, 'gamma/open')).toEqual(SERVED_OPEN);
+    expect(await announced(session, 'gamma')).toEqual(both('gamma_items', 'gamma_old', 'gamma_open', 'gamma_run'));
 
     await session.server.stop();
     session = await boot(dir, 'm2@example.com');
     expect(await callers(session, 'gamma/items')).toEqual(SERVED);
-    expect(await callers(session, 'gamma/open')).toEqual(NOWHERE);
-    expect(await announced(session, 'gamma')).toEqual(both('gamma_items', 'gamma_old', 'gamma_run'));
+    expect(await callers(session, 'gamma/open')).toEqual(SERVED_OPEN);
+    expect(await kept(session, 'com.qa.gamma')).toEqual(open);
+    expect(await announced(session, 'gamma')).toEqual(both('gamma_items', 'gamma_old', 'gamma_open', 'gamma_run'));
 
-    for (const step of ['the upgrade', 'the same version again']) {
-      await install(session, GAMMA_2);
+    // The upgrade adds one, and only the answer that adds it marks it.
+    const added = opens('gamma_status', 'gamma/status');
+    for (const [step, answered] of [['the upgrade', { ...added, new: true }], ['the same version again', added]] as const) {
+      expect(await install(session, GAMMA_2), step).toEqual([...open, answered]);
+      expect(await kept(session, 'com.qa.gamma'), step).toEqual([...open, added]);
+      expect(await callers(session, 'gamma/status'), step).toEqual(SERVED_OPEN);
       expect(await callers(session, 'gamma/moved'), step).toEqual(SERVED);
       expect(await callers(session, 'gamma/new'), step).toEqual(SERVED);
       expect(await asAdmin(session, 'gamma/items'), step).toBe(NOT_FOUND);
       expect(await asAdmin(session, 'gamma/old'), step).toBe(NOT_FOUND);
-      expect(await announced(session, 'gamma'), step).toEqual(both('gamma_items', 'gamma_new'));
+      expect(await announced(session, 'gamma'), step).toEqual(both('gamma_items', 'gamma_new', 'gamma_open', 'gamma_status'));
     }
 
     const removed = await session.server.apiAs(session.admin, 'DELETE', `${INSTALL}/com.qa.gamma`);
     expect(removed.status, await removed.clone().text()).toBe(200);
-    expect(await callers(session, 'gamma/moved')).toEqual(NOWHERE);
+    for (const path of ['gamma/moved', 'gamma/open', 'gamma/status']) expect(await callers(session, path)).toEqual(NOWHERE);
     expect(await announced(session, 'gamma')).toEqual(both());
   }, SLOW);
 });
@@ -204,10 +224,13 @@ describe('endpoints of a module the server boots with', () => {
 
     // The contested route: `aaa_beta` sorts before `beta_items`, and the answer still comes from beta's object.
     expect((await session.server.apiAs(session.admin, 'POST', '/data/beta_item', { name: 'from beta' })).status).toBe(201);
-    await install(session, ADDON);
+    // Neither of its two that need no sign-in is served, so the install lists none.
+    expect(await install(session, ADDON)).toBeUndefined();
+    expect(await kept(session, ADDON.id)).toBeUndefined();
     const contested = async () => {
       expect(await (await session.server.apiAs(session.admin, 'GET', '/apps/beta/items')).text()).toContain('from beta');
       expect(await asAdmin(session, 'beta/extras')).toBe('200');
+      expect(await asAdmin(session, 'beta/unmetered')).toBe(NOT_FOUND);
       expect(await announced(session, 'beta')).toEqual(both('beta_extras', ...names));
     };
     await contested();

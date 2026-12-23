@@ -169,6 +169,22 @@ function printPendingSuggestions(pendingSuggestions: unknown): void {
 }
 
 /**
+ * [#43415] The addresses the installed app opens to callers who are not signed
+ * in, as the managed install-local answer names them (`openAddresses`): one
+ * notice, one line per address, and `new` on each an upgrade added.
+ *
+ * Printed from the answer only: an answer without the list (the app opens none,
+ * or a runtime that predates the key) prints nothing.
+ */
+function printOpenAddresses(openAddresses: unknown): void {
+  const open: Array<{ method?: unknown; path?: unknown; new?: unknown }> = Array.isArray(openAddresses) ? openAddresses : [];
+  if (open.length === 0) return;
+  console.log('');
+  printInfo(`This app opens ${open.length} ${open.length === 1 ? 'address' : 'addresses'} that anyone can call without signing in:`);
+  for (const address of open) console.log(`    ${String(address.method)} ${String(address.path)}${address.new === true ? '  (new)' : ''}`);
+}
+
+/**
  * The managed install answer's `advisories`: each stored computed field whose
  * existing rows the install or upgrade filled (`stored-expression-filled`,
  * `info`) or did not finish filling (`stored-expression-fill-incomplete`,
@@ -713,6 +729,7 @@ export default class PackageInstall extends Command {
       printWithheldMaps(data.withheldMaps);
       printInstallAdvisories(data.advisories);
       printPendingSuggestions(data.pendingSuggestions);
+      printOpenAddresses(data.openAddresses);
       console.log('');
       // #6721: the cache directory is quoted from the RESPONSE, never from a
       // literal or a locally-resolved constant. The directory lives on the
