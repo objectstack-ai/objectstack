@@ -2,7 +2,9 @@
 
 /**
  * A late outcome of an approval does not change a record that a newer approval
- * has closed (ADR-0019 R2, R8).
+ * has closed (ADR-0019 R2, R8). Beside a newer approval that is not over it
+ * waits, and the record stays held (ADR-0162 D5); one that ended with no
+ * decision does not count.
  *
  * The real kernel, engine, automation service and approval nodes, over a file
  * SQLite.
@@ -18,6 +20,7 @@ import { SqlDriver } from '@objectstack/driver-sql';
 import { AutomationServicePlugin, type AutomationEngine } from '@objectstack/service-automation';
 import { ApprovalService, RECONCILER_AGE_BOUND_MS } from './approval-service.js';
 import { registerApprovalNode } from './approval-node.js';
+import { bindApprovalLockHook } from './lifecycle-hooks.js';
 import { SysApprovalRequest } from './sys-approval-request.object.js';
 import { SysApprovalAction } from './sys-approval-action.object.js';
 import { SysApprovalApprover } from './sys-approval-approver.object.js';
@@ -50,22 +53,38 @@ const MEMO = {
 };
 /** Closes on its approval's outcome. */
 const INVOICE = { ...MEMO, name: 'crm_invoice', label: 'Invoice', closedStates: { approval_status: ['approved', 'rejected'] } };
+/** The two again, with a status field that cannot take `recalled`. */
+const [PLAIN_MEMO, PLAIN_INVOICE] = [MEMO, INVOICE].map((def) => ({
+  ...def, name: `${def.name}_plain`,
+  fields: { ...def.fields, approval_status: { ...def.fields.approval_status, options: def.fields.approval_status.options.filter((o) => o.value !== 'recalled') } },
+}));
 
 const edge = (source: string, target: string, label?: string, type?: string) =>
   ({ id: `${source}_${target}`, source, target, ...(label ? { label } : {}), ...(type ? { type } : {}) });
-const step = (id: string, approvalStatusField?: string) => ({
+const step = (id: string, approvalStatusField?: string, more: Record<string, unknown> = {}) => ({
   id, type: 'approval', label: id,
-  config: { approvers: [{ type: 'user', value: 'ann' }], behavior: 'first_response', ...(approvalStatusField ? { approvalStatusField } : {}) },
+  config: { approvers: [{ type: 'user', value: 'ann' }], behavior: 'first_response', ...(approvalStatusField ? { approvalStatusField } : {}), ...more },
 });
 const flow = (name: string, nodes: unknown[], edges: unknown[]) => ({
   name, label: name, type: 'autolaunched',
   nodes: [{ id: 'start', type: 'start', label: 'Start' }, ...nodes, { id: 'end', type: 'end', label: 'End' }], edges,
 });
+const decided = (id: string) => [edge('start', id), edge(id, 'end', 'approve'), { ...edge(id, 'end', 'reject'), id: `${id}_reject` }];
+const REVISE = { id: 'revise', type: 'approval_revise', label: 'Revise' };
 const FLOWS = [
-  flow('two_steps', [step('first', 'approval_status'), { id: 'stop', type: 'stop', label: 'Stop' }, step('second', 'approval_status')], [
+  flow('one_step_keep', [step('only', 'approval_status', { restorePriorValues: false })], decided('only')),
+  ...[['revisable', true], ['revisable_keep', false]].map(([name, restorePriorValues]) => flow(name as string, [step('only', 'approval_status', { restorePriorValues }), REVISE], [
+    ...decided('only'), edge('only', 'revise', 'revise'), edge('revise', 'only', 'resubmit', 'back'),
+  ])),
+  flow('two_waiting', [step('first', 'approval_status'), { id: 'hold', type: 'hold', label: 'Hold' }, step('second', 'approval_status'), REVISE], [
+    edge('start', 'first'), edge('first', 'hold', 'approve'), { ...edge('first', 'end', 'reject'), id: 'first_reject' }, edge('hold', 'second'),
+    edge('second', 'end', 'approve'), { ...edge('second', 'end', 'reject'), id: 'second_reject' },
+    edge('second', 'revise', 'revise'), edge('revise', 'second', 'resubmit', 'back'),
+  ]),
+  ...[['two_steps', 'approval_status'], ['two_steps_no_field', undefined]].map(([name, field]) => flow(name!, [step('first', field), { id: 'stop', type: 'stop', label: 'Stop' }, step('second', field)], [
     edge('start', 'first'), edge('first', 'stop', 'approve'), { ...edge('first', 'end', 'reject'), id: 'first_reject' }, edge('stop', 'second'),
     edge('second', 'end', 'approve'), { ...edge('second', 'end', 'reject'), id: 'second_reject' },
-  ]),
+  ])),
   ...[['one_step', 'approval_status'], ['one_step_no_field', undefined]].map(([name, field]) => flow(name!, [step('only', field)], [
     edge('start', 'only'), edge('only', 'end', 'approve'), { ...edge('only', 'end', 'reject'), id: 'only_reject' },
   ])),
@@ -77,6 +96,10 @@ let ql: ObjectQL;
 let automation: AutomationEngine;
 let svc: ApprovalService;
 let records = 0;
+const notices: any[] = [];
+const logged: string[] = [];
+/** The app refuses that a request opens. */
+let refuseOpening = false;
 
 beforeAll(async () => {
   dir = mkdtempSync(join(tmpdir(), 'approval-late-outcome-'));
@@ -91,7 +114,7 @@ beforeAll(async () => {
   });
   await driver.connect();
   ql.registerDriver(driver, true);
-  for (const def of [MEMO, INVOICE, SysApprovalRequest, SysApprovalAction, SysApprovalApprover, SysApprovalDelegation, SysApprovalToken]) {
+  for (const def of [MEMO, INVOICE, PLAIN_MEMO, PLAIN_INVOICE, SysApprovalRequest, SysApprovalAction, SysApprovalApprover, SysApprovalDelegation, SysApprovalToken]) {
     ql.registry.registerObject(def as any, 'approvals-test', 'approvals-test');
   }
   for (const { def, owner } of DIRECTORY) ql.registry.registerObject(def as any, owner);
@@ -102,16 +125,25 @@ beforeAll(async () => {
     await ql.insert('sys_member', { id: `mem_${id}`, user_id: id, organization_id: ORG, role: 'member' }, { context: SYS });
   }
 
-  const logger: any = { debug() {}, info() {}, warn() {}, error() {} };
+  const log = (message: string) => { logged.push(message); };
+  const logger: any = { debug() {}, info: log, warn: log, error: log };
   svc = new ApprovalService({ engine: ql as any, logger });
   svc.noteSweepClockScheduled();
-  svc.attachMessaging({ emit: async () => {} } as any);
+  svc.attachMessaging({ emit: async (notice: any) => { notices.push(notice); } } as any);
   svc.attachAutomation(automation as any);
   registerApprovalNode(automation as any, svc, logger);
   (automation as any).registerNodeExecutor({
     type: 'stop', descriptor: { type: 'stop', supportsPause: false },
     async execute() { throw new Error('the node failed'); },
   });
+  (automation as any).registerNodeExecutor({
+    type: 'hold', descriptor: { type: 'hold', supportsPause: true, resumeAuthority: 'any' },
+    async execute() { return { success: true, suspend: true, correlation: 'hold' }; },
+  });
+  bindApprovalLockHook(ql as any, logger);
+  ql.registerHook('beforeUpdate', async (ctx: any) => {
+    if (refuseOpening && ctx.input?.data?.approval_status === 'pending') throw new Error('the app refuses it');
+  }, { packageId: 'approvals-test' } as any);
   for (const f of FLOWS) automation.registerFlow(f.name, f as any);
 }, 60_000);
 
@@ -140,6 +172,13 @@ async function withoutDoor(fn: () => Promise<void>): Promise<void> {
   const judge = (svc as any).judgeApprovalAfterDoor;
   (svc as any).judgeApprovalAfterDoor = async () => 'undetermined';
   try { await fn(); } finally { (svc as any).judgeApprovalAfterDoor = judge; }
+}
+
+/** Run `fn` and leave the approvals that waited for its end to the reconciler. */
+async function withoutWaiting(fn: () => Promise<void>): Promise<void> {
+  const judge = (svc as any).judgeWaitingApprovals;
+  (svc as any).judgeWaitingApprovals = async () => undefined;
+  try { await fn(); } finally { (svc as any).judgeWaitingApprovals = judge; }
 }
 
 const DOORS = [
@@ -175,7 +214,7 @@ describe.each(DOORS)('a late outcome of an approval on $object', ({ object, aban
 
   it.each([['its values changed', 900], ['its values are the same', 500]])('does not change a record that a newer approval has closed as approved, %s', async (_values, amount) => {
     const id = await outcomeDue();
-    await approved('one_step', object, id, amount);
+    await withoutWaiting(() => approved('one_step', object, id, amount));
     expect(await recordOf(object, id)).toMatchObject({ approval_status: 'approved', amount });
 
     await abandon(id);
@@ -186,7 +225,7 @@ describe.each(DOORS)('a late outcome of an approval on $object', ({ object, aban
 
   it('writes its status field, and no value, where the newer approval has none', async () => {
     const id = await outcomeDue();
-    await approved('one_step_no_field', object, id, 500);
+    await withoutWaiting(() => approved('one_step_no_field', object, id, 500));
 
     await abandon(id);
 
@@ -195,7 +234,7 @@ describe.each(DOORS)('a late outcome of an approval on $object', ({ object, aban
 
   it('leaves the status of a newer approval that was rejected, and puts the values back', async () => {
     const id = await outcomeDue();
-    await approved('one_step', object, id, 500, 'reject');
+    await withoutWaiting(() => approved('one_step', object, id, 500, 'reject'));
     expect(await recordOf(object, id)).toMatchObject({ approval_status: 'rejected', amount: 500 });
 
     await abandon(id);
@@ -212,35 +251,432 @@ describe.each(DOORS)('a late outcome of an approval on $object', ({ object, aban
   });
 });
 
-describe('a late outcome of an approval that was approved', () => {
+const requestOf = async (id: string, status: string) => (await requestsOn(id)).find((r) => r.status === status);
+const marks = async (id: string) => (await requestsOn(id)).map((r) => r.unjudged_since != null);
+const edit = (object: string, id: string, amount: number) =>
+  ql.update(object, { id, amount }, { context: as('owner') }).then(() => 'written', () => 'refused');
+const judged = async () => (await svc.reconcileMarkedApprovals()).judged;
+const lastLine = async (request: string) =>
+  (await ql.find('sys_approval_action', { where: { request_id: request }, orderBy: [{ field: 'created_at', order: 'asc' }], context: SYS }) as any[]).at(-1)?.comment;
+async function record(object: string): Promise<string> {
+  const id = `${object}_${++records}`;
+  await ql.insert(object, { id, name: id, amount: 100, organization_id: ORG }, { context: { ...SYS, tenantId: ORG } as any });
+  return id;
+}
+const recall = (request: any) => svc.recall(request.id, { actorId: 'owner' }, as('owner'));
+const sendBack = (request: any) => svc.sendBack(request.id, { actorId: 'ann' } as any, as('ann'));
+
+/** How a newer approval at 900 ends with no decision. `before` runs while it is open. */
+const NO_DECISION: Record<string, (object: string, id: string, before: () => Promise<void>) => Promise<void>> = {
+  recalled: async (object, id, before) => {
+    await approved('one_step', object, id, 900, null);
+    await before();
+    await recall(await requestOf(id, 'pending'));
+  },
+  'recalled after it was sent back': async (object, id, before) => {
+    await approved('revisable', object, id, 900, null);
+    const request = await requestOf(id, 'pending');
+    await sendBack(request);
+    await before();
+    await recall(request);
+  },
+  'released by the sweep': async (object, id, before) => {
+    await approved('one_step', object, id, 900, null);
+    await before();
+    const request = await requestOf(id, 'pending');
+    await automation.cancelRun(request.flow_run_id, 'an operator').catch(() => undefined);
+    await svc.releaseDeadRunRequests();
+    expect((await requestsOn(id)).map((r) => r.status)).toContain('recalled');
+  },
+  'released once an operator cancelled its run, after it was sent back': async (object, id, before) => {
+    await approved('revisable', object, id, 900, null);
+    const request = await requestOf(id, 'pending');
+    await sendBack(request);
+    await before();
+    await automation.cancelRun(request.flow_run_id, 'an operator');
+    await svc.releaseDeadRunRequests();
+  },
+  'abandoned between two steps': async (object, id, before) => {
+    await withoutDoor(() => approved('two_steps', object, id, 900));
+    await before();
+    const newest = (await requestsOn(id)).at(-1);
+    await (svc as any).judgeApprovalAfterDoor(newest, 'the test');
+  },
+};
+
+describe.each(['crm_invoice', 'crm_invoice_plain'])('a late outcome of an approval on %s that was approved', (object) => {
   async function outcomeStillDue(): Promise<string> {
-    const id = `late_${++records}`;
-    await ql.insert('crm_invoice', { id, name: id, amount: 100, organization_id: ORG }, { context: { ...SYS, tenantId: ORG } as any });
-    await withoutDoor(() => approved('one_step', 'crm_invoice', id, 500));
-    expect(await recordOf('crm_invoice', id)).toMatchObject({ approval_status: 'pending' });
+    const id = await record(object);
+    await withoutDoor(() => approved('one_step', object, id, 500));
+    expect(await recordOf(object, id)).toMatchObject({ approval_status: 'pending' });
     return id;
   }
 
-  it.each([['pending', null], ['rejected', 'reject' as const]])('does not change the record of a newer approval that is %s', async (status, decision) => {
+  it.each(Object.keys(NO_DECISION))('waits for a newer approval that is not over, and lands once that one is %s', async (how) => {
     const id = await outcomeStillDue();
-    await approved('one_step', 'crm_invoice', id, 900, decision);
-    const before = await recordOf('crm_invoice', id);
-    expect(before).toMatchObject({ approval_status: status });
 
-    expect((await svc.reconcileMarkedApprovals()).judged).toEqual({ finished: 1 });
+    await NO_DECISION[how](object, id, async () => {
+      const before = await recordOf(object, id);
+      expect(await (svc as any).judgeApprovalAfterDoor((await requestsOn(id))[0], 'the test')).toBe('in_progress');
+      expect(await recordOf(object, id)).toEqual(before);
+      expect((await marks(id))[0]).toBe(true);
+      expect(await edit(object, id, 950)).toBe('refused');
+    });
 
-    expect(await recordOf('crm_invoice', id)).toEqual(before);
+    expect(await recordOf(object, id)).toMatchObject({ approval_status: 'approved', amount: 500 });
+    expect(await marks(id)).not.toContain(true);
     expect((await svc.reconcileMarkedApprovals()).scanned).toBe(0);
+  });
+
+  it.each(Object.keys(NO_DECISION))('holds the record until it lands, where the reconciler judges it after a newer approval that is %s', async (how) => {
+    const id = await outcomeStillDue();
+    await withoutWaiting(() => NO_DECISION[how](object, id, async () => undefined));
+    expect((await marks(id))[0]).toBe(true);
+    expect(await edit(object, id, 950)).toBe('refused');
+
+    expect(await judged()).toEqual({ finished: 1 });
+
+    expect(await recordOf(object, id)).toMatchObject({ approval_status: 'approved', amount: 500 });
+  });
+
+  it('lands beside a newer approval that could not open', async () => {
+    const id = await outcomeStillDue();
+    refuseOpening = true;
+    try { await approved('one_step', object, id, 500, null); } finally { refuseOpening = false; }
+    expect((await requestsOn(id)).map((r) => r.status)).toEqual(['approved', 'cancelled']);
+
+    await svc.reconcileMarkedApprovals();
+
+    expect(await recordOf(object, id)).toMatchObject({ approval_status: 'approved', amount: 500 });
+    expect(await marks(id)).toEqual([false, false]);
+  });
+
+  it('waits for the newest of three, whichever ends first', async () => {
+    const id = await outcomeStillDue();
+    await approved('revisable', object, id, 900, null);
+    const second = await requestOf(id, 'pending');
+    await sendBack(second);
+    await approved('one_step', object, id, 1300, null);
+    await recall(second);
+    expect(await recordOf(object, id)).toMatchObject({ amount: 1300 });
+    expect(await marks(id)).toEqual([true, false, false]);
+
+    await recall(await requestOf(id, 'pending'));
+
+    expect(await recordOf(object, id)).toMatchObject({ approval_status: 'approved', amount: 500 });
+  });
+
+  it.each([['approved', 'approve', 900], ['rejected', 'reject', 500]] as const)('leaves the record to a newer approval that is %s', async (status, decision, amount) => {
+    const id = await outcomeStillDue();
+    await approved('one_step', object, id, 900, null);
+    await svc.reconcileMarkedApprovals();
+    const [older, newer] = await requestsOn(id);
+    notices.length = 0;
+
+    await svc.decide(newer.id, { decision, actorId: 'ann', comment: 'read' }, as('ann'));
+
+    expect(await recordOf(object, id)).toMatchObject({ approval_status: status, amount });
+    expect(await marks(id)).toEqual([false, false]);
+    expect(await lastLine(older.id)).toBe(
+      `The approval's outcome 'approved' was not written on the record: the request '${newer.id}' of another approval was decided on the record since.`,
+    );
+    const told = notices.filter((n) => n.topic === 'approval.abandoned' && n.source.id === older.id);
+    expect(told.flatMap((n) => n.audience).sort()).toEqual(['ann', 'owner']);
+    expect(JSON.stringify(told)).toContain('because another approval was decided on it since');
+  });
+
+  it('lands once a step of a newer approval that has no status field is refused', async () => {
+    const id = await outcomeStillDue();
+    await withoutDoor(() => approved('two_steps_no_field', object, id, 900));
+    const newer = (await requestsOn(id)).at(-1);
+    expect(await marks(id)).toEqual([true, true]);
+
+    expect(await svc.abandonAtRefusedStep({ runId: newer.flow_run_id, nodeId: 'second', object, recordId: id, runStatus: 'failed' })).toBe('abandoned');
+
+    expect(await recordOf(object, id)).toMatchObject({ approval_status: 'approved', amount: 500 });
+    expect((await marks(id))[0]).toBe(false);
   });
 
   it('is written where the newer approval has no status field, and where there is none', async () => {
     for (const newer of ['one_step_no_field', undefined]) {
       const id = await outcomeStillDue();
-      if (newer) await approved(newer, 'crm_invoice', id, 900, 'reject');
+      if (newer) await approved(newer, object, id, 900, 'reject');
 
       await svc.reconcileMarkedApprovals();
 
-      expect(await recordOf('crm_invoice', id)).toMatchObject({ approval_status: 'approved' });
+      expect(await recordOf(object, id)).toMatchObject({ approval_status: 'approved' });
     }
+  });
+
+  describe('beside a change that no approval approved', () => {
+    /** The newer approval's own change stays on the record as it is recalled. */
+    async function keptChange(amount: number, between?: (id: string) => Promise<void>): Promise<string> {
+      const id = await outcomeStillDue();
+      await approved('one_step_keep', object, id, amount, null);
+      await between?.(id);
+      notices.length = 0;
+      await recall(await requestOf(id, 'pending'));
+      return id;
+    }
+
+    it('is not written: the request says why, its submitter and who decided it are told, and the record is open', async () => {
+      const id = await keptChange(900);
+
+      const after = await recordOf(object, id);
+      expect(after.amount).toBe(900);
+      expect(['recalled', 'draft']).toContain(after.approval_status);
+      const [older, newer] = await requestsOn(id);
+      expect(older.status).toBe('approved');
+      expect(await lastLine(older.id)).toBe(
+        `The approval's outcome 'approved' was not written on the record: the record still holds a change of the request '${newer.id}' of another approval, which ended without approving it.`,
+      );
+      const told = notices.filter((n) => n.topic === 'approval.abandoned');
+      expect(told.flatMap((n) => n.audience).sort()).toEqual(['ann', 'owner']);
+      expect(JSON.stringify(told)).toContain('may hold a change that was not approved');
+      expect(await marks(id)).toEqual([false, false]);
+      expect(await edit(object, id, 950)).toBe('written');
+    });
+
+    it('is written where the change equals what it approved', async () => {
+      const id = await keptChange(500);
+      expect(await recordOf(object, id)).toMatchObject({ approval_status: 'approved', amount: 500 });
+    });
+
+    it('is not written where the newer approval recorded no prior values', async () => {
+      const id = await keptChange(900, async (on) => {
+        const newer = (await requestsOn(on)).at(-1);
+        await ql.update('sys_approval_request', { id: newer.id, prior_values_json: null }, { context: SYS });
+      });
+      expect((await recordOf(object, id)).approval_status).not.toBe('approved');
+      const [older, newer] = await requestsOn(id);
+      expect(await lastLine(older.id)).toBe(
+        `The approval's outcome 'approved' was not written on the record: what the request '${newer.id}' of another approval changed on the record could not be read.`,
+      );
+    });
+
+    it('is not written where the newer approval could not open and its save stayed', async () => {
+      const id = await outcomeStillDue();
+      refuseOpening = true;
+      try { await approved('one_step', object, id, 900, null); } finally { refuseOpening = false; }
+
+      await svc.reconcileMarkedApprovals();
+
+      const after = await recordOf(object, id);
+      expect(after.amount).toBe(900);
+      expect(['recalled', 'draft']).toContain(after.approval_status);
+    });
+
+    it('is not written where an approval that opened first was submitted again on the first values since', async () => {
+      const id = await record(object);
+      await approved('revisable_keep', object, id, 300, null);
+      const first = await requestOf(id, 'pending');
+      await sendBack(first);
+      await withoutDoor(() => approved('one_step', object, id, 500));
+      await ql.update(object, { id, amount: 100 }, { context: SYS });
+      await svc.resubmit(first.id, { actorId: 'owner' } as any, as('owner'));
+
+      await recall(await requestOf(id, 'pending'));
+
+      const after = await recordOf(object, id);
+      expect(after.amount).toBe(100);
+      expect(['recalled', 'draft']).toContain(after.approval_status);
+      expect(await marks(id)).not.toContain(true);
+    });
+
+    it.each([['written', 500], ['not written', 900]])('its flow stopped after its last step: the administrators read that it was %s', async (how, amount) => {
+      const id = await outcomeStillDue();
+      const [older] = await requestsOn(id);
+      const [read, admins] = [automation.getRun, (svc as any).holders.organizationAdministrators];
+      (automation as any).getRun = async (run: string, options?: any) => (run === older.flow_run_id ? null : read.call(automation, run, options));
+      (svc as any).holders.organizationAdministrators = async () => ({ ids: ['org_admin'] });
+      const past = new Date(Date.now() - 2 * RECONCILER_AGE_BOUND_MS).toISOString();
+      try {
+        await svc.reconcileMarkedApprovals();
+        await ql.update('sys_approval_request', { id: older.id, unjudged_since: past }, { context: SYS });
+        await approved('one_step_keep', object, id, amount, null);
+        await recall(await requestOf(id, 'pending'));
+        notices.length = 0;
+        logged.length = 0;
+        await svc.reconcileMarkedApprovals();
+      } finally {
+        (automation as any).getRun = read;
+        (svc as any).holders.organizationAdministrators = admins;
+      }
+      expect(await recordOf(object, id)).toMatchObject(how === 'written' ? { approval_status: 'approved', amount } : { amount });
+      const told = JSON.stringify(notices.find((n) => n.topic === 'approval.flow_not_continued'));
+      expect(told).toContain(how === 'written' ? 'the decision was written' : 'the decision was not written on the record');
+      expect(logged.some((l) => l.includes(`its outcome was ${how === 'written' ? 'written, but' : 'not written on the record, but'}`))).toBe(true);
+    });
+
+    it('tells a person who both submitted and decided it once, and nobody for a decision no person made', async () => {
+      const id = await outcomeStillDue();
+      const [older] = await requestsOn(id);
+      await ql.update('sys_approval_request', { id: older.id, submitter_id: 'ann' }, { context: SYS });
+      const [row] = await ql.find('sys_approval_action', { where: { request_id: older.id, action: 'approve' }, context: SYS }) as any[];
+      await ql.insert('sys_approval_action', { ...row, id: `${row.id}_auto`, actor_id: null }, { context: SYS });
+      await approved('one_step_keep', object, id, 900, null);
+      notices.length = 0;
+
+      await recall(await requestOf(id, 'pending'));
+
+      expect(notices.filter((n) => n.topic === 'approval.abandoned').flatMap((n) => n.audience)).toEqual(['ann']);
+    });
+
+    it('is written where a newer approval brought the values it was decided on back', async () => {
+      const id = await outcomeStillDue();
+      await withoutWaiting(() => approved('one_step_no_field', object, id, 900));
+      await approved('one_step_keep', object, id, 500, null);
+
+      await recall(await requestOf(id, 'pending'));
+
+      expect(await recordOf(object, id)).toMatchObject({ approval_status: 'approved', amount: 500 });
+    });
+
+    it('is written where a later approval approved the change', async () => {
+      const id = await outcomeStillDue();
+      await approved('one_step_keep', object, id, 900, null);
+      await withoutWaiting(async () => { await recall(await requestOf(id, 'pending')); });
+      await approved('one_step_no_field', object, id, 900);
+
+      await svc.reconcileMarkedApprovals();
+
+      expect(await recordOf(object, id)).toMatchObject({ approval_status: 'approved', amount: 900 });
+    });
+  });
+});
+
+describe.each(['crm_invoice', 'crm_invoice_plain'])('an approval on %s abandoned beside a newer one', (object) => {
+  it('leaves the record to it, and says so', async () => {
+    const id = await record(object);
+    await withoutDoor(() => approved('two_steps', object, id, 500));
+    await approved('one_step', object, id, 900, null);
+    const before = await recordOf(object, id);
+    const [older, newer] = await requestsOn(id);
+    notices.length = 0;
+
+    await (svc as any).judgeApprovalAfterDoor(older, 'the test');
+
+    expect(await recordOf(object, id)).toEqual(before);
+    expect(await marks(id)).toEqual([false, false]);
+    const told = JSON.stringify(notices.find((n) => n.topic === 'approval.abandoned'));
+    expect(told).toContain('its status was left to that one');
+    expect(told).not.toContain('Submit it again');
+
+    await svc.decide(newer.id, { decision: 'approve', actorId: 'ann' }, as('ann'));
+    expect(await recordOf(object, id)).toMatchObject({ approval_status: 'approved', amount: 900 });
+    expect(await edit(object, id, 950)).toBe('refused');
+  });
+
+  it.each([['before', true], ['after', false]])('leaves nothing on the record where the newer one is recalled %s it is judged', async (_when, recalledFirst) => {
+    const id = await record(object);
+    await withoutDoor(() => approved('two_steps', object, id, 500));
+    await approved('one_step', object, id, 900, null);
+    if (!recalledFirst) await (svc as any).judgeApprovalAfterDoor((await requestsOn(id))[0], 'the test');
+
+    await recall(await requestOf(id, 'pending'));
+
+    const after = await recordOf(object, id);
+    expect(after.amount).toBe(100);
+    expect(after.approval_status).toBe(object === 'crm_invoice' ? 'recalled' : 'draft');
+    expect(await marks(id)).toEqual([false, false]);
+  });
+});
+
+describe.each(['crm_memo', 'crm_memo_plain'])('on %s, which closes on nothing', (object) => {
+  const abandonedValue = object === 'crm_memo' ? 'recalled' : 'draft';
+
+  it.each([['the newer one', true], ['the older one', false]])('two approvals recalled, %s first: the status does not stay with either', async (_which, newerFirst) => {
+    const id = await record(object);
+    await approved('revisable', object, id, 500, null);
+    const older = await requestOf(id, 'pending');
+    await sendBack(older);
+    await approved('one_step', object, id, 900, null);
+    const newer = await requestOf(id, 'pending');
+
+    for (const request of newerFirst ? [newer, older] : [older, newer]) await recall(request);
+
+    expect(await recordOf(object, id)).toMatchObject({ approval_status: abandonedValue, amount: 100 });
+  });
+
+  it.each(([['approve', 'approved'], ['reject', 'rejected']] as const).flatMap(([decision, status]) => [[status, decision, true], [status, decision, false]] as const))('an approval that was %s between two others keeps its status once both are recalled (%s, the older first: %s)', async (status, decision, olderFirst) => {
+    const id = await record(object);
+    await approved('revisable', object, id, 500, null);
+    const older = await requestOf(id, 'pending');
+    await sendBack(older);
+    await approved('one_step', object, id, 900, decision);
+    await approved('one_step', object, id, 1300, null);
+    const newer = await requestOf(id, 'pending');
+
+    for (const request of olderFirst ? [older, newer] : [newer, older]) await recall(request);
+
+    expect((await recordOf(object, id)).approval_status).toBe(object === 'crm_memo' ? 'recalled' : status);
+  });
+
+  it('the newest of three is recalled after the oldest: the status is the one of the approval still sent back', async () => {
+    const id = await record(object);
+    const sentBack: any[] = [];
+    for (const amount of [500, 900]) {
+      await approved('revisable', object, id, amount, null);
+      sentBack.push(await requestOf(id, 'pending'));
+      await sendBack(sentBack.at(-1));
+    }
+    await approved('one_step', object, id, 1300, null);
+    await recall(sentBack[0]);
+
+    await recall(await requestOf(id, 'pending'));
+
+    expect((await recordOf(object, id)).approval_status).toBe(object === 'crm_memo' ? 'recalled' : 'returned');
+  });
+
+  it('a step refused after a newer approval was recalled: the approved status of its first step does not stay', async () => {
+    const id = await record(object);
+    await approved('two_steps', object, id, 500);
+    await approved('one_step', object, id, 900, null);
+    await recall(await requestOf(id, 'pending'));
+    const [older] = await requestsOn(id);
+
+    expect(await svc.abandonAtRefusedStep({ runId: older.flow_run_id, nodeId: 'second', object, recordId: id, runStatus: 'failed' })).toBe('abandoned');
+
+    expect(await recordOf(object, id)).toMatchObject({ approval_status: abandonedValue, amount: 100 });
+  });
+
+  it('an approval is approved while a newer one is sent back, and that one is then recalled', async () => {
+    const id = await record(object);
+    await approved('two_waiting', object, id, 500);
+    const [first] = await requestsOn(id);
+    await approved('revisable', object, id, 900, null);
+    const newer = await requestOf(id, 'pending');
+    await sendBack(newer);
+    await automation.resume(first.flow_run_id, {} as any);
+    const second = await requestOf(id, 'pending');
+    await svc.decide(second.id, { decision: 'approve', actorId: 'ann' }, as('ann'));
+    expect(await recordOf(object, id)).toMatchObject({ approval_status: 'approved', amount: 900 });
+
+    await recall(newer);
+
+    expect(await recordOf(object, id)).toMatchObject({ approval_status: 'approved', amount: 900 });
+  });
+
+  it('a newer approval recalled after an older one was approved: the values are the approved ones', async () => {
+    const id = await record(object);
+    await approved('one_step', object, id, 500);
+    await approved('one_step', object, id, 900, null);
+
+    await recall(await requestOf(id, 'pending'));
+
+    // The field shows the newest request, or what it held as that one was submitted.
+    expect(await recordOf(object, id)).toMatchObject({ approval_status: object === 'crm_memo' ? 'recalled' : 'approved', amount: 500 });
+  });
+
+  it.each([['open', null, 'the record', 900], ['approved', 'approve', 'its status', 900]] as const)('a step refused beside a newer approval that is %s: its line says what was left to that one', async (_state, decision, what, amount) => {
+    const id = await record(object);
+    await approved('two_steps', object, id, 500);
+    await approved('one_step', object, id, 900, decision);
+    const [older] = await requestsOn(id);
+
+    await svc.abandonAtRefusedStep({ runId: older.flow_run_id, nodeId: 'second', object, recordId: id, runStatus: 'failed' });
+
+    expect(await recordOf(object, id)).toMatchObject({ approval_status: decision ? 'approved' : 'pending', amount });
+    expect(await lastLine(older.id)).toContain(`the approval was abandoned and ${what} left to the approval opened on it since`);
   });
 });
