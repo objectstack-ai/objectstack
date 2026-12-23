@@ -64,6 +64,7 @@ import {
   type MeasureRecombine,
   type RecombinableMethod,
 } from './cross-object-rebucket.js';
+import { keyedAsGiven } from './related-record-key.js';
 // [#21000] The ONE verdict on a cube measure's `type`, shared with
 // `NativeSQLStrategy` so the two paths accept and refuse the same set — it
 // replaces the custom-SQL partition both used to key on, retired from the
@@ -2127,7 +2128,7 @@ export class ObjectQLStrategy implements AnalyticsStrategy {
     for (const r of rows) {
       if (r.id != null) map.set(r.id, r[attr]);
     }
-    return map;
+    return keyedAsGiven(fkValues, map);
   }
 
   /**

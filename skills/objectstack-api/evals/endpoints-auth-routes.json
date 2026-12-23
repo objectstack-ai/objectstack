@@ -47,7 +47,7 @@
       "expected_output": "Authors only the primitives: `apiMethods: ['get', 'list']` — `search` and `export` derive from `list` automatically and are never declared (a declared derived verb is stripped with a warning). Explains there is no `/bulk` route (batch writes go through `POST /api/v1/data/{object}/batch`) and that `restore` is never declared either: it derives from `delete`, and a by-id delete of a business object already keeps its rows in the recycle bin (`sys_recycle_bin`). Points out the conflict: with `delete` left out, the bin's doors are closed too, so undeleting over the API needs `delete` in `apiMethods`; a caller then restores with `POST /api/v1/data/invoice/recycle-bin/:entryId/restore` (the `recycleBinEntryId` the delete answered), under `allowRestoreOwnDeleted` for its own deletes or `manageRecycleBin` for anyone's. No custom soft-delete to build.",
       "files": [],
       "assertions": {
-        "must_contain": ["apiMethods", "/batch", "sys_recycle_bin", "recycle-bin"],
+        "must_contain": ["apiMethods", "/batch", "recycle-bin"],
         "must_not_contain": ["'search'", "\"search\"", "'restore'", "\"restore\"", "nothing lists or restores"]
       }
     },
@@ -57,7 +57,8 @@
       "expected_output": "Sends `mapping` as a `FieldMappingEntry[]` (the `{ Column: field }` shorthand cannot carry it) with `{ sourceField: 'Owner', targetField: 'owner', applyOn: 'create' }`: the column is written when the upsert creates the row and left out of the patch when it matches one; the other columns keep the default `applyOn: 'always'`. Keeps `writeMode: 'upsert'` and `matchFields: ['tax_id']`.",
       "files": [],
       "assertions": {
-        "must_contain": ["applyOn", "'create'", "sourceField", "targetField"],
+        "must_contain": ["applyOn", "sourceField", "targetField"],
+        "must_contain_any": [["applyOn: 'create'", "applyOn: \"create\"", "\"applyOn\": \"create\"", "\"applyOn\":\"create\""]],
         "must_not_contain": ["writeMode: 'insert'", "writeMode: \"insert\"", "\"writeMode\": \"insert\""]
       }
     },

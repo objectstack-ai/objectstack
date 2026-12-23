@@ -346,6 +346,20 @@ describe('formatDateBucket', () => {
 });
 
 describe('pickDisplayField', () => {
+  // The console searches a list of these labels by the same field; its test
+  // holds this same table (`DashboardFilterBar.optionsSearch-42822.test.tsx`,
+  // `ui/packages/plugin-dashboard/src/__tests__/`).
+  it.each<[string, { nameField?: string; fields: Record<string, FieldMetaLite & { system?: boolean }> }, string]>([
+    ['the declared title', { nameField: 'code', fields: { name: { type: 'text' }, code: { type: 'text' } } }, 'code'],
+    ['a declared title the field map lacks', { nameField: 'ghost', fields: { amount: { type: 'number' }, code: { type: 'text' } } }, 'code'],
+    ['a name-ish field before the first text field', { fields: { code: { type: 'text' }, last_name: { type: 'text' } } }, 'last_name'],
+    ['never the injected queue column', { fields: { queue: { type: 'text', system: true }, code: { type: 'text' } } }, 'code'],
+    ['an author\'s own queue field', { fields: { queue: { type: 'text' }, amount: { type: 'number' } } }, 'queue'],
+    ['a conventional name no title is derived from', { fields: { amount: { type: 'number' }, name: { type: 'autonumber' } } }, 'name'],
+  ])('labels a record by %s', (_case, target, title) => {
+    expect(pickDisplayField(target.fields, target.nameField)).toBe(title);
+  });
+
   it('prefers name > title > label', () => {
     expect(pickDisplayField({ title: { type: 'text' }, name: { type: 'text' } })).toBe('name');
     expect(pickDisplayField({ label: { type: 'text' }, title: { type: 'text' } })).toBe('title');
@@ -361,13 +375,12 @@ describe('pickDisplayField', () => {
   // The target's declared title (ADR-0079 `nameField`) comes first.
   const ORDER_FIELDS: Record<string, FieldMetaLite> = {
     // The platform-injected ownership column: text, ahead of the title, null
-    // on every row — what the convention alone picks.
-    queue: { type: 'text' },
+    // on every row.
+    queue: { type: 'text', system: true } as FieldMetaLite,
     order_number: { type: 'autonumber' },
     amount: { type: 'number' },
   };
   it('reads the declared nameField before the convention (an autonumber title)', () => {
-    expect(pickDisplayField(ORDER_FIELDS)).toBe('queue');
     expect(pickDisplayField(ORDER_FIELDS, 'order_number')).toBe('order_number');
     // …over a `name` field too: the declaration names the record's title.
     expect(pickDisplayField({ name: { type: 'text' }, code: { type: 'text' } }, 'code')).toBe('code');
@@ -378,12 +391,13 @@ describe('pickDisplayField', () => {
     expect(pickDisplayField(fields, undefined)).toBe('name');
     expect(pickDisplayField(fields, '')).toBe('name');
   });
-  it('falls through to the convention when the nameField is not in the field map', () => {
-    expect(pickDisplayField(ORDER_FIELDS, 'ghost')).toBe('queue');
+  it('answers nothing when only the injected `queue` column is text', () => {
+    expect(pickDisplayField(ORDER_FIELDS)).toBeUndefined();
+    expect(pickDisplayField(ORDER_FIELDS, 'ghost')).toBeUndefined();
   });
-  it('falls through to the convention for a formula title: no column for the label read to group by', () => {
+  it('answers a formula title: it is what the record is called', () => {
     const fields = { first_name: { type: 'text' }, full_name: { type: 'formula' } };
-    expect(pickDisplayField(fields, 'full_name')).toBe('first_name');
+    expect(pickDisplayField(fields, 'full_name')).toBe('full_name');
   });
 });
 

@@ -16,6 +16,8 @@
  * title put back on `a.description`, every cell but the CONTROL goes RED.
  */
 
+// The code under test loads this on demand; loading it here keeps that out of a case's time limit.
+import '@objectstack/formula/eval-permissions';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
@@ -70,7 +72,7 @@ function renderPage(lang: Lang, value: ActivityItem[]) {
   feed.value = value;
   const i18n = createI18n({ defaultLanguage: lang, detectBrowserLanguage: false });
   expect(i18n.language).toBe(lang);
-  const el = <InboxPage dataSource={null} objects={[]} />;
+  const el = <InboxPage dataSource={null} />;
   return render(
     <MemoryRouter initialEntries={['/apps/crm/inbox/activity']}>
       <I18nProvider instance={i18n} persistLanguage={false}>

@@ -2428,6 +2428,17 @@ const ko = {
         sms: "SMS 초대",
         temporary: "일회용 비밀번호",
       },
+      notSavedTitle: "가져왔지만 행의 일부가 저장되지 않았습니다",
+      notSaved: {
+        fields: "필드",
+        positions: "직위",
+        manager: "관리자",
+        notAllowed: "변경 권한이 없습니다",
+        duplicate: "이미 사용 중인 값입니다",
+        notFound: "찾을 수 없습니다",
+        unreadable: "셀을 읽을 수 없습니다",
+      },
+      ignoredTitle: "저장되지 않은 열과 값이 있는 행 수",
     },
     ai: {
       pendingDrafts: {
@@ -2683,6 +2694,7 @@ const ko = {
       },
     },
     initializing: "콘솔을 여는 중…",
+    wakingEnvironment: "환경을 깨우는 중입니다. 처음 열 때는 30초 정도 걸릴 수 있습니다…",
     skipToContent: "본문으로 건너뛰기",
     breadcrumb: {
       system: "시스템",
@@ -2840,6 +2852,10 @@ const ko = {
     error: {
       connectionFailed: "서버에 연결할 수 없습니다",
       checkServer: "네트워크 연결을 확인하거나 백엔드가 실행 중인지 확인하세요.",
+      notAnswering: "{{seconds}}초 동안 기다렸지만 환경이 아직 응답하지 않습니다.",
+      notAnsweringStatus: "{{seconds}}초 동안 기다렸지만 환경이 아직 응답하지 않습니다(HTTP {{status}}).",
+      refusedStatus: "서버가 요청을 거부했습니다(HTTP {{status}}).",
+      unreadable: "서버의 응답을 읽을 수 없습니다.",
     },
     actions: {
       retry: "재시도",
@@ -3402,6 +3418,7 @@ const ko = {
       forcedPasswordChangeDescription: "관리자가 임시 비밀번호를 설정했습니다. 계속하려면 본인의 새 비밀번호를 설정하세요.",
       forcedPasswordChangeNewPasswordLabel: "새 비밀번호",
       forcedPasswordChangeConfirmPasswordLabel: "새 비밀번호 확인",
+      forcedPasswordChangeSignOutOthersLabel: "다른 기기에서 로그아웃",
       forcedPasswordChangeRuleText: "{min}자 이상 입력하세요.",
       forcedPasswordChangeSubmitButton: "비밀번호 변경 후 계속",
       forcedPasswordChangeSubmittingButton: "업데이트 중…",
@@ -3449,6 +3466,9 @@ const ko = {
       atLeast: "{{min}}자 이상 입력하세요.",
       tooShort: "비밀번호가 너무 짧습니다. {{min}}자 이상 입력하세요.",
       tooLong: "비밀번호가 너무 깁니다. {{max}}자 이하로 입력하세요.",
+    },
+    passwordChange: {
+      signOutOthers: "다른 기기에서 로그아웃",
     },
     register: {
       title: "계정 만들기",
@@ -5036,6 +5056,7 @@ const ko = {
       dataset: '데이터셋',
       metrics: '지표',
       noAddedFilter: '데이터셋 정의에 추가된 필터 없음',
+      nonMetricReading: '지표 외 집계',
     },
     recordCitations: {
       title: '레코드에서 인용',

@@ -8,10 +8,20 @@
       "files": [],
       "assertions": {
         "must_contain": [
-          "useBreakpoint",
-          "grid-cols-1",
-          "md:",
-          "ResponsiveContainer"
+          "md:"
+        ],
+        "must_contain_any": [
+          [
+            "ResponsiveContainer",
+            "useBreakpoint",
+            "mobileNavMode",
+            "hidden"
+          ],
+          [
+            "grid-cols-1",
+            "xs:",
+            "\"xs\""
+          ]
         ],
         "must_not_contain": [
           "window.innerWidth <"

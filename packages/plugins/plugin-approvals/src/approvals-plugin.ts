@@ -427,11 +427,21 @@ export class ApprovalsServicePlugin implements Plugin {
       // an unheld position when the reader's pack holds no translation of it.
       // Resolved LAZILY for the reason the providers above are; absent, the
       // note names the position by its name.
+      // [#43337] Read as `GET /meta/position/NAME` serves it, from the
+      // `protocol` service: an installed package's position is there, and a
+      // disabled one's is not. The metadata service holds what the booted
+      // artifact shipped, and answers only where there is no `protocol`. A
+      // read that refuses or fails leaves the name standing (its caller's
+      // `catch`, `notePositionLabels`).
       positionLabelSource: async (positionName) => {
-        let metadata: { get?(type: string, name: string): Promise<unknown> } | undefined;
-        try { metadata = ctx.getService('metadata'); } catch { return undefined; }
-        if (typeof metadata?.get !== 'function') return undefined;
-        const item = await metadata.get('position', positionName);
+        const slot = <T>(name: string): T | undefined => {
+          try { return ctx.getService<T>(name); } catch { return undefined; }
+        };
+        const protocol = slot<{ getMetaItem?(ref: { type: string; name: string }): Promise<{ item?: unknown } | undefined> }>('protocol');
+        const metadata = slot<{ get?(type: string, name: string): Promise<unknown> }>('metadata');
+        const item = typeof protocol?.getMetaItem === 'function'
+          ? (await protocol.getMetaItem({ type: 'position', name: positionName }))?.item
+          : await metadata?.get?.('position', positionName);
         const label = (item as { label?: unknown } | undefined)?.label;
         return typeof label === 'string' && label.trim() ? label : undefined;
       },
