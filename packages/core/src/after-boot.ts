@@ -19,13 +19,17 @@
  * after another, in the order they were handed over, and the boot never awaits
  * them. A task that throws is logged by name at `warn` and the next one runs.
  * `kernel:shutdown` drops the tasks not yet started and gives the running one
- * a moment to end before the plugins close what it reads. A kernel that
- * dispatches no boot-phase hook runs none of them.
+ * a moment to end before the plugins close what it reads. A task
+ * handed over once `kernel:ready` has settled, on a kernel that had no queue
+ * yet, runs at once: that kernel may already be past `kernel:listening`.
+ *
+ * A kernel built with `bootPhaseHooks: false` runs none of them. That option
+ * withholds the audits a boot runs, and these are such audits.
  */
 import type { PluginContext } from './types.js';
 
 /** How long `kernel:shutdown` waits for the task that is running. */
-export const AFTER_BOOT_SHUTDOWN_WAIT_MS = 2_000;
+const AFTER_BOOT_SHUTDOWN_WAIT_MS = 2_000;
 
 interface AfterBootQueue {
     open: boolean;
@@ -56,7 +60,9 @@ function start(ctx: PluginContext, queue: AfterBootQueue): void {
 function queueOf(ctx: PluginContext): AfterBootQueue {
     const known = queues.get(ctx);
     if (known) return known;
-    const queue: AfterBootQueue = { open: false, stopped: false, waiting: [], running: Promise.resolve() };
+    // Too late for `kernel:listening` to be sure to come: start open.
+    const open = ctx.getKernel?.()?.hasBootPhaseSettled?.('kernel:ready') === true;
+    const queue: AfterBootQueue = { open, stopped: false, waiting: [], running: Promise.resolve() };
     queues.set(ctx, queue);
     ctx.hook('kernel:listening', () => {
         queue.open = true;

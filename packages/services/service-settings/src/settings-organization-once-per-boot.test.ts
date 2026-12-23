@@ -39,6 +39,11 @@ function database() {
       tables.set(object, [...(tables.get(object) ?? []), row]);
       return { ...row };
     },
+    async updateMany(object: string, _ast: any, data: Row) {
+      const rows = (tables.get(object) ?? []).map((row) => ({ ...row, ...data }));
+      tables.set(object, rows);
+      return rows.length;
+    },
     async syncSchema() {}, async dropTable() {},
     async beginTransaction() { return {}; }, async commit() {}, async rollback() {},
   };
@@ -100,6 +105,20 @@ describe('settings read their organization once per boot', () => {
     const booted = await boot(async (settings, organizationReads, engine) => {
       await settings.getNamespace('localization');
       await engine.insert('sys_organization', { id: 'org_2', name: 'Two', slug: 'two' }, { context: { isSystem: true } } as never);
+      before = organizationReads();
+      await settings.getNamespace('localization');
+      after = organizationReads();
+    });
+    expect(after).toBeGreaterThan(before);
+    await booted.kernel.shutdown();
+  });
+
+  it('an update of every organization, with no predicate, is seen by the next read', async () => {
+    let before = -1;
+    let after = -1;
+    const booted = await boot(async (settings, organizationReads, engine) => {
+      await settings.getNamespace('localization');
+      await engine.update('sys_organization', { name: 'Renamed' }, { multi: true, context: { isSystem: true } } as never);
       before = organizationReads();
       await settings.getNamespace('localization');
       after = organizationReads();

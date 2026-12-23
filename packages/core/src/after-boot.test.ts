@@ -93,6 +93,27 @@ describe('runAfterBoot', () => {
     expect(late).toHaveBeenCalledTimes(1);
   });
 
+  it('runs the first task of a kernel that is already past its boot', async () => {
+    const late = vi.fn();
+    let ctx!: PluginContext;
+    const kernel = await kernelOf(plugin('late', (c) => { ctx = c; }));
+    await kernel.bootstrap();
+    runAfterBoot(ctx, 'late', late);
+    await afterBootSettled(ctx);
+    expect(late).toHaveBeenCalledTimes(1);
+  });
+
+  it('runs nothing on a kernel that withholds its boot-phase hooks', async () => {
+    const report = vi.fn();
+    let ctx!: PluginContext;
+    const kernel = new ObjectKernel({ logger: { level: 'silent' }, gracefulShutdown: false, skipSystemValidation: true, bootPhaseHooks: false });
+    kernels.push(kernel);
+    await kernel.use(plugin('reporter', (c) => { ctx = c; runAfterBoot(c, 'report', report); }));
+    await kernel.bootstrap();
+    await afterBootSettled(ctx);
+    expect(report).not.toHaveBeenCalled();
+  });
+
   it('a shutdown lets the running task end and drops the ones still waiting', async () => {
     const seen: string[] = [];
     const gate = deferred();

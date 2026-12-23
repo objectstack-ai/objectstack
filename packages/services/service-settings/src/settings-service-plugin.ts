@@ -22,7 +22,7 @@ import {
   // engine's own predicate, answered from the composition's facts.
   resolveGuestOrganization,
   armDefaultOrganizationBootMemo,
-  readOncePerBoot,
+  readDefaultOrganizationOncePerBoot,
   type TenancyPostureSource,
   type TenancyServiceResolver,
 } from '@objectstack/core';
@@ -456,7 +456,7 @@ export class SettingsServicePlugin implements Plugin {
             // Every namespace read of a boot asks this, so one boot reads it once.
             organization: async () => {
               const posture = await this.resolveAdmissionTenancyPosture(ctx);
-              return readOncePerBoot(engine, `settings.organization:${posture ?? ''}`,
+              return readDefaultOrganizationOncePerBoot(engine, `settings.organization:${posture ?? ''}`,
                 () => resolveGuestOrganization(engine, posture), (decision) => decision.kind === 'derived');
             },
           },

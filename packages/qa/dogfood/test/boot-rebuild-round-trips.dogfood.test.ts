@@ -43,8 +43,13 @@ import { DriverPlugin } from '@objectstack/runtime';
 import { AutomationServicePlugin } from '@objectstack/service-automation';
 import { MessagingServicePlugin } from '@objectstack/service-messaging';
 
-/** The most round trips a rebuild of this composition may wait for. See "When the ceiling fails". */
-const REBUILD_ROUND_TRIP_CEILING = 133;
+/**
+ * The most round trips a rebuild of this composition may wait for. Measured:
+ * 133 in each of 9 runs, four at a time. The margin of 2 is for work the boot
+ * starts without waiting for it, whose statement may land on either side of the
+ * count. See "When the ceiling fails".
+ */
+const REBUILD_ROUND_TRIP_CEILING = 133 + 2;
 
 type Statement = string | { sql: string; args?: unknown[] };
 

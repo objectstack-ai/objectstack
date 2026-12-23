@@ -6,7 +6,7 @@
 
 import { describe, expect, it, vi } from 'vitest';
 import type { PluginContext } from '../types.js';
-import { armDefaultOrganizationBootMemo, readOncePerBoot } from './default-organization-boot-memo.js';
+import { armDefaultOrganizationBootMemo, readDefaultOrganizationOncePerBoot } from './default-organization-boot-memo.js';
 
 const names = (answer: string | null) => answer !== null;
 
@@ -15,9 +15,9 @@ function rig() {
   const ctx = {
     hook: (event: string, handler: () => unknown) => { phases.set(event, [...(phases.get(event) ?? []), handler]); },
   } as unknown as PluginContext;
-  const hooks: Array<{ event: string; handler: () => void; object?: string; packageId?: string }> = [];
+  const hooks: Array<{ event: string; handler: () => void; object?: string; packageId?: string; dispatchUnscopedMultiWrite?: boolean }> = [];
   const engine = {
-    registerHook: (event: string, handler: () => void, options?: { object?: string; packageId?: string }) => {
+    registerHook: (event: string, handler: () => void, options?: { object?: string; packageId?: string; dispatchUnscopedMultiWrite?: boolean }) => {
       hooks.push({ event, handler, ...options });
     },
     unregisterHooksByPackage: (packageId: string) => {
@@ -35,13 +35,15 @@ describe('the default organization is read once per boot', () => {
     armDefaultOrganizationBootMemo(ctx, engine);
     armDefaultOrganizationBootMemo(ctx, engine);
     const read = vi.fn(async () => 'org_1' as string | null);
-    const ask = () => readOncePerBoot(engine, 'k', read, names);
+    const ask = () => readDefaultOrganizationOncePerBoot(engine, 'k', read, names);
 
     await ask(); await ask();
     expect(read, 'before kernel:ready').toHaveBeenCalledTimes(2);
 
     fire('kernel:ready');
     expect(hooks).toHaveLength(6);
+    // The engine refuses the flag on any other event, and without it skips these two on a write with no predicate.
+    expect(hooks.filter((h) => h.dispatchUnscopedMultiWrite).map((h) => h.event)).toEqual(['beforeUpdate', 'beforeDelete']);
     expect([await ask(), await ask(), await ask()]).toEqual(['org_1', 'org_1', 'org_1']);
     expect(read, 'during the boot').toHaveBeenCalledTimes(3);
 
@@ -59,7 +61,7 @@ describe('the default organization is read once per boot', () => {
       .mockResolvedValueOnce(null)
       .mockRejectedValueOnce(new Error('store is gone'))
       .mockResolvedValue('org_1');
-    const ask = (key = 'k') => readOncePerBoot(engine, key, read, names);
+    const ask = (key = 'k') => readDefaultOrganizationOncePerBoot(engine, key, read, names);
     expect(await ask()).toBeNull();
     await expect(ask()).rejects.toThrow('store is gone');
     expect(await ask()).toBe('org_1');
@@ -76,7 +78,7 @@ describe('the default organization is read once per boot', () => {
       fire('kernel:ready');
       let current = 'org_1';
       const read = vi.fn(async () => { const answer = current; await Promise.resolve(); return answer as string | null; });
-      const ask = () => readOncePerBoot(engine, 'k', read, names);
+      const ask = () => readDefaultOrganizationOncePerBoot(engine, 'k', read, names);
       expect(await ask()).toBe('org_1');
 
       current = 'org_2';
@@ -89,14 +91,45 @@ describe('the default organization is read once per boot', () => {
       expect(read).toHaveBeenCalledTimes(3);
     });
 
+  it('a boot that ends before kernel:listening leaves no hook and no answer behind', async () => {
+    const { ctx, engine, hooks, fire } = rig();
+    armDefaultOrganizationBootMemo(ctx, engine);
+    fire('kernel:ready');
+    const read = vi.fn(async () => 'org_1' as string | null);
+    const ask = () => readDefaultOrganizationOncePerBoot(engine, 'k', read, names);
+    await ask();
+    fire('kernel:shutdown');
+    await ask();
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(hooks).toEqual([]);
+  });
+
+  it('an engine handed to a new kernel after a boot that died starts over', async () => {
+    const died = rig();
+    armDefaultOrganizationBootMemo(died.ctx, died.engine);
+    died.fire('kernel:ready');
+    const read = vi.fn(async () => 'org_1' as string | null);
+    const ask = () => readDefaultOrganizationOncePerBoot(died.engine, 'k', read, names);
+    await ask();
+
+    const next = rig();
+    armDefaultOrganizationBootMemo(next.ctx, died.engine);
+    expect(died.hooks).toEqual([]);
+    await ask();
+    expect(read, 'the old answer is gone').toHaveBeenCalledTimes(2);
+    next.fire('kernel:ready');
+    await ask(); await ask();
+    expect(read, 'and the new boot remembers its own').toHaveBeenCalledTimes(3);
+  });
+
   it('an engine that cannot take the write hooks off again gets no memo', async () => {
     const { ctx, fire } = rig();
     const engine = { registerHook: vi.fn() };
     armDefaultOrganizationBootMemo(ctx, engine);
     fire('kernel:ready');
     const read = vi.fn(async () => 'org_1' as string | null);
-    await readOncePerBoot(engine, 'k', read, names);
-    await readOncePerBoot(engine, 'k', read, names);
+    await readDefaultOrganizationOncePerBoot(engine, 'k', read, names);
+    await readDefaultOrganizationOncePerBoot(engine, 'k', read, names);
     expect(read).toHaveBeenCalledTimes(2);
     expect(engine.registerHook).not.toHaveBeenCalled();
   });
