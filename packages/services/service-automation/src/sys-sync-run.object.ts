@@ -69,8 +69,15 @@ import { ObjectSchema, Field } from '@objectstack/spec/data';
  *   position has passed is not asked for again, so the list must live as long as
  *   the position does. While it is not empty, a run is `degraded`.
  *
+ * - **A purge writes a row too.** Removing one mapping's rows (ADR-0153 D4,
+ *   `./sync-purge.ts`) is the pull's opposite, and the two must never run at
+ *   once, so both open their row here first and then look for the other's:
+ *   `operation` says which a row is. A purge row commits no position; it takes
+ *   the mapping's position away, and the open refused rows with it
+ *   (`holds_position` false on its runs).
+ *
  * Writers: the automation plugin's pull (`./connector-pull.ts`,
- * `./datasource-pull.ts`) and its boot close, under a system context.
+ * `./datasource-pull.ts`), its purge and its boot close, under a system context.
  * Readers: the next pull of the mapping, and the run history ADR-0153 D7 has
  * Studio show.
  *
@@ -125,7 +132,29 @@ export const SysSyncRun = ObjectSchema.create({
       maxLength: 255,
       searchable: true,
       group: 'Identity',
-      description: 'The mapping whose source was pulled.',
+      description: "The mapping whose source was pulled, or whose rows were purged. '(no source)', which no mapping can be named, on a purge of the rows that name none.",
+    }),
+
+    // [ADR-0153 D4] What the row records. Empty on a row written before
+    // purges were recorded here: a pull.
+    operation: Field.select(['pull', 'purge', 'purge_without_package', 'purge_without_source'], {
+      label: 'Operation',
+      required: false,
+      readonly: true,
+      defaultValue: 'pull',
+      group: 'Identity',
+      description: "'pull': the rows were copied from the source; 'purge': the rows of one mapping were removed for good; 'purge_without_package': the rows of a mapping's name that say no app, written before the platform recorded which app the mapping comes from, were removed for good; 'purge_without_source': the rows that name no mapping were removed for good.",
+    }),
+
+    // [ADR-0153 D4] Who asked for a purge. Text, not a lookup: the record of
+    // the act must not change when the user does.
+    requested_by: Field.text({
+      label: 'Requested By',
+      required: false,
+      readonly: true,
+      maxLength: 255,
+      group: 'Identity',
+      description: 'The user who asked for the purge. Empty for a pull.',
     }),
 
     // [ADR-0153 D7, ADR-0150 D3] The package that holds the mapping `mapping`
@@ -248,6 +277,25 @@ export const SysSyncRun = ObjectSchema.create({
       defaultValue: 0,
       group: 'Outcome',
       description: 'Rows the import runner refused (a row verdict, not a refused pull).',
+    }),
+
+    // [ADR-0153 D4] A purge's progress while it runs, and its outcome.
+    purged_count: Field.number({
+      label: 'Purged',
+      required: false,
+      readonly: true,
+      scale: 0,
+      group: 'Outcome',
+      description: 'Rows the purge has removed so far. Empty for a pull.',
+    }),
+
+    left_count: Field.number({
+      label: 'Left',
+      required: false,
+      readonly: true,
+      scale: 0,
+      group: 'Outcome',
+      description: "Rows the purge left because they do not say which app the mapping comes from, and no run record does. Purge the rows without an app to remove them. Empty for a pull.",
     }),
 
     // [ADR-0153 D3] Delete marking.
@@ -405,8 +453,8 @@ export const SysSyncRun = ObjectSchema.create({
   ],
 
   enable: {
-    // [ADR-0103] Engine-owned: written only by the pull and its boot close
-    // (system context), never through the generic data API. Reads stay open.
+    // [ADR-0103] Engine-owned: written only by the pull, the purge and the boot
+    // close (system context), never through the generic data API. Reads stay open.
     apiMethods: ['get', 'list'],
   },
 });

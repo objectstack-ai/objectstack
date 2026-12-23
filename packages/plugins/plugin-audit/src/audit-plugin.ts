@@ -54,6 +54,7 @@ import { installRestoreAudit } from './restore-audit.js';
 import { createAuthEventAuditSink } from './auth-event-audit.js';
 import { createActionInvocationAuditWriter } from './action-invocation-audit.js';
 import { createDataExportAuditWriter } from './data-export-audit.js';
+import { createSyncPurgeAuditWriter } from './sync-purge-audit.js';
 import { createDatasetQueryAuditWriter, type DatasetQueryAuditWriter } from './dataset-query-audit.js';
 import { createPackageLifecycleAuditWriter } from './package-lifecycle-audit.js';
 import {
@@ -551,6 +552,8 @@ export class AuditPlugin implements Plugin {
       ...createAuthEventAuditSink({ getEngine: getLedgerEngine, logger: ctx.logger }),
       ...createActionInvocationAuditWriter({ getEngine: getLedgerEngine, logger: ctx.logger }),
       ...createDataExportAuditWriter({ getEngine: getLedgerEngine, logger: ctx.logger }),
+      // [ADR-0153 D4] One run-level row per synced-row purge the automation door started.
+      ...createSyncPurgeAuditWriter({ getEngine: getLedgerEngine, logger: ctx.logger }),
       ...createPackageLifecycleAuditWriter({ getEngine: getLedgerEngine, logger: ctx.logger }),
       ...this.credentialUseWriter,
       ...createScimRefusalAuditWriter({ getEngine: getLedgerEngine, logger: ctx.logger }),
