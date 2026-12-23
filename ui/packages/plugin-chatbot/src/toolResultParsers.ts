@@ -10,11 +10,9 @@
  * peel, the pending-approval envelope and the chart readers. Kept apart from
  * `./mapMessages` so the console's first load reaches only these, not the
  * mapper and the schemas it parses with. Side-effect free; its one import back
- * into the chat UI is `import type`, which is erased. `./recordLink` is the link
- * grammar, which reaches nothing but React.
+ * into the chat UI is `import type`, which is erased.
  */
 import type { ChatChart, ChatTable } from './ChatbotEnhanced';
-import { LIST_LINK_VIEW_PATTERN } from './recordLink';
 
 export interface AnyPart {
   type?: string;
@@ -259,6 +257,13 @@ export const CHAT_TABLE_MAX_COLUMNS = 6;
 
 /** The object-name grammar, the one the list link's path takes. */
 const TABLE_OBJECT_PATTERN = /^[a-z_][a-z0-9_]*$/;
+
+/**
+ * A view name a list link (`./recordLink`) or a `data-table` part may carry, the
+ * object-name grammar. Declared here, not in `./recordLink`: this module is in
+ * the console's first load, and importing that one would pull in the chat UI.
+ */
+export const LIST_LINK_VIEW_PATTERN = /^[a-z_][a-z0-9_]*$/;
 
 /** A field name a column or a sort entry may carry, the field-name grammar. */
 const TABLE_FIELD_PATTERN = /^[a-z_][a-z0-9_]*$/;
