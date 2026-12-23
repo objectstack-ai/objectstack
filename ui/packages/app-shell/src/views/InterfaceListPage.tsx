@@ -772,7 +772,10 @@ export function InterfaceListPage({ page, className, onConfigChange, reserveEdit
           // objectstack#33317 — `none` (authored, or a list-only source)
           // opens nothing, so the grid draws no record link and no Open.
           rowOpensRecord={recordAction !== 'none'}
-          onAddRecord={offersAddRecord && openRecordForm ? () => openRecordForm(objectDef, null) : undefined}
+          // Studio's preview has no form to open (`openRecordForm` absent):
+          // the button is drawn all the same, because it is what shows the
+          // author the switch and its position, and a click opens nothing.
+          onAddRecord={offersAddRecord ? () => openRecordForm?.(objectDef, null) : undefined}
         />
       </div>
       {navOverlay.isOverlay && (

@@ -208,8 +208,28 @@ describe('objectstack#43732 — "Add record" on an interface list page', () => {
     expect(screen.queryByTestId('empty-state-add-record')).toBeNull();
   });
 
-  it('outside an app route (Studio’s page preview) there is no form to open, so no button', async () => {
+  // Studio's page preview is this component outside an app route: no form to
+  // open, and the drawn button is what shows the author the switch.
+  it('Studio’s preview draws the button; a click opens nothing', async () => {
     mount('/studio/pkg/page/visits', { config: ADD });
+    const button = await screen.findByTestId('add-record-button', undefined, WAIT);
+    const row = await screen.findByText(ROW.name, undefined, WAIT);
+    expect(row.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+    fireEvent.click(button);
+    expect(location().pathname + location().search).toBe('/studio/pkg/page/visits');
+  });
+
+  it('Studio’s preview draws it where the position says: under the list for `bottom`', async () => {
+    mount('/studio/pkg/page/visits', { config: { addRecord: { enabled: true, position: 'bottom' } } });
+    const button = await screen.findByTestId('add-record-button', undefined, WAIT);
+    const row = await screen.findByText(ROW.name, undefined, WAIT);
+    expect(row.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(button);
+    expect(location().pathname + location().search).toBe('/studio/pkg/page/visits');
+  });
+
+  it('Studio’s preview draws none while the switch is off', async () => {
+    mount('/studio/pkg/page/visits');
     await listDrawn();
     expect(addButton()).toBeNull();
   });

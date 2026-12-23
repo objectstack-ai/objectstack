@@ -19,7 +19,9 @@
  * the list and the open record read it off the invalidation bus.
  *
  * `undefined` outside an app route (`/apps/:appName/...`): Studio's page
- * preview mounts no record form, so there is nothing to open there.
+ * preview mounts no record form, so there is nothing to open there. The page
+ * still draws its buttons in that preview, where they show the author what the
+ * settings do; their click opens nothing.
  */
 
 import { useCallback } from 'react';
