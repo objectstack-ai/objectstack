@@ -371,7 +371,7 @@ describe('objectui#3546 slice two — the organization namespace', () => {
       const { result } = renderHook(() => useObjectTranslation(), { wrapper: wrapperFor('zh') });
       const { t } = result.current;
       expect(t('organization.accept.description', { orgName: 'Acme Inc', role: '管理员' })).toBe(
-        '您受邀以 管理员 身份加入 Acme Inc。',
+        '您受邀以管理员身份加入 Acme Inc。',
       );
       expect(t('organization.members.removeConfirmDescription', { name: 'Ada' })).toBe(
         '将把 Ada 从该组织中移除，其访问权限会立即失效。',

@@ -25,7 +25,7 @@
 
 import * as React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, cleanup, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, cleanup, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 
 const { allowCreate } = vi.hoisted(() => ({ allowCreate: { value: true } }));
@@ -80,6 +80,13 @@ vi.mock('./metadata-admin/useMetadata', async (importOriginal) => ({
   useMetadataClient: () => ({ save: vi.fn(async () => ({})), get: vi.fn(async () => null) }),
 }));
 
+// The view reaches these through an `import()` inside a function body: the
+// first load is paid here, at collection, never inside a case
+// (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
 import { ObjectView } from './ObjectView';
 import { ExpressionProvider } from '../providers/ExpressionProvider';
 
@@ -170,6 +177,30 @@ describe('objectui#13089 — a saved view’s `addRecord` on the console object 
     await screen.findByText('Alpha', undefined, { timeout: 5000 });
     expect(screen.queryByTestId('object-view-new-button')).toBeNull();
     expect(screen.queryByTestId('add-record-button')).toBeNull();
+  });
+
+  // objectstack#43732 — below `sm` the page floats its own round 「+」.
+  it.each([
+    ['top', false],
+    [undefined, false],
+    ['bottom', true],
+    ['both', true],
+  ])('on a phone, `position: %s` adds no 「+」 chip beside the page’s own', async (position, bottom) => {
+    vi.stubGlobal('innerWidth', 375);
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query.includes('max-width'),
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      addListener: () => {},
+      removeListener: () => {},
+    }));
+    mount({ enabled: true, ...(position ? { position } : {}) });
+    await screen.findByText('Alpha', undefined, { timeout: 5000 });
+    expect(screen.getByTestId('mobile-fab-create')).toBeTruthy();
+    const row = within(screen.getByTestId('phone-list-toolbar'));
+    expect(row.queryByTestId('add-record-button')).toBeNull();
+    expect(screen.queryAllByTestId('add-record-button')).toHaveLength(bottom ? 1 : 0);
   });
 
   it('CONTROL: a view that declares no `addRecord` draws no Add button', async () => {

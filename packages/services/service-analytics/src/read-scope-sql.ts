@@ -51,6 +51,7 @@ import type { RegisteredErrorCode } from '@objectstack/spec/api';
 import type { EngineFilterJudgement, EngineFilterJudgementOptions } from '@objectstack/spec/contracts';
 import type { ReadScopeFilterJudge } from './strategies/types.js';
 import { type LikeShape } from './like-pattern.js';
+import { integerColumnComparison, type ComparisonSide } from './integer-column-comparison-sql.js';
 import { textMatchPredicateSql, normalizeSqlDialect, noJsonFunctionReason } from './text-match-sql.js';
 // [#41875] The scope leaves in the executing dialect's identifier quote.
 import { lowerIdentifierQuotes, type IdentifierQuoteRefusal } from './sql-identifier-quote.js';
@@ -1834,7 +1835,8 @@ function compileField(field: string, value: unknown, qAlias: string, params: unk
   if (value === null) return `${col} IS NULL`;
   if (typeof value !== 'object' || value instanceof Date) {
     assertNoScalarComparisonOnJsonStoredField('$eq', value, field, opts);
-    return `${comparisonColumn(col, field, opts)} = ${bindComparand(params, field, value, opts)}`;
+    const side = scopeComparisonSide(field, [value], opts);
+    return `${side(comparisonColumn(col, field, opts))} = ${side(bindComparand(params, field, value, opts))}`;
   }
   // The implicit spelling of the equality slot {@link assertNoListInEqualitySlot}
   // guards under `$eq` — the shape a CEL `field == <list>` lowers to.
@@ -1898,6 +1900,11 @@ function bindComparand(params: unknown[], field: string, v: unknown, opts: ReadS
  */
 function comparisonColumn(col: string, field: string, opts: ReadScopeCompileOptions): string {
   return opts.coerceTemporalFilterColumn ? opts.coerceTemporalFilterColumn(field, col) : col;
+}
+
+/** [#43343] The cast a fraction takes beside an integer-stored field on PostgreSQL (`integer-column-comparison-sql.ts`). */
+function scopeComparisonSide(field: string, values: readonly unknown[], opts: ReadScopeCompileOptions): ComparisonSide {
+  return integerColumnComparison(normalizeSqlDialect(opts.dialect), opts.declaredValueShape?.(field)?.type, values);
 }
 
 /**
@@ -2656,8 +2663,10 @@ function compileOperator(
   // each comparand through {@link bindComparand}, the column through
   // {@link comparisonColumn} — the driver's pair, identity when the caller
   // passes none. The null tests and the text arms read the column as stored.
-  const vcol = (): string => comparisonColumn(col, field, opts);
-  const vbind = (v: unknown): string => bindComparand(params, field, v, opts);
+  // [#43343] …and both sides are cast where {@link scopeComparisonSide} says so.
+  const side = scopeComparisonSide(field, Array.isArray(val) ? val : [val], opts);
+  const vcol = (): string => side(comparisonColumn(col, field, opts));
+  const vbind = (v: unknown): string => side(bindComparand(params, field, v, opts));
   assertNoScalarComparisonOnJsonStoredField(op, val, field, opts);
   switch (op) {
     // [#19975] `val` is never a list here: {@link assertNoListInEqualitySlot}
