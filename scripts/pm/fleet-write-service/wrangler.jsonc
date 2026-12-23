@@ -11,5 +11,10 @@
   "d1_databases": [
     // cloudflare.mjs fills in database_id, and `main` above, in a copy beside the bundle. The id is no secret.
     { "binding": "DB", "database_name": "fleet-write-records", "database_id": "SET_BY_THE_DEPLOY" }
-  ]
+  ],
+  // The one queue of writes (writer.mjs). Never started while the service records.
+  "durable_objects": { "bindings": [{ "name": "WRITER", "class_name": "FleetWriter" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["FleetWriter"] }],
+  // cloudflare.mjs fills both in from the deploy's environment. The App key is a secret a person types in Cloudflare.
+  "vars": { "FLEET_WRITE_SERVICE_MODE": "record", "OS_FLEET_APP_ID": "" }
 }
