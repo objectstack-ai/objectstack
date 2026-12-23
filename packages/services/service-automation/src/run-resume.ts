@@ -2351,7 +2351,9 @@ export async function resumeInternal(
             // just as readily after a committed delete as before one, so
             // "NOT consumed" would be a claim about a fact this seam does
             // not have. What it does know is that this resume did not
-            // continue the run, and that a retry settles the rest.
+            // continue the run, and what a retry answers in each case. A run
+            // that waits for a run it called may not be continued by one: the
+            // called run's result went to this resume, which did not take it.
             return {
                 success: false,
                 code: 'STORE_UNAVAILABLE',
@@ -2359,7 +2361,8 @@ export async function resumeInternal(
                     `Durable suspended-run store unreachable while claiming the advance for run '${runId}' — ` +
                     `this resume did NOT continue the run, and whether the store consumed the suspension is ` +
                     `UNKNOWN (a failure can arrive after a committed delete). Retry once the store is ` +
-                    `available: a retry that finds the run still parked continues it, and one that finds the ` +
+                    `available: a retry that finds the run still parked continues it, or answers ` +
+                    `RESUME_IN_PROGRESS where the result of a run it called was not taken, and one that finds the ` +
                     `suspension gone answers RUN_NOT_FOUND: ${claim.message}`,
             };
         }

@@ -178,7 +178,7 @@ export function ConsoleBootShell() {
               <SidebarGroup>
                 <SidebarMenu>
                   {SIDEBAR_ROWS.map((width, i) => (
-                    <div key={i} className="flex h-8 items-center gap-2 rounded-md px-2">
+                    <div key={i} className="flex h-8 items-center gap-2 rounded-md px-2 md:h-7">
                       <Skeleton className="size-4 rounded-md" />
                       <Skeleton className={`h-4 ${width}`} />
                     </div>
