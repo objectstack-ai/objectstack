@@ -14,7 +14,7 @@
  */
 import * as React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, cleanup, act } from '@testing-library/react';
+import { render, cleanup, act, waitFor, type RenderResult } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
 vi.mock('@object-ui/auth', async (importOriginal) => ({
@@ -84,7 +84,7 @@ const authoredPage = (columns: string[]) => ({
   }],
 });
 
-interface Held { method: string; path: string; body: any; released: boolean; release: () => void }
+interface Sent { method: string; path: string; body: any }
 
 const json = (body: unknown) =>
   new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
@@ -97,7 +97,7 @@ const lineRow = (expand: readonly string[] = []) => ({
   ...Object.fromEntries(['product', 'warehouse', 'carrier'].map((f) => [f, expand.includes(f) ? { id: `${f}-1`, name: `The ${f}` } : `${f}-1`])),
 });
 
-function answerFor(h: Held): unknown {
+function answerFor(h: Sent): unknown {
   if (isPage(h)) {
     return {
       success: true,
@@ -118,47 +118,34 @@ function answerFor(h: Held): unknown {
   return { success: true, data: { records: [], total: 0 } };
 }
 
-function heldTransport() {
-  const held: Held[] = [];
+function answeringTransport() {
+  const sent: Sent[] = [];
   const fetch = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
     const method = (init?.method ?? 'GET').toUpperCase();
     const path = decodeURIComponent(url.replace(BASE, ''));
     if (path.endsWith('/api/v1/discovery')) return Promise.resolve(json({ success: true, data: { capabilities: {}, routes: {} } }));
-    return new Promise<Response>((resolve) => {
-      const h: Held = {
-        method, path,
-        body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined,
-        released: false,
-        release: () => { if (h.released) return; h.released = true; resolve(json(answerFor(h))); },
-      };
-      held.push(h);
-    });
+    const request: Sent = { method, path, body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined };
+    sent.push(request);
+    return Promise.resolve(json(answerFor(request)));
   });
-  return { fetch, held };
+  return { fetch, sent };
 }
 
-async function idle() {
-  await act(async () => { for (let i = 0; i < 8; i++) await new Promise((r) => setTimeout(r, 0)); });
-}
-async function settle(held: Held[]) {
-  await idle();
-  for (let round = 0; round < 12; round++) {
-    const pending = held.filter((h) => !h.released);
-    if (pending.length === 0) return;
-    await act(async () => { for (const h of pending) h.release(); await new Promise((r) => setTimeout(r, 0)); });
-    await idle();
-  }
-}
-
-const isPage = (h: Held) => h.method === 'POST' && h.path === `/api/v1/data/${ORDER}/o1/page`;
+const isPage = (h: Sent) => h.method === 'POST' && h.path === `/api/v1/data/${ORDER}/o1/page`;
 /** The follow-up's lookups for the lines, `undefined` where it names none. */
-const askedOf = (held: Held[]) => held.filter(isPage).flatMap((h) => h.body.related ?? []).map((r: any) => [r.object, r.expand]);
+const askedOf = (sent: Sent[]) => sent.filter(isPage).flatMap((h) => h.body.related ?? []).map((r: any) => [r.object, r.expand]);
 /** The reads of the objects the lines point at: a name the payload did not carry. */
-const nameReads = (held: Held[]) => held.filter((h) => TARGETS.some((t) => h.path.startsWith(`/api/v1/data/${t}`))).map((h) => h.path);
+const nameReads = (sent: Sent[]) => sent.filter((h) => TARGETS.some((t) => h.path.startsWith(`/api/v1/data/${t}`))).map((h) => h.path);
+
+/** The rows are on screen, and every effect that commit started has run: a name read would be in `sent` by now. */
+async function drawn(view: RenderResult, ...texts: string[]) {
+  await waitFor(() => { for (const t of texts) expect(view.container.textContent).toContain(t); });
+  await act(async () => {});
+}
 
 async function open(order: ReturnType<typeof orderDef>, pages: unknown[] = [], search = '') {
-  const { fetch, held } = heldTransport();
+  const { fetch, sent } = answeringTransport();
   vi.stubGlobal('fetch', fetch);
   const objects = [order, lineDef, ...TARGETS.map(target)];
   const ds = new ObjectStackAdapter({ baseUrl: BASE, fetch, autoReconnect: false });
@@ -179,8 +166,7 @@ async function open(order: ReturnType<typeof orderDef>, pages: unknown[] = [], s
       </MemoryRouter>
     </React.StrictMode>,
   );
-  await settle(held);
-  return { held, view };
+  return { sent, view };
 }
 
 beforeEach(() => {
@@ -196,23 +182,24 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); window.localStorage.clear();
 describe('objectstack#43151 — the follow-up asks the lookups a related list draws', () => {
   it('a list whose columns are declared asks those lookups, and no name is read for the others', async () => {
     // Opened on the list's tab, which takes its rows from the follow-up.
-    const { held, view } = await open(orderDef(['name', 'product']), [], `?related=${LINE}.order`);
-    expect(askedOf(held)).toEqual([[LINE, ['product']]]);
-    expect(held.filter((h) => h.path.startsWith(`/api/v1/data/${LINE}?`))).toEqual([]);
-    expect(view.container.textContent).toContain('First line');
-    expect(view.container.textContent).toContain('The product');
-    expect(nameReads(held)).toEqual([]);
+    const { sent, view } = await open(orderDef(['name', 'product']), [], `?related=${LINE}.order`);
+    await drawn(view, 'First line', 'The product');
+    expect(askedOf(sent)).toEqual([[LINE, ['product']]]);
+    expect(sent.filter((h) => h.path.startsWith(`/api/v1/data/${LINE}?`))).toEqual([]);
+    expect(nameReads(sent)).toEqual([]);
   });
 
   it('a list on an authored page asks the lookups among its columns', async () => {
-    const { held } = await open(orderDef(), [authoredPage(['name', 'warehouse'])]);
-    expect(askedOf(held)).toEqual([[LINE, ['warehouse']]]);
-    expect(nameReads(held)).toEqual([]);
+    const { sent, view } = await open(orderDef(), [authoredPage(['name', 'warehouse'])]);
+    await drawn(view, 'First line', 'The warehouse');
+    expect(askedOf(sent)).toEqual([[LINE, ['warehouse']]]);
+    expect(nameReads(sent)).toEqual([]);
   });
 
   it('a list with no declared column asks every lookup, as before', async () => {
-    const { held } = await open(orderDef());
-    expect(askedOf(held)).toEqual([[LINE, ['product', 'warehouse', 'carrier']]]);
-    expect(nameReads(held)).toEqual([]);
+    const { sent, view } = await open(orderDef(), [], `?related=${LINE}.order`);
+    await drawn(view, 'First line', 'The product', 'The warehouse', 'The carrier');
+    expect(askedOf(sent)).toEqual([[LINE, ['product', 'warehouse', 'carrier']]]);
+    expect(nameReads(sent)).toEqual([]);
   });
 });
