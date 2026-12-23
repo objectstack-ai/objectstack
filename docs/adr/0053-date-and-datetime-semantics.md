@@ -246,8 +246,10 @@ plumbing to every consumer. This is the *only* new data Phase 2 introduces.
 > which are ruled to be in the organization's zone, without a decision of its
 > own (the 2026-12-23 note at the end of D-D1, item 14). **Amended 2026-12-23
 > (PR #43902):** the `timezone` the flow row plans on `AutomationContext` is
-> not built either. For the days a flow's filters name, the engine completes
-> the run's context with its organization's zone instead (the same note,
+> not built either. Instead the engine gives the organization's zone to the
+> context of a flow's reads and writes, so a literal bare day and a day token
+> in a flow's filter are read in that zone. A day that a CEL expression in the
+> flow names, as `today()` does, is still the UTC calendar's (the same note,
 > item 16).
 
 ### The shared DST-safe primitive
@@ -442,7 +444,8 @@ rule that hoisting `bucketDateKey` into `@objectstack/core` exists to prevent.
 > On this face that takes more than the shared lowering: its `where` door passes no type reader
 > (`normalizeFilters`) and its explicit window keeps an arm of its own, so until the analytics
 > code PR gives it a typed reader, or records it as residue (item 13), the sentence above is
-> still what it does.
+> still what it does. **Amended 2026-12-23 (PR #43902):** that PR gave it no typed reader, and
+> the residue is recorded in D-D1's 2026-12-23 note, under "What landed".
 
 ### Open prerequisites
 
@@ -1060,18 +1063,27 @@ which is the layer that owns that knowledge.
 >     anonymous request or a flow today, stays on UTC, where its tokens are
 >     already named.~~ —
 >     **amended 2026-12-23 (PR #43902), after this note was accepted** — On a
->     host with a settings service, the engine now gives a context that carries
->     no zone but names a user or the system, as a flow's does, its
->     organization's zone by item 14's cascade, before it names a filter's
->     tokens and bounds its days, so a flow reads a day as a request in its
->     organization does. Where that context names no organization, the cascade
->     reads no organization's setting and the zone is the deployment's default,
->     not UTC; under `single`, if the deployment holds exactly one organization
->     (ADR-0131 D9), that organization's setting is read as if the context had
->     named it. An anonymous request, whose context names neither a user nor
->     the system, stays on UTC, where its tokens are already named; and only
->     the engine completes a context, so an analytics seam reads the zone a
->     query names, or the one its context came with.
+>     host with a settings service, a step of the engine
+>     (`completeContextTimezone`) completes a context that carries no zone
+>     but names a user or the system, as a flow's does. It gives the context
+>     its organization's zone by item 14's cascade, before the engine names a
+>     filter's tokens and bounds its days, so a flow's filter reads a literal
+>     bare day, and a day token such as `{today}`, as a request in its
+>     organization does. Where the context names no organization, the cascade
+>     reads no organization's setting and the zone is the deployment's
+>     default, not UTC. Under the `single` tenancy posture with exactly one
+>     organization in the deployment (ADR-0131 D9), the cascade reads that
+>     organization's setting instead, as if the context had named it. An
+>     anonymous request, whose context names neither a user nor the system,
+>     stays on UTC, where its tokens are already named. A day named before
+>     the filter reaches the engine keeps the calendar it was named on: a
+>     flow evaluates a filter operand written as a CEL expression in the
+>     run's scope (`celScope`), which carries no zone, so `isoDate(today())`
+>     names the UTC calendar's day, and the engine then bounds that day in
+>     the organization's zone (PR #43902 leaves this as it is; #44135 is the
+>     issue for it). Only the engine's step completes a context, so an
+>     analytics seam reads the zone a query names, or the one its context
+>     came with.
 > 17. **A day starts at its first instant in the zone, never at "local
 >     midnight".** Africa/Cairo, Asia/Beirut, America/Santiago, America/Havana
 >     and Atlantic/Azores skip midnight on a spring-forward day, and the
@@ -1132,13 +1144,21 @@ which is the layer that owns that knowledge.
 >     - *`using` and `check`.* Both receive the same bound. Whether
 >       `matchesFilterCondition` orders an instant against a post-image, which
 >       is the raw write payload in any spelling, as a driver orders it against
->       the stored value is not measured.
+>       the stored value is not measured. **Amended 2026-12-23 (PR #43902):**
+>       measured on SQLite alone, on insert, in Asia/Shanghai and
+>       America/New_York: `check` admits a payload written as `…Z` text, as a
+>       `Date` or with a `+08:00` offset exactly when `using` shows the row it
+>       stores (`organization-day-zone-sqlite.test.ts`). No other dialect is
+>       measured.
 >     - *The years.* At the top, nothing is anchored past 9999: the whole-day
 >       rule has already dropped the last day's upper bound. At the bottom, the
 >       temporal-comparand door judges the day as written and runs before the
 >       lowering, so `1000-01-01` is admitted and, east of UTC, is anchored in
 >       year 999, an instant the same door refuses when it is written out. What
->       each driver does with that bound is not measured.
+>       each driver does with that bound is not measured. **Amended 2026-12-23
+>       (PR #43902):** measured on SQLite alone, in Asia/Shanghai: `$gte` that
+>       day returns every seeded row, the oldest of 1969, and `$lt` none (the
+>       same test). No other dialect is measured.
 >     - *One query, two zones.* The resolver names a token in the context's zone
 >       (`filterTokenContextFrom`), and `engine.aggregate` buckets by the
 >       query's own `timezone` alone, UTC when it names none. So a query that
