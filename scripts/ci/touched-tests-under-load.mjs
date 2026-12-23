@@ -349,15 +349,18 @@ export function slowest(tests) {
   );
 }
 
+const binDir = (cwd) => join(REPO_ROOT, cwd, 'node_modules', '.bin');
+const vitestOf = (file) => join(binDir(file.cwd), 'vitest');
+
 function runOnce({ file, cpu, tier, dir, id, timeoutMs }) {
   const cwd = join(REPO_ROOT, file.cwd);
-  const vitest = join(cwd, 'node_modules/.bin/vitest');
+  const vitest = vitestOf(file);
   const result = join(dir, `${id}.json`);
   const logFile = join(dir, `${id}.log`);
   rmSync(result, { force: true });
   const env = { ...process.env, OS_TEST_TIERS: tier, [OUT_ENV]: result };
   for (const name of RUNNER_COMMAND_FILES) delete env[name];
-  env.PATH = [dirname(vitest), join(REPO_ROOT, 'node_modules/.bin'), env.PATH].join(delimiter);
+  env.PATH = [binDir(file.cwd), binDir('.'), env.PATH].join(delimiter);
 
   return new Promise((done, fail) => {
     const log = openSync(logFile, 'w');
@@ -440,7 +443,7 @@ async function run({ out, runs, budgetMinutes }) {
       for (const file of lane) {
         const n = position.get(file.path);
         let entry;
-        if (existsSync(join(REPO_ROOT, file.cwd, 'node_modules/.bin/vitest'))) {
+        if (existsSync(vitestOf(file))) {
           let k = 0;
           const once = async (tier, timeoutMs) => {
             k += 1;
