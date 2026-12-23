@@ -43,6 +43,7 @@ import { loadPackageSurfaces } from '../studio-design/packageSurfaces.js';
 import { studioItemPath } from '../studio-design/studioAddress.js';
 import { plainRefusal, type StudioRefusal } from '../studio-design/metadataError.js';
 import { addNewObjectToAppMenu } from '../studio-design/newObjectJoinsAppMenu.js';
+import { withHeldSaveAdvisories } from '../../providers/saveAdvisoryToast.js';
 import { readAppReturnPage } from '../../utils/appReturnPage.js';
 import { FLOW_PRESETS, flowPresetTrigger, type FlowPreset } from '../studio-design/flowPresets.js';
 import { newFlowTriggerFields, withStartTrigger, type NewFlowTrigger } from '../studio-design/AutomationsFlowRail.js';
@@ -145,25 +146,28 @@ function ObjectCreate({ open, onOpenChange, packageId, inPair, locale, onCreated
         return;
       }
       const body = buildObjectSkeleton(name, label, t('engine.studio.data.nameFieldLabel', locale), owd);
-      const receipt = await client.save('object', name, body, {
-        mode: 'draft',
-        packageId: target.packageId,
-        ifNoneMatch: '*',
-        // objectstack#39998 — a create: refused where the package holds the
-        // name in either lifecycle, published included, not only as a draft.
-        createOnly: true,
-        surface: 'studio',
-      });
-      // objectstack#36726 — pinned `If-None-Match: *`, as the flow create is:
-      // an object another writer published under the name since the check
-      // above is refused, not replaced. objectstack#37440 — and to the draft
-      // this create wrote (its receipt).
-      const live = await publishSavedItem(
-        client,
-        { type: 'object', name, packageId: target.packageId, draftVersion: draftReceiptVersion(receipt) },
-        false,
-        publishCreated,
-      );
+      // objectstack#43060 — the draft's advisory findings wait for the publish's answer.
+      const live = await withHeldSaveAdvisories({ type: 'object', name }, async () => {
+        const receipt = await client.save('object', name, body, {
+          mode: 'draft',
+          packageId: target.packageId,
+          ifNoneMatch: '*',
+          // objectstack#39998 — a create: refused where the package holds the
+          // name in either lifecycle, published included, not only as a draft.
+          createOnly: true,
+          surface: 'studio',
+        });
+        // objectstack#36726 — pinned `If-None-Match: *`, as the flow create is:
+        // an object another writer published under the name since the check
+        // above is refused, not replaced. objectstack#37440 — and to the draft
+        // this create wrote (its receipt).
+        return publishSavedItem(
+          client,
+          { type: 'object', name, packageId: target.packageId, draftVersion: draftReceiptVersion(receipt) },
+          false,
+          publishCreated,
+        );
+      }, (published) => published.ok);
       if (!live.ok) {
         // objectstack#36963 — refused `409 METADATA_CONFLICT` (the code, never
         // the prose): another writer published an object under the name in
@@ -310,26 +314,29 @@ function FlowCreate({ open, onOpenChange, packageId, inPair, locale, onCreated, 
         start,
       );
       const target = await createTarget(packageId, inPair, null);
-      const receipt = await client.save('flow', name, skeleton, {
-        mode: 'draft',
-        packageId: target.packageId,
-        ifNoneMatch: '*',
-        // objectstack#39998 — a create: refused where the package holds the
-        // name in either lifecycle, published included, not only as a draft.
-        createOnly: true,
-        surface: 'studio',
-      });
-      // objectstack#36726 — pinned `If-None-Match: *`, as the Automations
-      // pillar's create was (objectstack#36903 moved every flow create here):
-      // a flow another writer published under the name since the check above
-      // is refused, not replaced. objectstack#37440 — and to the draft this
-      // create wrote (its receipt).
-      const live = await publishSavedItem(
-        client,
-        { type: 'flow', name, packageId: target.packageId, draftVersion: draftReceiptVersion(receipt) },
-        false,
-        publishCreated,
-      );
+      // objectstack#43060 — the draft's advisory findings wait for the publish's answer.
+      const live = await withHeldSaveAdvisories({ type: 'flow', name }, async () => {
+        const receipt = await client.save('flow', name, skeleton, {
+          mode: 'draft',
+          packageId: target.packageId,
+          ifNoneMatch: '*',
+          // objectstack#39998 — a create: refused where the package holds the
+          // name in either lifecycle, published included, not only as a draft.
+          createOnly: true,
+          surface: 'studio',
+        });
+        // objectstack#36726 — pinned `If-None-Match: *`, as the Automations
+        // pillar's create was (objectstack#36903 moved every flow create here):
+        // a flow another writer published under the name since the check above
+        // is refused, not replaced. objectstack#37440 — and to the draft this
+        // create wrote (its receipt).
+        return publishSavedItem(
+          client,
+          { type: 'flow', name, packageId: target.packageId, draftVersion: draftReceiptVersion(receipt) },
+          false,
+          publishCreated,
+        );
+      }, (published) => published.ok);
       if (!live.ok) {
         // objectstack#36963 — as the object create: a flow another writer
         // published under the name since the check, refused by its code, is

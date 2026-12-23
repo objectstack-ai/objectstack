@@ -4,14 +4,15 @@
  * [#43341, ADR-0150 D3] `DELETE /api/v1/meta/:type/:name` naming no package,
  * over HTTP on a real server, of an item a disabled package stores.
  *
- * Every row here is written by the server's own doors, by the route the card
- * measured on `main` 2fab9d55:
+ * Every row here is written by the server's own doors:
  *
- *  - `skill`: save X into the package, delete it there, roll it back naming no
- *    package (it comes back bound to none), save it into the package again.
- *    Both rows are stored. With the package disabled the read answers `404`,
- *    and the delete naming no package answered `200` and removed the
- *    package's row, which enabling the package did not bring back;
+ *  - `skill`: save X into the package, delete it there, disable the package,
+ *    roll X back naming no package (it comes back bound to none, because the
+ *    package the version records cannot take it while disabled; an enabled one
+ *    takes it back, #43600), enable the package, save X into it again. Both
+ *    rows are stored. With the package disabled the read answers `404`, and
+ *    the delete naming no package answered `200` and removed the package's
+ *    row, which enabling the package did not bring back;
  *  - `view`: save X into the package and disable it. The same delete removed
  *    its only row.
  *
@@ -124,12 +125,15 @@ afterAll(async () => {
 describe('[#43341] over HTTP, a delete naming no package leaves a disabled package\'s item stored', () => {
   const arrange: Record<ItemType, { state: string; stored: (string | null)[]; arrange: () => Promise<void> }> = {
     skill: {
-      state: 'beside a row a rollback naming no package stored',
+      state: 'beside a row a rollback naming no package stored while the package was disabled',
       stored: [FIN, null],
       arrange: async () => {
         await save('skill');
         await ok('DELETE', at('skill', `?package=${FIN}`));
+        // An enabled package would take its item back (#43600); a disabled one cannot.
+        await ok('PATCH', `/packages/${FIN}/disable`);
         await ok('POST', `${at('skill')}/rollback`, { toVersion: 1 });
+        await ok('PATCH', `/packages/${FIN}/enable`);
         await save('skill');
       },
     },

@@ -13,6 +13,7 @@ import type { FeedItem } from '@object-ui/types';
 import { useDetailTranslation } from '../useDetailTranslation';
 import { CommentAuthorAvatar } from '../CommentAuthorAvatar';
 import { formatCommentTime } from './commentTime';
+import { CommentText } from './CommentText';
 
 export interface CommentItemProps {
   item: FeedItem;
@@ -101,9 +102,9 @@ export const CommentItem: React.FC<CommentItemProps> = ({
           />
         ) : (
           item.body && (
-            <p className="mt-0.5 whitespace-pre-wrap break-words text-sm leading-5 text-foreground" data-comment-body="">
-              {item.body}
-            </p>
+            <div className="mt-0.5 whitespace-pre-wrap break-words text-sm leading-5 text-foreground" data-comment-body="">
+              <CommentText text={item.body} />
+            </div>
           )
         )}
         {reactions.length > 0 && (

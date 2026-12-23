@@ -49,20 +49,22 @@ export const tempDir = (prefix: string) => mkdtempSync(join(tmpdir(), `gallery-$
 
 // ── The build the fake `objectstack build` writes ───────────────────────────
 
-const select = (values: string[]) => ({ type: 'select', options: values.map((value) => ({ value, label: value })) });
+// Labelled in Chinese: the exporter offers no other app (`score/scenario-screens.ts`).
+const select = (label: string, values: string[]) => ({ type: 'select', label, options: values.map((value, i) => ({ value, label: `选项${i + 1}` })) });
 const n = (name: string) => `${NS}_${name}`;
 
 export function crmArtifact(iterated: boolean) {
-  const action = (name: string, confirm = false) => ({ name, ai: { exposed: true, ...(confirm ? { requiresConfirmation: true } : {}) } });
+  const action = (name: string, confirm = false) => ({ name, label: '联系人操作', ai: { exposed: true, ...(confirm ? { requiresConfirmation: true } : {}) } });
   const objects: unknown[] = [
-    { name: n('account'), fields: { name: { type: 'text' }, industry: select(['tech', 'retail']), owner: { type: 'text' } } },
+    { name: n('account'), label: '客户', fields: { name: { type: 'text', label: '名称' }, industry: select('行业', ['tech', 'retail']), owner: { type: 'text', label: '负责人' } } },
     {
       name: n('contact'),
-      fields: { full_name: { type: 'text' }, email: { type: 'email' }, account: { type: 'lookup', reference: n('account') } },
+      label: '联系人',
+      fields: { full_name: { type: 'text', label: '姓名' }, email: { type: 'email', label: '邮箱' }, account: { type: 'lookup', label: '客户', reference: n('account') } },
       actions: [action(n('create_contact')), action(n('reassign_contact')), action(n('delete_contact'), true)],
     },
   ];
-  if (iterated) objects.push({ name: n('opportunity'), fields: { stage: select(['a', 'b', 'c', 'd']), account: { type: 'lookup', reference: n('account') } } });
+  if (iterated) objects.push({ name: n('opportunity'), label: '商机', fields: { stage: select('阶段', ['a', 'b', 'c', 'd']), account: { type: 'lookup', label: '客户', reference: n('account') } } });
   return {
     manifest: { id: `com.example.${NS}`, namespace: NS },
     objects,

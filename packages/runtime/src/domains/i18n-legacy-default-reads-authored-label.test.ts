@@ -24,7 +24,11 @@ import '@objectstack/objectql';
 import { RestServer } from '@objectstack/rest';
 import { FileI18nAdapter } from '@objectstack/service-i18n';
 
+/** The app that owns the sheet; it declares its `i18n`, so its labels read the deployment's chain (#43800). */
+const APP = 'com.example.kpi';
+
 const SHEET = {
+  _packageId: APP,
   name: 'kpi_entry_sheet',
   label: '填报单',
   fields: { name: { name: 'name', type: 'text', label: '填报单名称' } },
@@ -36,6 +40,7 @@ const PLATFORM_ZH_CN = { objects: { sys_user: { label: '用户' } } };
 
 function provider(defaultLocale: string, fallbackLocale = 'en'): FileI18nAdapter {
   const i18n = new FileI18nAdapter({ defaultLocale, fallbackLocale });
+  i18n.setPackageSourceLocale(APP, defaultLocale);
   i18n.loadTranslations('en', EN);
   i18n.loadTranslations('zh-CN', PLATFORM_ZH_CN);
   return i18n;

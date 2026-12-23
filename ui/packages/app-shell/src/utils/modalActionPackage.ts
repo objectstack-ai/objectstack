@@ -30,8 +30,13 @@ export interface ModalActionScope {
  *     carries none. The renderers that forward an action key by key
  *     (`action:button` and its siblings) drop the action's own id, so this
  *     answers for them too. Without an object to ask, every held object is
- *     asked, and packages that disagree are no answer;
+ *     asked; where their packages disagree, the page's package is the answer
+ *     when it is one of them, and otherwise there is none;
  *  3. the page the button is written on.
+ *
+ * What the second step cannot see: a button written on a page of one package,
+ * with the name and target of an action that only another package's object
+ * declares, is taken for that object's action.
  *
  * `undefined` when none of them says: the target is then read by its bare name.
  */
@@ -47,7 +52,8 @@ export function modalActionPackageId(action: unknown, scope: ModalActionScope): 
       const declaration = object.actions.find((entry) => entry?.name === name && entry?.target === target);
       if (declaration) packages.add(servedPackageId(declaration) ?? servedPackageId(object));
     }
-    if (packages.size > 0) return packages.size === 1 ? [...packages][0] : undefined;
+    if (packages.size === 1) return [...packages][0];
+    if (packages.size > 1) return packages.has(scope.hostPackageId) ? scope.hostPackageId : undefined;
   }
   return scope.hostPackageId;
 }

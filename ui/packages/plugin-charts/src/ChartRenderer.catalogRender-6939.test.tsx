@@ -103,6 +103,8 @@ interface Reading {
  * entry): re-measured through the same `measure()` when the theme palette grew
  * from five to ten `--chart-N` tokens, which added 10 gradients, 20 stops and
  * 30 elements per fixture and left the text hash unchanged.
+ * The line chart's text hash was re-measured when its legend stopped being
+ * sorted by name (objectstack#42846): it reads Revenue, Expenses, as authored.
  */
 const PRE_REPAIR: Record<(typeof NAMES)[number], Reading> = {
   'advanced-line-chart': {
@@ -111,7 +113,7 @@ const PRE_REPAIR: Record<(typeof NAMES)[number], Reading> = {
     lines: 2,
     areas: 0,
     xTicks: 6,
-    sha256: 'dd56a5f8c25242bb737db18308f2952c3f5dabbe1dcb6eb9e0b71cdb3a3bbccd',
+    sha256: '7dc526cbf541a7d5761c4e5d9c3dde1125438b5b53e449002ce46ca4aa2e6fc5',
   },
   'area-chart': {
     elements: 157,

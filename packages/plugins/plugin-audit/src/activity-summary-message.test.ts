@@ -200,9 +200,9 @@ describe('localizeActivityRow — the read-side overlay', () => {
  * falls to) and ships `zh-CN` labels only. `/meta` answers an `en` request
  * with the authored labels (`packages/rest/src/meta-i18n-declared-fallback-chain.test.ts`
  * §6 pins that half); the summary must name the same ones. CONTROLS: a
- * `zh-CN` reader still reads the `zh-CN` labels, and with no `sourceLocale`
- * declared an `en` reader walks the declared fallback to them, as `/meta`
- * does.
+ * `zh-CN` reader still reads the `zh-CN` labels, and for a package whose
+ * source language is `zh-CN` an `en` reader walks the declared fallback to
+ * them, as `/meta` does.
  */
 describe('[#35384] a reader in the declared sourceLocale reads the labels as authored', () => {
   /** The real in-memory service, declared as `AppPlugin.loadTranslations` declares it. */
@@ -220,6 +220,12 @@ describe('[#35384] a reader in the declared sourceLocale reads the labels as aut
     i18n.setFallbackLocale('zh-CN');
     if (declared.sourceLocale) i18n.setSourceLocale(declared.sourceLocale);
     return Object.assign(i18n, { getFallbackLocale: () => 'zh-CN' });
+  };
+
+  /** {@link getObjectDef} as the engine serves a package's object: with the package that owns it. */
+  const ownedDef: typeof getObjectDef = (name) => {
+    const def = getObjectDef(name);
+    return def && { ...def, _packageId: 'com.acme.crm' };
   };
 
   it('an en reader names the object, the fields and the option as authored', () => {
@@ -246,9 +252,19 @@ describe('[#35384] a reader in the declared sourceLocale reads the labels as aut
   });
 
   it('CONTROL: with no sourceLocale declared, an en reader walks the declared fallback to the zh-CN labels', () => {
-    const en = readerSummaryLocale(served({}), 'en', getObjectDef)!;
+    const i18n = served({});
+    i18n.setPackageSourceLocale('com.acme.crm', 'zh-CN');
+    const en = readerSummaryLocale(i18n, 'en', ownedDef)!;
     expect(composeActivitySummary(CREATED, en)).toBe('Created 商机 "Acme"');
     expect(composeActivitySummary(CHANGES, en)).toBe('阶段: ∅ → 赢单; Owner: 张伟 → Ana');
+  });
+
+  it('[#43800] an object whose package declares no source language reads as authored, whatever the deployment falls back to', () => {
+    const en = readerSummaryLocale(served({}), 'en', ownedDef)!;
+    expect(composeActivitySummary(CREATED, en)).toBe('Created Deal "Acme"');
+    expect(composeActivitySummary(CHANGES, en)).toBe('Stage: ∅ → Won; Owner: 张伟 → Ana');
+    const zhReader = readerSummaryLocale(served({}), 'zh-CN', ownedDef)!;
+    expect(composeActivitySummary(CREATED, zhReader)).toBe('创建了 商机 "Acme"');
   });
 
   it('reads no label through t(): a service that cannot hand its translations over keeps the authored labels', () => {

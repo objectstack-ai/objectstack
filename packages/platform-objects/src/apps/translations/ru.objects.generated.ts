@@ -1767,7 +1767,7 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
   sys_calendar_feed: {
     label: "Подписка на календарь",
     pluralLabel: "Подписки на календарь",
-    description: "Private calendar subscription links. Each link shows one calendar view in a calendar app, with its owner's access.",
+    description: "Личные ссылки для подписки на календарь. Каждая ссылка показывает одно представление календаря в приложении-календаре с правами доступа её владельца.",
     fields: {
       id: {
         label: "ID подписки на календарь"
@@ -1780,19 +1780,19 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
       },
       user_id: {
         label: "Владелец",
-        help: "The person this link belongs to. The link reads with this person's access."
+        help: "Человек, которому принадлежит эта ссылка. Ссылка читает данные с его правами доступа."
       },
       label: {
         label: "Название",
-        help: "The calendar view's name when the link was created; calendar apps show it as the calendar's name."
+        help: "Название представления календаря на момент создания ссылки; приложения-календари показывают его как название календаря."
       },
       object_name: {
         label: "Объект",
-        help: "The object the calendar view lists (its machine name)."
+        help: "Объект, записи которого показывает представление календаря (его системное имя)."
       },
       view_source: {
         label: "Источник представления",
-        help: "Whether the link serves a calendar view of the object or one of the owner's own views.",
+        help: "Что открывает ссылка: представление календаря объекта или одно из собственных представлений владельца.",
         options: {
           package: "Представление календаря",
           personal: "Моё представление"
@@ -1800,23 +1800,23 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
       },
       view_name: {
         label: "Представление",
-        help: "The calendar view the link serves: the view's name for a calendar view, the view's id for one of My views."
+        help: "Представление календаря, которое открывает ссылка: имя представления для представления календаря или ID представления для одного из «Моих представлений»."
       },
       record_url_base: {
         label: "Адрес записи",
-        help: "The console address each event's \"Open in the platform\" link starts from, captured when the link was made."
+        help: "Адрес консоли, с которого начинается ссылка «Открыть в платформе» каждого события; сохраняется при создании ссылки."
       },
       token_prefix: {
         label: "Префикс ссылки",
-        help: "The start of the link's secret, to tell links apart. The rest of the secret is never stored."
+        help: "Начало секрета ссылки, чтобы различать ссылки. Остальная часть секрета никогда не сохраняется."
       },
       token_hash: {
         label: "Хеш секрета ссылки",
-        help: "Hash of the link's secret — never exposed to clients."
+        help: "Хеш секрета ссылки — никогда не передаётся клиентам."
       },
       last_used_at: {
         label: "Последнее использование",
-        help: "When a calendar app last read this link, recorded at most once an hour."
+        help: "Когда приложение-календарь в последний раз читало эту ссылку; записывается не чаще раза в час."
       }
     },
     _views: {
@@ -2449,7 +2449,7 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
       },
       sign_out_of_idp: {
         label: "Выходить и из корпоративного входа",
-        help: "When someone signs out, also sign them out of the identity provider, so the next sign-in through it asks for their credentials again (for shared computers). SAML: single logout, which needs the IdP Logout URL; logout messages from the identity provider are accepted only when signed. OIDC: the identity provider’s end-session endpoint, read from its discovery document. Off by default: signing out ends only this system’s session. Change it with “Edit Sign-In Options”."
+        help: "Когда пользователь выходит, завершать и его сеанс у поставщика удостоверений, чтобы при следующем входе через него снова запрашивались учётные данные (для общих компьютеров). SAML: единый выход, для которого нужен URL выхода IdP; сообщения о выходе от поставщика удостоверений принимаются, только если они подписаны. OIDC: конечная точка завершения сеанса поставщика удостоверений, указанная в его документе обнаружения. По умолчанию выключено: выход завершает только сеанс этой системы. Изменяется через «Изменить параметры входа»."
       },
       user_id: {
         label: "Кем зарегистрирован",
@@ -2505,15 +2505,15 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
           },
           authorizationEndpoint: {
             label: "URL авторизации",
-            helpText: "Optional. OIDC authorization endpoint URL (https), kept instead of the one the discovery document names. An endpoint named here is trusted for this provider: name it when registration is refused because the discovery document names an authorization host the server does not trust."
+            helpText: "Необязательно. URL конечной точки авторизации OIDC (https), используемый вместо указанного в документе обнаружения. Указанной здесь конечной точке доверяют для этого поставщика: укажите её, если регистрация отклонена, потому что документ обнаружения называет хост авторизации, которому сервер не доверяет."
           },
           tokenEndpoint: {
             label: "URL токена",
-            helpText: "Optional. OIDC token endpoint URL (https), kept instead of the one the discovery document names. An endpoint named here is trusted for this provider: name it when registration is refused because the discovery document names a token host the server does not trust. Google: https://oauth2.googleapis.com/token"
+            helpText: "Необязательно. URL конечной точки токена OIDC (https), используемый вместо указанного в документе обнаружения. Указанной здесь конечной точке доверяют для этого поставщика: укажите её, если регистрация отклонена, потому что документ обнаружения называет хост токена, которому сервер не доверяет. Google: https://oauth2.googleapis.com/token"
           },
           jwksEndpoint: {
             label: "URL JWKS",
-            helpText: "Optional. URL of the IdP’s signing-key set (JWKS, https), kept instead of the one the discovery document names. An endpoint named here is trusted for this provider: name it when registration is refused because the discovery document names a key-set host the server does not trust. Google: https://www.googleapis.com/oauth2/v3/certs"
+            helpText: "Необязательно. URL набора ключей подписи IdP (JWKS, https), используемый вместо указанного в документе обнаружения. Указанной здесь конечной точке доверяют для этого поставщика: укажите её, если регистрация отклонена, потому что документ обнаружения называет хост набора ключей, которому сервер не доверяет. Google: https://www.googleapis.com/oauth2/v3/certs"
           },
           userInfoEndpoint: {
             label: "URL userinfo",
@@ -2575,7 +2575,7 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
           },
           logoutUrl: {
             label: "URL выхода IdP",
-            helpText: "Optional. The IdP’s SAML single logout (redirect) endpoint. Needed only to turn on “Sign Out of the Company Sign-In Too” in Edit Sign-In Options."
+            helpText: "Необязательно. Конечная точка единого выхода SAML (перенаправление) IdP. Нужна, только чтобы включить «Выходить и из корпоративного входа» в разделе «Изменить параметры входа»."
           },
           mapEmail: {
             label: "Сопоставление: атрибут эл. почты",
@@ -2604,7 +2604,7 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
           },
           mapAccountKey: {
             label: "Сопоставление: атрибут ключа учётной записи",
-            helpText: "Optional. Assertion attribute with one stable value per person that the IdP sets and the user cannot edit (Entra ID object id, Okta user id; never an email, name or other attribute a user can change), used as the account key instead of the NameID, so a sign-in from your sign-in page and one from the IdP’s app portal reach the same account, and an email change keeps it. Leave blank for the default: Microsoft Entra ID (IdP Entity ID on sts.windows.net or login.microsoftonline.com) uses http://schemas.microsoft.com/identity/claims/objectidentifier, every other IdP the NameID. Set it when the provider is registered: accounts already made keep the key they were made with.",
+            helpText: "Необязательно. Атрибут утверждения SAML с одним постоянным значением для каждого человека, которое задаёт IdP и которое пользователь не может изменить (ID объекта в Entra ID, ID пользователя в Okta; никогда не эл. почта, имя или другой атрибут, который пользователь может изменить). Используется как ключ учётной записи вместо NameID, поэтому вход с вашей страницы входа и вход с портала приложений IdP ведут в одну и ту же учётную запись, а смена эл. почты её сохраняет. Оставьте пустым, чтобы использовать значение по умолчанию: Microsoft Entra ID (ID сущности IdP на sts.windows.net или login.microsoftonline.com) использует http://schemas.microsoft.com/identity/claims/objectidentifier, любой другой IdP — NameID. Задайте его при регистрации поставщика: уже созданные учётные записи сохраняют ключ, с которым они были созданы.",
             placeholder: "http://schemas.microsoft.com/identity/claims/objectidentifier"
           }
         }
@@ -2672,7 +2672,7 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
           },
           logoutUrl: {
             label: "URL выхода IdP",
-            helpText: "The IdP’s SAML single logout (redirect) endpoint, used when “Sign Out of the Company Sign-In Too” is on. Leave blank to keep the stored one."
+            helpText: "Конечная точка единого выхода SAML (перенаправление) IdP; используется, когда включено «Выходить и из корпоративного входа». Оставьте пустым, чтобы сохранить текущее значение."
           }
         },
         resultDialog: {
@@ -3631,7 +3631,7 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
       },
       package_id: {
         label: "Пакет",
-        help: "The app the template comes from. Filled in by the platform; empty for templates created here."
+        help: "Приложение, из которого взят шаблон. Заполняется платформой; пусто у шаблонов, созданных здесь."
       },
       label: {
         label: "Метка",
@@ -4233,7 +4233,7 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
   sys_metadata_commit: {
     label: "Коммит метаданных",
     pluralLabel: "Коммиты метаданных",
-    description: "Package-scoped commit log grouping a turn’s metadata changes.",
+    description: "Журнал коммитов по пакетам, объединяющий изменения метаданных за один ход.",
     fields: {
       id: {
         label: "ID"
@@ -4250,7 +4250,7 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
       },
       message: {
         label: "Сообщение",
-        help: "Change summary; for AI turns, the user instruction that produced it."
+        help: "Краткое описание изменения; для ходов ИИ — указание пользователя, по которому оно сделано."
       },
       actor: {
         label: "Инициатор"
@@ -4269,7 +4269,7 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
       },
       items: {
         label: "Элементы",
-        help: "JSON: [{ type, name, existedBefore, prevVersion }] — the revert plan."
+        help: "JSON: [{ type, name, existedBefore, prevVersion }] — план отката."
       },
       item_count: {
         label: "Количество элементов"
@@ -4703,22 +4703,22 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
   sys_unit: {
     label: "Единица измерения",
     pluralLabel: "Единицы измерения",
-    description: "The organization's own units of measure, beside the standard units every organization has — one row per unit, named by a code in the organization namespace.",
+    description: "Собственные единицы измерения организации в дополнение к стандартным, которые есть у каждой организации, — по одной строке на единицу, обозначенную кодом в пространстве имён организации.",
     fields: {
       id: {
         label: "ID"
       },
       code: {
         label: "Код",
-        help: "The code a quantity stores, in exact uppercase: letters, digits and underscores, at least 4 characters or containing an underscore (BOX_12, JIN1). Standard codes such as KGM and H87 are available to every organization and are not added here. The code cannot be changed after the unit is created."
+        help: "Код, который хранится в количестве, строго в верхнем регистре: буквы, цифры и подчёркивания, не менее 4 символов или с подчёркиванием (BOX_12, JIN1). Стандартные коды, такие как KGM и H87, доступны каждой организации и здесь не добавляются. После создания единицы код изменить нельзя."
       },
       label: {
         label: "Название",
-        help: "The name shown beside a quantity in this unit, in the organization's own language."
+        help: "Название, которое показывается рядом с количеством в этой единице, на языке организации."
       },
       dimension: {
         label: "Величина",
-        help: "What the unit measures. A package unit (a box, a bag) has no fixed ratio. The dimension cannot be changed after the unit is created.",
+        help: "Что измеряет единица. У единицы упаковки (коробка, мешок) нет постоянного коэффициента. После создания единицы величину изменить нельзя.",
         options: {
           mass: "Масса",
           length: "Длина",
@@ -4731,21 +4731,21 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
       },
       ratio: {
         label: "Коэффициент",
-        help: "1 of this unit = Ratio × the base unit of its dimension (mass KGM, length MTR, area MTK, volume MTQ, time SEC, count H87). Example: a unit of half a kilogram in the mass dimension has ratio 0.5. A package unit takes no ratio. Changing the ratio affects only records saved afterwards; records already saved keep the quantity and conversion they were saved with. A changed specification is a new unit, not an edited ratio."
+        help: "1 такая единица = «Коэффициент» × базовая единица её величины (масса KGM, длина MTR, площадь MTK, объём MTQ, время SEC, количество H87). Пример: у единицы в полкилограмма для величины «Масса» коэффициент 0,5. У единицы упаковки коэффициента нет. Изменение коэффициента влияет только на записи, сохранённые после него; уже сохранённые записи остаются с тем количеством и пересчётом, с которыми были сохранены. Изменившаяся спецификация — это новая единица, а не исправленный коэффициент."
       },
       decimal_places: {
         label: "Десятичные знаки",
-        help: "How many decimal places a quantity in this unit displays with by default. It never rounds a stored value, and a field's own decimal places still limit what is stored."
+        help: "Сколько десятичных знаков по умолчанию показывать у количества в этой единице. Сохранённое значение никогда не округляется, а собственные десятичные знаки поля по-прежнему ограничивают то, что сохраняется."
       },
       retired: {
         label: "Выведена из употребления",
-        help: "A retired unit stays on file so its code can never be reused, and records that already use it keep showing it. New records cannot use a retired unit. Retiring cannot be undone."
+        help: "Выведенная из употребления единица остаётся в системе, чтобы её код нельзя было использовать повторно, и записи, которые её уже используют, продолжают её показывать. В новых записях такую единицу использовать нельзя. Вывод из употребления необратим."
       }
     },
     _views: {
       all_units: {
         label: "Все",
-        description: "1 of this unit = Ratio × the base unit of its dimension (mass KGM, length MTR, area MTK, volume MTQ, time SEC, count H87). Example: a unit of half a kilogram in the mass dimension has ratio 0.5. A package unit takes no ratio.",
+        description: "1 такая единица = «Коэффициент» × базовая единица её величины (масса KGM, длина MTR, площадь MTK, объём MTQ, время SEC, количество H87). Пример: у единицы в полкилограмма для величины «Масса» коэффициент 0,5. У единицы упаковки коэффициента нет.",
         emptyState: {
           title: "Единиц измерения пока нет",
           message: "Стандартные единицы, такие как килограмм (KGM) и штука (H87), уже доступны. Добавляйте единицу здесь, только если вашей организации нужна такая, которой среди них нет."
@@ -4776,24 +4776,24 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
   sys_standard_unit_setting: {
     label: "Настройка стандартной единицы",
     pluralLabel: "Настройки стандартных единиц",
-    description: "How many decimal places a quantity in a standard unit of measure (KGM, H87, …) displays with in this organization — one row per standard unit the organization has set.",
+    description: "Сколько десятичных знаков показывать в этой организации у количества в стандартной единице измерения (KGM, H87, …) — по одной строке на каждую стандартную единицу, настроенную организацией.",
     fields: {
       id: {
         label: "ID"
       },
       code: {
         label: "Стандартная единица",
-        help: "The standard unit code (UN/ECE Recommendation 20) in exact uppercase, for example KGM for kilogram, GRM for gram or H87 for piece. The organization's own units carry their decimal places on the unit itself, under Units of Measure. The code cannot be changed after the setting is created."
+        help: "Код стандартной единицы (Рекомендация № 20 UN/ECE) строго в верхнем регистре, например KGM — килограмм, GRM — грамм, H87 — штука. У собственных единиц организации десятичные знаки задаются в самой единице, в разделе «Единицы измерения». После создания настройки код изменить нельзя."
       },
       decimal_places: {
         label: "Десятичные знаки",
-        help: "How many decimal places a quantity in this unit displays with by default. It never rounds a stored value, and a field's own decimal places still limit what is stored and shown. Delete the setting to clear it."
+        help: "Сколько десятичных знаков по умолчанию показывать у количества в этой единице. Сохранённое значение никогда не округляется, а собственные десятичные знаки поля по-прежнему ограничивают то, что сохраняется и показывается. Чтобы сбросить настройку, удалите её."
       }
     },
     _views: {
       all_settings: {
         label: "Все",
-        description: "Decimal places a quantity in a standard unit displays with in this organization. A field's own decimal places still limit what is stored and shown.",
+        description: "Десятичные знаки, с которыми в этой организации показывается количество в стандартной единице. Собственные десятичные знаки поля по-прежнему ограничивают то, что сохраняется и показывается.",
         emptyState: {
           title: "Настроек стандартных единиц пока нет",
           message: "Стандартные единицы показываются с десятичными знаками поля, в котором хранится количество. Добавьте настройку, чтобы задать стандартной единице, например граммам или килограммам, собственное число десятичных знаков."
