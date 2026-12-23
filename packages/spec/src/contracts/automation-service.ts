@@ -413,8 +413,11 @@ export interface ScreenFieldSpec {
     name: string;
     label?: string;
     /**
-     * Widget hint (text/select/boolean/number/date/file/…); the client maps it
-     * to a field widget.
+     * The field's type; the client maps it to a field widget. The authored
+     * config closes it to `SCREEN_FIELD_TYPES` (`ScreenFieldConfigSchema`). It
+     * stays a string here because a run paused before that set was closed
+     * serves the screen it paused with; a client draws a type it does not know
+     * as a text input.
      *
      * Nine members are value domains the server re-checks on resume
      * (`validateScreenInputs`): the three numeric kinds `'number'`,

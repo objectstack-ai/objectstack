@@ -204,6 +204,7 @@ const result = AiAgentCapabilitiesSchema.parse(data);
 | **updatedAt** | `string` | ✅ | Last update timestamp (ISO 8601) |
 | **metadata** | `Record<string, any>` | optional | Conversation metadata |
 | **packageId** | `string` | optional | The package id of the app the conversation was started in, as the create recorded it (`CreateAiConversationRequestSchema.packageId`). Absent when no app was recorded: the create named none, or named a package that ships no app the creating caller could see, which the server drops without an error. Never null. It labels the owner's own conversations for the per-app list (`ListAiConversationsRequestSchema.packageId`); it grants no access and is not read as the app a chat turn runs in. |
+| **conversationWindow** | `{ firstMessageId: string }` | optional | From which message on the assistant sees this conversation directly (`ConversationWindowSchema`), as the newest turn that ran left it: the same shape as the streamed `data-conversation-window` part, with the id of the stored row in `messages`, so a reloaded conversation can still mark the start. A server that sends it puts a string `id` on every row of `messages`. Absent when that turn cut nothing, and from a server that does not report the window. Never null. A request that ran nothing does not change it. Declared for the read by id (`GET /api/v1/ai/conversations/:id`) only: the other conversation routes leave it out, and a missing key there says nothing about the window. |
 
 ### Nested Shape: `AiConversation.messages[number]`
 
@@ -214,6 +215,12 @@ const result = AiAgentCapabilitiesSchema.parse(data);
 | **parts** | `any[]` | optional | Vercel AI SDK v6 message parts (alternative to `content`) |
 | **turnId** | `string \| null` | optional | The turn the server stamped on the message: the `turnId` of the chat request that wrote it. Absent or null on a message stored with no turn |
 | **turnEnd** | `{ reason: string; wrapUp: boolean; resumable: boolean; resumesLeft: integer; … } \| null` | optional | Why the turn ended and whether it may be resumed (`TurnEndSchema`), on the turn's last message only, whatever its role: the same object the streamed `data-turn-end` part carried, so a reloaded conversation can offer Continue again. A stopped turn (`TurnEndSchema.stopped`) stores no answer after the stop, so its end can sit on the person's own message or on a `tool` row. Absent or null on every other message, and on a turn stored with none |
+
+### Nested Shape: `AiConversation.conversationWindow`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **firstMessageId** | `string` | ✅ | The id of the first message the assistant sees directly, whatever its role; it does not see the messages before it directly. In the streamed part it is the id the client gave the message, and a turn whose first seen message came without one sends no part. On `GET /api/v1/ai/conversations/:id` it is the string `id` of the stored row in `messages`; when a reader drew that row as part of a message, the start is above that message. A reader that finds no such id marks nothing |
 
 
 ---
