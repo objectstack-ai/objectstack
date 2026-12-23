@@ -13,7 +13,7 @@
  */
 
 import * as React from 'react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import type { FilterBuilderRow, FilterBuilderRowGroup } from '@object-ui/components';
 import { ConditionChipRow } from '../ListConditionControls';
@@ -21,7 +21,10 @@ import { PhoneFilterSheet } from '../../phone/PhoneListPanels';
 import { quickDateWindowValue } from '../FilterValuePanel';
 import type { ConditionField } from '../conditionModel';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 const FIELDS: ConditionField[] = [
   { value: 'due', label: 'Due', type: 'date' },
@@ -166,14 +169,16 @@ describe('PhoneFilterSheet — focus after a filter goes away (objectstack#43935
   };
 
   it('goes to the item that took the place, else to the last one, else to Add filter', async () => {
+    vi.useFakeTimers();
+    // Past the menu's own focus return, which runs in a timer.
+    const menuClosed = () => act(() => vi.runAllTimersAsync());
     render(<PhoneFilterSheet open onOpenChange={() => {}} fields={FIELDS} value={group([due, name])} onApply={() => {}} />);
     remove(0);
-    // Past the menu's own focus return, which runs in a timer.
-    await act(async () => { await new Promise((done) => setTimeout(done, 20)); });
+    await menuClosed();
     expect(screen.getAllByTestId('phone-filter-item')).toHaveLength(1);
     expect(screen.getByTestId('phone-filter-item-open')).toHaveFocus();
     remove(0);
-    await act(async () => { await new Promise((done) => setTimeout(done, 20)); });
+    await menuClosed();
     expect(screen.queryByTestId('phone-filter-item')).toBeNull();
     expect(screen.getByTestId('phone-filter-add')).toHaveFocus();
   });
