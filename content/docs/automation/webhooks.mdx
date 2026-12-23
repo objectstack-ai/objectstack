@@ -264,7 +264,9 @@ What is not refused:
   read says `_diagnostics.valid: false`, and the Diagnostics page lists it. A
   managed package's own webhook is changed in the package, as before.
 - A **package duplicate** copies it, because every webhook of a copy arrives
-  switched off. Switching that copy on without a trigger is refused.
+  switched off. Saving that copy with `isActive: true` and no trigger is
+  refused. The activation switch does not ask for a trigger: a webhook switched
+  on there without one reads as on and still never fires.
 - A **managed** install of a package that ships one is not refused, and neither
   is a restart. The webhook is listed and does not fire.
 

@@ -259,7 +259,7 @@ describe('#43823 — the live doors refuse a new webhook that can never fire', (
 describe('#43823 — the doors that write a webhook at another address refuse one that never fires', () => {
     const addresses = (rows: Rec[]) => rows.map((row) => `${row.name}@${row.package_id}`);
 
-    it('a package duplicate copies it switched off, and switching the copy on is refused', async () => {
+    it('CONTROL: a package duplicate is not refused: it copies it switched off, and saving the copy switched on is refused', async () => {
         const { protocol, stored, rowsOf } = protocolOver(NEVER_FIRES, FIRES);
         const res = await protocol.duplicatePackage({ sourcePackageId: APP, targetPackageId: COPY, targetNamespace: 'copy' });
         expect(res).toMatchObject({ success: true, failed: [], copied: [{ type: 'webhook', name: 'never_fires' }, { type: 'webhook', name: 'fires' }] });
