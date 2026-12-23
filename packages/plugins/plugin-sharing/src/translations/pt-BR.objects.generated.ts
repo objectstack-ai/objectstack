@@ -75,6 +75,10 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         label: "Motivo",
         help: "Explicação livre opcional mostrada ao destinatário"
       },
+      grant_key: {
+        label: "Chave da concessão",
+        help: "Identifica a concessão para que seja armazenada uma única vez. Gravada pelo serviço de compartilhamento."
+      },
       created_at: {
         label: "Criado em"
       },

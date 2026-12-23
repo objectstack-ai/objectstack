@@ -188,6 +188,10 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       error: {
         label: "错误"
       },
+      record_change_chain: {
+        label: "记录变更链",
+        help: "有多少次由记录变更触发的流程运行一路引出了这次投递,以及其中最近的几个流程。没有这类运行时为空。"
+      },
       created_at: {
         label: "创建时间"
       },
@@ -431,6 +435,10 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       error: {
         label: "错误",
         help: "Why this row is not a delivered callout: the last transport error, or — on a row with 0 attempts — why the delivery could never be prepared."
+      },
+      record_change_chain: {
+        label: "记录变更链",
+        help: "有多少次由记录变更触发的流程运行一路引出了这次投递,以及其中最近的几个流程。没有这类运行时为空。"
       },
       created_at: {
         label: "创建时间"

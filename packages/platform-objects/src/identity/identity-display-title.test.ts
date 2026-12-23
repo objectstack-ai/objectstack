@@ -46,7 +46,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { ExpressionEngine } from '@objectstack/formula';
+import { ExpressionEngine, type EvalOptionLabels } from '@objectstack/formula';
 import { isTitleEligible, provisionPrimary, resolveDisplayField } from '@objectstack/spec/data';
 import { SysAccount } from './sys-account.object.js';
 import { SysBusinessUnitMember } from './sys-business-unit-member.object.js';
@@ -60,6 +60,7 @@ import { SysScimUser } from './sys-scim-user.object.js';
 import { SysTeamMember } from './sys-team-member.object.js';
 import { SysTwoFactor } from './sys-two-factor.object.js';
 import { SysVerification } from './sys-verification.object.js';
+import { SetupAppTranslations } from '../apps/translations/index.js';
 
 /**
  * The `titleFormat` template each object declared before the ruling of record
@@ -100,9 +101,11 @@ type Schema = { name: string; nameField?: string; displayNameField?: string; tit
  * envelope. A placeholder whose value is a related row (an expanded lookup) is
  * drawn by that row's own title, as the console draws one: a person's `name`,
  * else their `email`; a SCIM user's `user_name`; a SCIM group's
- * `display_name` (each its object's `nameField`, pinned below).
+ * `display_name` (each its object's `nameField`, pinned below). A select's
+ * stored value is drawn by its option's label (`labels`), as the select cell
+ * beside the title draws it.
  */
-function renderTitleFormat(titleFormat: unknown, row: Row): string {
+function renderTitleFormat(titleFormat: unknown, row: Row, labels: EvalOptionLabels = {}): string {
   const source = typeof titleFormat === 'string' ? titleFormat : (titleFormat as { source?: unknown })?.source;
   if (typeof source !== 'string') throw new Error(`titleFormat carries no template source: ${JSON.stringify(titleFormat)}`);
   const shown = (value: unknown): string => {
@@ -113,14 +116,34 @@ function renderTitleFormat(titleFormat: unknown, row: Row): string {
     }
     return String(value ?? '');
   };
-  return source.replace(/\{\{?\s*([a-zA-Z0-9_.]+)\s*\}?\}/g, (_m, key: string) => shown(row[key]));
+  return source.replace(/\{\{?\s*([a-zA-Z0-9_.]+)\s*\}?\}/g, (_m, key: string) => labels[key]?.[String(row[key])] ?? shown(row[key]));
+}
+
+/**
+ * The option labels the read path pins for `label(record.<field>)`: each
+ * select's declared labels, with `locale`'s shipped pack over them when a
+ * locale is given. The engine builds the same map from the i18n service
+ * (`formula-option-labels.ts`, `@objectstack/objectql`); the engine-level proof
+ * for `sys_member` is `plugin-security/src/member-title.test.ts`.
+ */
+function optionLabels(schema: Schema, locale?: string): EvalOptionLabels {
+  const pack = locale ? (SetupAppTranslations as Record<string, any>)[locale]?.objects?.[schema.name]?.fields : undefined;
+  if (locale && !pack) throw new Error(`no ${locale} pack for ${schema.name}`);
+  const out: Record<string, Record<string, string>> = {};
+  for (const [name, def] of Object.entries(schema.fields)) {
+    if (!Array.isArray(def?.options)) continue;
+    out[name] = Object.fromEntries(
+      def.options.map((o: { value: unknown; label: string }) => [String(o.value), pack?.[name]?.options?.[String(o.value)] ?? o.label]),
+    );
+  }
+  return out;
 }
 
 /** `display_title` evaluated as the read path evaluates a formula field. */
-function evaluateDisplayTitle(schema: Schema, row: Row): unknown {
+function evaluateDisplayTitle(schema: Schema, row: Row, locale?: string): unknown {
   const field = schema.fields.display_title;
   const expression = typeof field.expression === 'string' ? { dialect: 'cel' as const, source: field.expression } : field.expression;
-  const r = ExpressionEngine.evaluate(expression, { now: new Date(), record: row });
+  const r = ExpressionEngine.evaluate(expression, { now: new Date(), record: row, optionLabels: optionLabels(schema, locale) });
   return r.ok ? r.value : null;
 }
 
@@ -176,7 +199,8 @@ const FORMULA_CASES: Case[] = [
     schema: SysMember as unknown as Schema,
     // [#30454] Reads one hop through `user_id`: the row carries the user.
     row: { id: 'mem_5Tr4', user_id: ADA, role: 'admin', organization_id: null },
-    title: 'Ada Lovelace (admin)',
+    // The role by its option's label, never the stored `admin`.
+    title: 'Ada Lovelace (Admin)',
   },
   {
     schema: SysScimGroupMember as unknown as Schema,
@@ -233,7 +257,7 @@ describe('[#20059] identity objects resolve a real record title under ADR-0079 o
     it('renders the `titleFormat` text for a stored row, never the id', () => {
       const title = evaluateDisplayTitle(c.schema, c.row);
       expect(title).toBe(c.title);
-      expect(title).toBe(renderTitleFormat(RETIRED_TITLE_TEMPLATES[c.schema.name], c.row));
+      expect(title).toBe(renderTitleFormat(RETIRED_TITLE_TEMPLATES[c.schema.name], c.row, optionLabels(c.schema)));
       expect(title).not.toBe(c.row.id);
       expect(String(title)).not.toContain(String(c.row.id));
     });
@@ -356,6 +380,34 @@ describe('[#20059] identity objects resolve a real record title under ADR-0079 o
     expect(evaluateDisplayTitle(SysMember as unknown as Schema, row)).toBe('Ada Lovelace');
   });
 
+  describe('sys_member: the role is its option label in the reader\'s language, never the stored value', () => {
+    const schema = SysMember as unknown as Schema;
+    const LI_LEI = { id: 'usr_Ef56', name: '李雷', email: 'li.lei@example.com' };
+    const titled = (role: unknown, locale: string) => evaluateDisplayTitle(schema, { id: 'mem_8Wq3', user_id: LI_LEI, role }, locale);
+
+    it.each([
+      ['owner', '李雷 (Owner)', '李雷 (所有者)'],
+      ['admin', '李雷 (Admin)', '李雷 (管理员)'],
+      ['delegated_admin', '李雷 (Delegated Admin)', '李雷 (受托管理员)'],
+      ['member', '李雷 (Member)', '李雷 (成员)'],
+      ['external', '李雷 (External)', '李雷 (外部成员)'],
+    ])('%s', (role, en, zhCN) => {
+      expect(titled(role, 'en')).toBe(en);
+      expect(titled(role, 'zh-CN')).toBe(zhCN);
+    });
+
+    it('names every role the object declares in the cases above', () => {
+      expect((schema.fields.role.options as Array<{ value: string }>).map((o) => o.value))
+        .toEqual(['owner', 'admin', 'delegated_admin', 'member', 'external']);
+    });
+
+    it('a stored role no option declares shows as itself, in every language', () => {
+      // The select is enforced on write, so this is a row older than the closed list.
+      expect(titled('sales_rep', 'en')).toBe('李雷 (sales_rep)');
+      expect(titled('sales_rep', 'zh-CN')).toBe('李雷 (sales_rep)');
+    });
+  });
+
   it('sys_scim_subject: the single-field title points at `user_id` directly', () => {
     const schema = SysScimSubject as unknown as Schema;
     expect(servedPointers(schema)).toEqual({ nameField: 'user_id', displayNameField: 'user_id' });
@@ -397,7 +449,7 @@ describe('[#30454] identity join objects are titled by the names their lookups p
     {
       schema: SysMember as unknown as Schema,
       reads: ['role', 'user_id.email', 'user_id.name'],
-      blankName: { row: { id: 'mem_7Uv1', user_id: GRACE, role: 'member' }, title: 'grace@example.com (member)' },
+      blankName: { row: { id: 'mem_7Uv1', user_id: GRACE, role: 'member' }, title: 'grace@example.com (Member)' },
       unresolved: [
         { id: 'mem_7Uv1', user_id: 'usr_Ab12', role: 'admin' },
         { id: 'mem_7Uv1', user_id: 'usr_Ab12', role: null },

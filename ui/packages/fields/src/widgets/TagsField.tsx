@@ -31,7 +31,7 @@ const TAG_CLASS =
  * the `::after` adds, so it never reaches another tag or the draft input.
  */
 const REMOVE_CLASS =
-  "ml-0.5 rounded-full text-muted-foreground hover:text-foreground max-sm:relative max-sm:ml-0 max-sm:w-11 max-sm:shrink-0 max-sm:self-stretch max-sm:text-base max-sm:leading-none max-sm:after:absolute max-sm:after:left-0 max-sm:after:top-1/2 max-sm:after:size-11 max-sm:after:-translate-y-1/2 max-sm:after:content-['']";
+  "ml-0.5 rounded-full text-muted-foreground hover:text-foreground disabled:pointer-events-none disabled:opacity-50 max-sm:relative max-sm:ml-0 max-sm:w-11 max-sm:shrink-0 max-sm:self-stretch max-sm:text-base max-sm:leading-none max-sm:after:absolute max-sm:after:left-0 max-sm:after:top-1/2 max-sm:after:size-11 max-sm:after:-translate-y-1/2 max-sm:after:content-['']";
 
 /** The draft input's face. Below `sm` it is a 44 px touch target (objectstack#42817). */
 const DRAFT_INPUT_CLASS =
@@ -64,14 +64,22 @@ export function TagsField({ value, onChange, field, readonly, className, error, 
     );
   }
 
+  // Every write goes through `addTag` or `removeTag`, or through the in-cell
+  // list, which a disabled field does not draw. So these two hold the rule that
+  // a disabled field does not change (objectstack#42965). A blur can still reach
+  // `addTag` there: the form disables its fields while it saves.
   const addTag = (raw: string) => {
+    if (props.disabled) return;
     const t = raw.trim();
     if (!t || tags.includes(t)) return;
     onChange([...tags, t]);
     setDraft('');
   };
 
-  const removeTag = (t: string) => onChange(tags.filter((x) => x !== t));
+  const removeTag = (t: string) => {
+    if (props.disabled) return;
+    onChange(tags.filter((x) => x !== t));
+  };
 
   const domProps = toDomProps(props);
 
@@ -145,6 +153,7 @@ export function TagsField({ value, onChange, field, readonly, className, error, 
           <button
             type="button"
             onClick={() => removeTag(t)}
+            disabled={props.disabled}
             className={REMOVE_CLASS}
             aria-label={`Remove ${t}`}
           >

@@ -574,6 +574,19 @@ const PERFORMED_IN_RUN_KEY = 'agent_run_id';
  * in-product agent is the recorded performer; the ledger row keeps the id.
  */
 const PERFORMED_BY_NAME_KEY = 'performed_by_name';
+/**
+ * [#42850] The `sys_activity.metadata` key holding the OAuth application's
+ * name (`sys_oauth_application.name`) as the writer read it, beside
+ * `performed_by` (the application's client id, the fact), so the timeline can
+ * name the assistant a person connected over OAuth beside that person. A
+ * SEPARATE key from {@link PERFORMED_BY_NAME_KEY}, which stays the in-product
+ * agent's label (#41776, ruling Q1 A): a reader tells the two performers apart
+ * by the key, never by guessing what an id looks like. A snapshot like
+ * `impersonated_by_name`: a later rename leaves history as it was. Written on
+ * the timeline row only, and only when the OAuth client is the recorded
+ * performer; the ledger row keeps the id.
+ */
+const PERFORMED_BY_CLIENT_NAME_KEY = 'performed_by_client_name';
 
 /**
  * One server-stamped attribution mark, read only as a non-blank string
@@ -2247,6 +2260,40 @@ export function installAuditWriters(
   };
 
   /**
+   * [#42850] The name of the OAuth application a client id was issued to
+   * (`sys_oauth_application.name`, the object's title column), for
+   * {@link PERFORMED_BY_CLIENT_NAME_KEY}. Memoized per client id the way
+   * {@link resolveActorSnapshot} is — the PROMISE is kept for
+   * {@link ACTOR_SNAPSHOT_TTL_MS}, so an MCP predicate write over N rows costs
+   * one read, not N.
+   *
+   * `undefined` when no name can be read — `sys_oauth_application` is not
+   * registered in this composition (no read is attempted), no application has
+   * that client id, its name is blank, or the read fails — and the row then
+   * carries the client id alone, exactly as before. Never the id in its place,
+   * and never a failed write: the name is a display snapshot beside the fact.
+   */
+  const clientNameCache = new Map<string, { value: Promise<string | undefined>; expires: number }>();
+  const readOAuthClientName = async (api: any, clientId: string): Promise<string | undefined> => {
+    if (!getObjectDef(SystemObjectName.OAUTH_APPLICATION)) return undefined;
+    const rows: any[] = await api.sudo().object(SystemObjectName.OAUTH_APPLICATION).find({
+      where: { client_id: clientId },
+      fields: ['client_id', 'name'],
+      limit: 1,
+    });
+    const row = (rows ?? []).find((r) => typeof r?.client_id === 'string' && r.client_id === clientId);
+    return attributionMark(row?.name);
+  };
+  const resolveOAuthClientName = (api: any, clientId: string): Promise<string | undefined> => {
+    const now = Date.now();
+    const hit = clientNameCache.get(clientId);
+    if (hit && hit.expires > now) return hit.value;
+    const value = readOAuthClientName(api, clientId).catch(() => undefined);
+    clientNameCache.set(clientId, { value, expires: now + ACTOR_SNAPSHOT_TTL_MS });
+    return value;
+  };
+
+  /**
    * [#6656, Option A+] The view the ledger records for one record.
    *
    * Retiring `captureBefore` (below) makes both sides of every diff come from
@@ -2910,6 +2957,16 @@ export function installAuditWriters(
         && performer.performed_by === attributionMark(provenance?.performedByAgentId)
         ? agentLabelOf(performer.performed_by)
         : undefined;
+    // [#42850] The OAuth application's name, so the timeline can say
+    // "APP (as Y)" for an assistant a person connected over OAuth. Only when
+    // the client is the recorded performer, and only when a row will be
+    // written; read once per client id (memoized), and a name that cannot be
+    // read writes nothing.
+    const performedByClientId = attributionMark(provenance?.performedByClientId);
+    const performerClientName: string | undefined =
+      mirrorsActivity && performer && performedByClientId && performer.performed_by === performedByClientId
+        ? await resolveOAuthClientName(api, performedByClientId)
+        : undefined;
 
     const activityMetadata = {
       old: activityOld,
@@ -2924,6 +2981,7 @@ export function installAuditWriters(
       // A write with no performer carries none of these keys.
       ...(performer ?? {}),
       ...(performerAgentLabel ? { [PERFORMED_BY_NAME_KEY]: performerAgentLabel } : {}),
+      ...(performerClientName ? { [PERFORMED_BY_CLIENT_NAME_KEY]: performerClientName } : {}),
       ...(impersonatedBy
         ? {
             [IMPERSONATED_BY_KEY]: impersonatedBy,
