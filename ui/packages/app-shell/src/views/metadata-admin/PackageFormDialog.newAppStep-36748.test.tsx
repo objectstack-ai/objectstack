@@ -162,7 +162,7 @@ beforeEach(() => {
         }
         return json({ success: true });
       }
-      if (path === '/api/v1/packages') return json({ success: true, data: srv.packages });
+      if (path === '/api/v1/packages/summary') return json({ success: true, data: srv.packages });
       if (path === '/api/v1/meta/_drafts') {
         return json({ drafts: url.searchParams.get('type') === 'app' ? srv.appDrafts : [] });
       }
@@ -522,11 +522,12 @@ describe('every create-package door offers 「同时创建应用」 (objectstack
   // The console's in-place host (Home, 「Add app」 and `/ai`) mounts the
   // name-only 「新建空白应用」 dialog instead (ruling record 7902262538), not
   // the package form.
-  it('Setup → Packages (its button and the `?new=package` door), the create ask (objectstack#38149) and Studio’s package switcher (objectstack#37456) mount CreatePackageDialog', () => {
+  it('Setup → Packages (its button and the `?new=package` door), the create ask (objectstack#38149), the New datasource form (objectstack#43582) and Studio’s package switcher (objectstack#37456) mount CreatePackageDialog', () => {
     const doors = mounts('CreatePackageDialog').map((m) => m.split(':')[0]);
     expect(doors.sort()).toEqual([
       'views/metadata-admin/PackageCreateAsk.tsx',
       'views/metadata-admin/PackagesPage.tsx',
+      'views/metadata-admin/datasource/DatasourceResourcePage.tsx',
       'views/studio-design/StudioPackageSwitcher.tsx',
     ]);
   });

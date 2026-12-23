@@ -225,8 +225,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
-      actions: read # the run, its jobs and their logs
-      contents: read # checkout, the push's before...after, and the compare API
+      actions: read # the run, its jobs and their logs, and the push runs before it
+      contents: read # checkout, and the commits listing of the run's range
       issues: write # the card
     steps:
       - name: Checkout repository

@@ -355,3 +355,143 @@ describe('RuntimeConfigPlugin — the host\'s per-request default logo', () => {
         expect((await serve()).logoUrl).toBe(HOST_LOGO);
     });
 });
+
+describe('RuntimeConfigPlugin — the host names each request\'s Branding services (#43846)', () => {
+    type Resolver = NonNullable<RuntimeConfigPluginConfig['resolveBrandingServices']>;
+    const DEPLOYMENT = { productName: 'Host Product', logoUrl: 'https://host.test/logo.svg', brandColor: '#111111' };
+    /** The mounting kernel's own settings hold values: none may ever be served to a request of an environment. */
+    const hostStub = () => newStub({
+        saved: {
+            workspace_name: { value: 'HOST SAVED', source: 'tenant' },
+            logo_url: { value: 'https://host-saved.test/logo.svg', source: 'tenant' },
+            accent_color: { value: '#999999', source: 'tenant' },
+        },
+    });
+    const environment = (name: string, colour: string, over: Partial<Stub> = {}) => newStub({
+        saved: {
+            workspace_name: { value: name, source: 'tenant' },
+            logo_url: { value: `https://${name}.test/logo.svg`, source: 'tenant' },
+            accent_color: { value: colour, source: 'tenant' },
+        },
+        ...over,
+    });
+    const withServices = async (resolveBrandingServices: Resolver, config: RuntimeConfigPluginConfig = {}) => {
+        const host = hostStub();
+        const mounted = await mount({
+            settings: settingsService(host),
+            services: { 'settings.branding-logo-door': { publicAddress: () => { throw new Error('the host\'s logo door was asked'); } } },
+            pluginConfig: { ...DEPLOYMENT, resolveBrandingServices, ...config },
+        });
+        return { ...mounted, host };
+    };
+    const at = (host: string) => ({ url: `https://${host}/api/v1/runtime/config`, headers: { host } });
+
+    it('two environments asked at the same time each answer their own name, logo and colour', async () => {
+        const stubs: Record<string, Stub> = {
+            'acme.test': environment('acme', '#aa0000'),
+            'globex.test': environment('globex', '#00bb00'),
+        };
+        // Neither resolver settles before both requests have asked, and then
+        // both settle in one tick, so the two requests interleave from there:
+        // services kept on the plugin instead of the request would be the other's.
+        const waiting: Array<() => void> = [];
+        let asked = 0;
+        const { serve, host } = await withServices(async (c) => {
+            asked += 1;
+            await new Promise<void>((go) => {
+                waiting.push(go);
+                if (waiting.length === 2) for (const settle of waiting) settle();
+            });
+            return { settings: settingsService(stubs[c.req.header('host') ?? '']!) };
+        });
+        const [acme, globex] = await Promise.all([serve(at('acme.test')), serve(at('globex.test'))]);
+        expect(acme).toMatchObject({ productName: 'acme', logoUrl: 'https://acme.test/logo.svg', brandColor: '#aa0000' });
+        expect(globex).toMatchObject({ productName: 'globex', logoUrl: 'https://globex.test/logo.svg', brandColor: '#00bb00' });
+        // Once per request, and the mounting kernel's settings were not read.
+        expect(asked).toBe(2);
+        expect(host.calls).toEqual([]);
+    });
+
+    it('an uploaded logo is handed out through the same environment\'s logo door, at the request origin', async () => {
+        const uploaded = (id: string) => newStub({ saved: { logo_url: { value: `/api/v1/storage/files/${id}`, source: 'tenant' } } });
+        const door = (key: string) => ({ publicAddress: async (_l: string, origin: string) => `${origin}/api/v1/branding/logo?v=${key}` });
+        const { serve } = await withServices(async (c) => {
+            const id = (c.req.header('host') ?? '').split('.')[0]!;
+            return { settings: settingsService(uploaded(id)), logoDoor: door(id) };
+        });
+        const [acme, globex] = await Promise.all([serve(at('acme.test')), serve(at('globex.test'))]);
+        expect(acme.logoUrl).toBe('https://acme.test/api/v1/branding/logo?v=acme');
+        expect(globex.logoUrl).toBe('https://globex.test/api/v1/branding/logo?v=globex');
+    });
+
+    it('a stored logo the environment\'s door refuses is not handed out', async () => {
+        const { serve } = await withServices(() => ({
+            settings: settingsService(newStub({ saved: { logo_url: { value: '/api/v1/storage/files/f_logo', source: 'tenant' } } })),
+            logoDoor: { publicAddress: () => null },
+        }));
+        expect((await serve(at('acme.test'))).logoUrl).toBe(DEPLOYMENT.logoUrl);
+    });
+
+    it.each<[string, Resolver]>([
+        ['undefined', () => undefined],
+        ['null', () => null as unknown as undefined],
+        ['services without settings', () => ({})],
+    ])('an answer of %s serves the deployment branding, silently, never the mounting kernel\'s saved values', async (_name, resolver) => {
+        const { serve, host, warnings } = await withServices(resolver);
+        expect(await serve(at('acme.test'))).toMatchObject(DEPLOYMENT);
+        expect(host.calls).toEqual([]);
+        expect(warnings).toEqual([]);
+    });
+
+    it.each<[string, Resolver]>([
+        ['throws', () => { throw new Error('no such environment'); }],
+        ['rejects', async () => { throw new Error('no such environment'); }],
+        ['answers an object that throws when read', () => ({ get settings(): never { throw new Error('no such environment'); } })],
+    ])('a resolver that %s does the same, and warns once', async (_name, resolver) => {
+        const { serve, host, warnings } = await withServices(resolver);
+        expect(await serve(at('acme.test'))).toMatchObject(DEPLOYMENT);
+        expect(await serve(at('acme.test'))).toMatchObject(DEPLOYMENT);
+        expect(host.calls).toEqual([]);
+        expect(warnings).toHaveLength(1);
+        expect(warnings[0]).toContain('no such environment');
+    });
+
+    it('failed settings reads warn once per process, good reads of other environments in between or not', async () => {
+        const stubs: Record<string, Stub> = {
+            'acme.test': environment('acme', '#aa0000'),
+            'down.test': environment('down', '#000000', { fail: new Error('store down') }),
+        };
+        const { serve, warnings } = await withServices((c) => ({ settings: settingsService(stubs[c.req.header('host') ?? '']!) }));
+        for (let i = 0; i < 3; i += 1) {
+            expect(await serve(at('down.test'))).toMatchObject(DEPLOYMENT);
+            expect((await serve(at('acme.test'))).productName).toBe('acme');
+        }
+        expect(warnings.filter((w) => w.includes('store down'))).toHaveLength(1);
+    });
+
+    it('an environment whose wall withholds the namespace serves nothing saved, and its values are not read', async () => {
+        const walled = environment('walled', '#abcdef', { offered: false });
+        const { serve } = await withServices(() => ({ settings: settingsService(walled) }));
+        expect(await serve(at('walled.test'))).toMatchObject(DEPLOYMENT);
+        expect(walled.calls).toEqual([]);
+    });
+
+    it('the order stays: the environment\'s saved logo, then resolveDefaultLogoUrl, then the deployment\'s', async () => {
+        const stubs: Record<string, Stub> = { 'acme.test': environment('acme', '#aa0000') };
+        const asked: string[] = [];
+        const { serve } = await withServices(
+            (c) => { const s = stubs[c.req.header('host') ?? '']; return s ? { settings: settingsService(s) } : undefined; },
+            {
+                resolveDefaultLogoUrl: (c) => {
+                    const h = c.req.header('host') ?? '';
+                    asked.push(h);
+                    return h === 'globex.test' ? 'https://logos.test/globex.png' : undefined;
+                },
+            },
+        );
+        expect((await serve(at('acme.test'))).logoUrl).toBe('https://acme.test/logo.svg');
+        expect((await serve(at('globex.test'))).logoUrl).toBe('https://logos.test/globex.png');
+        expect((await serve(at('initech.test'))).logoUrl).toBe(DEPLOYMENT.logoUrl);
+        expect(asked).toEqual(['globex.test', 'initech.test']);
+    });
+});

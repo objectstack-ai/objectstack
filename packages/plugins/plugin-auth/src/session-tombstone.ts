@@ -210,9 +210,8 @@ import { SystemObjectName } from '@objectstack/spec/system';
  * devices" would not be a vague audit record, it would be a **wrong** one — it
  * names an actor class that took no action, which is worse for an auditor than
  * no record at all. `admin` therefore means exactly the two `/admin/*` routes
- * — plus the administrator lane of `sys-session-revoke.ts`, which writes this
- * ledger's `admin` value itself — and `user_revoked` means the session's own
- * owner did it.
+ * — the administrator lane of `sys-session-revoke.ts` ends a session as the
+ * first of them — and `user_revoked` means the session's own owner did it.
  *
  * `password_reset` means a completed self-service password reset ended the
  * session: the reset door ends every session the account holds, whichever
@@ -317,6 +316,20 @@ export async function filterRevokedSessionRows<T>(objectName: string, rows: T[])
   const path = await currentAuthEndpointPath();
   if (path && SESSION_ERASURE_PATHS.has(path)) return rows;
   return rows.filter((row) => !isRevokedSessionRow(row));
+}
+
+/**
+ * `filter` for a read of many rows, narrowed to the sessions still held when
+ * it reads `sys_session`: {@link filterRevokedSessionRows}' rule, asked of the
+ * store. Any other object, and {@link SESSION_ERASURE_PATHS}, read as asked.
+ */
+export async function withoutRevokedSessions(
+  objectName: string,
+  filter: Record<string, any>,
+): Promise<Record<string, any>> {
+  if (objectName !== SystemObjectName.SESSION || 'revoked_at' in filter) return filter;
+  const path = await currentAuthEndpointPath();
+  return path && SESSION_ERASURE_PATHS.has(path) ? filter : { ...filter, revoked_at: null };
 }
 
 /**

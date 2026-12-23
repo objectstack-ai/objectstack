@@ -37,6 +37,7 @@ import { isCurrencyLockedInUse } from './currencyInUseLock';
 import { calendarZoneMismatch, useDefaultCalendar } from './defaultCalendarZone';
 import { CURRENCY_KEY, LOCALIZATION_NAMESPACE, TIMEZONE_KEY } from './firstRunChecklistLogic';
 import { resolveLabel, type SettingsNamespacePayload, type Specifier } from './types';
+import { useFirstRunChecklistEntry } from './firstRunChecklistState';
 import { useSettingsLabel, type SettingsLabelHelpers } from './useSettingsLabel';
 import { useUnsavedLeaveGuard } from './useUnsavedLeaveGuard';
 
@@ -485,6 +486,8 @@ export function SettingsView() {
    * ref so the effect keys on the namespace alone (AGENTS.md #10).
    */
   const { getAuthConfig, refreshAuthConfig } = useAuth();
+  // The first-run checklist keeps what it read; a save here has it read that row again.
+  const checklist = useFirstRunChecklistEntry();
   const getAuthConfigRef = useRef(getAuthConfig);
   useEffect(() => {
     getAuthConfigRef.current = getAuthConfig;
@@ -722,6 +725,7 @@ export function SettingsView() {
       setDraft({});
       setFieldErrors({});
       toast.success(t('console.settingsView.saved'));
+      checklist?.settingsSaved(namespace);
       void reread(namespace);
     } catch (err: any) {
       const apiError = err?.payload?.error;
@@ -816,6 +820,7 @@ export function SettingsView() {
       const res = await saveSettingsNamespace(namespace, { [key]: null });
       setPayload({ ...payload, values: { ...values, ...res.values } });
       toast.success(t('console.settingsView.savedCleared'));
+      checklist?.settingsSaved(namespace);
       void reread(namespace);
     } catch (err: any) {
       // The pin itself never refuses a clear, so a refusal here is something
@@ -833,6 +838,7 @@ export function SettingsView() {
       const result = await runSettingsAction(namespace, actionId, draft);
       if (result.ok) {
         toast.success(result.message ?? t('console.settingsView.actionSucceeded'));
+        checklist?.settingsSaved(namespace);
         // An action does not save the draft, so the draft stays as it is.
         void reread(namespace);
       } else {

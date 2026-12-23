@@ -29,6 +29,10 @@ import { MemoryRouter, Navigate, Route, Routes, useLocation, useNavigate } from 
 // The matrix reaches `@objectstack/lint`'s dynamic imports; their first load is
 // paid here, at collection, never inside a case's clock (`check:test-source-alias`).
 import '@objectstack/lint';
+// First loads of the source's dynamic imports, paid here at collection (`check:test-source-alias`).
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/eval-permissions';
 
 const PKG = 'com.acme.crm';
 const SET = 'acme_sales_rep';
@@ -76,9 +80,9 @@ vi.mock('../metadata-admin/catalog-scope', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   useWalledCatalogReadOnly: () => false,
 }));
-vi.mock('./packages-io.js', async (importOriginal) => ({
+vi.mock('./packageSummaryRead.js', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  fetchListedPackageManifests: vi.fn(async () => new Map()),
+  fetchListedPackageSummaries: vi.fn(async () => new Map()),
 }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 

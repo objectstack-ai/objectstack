@@ -26,6 +26,10 @@ import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+// First loads of the source's dynamic imports, paid here at collection (`check:test-source-alias`).
+import '@objectstack/metadata-core';
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
 
 const save = vi.fn(async (..._args: unknown[]) => ({}));
 vi.mock('./useMetadata', async (importOriginal) => ({
@@ -43,7 +47,9 @@ const ensure = vi.fn(async (baseId: string) => ({
 vi.mock('../studio-design/packages-io.js', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   ensureCustomizationPackage: (baseId: string) => ensure(baseId),
-  fetchPackages: async () => [
+}));
+vi.mock('../studio-design/packageSummaryRead.js', () => ({
+  fetchPackageSummaries: async () => [
     { id: 'com.vendor.hr', namespace: 'hr' },
     { id: 'com.example.crm', namespace: 'crm' },
     { id: 'com.example.bare', namespace: null },

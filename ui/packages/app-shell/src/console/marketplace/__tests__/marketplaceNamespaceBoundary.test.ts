@@ -58,6 +58,11 @@ const HOOK_GATED_DOORS = new Map<string, readonly string[]>([
     // Setup → Installed Apps draws the badge in its Update cell (objectstack#34722).
     ['packages/app-shell/src/views/metadata-admin/PackagesPage.tsx'],
   ],
+  [
+    join(MARKETPLACE_DIR, 'OpenAddressesNote.tsx'),
+    // The same page's import result lists the addresses the package opens (objectstack#43415).
+    ['packages/app-shell/src/views/metadata-admin/PackagesPage.tsx'],
+  ],
 ]);
 
 /** The namespace module, and the hook a hook-gated importer must call from it. */

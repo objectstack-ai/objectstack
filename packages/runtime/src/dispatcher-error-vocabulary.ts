@@ -617,6 +617,54 @@ export const UNREGISTERED_CODE_SITES: readonly UnregisteredCodeSite[] = [
             "accept endpoint, so it leaves as the vendor's own `Response` on the vendor's wire " +
             'and never as a throw this repo classifies.',
     },
+    {
+        code: 'ORGANIZATION_ALREADY_EXISTS',
+        file: 'packages/plugins/plugin-auth/src/create-recorded-first.ts',
+        shape: 'objlit',
+        door: 'none',
+        verdict: 'foreign-vocabulary',
+        why:
+            "the then-installed better-auth 1.7.29's own organization-plugin vocabulary, spelled exactly so in the installed " +
+            'vendor at `dist/plugins/organization/error-codes.mjs`. Raised as an `APIError` inside `/organization/create`, so it leaves as the vendor\'s own `Response`. ' +
+            'The vendor answers it when its own look finds the row; this file answers it when the row was ' +
+            'recorded after that look, so requests sent together read what requests sent in turn read. ' +
+            "`parallel-creates.real-engine.test.ts` holds the restated code and message equal to the vendor's " +
+            'own entry, so a vendor rename turns that pin red rather than minting a local code. Registering ' +
+            'it would promote a vendor spelling into the platform vocabulary, for the reason the section ' +
+            'note above gives.',
+    },
+    {
+        code: 'USER_IS_ALREADY_INVITED_TO_THIS_ORGANIZATION',
+        file: 'packages/plugins/plugin-auth/src/create-recorded-first.ts',
+        shape: 'objlit',
+        door: 'none',
+        verdict: 'foreign-vocabulary',
+        why:
+            "the then-installed better-auth 1.7.29's own organization-plugin vocabulary, spelled exactly so in the installed " +
+            'vendor at `dist/plugins/organization/error-codes.mjs`. Raised as an `APIError` inside `/organization/invite-member`, so it leaves as the vendor\'s own `Response`. ' +
+            'The vendor answers it when its own look finds the row; this file answers it when the row was ' +
+            'recorded after that look, so requests sent together read what requests sent in turn read. ' +
+            "`parallel-creates.real-engine.test.ts` holds the restated code and message equal to the vendor's " +
+            'own entry, so a vendor rename turns that pin red rather than minting a local code. Registering ' +
+            'it would promote a vendor spelling into the platform vocabulary, for the reason the section ' +
+            'note above gives.',
+    },
+    {
+        code: 'USER_IS_ALREADY_A_MEMBER_OF_THIS_ORGANIZATION',
+        file: 'packages/plugins/plugin-auth/src/create-recorded-first.ts',
+        shape: 'objlit',
+        door: 'none',
+        verdict: 'foreign-vocabulary',
+        why:
+            "the then-installed better-auth 1.7.29's own organization-plugin vocabulary, spelled exactly so in the installed " +
+            'vendor at `dist/plugins/organization/error-codes.mjs`. Answered by the administrator add-member door, which already relays the vendor\'s code in its own envelope. ' +
+            'The vendor answers it when its own look finds the row; this file answers it when the row was ' +
+            'recorded after that look, so requests sent together read what requests sent in turn read. ' +
+            "`parallel-creates.real-engine.test.ts` holds the restated code and message equal to the vendor's " +
+            'own entry, so a vendor rename turns that pin red rather than minting a local code. Registering ' +
+            'it would promote a vendor spelling into the platform vocabulary, for the reason the section ' +
+            'note above gives.',
+    },
 
     {
         code: 'OS_METADATA_CONVERTED',

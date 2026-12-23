@@ -82,7 +82,7 @@ async function serve(input: RequestInfo | URL, init?: RequestInit): Promise<Resp
     { manifest: { id: BASE, name: BASE_NAME, version: '1.2.0', scope: server.scope }, writable: false },
     { manifest: { id: PAIR, name: `${BASE_NAME} (custom)`, version: '0.1.0' }, writable: true },
   ];
-  if (url.pathname === '/api/v1/packages') return json(200, { success: true, data: { packages } });
+  if (url.pathname === '/api/v1/packages/summary') return json(200, { success: true, data: { packages } });
   if (url.pathname === `/api/v1/packages/${BASE}/ensure-customization`) {
     return json(200, { success: true, data: { basePackageId: BASE, packageId: PAIR, namespace: 'handbook_custom', dependencyRange: '^1', created: false, writable: true } });
   }

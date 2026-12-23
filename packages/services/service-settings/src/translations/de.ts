@@ -514,7 +514,7 @@ export const de: PlatformTranslationData = {
           description: 'Das Modell für Aufrufe, die in einer festen Datenform antworten müssen. Leer lassen, um das Standardmodell zu verwenden.' },
         gateway: {
           title: 'Vercel AI Gateway',
-          description: 'Router für mehrere Anbieter. Das Modell wird als provider/model geschrieben, z. B. openai/gpt-4o.',
+          description: 'Router für mehrere Anbieter. Das Modell wird als provider/model geschrieben, z. B. anthropic/claude-sonnet-4.6.',
         },
         openai: { title: 'OpenAI' },
         anthropic: { title: 'Anthropic' },
@@ -529,7 +529,7 @@ export const de: PlatformTranslationData = {
         },
         cloudflare: {
           title: 'Cloudflare AI Gateway',
-          description: 'Nutzt den /compat-Endpunkt, daher wird das Modell als provider/model geschrieben (z. B. openai/gpt-4o-mini, anthropic/claude-3-5-sonnet, deepseek/deepseek-chat). Hinweis: alibaba/qwen* wird von Cloudflare /compat NICHT unterstützt — für Qwen den Anbieter DashScope verwenden.',
+          description: 'Nutzt den /compat-Endpunkt, daher wird das Modell als provider/model geschrieben (z. B. openai/gpt-4o-mini, anthropic/claude-sonnet-4.6). Hinweis: alibaba/qwen* wird von Cloudflare /compat NICHT unterstützt — für Qwen den Anbieter DashScope verwenden.',
         },
         siliconflow: {
           title: '硅基流动 SiliconFlow',
@@ -574,7 +574,7 @@ export const de: PlatformTranslationData = {
         },
         gateway_model: {
           label: 'Gateway-Modell',
-          help: 'Wird anstelle des in der Serverkonfiguration gesetzten Modells verwendet. Beispiel: openai/gpt-4o',
+          help: 'Wird anstelle des in der Serverkonfiguration gesetzten Modells verwendet. Beispiel: anthropic/claude-sonnet-4.6',
         },
         gateway_api_key: {
           label: 'Gateway-API-Schlüssel',
@@ -600,12 +600,12 @@ export const de: PlatformTranslationData = {
         },
         google_model: { label: 'Modell' },
         deepseek_api_key: { label: 'DeepSeek-API-Schlüssel', help: 'sk-... — ausgestellt auf platform.deepseek.com.' },
-        deepseek_model: { label: 'Modell', help: 'Beispiele: deepseek-chat (V3), deepseek-reasoner (R1 Reasoning).' },
+        deepseek_model: { label: 'Modell', help: 'Beispiele: deepseek-flash, deepseek-v4-pro.' },
         dashscope_api_key: {
           label: 'DashScope-API-Schlüssel',
           help: 'sk-... — ausgestellt auf dashscope.console.aliyun.com.',
         },
-        dashscope_model: { label: 'Modell', help: 'Beispiele: qwen-plus, qwen-max, qwen3-max, qwen-turbo.' },
+        dashscope_model: { label: 'Modell', help: 'Beispiele: qwen3.7-plus, qwen4-max, qwen3.8-flash.' },
         cloudflare_account_id: {
           label: 'Cloudflare-Konto-ID',
           help: 'Die 32-stellige Hex-ID aus der URL Ihres Cloudflare-Dashboards.',
@@ -625,12 +625,12 @@ export const de: PlatformTranslationData = {
         siliconflow_api_key: { label: 'SiliconFlow-API-Schlüssel' },
         siliconflow_model: {
           label: 'Modell',
-          help: 'Beispiele: Qwen/Qwen2.5-72B-Instruct, deepseek-ai/DeepSeek-V3, meta-llama/Meta-Llama-3.1-8B-Instruct.',
+          help: 'Beispiele: Qwen/Qwen3.8-27B, deepseek-ai/DeepSeek-V4.1-Flash, zai-org/GLM-5.3.',
         },
         openrouter_api_key: { label: 'OpenRouter-API-Schlüssel', help: 'sk-or-...' },
         openrouter_model: {
           label: 'Modell',
-          help: 'Format: provider/model (z. B. anthropic/claude-3.5-sonnet, deepseek/deepseek-chat).',
+          help: 'Format: provider/model (z. B. anthropic/claude-sonnet-4.6, google/gemini-3.6-flash).',
         },
         title_generation_enabled: {
           label: 'Gesprächstitel automatisch zusammenfassen',
