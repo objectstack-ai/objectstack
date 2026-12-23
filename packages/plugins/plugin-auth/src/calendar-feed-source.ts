@@ -40,7 +40,6 @@
  */
 
 import { parseFilterAST } from '@objectstack/spec/data';
-import { resolveFilterTokens, filterTokenContextFrom } from '@objectstack/core';
 import { resolveThrownHttpError } from '@objectstack/types';
 
 import type { CalendarFeedEvent, CalendarFeedTime } from './calendar-feed-ics.js';
@@ -361,7 +360,10 @@ export async function readCalendarFeedEvents(input: {
     if (!filterAst) return undefined;
     ast = ['and', filterAst, windowAst];
   }
-  const where = resolveFilterTokens(parseFilterAST(ast, `calendar feed (${view.objectName})`), filterTokenContextFrom(ownerContext as any, now));
+  // The engine names a `{today}` in the view's filter, in the owner's
+  // organization's zone, as it does for the list. ⛔ Not here: this context
+  // carries no zone, so the day would be named on the UTC calendar.
+  const where = parseFilterAST(ast, `calendar feed (${view.objectName})`);
 
   const rows = rowsOf(await engine.find(view.objectName, {
     where,

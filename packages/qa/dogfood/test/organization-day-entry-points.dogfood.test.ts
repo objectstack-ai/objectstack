@@ -19,6 +19,10 @@
 // Asked east of UTC, west of UTC and on UTC. Each record sits so that the three
 // days hold three different sets, so an entry point left on another day answers
 // a different set.
+//
+// A relative day (`{today}`) is asked where a stored filter can hold one: a
+// view behind the calendar feed and a flow. The zone is one whose calendar is
+// on another day than UTC's at the moment the test runs.
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -38,6 +42,7 @@ import { catalogPermissionSet } from './catalog-permission-set.js';
 const SYS = { isSystem: true } as const;
 const EVENT = 'ode_event';
 const SHARED = 'ode_shared';
+const TODAY = 'ode_today';
 const EMAIL = 'ode-bob@verify.test';
 
 /** Day D: three days ahead, inside the calendar feed's window. */
@@ -78,13 +83,29 @@ const Shared = ObjectSchema.create({
   name: SHARED, label: 'Shared event', pluralLabel: 'Shared events', sharingModel: 'private', fields,
 } as never);
 
+const ofToday = { starts_at: { $gte: '{today}', $lte: '{today}' } };
+
+const Today = ObjectSchema.create({
+  name: TODAY, label: 'Event of today', pluralLabel: 'Events of today', sharingModel: 'public_read_write', fields,
+  listViews: {
+    calendar: {
+      label: 'Calendar', type: 'calendar', data: { provider: 'object', object: TODAY }, columns: ['name'],
+      calendar: { startDateField: 'starts_at', titleField: 'name' },
+      filter: [
+        { field: 'starts_at', operator: 'greater_than_or_equal', value: '{today}' },
+        { field: 'starts_at', operator: 'less_than_or_equal', value: '{today}' },
+      ],
+    },
+  },
+} as never);
+
 /** start → get_record (all rows the run's identity reads under `filter`) → end. */
-const readFlow = (name: string, runAs: 'user' | 'system', filter: Record<string, unknown>): Flow => ({
+const readFlow = (name: string, runAs: 'user' | 'system', filter: Record<string, unknown>, objectName = EVENT): Flow => ({
   name, label: name, type: 'autolaunched', runAs,
   variables: [{ name: 'found', type: 'text', isOutput: true }],
   nodes: [
     { id: 'start', type: 'start', label: 'Start' },
-    { id: 'get', type: 'get_record', label: 'Get events', config: { objectName: EVENT, filter, limit: 50, outputVariable: 'found' } },
+    { id: 'get', type: 'get_record', label: 'Get events', config: { objectName, filter, limit: 50, outputVariable: 'found' } },
     { id: 'end', type: 'end', label: 'End' },
   ],
   edges: [{ id: 'e1', source: 'start', target: 'get' }, { id: 'e2', source: 'get', target: 'end' }],
@@ -95,10 +116,12 @@ const fixture = defineStack({
     id: 'com.dogfood.organization-day', namespace: 'ode', version: '0.0.0', type: 'app',
     name: 'Organization Day Fixture', description: 'One event object with a rule that names a day.',
   },
-  objects: [Event, Shared],
+  objects: [Event, Shared, Today],
   flows: [
     readFlow('ode_read_as_user', 'user', { name: { $in: NAMES } }),
     readFlow('ode_read_as_system', 'system', { starts_at: { $gte: D, $lte: D } }),
+    readFlow('ode_today_as_user', 'user', ofToday, TODAY),
+    readFlow('ode_today_as_system', 'system', ofToday, TODAY),
   ],
 });
 
@@ -155,24 +178,30 @@ describe('a bare day is the organization\'s day at every entry point', () => {
     expect(res.status, await res.text()).toBe(200);
   };
 
+  const runAsMember = async (flow: string) =>
+    namesOf((await must(bob, 'POST', `/automation/${flow}/trigger`, {})).data?.output?.found);
+  const runAsSystem = async (flow: string) => {
+    const automation = stack.kernel.getService('automation') as IAutomationService;
+    const run = await automation.execute(flow, { userId: bobId, tenantId: await orgOf(bobId) });
+    expect(run.success, JSON.stringify(run)).toBe(true);
+    return namesOf((run.output as { found?: unknown } | undefined)?.found);
+  };
+  const feedOf = async (object: string) => {
+    const feed = await must(bob, 'POST', '/calendar-feeds', { object, view: 'calendar' });
+    return `/calendar-feeds/${/\/calendar-feeds\/([^/]+)\//.exec(String(feed.data.url))![1]}/calendar.ics`;
+  };
+  const fed = async (path: string) => {
+    const res = await stack.api(path);
+    const text = await res.text();
+    expect(res.status, text).toBe(200);
+    return [...text.matchAll(/^SUMMARY:(\w+)/gm)].map((match) => match[1]).sort();
+  };
+
   /** Every entry point, each answering the names the member reaches through it. */
   const ENTRY_POINTS: Record<string, () => Promise<string[]>> = {
-    'a flow run as the member': async () => {
-      const run = await must(bob, 'POST', '/automation/ode_read_as_user/trigger', {});
-      return namesOf(run.data?.output?.found);
-    },
-    'a flow run as the system': async () => {
-      const automation = stack.kernel.getService('automation') as IAutomationService;
-      const run = await automation.execute('ode_read_as_system', { userId: bobId, tenantId: await orgOf(bobId) });
-      expect(run.success, JSON.stringify(run)).toBe(true);
-      return namesOf((run.output as { found?: unknown } | undefined)?.found);
-    },
-    'the calendar feed': async () => {
-      const res = await stack.api(feedPath);
-      const text = await res.text();
-      expect(res.status, text).toBe(200);
-      return NAMES.filter((name) => text.includes(`SUMMARY:${name}`)).sort();
-    },
+    'a flow run as the member': () => runAsMember('ode_read_as_user'),
+    'a flow run as the system': () => runAsSystem('ode_read_as_system'),
+    'the calendar feed': () => fed(feedPath),
     'a file download': () => namesWhere(async (name) => {
       const { status, text } = await json(bob, 'GET', `/storage/files/${fileId[name]}/url`);
       expect([200, 403], text).toContain(status);
@@ -229,8 +258,7 @@ describe('a bare day is the organization\'s day at every entry point', () => {
       await must(admin, 'POST', '/storage/upload/complete', { fileId: fileId[name], attachTo: { parentObject: EVENT, parentId: eventId[name] } });
     }
 
-    const feed = await must(bob, 'POST', '/calendar-feeds', { object: EVENT, view: 'calendar' });
-    feedPath = `/calendar-feeds/${/\/calendar-feeds\/([^/]+)\//.exec(String(feed.data.url))![1]}/calendar.ics`;
+    feedPath = await feedOf(EVENT);
     const rule = await must(admin, 'POST', '/sharing/rules', {
       name: 'ode_day_share', label: 'Day D to the member', object: SHARED, recipientType: 'user', recipientId: bobId,
       criteria: { starts_at: { $gte: D, $lte: D } }, accessLevel: 'read',
@@ -249,5 +277,26 @@ describe('a bare day is the organization\'s day at every entry point', () => {
     const answers: Record<string, string[]> = {};
     for (const [entry, ask] of Object.entries(ENTRY_POINTS)) answers[entry] = await ask();
     expect(answers).toEqual(Object.fromEntries(Object.keys(ENTRY_POINTS).map((entry) => [entry, expected])));
+  }, 120_000);
+
+  it('a relative day is the organization\'s today, also while UTC is on another day', async () => {
+    // One of the two is always on another calendar day than UTC.
+    await setZone(new Date().getUTCHours() >= 10 ? 'Pacific/Kiritimati' : 'Pacific/Pago_Pago');
+    const now = Date.now();
+    for (const [name, days] of [['yesterday', -1], ['now', 0], ['tomorrow', 1]] as const) {
+      await must(admin, 'POST', `/data/${TODAY}`, { name, starts_at: new Date(now + days * 86_400_000).toISOString() });
+    }
+    const list = await must(bob, 'GET', `/data/${TODAY}?filter=${encodeURIComponent(JSON.stringify(ofToday))}`);
+    expect({
+      'the REST data door': namesOf(list.records ?? list.data),
+      'a flow run as the member': await runAsMember('ode_today_as_user'),
+      'a flow run as the system': await runAsSystem('ode_today_as_system'),
+      'the calendar feed': await fed(await feedOf(TODAY)),
+    }).toEqual({
+      'the REST data door': ['now'],
+      'a flow run as the member': ['now'],
+      'a flow run as the system': ['now'],
+      'the calendar feed': ['now'],
+    });
   }, 120_000);
 });
