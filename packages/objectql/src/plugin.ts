@@ -4403,7 +4403,8 @@ export class ObjectQLPlugin implements Plugin {
    * first match by bare name (`getArtifactItem`, what one holder always
    * answered), and each holder's own (`packageScopedHoldersOf`, disabled
    * packages included: a reversible disable never moves a binding), read
-   * prefer-local. Deduplicated; a holder whose own read answers another
+   * prefer-local, with those it ships on its other objects
+   * (`getPackageOwnActions`). Deduplicated; a holder whose own read answers another
    * package's artifact adds nothing that is not a genuine artifact.
    */
   private artifactActionsNamed(name: string): any[] {
@@ -4418,6 +4419,8 @@ export class ObjectQLPlugin implements Plugin {
     for (const packageId of holders) {
       const own = registry.getArtifactItem('action', name, packageId);
       if (own !== undefined && own !== null) found.add(own);
+      // [ADR-0150 D4] One package may ship the name on several objects.
+      for (const each of registry.getPackageOwnActions?.(name, packageId) ?? []) if (!isTenantAuthored(each)) found.add(each);
     }
     return [...found];
   }

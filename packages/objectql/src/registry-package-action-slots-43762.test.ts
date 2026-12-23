@@ -122,6 +122,26 @@ describe('[#43762] the registry keeps a package\'s action on each object it bind
     expect([attached('lead'), attached('deal')]).toEqual([[], ['deal']]);
   });
 
+  it('a stored row over one of them takes its place on its own object only', () => {
+    const attached = (object: string) => ((registry.getObject(object) as any)?.actions ?? []).filter((a: any) => a.name === NAME).map((a: any) => a.label);
+    for (const name of ['lead', 'deal']) registry.registerObject({ name, label: name, fields: { name: { type: 'text', label: 'Name' } } } as never, PKG);
+    const customize = (on: Bound) => registry.registerItem('action', { ...action(on, `custom ${on ?? 'none'}`), _packageId: PKG, _provenance: 'org' }, 'name' as never, undefined, { storedRowPackage: PKG });
+    const unshadow = () => registry.unregisterItemsByPackage(PKG);
+    for (const objects of [['lead', 'deal'], ['deal', 'lead'], ['lead', 'deal', undefined]] as Bound[][]) for (const over of objects) {
+      ship(objects);
+      customize(over);
+      expect([attached('lead'), attached('deal')], `${JSON.stringify(objects)} over ${over}`)
+        .toEqual([[over === 'lead' ? 'custom lead' : 'lead'], [over === 'deal' ? 'custom deal' : 'deal']]);
+      // By its own object each is the one the stored row is, or is not, over.
+      for (const object of objects) expect(resolved(object ?? 'global')).toBe(object === over ? `custom ${over ?? 'none'}` : object ?? 'none');
+      unshadow();
+    }
+    // A package with one action of the name: the row stands over it, as it did.
+    ship(['lead']);
+    customize('lead');
+    expect(attached('lead')).toEqual(['custom lead']);
+  });
+
   it('a stored row that names no package customizes the package\'s action on its own object, whichever slot holds it', () => {
     ship(['lead', 'deal']);
     for (const [object, environmentsOwn] of [['lead', []], ['deal', []], ['contact', ['contact']]] as const) {

@@ -7615,9 +7615,11 @@ async function resolveRouteActionDeclarationOnRungs(deps: ActionExecutionDeps,
         if (census !== undefined) return census;
         const item: any = (envelope as { item?: unknown } | null | undefined)?.item;
         // [ADR-0150 D4] The bare read names no object, so of the name's
-        // package-less actions — one per owner key — it answers one: the
-        // route's is the one on its own key, bound first, then object-less.
-        const onRoute = packagelessActionOnRouteBeside(ql, objectName, actionName, item);
+        // package-less actions — one per owner key — it answers one, and of
+        // one package's actions of the name too: the route's is the one on
+        // its own key, bound first, then object-less.
+        const onRoute = packagelessActionOnRouteBeside(ql, objectName, actionName, item)
+            ?? packageActionOnRouteBeside(ql, objectName, actionName, item);
         if (onRoute !== undefined) return { action: onRoute, obj };
         const declared = item !== null && typeof item === 'object' && item.name === actionName && ownsRoute(item);
         return { action: declared ? item : undefined, obj };
@@ -7625,7 +7627,8 @@ async function resolveRouteActionDeclarationOnRungs(deps: ActionExecutionDeps,
 
     try {
         const fromRegistry: any = ql?.registry?.getItem?.('action', actionName);
-        const onRoute = packagelessActionOnRouteBeside(ql, objectName, actionName, fromRegistry);
+        const onRoute = packagelessActionOnRouteBeside(ql, objectName, actionName, fromRegistry)
+            ?? packageActionOnRouteBeside(ql, objectName, actionName, fromRegistry);
         if (onRoute !== undefined) return { action: onRoute, obj };
         if (fromRegistry && ownsRoute(fromRegistry)) return { action: fromRegistry, obj };
     } catch {
@@ -7842,6 +7845,30 @@ function packagelessActionOnRouteBeside(ql: any, objectName: string, actionName:
     if (rung.length !== 1) return undefined;
     const ownerKey = (item: any) => (isObjectLessActionKey(standaloneActionOwnerKey(item)) ? GLOBAL_ACTION_OBJECT_KEY : standaloneActionOwnerKey(item));
     return ownerKey(rung[0]) === ownerKey(answered) ? undefined : rung[0];
+}
+
+/**
+ * [ADR-0150 D4] The action of `actionName` that answers the route of
+ * `objectName`, when the read the route took (`answered`) is a package's and
+ * that package ships the name on more than one owner key (on two objects, or
+ * on an object and on none): the read names no object and answers one of them.
+ * The route's is that package's on the route's own key, bound to the routed
+ * object first, else object-less, resolved by the one rule over the registry
+ * ({@link resolveActionByPackage}), so the declaration the route judges and
+ * the handler it runs are one item's.
+ *
+ * `undefined` (the read's answer stands) when the answer is no package's
+ * action, its package ships the name on one key, or another holder owns the
+ * route's key.
+ */
+function packageActionOnRouteBeside(ql: any, objectName: string, actionName: string, answered: any): any | undefined {
+    if (answered === null || typeof answered !== 'object' || answered.name !== actionName || !packagedItem(answered)) return undefined;
+    const registry = packageScopedRegistryOf(ql);
+    if (!registry || ((registry as any).getPackageOwnActions?.(actionName, answered._packageId) ?? []).length < 2) return undefined;
+    const resolution = resolveActionByPackage<any>(registry, { objectName, actionName });
+    return resolution.status === 'resolved' && resolution.holder.kind === 'package' && resolution.holder.packageId === answered._packageId
+        ? resolution.item
+        : undefined;
 }
 
 async function readRouteHolders(

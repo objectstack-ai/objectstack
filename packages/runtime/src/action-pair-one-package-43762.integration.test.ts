@@ -26,14 +26,15 @@ import { SysMetadataActivation } from '@objectstack/platform-objects/system';
 import { defineStack } from '@objectstack/spec';
 import type { IMetadataService } from '@objectstack/spec/contracts';
 import { resolveThrownHttpError } from '@objectstack/types';
+import { resolveRouteActionDeclaration, type ActionExecutionDeps } from './action-execution.js';
 import { AppPlugin } from './app-plugin.js';
 import { bindAppArtifactHandlers } from './app-artifact-handlers.js';
 import { HttpDispatcher } from './http-dispatcher.js';
 import { loadArtifactBundle } from './load-artifact-bundle.js';
 
 const CASE_MS = 60_000;
-const HOST = 'com.qa.host', BASE = 'com.qa.base', ONE = 'com.qa.one', RAW = 'com.qa.raw', TWO = 'com.qa.two';
-const NAMESPACE: Record<string, string> = { [ONE]: 'one', [RAW]: 'raw' };
+const HOST = 'com.qa.host', BASE = 'com.qa.base', ONE = 'com.qa.one', RAW = 'com.qa.raw', TWO = 'com.qa.two', LEFT = 'com.qa.left', GONE = 'com.qa.gone', CUSTOM = `${HOST}.custom`;
+const NAMESPACE: Record<string, string> = { [ONE]: 'one', [RAW]: 'raw', [LEFT]: 'left' };
 /** The object-less key, as the route and the tools spell it. */
 const NONE = 'global';
 const ASKED = 'qa_special';
@@ -42,19 +43,22 @@ const HOLDER = { ...MEMBER, userId: 'u_holder', systemPermissions: [...MEMBER.sy
 
 interface Declared { readonly on: string; readonly asks: boolean }
 interface Pair { readonly name: string; readonly pkg: string; readonly actions: readonly [Declared, Declared] }
-/** Every shape, the asking action on either side, in both declaration orders. */
-const PAIRS: Pair[] = ([
-    ['own_objects', RAW, 'raw_a', 'raw_b'],
-    ['extended_objects', ONE, 'base_x', 'base_y'],
-    ['extended_and_none', ONE, 'base_x', NONE],
-    ['own_and_none', ONE, 'one_a', NONE],
-] as const).flatMap(([shape, pkg, first, second]) => [0, 1].flatMap((asking) => {
+/** `shapes`, the asking action on either side, in both declaration orders. */
+const pairsOf = (shapes: ReadonlyArray<readonly [string, string, string, string]>): Pair[] => shapes.flatMap(([shape, pkg, first, second]) => [0, 1].flatMap((asking) => {
     const actions = [{ on: first, asks: asking === 0 }, { on: second, asks: asking === 1 }] as [Declared, Declared];
     return [
         { name: `${shape}_${asking}_ab`, pkg, actions },
         { name: `${shape}_${asking}_ba`, pkg, actions: [actions[1], actions[0]] as [Declared, Declared] },
     ];
 }));
+const PAIRS = pairsOf([
+    ['own_objects', RAW, 'raw_a', 'raw_b'],
+    ['extended_objects', ONE, 'base_x', 'base_y'],
+    ['extended_and_none', ONE, 'base_x', NONE],
+    ['own_and_none', ONE, 'one_a', NONE],
+]);
+/** LEFT binds these to GONE's objects and extends neither, so GONE can be uninstalled while LEFT stays. */
+const LEFT_PAIRS = pairsOf([['left_objects', LEFT, 'gone_x', 'gone_y'], ['left_and_none', LEFT, 'gone_x', NONE]]);
 /** A name ONE binds to an object and to none, and TWO to another object. */
 const SHARED = 'two_owners';
 
@@ -87,6 +91,12 @@ const raw = (version = '1.0.0', keep: (index: number) => boolean = () => true): 
 const TWO_MANIFEST: any = {
     id: TWO, name: 'two', namespace: 'two', version: '1.0.0', type: 'module', dependencies: { [HOST]: '*', [BASE]: '*' },
     objects: [objectOf('two_a')], actions: [script(SHARED, { on: 'base_y', asks: false }, 'two')],
+};
+
+const GONE_MANIFEST: any = { id: GONE, name: 'gone', namespace: 'gone', version: '1.0.0', type: 'module', dependencies: { [HOST]: '*' }, objects: [objectOf('gone_x'), objectOf('gone_y')] };
+const LEFT_MANIFEST: any = {
+    id: LEFT, name: 'left', namespace: 'left', version: '1.0.0', type: 'module', dependencies: { [HOST]: '*' }, objects: [],
+    actions: LEFT_PAIRS.flatMap((pair) => pair.actions.map((action) => script(pair.name, action))),
 };
 
 /** How the packages reach the kernel: installed on it while it runs, registered by a plugin, or in the artifact it boots. */
@@ -214,6 +224,8 @@ const bothListed = (pairs: readonly Pair[]) => Object.fromEntries(pairs.map(({ n
     const both = actions.map(({ on }) => on).sort();
     return [name, { registry: both, served: both, ofPackage: both, exported: both, mcp: both, attached: actions.filter(({ on }) => on !== NONE).map(({ on }) => [on]) }];
 }));
+/** {@link lists} as they are served beside a customization: the registry holds its row and the shipped action, and a booted package's export leaves it out. */
+const servedLists = (all: Record<string, Record<string, unknown>>) => Object.fromEntries(Object.entries(all).map(([name, { registry: _registry, exported: _exported, ...rest }]) => [name, rest]));
 
 const KERNELS = [
     { environmentId: 'env_local', title: 'a kernel with an environmentId' },
@@ -323,6 +335,46 @@ describe('[#43762] a package ships two actions of one name on different objects'
             await install(at, [TWO_MANIFEST]);
             await uninstall(at, ONE);
             expect(await said()).toEqual([ABSENT, ABSENT, 'two']);
+        }, CASE_MS);
+
+        it.each(['installed', 'booted'] as const)('%s: a customization of one of them is of that one: it runs on its own object, and the other keeps running its own body', async (arrival) => {
+            let at = await started(environmentId, arrival);
+            expect((await http(at, 'POST', `/packages/${ONE}/ensure-customization`, {})).data).toMatchObject({ packageId: CUSTOM });
+            // One side of every pair: over the shapes, the action declared first and the one declared last.
+            for (const { name, pkg, actions: [first] } of PAIRS) {
+                await at.protocol.saveMetaItem({ type: 'action', name, packageId: CUSTOM, item: { ...script(name, first, `custom_${first.on}`), overrides: { package: pkg, basedOn: '1.0.0' } } });
+            }
+            await at.ctx.trigger('metadata:reloaded', { changed: [] });
+            const customized = PAIRS.map((pair) => ({ ...pair, says: [`custom_${pair.actions[0].on}`, pair.actions[1].on] }));
+            const expected = Object.fromEntries(customized.flatMap(({ name, actions, says }) => actions.flatMap((action, i) => ([['member', MEMBER], ['holder', HOLDER]] as const).map(([who, caller]) => {
+                const answer = action.asks && caller === MEMBER ? REFUSED : says[i];
+                return [`${name} on ${action.on}, ${who}`, [answer, answer]];
+            }))));
+            const listed = bothListed(PAIRS);
+            expect(await runs(at, PAIRS)).toEqual(expected);
+            expect(servedLists(await lists(at, PAIRS))).toEqual(servedLists(listed));
+            await at.kernel.shutdown();
+            at = rig = await boot(root, environmentId, arrival, [one(), raw(), TWO_MANIFEST]);
+            // This rig installs after the boot has read the stored rows; read them again, as any metadata change does.
+            await at.protocol.loadMetaFromDb();
+            await at.ctx.trigger('metadata:reloaded', { changed: [] });
+            expect(await runs(at, PAIRS)).toEqual(expected);
+            expect(servedLists(await lists(at, PAIRS))).toEqual(servedLists(listed));
+        }, CASE_MS);
+
+        it('an action on an object whose package was uninstalled is found on its own route, and answers by its own declaration', async () => {
+            const at = await started(environmentId, 'installed');
+            await install(at, [GONE_MANIFEST, LEFT_MANIFEST]);
+            expect(await runs(at, LEFT_PAIRS)).toEqual(eachItsOwn(LEFT_PAIRS));
+            await uninstall(at, GONE);
+            expect(at.engine.getSchema('gone_x')).toBeUndefined();
+            expect(await runs(at, LEFT_PAIRS)).toEqual(eachItsOwn(LEFT_PAIRS));
+            // A host with no protocol reads the declaration from the registry: the same one.
+            const deps = { resolveService: async () => undefined, getObjectQL: async () => at.engine } as unknown as ActionExecutionDeps;
+            for (const { name, actions } of LEFT_PAIRS) for (const { on, asks } of actions) {
+                const { action } = await resolveRouteActionDeclaration(deps, { request: {} } as any, { ql: at.engine, objectName: on, actionName: name });
+                expect([action?.objectName ?? NONE, action?.requiredPermissions], `${name} on ${on}`).toEqual([on, asks ? [ASKED] : undefined]);
+            }
         }, CASE_MS);
     });
 });
