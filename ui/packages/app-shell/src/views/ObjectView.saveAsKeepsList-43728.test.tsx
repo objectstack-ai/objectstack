@@ -19,7 +19,8 @@ import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, cleanup, act, waitFor, screen, fireEvent } from '@testing-library/react';
 import { MemoryRouter, Routes, Route, useNavigate } from 'react-router-dom';
-// `ObjectView` loads these on demand: pay it at collection, never inside a case's clocked window (`check:test-source-alias`).
+// `ObjectView` loads these on demand: pay it at collection, never inside a
+// case's clocked window (`check:test-source-alias`).
 import '@objectstack/lint';
 import '@objectstack/formula/eval-permissions';
 import '@objectstack/metadata-core';
@@ -214,9 +215,10 @@ const KINDS: Record<ListPersonalizationPart, Change[] | { never: string }> = {
 const CHANGES = (Object.entries(KINDS) as Array<[ListPersonalizationPart, Change[] | { never: string }]>)
   .flatMap(([part, changes]) => (Array.isArray(changes) ? changes.map((change) => [part, change.what, change] as const) : []));
 
-let navigate: ReturnType<typeof useNavigate>;
+const router: { navigate?: ReturnType<typeof useNavigate> } = {};
 function HandOutNavigate() {
-  navigate = useNavigate();
+  const navigate = useNavigate();
+  React.useEffect(() => { router.navigate = navigate; }, [navigate]);
   return null;
 }
 const pathOf = (viewId: string) => `/apps/demo/${OBJECT}/view/${encodeURIComponent(viewId)}`;
@@ -326,10 +328,10 @@ describe('objectstack#43728 — a view opened again is saved as it is shown, not
         await waitFor(() => expect(dataSource.create).toHaveBeenCalledTimes(1));
         await waitFor(() => expect(screen.queryByTestId('list-draft-save')).toBeNull());
       } else {
-        act(() => { navigate(pathOf(PLAIN.name)); });
+        act(() => { router.navigate!(pathOf(PLAIN.name)); });
         await waitFor(() => expect(listProps.current!.schema.columns).toHaveLength(2));
       }
-      act(() => { navigate(pathOf(TEAM.name)); });
+      act(() => { router.navigate!(pathOf(TEAM.name)); });
       await waitFor(() => expect(shownBy(listProps.current!)).toEqual(AS_DECLARED));
 
       act(() => { listProps.current!.onSortChange(SORTED); });
