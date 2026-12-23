@@ -15,6 +15,10 @@
  *    and to the draft this buffer wrote (`DraftSaveGuard.publish`).
  *  - The autosave is held while either runs (`acting`), so no draft is
  *    written behind them.
+ *  - A name typed in another language is a draft of its own, the item's
+ *    translation ({@link StudioItemDraftOptions.beside}, objectstack#43802):
+ *    it goes live, or is dropped, with the item. An edit of names alone leaves
+ *    no draft of the item, and then the translation's is the only one.
  *  - An action that lands after the page moved to another item changes nothing
  *    on that item.
  */
@@ -134,6 +138,12 @@ export interface StudioItemDraftOptions {
   bodyOf: () => Record<string, unknown>;
   /** Save the buffer as it is now; `clean` when it holds no unsaved edit. */
   saveNow: () => Promise<ItemSaveOutcome>;
+  /** Whether a draft of the item itself is pending, read when an action runs. */
+  itemDrafted: () => boolean;
+  /** The pending draft that belongs to the item's, read when an action runs; `null` when there is none. */
+  beside: () => { readonly type: string; readonly name: string } | null;
+  /** The draft {@link beside} named is live. */
+  onBesidePublished: () => void;
   /** The draft is live. */
   onPublished: () => void;
   /** The draft is gone. */
@@ -182,25 +192,32 @@ export function useStudioItemDraft(options: StudioItemDraftOptions): StudioItemD
       if (landed === 'moved' && (await track(latest.current.saveNow())) === 'stopped') return;
       if (!current()) return;
       const packageId = at.packageOf() ?? undefined;
-      const outcome = await guard.publish(
-        client,
-        type,
-        name,
-        {
-          ...(packageId ? { packageId } : {}),
-          ...(member ? { member } : {}),
-          draftVersion: guard.heldDraftVersion(type, name, packageId),
-        },
-        // The draft stays through a reload: the next Publish is asked again.
-        async () => 'kept' as const,
-      );
-      emitMetadataRefresh();
-      if (outcome === 'reloaded') return;
+      const publishOne = async (item: { type: string; name: string; member?: string }): Promise<boolean> => {
+        const outcome = await guard.publish(
+          client,
+          item.type,
+          item.name,
+          {
+            ...(packageId ? { packageId } : {}),
+            ...(item.member ? { member: item.member } : {}),
+            draftVersion: guard.heldDraftVersion(item.type, item.name, packageId),
+          },
+          // The draft stays through a reload: the next Publish is asked again.
+          async () => 'kept' as const,
+        );
+        emitMetadataRefresh();
+        // The publish took the draft row: the next edit writes the first one.
+        if (outcome !== 'reloaded' && current()) guard.recordRead(item.type, item.name, packageId, { ifNoneMatch: '*' });
+        return outcome !== 'reloaded';
+      };
+      const beside = latest.current.beside();
+      if (beside) {
+        if (!(await publishOne(beside)) || !current()) return;
+        latest.current.onBesidePublished();
+      }
+      if (latest.current.itemDrafted() && !(await publishOne({ type, name, member }))) return;
       toast.success(tFormat('engine.studio.save.done', at.locale, { items: at.label }));
-      if (!current()) return;
-      // The publish took the draft row: the next edit writes the first one.
-      guard.recordRead(type, name, packageId, { ifNoneMatch: '*' });
-      latest.current.onPublished();
+      if (current()) latest.current.onPublished();
     } catch (error) {
       setRefused({
         target: at.target,
@@ -222,11 +239,15 @@ export function useStudioItemDraft(options: StudioItemDraftOptions): StudioItemD
       // A save on the wire would write the draft back after the delete.
       await running.current;
       const packageId = at.packageOf() ?? undefined;
-      await client.reset(type, name, {
-        state: 'draft',
-        ...(packageId ? { packageId } : {}),
-        ...(member ? { member } : {}),
-      });
+      const beside = latest.current.beside();
+      if (beside) await client.reset(beside.type, beside.name, { state: 'draft', ...(packageId ? { packageId } : {}) });
+      if (latest.current.itemDrafted()) {
+        await client.reset(type, name, {
+          state: 'draft',
+          ...(packageId ? { packageId } : {}),
+          ...(member ? { member } : {}),
+        });
+      }
       emitMetadataRefresh();
       toast.success(tFormat('engine.edit.draftDiscarded', at.locale, { item: at.label }));
       if (latest.current.target === at.target) latest.current.onDiscarded();

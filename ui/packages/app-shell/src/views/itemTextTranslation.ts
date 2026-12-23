@@ -42,12 +42,12 @@ import {
 } from '../layout/designModeMenuSave.js';
 import { languageName } from './metadata-admin/inspectors/fieldDisplayTranslation.js';
 import { tFormat, type SupportedLocale } from './metadata-admin/i18n.js';
-import { isRecord, translationItemName, writeTranslationItem, type TranslationItemTexts } from './metadata-admin/translationItemWrite.js';
+import { isRecord, isTextItemType, translationNodePath, withTextEdits, type TextItemType, type TextPath } from './itemTextSlots.js';
+import { translationItemName, writeTranslationItem, type TranslationItemTexts } from './metadata-admin/translationItemWrite.js';
 import { isLabel, sameLabel } from './studio-design/servedNavText.js';
 
-/** The types whose names are split, and the translation group each is read from. */
-const GROUPS = { dashboard: 'dashboards', report: 'reports' } as const;
-export type ItemTextType = keyof typeof GROUPS;
+/** The types whose names the design mode's commit splits. */
+export type ItemTextType = Extract<TextItemType, 'dashboard' | 'report'>;
 
 /**
  * The parts of an item that carry names of their own: the list they stand in,
@@ -161,13 +161,6 @@ export function splitItemTexts(input: {
   return Object.keys(edits).length > 0 ? { body, edits } : { body: edited, edits: null };
 }
 
-/** `node` with `key` set to `text`, or without it for `null`. */
-function withText(node: Record<string, unknown>, key: string, text: string | null | undefined): Record<string, unknown> {
-  if (text === undefined) return node;
-  const { [key]: _was, ...rest } = node;
-  return text === null ? rest : { ...rest, [key]: text };
-}
-
 /**
  * `stored` (a translation item's body) with `edits` applied to the item
  * `name`, its other keys kept, or `null` when they change nothing.
@@ -178,35 +171,18 @@ export function withItemTexts(
   name: string,
   edits: ItemTextEdits,
 ): Record<string, unknown> | null {
-  const group = isRecord(stored[GROUPS[type]]) ? (stored[GROUPS[type]] as Record<string, unknown>) : {};
-  const before = isRecord(group[name]) ? (group[name] as Record<string, unknown>) : {};
-  let node = withText(withText(before, 'label', edits.label), 'description', edits.description);
-  for (const { list } of PARTS) {
-    const typed = edits[list];
-    if (!typed) continue;
-    const parts: Record<string, unknown> = { ...(isRecord(node[list]) ? node[list] : {}) };
-    for (const [id, texts] of Object.entries(typed)) {
-      let next = isRecord(parts[id]) ? (parts[id] as Record<string, unknown>) : {};
-      for (const [slot, text] of Object.entries(texts)) next = withText(next, slot, text);
-      if (Object.keys(next).length > 0) parts[id] = next;
-      else delete parts[id];
-    }
-    const { [list]: _was, ...rest } = node;
-    node = Object.keys(parts).length > 0 ? { ...rest, [list]: parts } : rest;
+  const list: Array<[TextPath, string | null]> = [];
+  for (const key of ['label', 'description'] as const) {
+    const text = edits[key];
+    if (text !== undefined) list.push([[key], text]);
   }
-  const textsOf = (value: Record<string, unknown>) => [
-    value.label,
-    value.description,
-    ...PARTS.flatMap(({ list, texts }) =>
-      Object.keys(edits[list] ?? {}).flatMap((id) => {
-        const parts = value[list];
-        const part = isRecord(parts) ? parts[id] : undefined;
-        return texts.map((slot) => (isRecord(part) ? part[slot] : undefined));
-      }),
-    ),
-  ];
-  if (JSON.stringify(textsOf(node)) === JSON.stringify(textsOf(before))) return null;
-  return { ...stored, [GROUPS[type]]: { ...group, [name]: node } };
+  for (const { list: parts } of PARTS) {
+    for (const [id, texts] of Object.entries(edits[parts] ?? {})) {
+      for (const [slot, text] of Object.entries(texts)) list.push([[parts, id, slot], text]);
+    }
+  }
+  const node = translationNodePath(type, name, {});
+  return node && withTextEdits(stored, node, list);
 }
 
 /** Write `edits` as the `locale` translation of the item, in the package `target`, and publish it. */
@@ -288,8 +264,10 @@ export interface ItemTextRestoreClient {
 }
 
 /**
- * Remove every translation {@link writeItemTexts} wrote of the item in the
- * customization package `pair`: Restore brings back the shipped names too.
+ * Remove every translation the design mode ({@link writeItemTexts}) or
+ * Studio's Customize editor (`studio-design/useItemTextBuffer.ts`) wrote of the
+ * item in the customization package `pair`: Restore brings back the shipped
+ * names too.
  * Matched by the item name each language is written under, so a translation
  * somebody made there under another name stays.
  */
@@ -298,7 +276,7 @@ export async function removeItemTexts(
   item: { readonly type: string; readonly name: string },
   pair: string,
 ): Promise<void> {
-  if (!own(GROUPS, item.type)) return;
+  if (!isTextItemType(item.type)) return;
   for (const row of await client.list('translation', { packageId: pair })) {
     if (!isRecord(row) || typeof row.name !== 'string' || typeof row.locale !== 'string') continue;
     if (row.name !== translationItemName(item.name, item.type, row.locale)) continue;
