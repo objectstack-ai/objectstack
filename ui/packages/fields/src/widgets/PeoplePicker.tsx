@@ -718,7 +718,7 @@ export function PeoplePicker({
             className="flex h-[85vh] flex-col gap-3"
             data-testid="people-picker-sheet"
           >
-            <SheetHeader className="text-left">
+            <SheetHeader className="text-start">
               <SheetTitle>{titleText}</SheetTitle>
             </SheetHeader>
             {body}
@@ -753,7 +753,7 @@ export function PeoplePicker({
           className="flex h-[85vh] flex-col gap-3"
           data-testid="people-picker-sheet"
         >
-          <SheetHeader className="text-left">
+          <SheetHeader className="text-start">
             <SheetTitle>{titleText}</SheetTitle>
           </SheetHeader>
           {body}

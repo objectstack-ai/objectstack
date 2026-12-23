@@ -42,7 +42,7 @@ import { FullscreenEditor } from '../../custom/fullscreen-editor';
 import { CharacterCount } from '../../custom/character-count';
 import { cn } from '../../lib/utils';
 import React from 'react';
-import { SchemaRendererContext, usePredicateScope, useCapabilityGate, isPermissionError, extractWriteErrorMessage, extractFieldErrors, declaredUserMessage, delegationScopeMessage, isExternalWriteRefusal, unmarkedRefusalLines } from '@object-ui/react';
+import { SchemaRendererContext, usePredicateScope, useCapabilityGate, isPermissionError, extractWriteErrorMessage, extractFieldErrors, declaredUserMessage, delegationScopeMessage, isExternalWriteRefusal, notExecutedSaveMessage, unmarkedRefusalLines } from '@object-ui/react';
 import { createSafeTranslation } from '@object-ui/i18n';
 import type { RendererHostProps } from '../../lib/renderer-host-props';
 import { currencyCodeFieldNames, useUsedCurrencyCodes, withUsedCurrencyCodes } from './usedCurrencyCodes';
@@ -64,6 +64,9 @@ function refusalContent(refusal: string | string[]): React.ReactNode {
     </ul>
   );
 }
+
+/** The warning tone of a banner that says a save was not submitted (objectstack#43218). */
+const NOT_EXECUTED_TONE = 'border-warning/40 bg-warning-subtle text-warning-subtle-foreground [&>svg]:text-warning-subtle-foreground';
 
 /**
  * Whether a `section-divider` row draws anything: a heading, a blurb, or both.
@@ -2093,6 +2096,12 @@ ComponentRegistry.register('form',
     /** One string, or one line per reason the refusal could not mark inline. */
     const [submitError, setSubmitError] = React.useState<string | string[] | null>(null);
     /**
+     * The banner above says "not submitted, try again" instead of a failure: the
+     * environment was starting and executed nothing (objectstack#43218). Drawn
+     * as a warning. Read only beside `submitError`, set with it by `raiseRefusal`.
+     */
+    const [submitNotExecuted, setSubmitNotExecuted] = React.useState(false);
+    /**
      * The sonner id every OUTCOME toast of THIS form is published under.
      *
      * A refusal is no longer toasted at all (`raiseRefusal` below), but the id
@@ -2135,9 +2144,10 @@ ComponentRegistry.register('form',
      */
     const submitBannerRef = React.useRef<HTMLDivElement>(null);
     const [refusalRaised, setRefusalRaised] = React.useState(0);
-    const raiseRefusal = (message: string | string[]) => {
+    const raiseRefusal = (message: string | string[], notExecuted = false) => {
       toast.dismiss(outcomeToastId);
       setSubmitError(message);
+      setSubmitNotExecuted(notExecuted);
       setRefusalRaised((n) => n + 1);
     };
     React.useEffect(() => {
@@ -3584,6 +3594,18 @@ ComponentRegistry.register('form',
           form.reset();
         }
       } catch (error) {
+        // The environment was still starting and executed nothing
+        // (objectstack#43218): every value stays, Save is offered again, and
+        // the banner says the save was not submitted. Nothing is sent again by
+        // itself. Read first: the answer names no field and denies nothing.
+        // A host that draws its own submit and hands no label leaves it unknown.
+        const notExecuted = notExecutedSaveMessage(error, t, {
+          button: submitLabel ?? (showSubmit ? t('common.submit') : null),
+        });
+        if (notExecuted) {
+          raiseRefusal(notExecuted, true);
+          return;
+        }
         // The server can reject field-by-field: `@objectstack/objectql`'s
         // validators throw `VALIDATION_FAILED` with `fields[]`, and both the
         // REST layer and the runtime dispatcher serve it as a 400 with those
@@ -4784,7 +4806,12 @@ ComponentRegistry.register('form',
         >
           {/* Form Error Alert */}
           {submitError && (
-            <Alert ref={submitBannerRef} variant="destructive" className="mb-4">
+            <Alert
+              ref={submitBannerRef}
+              variant={submitNotExecuted ? 'default' : 'destructive'}
+              className={cn('mb-4', submitNotExecuted && NOT_EXECUTED_TONE)}
+              data-form-not-executed={submitNotExecuted ? '' : undefined}
+            >
               <AlertCircle className="h-4 w-4" />
               <AlertDescription>{refusalContent(submitError)}</AlertDescription>
             </Alert>

@@ -40,7 +40,7 @@ import { toast } from 'sonner';
 import { useMetadataClient } from '../../metadata-admin/useMetadata.js';
 import { setCarriesAdministratorCapability } from '../permission-sets/permissionSetAdjustment.js';
 import { organizationCustomizationLanding } from '../../studio-design/packages-io.js';
-import { fill, positionsCopy, usePositionsCopy, type PositionsCopyKey } from './positionsCopy.js';
+import { fill, positionsCopy, usePositionsCopy, type PositionsTableKey } from './positionsCopy.js';
 import {
   NEW_POSITION_SEGMENT,
   ORGANIZATION_CUSTOMIZATION_PACKAGE_ID,
@@ -105,7 +105,7 @@ export function PositionFormDialog(props: PositionFormDialogProps): React.ReactE
   React.useEffect(() => {
     if (!editingName) return;
     let current = true;
-    const say = (key: PositionsCopyKey, values: Record<string, string> = {}) => fill(positionsCopy(locale)[key], values);
+    const say = (key: PositionsTableKey, values: Record<string, string> = {}) => fill(positionsCopy(locale)[key], values);
     void (async () => {
       let sentence: string;
       try {

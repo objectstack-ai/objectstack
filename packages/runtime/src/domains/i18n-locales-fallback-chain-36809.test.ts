@@ -28,8 +28,9 @@ const member = () => ({
     executionContext: { userId: 'usr_member', isSystem: false, positions: [], permissions: [], systemPermissions: [] },
 }) as unknown as HttpProtocolContext;
 
-function makeDeps(service: unknown): DomainHandlerDeps {
+function makeDeps(service: unknown, engine: unknown = null): DomainHandlerDeps {
     return {
+        getObjectQL: vi.fn(async () => engine),
         getService: vi.fn(async () => service),
         resolveService: vi.fn(async () => service),
         success: (data: any) => ({ status: 200, body: { success: true, data } }),
@@ -37,8 +38,8 @@ function makeDeps(service: unknown): DomainHandlerDeps {
     } as unknown as DomainHandlerDeps;
 }
 
-async function readLocales(service: unknown) {
-    const result: any = await handleI18nRequest(makeDeps(service), '/locales', 'GET', {}, member());
+async function readLocales(service: unknown, engine?: unknown) {
+    const result: any = await handleI18nRequest(makeDeps(service, engine), '/locales', 'GET', {}, member());
     expect(result.handled).toBe(true);
     expect(result.response.status).toBe(200);
     const parsed = GetLocalesResponseSchema.safeParse(result.response.body.data);
@@ -85,5 +86,41 @@ describe('GET /i18n/locales names the declared fallback chain (objectstack#36809
         i18n.setFallbackLocale?.('en');
         const data = await readLocales(i18n);
         expect('fallbackChain' in data).toBe(false);
+    });
+});
+
+/**
+ * [#43800] `fallbackFlows`: the flows the console may read the chain for. A
+ * package that declares no source language reads the requested language, then
+ * the authored text, and the client cannot see a package's declaration.
+ */
+describe('GET /i18n/locales names the flows that read the chain (objectstack#43800)', () => {
+    const OWNERS: Record<string, string> = { gd_close: 'com.example.gongdan', crm_convert: 'com.example.hotcrm' };
+    const engine = { registry: { getItem: (type: string, name: string) => (type === 'flow' && OWNERS[name] ? { name, _packageId: OWNERS[name] } : undefined) } };
+    const bundles: Record<string, unknown> = {
+        en: { flows: { gd_close: { label: 'Close ticket' }, crm_convert: { label: 'Convert' }, unknown_flow: { label: 'Gone' } } },
+    };
+    const service = (extra: Record<string, unknown> = {}) => serviceWith({
+        getFallbackLocale: () => 'en',
+        getTranslations: (locale: string) => bundles[locale] ?? {},
+        getPackageSourceLocale: (id: string) => (id === 'com.example.hotcrm' ? 'en' : undefined),
+        ...extra,
+    });
+
+    it('lists only the flows whose package declares a source language', async () => {
+        expect((await readLocales(service(), engine)).fallbackFlows).toEqual(['crm_convert']);
+    });
+
+    it('is an empty list, not absent, when every package declares none', async () => {
+        const data = await readLocales(service({ getPackageSourceLocale: () => undefined }), engine);
+        expect(data.fallbackFlows).toEqual([]);
+    });
+
+    it.each([
+        ['a provider that cannot say what a package declared', service({ getPackageSourceLocale: undefined }), engine],
+        ['no registry to ask for the owner', service(), null],
+        ['no declared chain', service({ getFallbackLocale: () => undefined }), engine],
+    ])('is absent with %s', async (_label, i18n, ql) => {
+        expect('fallbackFlows' in (await readLocales(i18n, ql))).toBe(false);
     });
 });

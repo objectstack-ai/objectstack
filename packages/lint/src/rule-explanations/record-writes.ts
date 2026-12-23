@@ -144,8 +144,7 @@ export const ACTION_BODY_WRITE_UNKNOWN_FIELD_EXPLANATION: RuleExplanation = {
   paragraphs: [
     'An action body persists records only through `ctx.api`: ' +
       '`ctx.api.object(NAME).insert({ … })`, `.update({ id, … })` or `.updateById(id, { … })` for one record, ' +
-      '`.upsert(…)` or `.updateMany(…)`, the leaves the sandbox installs that carry fields. `ctx.api` is a ' +
-      'scoped handle on ' +
+      'or `.update({ … }, { where, multi: true })` for every record a filter matches. `ctx.api` is a scoped handle on ' +
       'the running engine, so the payload arrives as an ordinary CALLER write. An action\'s `ctx.input` ' +
       'is its params bag, validated against the action\'s own `params`, so it is never resolved against ' +
       'fields.',
@@ -229,7 +228,7 @@ export const ACTION_BODY_WRITE_CAPABILITY_UNDECLARED_EXPLANATION: RuleExplanatio
   paragraphs: [
     'A script action body runs in the QuickJS sandbox with only the capabilities its `body.capabilities` ' +
       'lists (none by default). The sandbox installs the `ctx.api` write leaves (`insert`, `update`, ' +
-      '`updateById`, `delete`, `updateMany`, `deleteMany`, `upsert`) behind `api.write`, and a call the ' +
+      '`updateById`, `delete`) behind `api.write`, and a call the ' +
       'body was not granted throws at the call site: the action answers `403 INSUFFICIENT_PRIVILEGES` ' +
       'every time it reaches the call, and nothing is written.',
     'The rule reads the body\'s source with comments, strings and template literals blanked, and finds ' +
@@ -347,6 +346,25 @@ export const BODY_DELETE_OPTIONS_INVALID_EXPLANATION: RuleExplanation = {
   ],
 };
 
+export const BODY_UNRUNNABLE_WRITE_EXPLANATION: RuleExplanation = {
+  rule: 'body-unrunnable-write',
+  covers: 'which write methods a script can run',
+  paragraphs: [
+    'On `ctx.api.object(NAME)` a script writes with `insert`, `update`, `updateById` and `delete`. It cannot run ' +
+      '`upsert`, `updateMany`, `deleteMany` or `deleteById`: a call throws and does nothing, whatever it is ' +
+      'given. An action fails on every use, and a hook, under its default `onError: \'abort\'`, fails the write that ' +
+      'ran it. Granting `api.write` changes nothing.',
+    'The method alone decides it, which is why the finding is an error. A body is reported once for each of the four ' +
+      'methods it calls. A method of the same name on anything else, a `Map` or an object of your own, is not judged.',
+    BODY_GATES_READING,
+    'For many records, write `update({ status: \'won\' }, { where: { … }, multi: true })` or `delete({ where: { … }, ' +
+      'multi: true })`: each reaches every record the filter matches. For one record, write `delete({ where: { id } })`. ' +
+      'For `upsert`, read the record with `findOne({ where: { … } })`, which needs the `api.read` capability, then call ' +
+      '`update({ id, … })` when there is one or `insert({ … })` when there is none, and declare the field you match on ' +
+      '`unique: true` so that two runs at once cannot insert it twice.',
+  ],
+};
+
 export const SEED_RECORD_UNKNOWN_FIELD_EXPLANATION: RuleExplanation = {
   rule: 'seed-record-unknown-field',
   covers: 'which keys a seed record may carry',
@@ -419,7 +437,9 @@ export const SEED_RECORD_KEY_REPEATED_EXPLANATION: RuleExplanation = {
       'masked field to two values or blanking it in one, still rewrite the row on every load.',
     'To fix it, remove one of the two records, or give the later one a key value of its own. When the records ' +
       'are meant to be different rows, key the dataset on a field, or a list of fields, whose values differ. ' +
-      'When two datasets clash, keep the column in one of them only, or give it the same value in both.',
+      'When two datasets clash, keep the column in one of them only, or give it the same value in both. The same ' +
+      'value does not settle a masked column (`secret`, `password`) that two packages both set, which is refused ' +
+      'whatever the two values are: one of the two packages stops setting it, or makes its dataset `ignore`.',
   ],
 };
 

@@ -14,7 +14,7 @@
 //
 // ⛔ Nothing here changes which arguments the CLI accepts. A nonexistent flag
 // is still rejected — it is only rejected legibly.
-import { flush, handle, run, settings } from '@oclif/core';
+import { Errors, flush, handle, run, settings } from '@oclif/core';
 
 /**
  * ⭐ THIS ENTRY POINT RUNS `dist/`. It says so here so that an ambient
@@ -249,18 +249,20 @@ process.stderr.on('error', function objectstackStderrErrorIsNotFatal() {
 });
 
 /**
- * How long a reader may take NOTHING before a failing command stops waiting for
- * it. 10 s is the bound a zero-exit command already has here (`flush()`'s
- * default), counted from the last progress rather than from the start, so a
- * reader that is slow but alive is never cut off.
+ * How long a reader may take NOTHING before a command that is over stops
+ * waiting for it. Counted from the last progress rather than from the start, so
+ * a reader that is slow but alive is never cut off.
  */
 const DRAIN_STALL_MS = 10_000;
 const DRAIN_POLL_MS = 50;
 
-/** Resolve once `stream` has handed over what was written so far, or its reader has stalled or gone. */
+/**
+ * Settle once `stream` has handed over what was written so far or its reader
+ * has gone (`true`), or once its reader has stalled (`false`).
+ */
 function drained(stream) {
   // Empty is the usual case: a terminal and a file are written synchronously.
-  if (!stream.writableLength) return Promise.resolve();
+  if (!stream.writableLength) return Promise.resolve(true);
   return new Promise((resolve) => {
     // `writableLength` moves only when a WHOLE chunk is done, so one large
     // `console.log` at a slow reader would look like a stall. libuv's own queue
@@ -270,21 +272,81 @@ function drained(stream) {
     // Counted in samples, not clock time: a process that was itself suspended
     // or starved must not blame the reader for the gap.
     let idleSamples = 0;
-    const finish = () => {
+    const finish = (delivered) => {
       clearInterval(poll);
-      resolve();
+      resolve(delivered);
     };
     const poll = setInterval(() => {
       const now = pending();
       idleSamples = now < last ? 0 : idleSamples + 1;
       last = now;
-      if (idleSamples * DRAIN_POLL_MS >= DRAIN_STALL_MS) finish();
+      if (idleSamples * DRAIN_POLL_MS >= DRAIN_STALL_MS) finish(false);
     }, DRAIN_POLL_MS);
     // Called after everything queued ahead of it, and called with an error when
     // the pipe is closed, which is what ends `| head -1` promptly.
-    stream.write('', finish);
+    stream.write('', () => finish(true));
   });
 }
+
+/** The exit that ends the process now, whatever is still queued. */
+const exitNow = process.exit;
+const OUTPUTS = [process.stdout, process.stderr];
+
+/** Set once a command has ended itself; settles never, because the process ends first. */
+let leaving;
+
+/**
+ * `process.exit()` for a command that calls it itself: the exit waits until
+ * stdout and stderr are delivered, and keeps its code.
+ *
+ * With nothing queued it is the plain exit. Otherwise the caller must still not
+ * run on, and JavaScript cannot wait in place, so this throws the `ExitError`
+ * that `this.exit(n)` throws. A command may catch it (most have one `try` around
+ * the whole body, whose `catch` prints the error and exits 1), so from here on:
+ *
+ *   • the exit is already under way with the FIRST code, whoever catches;
+ *   • nothing more is printed: what a `catch` says about this signal is not
+ *     part of the report;
+ *   • an error nobody catches, such as this one out of a timer, changes nothing.
+ */
+function exitOnceDelivered(status) {
+  const code = status ?? process.exitCode ?? 0;
+  if (!leaving) {
+    if (!OUTPUTS.some((stream) => stream.writableLength)) exitNow(code);
+    process.on('uncaughtException', () => {});
+    const writes = OUTPUTS.map((stream) => stream.write);
+    // Started before the streams are muted: it queues its own marker on them.
+    leaving = Promise.all(OUTPUTS.map(drained)).then(() => {
+      // The `exit` listeners still get to write.
+      OUTPUTS.forEach((stream, i) => {
+        stream.write = writes[i];
+      });
+      process.exit = exitNow;
+      exitNow(code);
+    });
+    for (const stream of OUTPUTS) {
+      stream.write = (_chunk, encoding, done) => {
+        const callback = typeof encoding === 'function' ? encoding : done;
+        if (callback) process.nextTick(callback);
+        return true;
+      };
+    }
+  }
+  throw new Errors.ExitError(code);
+}
+
+/**
+ * ⛔ The commands that run a server keep the plain `process.exit()`, and oclif's
+ * `flush()` once `run()` has returned.
+ *
+ *   • They exit on a signal, and a stuck log reader must not hold a stop back.
+ *   • `os serve` refuses a boot with `process.exit(1)` from inside a `try` that
+ *     swallows errors, precisely because a throw there lets the boot go on.
+ *   • Their `run()` may return with the server up, and a server outlives a
+ *     reader that has stopped taking its log.
+ */
+const runsAServer = ['serve', 'dev', 'start'].includes(process.argv[2]);
+if (!runsAServer) process.exit = exitOnceDelivered;
 
 /**
  * oclif's `handle()`, with stdout and stderr delivered before the process ends.
@@ -296,15 +358,12 @@ function drained(stream) {
  *
  * The exit is held back rather than drained for in advance, because `handle()`
  * writes too (the error, the usage dump) and exits right on top of it.
- * ⛔ A `process.exit()` called inside a command does not come through here and
- * still drops what is queued: such a command awaits its own write (`emitText` /
- * `emitJson` in `src/utils/format.ts`) or throws `this.exit(n)`.
  */
 async function handleAndDeliver(error) {
+  process.exit = exitNow;
   // Ctrl-C at a prompt: `handle()` relies on this exit not returning, and there
   // is nothing to wait for.
   if (error?.message === 'SIGINT') return handle(error);
-  const exit = process.exit;
   let code;
   process.exit = (status) => {
     code ??= status;
@@ -312,18 +371,31 @@ async function handleAndDeliver(error) {
   try {
     await handle(error);
   } finally {
-    process.exit = exit;
+    process.exit = exitNow;
   }
-  await Promise.all([drained(process.stdout), drained(process.stderr)]);
-  process.exit(code ?? 1);
+  await Promise.all(OUTPUTS.map(drained));
+  exitNow(code ?? 1);
+}
+
+/**
+ * After a command that succeeded. The process ends by itself once nothing is
+ * pending, so only a reader that stalled needs an exit: non-zero, because the
+ * output did not arrive.
+ */
+async function deliverSuccess() {
+  if (await drained(process.stdout)) return;
+  process.stderr.write('Output not delivered: its reader took nothing for 10 seconds.\n');
+  exitNow(process.exitCode || 1);
 }
 
 await run(process.argv.slice(2), import.meta.url)
   .then(async (result) => {
-    flush();
+    if (runsAServer) flush();
+    else await (leaving ?? deliverSuccess());
     return result;
   })
   .catch(async (error) => {
+    if (leaving) return leaving;
     await announceInvocationFailure(error);
     return handleAndDeliver(error);
   });
