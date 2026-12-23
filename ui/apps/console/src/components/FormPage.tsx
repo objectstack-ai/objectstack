@@ -3256,7 +3256,7 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
     return (
       <div className="mx-auto max-w-2xl p-6">
         <div className="rounded-md border bg-card p-6 text-center" data-testid="form-not-found">
-          <h2 className="text-balance text-lg font-semibold">{t('publicForm.unavailable')}</h2>
+          <h2 className="text-balance text-base font-semibold">{t('publicForm.unavailable')}</h2>
         </div>
       </div>
     );
