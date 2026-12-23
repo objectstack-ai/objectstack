@@ -10,15 +10,18 @@
  * A MOVE, not a redesign. The function below is the body of the
  * `ObjectStackProtocolImplementation` method of the same name as it stood,
  * re-indented one level and otherwise unedited: the same reads, the same
- * findings, the same counts.
+ * findings, the same counts. [#43263] Since then the full sweep reads the
+ * stored rows of every type at once before its loop; the findings and the
+ * counts are the ones it gave before.
  *
  * ## How the moved body reaches the class
  *
  * The shape #23050 set for `rest-server.ts` (its `data-action-routes.ts`
  * header carries the full reasoning), as `protocol-batch-data.ts` applies it.
  * The class keeps the method — the published `dist/*.d.ts` lists its name,
- * docblock, signature and position — and its body is one literal of exactly
- * the {@link MetaDiagnosticsHost} members it reads, plus a `.call`. The method
+ * docblock, signature and position — and its body is a `.call` on the class's
+ * shared host (`protocolHost`), of which the function below is typed to read
+ * exactly the {@link MetaDiagnosticsHost} members. The method
  * is no longer `async`: it returns the moved function's own promise, so a
  * caller awaits the same promise the body settles, with no extra wrapper. Each
  * member is handed over as a closure that calls it on the protocol at call
@@ -39,6 +42,7 @@ import { DEFAULT_METADATA_TYPE_REGISTRY } from '@objectstack/spec/kernel';
 import { canonicalMetaUrlType } from '@objectstack/spec/shared';
 import { computeMetadataDiagnostics } from './metadata-diagnostics.js';
 import type { MetadataDiagnostics } from './metadata-diagnostics.js';
+import { primeActiveOverlayRows } from './protocol-stored-overlay-reads.js';
 
 /**
  * The `ObjectStackProtocolImplementation` members the function below reads —
@@ -49,6 +53,8 @@ import type { MetadataDiagnostics } from './metadata-diagnostics.js';
  */
 export interface MetaDiagnosticsHost {
     artifactLockLayerAt: ObjectStackProtocolImplementation['artifactLockLayerAt'];
+    readonly engine: ObjectStackProtocolImplementation['engine'];
+    findEnvironmentRows: ObjectStackProtocolImplementation['findEnvironmentRows'];
     getMetaItems: ObjectStackProtocolImplementation['getMetaItems'];
     isArtifactBacked: ObjectStackProtocolImplementation['isArtifactBacked'];
     servedLockState: ObjectStackProtocolImplementation['servedLockState'];
@@ -57,7 +63,7 @@ export interface MetaDiagnosticsHost {
 
 /** The body of `ObjectStackProtocolImplementation#getMetaDiagnostics`; the method's docblock there is its contract. */
 export async function getMetaDiagnostics(
-    this: Pick<MetaDiagnosticsHost, 'artifactLockLayerAt' | 'getMetaItems' | 'isArtifactBacked' | 'servedLockState' | 'shippingPackagesOf'>,
+    this: Pick<MetaDiagnosticsHost, 'artifactLockLayerAt' | 'engine' | 'findEnvironmentRows' | 'getMetaItems' | 'isArtifactBacked' | 'servedLockState' | 'shippingPackagesOf'>,
     request: {
     type?: string;
     severity?: 'error' | 'warning';
@@ -103,6 +109,16 @@ export async function getMetaDiagnostics(
     const entries: Array<{ type: string; name: string; diagnostics: MetadataDiagnostics }> = [];
     const stats: Record<string, { count: number; locked: number; packages: string[] }> = {};
     let scannedItems = 0;
+
+    // [#43263] The full sweep lists every type in turn, and each list reads its
+    // type's stored rows. Those reads were nearly all of the sweep's time, so
+    // the rows of every type are read at once here and the lists find them in
+    // the overlay cache ({@link primeActiveOverlayRows}). [#43260] A package
+    // that is not installed is refused below without a read per type for the
+    // same reason. `package` is the listing that refusal asks.
+    if (!request.type) {
+        await primeActiveOverlayRows.call(this, { types: [...targetTypes, 'package'], packageId: request.packageId });
+    }
 
     for (const t of targetTypes) {
         let listed: any;
