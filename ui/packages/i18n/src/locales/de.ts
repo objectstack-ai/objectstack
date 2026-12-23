@@ -904,6 +904,7 @@ const de = {
     loadErrorUnknownFieldMessage: "Die Abfrage dieser Ansicht nennt das Feld „{{field}}“, das es in {{object}} nicht gibt. Das Zurücksetzen der Filter behebt das meist; ist die Ansicht so gespeichert, muss ein Administrator sie korrigieren.",
     loadErrorApiDisabledTitle: "Dieses Objekt ist über die API nicht verfügbar",
     loadErrorApiDisabledMessage: "Diese Seite kann ihre Datensätze nicht laden, weil das Objekt nicht über die API bereitgestellt wird. Das ist eine Einstellung am Objekt selbst und keine Berechtigung – ein Administrator muss den API-Zugriff dafür aktivieren, damit diese Seite funktioniert.",
+    refreshFailed: 'Diese Datensätze konnten nicht aktualisiert werden. Sie sind möglicherweise veraltet.',
     retry: "Erneut versuchen",
     managedBy: {
       system: {

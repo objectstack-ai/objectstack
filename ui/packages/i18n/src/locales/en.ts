@@ -1270,6 +1270,7 @@ const en = {
     loadErrorUnknownFieldMessage: 'This view’s query names the field “{{field}}”, which {{object}} does not have. Clearing the filters usually fixes it; if the view is saved this way, an administrator needs to correct it.',
     loadErrorApiDisabledTitle: 'This object isn’t available through the API',
     loadErrorApiDisabledMessage: 'This page can’t load its records because the object is not exposed through the API. That is a setting on the object itself, not a permission — an administrator has to enable API access for it before this page can work.',
+    refreshFailed: 'Couldn\u2019t refresh these records. They may be out of date.',
     retry: 'Retry',
     managedBy: {
       system: {

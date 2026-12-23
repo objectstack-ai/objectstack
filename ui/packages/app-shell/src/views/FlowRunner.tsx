@@ -402,7 +402,7 @@ import {
 import { notifyDataChanged, useObjectTranslation, useSafeFieldLabel } from '@object-ui/react';
 import type { TranslateFn } from '@object-ui/i18n';
 import { UploadingScopeProvider, useUploadingScope } from '@object-ui/fields';
-import type { ActionCopyTemplate } from '@object-ui/core';
+import { announceActionWrite, type ActionCopyTemplate } from '@object-ui/core';
 import {
   FLOW_SCREEN_FIELD_COPY_KEYS,
   resolveBundleLocale,
@@ -840,6 +840,8 @@ export function FlowRunner({ state, authFetch, baseUrl, onClose, onComplete, dat
       // No answer at all: the server may have finished the resume anyway.
       if (await reconcileWithRun()) return;
       throw err;
+    } finally {
+      announceActionWrite();
     }
     const json = await res.json().catch(() => null);
     // Shared with the two flow-LAUNCH handlers (useConsoleActionRuntime,

@@ -250,6 +250,10 @@ const STAYS_LISTED: Readonly<Record<string, { readonly class: StaysListedClass; 
     class: 'deployment',
     why: 'its check previews the deployment\'s protocol switch over the forms it stores',
   },
+  '19:webhook-without-triggers-refused-at-save': {
+    class: 'deployment',
+    why: 'saves, publishes and installs on a running server, and the webhooks it stores',
+  },
 };
 
 const STAYS_LISTED_CLASSES: readonly StaysListedClass[] = ['code', 'deployment', 'every-stack'];

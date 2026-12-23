@@ -964,6 +964,7 @@ const zh = {
     loadErrorUnknownFieldMessage: '该视图的查询引用了字段“{{field}}”,但{{object}}没有这个字段。清除筛选条件通常即可恢复;如果视图本身就是这样保存的,需要管理员修正。',
     loadErrorApiDisabledTitle: '该对象未开放 API 访问',
     loadErrorApiDisabledMessage: '此页面无法加载记录,因为该对象未通过 API 开放。这是对象自身的设置,而不是权限问题 —— 需要管理员为其启用 API 访问,此页面才能正常工作。',
+    refreshFailed: '无法刷新这些记录，显示的内容可能不是最新的。',
     retry: '重试',
     managedBy: {
       system: {
@@ -3008,8 +3009,8 @@ const zh = {
     objectView: {
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {
-        inviteLine: '此环境由云端托管，请直接在本页添加成员。「未授权」的用户只有基础权限，请为其分配权限集或岗位。',
-        inviteLineNoAdd: '此环境由云端托管，成员由平台管理员在本页添加。「未授权」的用户只有基础权限，请为其分配权限集或岗位。',
+        inviteLine: '本系统由云端托管，请直接在本页添加成员。「未授权」的用户只有基础权限，请为其分配权限集或岗位。',
+        inviteLineNoAdd: '本系统由云端托管，成员由平台管理员在本页添加。「未授权」的用户只有基础权限，请为其分配权限集或岗位。',
         unauthorized: '未授权',
         unauthorizedHint: '除每位已登录成员都有的基础权限外，未持有任何权限集。请为其分配权限集或岗位。',
         // objectstack#41302 — the roster state the hosting cloud reports for a row.
@@ -3417,8 +3418,8 @@ const zh = {
     register: {
       title: '创建账户',
       byInvitationTitle: '仅限受邀注册',
-      description: '创建账号，开始搭建。',
-      invitationTitle: '注册账号并加入',
+      description: '创建账户，开始搭建。',
+      invitationTitle: '注册账户并加入',
       invitationDescription: '请使用收到邀请的邮箱注册，邀请只能由该邮箱接受。',
       invitationPreviewDescription: '请使用收到邀请的邮箱（{{email}}）注册，邀请只能由该邮箱接受。',
       nameLabel: '姓名',
@@ -3435,8 +3436,8 @@ const zh = {
       emailRequiredError: '请输入邮箱地址',
       emailInvalidError: '请输入有效的邮箱地址，例如 name@example.com',
       firstOwner: {
-        title: '创建所有者账号',
-        description: '这里还没有任何账号。你现在创建的账号将成为此部署的所有者，之后可以邀请同事加入。',
+        title: '创建所有者账户',
+        description: '这里还没有任何账户。你现在创建的账户将成为此部署的所有者，之后可以邀请同事加入。',
       },
       submitButton: '创建账户',
       submittingButton: '创建中…',

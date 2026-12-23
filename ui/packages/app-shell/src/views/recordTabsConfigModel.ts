@@ -126,30 +126,63 @@ function canBeTab(list: DerivedRelatedList): boolean {
   return !list.isHidden && (!list.isPrimary || list.keepsTab === true);
 }
 
+/** One tab of the record page's strip, as {@link recordPageTabItems} reads it. */
+export interface RecordPageTabItem {
+  /** `details`, `fields:<key>`, `related:<child>.<field>`, `attachments`, `approvals` or `timeline`. */
+  readonly value: string;
+  readonly children: ReadonlyArray<{ type?: string; properties?: Record<string, unknown> }>;
+}
+
 /**
- * The ids of the lists among `lists` the record page draws in a field tab
- * (objectstack#41468): asked of the page's own tab synthesis
- * (`buildDefaultTabs` in `@object-ui/plugin-detail`, which places a body
- * table a `fieldTabs` group names in that field tab and draws no tab of its
- * own for it, objectstack#41075), with each list passed as `RecordDetailView`
- * passes it. Empty where the object declares no `fieldTabs`.
+ * The tabs the record page draws for `objectDef` with the derived `lists`, in
+ * order: asked of the page's own tab synthesis (`buildDefaultTabs` in
+ * `@object-ui/plugin-detail`), with the lists passed as `RecordDetailView`
+ * passes them, the ones a field group places ahead of the others
+ * (objectstack#44045), so no second reading of the strip lives here.
+ * `approvals` asks for the approvals tab, which a record page draws once its
+ * record has a request.
  */
-function inFieldTabIds(objectDef: RecordTabsObjectDef, lists: readonly DerivedRelatedList[]): Set<RecordTabId> {
-  const ids = new Set<RecordTabId>();
-  if (!Array.isArray(objectDef.fieldTabs) || objectDef.fieldTabs.length === 0) return ids;
-  const related = lists.map((list) => ({
+export function recordPageTabItems(
+  objectDef: RecordTabsObjectDef,
+  lists: readonly DerivedRelatedList[],
+  options: { approvals?: boolean; hideAttachments?: boolean; hideDiscussion?: boolean } = {},
+): RecordPageTabItem[] {
+  const related = placedListsFirst(lists, (list) => list.isPrimary).map((list) => ({
     objectName: list.childObject,
     relationshipField: list.referenceField,
     ...(list.isPrimary ? { isPrimary: true, isBody: true } : {}),
     ...(list.keepsTab ? { keepsTab: true } : {}),
     ...(list.byFieldOnly ? { byFieldOnly: true } : {}),
   }));
-  const tabs = buildDefaultTabs(objectDef as never, { related, hideAttachments: true, hideDiscussion: true }) as {
-    properties?: { items?: Array<{ value?: unknown; children?: Array<{ type?: string; properties?: Record<string, unknown> }> }> };
+  const { approvals, ...hide } = options;
+  const tabs = buildDefaultTabs(objectDef as never, { related, ...hide, ...(approvals ? { approvals: {} } : {}) }) as {
+    properties?: { items?: Array<{ value?: unknown; children?: RecordPageTabItem['children'] }> };
   };
-  for (const item of tabs?.properties?.items ?? []) {
-    if (typeof item.value !== 'string' || !item.value.startsWith('fields:')) continue;
-    for (const node of item.children ?? []) {
+  return (tabs?.properties?.items ?? []).flatMap((item) =>
+    typeof item.value === 'string' ? [{ value: item.value, children: item.children ?? [] }] : []);
+}
+
+/**
+ * The record page's default order of related lists (`RecordDetailView`,
+ * objectstack#27055): the lists a field group places, then the others, each
+ * part in the order given.
+ */
+export function placedListsFirst<T>(lists: readonly T[], isPlaced: (list: T) => boolean): T[] {
+  return [...lists.filter(isPlaced), ...lists.filter((list) => !isPlaced(list))];
+}
+
+/**
+ * The ids of the lists among `lists` the record page draws in a field tab
+ * (objectstack#41468): the page's tab synthesis places a body table a
+ * `fieldTabs` group names in that field tab and draws no tab of its own for
+ * it (objectstack#41075). Empty where the object declares no `fieldTabs`.
+ */
+function inFieldTabIds(objectDef: RecordTabsObjectDef, lists: readonly DerivedRelatedList[]): Set<RecordTabId> {
+  const ids = new Set<RecordTabId>();
+  if (!Array.isArray(objectDef.fieldTabs) || objectDef.fieldTabs.length === 0) return ids;
+  for (const item of recordPageTabItems(objectDef, lists, { hideAttachments: true, hideDiscussion: true })) {
+    if (!item.value.startsWith('fields:')) continue;
+    for (const node of item.children) {
       if (node?.type !== 'record:related_list') continue;
       const { objectName, relationshipField } = node.properties ?? {};
       if (typeof objectName === 'string' && typeof relationshipField === 'string') ids.add(`${objectName}.${relationshipField}`);
@@ -237,9 +270,10 @@ export function initialRecordTabsDraft(
   catalog: RecordTabsCatalog,
   options: { canRead?: (objectName: string) => boolean } = {},
 ): RecordTabsDraft {
-  const shown = deriveRelatedLists(objectDef as never, objects as never[], {
+  // objectstack#44045 — in the page's order: a list a field group places first.
+  const shown = placedListsFirst(deriveRelatedLists(objectDef as never, objects as never[], {
     ...(options.canRead ? { canRead: options.canRead } : {}),
-  });
+  }), (list) => list.isPrimary);
   // Another package's list is placed by that package: drawn fixed after the
   // arranged tabs, never in the draft.
   const arranged = catalog.candidates.filter((c) => c.fromPackage === undefined);
