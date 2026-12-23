@@ -953,7 +953,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.inspector.pageBlock.field.grid.columns': 'Columns',
   'engine.inspector.pageBlock.field.grid.gap': 'Gap',
   'engine.inspector.pageBlock.field.element:text.content': 'Content',
-  'engine.inspector.pageBlock.placeholder.element:text.content': 'Text…',
+  'engine.inspector.pageBlock.placeholder.element:text.content': 'Text, **bold**, *italic*, [link](/page)',
   'engine.inspector.pageBlock.field.element:text.variant': 'Variant',
   'engine.inspector.pageBlock.option.variant.h1': 'Heading 1',
   'engine.inspector.pageBlock.option.variant.h2': 'Heading 2',
