@@ -32,6 +32,7 @@ export * from './scenario-naming.js';
 export * from './scenario-operation-grade.js';
 export * from './scenario-run-grade.js';
 export * from './scenario-score.js';
+export * from './scenario-screens.js';
 export * from './scenario-tags.js';
 
 /**

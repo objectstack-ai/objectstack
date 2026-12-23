@@ -40,7 +40,6 @@ import { existsSync, mkdirSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 import { resolveStackCollection } from '@objectstack/core';
-import { deriveViewContainerObject, expandViewContainer } from '@objectstack/spec/ui';
 
 import type { LoadedScenario } from '../loader.js';
 import { scenarioNamespace } from '../schema.js';
@@ -48,7 +47,11 @@ import type { AppHarness } from '../runner/app.js';
 import { namespacedScenario } from '../runner/namespace.js';
 import { ownerlessObjects, seedApp, type BootedApp, type RunHalf } from '../runner/orchestrate.js';
 import { requiredLookups, rollupFields } from '../runner/seed.js';
+import { declaredListViews } from '../score/scenario-screens.js';
 import type { ShotKind } from './manifest.js';
+
+// The build's list views, read by the menu check too: kept where both reach it.
+export { declaredListViews };
 
 /** Where `objectstack dev` serves the Console. */
 export const CONSOLE_BASE = '/_console';
@@ -87,28 +90,6 @@ export function taggedViewKinds(card: Pick<LoadedScenario['card'], 'capabilities
 }
 
 const nameOf = (v: unknown): string | undefined => (typeof v === 'object' && v !== null && typeof (v as { name?: unknown }).name === 'string' ? (v as { name: string }).name : undefined);
-
-/** Every list view the build declares: `{ object, name: '<object>.<key>', type }`, in declaration order, containers expanded by the spec's own composer. */
-export function declaredListViews(artifact: unknown): Array<{ object: string; name: string; type: string }> {
-  const out: Array<{ object: string; name: string; type: string }> = [];
-  for (const raw of resolveStackCollection(artifact, 'views')) {
-    if (typeof raw !== 'object' || raw === null) continue;
-    const item = raw as Record<string, unknown>;
-    if ('list' in item || 'listViews' in item) {
-      // The platform's one spelling of a container's binding (a built container usually carries no `object` of its own).
-      const object = deriveViewContainerObject(item);
-      if (!object) continue;
-      for (const v of expandViewContainer(object, item)) {
-        if (v.viewKind !== 'list') continue;
-        const type = (v.config as { type?: unknown } | undefined)?.type;
-        out.push({ object, name: v.name, type: typeof type === 'string' ? type : 'grid' });
-      }
-    } else if (typeof item.type === 'string' && typeof item.name === 'string' && typeof item.object === 'string') {
-      out.push({ object: item.object, name: item.name.includes('.') ? item.name : `${item.object}.${item.name}`, type: item.type });
-    }
-  }
-  return out;
-}
 
 const seg = (s: string) => encodeURIComponent(s);
 
