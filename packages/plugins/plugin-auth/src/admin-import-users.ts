@@ -223,7 +223,6 @@ import {
   type ImportAddedFieldOutcome,
 } from './admin-import-users-added-fields.js';
 import {
-  BUSINESS_UNIT_COLUMN,
   businessUnitPass,
   type ImportBusinessUnitOutcome,
   type ImportNamedUnit,
@@ -262,6 +261,9 @@ const MANAGER_COLUMN = 'manager_id';
  * `admin/import-sso-users` reads.
  */
 const POSITIONS_COLUMN = 'positions';
+
+/** [#44077] The column a row names its department in: a business unit's code or name. */
+const BUSINESS_UNIT_COLUMN = 'business_unit';
 
 /**
  * Profile fields an upsert row may modify on an EXISTING user — shared with
@@ -873,7 +875,11 @@ export async function runAdminImportUsers(
   const added = addedFieldsPass(engine, deps.logger);
   // [#44077] The business unit each row named. A package's field of that name
   // keeps the column.
-  const businessUnits = businessUnitPass(engine, deps.logger, added.fields.has(BUSINESS_UNIT_COLUMN));
+  const businessUnits = businessUnitPass(
+    engine,
+    deps.logger,
+    added.fields.has(BUSINESS_UNIT_COLUMN) ? undefined : BUSINESS_UNIT_COLUMN,
+  );
   for (let i = 0; i < prepared.rows.length; i++) {
     const row = { ...prepared.rows[i] };
     // [#18028] Read the manager cell and STRIP it before anything else sees the

@@ -47,6 +47,14 @@ interface IdentityRowOutcome {
   code?: string;
 }
 
+/** A business unit as the endpoint names it: by its id alone when the
+ *  importing person may not read it. */
+interface IdentityNamedUnit {
+  id: string;
+  code?: string;
+  name?: string;
+}
+
 /** What the identity endpoint reports about a row beyond the shared import
  *  row: the parts of it that are saved after the user lands, each of which can
  *  be refused while the user stays (`admin-import-users.ts` in plugin-auth). */
@@ -54,8 +62,15 @@ interface IdentityRowExtras {
   temporaryPassword?: string;
   /** `linked`, or why the manager was not linked. */
   manager?: string;
-  /** One entry per named position; `unreadable` when the cell is no list. */
-  positions?: Array<IdentityRowOutcome & { position: string }> | 'unreadable';
+  /** One entry per named position; `unreadable` when the cell is no list.
+   *  `businessUnit` is the unit the user holds it in, and `cause` says that
+   *  nothing was asked, because the row's unit was not assigned
+   *  (objectstack#44077). */
+  positions?: Array<IdentityRowOutcome & { position: string; businessUnit?: IdentityNamedUnit; cause?: string }> | 'unreadable';
+  /** What became of the business unit the row named (objectstack#44077).
+   *  `primary` is there when the user is in the unit and it could not be made
+   *  their primary one. */
+  businessUnit?: IdentityRowOutcome & { businessUnit?: string; primary?: IdentityRowOutcome };
   /** One entry per field an installed package adds (objectstack#42798). */
   addedFields?: Array<IdentityRowOutcome & { field: string }>;
 }
@@ -278,6 +293,7 @@ export function mergeIdentityBatchResults(
         ...(r.delivery ? { delivery: r.delivery } : {}),
         ...(r.manager ? { manager: r.manager } : {}),
         ...(r.positions ? { positions: r.positions } : {}),
+        ...(r.businessUnit ? { businessUnit: r.businessUnit } : {}),
         ...(r.addedFields ? { addedFields: r.addedFields } : {}),
         ...(identity ? { identity: identity.trim() } : {}),
       });
@@ -416,13 +432,20 @@ export function createIdentityImportDataSource(opts: IdentityImportDataSourceOpt
 }
 
 /** Why one name on a row was not saved, as far as the screen words it. */
-export type IdentityNotSavedReason = 'notAllowed' | 'duplicate' | 'notFound';
+export type IdentityNotSavedReason =
+  | 'notAllowed' | 'duplicate' | 'notFound'
+  // The business unit (objectstack#44077): several match; joined, but not as the primary one.
+  | 'ambiguous' | 'notPrimary'
+  // A position and the row's business unit: the unit was not assigned; the
+  // position is already held, in another unit or in none.
+  | 'unitNotAssigned' | 'heldElsewhere' | 'heldWithoutUnit';
 
 /** One part of a row that was not saved: the refused names, or none where the
  *  part is a single link (the manager) or a cell that could not be read. */
 export interface IdentityNotSavedPart {
-  kind: 'fields' | 'positions' | 'manager';
-  names: Array<{ name: string; reason?: IdentityNotSavedReason; code?: string }>;
+  kind: 'fields' | 'businessUnit' | 'positions' | 'manager';
+  /** `unit` is the business unit a `heldElsewhere` position is held in. */
+  names: Array<{ name: string; reason?: IdentityNotSavedReason; code?: string; unit?: string }>;
   unreadable?: boolean;
 }
 
@@ -436,9 +459,39 @@ const notSavedName = (name: string, o: IdentityRowOutcome): IdentityNotSavedPart
   return { name, ...(reason ? { reason } : o.code ? { code: o.code } : {}) };
 };
 
+/** The business unit a row named, when it was not saved as asked. */
+function businessUnitNotSaved(unit: IdentityRowExtras['businessUnit']): IdentityNotSavedPart | undefined {
+  if (!unit) return undefined;
+  const name = unit.businessUnit ?? '';
+  const names = (reason: IdentityNotSavedReason) => ({ kind: 'businessUnit' as const, names: [{ name, reason }] });
+  switch (unit.outcome) {
+    case 'unreadable': return { kind: 'businessUnit', names: [], unreadable: true };
+    case 'ambiguous': return names('ambiguous');
+    case 'unresolved':
+    case 'refused': return { kind: 'businessUnit', names: [notSavedName(name, unit)] };
+    default: return unit.primary?.outcome === 'refused' ? names('notPrimary') : undefined;
+  }
+}
+
+/** The positions of a row that were not saved, or not in the unit it names. */
+function positionsNotSaved(row: IdentityRowExtras): IdentityNotSavedPart['names'] {
+  const inUnit = row.businessUnit?.outcome === 'assigned' || row.businessUnit?.outcome === 'already_assigned';
+  const out: IdentityNotSavedPart['names'] = [];
+  for (const p of Array.isArray(row.positions) ? row.positions : []) {
+    if (p.outcome === 'refused' && p.cause === 'business_unit_not_assigned') out.push({ name: p.position, reason: 'unitNotAssigned' });
+    else if (p.outcome === 'refused' || p.outcome === 'unresolved') out.push(notSavedName(p.position, p));
+    else if (p.outcome === 'held_elsewhere') {
+      const unit = p.businessUnit?.name ?? p.businessUnit?.code ?? p.businessUnit?.id;
+      out.push({ name: p.position, reason: 'heldElsewhere', ...(unit ? { unit } : {}) });
+    } else if (p.outcome === 'already_assigned' && inUnit && !p.businessUnit) out.push({ name: p.position, reason: 'heldWithoutUnit' });
+  }
+  return out;
+}
+
 /**
  * The users who were imported while a part of their row was not: an added
- * field, a position or the manager the server refused (pure; exported for
+ * field, the business unit, a position or the manager the server refused, or a
+ * position the user already holds outside the row's unit (pure; exported for
  * tests). Read from the row's own outcomes, never from its `error` sentence,
  * which holds one of them at most.
  */
@@ -451,10 +504,12 @@ export function collectNotSaved(
     const parts: IdentityNotSavedPart[] = [];
     const fields = (r.addedFields ?? []).filter((f) => f.outcome === 'refused');
     if (fields.length > 0) parts.push({ kind: 'fields', names: fields.map((f) => notSavedName(f.field, f)) });
+    const unit = businessUnitNotSaved(r.businessUnit);
+    if (unit) parts.push(unit);
     if (r.positions === 'unreadable') parts.push({ kind: 'positions', names: [], unreadable: true });
     else {
-      const positions = (r.positions ?? []).filter((p) => p.outcome === 'refused' || p.outcome === 'unresolved');
-      if (positions.length > 0) parts.push({ kind: 'positions', names: positions.map((p) => notSavedName(p.position, p)) });
+      const names = positionsNotSaved(r);
+      if (names.length > 0) parts.push({ kind: 'positions', names });
     }
     if (r.manager && r.manager !== 'linked') parts.push({ kind: 'manager', names: [] });
     if (parts.length > 0) out.push({ row: r.row, identity: r.identity ?? `#${r.row}`, parts });

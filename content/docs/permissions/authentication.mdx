@@ -1708,13 +1708,15 @@ every row through better-auth so the accounts are login-capable:
 
 In the Console, platform admins reach this from the **Users list → Import**
 toolbar button (shown when the admin plugin is enabled). The import wizard
-uploads a CSV/Excel file, maps columns (the fields an installed package adds are
-offered when you may edit them), previews with a dry-run, and — for any
+uploads a CSV/Excel file, maps columns (a department column, `Department` or
+`部门` say, is matched to **Business Unit**, and the fields an installed package
+adds are offered when you may edit them), previews with a dry-run, and — for any
 rows that resolve to a temporary password (all of them under `temporary`, only
 the unreachable ones under `auto`) — reveals the generated passwords once with a
 download, splitting files above 500 rows into batches automatically. Its result
-step also lists the imported users whose added fields, positions or manager were
-refused, and the columns that were not saved.
+step also lists the imported users whose added fields, business unit, positions
+or manager were refused, those who already hold a position outside the business
+unit their row names, and the columns that were not saved.
 
 #### Adding people on a cloud-managed environment
 

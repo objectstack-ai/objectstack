@@ -1735,7 +1735,7 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
                      // writable-field filter below would drop phone_number
                      // (readonly for CRUD; identity writes go through
                      // better-auth, framework#2782).
-                     ? identityImportFields(objectDef.fields, perms)
+                     ? identityImportFields(objectDef.fields, perms, t('console.identityImport.notSaved.businessUnit'))
                      // Writable fields as WRITE targets + storage-backed
                      // readonly/autonumber fields as MATCH-ONLY targets (so
                      // update/upsert can match on the record number, #020) —
@@ -1750,6 +1750,7 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
                        <IdentityImportOptions
                          policy={identityPasswordPolicy}
                          onPolicyChange={setIdentityPasswordPolicy}
+                         objectFields={objectDef.fields}
                        />
                      ),
                      renderResultExtra: (res: any) => (

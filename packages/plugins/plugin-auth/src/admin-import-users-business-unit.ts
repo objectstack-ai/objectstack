@@ -86,14 +86,6 @@ interface BusinessUnitEngine {
   update(objectName: string, data: any, options?: any): Promise<any>;
 }
 
-/**
- * The column a row names its department in: a `sys_business_unit` code or name.
- * Declared here and not beside the other two in `admin-import-users.ts` until
- * the Console's import screen offers it: a test there reads that file's
- * `_COLUMN` declarations as the columns the screen must offer.
- */
-export const BUSINESS_UNIT_COLUMN = 'business_unit';
-
 const UNIT = 'sys_business_unit';
 const MEMBER = 'sys_business_unit_member';
 const SYSTEM_CTX = { isSystem: true, positions: [], permissions: [] };
@@ -197,7 +189,7 @@ function sentence(o: ImportBusinessUnitOutcome, detail: string, namesPositions: 
     : 'This row landed; only its business unit was not assigned.';
   switch (o.outcome) {
     case 'unreadable':
-      return `The ${BUSINESS_UNIT_COLUMN} cell is not a business unit's code or name. ${landed}`;
+      return `The business_unit cell is not a business unit's code or name. ${landed}`;
     case 'unresolved':
       return `No active business unit has the code or the name "${o.businessUnit}". ${landed}`;
     case 'ambiguous':
@@ -229,14 +221,15 @@ async function readMemberships(engine: BusinessUnitEngine, userIds: readonly str
 /**
  * The department half of one import request. `take` is called once per row
  * with its original index and strips the column; `place` runs after the last
- * row landed. `columnIsAField` says an installed package adds a `sys_user`
- * field under the column's name: the column is then left on the row for the
- * added-fields pass, and no row names a department.
+ * row landed. `column` is the column a row names its department in, a
+ * `sys_business_unit` code or name. It is `undefined` when an installed package
+ * adds a `sys_user` field under that name: the column is then left on the row
+ * for the added-fields pass, and no row names a department.
  */
 export function businessUnitPass(
   engine: BusinessUnitEngine,
   logger: { warn(msg: string): void } | undefined,
-  columnIsAField: boolean,
+  column: string | undefined,
 ) {
   const counts = { assigned: 0, alreadyAssigned: 0, unresolved: 0, ambiguous: 0, refused: 0 };
   /** By original row index; `null` marks a cell that could not be read. */
@@ -297,9 +290,9 @@ export function businessUnitPass(
   return {
     counts,
     take(index: number, row: Row, nullValues?: string[]): void {
-      if (columnIsAField) return;
-      const raw = row[BUSINESS_UNIT_COLUMN];
-      delete row[BUSINESS_UNIT_COLUMN];
+      if (column === undefined) return;
+      const raw = row[column];
+      delete row[column];
       if (!isBlank(raw, nullValues)) wanted.set(index, readCell(raw));
     },
     /**
