@@ -22,6 +22,8 @@
  */
 
 // Paid at collection, not inside a case's clock (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
 import '@objectstack/metadata-core';
 import '@testing-library/jest-dom/vitest';
@@ -57,7 +59,6 @@ const ALL_SYSTEM: Item[] = MIXED.filter((i) => i._packageId === BASE);
 
 const CLIENT = {
   list: async (type: string) => {
-    if (type === 'package') return [{ manifest: { id: BASE, name: 'HotCRM', scope: 'installed' } }];
     if (type === 'app') return [];
     return type === 'object' ? fixture.items : [];
   },
@@ -83,6 +84,11 @@ const OBJECT_ENTRY = {
     ],
   },
 };
+
+/** The package summary the page takes its scope from (objectstack#43259). */
+vi.mock('../studio-design/packageSummaryRead', () => ({
+  fetchPackageSummaries: async () => [{ id: BASE, name: 'HotCRM', writable: true, namespace: null }],
+}));
 
 vi.mock('./useMetadata', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),

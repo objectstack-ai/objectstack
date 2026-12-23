@@ -3,7 +3,7 @@
 /**
  * The per-table questions the catalog reads in `sql-driver-introspection.ts`
  * share: how a name handed to one of them is spelled for SQLite, which
- * PostgreSQL relation it means, and what the whole-schema read says when one
+ * PostgreSQL relation it means, when its own name has to be marked, and what the whole-schema read says when one
  * table of the list cannot be read. `index.ts` re-exports nothing from this module.
  */
 
@@ -22,6 +22,13 @@ const quotePostgresIdentifier = (name: string): string => `"${name.replace(/"/g,
  * name of an automatic index from the table's (`sqlite_autoindex_order items_1`).
  */
 export const quoteSqliteIdentifier = (name: string): string => `"${name.replace(/"/g, '""')}"`;
+
+/**
+ * The `ownName` key of an introspected table: present only when the table's own
+ * name contains a dot, so a reader can tell it from a `schema.table` name.
+ */
+export const dottedOwnName = (ownName: string): { ownName?: string } =>
+  ownName.includes('.') ? { ownName } : {};
 
 /**
  * The two spellings a PostgreSQL read resolves `tableName` through, as binds

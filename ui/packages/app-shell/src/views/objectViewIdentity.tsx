@@ -40,7 +40,7 @@ export function useObjectViewIdentity({ objectDef, isAdmin, dataSource, refreshK
         isIdentityImport && features?.admin === true && isAdmin && !isManagedEnvironment(features);
 
     // ─── Setup → Users on a managed environment (objectui#13330) ─────────
-    // The line that says where people are invited, and the marker on a user
+    // The line that says where people are added, and the marker on a user
     // who holds no permission set beyond the baseline. The marker reads the
     // grant rows through one loader per list (`managedEnvironmentUsers.tsx`),
     // rebuilt when the list refreshes, so a grant made elsewhere shows on the

@@ -658,6 +658,19 @@ const FAILURE_PROPAGATION_SITES = new Map([
                 + 'uncoded fault answered without its text.',
         },
     ],
+    [
+        'packages/metadata-protocol/src/protocol-save-judge.ts::judgeMetaItemSave',
+        {
+            callees: [['verdictOf', 'return']],
+            why:
+                "`verdictOf()` turns what the judged save threw into this function's returned verdict: "
+                + '`{ accepted: false, error }` with the caught error unchanged, or `{ accepted: true }` for the '
+                + "judge's own stop at the write. It is not a durability seam: the save runs over a repository whose "
+                + '`put` always throws, so no definition was ever going to be written, and the answer IS the '
+                + 'question the caller asked. The install door that asks it answers every refusal and every 5xx '
+                + '(#42515); `protocol-save-judge.test.ts` pins the error against the real save\'s.',
+        },
+    ],
 ]);
 
 // ─────────────────────────────────────────────────────────────────────────────

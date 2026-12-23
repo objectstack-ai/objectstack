@@ -17,12 +17,14 @@ vi.mock('@object-ui/auth', async (importOriginal) => ({
   AuthProvider: (props: { children?: ReactNode }) => <>{props.children}</>,
 }));
 
+import { I18nProvider, en } from '@object-ui/i18n';
+import { zh } from '@object-ui/i18n/locales';
 import { ConditionalAuthWrapper } from './ConditionalAuthWrapper.js';
 
 const DISCOVERY = { services: { auth: { enabled: true, status: 'available', handlerReady: true } } };
 
-/** What the fake server does with a read: a status, or `held` until the reader gives up or the server wakes. */
-let answer: 'held' | number = 'held';
+/** What the fake server does with a read: a status, an `empty` document, or `held` until the reader gives up or the server wakes. */
+let answer: 'held' | 'empty' | number = 'held';
 let reads = 0;
 let wake: (() => void) | undefined;
 let serverNo = 0;
@@ -39,6 +41,7 @@ beforeEach(() => {
   vi.stubEnv('VITE_SERVER_URL', `http://fake-42717-${serverNo++}.test`);
   vi.stubGlobal('fetch', async (_url: string, init?: RequestInit) => {
     reads++;
+    if (answer === 'empty') return new Response(JSON.stringify({ success: true, data: null }), { status: 200 });
     if (answer !== 'held') return respond(answer);
     return new Promise<Response>((resolve, reject) => {
       wake = () => resolve(respond(200));
@@ -102,6 +105,26 @@ describe('ConditionalAuthWrapper while the environment wakes (objectstack#42717)
     expect(screen.getByText('The server refused the request (HTTP 403).')).toBeTruthy();
     await advance(70_000);
     expect(reads).toBe(1);
+  });
+
+  it("writes the failure in the reader's language", async () => {
+    vi.spyOn(navigator, 'language', 'get').mockReturnValue('zh-CN');
+    answer = 502;
+    render(
+      <I18nProvider persistLanguage={false}>
+        <ConditionalAuthWrapper authUrl="/api/v1/auth"><p>app</p></ConditionalAuthWrapper>
+      </I18nProvider>,
+    );
+    await advance(55_000);
+    expect(screen.getByText(zh.console.error.connectionFailed)).toBeTruthy();
+    expect(screen.getByText('已等待 55 秒，环境仍没有响应（HTTP 502）。')).toBeTruthy();
+  });
+
+  it('an answer with no document in it: the error says the answer could not be read', async () => {
+    answer = 'empty';
+    boot();
+    await advance(500);
+    expect(screen.getByText(en.console.error.unreadable)).toBeTruthy();
   });
 
   it('a 502, then a 200: the app draws and no error was shown', async () => {

@@ -422,9 +422,10 @@ export function ImageField({ value, onChange, field, readonly, onUploadingChange
         )}
 
         {/* Oversize picks (objectui#4141) and failed uploads (objectui#10226).
-            Same presentation as FileField's error row. */}
+            Same presentation as FileField's error row, announced as one
+            message: nothing else on the field changes when a pick is refused. */}
         {errors.length > 0 && (
-          <div className="space-y-0.5">
+          <div role="alert" className="space-y-0.5">
             {errors.map((err, i) => (
               <p key={i} className="text-xs text-destructive">{err}</p>
             ))}

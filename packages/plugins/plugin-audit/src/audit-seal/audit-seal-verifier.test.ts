@@ -72,12 +72,12 @@ async function sealedLedger(options: { objects?: unknown[] } = {}) {
   await sealer.runPass();
   const checkpoints = () => store.hot.table('sys_audit_checkpoint');
   const checkpoint = (chain: string, sequence: number) => checkpoints().find((r) => r.chain_key === chain && r.sequence === sequence)!;
-  /** The live check, and its proof bundle re-judged offline: the same report, fault texts aside. */
+  /** The live check, and its proof bundle re-judged offline: the same report ({@link offlineOf}), fault texts aside. */
   const verifyNow = async (extra: { orgs?: string[]; from?: Date; to?: Date } = {}) => {
     let bundle: AuditProofBundle | undefined;
     const report = await verifyAuditLedger({ engine: store.engine, crypto, now: () => clock.now, ...extra, onProofBundle: (b) => { bundle = b; } });
     const offline = await verifyAuditProofBundle(JSON.parse(JSON.stringify(bundle)), { trustedKeys: [keyId], now: () => clock.now });
-    expect(comparable(offline)).toEqual(comparable(report));
+    expect(comparable(offline)).toEqual(comparable(offlineOf(report)));
     return report;
   };
   /** The live check's proof bundle, as a file carries it. */
@@ -104,12 +104,19 @@ async function sealedLedger(options: { objects?: unknown[] } = {}) {
   return { ...store, crypto, signer, sealer, clock, ledger, checkpoints, checkpoint, verifyNow, bundleNow, keyId, amend, commitmentOf };
 }
 
-/** A report as the live and the offline check must agree on it: the fault texts and the check's time aside. */
+/** What the offline check answers for a live `report`: the same, without the count of the rows no bundle carries. */
+const offlineOf = (report: AuditVerifyReport): AuditVerifyReport => ({ ...report, uncovered: null, uncovered_incomplete: [] });
+/** A report without its fault texts, which may name what only one of the two checks read. */
 const comparable = (report: AuditVerifyReport) => ({
   ...report,
-  checked_at: undefined,
   faults: report.faults.map(({ message: _message, ...fault }) => fault),
 });
+
+/** Row `id` reads with the time `text`, while the store goes on ordering it where its row stands: a text column orders by its characters. */
+function readAs(store: Awaited<ReturnType<typeof sealedLedger>>['hot'], id: string, text: string) {
+  const find = store.find.bind(store);
+  store.find = async (object, query) => (await find(object, query)).map((r) => (r.id === id ? { ...r, created_at: text } : r));
+}
 
 /** Each row that is not unmodified, as `id: verdict` (`late!` for an unsealed late row). */
 const verdicts = (report: AuditVerifyReport) =>
@@ -220,6 +227,257 @@ describe('late rows (D3, D9)', () => {
     const report = await s.verifyNow();
     expect(report.ok).toBe(true);
     expect(report.rows).toEqual([]);
+  });
+});
+
+describe('rows sealing is behind on: counted per chain, with no verdict', () => {
+  it('counts the rows no checkpoint covers with their oldest hour, and leaves ok as it is', async () => {
+    const s = await sealedLedger();
+    s.ledger.push(row('w1', at(12, 20)), row('w2', at(13, 10)), row('w3', at(14, 10), null));
+    s.clock.now = DAY0 + 20 * H;
+    const report = await s.verifyNow();
+    expect(report.uncovered).toEqual([
+      { object: 'ledger_probe', chain: 'deployment', rows: 1, oldest_window: at(14, 0) },
+      { object: 'ledger_probe', chain: 'org:org_a', rows: 2, oldest_window: at(12, 0) },
+    ]);
+    expect(report.ok).toBe(true);
+    expect(report.rows).toEqual([]);
+    expect((await s.verifyNow({ orgs: ['org_a'] })).uncovered!.map((u) => u.chain)).toEqual(['org:org_a']);
+    expect((await s.verifyNow({ from: new Date(at(13, 0)) })).uncovered!.map((u) => [u.chain, u.rows])).toEqual([['deployment', 1], ['org:org_a', 1]]);
+    expect((await s.verifyNow({ to: new Date(at(13, 0)) })).uncovered!.map((u) => [u.chain, u.rows])).toEqual([['org:org_a', 1]]);
+  });
+
+  it('does not count a row of the current hour, nor one whose pass is simply due', async () => {
+    const s = await sealedLedger();
+    s.ledger.push(row('due', at(12, 20)));
+    for (const [h, m, rows] of [[12, 40, 0], [13, 30, 0], [14, 9, 0], [14, 10, 1]]) {
+      s.clock.now = Date.parse(at(h, m));
+      expect((await s.verifyNow()).uncovered!.reduce((n, u) => n + u.rows, 0), `at ${h}:${m}`).toBe(rows);
+    }
+  });
+
+  it('counts the rows of a ledger nothing sealed yet, the archive\'s among them', async () => {
+    const s = await sealedLedger();
+    s.hot.table('sys_audit_checkpoint').splice(0);
+    s.archive.table('ledger_probe').push(...s.ledger.splice(0, 1));
+    const report = await s.verifyNow();
+    expect(report.uncovered!.map((u) => [u.chain, u.rows])).toEqual([['deployment', 1], ['org:org_a', 3]]);
+  });
+
+  it('keeps the verdict when the count cannot finish, and says where it stopped and why', async () => {
+    const s = await sealedLedger();
+    s.ledger.push(row('w1', at(12, 20)), row('w2', at(14, 10)), row('w3', at(15, 10)));
+    readAs(s.hot, 'w2', '2026-11-10T14:1x');
+    s.clock.now = DAY0 + 20 * H;
+    const report = await s.verifyNow();
+    expect(report).toMatchObject({ ok: true, faults: [], rows: [], totals: { unmodified: 5 } });
+    expect(report.uncovered).toEqual([{ object: 'ledger_probe', chain: 'org:org_a', rows: 1, oldest_window: at(12, 0) }]);
+    expect(report.uncovered_incomplete).toEqual([{ object: 'ledger_probe', from: at(13, 0), message: expect.stringContaining('w2.created_at') }]);
+
+    s.ledger.find((r) => r.id === 'r1')!.payload = '{"v":"changed"}';
+    expect(verdicts(await s.verifyNow())).toEqual({ r1: 'modified' });
+  });
+
+  it.each([
+    ['an earlier hour', '2026-11-10T09:10:00.000Z', []],
+    ['a later hour', '2026-11-10T17:10:00.000Z', []],
+    ['a later hour, after a row of its own', '2026-11-10T17:10:00.000Z', [row('w0', at(14, 5))]],
+  ])('stops the count with a reason at a row the store orders in another hour than the one it names: %s', async (_hour, text, beside) => {
+    const s = await sealedLedger();
+    s.ledger.push(row('w1', at(12, 20)), ...beside, row('w2', at(14, 10)), row('w3', at(15, 10)));
+    readAs(s.hot, 'w2', text);
+    s.clock.now = DAY0 + 20 * H;
+    const report = await s.verifyNow();
+    expect(report).toMatchObject({ ok: true, faults: [], rows: [], totals: { unmodified: 5 } });
+    expect(report.uncovered).toEqual([{ object: 'ledger_probe', chain: 'org:org_a', rows: 1, oldest_window: at(12, 0) }]);
+    expect(report.uncovered_incomplete).toEqual([{ object: 'ledger_probe', from: at(13, 0), message: expect.stringContaining('w2.created_at') }]);
+  });
+
+  it('answers null offline: a proof bundle does not carry them', async () => {
+    const s = await sealedLedger();
+    const offline = await verifyAuditProofBundle(await s.bundleNow(), { trustedKeys: [s.keyId], now: () => s.clock.now });
+    expect(offline.uncovered).toBeNull();
+    expect(offline.uncovered_incomplete).toEqual([]);
+  });
+});
+
+describe('every window up to the last sealed one is judged, once and in order', () => {
+  describe.each([
+    ['an earlier hour', '2026-11-10T06:10:00.000Z'],
+    ['a later hour', '2026-11-10T11:30:00.000Z'],
+    ['an hour not sealed yet', '2026-11-10T17:10:00.000Z'],
+    ['no hour', '2026-11-10T09:1x'],
+  ])('a row of a sealed window that names %s', (_hour, text) => {
+    // No checkpoint names 09:00; one names 10:00.
+    it.each([['a window no checkpoint names', 9], ['a window a checkpoint names', 10]])('reads late and unsealed where its store places it, alone and beside another: %s', async (_window, h) => {
+      const s = await sealedLedger();
+      s.ledger.push(row('x1', at(h, 2)));
+      readAs(s.hot, 'x1', text);
+      const alone = await s.verifyNow();
+      expect(verdicts(alone)).toEqual({ x1: 'late!' });
+      expect(alone).toMatchObject({ ok: false, faults: [], uncovered: [], uncovered_incomplete: [], totals: { unmodified: 5, late: 1, unsealed: 1 } });
+
+      s.ledger.push(row('x2', at(h, 20)));
+      const beside = await s.verifyNow();
+      expect(verdicts(beside)).toEqual({ x1: 'late!', x2: 'late!' });
+      expect(beside.totals.unmodified).toBe(5);
+    });
+  });
+
+  it('leaves a row a trusted checkpoint outside the run\'s range lists to that checkpoint', async () => {
+    const s = await sealedLedger();
+    // Another spelling of the same instant, which its store orders before 08:00.
+    s.ledger.find((r) => r.id === 'r4')!.created_at = at(5, 5);
+    readAs(s.hot, 'r4', '2026-11-10 10:05:00');
+    expect(verdicts(await s.verifyNow())).toEqual({});
+    expect(await s.verifyNow({ to: new Date(at(9, 0)) })).toMatchObject({ ok: true, rows: [], totals: { unmodified: 3 } });
+
+    // Listed before the run's range, and stored now in a sealed window of it and past the last one.
+    s.ledger.find((r) => r.id === 'r1')!.created_at = at(9, 15);
+    s.ledger.find((r) => r.id === 'r2')!.created_at = at(13, 10);
+    s.clock.now = DAY0 + 20 * H;
+    expect(verdicts(await s.verifyNow())).toEqual({ r1: 'modified', r2: 'modified' });
+    expect(await s.verifyNow({ from: new Date(at(9, 0)) })).toMatchObject({ ok: true, rows: [], uncovered: [] });
+  });
+
+  describe('a checkpoint answers only for the row it is judged against', () => {
+    const FROM_9 = { from: new Date(at(9, 0)) };
+    /** Row `id` moved to the archive as it is; the hot store's copy goes. */
+    const archive = (s: Awaited<ReturnType<typeof sealedLedger>>, id: string) => {
+      const [moved] = s.ledger.splice(s.ledger.findIndex((r) => r.id === id), 1);
+      s.archive.table('ledger_probe').push({ ...moved });
+      return moved;
+    };
+
+    it('reads another row under a listed id late and unsealed, with a range and without one', async () => {
+      const s = await sealedLedger();
+      archive(s, 'r1');
+      s.ledger.push({ ...row('r1', at(9, 15)), payload: '{"v":"other"}' });
+      for (const range of [{}, FROM_9]) {
+        const report = await s.verifyNow(range);
+        expect(report.rows).toEqual([{ object: 'ledger_probe', chain: 'org:org_a', row: 'r1', verdict: 'late', sealed: false, sequence: null }]);
+        expect(report.ok).toBe(false);
+      }
+      expect((await s.verifyNow()).totals).toMatchObject({ unmodified: 5, late: 1, unsealed: 1 });
+      // The run that ends before the other row stands judges the listed one alone.
+      expect(await s.verifyNow({ to: new Date(at(9, 0)) })).toMatchObject({ ok: true, totals: { unmodified: 3 } });
+    });
+
+    it.each([
+      ['in the same window', at(8, 40)],
+      ['before the first window a checkpoint names', at(5, 10)],
+      ['in a later window a checkpoint names', at(10, 40)],
+    ])('reads the archive\'s other row under a listed id late and unsealed: %s', async (_where, created) => {
+      const s = await sealedLedger();
+      s.archive.table('ledger_probe').push({ ...row('r1', created), payload: '{"v":"other"}' });
+      const report = await s.verifyNow();
+      expect(verdicts(report)).toEqual({ r1: 'late!' });
+      expect(report).toMatchObject({ ok: false, totals: { unmodified: 5, unsealed: 1 } });
+    });
+
+    it('counts another row under a listed id past the last sealed window among the uncovered', async () => {
+      const s = await sealedLedger();
+      archive(s, 'r1');
+      s.ledger.push({ ...row('r1', at(13, 10)), payload: '{"v":"other"}' });
+      s.clock.now = DAY0 + 20 * H;
+      for (const range of [{}, FROM_9]) {
+        expect((await s.verifyNow(range)).uncovered).toEqual([{ object: 'ledger_probe', chain: 'org:org_a', rows: 1, oldest_window: at(13, 0) }]);
+      }
+    });
+
+    it('finds nothing in a row both stores hold alike, whatever form each keeps its values in', async () => {
+      const s = await sealedLedger();
+      // Copied to the archive and not yet deleted from the hot store.
+      for (const r of s.ledger) s.archive.table('ledger_probe').push({ ...r, created_at: new Date(r.created_at as string) });
+      for (const range of [{}, FROM_9, { to: new Date(at(9, 0)) }]) expect(await s.verifyNow(range)).toMatchObject({ ok: true, rows: [] });
+      expect((await s.verifyNow()).totals.unmodified).toBe(5);
+    });
+
+    it('leaves a row changed in place to the checkpoint that lists it, also when both stores hold the changed row', async () => {
+      const s = await sealedLedger();
+      s.ledger.find((r) => r.id === 'r1')!.created_at = at(9, 15);
+      for (const copied of [false, true]) {
+        if (copied) s.archive.table('ledger_probe').push({ ...s.ledger.find((r) => r.id === 'r1')! });
+        expect(verdicts(await s.verifyNow())).toEqual({ r1: 'modified' });
+        expect(await s.verifyNow(FROM_9)).toMatchObject({ ok: true, rows: [] });
+      }
+    });
+  });
+
+  it('leaves no row to a checkpoint outside the run\'s range that nothing vouches for', async () => {
+    const s = await sealedLedger();
+    s.ledger.find((r) => r.id === 'r4')!.created_at = at(5, 5);
+    readAs(s.hot, 'r4', '2026-11-10 10:05:00');
+    s.checkpoint('org:org_a', 1).signature = 'AAAA';
+    const report = await s.verifyNow({ to: new Date(at(9, 0)) });
+    expect(verdicts(report)).toEqual({ r4: 'late!' });
+    expect(faultKinds(report)).toEqual(['org:org_a#1:signature']);
+  });
+
+  it.each([
+    ['an earlier hour', '2026-11-10T03:10:00.000Z', false],
+    ['a later hour', '2026-11-10T09:10:00.000Z', false],
+    ['an hour not sealed yet', '2026-11-10T17:10:00.000Z', false],
+    ['no hour', '2026-11-10T05:1x', false],
+    ['a later hour, the other row in the archive', '2026-11-10T09:10:00.000Z', true],
+    ['a later hour, both in the archive', '2026-11-10T09:10:00.000Z', 'both'],
+  ])('reads each row before the first window a checkpoint names late and unsealed, whatever hour the first one names: %s', async (_hour, text, archived) => {
+    const s = await sealedLedger();
+    const first = archived === 'both' ? s.archive : s.hot;
+    first.table('ledger_probe').push(row('x0', at(5, 10)));
+    (archived ? s.archive : s.hot).table('ledger_probe').push(row('x1', at(6, 10), 'org_b'));
+    readAs(first, 'x0', text);
+    const report = await s.verifyNow();
+    expect(verdicts(report)).toEqual({ x0: 'late!', x1: 'late!' });
+    expect(report).toMatchObject({ ok: false, faults: [], uncovered: [], uncovered_incomplete: [], totals: { unmodified: 5, late: 2, unsealed: 2 } });
+    // Offline, the whole report is the same but for the count a bundle does not carry.
+    expect(await verifyAuditProofBundle(await s.bundleNow(), { trustedKeys: [s.keyId], now: () => s.clock.now })).toEqual({ ...report, uncovered: null });
+  });
+
+  it('reads the rows before the first window a checkpoint names within the run\'s scope', async () => {
+    const s = await sealedLedger();
+    s.ledger.push(row('x0', at(5, 10)), row('x1', at(6, 10), 'org_b'), row('x2', at(7, 10)));
+    readAs(s.hot, 'x0', '2026-11-10T09:10:00.000Z');
+    expect(verdicts(await s.verifyNow({ orgs: ['org_b'] }))).toEqual({ x1: 'late!' });
+    expect(verdicts(await s.verifyNow({ from: new Date(at(6, 0)) }))).toEqual({ x1: 'late!', x2: 'late!' });
+    expect(verdicts(await s.verifyNow({ to: new Date(at(7, 0)) }))).toEqual({ x0: 'late!', x1: 'late!' });
+    expect(verdicts(await s.verifyNow({ from: new Date(at(8, 0)) }))).toEqual({});
+  });
+
+  it('reads the rows of the sealed windows where no checkpoint in scope names one', async () => {
+    const s = await sealedLedger();
+    s.ledger.push(row('tardy', at(8, 50)));
+    s.clock.now += H;
+    await s.sealer.runPass();
+    // Only the late checkpoint of org_a is left: its sealed-through says which windows are sealed.
+    const left = s.checkpoints().filter((c) => c.kind === 'late');
+    s.checkpoints().splice(0, Number.POSITIVE_INFINITY, ...left);
+    s.ledger.push(row('x0', at(5, 10), 'org_b'));
+    readAs(s.hot, 'x0', '2026-11-10T09:10:00.000Z');
+    // Not `verifyNow`: a bundle carries no checkpoint out of its scope, so the key of this one is not named offline.
+    let bundle: AuditProofBundle | undefined;
+    const report = await verifyAuditLedger({ engine: s.engine, crypto: s.crypto, now: () => s.clock.now, orgs: ['org_b'], onProofBundle: (b) => { bundle = b; } });
+    expect(verdicts(report)).toEqual({ x0: 'late!' });
+    expect(verdicts(await verifyAuditProofBundle(bundle, { trustedKeys: [s.keyId], now: () => s.clock.now }))).toEqual(verdicts(report));
+  });
+
+  it('reads every row before the first window a checkpoint names, page by page, and judges the rows sealed after them', async () => {
+    const s = await sealedLedger();
+    const ids = Array.from({ length: 1100 }, (_, i) => `x${String(i).padStart(4, '0')}`);
+    s.ledger.push(...ids.map((id, i) => row(id, at(5, i % 60))));
+    s.ledger.find((r) => r.id === 'r1')!.payload = '{"v":"changed"}';
+    const report = await s.verifyNow();
+    expect(report.totals).toMatchObject({ late: 1100, unsealed: 1100, modified: 1, unmodified: 4 });
+  });
+
+  it('says so where nothing is sealed and the first row of all is ordered in another hour: no row is counted', async () => {
+    const s = await sealedLedger();
+    s.hot.table('sys_audit_checkpoint').splice(0);
+    s.ledger.push(row('x0', at(5, 10)));
+    readAs(s.hot, 'x0', '2026-11-10T09:10:00.000Z');
+    const report = await s.verifyNow();
+    expect(report.uncovered).toEqual([]);
+    expect(report.uncovered_incomplete).toEqual([{ object: 'ledger_probe', from: null, message: expect.stringContaining('x0.created_at') }]);
   });
 });
 
@@ -703,7 +961,7 @@ async function hostSealedLedger(host: ReturnType<typeof es256HostSigner>) {
     const report = await verifyAuditLedger({ engine: store.engine, crypto, trust, now: () => now, onProofBundle: (b) => { bundle = b; } });
     const copy = JSON.parse(JSON.stringify(bundle)) as AuditProofBundle;
     if (report.keys.trusted.length > 0) {
-      expect(comparable(await verifyAuditProofBundle(copy, { trustedKeys: report.keys.trusted, now: () => now }))).toEqual(comparable(report));
+      expect(comparable(await verifyAuditProofBundle(copy, { trustedKeys: report.keys.trusted, now: () => now }))).toEqual(comparable(offlineOf(report)));
     }
     return { report, bundle: copy };
   };
@@ -841,7 +1099,7 @@ describe('a host signer that takes over pins the local keys (ADR-0154 D6, amende
     expect(report.keys).toEqual({ trusted: [s.keyId, host.keyId].sort(), untrusted: [] });
     expect(report.ok).toBe(true);
     const offline = await verifyAuditProofBundle(JSON.parse(JSON.stringify(bundle)), { trustedKeys: [s.keyId, host.keyId], now: () => s.clock.now });
-    expect(comparable(offline)).toEqual(comparable(report));
+    expect(comparable(offline)).toEqual(comparable(offlineOf(report)));
 
     // A key planted after the switch — one D6's own derivation would trust — signs nothing the host anchor vouches for.
     const planted = await plantOpeningKey(s);

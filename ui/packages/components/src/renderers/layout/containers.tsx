@@ -20,7 +20,7 @@
 
 import React from 'react';
 import { createPortal } from 'react-dom';
-import { ComponentRegistry, ExpressionEvaluator, declaredNameField, isElementDataSourceConfig, evalRowPredicate, formatTitleTemplate, hasDeclaredPredicate, getRecordDisplayName, isActionSwitchedOff, recordDisplayValueAt, resolveNameField, toPredicateRecord } from '@object-ui/core';
+import { ComponentRegistry, ExpressionEvaluator, asksBeforeRunning, declaredNameField, isElementDataSourceConfig, evalRowPredicate, formatTitleTemplate, hasDeclaredPredicate, getRecordDisplayName, isActionSwitchedOff, recordDisplayValueAt, resolveNameField, toPredicateRecord } from '@object-ui/core';
 import type { ActionDef, ComponentInput } from '@object-ui/core';
 import { actionRendersAt, detectStatusField, arrangedHeaderActions, placedHeaderActions, resolveDeclaredActionIds } from '@object-ui/types';
 import type { DeclaredActionsRefusal } from '@object-ui/types';
@@ -688,6 +688,19 @@ export function usePageTabCountReporter(): ((count: number) => void) | undefined
   }, [panel, token]);
   if (!panel) return undefined;
   return (count: number) => panel.report(token, count);
+}
+
+/**
+ * Whether a header entry's run puts a dialog in front of the person: a
+ * confirmation or a param dialog (`asksBeforeRunning`, the runner's own test),
+ * a declared result dialog, or a flow or modal launch. Such an entry closes
+ * the `⋯` menu on select, which kept open stayed behind the dialog
+ * (objectstack#42907); only a run with no dialog keeps the menu and its busy row.
+ */
+function opensActionDialog(action: any): boolean {
+  if (!action || typeof action !== 'object') return false;
+  const type = action.type ?? action.actionType;
+  return type === 'flow' || type === 'modal' || action.resultDialog != null || asksBeforeRunning(action as ActionDef);
 }
 
 /**
@@ -3070,7 +3083,9 @@ export const PageHeaderActions: React.FC<PageHeaderActionsProps> = ({
             // settles. One that finished on the click (an in-place change
             // of the page, objectstack#36499) closes the menu, as Refresh
             // does: kept open, it stayed over the page it had just changed.
-            if (runHeaderAction(action, itemKey)) e.preventDefault();
+            // One that opens a dialog closes it too (objectstack#42907):
+            // kept open, it stayed behind the dialog.
+            if (runHeaderAction(action, itemKey) && !opensActionDialog(action)) e.preventDefault();
           }}
           className={cn(
             'gap-2',
