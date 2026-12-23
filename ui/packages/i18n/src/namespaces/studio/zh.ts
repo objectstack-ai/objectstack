@@ -1343,6 +1343,8 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.inspector.condition.optionLabelLiteral': '记录中存的是选项值“{value}”，不是它的标签“{label}”：按现在的写法，这个比较区分不出任何记录。',
   'engine.inspector.condition.optionUnknownLiteral': '“{value}”不是该字段的选项值。记录中存的是选项值，按现在的写法，这个比较区分不出任何记录。',
   'engine.inspector.condition.optionUseValue': '改用 {value}',
+  'engine.inspector.optionValue.labelLiteral': '“{label}”是选项的标签，记录中存的是它的选项值“{value}”。',
+  'engine.inspector.optionValue.unknownLiteral': '“{value}”不是该字段的选项。',
   'engine.inspector.condition.add': '添加条件',
   'engine.inspector.condition.op.equals': '等于',
   'engine.inspector.condition.op.notEquals': '不等于',

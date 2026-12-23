@@ -1517,6 +1517,8 @@ const STUDIO_EN: Record<string, string> = {
   'engine.inspector.condition.optionLabelLiteral': 'Records store the option value "{value}", not its label "{label}": as written, this comparison never tells one record from another.',
   'engine.inspector.condition.optionUnknownLiteral': '"{value}" is not one of this field\'s option values. Records hold an option value, so as written this comparison never tells one record from another.',
   'engine.inspector.condition.optionUseValue': 'Use {value}',
+  'engine.inspector.optionValue.labelLiteral': '"{label}" is the label of an option. Records store the option value, "{value}".',
+  'engine.inspector.optionValue.unknownLiteral': '"{value}" is not one of this field\'s options.',
   'engine.inspector.condition.add': 'Add condition',
   'engine.inspector.condition.op.equals': 'equals',
   'engine.inspector.condition.op.notEquals': 'not equals',
