@@ -738,8 +738,10 @@ describe('a scheduled job follows the same write rules as the app\'s other code'
     const adapter = new DbJobAdapter({ engine: engine as never });
     adapters.push(adapter);
     const runs = new Map<string, JobRun>();
+    /** The context each `handler` run was handed. */
+    const handed = new Map<string, Record<string | symbol, unknown> | undefined>();
     const recording = {
-      schedule: (name: string, schedule: never, run: (c: any) => Promise<unknown>, options: never) =>
+      schedule: (name: string, schedule: never, run: (c: any) => Promise<any>, options: never) =>
         adapter.schedule(name, schedule, async (c: any) => {
           let error: unknown = null;
           try {
@@ -754,7 +756,6 @@ describe('a scheduled job follows the same write rules as the app\'s other code'
       cancel: (name: string) => adapter.cancel(name),
       listJobs: () => adapter.listJobs(),
     };
-    const handed = new Map<string, Record<string | symbol, unknown> | undefined>();
     const services: Record<string, unknown> = { job: recording, objectql: engine, ...opts.services };
     const ctx = {
       logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
