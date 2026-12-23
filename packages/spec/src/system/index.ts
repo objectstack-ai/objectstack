@@ -130,6 +130,7 @@ export * from './worker.zod';
 export * from './notification.zod';
 export * from './translation.zod';
 export * from './i18n-resolver';
+export * from './item-translate-options';
 // The platform locale table (ruling F of #29349): the one list of languages
 // the platform supports, and the read aliases that keep stored codes valid.
 export * from './platform-locales';

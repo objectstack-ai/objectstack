@@ -56,7 +56,7 @@
  * (`@objectstack/spec/system`), with the inputs that route hands it for the
  * label:
  *
- * - the resolve options `metaTranslateOptions` (`@objectstack/rest`) builds —
+ * - the resolve options `metaItemTranslateOptions` (`@objectstack/rest`) builds —
  *   the locale, the declared fallback locale, and the authored language (the
  *   declared `sourceLocale`, else the default locale);
  * - `packagedBase`, the packaged (code-layer) declaration the meta door reads
@@ -86,7 +86,13 @@
  */
 
 import type { ResolveShareLinkResult, ShareLink } from '@objectstack/spec/contracts';
-import { preferredLocaleFromHeader, translateObject, type TranslationBundle } from '@objectstack/spec/system';
+import {
+  itemOwnerPackageId,
+  itemTranslateOptions,
+  preferredLocaleFromHeader,
+  translateObject,
+  type TranslationBundle,
+} from '@objectstack/spec/system';
 import { SHARE_PASSWORD_VARY } from './share-password-header.js';
 import { declaredShareLinkFieldShape, shapeSharedRecord, type ShareLinkFieldShape } from './share-link-field-shape.js';
 
@@ -147,6 +153,8 @@ export interface ShareLinkLabelI18n {
   getDefaultLocale?: () => string | undefined;
   /** The declared `i18n.sourceLocale`; read before `getDefaultLocale` as the authored language. */
   getSourceLocale?: () => string | undefined;
+  /** [#43800] Whether the package that owns the object declared its language. */
+  getPackageSourceLocale?: (packageId: string) => string | undefined;
 }
 
 /** The slice of the metadata protocol the meta door reads an object's packaged base through. */
@@ -297,16 +305,9 @@ export function sharedObjectLabel(schema: unknown, request?: ShareLinkAnswerLoca
     if (!locale) return authored;
     const bundle = bundleOf(i18n);
     if (!bundle) return authored;
-    const fallback = typeof i18n.getFallbackLocale === 'function' ? textOf(i18n.getFallbackLocale()) : undefined;
-    // The authored language: the declared `sourceLocale`, else the users'
-    // `defaultLocale` (the metadata route's `metaTranslateOptions` rule).
-    const source = typeof i18n.getSourceLocale === 'function' ? textOf(i18n.getSourceLocale()) : undefined;
-    const defaultLocale = source ?? (typeof i18n.getDefaultLocale === 'function' ? textOf(i18n.getDefaultLocale()) : undefined);
     const packagedBase = packagedObjectBaseOf(request?.protocol, name);
     const translated = translateObject({ name, label: authored }, bundle, {
-      locale,
-      ...(fallback ? { fallbackChain: [fallback] } : {}),
-      ...(defaultLocale ? { defaultLocale } : {}),
+      ...itemTranslateOptions(i18n, locale, itemOwnerPackageId(packagedBase, schema)),
       ...(packagedBase !== undefined ? { packagedBase } : {}),
     });
     return textOf(translated.label) ?? authored;

@@ -46,7 +46,13 @@
 
 import { declaresOptions, judgeMailHoleGrammar, mailHolePattern, parseMailHole } from '@objectstack/formula';
 import type { OptionLabelTable } from '@objectstack/formula';
-import { translateObject, type ObjectFieldLike, type TranslationBundle } from '@objectstack/spec/system';
+import {
+  itemOwnerPackageId,
+  itemTranslateOptions,
+  translateObject,
+  type ObjectFieldLike,
+  type TranslationBundle,
+} from '@objectstack/spec/system';
 
 /** The slice of `II18nService` the labels are translated through — what the metadata route reads. */
 export interface OptionLabelI18n {
@@ -56,6 +62,8 @@ export interface OptionLabelI18n {
   getDefaultLocale?: () => string | undefined;
   /** [#33634] The declared `i18n.sourceLocale`; read before `getDefaultLocale` as the authored language. */
   getSourceLocale?: () => string | undefined;
+  /** [#43800] Whether the package that owns an object declared its language. */
+  getPackageSourceLocale?: (packageId: string) => string | undefined;
 }
 
 /**
@@ -126,23 +134,13 @@ function servedOptionFields(
   optionFields: Record<string, ObjectFieldLike>,
   locale: string | undefined,
   i18n: OptionLabelI18n | undefined,
+  owner: string | undefined,
 ): Record<string, ObjectFieldLike> {
   if (!locale || !i18n || Object.keys(optionFields).length === 0) return optionFields;
   try {
     const bundle = bundleOf(i18n);
     if (!bundle) return optionFields;
-    const fallback = typeof i18n.getFallbackLocale === 'function' ? i18n.getFallbackLocale() : undefined;
-    // [#33634] The authored language: the declared `sourceLocale`, else the
-    // users' `defaultLocale` (the metadata route's `metaTranslateOptions` rule).
-    const source = typeof i18n.getSourceLocale === 'function' ? i18n.getSourceLocale() : undefined;
-    const defaultLocale = typeof source === 'string' && source.length > 0
-      ? source
-      : typeof i18n.getDefaultLocale === 'function' ? i18n.getDefaultLocale() : undefined;
-    const translated = translateObject({ name, fields: optionFields }, bundle, {
-      locale,
-      ...(typeof fallback === 'string' && fallback.length > 0 ? { fallbackChain: [fallback] } : {}),
-      ...(typeof defaultLocale === 'string' && defaultLocale.length > 0 ? { defaultLocale } : {}),
-    });
+    const translated = translateObject({ name, fields: optionFields }, bundle, itemTranslateOptions(i18n, locale, owner));
     const fields = fieldsOf(translated);
     return fields ?? optionFields;
   } catch {
@@ -167,7 +165,7 @@ export function buildOptionLabelTable(
 
   // The served object of every name a hole gives, judged as the live universe:
   // a name nothing serves is unknown here, whatever its prefix.
-  const schemas = new Map<string, { name: string; fields: Record<string, ObjectFieldLike> }>();
+  const schemas = new Map<string, { name: string; owner: string | undefined; fields: Record<string, ObjectFieldLike> }>();
   const objects = new Map<string, ReadonlyMap<string, boolean>>();
   for (const { object } of keys) {
     if (objects.has(object)) continue;
@@ -175,7 +173,11 @@ export function buildOptionLabelTable(
     const fields = schema === undefined || schema === null ? undefined : fieldsOf(schema);
     if (!fields) continue;
     const servedName = (schema as { name?: unknown }).name;
-    schemas.set(object, { name: typeof servedName === 'string' && servedName ? servedName : object, fields });
+    schemas.set(object, {
+      name: typeof servedName === 'string' && servedName ? servedName : object,
+      owner: itemOwnerPackageId(schema),
+      fields,
+    });
     // An option list with no option in it labels nothing: judged as a field
     // with no options, so the send is refused rather than print every value
     // as stored under a formatter that promises a label.
@@ -198,7 +200,7 @@ export function buildOptionLabelTable(
     if (!served) {
       const optionFields: Record<string, ObjectFieldLike> = {};
       for (const [name, def] of Object.entries(schema.fields)) if (declaresOptions(def)) optionFields[name] = def;
-      served = servedOptionFields(schema.name, optionFields, locale, sources.i18n);
+      served = servedOptionFields(schema.name, optionFields, locale, sources.i18n, schema.owner);
       translatedBy.set(object, served);
     }
     table[key] = labelsOf(served[field]);
