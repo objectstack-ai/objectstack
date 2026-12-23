@@ -339,9 +339,10 @@ the process stops first or an undo fails — and a failed undo is named.
   #32481. Nothing here assumes either answer. The scope above is written
   against the gate, not against a list of drivers, so the list is the part
   that would move.
-  *(Note, 2026-12-23: answered by ADR-0119's amendment of that date. Three
-  callers get a short transaction there; publish and revert do not, and the
-  gate above still answers no for them.)*
+  *(Note, 2026-12-23: answered by ADR-0119's amendment of that date, D4-R1 to
+  D4-R7. Three callers may open a short write transaction there. Publish and
+  revert are not among them, and the gate still answers no on that transport,
+  so the scope above does not move.)*
 - **It describes the package-publish door only** — the one PR #32454 changed.
   It makes no statement about Decision-3's revert doors or about any other
   caller of `engine.transaction()`.
