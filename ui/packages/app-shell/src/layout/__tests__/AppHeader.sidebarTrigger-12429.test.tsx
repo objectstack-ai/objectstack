@@ -93,7 +93,7 @@ vi.mock('@object-ui/components', async (importOriginal) => {
 });
 
 vi.mock('lucide-react', () => {
-  const Icon = () => <span />;
+  const Icon = ({ className }: { className?: string }) => <span className={className} />;
   return new Proxy({ __esModule: true } as Record<string | symbol, unknown>, {
     get: (target, prop) => {
       if (prop === 'then' || prop === '__esModule' || typeof prop === 'symbol') return target[prop];
@@ -270,7 +270,7 @@ describe('on a phone the left slot goes back to the app\'s home (objectstack#358
     expect(back.className.split(/\s+/)).toContain('size-11');
     expect(back.parentElement!.firstElementChild).toBe(back);
     // The arrow points the way the page came from in a right-to-left page too (objectstack#43900).
-    expect(back.querySelector('svg')).toHaveClass('rtl:rotate-180');
+    expect(back.firstElementChild).toHaveClass('rtl:rotate-180');
     expect(screen.getByTestId('app-switcher-stub')).toHaveAttribute('data-phone-name', 'off');
   });
 
