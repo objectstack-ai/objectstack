@@ -66,6 +66,9 @@ vi.mock('lucide-react', async (importOriginal) => ({
   Globe: () => <span />,
 }));
 
+// The hook's module graph reaches this one through a dynamic import; loaded here,
+// its first load is paid at collection and never inside a case's clock.
+import '@objectstack/formula/eval-permissions';
 import { LocaleSwitcher, localeLabel } from '../../layout/LocaleSwitcher';
 import { useSignedInUserLocale, pickRenderableLocale } from '../useUserLocale';
 
