@@ -14,7 +14,9 @@
  * refused sign-in started over. The page now holds them with the reason until
  * they press the one way on.
  *
- * The second block pins what every other arrival does, unchanged.
+ * objectstack#43697 — the same for every other refusal, whatever its code, with
+ * one general sentence. The last block pins the arrivals that still go on by
+ * themselves.
  *
  * Driven through the real LoginPage over the real `AuthProvider` and a mock
  * client, as `LoginPage.signupDisabled-41397.test.tsx`. The signed-out sentence
@@ -28,7 +30,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { AuthProvider } from '@object-ui/auth';
 import type { AuthClient } from '@object-ui/auth';
 import { LoginPage } from '../LoginPage';
-import { REFUSED_ADDRESS_WAY_ON } from '../RefusedAddressNotice';
+import { REFUSED_SIGN_IN_WAY_ON } from '../RefusedSignInNotice';
 import { followOauthAuthorize } from '../followAuthorize';
 import { LINKED_ACCOUNTS_PATH } from '../signupDisabledArrival';
 import { LINK_REFUSAL_STORAGE_KEY } from '../../../components/LinkRefusalNotice';
@@ -102,13 +104,13 @@ describe('a signed-in person whose system address was refused (objectstack#43537
       const detail = screen.getByTestId('sso-callback-refusal-detail');
       expect(detail.textContent).toBe(`${code}: ${description}`);
       expect(detail.closest('details')?.open).toBe(false);
-      const notice = screen.getByTestId('refused-address-notice');
+      const notice = screen.getByTestId('refused-sign-in-notice');
       expect(notice.querySelectorAll('a')).toHaveLength(0);
       expect(notice.querySelectorAll('button')).toHaveLength(1);
 
       await userEvent.click(screen.getByRole('button', { name: 'Go to my account' }));
       await waitFor(() => expect(assign()).toHaveBeenCalledTimes(1));
-      expect(assign()).toHaveBeenCalledWith(withConsoleBase(REFUSED_ADDRESS_WAY_ON));
+      expect(assign()).toHaveBeenCalledWith(withConsoleBase(REFUSED_SIGN_IN_WAY_ON));
     });
   }
 
@@ -132,11 +134,62 @@ describe('a signed-in person whose system address was refused (objectstack#43537
     await userEvent.click(screen.getByRole('button', { name: 'Sign In' }));
 
     await waitFor(() => expect(assign()).toHaveBeenCalledWith(withConsoleBase('/apps/crm')));
-    expect(screen.queryByTestId('refused-address-notice')).toBeNull();
+    expect(screen.queryByTestId('refused-sign-in-notice')).toBeNull();
   });
 });
 
-describe('every other signed-in arrival leaves as before (objectstack#43537)', () => {
+describe('a signed-in person whose sign-in was refused for any other reason (objectstack#43697)', () => {
+  const GENERAL =
+    'Something stopped this sign-in. You are still signed in here with your account. If it happens again, tell your administrator.';
+  const REFUSALS: Array<[code: string, description: string | null]> = [
+    // The ObjectStack provider does not know the system that asked.
+    ['invalid_client', 'client not found'],
+    // A callback whose `state` is not the one this browser holds.
+    ['state_mismatch', null],
+    // OAuth's general code for a malformed request, no address refused.
+    ['invalid_request', 'authorization_code_not_found'],
+    ['invalid_request', null],
+    // Codes whose own sentence is written for the sign-in form.
+    ['state_not_found', null],
+    ['access_denied', 'You are not a member of this organization'],
+    // No code of anyone's, and a name every object has.
+    ['constructor', null],
+  ];
+
+  for (const [code, description] of REFUSALS) {
+    it(`${code} (${description ?? 'no description'}): stays with the general sentence, and leaves only on the way on`, async () => {
+      const query = new URLSearchParams({ error: code, ...(description ? { error_description: description } : {}) });
+      renderLogin(`?${query}&redirect=%2Fapps%2Fcrm`, { signedIn: true });
+
+      await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(GENERAL));
+      expect(screen.getByRole('heading', { name: 'Sign-in was not completed' })).toBeInTheDocument();
+      expect(screen.getByTestId('sso-callback-refusal-detail').textContent).toBe(
+        description ? `${code}: ${description}` : code,
+      );
+      await settle();
+      expect(assign()).not.toHaveBeenCalled();
+
+      await userEvent.click(screen.getByRole('button', { name: 'Go to my account' }));
+      await waitFor(() => expect(assign()).toHaveBeenCalledTimes(1));
+      // Never the console's root nor the `redirect`: either may start that sign-in again.
+      expect(assign()).toHaveBeenCalledWith(withConsoleBase(REFUSED_SIGN_IN_WAY_ON));
+    });
+  }
+
+  it('a person who signs in on the page itself goes on as after any sign-in', async () => {
+    renderLogin('?error=invalid_client&redirect=%2Fapps%2Fcrm', { signedIn: false });
+    await screen.findByRole('alert');
+
+    await userEvent.type(await screen.findByLabelText('Email'), 'zhang.wei@acme.cn');
+    await userEvent.type(screen.getByLabelText('Password'), 'pw-43697-x');
+    await userEvent.click(screen.getByRole('button', { name: 'Sign In' }));
+
+    await waitFor(() => expect(assign()).toHaveBeenCalledWith(withConsoleBase('/apps/crm')));
+    expect(screen.queryByTestId('refused-sign-in-notice')).toBeNull();
+  });
+});
+
+describe('the signed-in arrivals that go on by themselves (objectstack#43537)', () => {
   it('no error: to the console, or to a safe redirect', async () => {
     renderLogin('', { signedIn: true });
     await waitFor(() => expect(assign()).toHaveBeenCalledWith(withConsoleBase('/')));
@@ -147,52 +200,42 @@ describe('every other signed-in arrival leaves as before (objectstack#43537)', (
     await waitFor(() => expect(assign()).toHaveBeenCalledWith(withConsoleBase('/apps/crm')));
   });
 
-  it('a refused account link: to the console, its code held for the landing', async () => {
-    renderLogin('?error=email_does_not_match', { signedIn: true });
-    await waitFor(() => expect(assign()).toHaveBeenCalledWith(withConsoleBase('/')));
-    expect(sessionStorage.getItem(LINK_REFUSAL_STORAGE_KEY)).toBe('email_does_not_match');
-  });
+  for (const code of [
+    'email_does_not_match',
+    'account_already_linked_to_different_user',
+    'unable_to_link_account',
+  ]) {
+    it(`a refused account link (${code}): to the console, its code held for the landing`, async () => {
+      renderLogin(`?error=${code}`, { signedIn: true });
+      await waitFor(() => expect(assign()).toHaveBeenCalledWith(withConsoleBase('/')));
+      expect(sessionStorage.getItem(LINK_REFUSAL_STORAGE_KEY)).toBe(code);
+    });
+  }
 
   it('signup_disabled: to Linked Accounts', async () => {
     renderLogin('?error=signup_disabled&link=wecom', { signedIn: true });
     await waitFor(() => expect(assign()).toHaveBeenCalledWith(withConsoleBase(`${LINKED_ACCOUNTS_PATH}?link=wecom`)));
   });
 
-  it('a code with no treatment of its own: to the console', async () => {
-    renderLogin('?error=state_mismatch', { signedIn: true });
-    await waitFor(() => expect(assign()).toHaveBeenCalledWith(withConsoleBase('/')));
-  });
-
-  // OAuth's general code for a malformed request: an identity provider's own, or
-  // `@better-auth/sso`'s for a callback without a code. No address was refused.
-  for (const description of ['authorization_code_not_found', 'The redirect_uri parameter is repeated', null]) {
-    it(`invalid_request about something else (${description ?? 'no description'}): to the console`, async () => {
-      const query = new URLSearchParams({ error: 'invalid_request', ...(description ? { error_description: description } : {}) });
-      renderLogin(`?${query}`, { signedIn: true });
-      await waitFor(() => expect(assign()).toHaveBeenCalledWith(withConsoleBase('/')));
-      expect(screen.queryByTestId('refused-address-notice')).toBeNull();
-    });
-  }
-
-  it('an OAuth hand-off in progress is replayed, a refused address beside it or not', async () => {
+  it('an OAuth hand-off in progress is replayed, a refusal beside it or not', async () => {
     const handoff = 'client_id=mcp&redirect_uri=https%3A%2F%2Fclient.example.test%2Fcb';
-    for (const search of [`?${handoff}`, `?${NOT_HTTPS_ARRIVAL}&${handoff}`]) {
+    for (const search of [`?${handoff}`, `?${NOT_HTTPS_ARRIVAL}&${handoff}`, `?error=invalid_client&${handoff}`]) {
       vi.mocked(followOauthAuthorize).mockClear();
       renderLogin(search, { signedIn: true });
       await waitFor(() => expect(followOauthAuthorize).toHaveBeenCalledWith(search));
-      expect(screen.queryByTestId('refused-address-notice')).toBeNull();
+      expect(screen.queryByTestId('refused-sign-in-notice')).toBeNull();
       expect(assign()).not.toHaveBeenCalled();
       cleanup();
     }
   });
 
-  it('the mobile sign-in hand-off is followed, a refused address beside it or not', async () => {
+  it('the mobile sign-in hand-off is followed, a refusal beside it or not', async () => {
     const target = '/api/v1/auth/one-time-token/handoff?redirect_uri=ai.objectos.mobile%3A%2F%2Fauth%2Fcallback';
-    for (const error of ['', `&${NOT_HTTPS_ARRIVAL}`]) {
+    for (const error of ['', `&${NOT_HTTPS_ARRIVAL}`, '&error=invalid_client']) {
       assign().mockClear();
       renderLogin(`?redirect=${encodeURIComponent(target)}${error}`, { signedIn: true });
       await waitFor(() => expect(assign()).toHaveBeenCalledWith(target));
-      expect(screen.queryByTestId('refused-address-notice')).toBeNull();
+      expect(screen.queryByTestId('refused-sign-in-notice')).toBeNull();
       cleanup();
     }
   });

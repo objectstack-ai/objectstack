@@ -3296,6 +3296,8 @@ const zh = {
         ssoAddressRefused: "登录服务不接受你要登录的系统的地址。重试也无法解决，请告知管理员。",
         ssoAddressRefusedTitle: "无法打开该系统",
         ssoAddressRefusedContinue: "前往我的账号",
+        signInStopped: "这次登录没有完成，但你的账号在这里仍处于登录状态。如果再次出现，请告知管理员。",
+        signInStoppedTitle: "登录未完成",
         linkEmailMismatch: "该账号未关联：它的邮箱地址与你当前登录账号的邮箱地址不一致。请关联使用相同邮箱地址的账号。",
         linkAlreadyLinkedToOtherUser: "该账号未关联：它已关联到本系统中的另一个用户。请关联其他账号，或先以它所关联的用户登录，在那里解除关联。",
         linkUnableToLink: "无法关联该账号。请确认它的邮箱地址已在该登录服务中完成验证，然后重试。如果仍然失败，请联系管理员。",
