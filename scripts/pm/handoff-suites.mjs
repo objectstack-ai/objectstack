@@ -42,13 +42,52 @@
  *   red        ready, and one or more names completed with a conclusion other than `success`.
  *   unread     the draft flag is not a boolean, or a name's rows were not handed in (`null`: the read failed or
  *              was cut short). NOT MEASURED, never green.
+ *   not-carried  the repository carries neither suite (below). Nothing is consulted and nothing is judged.
+ *
+ * ## Only a repository that CARRIES the two suites is judged
+ *
+ * `Test Core` and `Test UI` are the names of objectstack-ai/objectstack's `ci.yml` aggregates. Another governed
+ * repository publishes no check run of either name, ever (objectstack-ai/hotcrm's `ci.yml` jobs are `Test shard N`
+ * and `Build and Test (22.x)`, read 2026-12-23), so judging the suites there would refuse every hand-off for good and
+ * silence the rows that ask for one. `HANDOFF_SUITES_REPOS` is the ONE list, as `LAND_DOGFOOD_BATTERY_REPOS` is for
+ * the dogfood battery in `label-write.mjs`: a reading that is handed a `repo` outside it answers `not-carried`, and
+ * the three readers then time the hand-off by its records alone, draft or ready, as they did before the suites were
+ * read. `handoffSuitesMet` is the question they ask: `green`, or `not-carried`. A `repo` that does not read as
+ * `owner/name`, and a reading handed none, is judged: fail-closed. A repository whose CI gains the two aggregates
+ * joins the list in the pull that adds them.
+ *
+ * ## A due hand-off that is still a draft
+ *
+ * Where the suites are carried, a pull whose ACCEPT and same-head PASS stand and which nobody marked ready is
+ * handed to nobody and runs neither suite: it would wait without a word. `dueDraftHandoffLine` is the sentence for
+ * it, H43's draft clause in `check-half-states.mjs` (the sweep, and the `now H43` line of `label-write.mjs
+ * --handoff`). It also names a draft handed over under the rule before this one, which carries `pm:awaiting-merge`
+ * or a pending request to an approver: a person who merges from there merges code neither suite has read. The remedy
+ * is one flip, `pr_ready`.
  */
 
 /** The two required aggregates a person's merge waits for, by their check-run names (ci.yml `test-gate`, `test-ui-gate`). */
 export const HANDOFF_SUITES = Object.freeze(['Test Core', 'Test UI']);
 
-/** The five states of the reading (header). */
-export const HANDOFF_SUITES_STATES = Object.freeze(['draft', 'green', 'waiting', 'red', 'unread']);
+/**
+ * The repositories whose CI publishes both aggregates (header: only a repository that carries the two suites is
+ * judged), matched case-insensitively. ⛔ Never add one that has no check run of BOTH names on a ready pull.
+ */
+export const HANDOFF_SUITES_REPOS = Object.freeze(['objectstack-ai/objectstack']);
+
+/** The six states of the reading (header). */
+export const HANDOFF_SUITES_STATES = Object.freeze(['draft', 'green', 'waiting', 'red', 'unread', 'not-carried']);
+
+/**
+ * Does `repo` carry the two suites? `false` only for an `owner/name` outside `HANDOFF_SUITES_REPOS`; a value that does
+ * not read as `owner/name` answers `true`, so the reading judges it — fail-closed, as `repoCarriesDogfoodBattery` is.
+ * Pure.
+ */
+export function repoCarriesHandoffSuites(repo) {
+  const slug = typeof repo === 'string' ? repo.trim().toLowerCase() : '';
+  if (!/^[^/\s]+\/[^/\s]+$/u.test(slug)) return true;
+  return HANDOFF_SUITES_REPOS.some((r) => r.toLowerCase() === slug);
+}
 
 /** The newest check run among `rows` — started last, the id breaking a tie (header: what counts as green). Pure. */
 export function newestSuiteRun(rows) {
@@ -75,13 +114,16 @@ export function suiteReading(name, rows) {
 }
 
 /**
- * The reading (header). `draft` is the pull's own `draft` field; `runs` maps each name of `HANDOFF_SUITES` to the
- * check-run rows of that name on the pull's CURRENT head, or to `null` when that read did not answer. Pure.
+ * The reading (header). `repo` is the pull's `owner/name`: one outside `HANDOFF_SUITES_REPOS` answers `not-carried`
+ * before anything else is looked at, and none handed in is judged. `draft` is the pull's own `draft` field; `runs`
+ * maps each name of `HANDOFF_SUITES` to the check-run rows of that name on the pull's CURRENT head, or to `null` when
+ * that read did not answer. Pure.
  *
- * @returns {{ state: 'draft'|'green'|'waiting'|'red'|'unread', suites: { name: string, state: string, said: string, id: number|null }[], short: string[] }}
- *   `short` names the suites that are not `success`, each with its word — empty on `green` and on `draft`.
+ * @returns {{ state: 'draft'|'green'|'waiting'|'red'|'unread'|'not-carried', suites: { name: string, state: string, said: string, id: number|null }[], short: string[] }}
+ *   `short` names the suites that are not `success`, each with its word — empty on `green`, `draft` and `not-carried`.
  */
-export function handoffSuitesReading({ draft, runs = null } = {}) {
+export function handoffSuitesReading({ repo, draft, runs = null } = {}) {
+  if (repo !== undefined && !repoCarriesHandoffSuites(repo)) return { state: 'not-carried', suites: [], short: [] };
   if (draft === true) return { state: 'draft', suites: [], short: [] };
   if (draft !== false) return { state: 'unread', suites: [], short: ['the pull\'s draft flag was not read'] };
   const suites = HANDOFF_SUITES.map((name) => suiteReading(name, runs?.[name] ?? null));
@@ -91,22 +133,69 @@ export function handoffSuitesReading({ draft, runs = null } = {}) {
   return { state, suites, short };
 }
 
-/** Is the hand-off's test side met — ready, both suites green on the head? Only `green` is; pure. */
+/** Did both suites conclude `success` on a ready pull's head? Only `green` did; pure. */
 export function handoffSuitesGreen(reading) {
   return reading?.state === 'green';
 }
 
 /**
- * What the owning seat does next, in one sentence, for a reading that is not `green` (and '' for one that is). The
- * door prints it in its refusal; the rows do not (they stay quiet). Pure.
+ * Is the hand-off's test side met — the question the door and both rows ask? `green`, or `not-carried`: a repository
+ * with neither suite has no test side to wait for (header). Anything else, an absent reading included, is not. Pure.
+ */
+export function handoffSuitesMet(reading) {
+  return reading?.state === 'green' || reading?.state === 'not-carried';
+}
+
+/**
+ * What the owning seat does next, in one sentence, for a reading that is not met (and '' for one that is). The door
+ * prints it in its refusal, and H43's draft clause prints the `draft` one as its remedy. Pure.
  */
 export function handoffSuitesNextStep(reading) {
   const short = (reading?.short ?? []).join('; ');
-  if (reading?.state === 'green') return '';
+  if (handoffSuitesMet(reading)) return '';
   if (reading?.state === 'draft') {
     return 'mark it ready (relay `pr_ready`) so that both suites run on this head, and hand it over once both conclude `success`; ⛔ ready is all that opens here — no queue and no auto-merge before the authorized approval';
   }
   if (reading?.state === 'waiting') return `wait for the ready run to finish (${short}) and hand it over once both conclude \`success\``;
   if (reading?.state === 'red') return `${short} — convert it back to draft BEFORE the fix is pushed, fix it, have it reviewed again, then mark it ready again`;
   return `read the head's check runs again (${short || 'nothing was read'}) — NOT MEASURED is never a pass`;
+}
+
+/**
+ * H43's draft clause (header: a due hand-off that is still a draft): the finding sentence, or `null`. Every input is
+ * handed in, so this file still imports nothing:
+ *
+ *   due        the hand-off's records stand — the seat's ACCEPT and a same-head PASS (`h43HandoffReading`'s `due`).
+ *   suites     `handoffSuitesReading`'s answer. Only `draft` can fire: a ready pull is the door's and H43's own
+ *              business, and `not-carried`, `unread` and an absent reading are quiet.
+ *   bounce     `h48BounceReading`'s answer. `bounced` is quiet — a pull sent back for changes is fixed and reviewed
+ *              again before it is marked ready; `unread` and an absent reading leave the row standing, and it says so.
+ *   labelled   the pull carries the hand-off's label. `requested` are the approvers with a pending review request.
+ *              Either one says the draft was handed to a person under the rule before this one.
+ *   what       the caller's words for the pull and its two records, the row's opening clause.
+ *
+ * Bound, stated in the sentence: a pull converted back to draft for a red on this same head reads the same from here
+ * until its fix is pushed (the head then moves and the PASS no longer names it). Pure.
+ */
+export function dueDraftHandoffLine({ due = false, suites = undefined, bounce = undefined, labelled = false, requested = [], label = 'pm:awaiting-merge', what = 'its hand-off is due on the records' } = {}) {
+  if (due !== true || suites?.state !== 'draft' || bounce?.state === 'bounced') return null;
+  const asked = [...requested].filter(Boolean);
+  const handed = [labelled ? `the \`${label}\` label` : '', asked.length > 0 ? `a pending review request to ${asked.map((a) => `\`${a}\``).join(', ')}` : ''].filter(Boolean);
+  const handedClause =
+    handed.length > 0
+      ? ` ⭐ It already carries ${handed.join(' and ')}: it was handed to a person as a DRAFT, under the rule before this one, and a person who merges past the ruleset from there merges code neither suite has read.`
+      : '';
+  const bounceClause =
+    bounce?.state === 'clear'
+      ? ''
+      : ' ⚠️ Whether the pull was sent back for changes since its PASS was NOT read here (the submitted-review page): a pull sent back is fixed and reviewed again first, so read that before the flip.';
+  return (
+    `${what} — and it is still a DRAFT. A draft runs neither \`${HANDOFF_SUITES.join('\` nor \`')}\`, so it is handed to nobody ` +
+    '(`label-write.mjs --handoff` refuses it) and no other row asks anyone anything: until its owning seat marks it ready, it waits without a word.' +
+    handedClause +
+    ` Remedy: ${handoffSuitesNextStep({ state: 'draft' })}.` +
+    ' Bound, stated: a pull converted back to draft for a red on this same head reads the same from here until its fix is pushed — there the fix is owed, not the flip.' +
+    bounceClause +
+    ' Report-only patrol INPUT, not a verdict and not a gate.'
+  );
 }

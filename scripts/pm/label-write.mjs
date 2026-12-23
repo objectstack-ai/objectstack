@@ -346,9 +346,15 @@
  *             why (no run yet, still going, the conclusion). The two names are the aggregate jobs, which conclude
  *             `success` when the path filter skips their shards, so a skipped suite counts as green. One page per
  *             name; a read that did not answer or a full page is exit 3. A draft costs no check-run read.
+ *             Only a repository that CARRIES the two suites is judged: `HANDOFF_SUITES_REPOS` (`handoff-suites.mjs`),
+ *             today objectstack-ai/objectstack alone, as `LAND_DOGFOOD_BATTERY_REPOS` is for the battery. Anywhere
+ *             else (hotcrm, cloud, …) no check run of either name can exist, so judging them would refuse every
+ *             hand-off for good: the test side is NOT judged, zero reads, the ✓ line names the repository, and a
+ *             pull is handed over on its records, draft or ready, as before the suites were read.
  *   read-back besides the fold's labels, assignees and comment lines: `④ reviewers` against the pull's pending
  *             requests, then `④ H43` and `④ H48` — the patrol rows THEMSELVES (`h43GovernedReviewRequestGap`,
- *             `h48GovernedVerdictWithoutBrief`), asked of the pull as read back, on the tier reading's matched
+ *             `h48GovernedVerdictWithoutBrief`; H43 with its draft clause, `h43DueHandoffStillDraft`), asked of the
+ *             pull as read back, on the tier reading's matched
  *             slice — plus one Tier H entry for the size limb or the declared narrowing when that is what admitted
  *             the pull (`handoffSlice`: otherwise both rows stand down and read ✓ with nobody asked) — and told the hand-off
  *             is DUE on the gate's own PASS. Any ✗ is exit 4, never repaired.
@@ -366,9 +372,11 @@
  * Every refusal is exit 2 with ZERO writes. `--dry-run` reads all of it, prints `now H43` / `now H48` for the
  * pull as it stands and the stroke it would send, and sends nothing — it may omit `--comment-file`, so it is the
  * per-round reading of a seat's own governed pulls (execution-duties' 四件读数器) without a full patrol run: exit 7
- * when a `now` row reads ✗ (the hand-off is owed), 0 when both read ✓. A pull whose records stand and which is still
- * a draft, or short of a green suite, is the suites refusal (exit 2, the next step in its line): both rows are quiet
- * there, so that refusal is the per-round reader's whole signal for it.
+ * when a `now` row reads ✗ and the stroke can be sent (the hand-off is owed), 0 when both read ✓. A pull whose records
+ * stand and which is still a draft, or short of a green suite, is the suites refusal: exit 2, never 7, the next step
+ * in its line. On the draft `now H43` reads ✗ with the patrol's own sentence (H43's draft clause: mark it ready); on a
+ * ready pull short of green both rows are quiet, so the refusal is the per-round reader's whole signal for that one.
+ * So the per-round reader acts on 7 (send the hand-off) AND on 2 (do what the refusal line says).
  * `--handoff` owns its plan: `--land`, `--release` and every label or assignee flag are refused beside it.
  *
  * ## The read-back judge is HANDED to `sendFleetWrite`, never loaded by it
@@ -412,7 +420,8 @@
  *      did not complete, within the ceiling. The run URL is printed. Go READ
  *      the card; ⛔ never re-run blind: a second dispatch is a second write.
  *
- *   7  `--handoff --dry-run` only: a `now` row reads ✗ — the hand-off is OWED. Nothing was written.
+ *   7  `--handoff --dry-run` only: a `now` row reads ✗ on a pull the gate admits — the hand-off is OWED. Nothing
+ *      was written. A refusal stays 2 whatever the rows read (a due draft: `now H43 ✗`, the draft clause).
  *
  *   Under `--land`, 2 is also the dogfood battery gate's and the Tier H approval gate's judged refusal and 3 a gate
  *   read the platform or the tier tool did not answer (header: those gates), ⛔ ZERO writes on both.
@@ -576,6 +585,7 @@ import {
   // `--handoff` (header): the H43 hand-off reading and the two patrol rows its read-back asks, CALLED, never re-spelled.
   MAINTAINER_BRIEF_MARKER,
   h43HandoffReading,
+  h43DueHandoffStillDraft,
   h43GovernedReviewRequestGap,
   readSignatureLine,
   h48GovernedVerdictWithoutBrief,
@@ -597,7 +607,7 @@ import { PREFLIGHT_TOOLS, PREFLIGHT_UNREAD, parsePreflightLine, preflightFor } f
 export { PREFLIGHT_TOOLS, PREFLIGHT_UNREAD, parsePreflightLine };
 import { GOVERNED_APPROVERS, NARROWED_RULING, RECOGNISER_SOURCES, authorizedApprovalVerdict, loadRecordRecognisers, lowRiskRecordStage, namedCardsOf, narrowedReading, narrowingDeclarationsIn, readCardLabels, readRecordThreads, recordAuthorTrusted, recordPassVerdict, recordVerdict, ruledNarrowingArm, standingEnqueueFromTimeline } from './check-governed-queue-guard.mjs';
 // The hand-off's test side (header: `--handoff`, suites): the ONE reading the door and the patrol rows share.
-import { HANDOFF_SUITES, handoffSuitesGreen, handoffSuitesNextStep, handoffSuitesReading } from './handoff-suites.mjs';
+import { HANDOFF_SUITES, HANDOFF_SUITES_REPOS, handoffSuitesMet, handoffSuitesNextStep, handoffSuitesReading, repoCarriesHandoffSuites } from './handoff-suites.mjs';
 // `--land`'s Tier H approval gate (header), its own module; the readers and the guard's two verdicts are handed in.
 import { LAND_APPROVAL_RULE_PATH, landApprovalGate, landApprovalRefusal, landTierState } from './label-write.land-approval.mjs';
 export { LAND_APPROVAL_RULE_PATH, landApprovalGate, landApprovalRefusal, landTierState };
@@ -2205,10 +2215,12 @@ function handoffPullView(pull, labels, assignees) {
  * `h48BounceReading`'s answer, handed to H43 AND H48 exactly as the patrol hands it (header: `--handoff`, bounce), so a
  * pull sent back for changes never prints the approver request the patrol stays quiet on. `suites` is
  * `handoffSuitesReading`'s answer, handed to both the same way (header: `--handoff`, suites): H43, and H48's label
- * half, are owed only on a ready pull with both suites green on its head. Pure.
+ * half, are owed only once the test side is met — a ready pull with both suites green on its head, or a repository
+ * that carries neither suite. H43 is the request row or, on a due hand-off that is still a draft where the suites are
+ * carried, its draft clause: the sweep files both under H43, and at most one of them speaks. Pure.
  */
 export function handoffRowLines({ pull, matched, approvers, reviewed, handoff, rows, bounce, suites }) {
-  const h43 = h43GovernedReviewRequestGap(pull, matched, approvers, reviewed, handoff, bounce, suites);
+  const h43 = h43GovernedReviewRequestGap(pull, matched, approvers, reviewed, handoff, bounce, suites) ?? h43DueHandoffStillDraft(pull, matched, approvers, handoff, bounce, suites);
   const h48 = h48GovernedVerdictWithoutBrief(pull, matched, rows, bounce, suites);
   return { h43, h48, clean: h43 === null && h48 === null };
 }
@@ -2365,16 +2377,21 @@ async function handoffGate(c) {
 
   // The gate's own verdict is what the rows are told: the hand-off is DUE, on the PASS the guard's reading chose.
   const handoff = { ...handoffPr, state: 'due', passed: true, review: { id: pass.id, sha: pass.sha, verdict: 'PASS', createdAt: pass.at } };
-  // The test side (header: `--handoff`, suites): a person is handed only a READY pull with both suites green on this
-  // head. Judged last, so a pull short of its records is told that first; the `now` rows stay quiet on all three.
-  if (!handoffSuitesGreen(suites)) {
+  // The test side (header: `--handoff`, suites): where the two suites are carried, a person is handed only a READY
+  // pull with both green on this head. Judged last, so a pull short of its records is told that first; on a draft
+  // `now H43` is the draft clause's ✗ (mark it ready), on a ready pull short of green both `now` rows are quiet.
+  if (!handoffSuitesMet(suites)) {
     printNow(handoff);
     const next = handoffSuitesNextStep(suites);
     if (suites.state === 'unread') return unread(`whether \`${HANDOFF_SUITES.join('\` and \`')}\` are green on the head \`${sha12}\` is unknown — ${next}`);
     if (suites.state === 'draft') return refuse(`the pull is a DRAFT, and a draft runs neither \`${HANDOFF_SUITES.join('\` nor \`')}\`: nobody is handed a pull the two suites have not read (${HANDOFF_RULE_PATH} 〈路径分叉〉 ③) — ${next}`);
     return refuse(`\`${HANDOFF_SUITES.join('\` and \`')}\` are not both \`success\` on the head \`${sha12}\` (${suites.short.join('; ')}): a person is asked only once both are green on the head they will merge (${HANDOFF_RULE_PATH} 〈路径分叉〉 ③) — ${next}`);
   }
-  record(`[${stamp()}] ② hand-off suites ✓ — the pull is ready and ${suites.suites.map((s) => `\`${s.name}\` concluded success (check run ${s.id ?? 'id not read'})`).join(' · ')} on head \`${sha12}\``);
+  record(
+    suites.state === 'not-carried'
+      ? `[${stamp()}] ② hand-off suites ✓ — not judged: ${repo} carries neither \`${HANDOFF_SUITES.join('\` nor \`')}\` (only ${HANDOFF_SUITES_REPOS.join(', ')} does), so the records time the hand-off, draft or ready`
+      : `[${stamp()}] ② hand-off suites ✓ — the pull is ready and ${suites.suites.map((s) => `\`${s.name}\` concluded success (check run ${s.id ?? 'id not read'})`).join(' · ')} on head \`${sha12}\``,
+  );
   printNow(handoff);
   const plan = handoffReviewPlan({ approvers, author: pull.json.user?.login ?? null, requested: (pull.json.requested_reviewers ?? []).map((u) => u?.login).filter(Boolean), assigned, reviewed });
   const named = (l) => (l.length ? l.map((x) => `\`${x}\``).join(', ') : 'none');
@@ -2388,17 +2405,18 @@ export const HANDOFF_SUITE_RUNS_PAGE_SIZE = 100;
 /**
  * The hand-off's test side, read (header: `--handoff`, suites): `handoffSuitesReading` over the pull's `draft` flag
  * and, on a ready pull, the check runs of each `HANDOFF_SUITES` name on its head — one page per name. A draft costs
- * no read. A read that did not answer, or a full page, hands that name `null`: unread, never green. ⛔ Writes nothing.
+ * no read, and neither does a repository that carries neither suite (`not-carried`). A read that did not answer, or
+ * a full page, hands that name `null`: unread, never green. ⛔ Writes nothing.
  */
 async function readHandoffSuites(doCall, repo, draft, headSha) {
-  if (draft !== false) return handoffSuitesReading({ draft });
+  if (draft !== false || !repoCarriesHandoffSuites(repo)) return handoffSuitesReading({ repo, draft });
   const runs = {};
   for (const name of HANDOFF_SUITES) {
     const r = await doCall('check-runs-list', `/repos/${repo}/commits/${headSha}/check-runs?check_name=${encodeURIComponent(name)}&filter=all&per_page=${HANDOFF_SUITE_RUNS_PAGE_SIZE}`, {});
     const listed = r.verdict === 'ok' && Array.isArray(r.json?.check_runs) ? r.json.check_runs : null;
     runs[name] = listed !== null && listed.length < HANDOFF_SUITE_RUNS_PAGE_SIZE ? listed : null;
   }
-  return handoffSuitesReading({ draft, runs });
+  return handoffSuitesReading({ repo, draft, runs });
 }
 
 /** One issue's or pull's timeline, every page: `{ rows }`, or `{ unread }` naming the read that failed or the cap. */
@@ -5182,11 +5200,27 @@ export async function selfTest() {
     const draftPull = await hand(board({ draft: true }));
     t('⭐ suites: a DRAFT whose ACCEPT and PASS both stand is REFUSED — exit 2, zero writes, nobody requested, no label', [...refusedShort(draftPull), draftPull.fake.board.requested, draftPull.fake.board.labels.includes(GOVERNED_PR_AWAITING_MERGE_LABEL)], [...REFUSED_SHORT, [], false], draftPull.text.slice(-700));
     t('…the refusal says why (a draft runs neither suite) and the next step (mark it ready; ready is all that opens), and no check run was read for it', [draftPull.text.includes('the pull is a DRAFT, and a draft runs neither `Test Core` nor `Test UI`'), draftPull.text.includes('mark it ready (relay `pr_ready`)'), draftPull.text.includes('no queue and no auto-merge before the authorized approval'), suiteReads(draftPull)], [true, true, true, 0]);
-    t('…and both `now` rows are quiet on it: the patrol asks for no request and no label on a draft', draftPull.text.includes('② now H43 ✓ · now H48 ✓'), true);
+    t('⭐ …and `now H43` NAMES it — the patrol\'s draft clause, remedy "mark it ready" — while `now H48` asks for no label on a draft', [draftPull.text.includes('② now H43 ✗ · now H48 ✓'), draftPull.text.includes('H43: open and GOVERNED on Tier H'), draftPull.text.includes('and it is still a DRAFT'), draftPull.text.includes('Remedy: mark it ready (relay `pr_ready`)'), draftPull.text.includes('It already carries')], [true, true, true, true, false], draftPull.text.slice(-1500));
     const draftDry = await hand(board({ draft: true }), { argv: DRY, send: neverSend });
-    t('…under --dry-run too: exit 2, never 7 and never 0 — the refusal is the per-round reader\'s signal for a draft', [draftDry.exit, draftDry.text.includes('the pull is a DRAFT')], [EXIT_USAGE, true]);
+    t('…under --dry-run too: exit 2, never 7 and never 0, with the same ✗ row — the refusal and its row are the per-round reader\'s signal for a draft', [draftDry.exit, draftDry.text.includes('the pull is a DRAFT'), draftDry.text.includes('② now H43 ✗ · now H48 ✓')], [EXIT_USAGE, true, true]);
+    const draftHanded = await hand(board({ draft: true, labels: ['domain:skills', GOVERNED_PR_AWAITING_MERGE_LABEL], requested: ['os-second'] }), { argv: DRY, send: neverSend });
+    t('⭐ a draft handed over under the old rule — the label on, the other approver requested — is refused and named the same way, the row saying what it already carries', [draftHanded.exit, draftHanded.text.includes('② now H43 ✗'), draftHanded.text.includes('It already carries the `pm:awaiting-merge` label and a pending review request to `os-second`'), draftHanded.text.includes('under the rule before this one'), writesOf(draftHanded).length], [EXIT_USAGE, true, true, true, 0], draftHanded.text.slice(-1500));
+    const draftNoPass = await hand(board({ draft: true, comments: [row(501, '2026-11-08T14:00:00Z', RECORD())] }), { argv: DRY, send: neverSend });
+    t('…a draft WITHOUT the PASS is told the record it is short of, and `now H43` is quiet: nobody is told to flip an unreviewed pull', [draftNoPass.exit, draftNoPass.text.includes('② now H43 ✓'), draftNoPass.text.includes('mark it ready')], [EXIT_USAGE, true, false], draftNoPass.text.slice(-900));
+    // The two suites are objectstack's (`HANDOFF_SUITES_REPOS`): in any other repository the test side is not judged,
+    // and the door and both rows behave as they did before the suites were read (origin/main: a draft is handed over).
+    const HOTCRM = ['--repo', 'objectstack-ai/hotcrm', ...argv.slice(2)];
+    const hotDraft = await hand(board({ draft: true, checkRuns: {} }), { argv: HOTCRM });
+    t('⭐ repos: a hotcrm Tier H DRAFT whose records stand is HANDED OVER as on main — the whole stroke, exit 0, no check run read, the ✓ line naming the repository', [hotDraft.exit, hotDraft.sent[0]?.actions.map((a) => a.op), suiteReads(hotDraft), hotDraft.text.includes('② hand-off suites ✓ — not judged: objectstack-ai/hotcrm carries neither `Test Core` nor `Test UI` (only objectstack-ai/objectstack does)'), hotDraft.text.includes('④ H43 ✓'), hotDraft.text.includes('④ H48 ✓'), hotDraft.fake.board.labels.includes(GOVERNED_PR_AWAITING_MERGE_LABEL), hotDraft.fake.board.requested], [EXIT_OK, ['comment', 'labels_add', 'assign', 'pr_request_reviewers'], 0, true, true, true, true, ['os-second']], hotDraft.text.slice(-1500));
+    t('⭐ …where the same draft in objectstack is REFUSED (the case above): exit 2, nothing sent', [draftPull.exit, draftPull.sent.length, argv[1]], [EXIT_USAGE, 0, 'objectstack-ai/objectstack']);
+    const hotDry = await hand(board({ draft: true, checkRuns: {} }), { argv: ['--repo', 'objectstack-ai/hotcrm', '--issue', '7', '--handoff', '--dry-run'], send: neverSend });
+    t('…and its per-round dry run reads the REQUEST row, as on main: `now H43 ✗ · now H48 ✗`, exit 7 — a missed request is still named there, draft or not', [hotDry.exit, hotDry.text.includes('② now H43 ✗ · now H48 ✗'), hotDry.text.includes('being a DRAFT is neither why this fires nor why it would go quiet'), hotDry.text.includes('and it is still a DRAFT')], [EXIT_HANDOFF_OWED, true, true, false], hotDry.text.slice(-1500));
+    const hotReady = await hand(board({ checkRuns: {} }), { argv: HOTCRM });
+    t('repos: …and a READY hotcrm pull with no check run of either name is handed over too: nothing is waited for', [hotReady.exit, hotReady.sent.length, suiteReads(hotReady)], [EXIT_OK, 1, 0]);
+    t('repos: the door and the rows read ONE list (`handoff-suites.mjs`), objectstack alone, frozen', [Object.isFrozen(HANDOFF_SUITES_REPOS), HANDOFF_SUITES_REPOS.join(), repoCarriesHandoffSuites('objectstack-ai/hotcrm'), repoCarriesHandoffSuites('OBJECTSTACK-AI/objectstack'), repoCarriesHandoffSuites('')], [true, 'objectstack-ai/objectstack', false, true, true]);
     const coreRed = await hand(board(runsOf({ 'Test Core': [suiteRun('Test Core', 9101, { conclusion: 'failure' })] })));
     t('⭐ suites: ready, `Test Core` concluded `failure` — REFUSED, naming that suite and its word, and not the green one', [...refusedShort(coreRed), coreRed.text.includes('`Test Core`: failure'), coreRed.text.includes('`Test UI`:'), coreRed.text.includes('convert it back to draft BEFORE the fix is pushed')], [...REFUSED_SHORT, true, false, true], coreRed.text.slice(-700));
+    t('…and on a READY pull short of green both `now` rows are quiet: the draft clause speaks for a draft alone', coreRed.text.includes('② now H43 ✓ · now H48 ✓'), true);
     const uiAbsent = await hand(board(runsOf({ 'Test UI': [] })));
     t('⭐ suites: ready, no `Test UI` run on the head yet — REFUSED, naming it; the seat waits for the ready run', [...refusedShort(uiAbsent), uiAbsent.text.includes('`Test UI`: no check run of that name on the head'), uiAbsent.text.includes('`Test Core`:'), uiAbsent.text.includes('wait for the ready run to finish')], [...REFUSED_SHORT, true, false, true]);
     const uiGoing = await hand(board(runsOf({ 'Test UI': [suiteRun('Test UI', 9102, { status: 'in_progress', conclusion: null })] })));
@@ -5207,12 +5241,12 @@ export async function selfTest() {
     t('⭐ suites, the PASS: ready, both names `success` on the head — the stroke is sent whole, exit 0, the ✓ line naming both check runs and the head', [green.exit, green.sent[0]?.actions.map((a) => a.op), green.text.includes(`② hand-off suites ✓ — the pull is ready and \`Test Core\` concluded success (check run 9001) · \`Test UI\` concluded success (check run 9002) on head \`${HEAD.slice(0, 12)}\``), suiteReads(green), green.text.includes('④ H43 ✓'), green.text.includes('④ H48 ✓')], [EXIT_OK, ['comment', 'labels_add', 'assign', 'pr_request_reviewers'], true, 2, true, true], green.text.slice(-900));
     const draftNoAccept = await hand(board({ draft: true, comments: [row(502, '2026-11-08T14:10:00Z', PASS())] }));
     t('suites are judged LAST: a draft with no `## 席位核对` record is told the record first, never to mark it ready', [draftNoAccept.exit, draftNoAccept.text.includes('no `## 席位核对` record is on the thread'), draftNoAccept.text.includes('mark it ready')], [EXIT_USAGE, true, false]);
-    t('the row lines, pure: the same due hand-off prescribes the request on green suites and is quiet on a draft, a red and an unread', [
+    t('the row lines, pure: the same due hand-off prescribes the request on green suites, the FLIP on a draft, and is quiet on a red and an unread', [
       typeof handoffRowLines({ pull: { user: { login: 'x' } }, matched: H_SLICE, approvers: PAIR, reviewed: [], handoff: { ...handoffOf(board()), state: 'due' }, rows: [], suites: GREEN_SUITES }).h43,
-      handoffRowLines({ pull: { user: { login: 'x' } }, matched: H_SLICE, approvers: PAIR, reviewed: [], handoff: { ...handoffOf(board()), state: 'due' }, rows: [], suites: handoffSuitesReading({ draft: true }) }).h43,
+      String(handoffRowLines({ pull: { user: { login: 'x' } }, matched: H_SLICE, approvers: PAIR, reviewed: [], handoff: { ...handoffOf(board()), state: 'due' }, rows: [], suites: handoffSuitesReading({ draft: true }) }).h43).includes('Remedy: mark it ready'),
       handoffRowLines({ pull: { user: { login: 'x' } }, matched: H_SLICE, approvers: PAIR, reviewed: [], handoff: { ...handoffOf(board()), state: 'due' }, rows: [], suites: handoffSuitesReading({ draft: false, runs: { 'Test Core': [suiteRun('Test Core', 1, { conclusion: 'failure' })], 'Test UI': [suiteRun('Test UI', 2)] } }) }).h43,
       handoffRowLines({ pull: { user: { login: 'x' } }, matched: H_SLICE, approvers: PAIR, reviewed: [], handoff: { ...handoffOf(board()), state: 'due' }, rows: [] }).h43,
-    ], ['string', null, null, null]);
+    ], ['string', true, null, null]);
 
     // The rule this mode writes is the skill's, pinned as substrings so a reworded rule reds here.
     const skill = readFileSync(new URL(HANDOFF_RULE_PATH, REPO_ROOT), 'utf8');
