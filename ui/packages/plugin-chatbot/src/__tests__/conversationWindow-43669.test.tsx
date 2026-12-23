@@ -310,6 +310,21 @@ describe('a read whose store is behind the stream (objectstack#43669)', () => {
     expect(under()).toBe('Second question');
   });
 
+  it('a turn tried again under the same id: the read of its first run, sent earlier, does not undo what the second says', async () => {
+    const { update } = show({ history: HISTORY });
+    turns = [{ breaks: true }];
+    await ask('Third question');
+    const turnId = idOf('Third question');
+    update({ history: HISTORY, conversationRead: read('r3', { readAt: Date.now() - 1000, messages: rowsOf(turnId, { reason: 'refused' }) }) });
+    expect(under()).toBe('Second question');
+    turns.push({ first: [windowPart({ firstMessageId: 'r4' })], breaks: true });
+    act(() => held.chat.reload());
+    await waitFor(() => expect(sent).toHaveLength(2));
+    await waitFor(() => expect(held.chat.isLoading).toBe(false));
+    expect(sent[1]).toMatchObject({ turnId });
+    expect(under()).toBe('Second answer');
+  });
+
   it('a resumed turn has an end from before: only a new one lets the read decide', async () => {
     const before = { turnId: 'client-2', reason: 'time_limit', wrapUp: true, resumable: true, resumesLeft: 2 };
     const history: typeof HISTORY = [...HISTORY.slice(0, 3), { ...HISTORY[3], turnEnd: turnEnd(before).data }];
