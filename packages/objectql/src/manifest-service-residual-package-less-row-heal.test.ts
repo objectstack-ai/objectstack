@@ -23,6 +23,9 @@
  *    `view` is a CONTROL there, green before the fix too: the relay the
  *    bodies' announcements start (#42183) reads the store after the event,
  *    when the residual is already in.
+ *  - The residual as the name's one holder: beside no other package (`doc` and
+ *    its sealed siblings), and after the one other holder left (the types whose
+ *    package-less row is the one holder's customization).
  *  - The announcement itself: once per body and once for the residual, last,
  *    with the residual's item in its slot and its origin recorded.
  *  - CONTROL: a stack with no residual announces its bodies alone.
@@ -51,6 +54,9 @@ const KEY_OF: Record<string, string> = {
   email_template: 'emailTemplates', dashboard: 'dashboards', report: 'reports', doc: 'docs', view: 'views',
 };
 const TYPES = Object.keys(KEY_OF);
+/** `doc`'s sealed siblings (ADR-0131 D6): beside a package that ships the name, no read serves a package-less row. */
+const SEALED_KEY_OF: Record<string, string> = { app: 'apps', page: 'pages', dataset: 'datasets', book: 'books', mapping: 'mappings' };
+const keyOf = (type: string) => (KEY_OF[type] ?? SEALED_KEY_OF[type])!;
 const NAME = 'welcome';
 
 const list = (label: string) => ({
@@ -62,6 +68,11 @@ const item = (type: string, label: string): Row => {
   if (type === 'email_template') return { name: NAME, label, locale: 'en-US', subject: 's', bodyHtml: '<p>x</p>' };
   if (type === 'doc') return { name: NAME, label, content: '# x' };
   if (type === 'view') return { name: NAME, list: list(label), listViews: { all: list(`${label} all`) } };
+  if (type === 'app') return { name: NAME, label, navigation: [] };
+  if (type === 'page') return { name: NAME, label, type: 'app', regions: [] };
+  if (type === 'dataset') return { name: NAME, label, object: NAME, dimensions: [], measures: [{ name: 'n', aggregate: 'count' }] };
+  if (type === 'book') return { name: NAME, label, groups: [] };
+  if (type === 'mapping') return { name: NAME, label, targetObject: NAME, fieldMapping: [{ source: 'a', target: 'name', transform: 'none' }] };
   return { name: NAME, label };
 };
 
@@ -72,7 +83,7 @@ const storedRow = (type: string): Row => ({
 
 /** The package that holds the name first. */
 const alpha = (type: string) => ({
-  id: A, name: 'alpha', version: '1.0.0', type: 'app', namespace: 'alpha', [KEY_OF[type]!]: [item(type, 'alpha own')],
+  id: A, name: 'alpha', version: '1.0.0', type: 'app', namespace: 'alpha', [keyOf(type)]: [item(type, 'alpha own')],
 });
 
 /** Two packages shipping nothing of the name, and `top` on the top level: the residual, under `id`. */
@@ -90,7 +101,7 @@ const stack = (top: Row, id = SUITE) => ({
  * template of a holder with no namespace is refused beside any other holder.
  */
 const holderOf = (type: string) => (type === 'email_template' ? CORE : SUITE);
-const residualOf = (type: string, id = holderOf(type)) => stack({ [KEY_OF[type]!]: [item(type, 'suite own')] }, id);
+const residualOf = (type: string, id = holderOf(type)) => stack({ [keyOf(type)]: [item(type, 'suite own')] }, id);
 
 const kernels: ObjectKernel[] = [];
 
@@ -212,6 +223,44 @@ describe('[#40984] a stack\'s residual arrives under a name another package hold
         const doors = await doorReads(p, type);
         expect(doors).toEqual(await doorReads(fresh, type));
         if (type !== 'view') expect(doors).toMatchObject({ listOfA: ['alpha own'], bare: type === 'email_template' ? 'RESOURCE_CONFLICT' : 'env row' });
+      });
+    }
+  }
+
+  // No other package holds the name: the residual is its one holder.
+  for (const [kernel, environmentId] of [['a kernel whose list read lays stored rows', undefined], ['a kernel with an environment', 'env_1']] as const) {
+    for (const type of ['doc', ...Object.keys(SEALED_KEY_OF)]) {
+      it(`${type}, a stored row of a name nothing shipped until the residual, ${kernel}: the bare name and the read by name answer the residual's own (FROM: the stored row)`, async () => {
+        const rows = [storedRow(type)];
+        const p = await boot(rows, [], environmentId);
+        await p.hydrate(type);
+        expect([labels(p, type, SUITE).bare, (await doorReads(p, type)).bare], 'nothing ships the name').toEqual(['env row', 'env row']);
+
+        await p.register(residualOf(type));
+        const fresh = await boot(rows, [residualOf(type)], environmentId);
+        await fresh.hydrate(type);
+        expect(answers(p, type)).toEqual(answers(fresh, type));
+        expect([labels(p, type, SUITE).bare, (await doorReads(p, type)).bare]).toEqual(['suite own', 'suite own']);
+      });
+    }
+  }
+
+  for (const type of ['email_template', 'dashboard', 'report']) {
+    for (const gone of ['uninstalled', 'disabled'] as const) {
+      it(`${type}, a stored row whose one holder was ${gone} before the residual arrived: the bare name wears the residual's envelope`, async () => {
+        const rows = [storedRow(type)];
+        const leave = (at: { registry: ObjectQL['registry'] }) => (gone === 'uninstalled' ? at.registry.uninstallPackage(A) : at.registry.disablePackage(A));
+        const p = await boot(rows, [alpha(type)]);
+        await p.hydrate(type);
+        leave(p);
+        await p.register(residualOf(type));
+
+        const fresh = await boot(rows, [alpha(type), residualOf(type)]);
+        leave(fresh);
+        await fresh.hydrate(type);
+        const bare = answers(p, type)[0]!.bare;
+        expect(bare).toEqual(answers(fresh, type)[0]!.bare);
+        expect(bare).toEqual({ label: 'env row', _packageId: holderOf(type), _provenance: 'package' });
       });
     }
   }

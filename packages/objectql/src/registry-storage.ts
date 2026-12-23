@@ -177,8 +177,10 @@ export class StorageFacet {
    * [#40387] Tell every {@link onPackageInstalled} listener that package `id`'s
    * body has registered. [#40984] The `manifest` service (`plugin.ts`) also
    * announces a stack's residual here, by the residual's owner id, once the
-   * whole artifact has registered. A body is announced by
-   * `ObjectQL.registerApp` (the one caller of
+   * whole artifact has registered. That id may have no package record, and
+   * where it names one of the stack's bodies a listener is told it twice, so a
+   * listener reads the holders the registry serves, never the id's record. A
+   * body is announced by `ObjectQL.registerApp` (the one caller of
    * `SchemaRegistry#replacingPackageBody`) once its registration run has ended
    * without a refusal: at the top level the body is in; inside another caller's
    * run (an artifact's packages, a reload) that run is still open, so what a
