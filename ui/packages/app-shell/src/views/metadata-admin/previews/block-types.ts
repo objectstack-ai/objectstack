@@ -30,7 +30,6 @@ import {
   History,
   Menu,
   Search,
-  Sparkles,
   Type,
   Hash,
   Image as ImageIcon,
@@ -61,11 +60,9 @@ export type BlockTypeId =
   | 'record:quick_actions' | 'record:reference_rail' | 'record:history'
   // nav:* — page-content navigation (shell singletons like app:launcher /
   // global:notifications / user:profile are intentionally NOT page blocks)
-  | 'nav:menu' | 'nav:breadcrumb'
+  | 'nav:menu'
   // global:*
   | 'global:search'
-  // ai:*
-  | 'ai:suggestion'
   // element:*
   | 'element:text' | 'element:number' | 'element:image' | 'element:divider'
   | 'element:button' | 'element:definition-list' | 'element:repeater';
@@ -122,10 +119,9 @@ export const BLOCK_TYPE_META: Record<BlockTypeId, Omit<BlockTypeMeta, 'id'>> = {
 
   // Navigation (page-content only; shell singletons are not page blocks)
   'nav:menu': { label: 'Nav menu', labelKey: 'engine.pageBlockCanvas.type.navMenu', category: 'navigation', Icon: Menu },
-  'nav:breadcrumb': { label: 'Breadcrumb', labelKey: 'engine.pageBlockCanvas.type.navBreadcrumb', category: 'navigation', Icon: Compass },
   'global:search': { label: 'Global search', labelKey: 'engine.pageBlockCanvas.type.globalSearch', category: 'navigation', Icon: Search },
 
-  // AI
+  // AI — no block is offered. `ai:suggestion` is an exclusion below.
   // `ai:chat_window` is deliberately NOT in the palette: the floating chat
   // overlay (plugin-chatbot) is the canonical entry point and there is no
   // inline page-level renderer — `components/renderers/placeholders.tsx`
@@ -133,7 +129,6 @@ export const BLOCK_TYPE_META: Record<BlockTypeId, Omit<BlockTypeMeta, 'id'>> = {
   // (objectstack#21504). The palette used to offer it (with a config panel), so
   // an author dragged a block Studio advertised and got a red "Unknown component
   // type" box (#2943).
-  'ai:suggestion': { label: 'AI suggestion', labelKey: 'engine.pageBlockCanvas.type.aiSuggestion', category: 'ai', Icon: Sparkles },
 
   // Elements
   'element:text': { label: 'Text', labelKey: 'engine.pageBlockCanvas.type.elementText', category: 'element', Icon: Type },
@@ -164,6 +159,12 @@ export const PALETTE_EXCLUSIONS: Record<string, string> = {
   // Shell singletons — chrome the app shell owns, not page content.
   'app:launcher': 'shell singleton — lives in the app shell chrome',
   'global:notifications': 'shell singleton — lives in the app shell header',
+  // Declared by the spec, but only the placeholder in
+  // `components/renderers/placeholders.tsx` stands behind them: a marker in the
+  // designer, nothing in the app. A stored page that holds one stays valid. Add
+  // the palette row when the block is built (objectstack#43737).
+  'nav:breadcrumb': 'not built yet — it has only the designer placeholder, so an app user sees nothing where it stands',
+  'ai:suggestion': 'not built yet — it has only the designer placeholder, so an app user sees nothing where it stands',
   //
   // ⛔ `user:profile` and `element:form` are NOT missing entries — they are
   // RETIRED UPSTREAM. `@objectstack/spec` 17.3.0 dropped both from
