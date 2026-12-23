@@ -25,6 +25,10 @@
  * the canvas's rename strip) keeps reading the buffer, so an input never
  * echoes a served text and an edit never writes one into the source.
  *
+ * The dashboard's own name and description are paired too, for the two boxes
+ * of its default inspector (objectstack#43802): they show the served text and
+ * write an edit through `servedLabel.ts`, as a report's and a card title's do.
+ *
  * The text reaches the component list through {@link ServedWidgetTextContext},
  * which the Interfaces pillar provides around the dashboard's default
  * inspector. Outside that provider the list reads as it always has. Internal
@@ -33,16 +37,18 @@
 
 import * as React from 'react';
 import type { I18nLabel } from '@objectstack/spec/ui';
+import type { ServedLabelPair } from '../metadata-admin/inspectors/servedLabel.js';
 import { isLabel, sameLabel } from './servedNavText.js';
 
 /** One widget title: as the published layer authors it, and as the server serves it. */
-interface ServedTitle {
-  authored: I18nLabel | undefined;
+interface ServedTitle extends ServedLabelPair {
   served: I18nLabel;
 }
 
-/** The served display titles of one dashboard's widgets, by widget `id`. Built by {@link servedWidgetTextOf}. */
+/** The served text of one dashboard: its widgets' titles, by widget `id`, and its own name and description. Built by {@link servedWidgetTextOf}. */
 export interface ServedWidgetText {
+  label?: ServedLabelPair;
+  description?: ServedLabelPair;
   widgets: ReadonlyMap<string, ServedTitle>;
 }
 
@@ -53,10 +59,12 @@ export interface ServedWidgetText {
  *
  * `null` when either side is missing (a dashboard never published has no
  * served text) or when the two documents are not the same dashboard.
+ * `routed`: the Save writes an edit as a translation ({@link ServedLabelPair.routed}).
  */
 export function servedWidgetTextOf(
   published: Record<string, unknown> | null | undefined,
   served: Record<string, unknown> | null | undefined,
+  { routed = false }: { routed?: boolean } = {},
 ): ServedWidgetText | null {
   if (!published || !served) return null;
   if (typeof published.name !== 'string' || published.name !== served.name) return null;
@@ -68,9 +76,15 @@ export function servedWidgetTextOf(
   const widgets = new Map<string, ServedTitle>();
   for (const w of widgetsOf(served)) {
     if (widgets.has(w.id) || !authoredById.has(w.id) || !isLabel(w.title)) continue;
-    widgets.set(w.id, { authored: authoredById.get(w.id), served: w.title });
+    widgets.set(w.id, { authored: authoredById.get(w.id), served: w.title, ...(routed ? { routed } : {}) });
   }
-  return { widgets };
+  const text: ServedWidgetText = { widgets };
+  for (const slot of ['label', 'description'] as const) {
+    const s = served[slot];
+    const a = published[slot];
+    if (isLabel(s)) text[slot] = { authored: isLabel(a) ? a : undefined, served: s, ...(routed ? { routed } : {}) };
+  }
+  return text;
 }
 
 /**
