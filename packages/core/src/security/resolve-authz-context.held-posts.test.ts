@@ -96,7 +96,7 @@ describe('[ADR-0090 Addendum] a permission-set address states the posts the set 
       post('lead', 'bu_east', { id: 'p_twice' }),
     ];
     const expected = [['clerk', 'bu_west'], ['lead', 'bu_east'], ['lead', 'bu_west'], ['lead', null], [null, null]];
-    expect((await postsHeld(posts, { direct: ['lead_set'] })).lead_set).toEqual(expected);
-    expect((await postsHeld([...posts].reverse(), { direct: ['lead_set'] })).lead_set).toEqual(expected);
+    expect((await postsHeld(posts, { direct: ['lead_set', 'lead_set'] })).lead_set).toEqual(expected);
+    expect((await postsHeld([...posts].reverse(), { direct: ['lead_set', 'lead_set'] })).lead_set).toEqual(expected);
   });
 });
