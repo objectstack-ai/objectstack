@@ -9953,7 +9953,7 @@ export class SqlDriver implements IDataDriver {
       get fileColumnsMoved() { return driver.fileColumnsMoved; },
       get isMssql() { return driver.isMssql; },
       get isMysql() { return driver.isMysql; },
-      get isOracle() { return driver.isOracle; },
+      get isOracle() { return driver.isOracle; }, get knex() { return driver.knex; }, // the map's names, exact or not
       get isSqlite() { return driver.isSqlite; },
       get jsonFields() { return driver.jsonFields; },
       get mediaFields() { return driver.mediaFields; },

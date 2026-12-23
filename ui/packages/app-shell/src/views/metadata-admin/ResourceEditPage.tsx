@@ -4169,6 +4169,7 @@ function MetadataResourceEditPageImpl({
                         <PreviewComponent
                           type={type}
                           name={name}
+                          packageId={createMode ? undefined : packageLabel}
                           draft={draft}
                           baseline={
                             !createMode

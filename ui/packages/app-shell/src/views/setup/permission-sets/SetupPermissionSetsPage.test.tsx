@@ -807,6 +807,19 @@ describe('[#42617] the set page says its cells in the served catalog\'s words', 
   });
 });
 
+describe('[objectstack#42691] Setup\'s 「添加对象」 stays one flat list', () => {
+  it('passes no grouping: every candidate is a direct option of the select, none in an optgroup', () => {
+    mount('/south_export/objects');
+    fireEvent.click(screen.getByTestId('permission-set-object-add'));
+    const pick = screen.getByTestId('permission-set-object-pick') as HTMLSelectElement;
+    expect(pick.querySelectorAll('optgroup')).toHaveLength(0);
+    const values = [...pick.options].map((o) => o.value);
+    expect(values).toContain('crm_lead');
+    expect(values).not.toContain('crm_account');
+    expect([...pick.options].every((o) => o.parentElement === pick)).toBe(true);
+  });
+});
+
 describe('turning on the capability whose holder counts as an administrator', () => {
   const CAPS = [
     { name: 'manage_metadata', label: 'Manage Metadata' },
