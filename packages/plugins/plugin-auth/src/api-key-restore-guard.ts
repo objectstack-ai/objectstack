@@ -34,17 +34,18 @@
  *
  * ## Why no one restores a key whose owner's membership ended
  *
- * A host that removes someone from the organization (a control plane fanning the
- * removal out to an environment) revokes the departed member's keys and stamps
- * `organization_membership_ended`, the same word `sys_session.revoke_reason`
+ * The end of a membership revokes the departed member's keys of that
+ * organization (`membership-ended-session.ts`), and so does a host that removes
+ * someone itself (a control plane fanning the removal out to an environment).
+ * Both stamp `organization_membership_ended`, the same word `sys_session.revoke_reason`
  * carries for the sessions that removal ends (`membership-ended-session.ts`).
  * Re-arming such a key hands a non-member's credential back its access, and that
  * is so whoever clicks Restore: the owner is no longer a member, and a platform
  * administrator restoring it reopens the very hole the revocation closed. On a
  * `single` deployment no per-request membership check refuses the key, so the
  * `revoked` flag is the only barrier left. The road back is a new key, minted by
- * a member. The reason is never stamped here or by any platform writer; the host
- * writes it in the system context, beside `revoked: true`.
+ * a member. The reason is never stamped here: its writers write it in the system
+ * context, beside `revoked: true`.
  *
  * ## Why no one restores a key the directory's deactivation revoked
  *
@@ -131,11 +132,13 @@
  *     the `last_used_at` stamp, the forced reset itself and a host's own
  *     revocation pass untouched, with the reason the host wrote.
  *
- * In this repository a reason is stamped in four places: the forced reset's
+ * In this repository a reason is stamped in six places: the forced reset's
  * own write, the directory deactivation's (`scim_deactivated`), a deleted SSO
  * provider's suspension (`sso_provider_deleted`, through the forced reset's
- * revocation), and rule 4 here. `organization_membership_ended` is the host's to write, and so is
- * `administrator_suspended` when a host stops a key itself.
+ * revocation), the end of a membership and the retirement of an AI service
+ * account (both `organization_membership_ended`), and rule 4 here. A host also
+ * writes `organization_membership_ended` when it removes a member itself, and
+ * `administrator_suspended` when it stops a key itself.
  *
  * ## Order and shape
  *
