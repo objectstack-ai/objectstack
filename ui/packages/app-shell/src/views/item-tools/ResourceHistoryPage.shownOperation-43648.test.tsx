@@ -7,6 +7,8 @@
  * as an update when the event before it left the item in place.
  */
 
+// Loaded here, not inside a timed case: the source reaches it by a dynamic import.
+import '@objectstack/spec/kernel';
 import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { afterEach, describe, expect, it } from 'vitest';

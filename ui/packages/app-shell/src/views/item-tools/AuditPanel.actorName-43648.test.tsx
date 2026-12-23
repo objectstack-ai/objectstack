@@ -10,6 +10,8 @@
  * `audit` read and the data adapter's `find`.
  */
 
+// Loaded here, not inside a timed case: the source reaches it by a dynamic import.
+import '@objectstack/spec/kernel';
 import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
