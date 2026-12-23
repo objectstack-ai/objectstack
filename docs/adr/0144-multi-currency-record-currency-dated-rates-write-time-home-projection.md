@@ -268,6 +268,19 @@ a parent's code field, while the finding answers a metadata save that changes wh
   `config-change-audit.ts` runs after the fact, and the write-path predicate `providesConfidentiality` concerns secret
   posture, not a value change.
 
+> **Amended (2026-12-22, #42881) — a record of the home currency locks it too.** Maintainer ruling C, recorded in
+> [`7957706910`](https://github.com/objectstack-ai/objectstack/issues/42881#issuecomment-7957706910) and amended by
+> [`7968256517`](https://github.com/objectstack-ai/objectstack/issues/42881#issuecomment-7968256517); the
+> maintainer's words, verbatim and untranslated: 「记录过币种就永远不许改」. The second bullet's condition gains one
+> more. While the database holds a record of the organization's home currency, a change or a clear of
+> `localization.currency` is refused, whether or not any registered object or rate row still uses it: rows that an
+> uninstall kept hold amounts already converted into the recorded currency. Where none uses it, the refusal and the
+> Localization settings page state that lock with its reason. A save no longer ends a record. The two automatic ends
+> of a record stay, by the maintainer's 「同意」 in the amending record. The record is described in
+> [ADR-0007](./0007-settings-manifest-and-kv-store.md)'s note of 2026-12-20 and in the header of
+> `packages/services/service-settings/src/localization-currency-record.ts`, which also states when a record ends. In
+> [Consequences](#consequences), "keeps today's behaviour" holds only while no record stands.
+
 ### D5 — Q3: the conversion runs at write and is stored with its rate (letter A)
 
 - At write, the engine computes the home-currency amount "from the document date's rate". It stores the result in the
