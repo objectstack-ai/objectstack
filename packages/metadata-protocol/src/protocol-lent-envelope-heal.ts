@@ -727,7 +727,7 @@ async function layStoredViews(registry: LentEnvelopeRegistry, records: Records, 
             for (const [key, row] of since.laid) if (sameViewRow(row, since.read.get(key))) since.laid.delete(key);
             return generation() !== readAt || since.removed.size > 0 || since.laid.size > 0;
         };
-        const lay = ({ data, options }: ViewRow) => host.hydrateOverlayIntoRegistry('view', data, options);
+        const lay = async ({ data, options }: ViewRow) => { await host.hydrateOverlayIntoRegistry('view', data, options); };
         const rows: ViewRow[] = [];
         const unreadable = (stored: any, error: unknown) => {
             failure ??= {
