@@ -738,16 +738,22 @@ describe('a present but empty condition on a multi write is refused, on both ver
     ['filter: undefined', { filter: undefined }],
     ['filter: null', { filter: null }],
     ['both spellings empty', { where: null, filter: undefined }],
+    ['a key that is no option, undefined', { id: undefined }],
+    ['a key that is no option, null', { id: null }],
+    ['an empty where beside a key that is no option', { where: undefined, id: undefined }],
   ];
   const EVERY_ROW: ReadonlyArray<readonly [string, Record<string, unknown>]> = [
     ['no condition key', {}],
     ['where: {}', { where: {} }],
     ['where: [] (documented as no filter)', { where: [] }],
+    ['a known option left empty', { context: undefined }],
+    ['where: {} beside an empty key that is no option', { where: {}, id: undefined }],
   ];
   const ONE_ROW: ReadonlyArray<readonly [string, Record<string, unknown>]> = [
     ['where', { where: { owner: 'u1' } }],
     ['filter', { filter: { owner: 'u1' } }],
     ['an empty where beside a real filter', { where: undefined, filter: { owner: 'u1' } }],
+    ['a real where beside an empty key that is no option', { where: { owner: 'u1' }, id: undefined }],
     ['a real where beside an empty filter', { where: { owner: 'u1' }, filter: undefined }],
   ];
   const ROWS = [{ id: 'a1', status: 'x', owner: 'u1' }, { id: 'a2', status: 'y', owner: 'u2' }];
