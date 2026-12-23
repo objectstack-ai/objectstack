@@ -127,6 +127,7 @@ import { ConnectorPullError, type ConnectorPullRefusalReason } from './pull-refu
 import { carriesSyncProvenanceColumns, mappedSyncProvenanceTarget, stampSyncProvenance } from './sync-provenance-stamp.js';
 import { DatasourceDriftJudge, mappedSourceFields, type SyncDriftNote } from './source-drift.js';
 import { syncSourceOf, syncSourceRowsOf } from './sync-source-identity.js';
+import { writesInOrganization } from './sync-organization-wall.js';
 import { SyncDeleteMarker, syncDeletePolicyOf, syncDeletePolicyRefusal, type SyncDeletesNote } from './sync-delete-mark.js';
 
 /** [ADR-0153 D3] What one pull did about deletes: the run record's `deletes` and counts. */
@@ -421,6 +422,8 @@ export async function pullDatasourceSource(
     // caller handed no context (as the reads do): the provenance columns are
     // `readonly`, which only a system write keeps.
     const writeContext = stampsProvenance ? markSyncPullWrite(context ?? { isSystem: true }) : context;
+    // [ADR-0153 D8] A row that names another organization than the job's is refused.
+    const writes = writesInOrganization(protocol, target, writeContext, mapping);
     // [ADR-0153 D3] Taken before the first write: every row this run writes is stamped at or after it.
     const runStartedAt = new Date().toISOString();
     const marker = new SyncDeleteMarker({
@@ -467,7 +470,7 @@ export async function pullDatasourceSource(
             : applied.rows;
         return run.exclusively(async () => {
             const ran = await runImport({
-                p: protocol,
+                p: writes,
                 objectName: targetObject,
                 environmentId,
                 context: writeContext,

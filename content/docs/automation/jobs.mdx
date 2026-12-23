@@ -281,8 +281,13 @@ export const OrdersPullJob = defineJob({
   loads after a restart; such a job of it is not scheduled, and a warning names it.
 - **It names its organization in a multi-organization deployment.** Under the
   `isolated` tenancy posture a pull job must declare `organization`:
-  the boot, and an install of its package, are refused otherwise. See
-  [The organization a job runs as](#the-organization-a-job-runs-as).
+  the boot, and an install of its package, are refused otherwise, and so is a pull
+  that code starts with no organization (`job_organization_missing`). See
+  [The organization a job runs as](#the-organization-a-job-runs-as). That
+  organization is the one the pull writes into: where a mapping gives another one,
+  that row is refused with the code `ORGANIZATION_MISMATCH` and listed with the
+  other refused rows (below), and the rest are written. Declare one job for each
+  organization. `single` has no such rule.
 - **Each run is one pull, read the way its source is read.** Either way the
   records are written through the import runner with the mapping's `mode` and
   `upsertKey`.
@@ -352,7 +357,8 @@ export const OrdersPullJob = defineJob({
     Truthy is JavaScript's: the text `'false'` or `'0'` marks the row, so map a
     real boolean or a deleted-at value. A source that no longer has the field would
     show every row it deleted as live again, so a run that can tell is refused
-    (`source_column_missing`, below): on a `datasourceSource`, and on an `openapi`
+    (`source_column_missing`, below): on a `datasourceSource` whose driver can list
+    the table's columns, and on an `openapi`
     connector whose document declares the record. A `rest` connector cannot tell,
     because many sources send the flag on deleted records only: the run clears the
     marks of the rows it read, and where no record carried the field it records

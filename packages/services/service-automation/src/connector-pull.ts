@@ -129,6 +129,7 @@ import { markSyncPullWrite } from '@objectstack/objectql';
 import { carriesSyncProvenanceColumns, mappedSyncProvenanceTarget, stampSyncProvenance } from './sync-provenance-stamp.js';
 import { incrementalSourceDeleteRefusal } from '@objectstack/spec/data';
 import { syncSourceOf, syncSourceRowsOf, type OwnSyncRuns } from './sync-source-identity.js';
+import { writesInOrganization } from './sync-organization-wall.js';
 import { SyncDeleteMarker, syncDeletePolicyOf, syncDeletePolicyRefusal, type SyncDeletesNote } from './sync-delete-mark.js';
 import { addBatch, emptySummary, targetNotSynced, targetWithoutSyncColumns, type SyncPullDeletes } from './datasource-pull.js';
 import {
@@ -1258,6 +1259,8 @@ async function pullOnce(
     // `readonly`, which only a system write keeps.
     const writeContext = stampsProvenance ? markSyncPullWrite(readContext) : context;
     const metaMap = buildFieldMetaMap(schema);
+    // [ADR-0153 D8] A row that names another organization than the job's is refused.
+    const writes = writesInOrganization(protocol, schema, writeContext, mappingName);
     // [ADR-0153 D2, D3] Taken before the first call: every row the run writes is
     // stamped at or after it, and no date position is committed past it.
     const runStartedAt = new Date().toISOString();
@@ -1290,7 +1293,7 @@ async function pullOnce(
             : page.rows;
         await run.exclusively(async () => {
             const ran = await runImport({
-                p: protocol,
+                p: writes,
                 objectName,
                 environmentId,
                 context: writeContext,

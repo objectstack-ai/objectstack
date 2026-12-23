@@ -11,7 +11,7 @@
  * a real `rest` connector lives in `connector-pull.integration.test.ts`.
  */
 
-import { describe, it, expect, vi } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import { buildFieldMetaMap, runImport } from '@objectstack/core';
 import { PackageScopedNameRefusedError } from '@objectstack/core';
 import { ObjectQL, SchemaRegistry } from '@objectstack/objectql';
@@ -1031,6 +1031,35 @@ describe('[ADR-0153 D4] a connector pull stamps provenance on a synced target', 
         expect(err.message).toContain('systemFields: false');
         expect(h.handler).not.toHaveBeenCalled();
         expect(h.writes).toEqual([]);
+    });
+});
+
+describe('[ADR-0153 D8] a connector source writes into its job\'s organization', () => {
+    afterEach(() => { vi.unstubAllEnvs(); });
+
+    it.each([['isolated', ['c1', 'c3']], ['single', ['c1', 'c2', 'c3']]])('%s', async (posture, written) => {
+        vi.stubEnv('OS_TENANCY_POSTURE', posture);
+        const mapping = baseMapping();
+        const h = harness({
+            object: { ...contactObject, fields: { ...contactObject.fields, organization_id: { name: 'organization_id', label: 'Organization', type: 'text' } } },
+            mapping: { ...mapping, fieldMapping: [...(mapping.fieldMapping as unknown[]), { source: 'org', target: 'organization_id' }] },
+            result: { status: 200, ok: true, body: [['c1', 'org_a'], ['c2', 'org_b'], ['c3', null]].map(([id, org]) => ({ id, org, name: 'N', updated_at: '2026-01-01' })) },
+        });
+        const result = await pullConnectorSource(h.deps, { mapping: 'crm_contacts', context: { isSystem: true, tenantId: 'org_a' } });
+        expect((h.writes as Array<{ data: Record<string, unknown> }>).map((w) => w.data.external_id)).toEqual(written);
+        expect(result.summary.results.filter((r) => !r.ok).map((r) => r.code)).toEqual(written.length === 3 ? [] : ['ORGANIZATION_MISMATCH']);
+    });
+
+    it('isolated: a pull that names no organization is refused before the source is called; under single it runs', async () => {
+        vi.stubEnv('OS_TENANCY_POSTURE', 'isolated');
+        const h = harness();
+        const err = await refusal(h);
+        expectRefused(err, { code: 'VALIDATION_ERROR', status: 400, reason: 'job_organization_missing' });
+        expect(h.handler).not.toHaveBeenCalled();
+        expect(h.writes).toEqual([]);
+        vi.stubEnv('OS_TENANCY_POSTURE', 'single');
+        await pullConnectorSource(h.deps, { mapping: 'crm_contacts', context: { isSystem: true } });
+        expect(h.handler).toHaveBeenCalled();
     });
 });
 

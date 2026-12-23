@@ -347,6 +347,73 @@ describe('[ADR-0153 D8] whose rows a pull reads under a walled posture', () => {
             mapping: MAPPING.name, context: { isSystem: true, tenantId: DEFAULT_ORGANIZATION_ID },
         });
         expect(result.pulled).toBe(2);
+        // The rows it writes are the job's organization's, so it still has to name one.
+        const err = await refusalOf(pullConnectorSource(h.deps, { mapping: MAPPING.name, context: SYSTEM }));
+        expect([err.code, err.status, err.reason]).toEqual(['VALIDATION_ERROR', 400, 'job_organization_missing']);
+    });
+
+    describe('[ADR-0153 D8] a mapping that gives the row an organization', () => {
+        const SHARED = {
+            ...SOURCE,
+            tenancy: { enabled: false },
+            external: { ...SOURCE.external, columnMap: { ...SOURCE.external.columnMap, ORG: 'org' } },
+            fields: { ...SOURCE.fields, org: { name: 'org', label: 'Organization', type: 'text' } },
+        };
+        const NAMING = { ...MAPPING, fieldMapping: [...MAPPING.fieldMapping, { source: 'org', target: 'organization_id' }] };
+        const ROWS = [
+            { no: 'A-1', at: at(1000), org: DEFAULT_ORGANIZATION_ID },
+            { no: 'B-1', at: at(2000), org: 'org_other' },
+            { no: 'N-1', at: at(3000), org: '' },
+        ];
+        const JOB = { isSystem: true, tenantId: DEFAULT_ORGANIZATION_ID };
+        const placed = async (h: Harness) => Object.fromEntries(
+            (await h.ql.find('order_copy', { context: SYSTEM as never })).map((r: Rec) => [r.external_no, r.organization_id]));
+        const boot = async (rows = ROWS) => {
+            const h = await harness(rows, { source: SHARED, mapping: NAMING, runs: true });
+            // As the metadata service serves it: with the injected organization column.
+            h.meta.object.set('order_copy', h.ql.registry.getObject('order_copy') as Rec);
+            await h.ql.insert('sys_organization', { id: 'org_other', name: 'Other' }, { context: SYSTEM as never });
+            return h;
+        };
+
+        it('isolated: the job\'s organization, or none, is written; another one is refused ORGANIZATION_MISMATCH and listed', async () => {
+            process.env.OS_TENANCY_POSTURE = 'isolated';
+            const h = await boot();
+            const result = await pullConnectorSource(h.deps, { mapping: MAPPING.name, context: JOB });
+            expect([result.summary.created, result.summary.errors], JSON.stringify(result.summary.results)).toEqual([2, 1]);
+            expect(await placed(h)).toEqual({ 'A-1': DEFAULT_ORGANIZATION_ID, 'N-1': DEFAULT_ORGANIZATION_ID });
+            const [run] = await h.ql.find(SYNC_RUN_OBJECT, { context: SYSTEM as never }) as Rec[];
+            expect(run.status).toBe('degraded');
+            expect(run.refused_rows).toEqual([{ key: 'B-1', code: 'ORGANIZATION_MISMATCH', field: 'organization_id' }]);
+        });
+
+        it('isolated: an update is judged as a create is, and the refused row keeps its values', async () => {
+            process.env.OS_TENANCY_POSTURE = 'isolated';
+            const h = await boot([ROWS[0]]);
+            await pullConnectorSource(h.deps, { mapping: MAPPING.name, context: JOB });
+            await h.erp.knex.raw("update ERP_ORDERS set ORG = 'org_other', AMOUNT = 77, UPDATED_AT = ?", [at(5000)]);
+            const second = await pullConnectorSource(h.deps, { mapping: MAPPING.name, context: JOB });
+            expect([second.summary.updated, second.summary.errors]).toEqual([0, 1]);
+            expect(await placed(h)).toEqual({ 'A-1': DEFAULT_ORGANIZATION_ID });
+            expect((await copies(h.ql))[0].amount).toBe(1);
+        });
+
+        it('isolated: the job\'s organization named by its name is resolved first, and written', async () => {
+            process.env.OS_TENANCY_POSTURE = 'isolated';
+            const h = await boot([ROWS[0]]);
+            const own = await h.ql.findOne('sys_organization', { where: { id: DEFAULT_ORGANIZATION_ID }, context: SYSTEM as never }) as Rec;
+            await h.erp.knex.raw('update ERP_ORDERS set ORG = ?', [own.name]);
+            const result = await pullConnectorSource(h.deps, { mapping: MAPPING.name, context: JOB });
+            expect(result.summary.errors, JSON.stringify(result.summary.results)).toBe(0);
+            expect(await placed(h)).toEqual({ 'A-1': DEFAULT_ORGANIZATION_ID });
+        });
+
+        it('CONTROL: single has no such rule', async () => {
+            const h = await boot();
+            const result = await pullConnectorSource(h.deps, { mapping: MAPPING.name, context: JOB });
+            expect(result.summary.errors, JSON.stringify(result.summary.results)).toBe(0);
+            expect(await placed(h)).toMatchObject({ 'A-1': DEFAULT_ORGANIZATION_ID, 'B-1': 'org_other' });
+        });
     });
 });
 
