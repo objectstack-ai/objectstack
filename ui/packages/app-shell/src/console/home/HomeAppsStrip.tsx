@@ -43,7 +43,7 @@ import { LayoutGrid, Plus, Settings } from 'lucide-react';
 import { cn } from '@object-ui/components';
 import { useDisplayLocale, useObjectTranslation } from '@object-ui/i18n';
 import { useServedAppLabel } from '../../hooks/useServedAppLabel.js';
-import { appAddressSegment } from '../../utils/appRoute.js';
+import { appAddressSegment, appIdentityKey } from '../../utils/appRoute.js';
 import { getIcon } from '../../utils/getIcon.js';
 import { timeAgo } from '../../utils/relativeTime.js';
 import { TILE_OPENED_TIME_FORMAT } from './appLastOpened.js';
@@ -171,8 +171,8 @@ export function HomeAppsStrip({
    */
   settingsLabel?: string;
   /**
-   * [objectui#12601] When the user last had each app open, by app `name` (an
-   * ISO timestamp), drawn under the tile's name as "2 hr. ago" (zh "2小时前打开";
+   * [objectui#12601] When the user last had each app open, by the app's key
+   * among `routeApps` (`appIdentityKey`; an ISO timestamp), drawn under the tile's name as "2 hr. ago" (zh "2小时前打开";
    * the form is `TILE_OPENED_TIME_FORMAT`'s). Home
    * reads it from the recent-items store (`lastOpenedByApp`). An app absent
    * from the map draws no line; omitted, no tile does — the `app:launcher`
@@ -233,23 +233,24 @@ export function HomeAppsStrip({
       <div className="-ml-2 flex flex-wrap gap-1">
         {visible.map((app) => {
           const label = appLabel(app);
-          const openedAgo = timeAgo(lastOpened?.get(app.name), displayLocale, TILE_OPENED_TIME_FORMAT);
+          const appKey = appIdentityKey(routeApps, app) ?? app.name;
+          const openedAgo = timeAgo(lastOpened?.get(appKey), displayLocale, TILE_OPENED_TIME_FORMAT);
           return (
             <Link
-              key={app.name}
+              key={appKey}
               // ADR-0048: the app's one address — its package id, or its name
               // when it is not its package's first app (the package id opens
               // that first app instead).
               to={`/apps/${appAddressSegment(routeApps, app)}`}
               className={TILE_CLASSES}
-              data-testid={`app-tile-${app.name}`}
+              data-testid={`app-tile-${appKey}`}
             >
               <LauncherAppIcon app={app} />
               <span className="w-full truncate text-sm font-medium">{label}</span>
               {openedAgo && (
                 <span
                   className="-mt-1 w-full truncate text-xs text-muted-foreground"
-                  data-testid={`app-tile-opened-${app.name}`}
+                  data-testid={`app-tile-opened-${appKey}`}
                 >
                   {t('home.appOpened', { time: openedAgo, defaultValue: '{{time}}' })}
                 </span>

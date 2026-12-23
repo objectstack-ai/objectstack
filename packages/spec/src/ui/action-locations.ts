@@ -103,3 +103,21 @@ export const PAGE_COMPONENT_ACTION_LOCATIONS: readonly Exclude<(typeof ACTION_LO
       (location): location is Exclude<(typeof ACTION_LOCATIONS)[number], 'selection'> => location !== 'selection',
     ),
   );
+
+/**
+ * The single places a `record:quick_actions` bar can draw actions for: every
+ * {@link ACTION_LOCATIONS} word except `record` and `selection`, in that order.
+ * What `RecordQuickActionsLocationSchema.options` answers (`./action.zod.ts`,
+ * where the reasons the two are left out are documented);
+ * `browser-safe-entry.test.ts` pins the two equal.
+ *
+ * Filtered from {@link ACTION_LOCATIONS}, never a copy: a location the
+ * vocabulary adds reaches the bar too.
+ */
+export const RECORD_QUICK_ACTIONS_LOCATIONS: readonly Exclude<(typeof ACTION_LOCATIONS)[number], 'record' | 'selection'>[] =
+  Object.freeze(
+    ACTION_LOCATIONS.filter(
+      (location): location is Exclude<(typeof ACTION_LOCATIONS)[number], 'record' | 'selection'> =>
+        location !== 'record' && location !== 'selection',
+    ),
+  );

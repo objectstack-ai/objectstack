@@ -960,11 +960,54 @@ header** — see [Debugging with Request IDs](#debugging-with-request-ids).
 rather than the generic code, with `datasource` and `reason` as top-level siblings — it is
 built by an arm, so it never degrades to `SERVICE_UNAVAILABLE`. Handle both.
 
-**HTTP Headers:**
+##### The environment is still starting
+
+A `503` that carries `retryable: true` and `retryAfterSeconds` means one thing: the
+environment is not ready yet and the request was **not executed**. Send the same request
+again after that many seconds, a write included. The three fields sit beside `code`, in
+whichever envelope the door speaks, and the response repeats the wait in its
+`Retry-After` header:
+
 ```http
 HTTP/1.1 503 Service Unavailable
-Retry-After: 300
+Retry-After: 15
 ```
+
+**Nested:**
+```json
+{
+  "success": false,
+  "error": {
+    "code": "SERVICE_UNAVAILABLE",
+    "message": "Internal server error",
+    "httpStatus": 503,
+    "retryable": true,
+    "retryStrategy": "retry_after",
+    "retryAfterSeconds": 15
+  }
+}
+```
+
+**Flat** (the `/data` door; `code` is present when the producer declared one):
+```json
+{
+  "error": "Internal server error",
+  "code": "SERVICE_UNAVAILABLE",
+  "retryable": true,
+  "retryStrategy": "retry_after",
+  "retryAfterSeconds": 15
+}
+```
+
+Recognise it by the status and the two fields together, never by the message. A `503`
+without them, such as a store that cannot be read, makes no promise about whether the
+request ran.
+
+**For a host that resolves environments:** throw an error with `statusCode: 503` (or
+`status`) and a positive `retryAfterSeconds`, and every door answers this shape. Do not throw
+it from code that may already have written something, because callers will send the request
+again. To show your own sentence instead of the generic one, also declare a `code` and
+`refusal: true`.
 
 ## Error Response Examples
 

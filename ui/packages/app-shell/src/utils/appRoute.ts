@@ -9,8 +9,14 @@
  * - `matchAppBySegment(apps, seg)` — resolve a route segment back to its app,
  *   preferring the package id and falling back to the app name. The name
  *   fallback doubles as a per-tenant friendly alias and keeps legacy
- *   name-based URLs/bookmarks working. Callers keep their own
+ *   name-based URLs/bookmarks working. Of several apps with that name it
+ *   answers the one no package id opens, since the name is that app's only
+ *   address, else the first (objectstack#43614). Callers keep their own
  *   default/first-app fallback around this match.
+ * - `isSameApp(a, b)` / `appIdentityKey(apps, app)` — which app is which: an
+ *   app is its name AND its package, so two packages' same-named apps are two
+ *   apps (objectstack#43614). A reader that asks "is this the current app?" or
+ *   keeps something per app asks here, never `app.name` alone.
  * - `resolveHostAppSegment(apps, preferred)` — which app should HOST a
  *   framework-owned, app-independent page for this user (see below).
  */
@@ -57,7 +63,15 @@ export function matchAppBySegment<T extends AppRouteLike>(
   seg: string | null | undefined,
 ): T | undefined {
   if (!apps || seg == null) return undefined;
-  return apps.find((a) => a?._packageId === seg) ?? apps.find((a) => a?.name === seg);
+  const byPackage = apps.find((a) => a?._packageId === seg);
+  if (byPackage) return byPackage;
+  const named = apps.filter((a) => a?.name === seg);
+  return named.find((a) => !opensByPackageId(apps, a)) ?? named[0];
+}
+
+/** Whether `app`'s package id opens this very app: it is its package's first. */
+function opensByPackageId<T extends AppRouteLike>(apps: readonly T[], app: T): boolean {
+  return app._packageId != null && apps.find((a) => a?._packageId === app._packageId) === app;
 }
 
 /**
@@ -77,6 +91,40 @@ export function appAddressSegment<T extends AppRouteLike>(
   const canonical = appRouteSegment(app);
   if (canonical === undefined || matchAppBySegment(apps, canonical) === app) return canonical;
   return typeof app?.name === 'string' ? app.name : canonical;
+}
+
+/**
+ * Whether two app documents are the same app: the same name in the same
+ * package (objectstack#43614). A name alone does not say so, since two
+ * packages may each ship an app of one name (ADR-0048).
+ */
+export function isSameApp(
+  a: AppRouteLike | null | undefined,
+  b: AppRouteLike | null | undefined,
+): boolean {
+  if (!a || !b) return false;
+  return a === b || (a.name === b.name && (a._packageId ?? undefined) === (b._packageId ?? undefined));
+}
+
+/**
+ * The key `app` is known by among `apps`, wherever the shell names it by one
+ * string: the current app it publishes, the last app it stores per person, a
+ * per-app browser key, a list row (objectstack#43614).
+ *
+ * It is the app's `name` while no other app has it, so everything stored or
+ * published under a name before keeps its key; an app whose name another
+ * package's app shares is known by its one address ({@link appAddressSegment})
+ * instead. {@link matchAppBySegment} reads either form back to this app, so a
+ * reader never has to know which one it holds.
+ */
+export function appIdentityKey<T extends AppRouteLike>(
+  apps: readonly T[] | null | undefined,
+  app: T | null | undefined,
+): string | undefined {
+  if (!app) return undefined;
+  const shared = (apps ?? []).some((a) => a != null && a.name === app.name && !isSameApp(a, app));
+  if (!shared && typeof app.name === 'string') return app.name;
+  return appAddressSegment(apps, app);
 }
 
 /**

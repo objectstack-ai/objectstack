@@ -8,8 +8,8 @@
 
 /**
  * [objectui#6286] The cap this hook paginates under IS
- * `@objectstack/spec/security`'s `EXPLAIN_BATCH_MAX_RECORD_IDS` — not a local
- * number that happens to equal it.
+ * `@objectstack/spec`'s `EXPLAIN_BATCH_MAX_RECORD_IDS` (read from its
+ * `browser-safe` entry, objectstack#42813) — not a local number that happens to equal it.
  *
  * ## Why this file exists, and why asserting the VALUE would not do
  *
@@ -51,8 +51,8 @@ const { STUB_CAP, probe } = vi.hoisted(() => ({
   probe: { factoryRan: false, realCap: undefined as unknown },
 }));
 
-vi.mock('@objectstack/spec/security', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@objectstack/spec/security')>();
+vi.mock('@objectstack/spec/browser-safe', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@objectstack/spec/browser-safe')>();
   probe.factoryRan = true;
   probe.realCap = actual.EXPLAIN_BATCH_MAX_RECORD_IDS;
   return { ...actual, EXPLAIN_BATCH_MAX_RECORD_IDS: STUB_CAP };
