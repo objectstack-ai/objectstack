@@ -23,7 +23,7 @@
  *    column draws no lock, and the trigger says the reason there too.
  *    On a package Studio customizes (objectstack#39472), the reason says an
  *    edit is saved as this environment's customization.
- *  - **The list.** The packages Studio can open (`fetchPackages`), kernel ones
+ *  - **The list.** The packages Studio can open (`fetchPackageSummaries`), kernel ones
  *    left out (ADR-0016 §3.8), a `<base>.custom` pair folded under its base
  *    (ADR-0146 D3). A search field filters it. Picking a package opens that
  *    package (item 3: its 概览 Overview); re-picking the open one does nothing.
@@ -55,7 +55,8 @@ import { AppMark, type AppMarkApp } from '../../layout/AppMark.js';
 import { navItemLabelText } from '../metadata-admin/previews/navItemLabel.js';
 import { t, tFormat } from '../metadata-admin/i18n.js';
 import { CreatePackageDialog } from '../metadata-admin/PackagesPage.js';
-import { fetchPackages, type PkgEntry } from './packages-io.js';
+import { type PkgEntry } from './packages-io.js';
+import { fetchPackageSummaries } from './packageSummaryRead.js';
 import { foldCustomizationPairs } from './StudioRailCustomizations.js';
 import { useCustomizeDoorWalled } from './customizeOverride.js';
 import { PACKAGE_LIST_TOAST_ID } from './PackageSwitcher.js';
@@ -173,7 +174,7 @@ export function StudioPackageSwitcher({
   React.useEffect(() => {
     let cancelled = false;
     const load = () => {
-      fetchPackages()
+      fetchPackageSummaries()
         .then((list) => {
           if (!cancelled) setPkgs(list);
         })

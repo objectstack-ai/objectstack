@@ -310,6 +310,19 @@ function bootSchemaSyncSkipped(engine: IDataEngine): boolean {
 }
 
 /**
+ * Whether the engine's boot schema sync already covered `objectName`, so
+ * asking the driver again would only repeat its reads. `ObjectQLPlugin.init()`
+ * publishes the answer on the engine instance beside `skipSchemaSync`
+ * (`schemaSyncCovers`; `@objectstack/objectql`'s `schema-sync-coverage.ts`
+ * says when it is yes), read with the same optional-probe posture: an engine
+ * nothing published it on covers nothing.
+ */
+function bootSchemaSyncCovered(engine: IDataEngine, objectName: string): boolean {
+  const { schemaSyncCovers } = engine as unknown as { schemaSyncCovers?: (name: string) => unknown };
+  return typeof schemaSyncCovers === 'function' && schemaSyncCovers(objectName) === true;
+}
+
+/**
  * [#22984] The ONE line `provisionSystemTables` prints when that flag is set —
  * at `info`, see "Why the flag skips this provisioning" on that method.
  */
@@ -1026,6 +1039,16 @@ export class AuditPlugin implements Plugin {
    * and a no-op for objects whose table already exists. Per-object failures are
    * isolated so one bad object can't block the rest.
    *
+   * ## What is not asked again
+   *
+   * A no-op is not free: on a remote driver it is three sequential round trips
+   * per object. An object the engine's own boot sync covered in this boot
+   * (`bootSchemaSyncCovered`) is therefore not synced again. What this loop is
+   * left with is what that sync missed: an object registered or extended after
+   * it, one a later datasource took over, and one whose DDL was refused, which
+   * is tried once more and reported below if it is refused again. A covered
+   * object is still in the placement report: its table exists in that store.
+   *
    * ## Why a failed provision is an `error` (#22913)
    *
    * When an object's DDL throws here, the boot still completes and the
@@ -1123,7 +1146,7 @@ export class AuditPlugin implements Plugin {
     const offDefault: string[] = [];
     for (const obj of objects) {
       try {
-        await sync.call(engine, obj.name);
+        if (!bootSchemaSyncCovered(engine, obj.name)) await sync.call(engine, obj.name);
       } catch (err) {
         // A DURABILITY degradation, so `error` (AGENTS.md "Degradation log
         // levels"; see "Why a failed provision is an `error`" above). Once per

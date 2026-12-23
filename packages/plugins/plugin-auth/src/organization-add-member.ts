@@ -72,6 +72,7 @@
 
 import { inProcessSessionReadInput } from '@objectstack/types';
 import { mapAuthApiError, type EndpointResult } from './admin-user-endpoints.js';
+import { addMemberInTurn } from './create-recorded-first.js';
 import { readJsonRequestBody } from './request-json-body.js';
 
 /** Minimal better-auth server-api surface this route drives. */
@@ -188,7 +189,10 @@ export async function runOrganizationAddMember(
     // takes the same input a `getSession` reader does (better-auth's
     // `getSessionFromCtx` spreads the call's `query` into that read). A cookie
     // request does not renew here; a bearer-only one does, as before.
-    const member = await authApi.addMember({
+    // Calls for one user take turns, so one that arrives with another is
+    // answered by the vendor's check (`create-recorded-first.ts`).
+    const api = authApi as AddMemberCapableApi;
+    const member = await addMemberInTurn(userId, () => api.addMember({
       body: {
         userId,
         role,
@@ -196,7 +200,7 @@ export async function runOrganizationAddMember(
         ...(teamId ? { teamId } : {}),
       },
       ...inProcessSessionReadInput(request.headers),
-    });
+    }));
     return { status: 200, body: { success: true, data: { member: member ?? null } } };
   } catch (error) {
     // The vendor's own verdicts, forwarded verbatim — NO_ACTIVE_ORGANIZATION,

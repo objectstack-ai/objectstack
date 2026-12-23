@@ -57,6 +57,7 @@ import {
   newConditionId,
   quickFilterFamily,
   readViewConditions,
+  placeCondition,
   relationPathOf,
   removeCondition,
   seedValueFor,
@@ -110,7 +111,8 @@ export function describeConditionValue(
   if (family === 'boolean') {
     text = list.map((v) => (v === true || v === 'true' ? t('listConditions.filter.yes') : t('listConditions.filter.no'))).join(joiner);
   } else if (operator === 'between') {
-    text = list.map(shown).join(' – ');
+    // A bound not filled in yet is named as missing, so 「Dec 1 – …」 never reads as a range in force.
+    text = list.map((v) => (v === '' ? '…' : shown(v))).join(' – ');
   } else if (family === 'option') {
     text = list.map((v) => optionLabel(field, v)).join(joiner);
   } else if (family === 'lookup' && field && nameOf) {
@@ -120,7 +122,7 @@ export function describeConditionValue(
   }
   // 「is any of」 is what a value list means on its own; every other operator is
   // named, and with no value it is the operator alone, never one with a trailing space.
-  if (operator === 'in' || (operator === 'equals' && (family === 'option' || family === 'boolean'))) return text;
+  if (operator === 'in' || (operator === 'equals' && (family === 'option' || family === 'boolean'))) return text || opLabel;
   return text ? `${opLabel} ${text}` : opLabel;
 }
 
@@ -380,6 +382,8 @@ export interface FilterPanelProps {
   renderAdvanced: () => React.ReactNode;
   /** Open on this row's values instead of the field list. */
   conditionId?: string;
+  /** Every edit of a row, unfinished ones too, which `onChange` never carries. */
+  onRowEdit?: (row: FilterBuilderRow) => void;
   /**
    * The field list's footer opens the advanced panel (the default). `false`
    * (the phone's panel, objectstack#35884, which does not edit advanced
@@ -398,6 +402,7 @@ export function FilterPanel({
   onChange,
   renderAdvanced,
   conditionId,
+  onRowEdit,
   advancedOffered = true,
   testId = 'filter-panel',
 }: FilterPanelProps) {
@@ -413,6 +418,7 @@ export function FilterPanel({
   // they filter: an unfinished row is held here, never handed to the host.
   const commit = (row: FilterBuilderRow) => {
     setStep({ kind: 'values', row });
+    onRowEdit?.(row);
     const held = rows.some((c) => c.id === row.id);
     if (isQuickRowApplied(row)) onChange(upsertCondition(value, row));
     else if (held) onChange(removeCondition(value, row.id));
@@ -668,6 +674,17 @@ export function ConditionChipRow({
   const { t } = useListConditionTranslation();
   const locale = useDisplayLocale();
   const [openChip, setOpenChip] = React.useState<string | null>(null);
+  // The row being edited in its chip's open panel, and its place in the group.
+  // Half a range filters nothing, so the panel takes the row out of the group;
+  // the chip the panel hangs from stays until the panel closes, else it would
+  // take the panel with it before the second bound (objectstack#43786). Its
+  // field is kept too: a host offers a hidden field only while the group names
+  // it, so the field leaves `filterFields` with the row.
+  const [edited, setEdited] = React.useState<{ row: FilterBuilderRow; at: number; field?: ConditionField } | null>(null);
+  const openPanel = (key: string | null) => {
+    setOpenChip(key);
+    setEdited(null);
+  };
 
   // Keyed on the names, not on the array the host may rebuild every render.
   const hostDrawnKey = (hostDrawnFields ?? []).join('\u0000');
@@ -675,7 +692,14 @@ export function ConditionChipRow({
     const hostDrawn = new Set(hostDrawnKey ? hostDrawnKey.split('\u0000') : []);
     return readViewConditions(viewFilter).filter((chip) => !(chip.field && hostDrawn.has(chip.field)));
   }, [viewFilter, hostDrawnKey]);
-  const appliedRows = (filters.conditions ?? []).filter(isQuickRowApplied);
+  const rows = filters.conditions ?? [];
+  const appliedRows = rows.filter(isQuickRowApplied);
+  const unfinished = edited && edited.row.id === openChip && !rows.some((c) => c.id === edited.row.id) ? edited : null;
+  const chipRows = unfinished
+    ? (placeCondition(filters, unfinished.row, unfinished.at).conditions ?? []).filter((c) => c === unfinished.row || isQuickRowApplied(c))
+    : appliedRows;
+  const heldField = unfinished?.field;
+  const rowFields = heldField && !filterFields.some((f) => f.value === heldField.value) ? [...filterFields, heldField] : filterFields;
   const namedConditions = [
     ...viewChips.flatMap((chip) => (chip.anyOf ? chip.anyOf : [chip])),
     ...appliedRows,
@@ -684,7 +708,7 @@ export function ConditionChipRow({
   const relatedFieldOf = useRelatedConditionFields(dataSource, filterFields, namedConditions);
   const independent = chipsAreIndependent(filters);
   // Nothing to show and nothing to offer: the row the host reserves stays empty.
-  if (!renderSortPanel && !filterOffered && !end && !trailing && sort.length === 0 && viewChips.length === 0 && appliedRows.length === 0) {
+  if (!renderSortPanel && !filterOffered && !end && !trailing && sort.length === 0 && viewChips.length === 0 && chipRows.length === 0) {
     return null;
   }
 
@@ -697,16 +721,25 @@ export function ConditionChipRow({
     : t('listConditions.chips.sort');
 
   const filterPopover = (key: string, trigger: React.ReactNode, conditionId?: string) => (
-    <Popover key={key} open={openChip === key} onOpenChange={(open) => setOpenChip(open ? key : null)}>
+    <Popover key={key} open={openChip === key} onOpenChange={(open) => openPanel(open ? key : null)}>
       <PopoverTrigger asChild>{trigger}</PopoverTrigger>
       <PopoverContent align="start" className={POPOVER_CLASS} data-testid={`condition-popover-${key}`}>
         <FilterPanel
-          fields={filterFields}
+          fields={conditionId ? rowFields : filterFields}
           shownFields={shownFields}
           value={filters}
-          onChange={onFiltersChange}
+          // A row finished again goes back to its own place, not to the end.
+          onChange={(next) => {
+            const back = unfinished && next.conditions?.find((c) => c.id === unfinished.row.id);
+            onFiltersChange(back ? placeCondition(next, back, unfinished.at) : next);
+          }}
           renderAdvanced={renderAdvanced}
           conditionId={conditionId}
+          onRowEdit={conditionId ? (row) => setEdited({
+            row,
+            at: unfinished?.at ?? rows.findIndex((c) => c.id === row.id),
+            field: fieldOf(rowFields, row.field),
+          }) : undefined}
           // The add-a-filter panel is the list's Filter panel (it was the
           // bar's Filter popover before objectstack#35878): its own id.
           testId={key === 'add' ? undefined : `condition-panel-${key}`}
@@ -733,7 +766,7 @@ export function ConditionChipRow({
           it is the dashed 「Sort」 button, which opens the sort panel; the
           chip opens every level at once (objectstack#35876). */}
       {renderSortPanel && (
-        <Popover open={openChip === 'sort'} onOpenChange={(open) => setOpenChip(open ? 'sort' : null)}>
+        <Popover open={openChip === 'sort'} onOpenChange={(open) => openPanel(open ? 'sort' : null)}>
           <PopoverTrigger asChild>
             {sort.length > 0 ? (
               <button
@@ -799,13 +832,13 @@ export function ConditionChipRow({
       })}
 
       {independent
-        ? appliedRows.map((row) => {
-            const field = fieldOf(filterFields, row.field);
+        ? chipRows.map((row) => {
+            const field = fieldOf(rowFields, row.field);
             const text = chipText(field, row.field, row.operator, row.value, t, nameOf, locale);
             return (
               <span
                 key={row.id}
-                className={cn(CHIP_CLASS, 'bg-background text-foreground')}
+                className={cn(CHIP_CLASS, row === unfinished?.row ? 'border-dashed text-muted-foreground' : 'bg-background text-foreground')}
                 data-testid={`filter-chip-${row.field}`}
               >
                 {filterPopover(
@@ -818,7 +851,10 @@ export function ConditionChipRow({
                 <button
                   type="button"
                   className="ml-0.5 rounded-full text-muted-foreground hover:text-foreground"
-                  onClick={() => onFiltersChange(removeCondition(filters, row.id))}
+                  onClick={() => {
+                    if (row === unfinished?.row) openPanel(null);
+                    else onFiltersChange(removeCondition(filters, row.id));
+                  }}
                   aria-label={t('listConditions.chips.remove', { label: text })}
                   data-testid={`filter-chip-remove-${row.field}`}
                 >
@@ -855,7 +891,7 @@ export function ConditionChipRow({
           field list. */}
       {filterOffered && filterPopover(
         'add',
-        appliedRows.length === 0 ? (
+        chipRows.length === 0 ? (
           <button
             type="button"
             className={EMPTY_BUTTON_CLASS}

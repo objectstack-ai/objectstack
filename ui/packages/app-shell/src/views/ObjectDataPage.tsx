@@ -36,7 +36,7 @@ import * as React from 'react';
 import { Link, useParams, useNavigate, useSearchParams, useLocation } from 'react-router-dom';
 import { ListView, conditionCandidatesOf, conditionOptionsOf, useLookupValueNames } from '@object-ui/plugin-list';
 import { relatedCreateSeedOf } from '@object-ui/plugin-detail/core';
-import { useNavigationOverlay, useRowPredicate, useSpecUiRenderSchemas } from '@object-ui/react';
+import { useNavigationOverlay, useRowPredicate, useSpecUiRenderSchemasWhen } from '@object-ui/react';
 import {
   Button,
   Empty,
@@ -50,7 +50,7 @@ import {
   ObjectIconTile,
   RecordTopBarButton,
 } from '@object-ui/components';
-import { Database, Lock, MessageCircle, MoreHorizontal, Plus, RotateCcw, Save, X } from 'lucide-react';
+import { Database, Lock, MoreHorizontal, Plus, RotateCcw, Save, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { formatMetadataError } from '@object-ui/data-objectstack';
 import { useObjectTranslation, useObjectLabel } from '@object-ui/i18n';
@@ -64,6 +64,7 @@ import {
   parseUserFilterParams,
   applyUserFilterParams,
   parseListStateParams,
+  listUrlNeedsSchemas,
   applyListStateParams,
   LIST_FILTER_PARAM,
   type ListStatePatch,
@@ -85,8 +86,10 @@ import {
   defaultGalleryFromObject,
 } from './InterfaceListPage.js';
 import { RecordDetailView } from './RecordDetailView.js';
+import { AssistantIcon } from '../layout/assistantIcon.js';
 import { useChatDockControl } from '../layout/chatDockControl.js';
 import { OpenInSidePanelButton } from './objectViewOpenAsPage.js';
+import { useRecordFormOpener } from './useRecordFormOpener.js';
 import { listOriginOf, listShownRowsOf, type ListShownRows } from './objectViewRecordNavigation.js';
 import { usePhoneViewport } from '../hooks/usePhoneViewport.js';
 import { RECORD_PAGE_PUSHED_STATE } from './recordPagePush.js';
@@ -110,6 +113,7 @@ import { mayManageViews } from './objectViewViewSharing.js';
 import { servedObjectLabel, servedObjectPluralLabel } from '../hooks/servedObjectLabel.js';
 import type { RowCrudPredicates } from '../utils/crudAffordances.js';
 import { servesRecordRead } from '../utils/recordReadServed.js';
+import type { RecordFormOpenOptions } from '../utils/recordFormNavigation.js';
 import { RECORD_PREVIEW_DEFAULT_WIDTH, RECORD_PREVIEW_WIDTH_KEY } from './recordDrawerContext.js';
 import {
   RECORD_FORM_LINK_PARAM,
@@ -345,8 +349,9 @@ export function ObjectDataPage({ dataSource, objects }: any) {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   // The spec schemas the list state a URL carries is judged by, loaded on
-  // demand (#40029): a cold first visit suspends until they have loaded.
-  const listUrlSchemas = useSpecUiRenderSchemas();
+  // demand (#40029): only an address that carries a filter, sort or grouping
+  // waits for them (objectstack#42813).
+  const listUrlSchemas = useSpecUiRenderSchemasWhen(listUrlNeedsSchemas(searchParams));
   const perms = usePermissions();
   const { can } = perms;
   const { canRead } = useFieldPermissions(objectName ?? '');
@@ -629,6 +634,7 @@ export function ObjectDataPage({ dataSource, objects }: any) {
   // the server does not read one record of (`servesRecordRead`, a list-only
   // object) has no record surface: its rows open nothing.
   const recordServed = servesRecordRead(objectName, perms);
+  const openRecordForm = useRecordFormOpener();
   const phone = usePhoneViewport();
   const recordUrl = React.useCallback(
     (id: string | number) =>
@@ -1266,7 +1272,7 @@ export function ObjectDataPage({ dataSource, objects }: any) {
               onClick={openDrawerRecordWithAssistant}
               data-testid="record-pane-open-assistant"
             >
-              <MessageCircle className="h-3.5 w-3.5" />
+              <AssistantIcon className="h-3.5 w-3.5" />
             </RecordTopBarButton>
           ) : undefined}
           title={servedObjectLabel(objectDef, language, objectLabel)}
@@ -1278,7 +1284,15 @@ export function ObjectDataPage({ dataSource, objects }: any) {
               embedded
               dataSource={dataSource}
               objects={objects}
-              onEdit={() => {}}
+              // objectstack#43732 — the drawer's Edit opens the record form
+              // over the drawer. A record opened inside it may be another
+              // object's.
+              onEdit={(rec: any, recordObject?: string, options?: RecordFormOpenOptions) => {
+                const target = !recordObject || recordObject === objectDef.name
+                  ? objectDef
+                  : (objects || []).find((o: any) => o?.name === recordObject);
+                if (target && rec?.id != null) openRecordForm?.(target, rec.id, options);
+              }}
             />
           )}
         </NavigationOverlay>

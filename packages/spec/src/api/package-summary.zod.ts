@@ -1,22 +1,26 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { z } from 'zod';
+import { MetadataTypeSchema } from '../kernel/metadata-plugin.zod';
 import { lazySchema } from '../shared/lazy-schema';
 
 /**
  * ## `GET /api/v1/packages/summary` — the package list, slim (#42129)
  *
  * The full list (`GET /api/v1/packages`) carries every installed package's
- * whole manifest: 605 KB on a hosted tenant. The console's app → Studio
- * entries and a shared list view's "save to this view" offer read five
- * members of each row: the package id, its name, scope and namespace, and the
- * server's `writable` verdict. This read answers exactly those, so a page
- * load that only needs to know whether to draw an entry downloads a few KB.
+ * whole manifest: 605 KB on a hosted tenant, over 4 MB on one with a large
+ * app. The console's app → Studio entries, the Studio surface, its lists and
+ * item pages, and the Setup pages that name a package read seven members of
+ * each row: the package id, its name, scope, namespace and version, the
+ * server's `writable` verdict, and the types a package that restricts them
+ * takes (`admittedTypes`). This read answers exactly those, so a page that
+ * needs no manifest whole downloads a few KB.
  *
  * ## The rows
  *
  * Each row is the full list's row PROJECTED: the same nesting (`manifest`
- * beside the door's computed `writable`), with only the members above kept.
+ * beside the door's computed `writable` and `admittedTypes`), with only the
+ * members above kept.
  * A reader of the full list reads a summary row with the same code, and the
  * full list stays the one place every other member is read. Every package
  * the full list carries is here, the kernel packages (scope `system` /
@@ -64,6 +68,10 @@ export const PackageSummaryManifestSchema = lazySchema(() => z.object({
     'The manifest\'s declared object-name namespace. Absent when the manifest declares none (a reader derives '
     + 'it from the id, as the kernel does).',
   ),
+  version: z.string().optional().describe(
+    'The version the package\'s manifest declares, as stored: what a customization of a read-only package '
+    + 'records as the version it was made on. Absent when the manifest carries none.',
+  ),
 }).strict().describe('The manifest members of one package the summary read keeps.'));
 
 /** One row of {@link ListPackageSummariesResponseSchema}. */
@@ -73,16 +81,22 @@ export const PackageSummarySchema = lazySchema(() => z.object({
     'The server\'s writability verdict for the package: the value the full list serves on the same row, from '
     + 'the predicate the write doors enforce.',
   ),
+  admittedTypes: z.array(MetadataTypeSchema).optional().describe(
+    'The metadata types this package takes, the value the full list serves on the same row: present only on a '
+    + 'package that restricts them (the organization customization package). Absent, the package restricts no type.',
+  ),
 }).strict().describe('One installed package, projected onto the members the summary read keeps.'));
 
 /** `GET /api/v1/packages/summary` — the answer (`data` of the envelope). */
 export const ListPackageSummariesResponseSchema = lazySchema(() => z.object({
   packages: z.array(PackageSummarySchema).describe(
     'Every installed package the full list `GET /api/v1/packages` carries, in its order, each projected onto '
-    + 'its id, name, scope, namespace and writable verdict. Kernel packages included.',
+    + 'its id, name, scope, namespace and version, the writable verdict, and the types it takes where it '
+    + 'restricts them. Kernel packages included.',
   ),
 }).strict().describe(
-  'Answer of `GET /api/v1/packages/summary`: the installed-package list slimmed to what an entry gate reads. '
+  'Answer of `GET /api/v1/packages/summary`: the installed-package list slimmed to what a page that needs no '
+  + 'whole manifest reads. '
   + 'Served with `Cache-Control: private, no-cache` and a weak `ETag` hashed from this answer; a matching '
   + '`If-None-Match` is answered `304` with no body.',
 ));

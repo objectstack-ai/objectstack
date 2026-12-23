@@ -188,6 +188,10 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       error: {
         label: "Fehler"
       },
+      record_change_chain: {
+        label: "Kette der Datensatzänderungen",
+        help: "Wie viele durch Datensatzänderungen gestartete Flow-Läufe zu dieser Zustellung geführt haben, und die neuesten davon. Leer, wenn es keinen gab."
+      },
       created_at: {
         label: "Erstellt am"
       },
@@ -431,6 +435,10 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       error: {
         label: "Fehler",
         help: "Warum diese Zeile kein zugestellter Aufruf ist: der letzte Transportfehler oder — bei einer Zeile mit 0 Versuchen — warum die Zustellung nie vorbereitet werden konnte."
+      },
+      record_change_chain: {
+        label: "Kette der Datensatzänderungen",
+        help: "Wie viele durch Datensatzänderungen gestartete Flow-Läufe zu dieser Zustellung geführt haben, und die neuesten davon. Leer, wenn es keinen gab."
       },
       created_at: {
         label: "Erstellt am"

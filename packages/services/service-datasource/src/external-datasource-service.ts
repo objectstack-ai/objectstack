@@ -779,6 +779,17 @@ function toLabel(name: string): string {
     .join(' ');
 }
 
+/**
+ * The label of an import whose caller sent its own object name: that name
+ * without the landing package's prefix, which is an address and not a display
+ * name. A name that carries no such prefix (`sys_*`, or no namespace) is
+ * labelled whole, and so is one that is nothing but the prefix.
+ */
+function labelForOverride(name: string, namespace: string | undefined): string {
+  const prefix = namespace ? `${namespace}_` : '';
+  return (name.startsWith(prefix) && toLabel(name.slice(prefix.length))) || toLabel(name);
+}
+
 export class ExternalDatasourceService implements IExternalDatasourceService {
   constructor(private readonly config: ExternalDatasourceServiceConfig) {}
 
@@ -1350,7 +1361,8 @@ export class ExternalDatasourceService implements IExternalDatasourceService {
     const definition: Record<string, unknown> = {
       ...draft.definition,
       name,
-      label: toLabel(name),
+      // The draft's own label, unless the caller asked for another name.
+      ...(name === draft.name ? {} : { label: labelForOverride(name, landingNamespace.namespace) }),
       external,
     };
 

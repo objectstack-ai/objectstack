@@ -20,6 +20,8 @@ import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
 import { SidebarProvider } from '@object-ui/components';
 import { NavigationRenderer } from '@object-ui/layout';
 import type { NavigationItem } from '@object-ui/types';
+// First loads of the source's dynamic imports, paid here at collection (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
 
 const session = vi.hoisted(() => ({ language: 'en', defaultLocale: 'en', sourceLocale: undefined as string | undefined }));
 vi.mock('@object-ui/i18n', async (importOriginal) => ({
@@ -138,11 +140,13 @@ vi.mock('../../views/metadata-admin/useMetadata', async (importOriginal) => ({
 }));
 vi.mock('../../views/studio-design/packages-io', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  fetchListedPackageManifests: async () =>
-    new Map([['com.acme.crm', { id: 'com.acme.crm', name: 'CRM', writable: true, manifest: { version: '1.0.0' } }]]),
   ensureCustomizationPackage: async () => {
     throw new Error('not expected');
   },
+}));
+vi.mock('../../views/studio-design/packageSummaryRead', () => ({
+  fetchListedPackageSummaries: async () =>
+    new Map([['com.acme.crm', { id: 'com.acme.crm', name: 'CRM', writable: true, manifest: { version: '1.0.0' } }]]),
 }));
 vi.mock('../../utils/getIcon', () => ({ getIcon: () => () => null }));
 

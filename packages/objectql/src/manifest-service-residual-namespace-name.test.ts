@@ -183,13 +183,9 @@ describe.each(RESIDUAL_TYPES)('%s — a residual item under a name another packa
   it('CONTROL — the same residual in a stack of ANOTHER namespace is not judged by the namespace rule', async () => {
     const { register } = await withAlphaHolding(type);
     const err = await register(stack('hr', [betaOf('hr')], residualOf(type)));
-    if (type === 'tool') {
-      // A tool holds one name per deployment since #31661 (phase 1's
-      // one-holder list), so phase 1 refuses it on its own terms, in every
-      // namespace; the namespace rule still does not judge it.
-      expect(err?.message).toMatch(/^Bare-name conflict:/);
-      return;
-    }
+    // Nor by phase 1's bare-name rule, which also covers a tool: that type has
+    // narrowed to the namespace, and the residual is judged in its stack's
+    // (`manifest-service-residual-bare-name.test.ts`).
     expect(err?.message).toBeUndefined();
   });
 });

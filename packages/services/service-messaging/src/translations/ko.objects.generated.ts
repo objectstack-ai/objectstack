@@ -188,6 +188,10 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       error: {
         label: "오류"
       },
+      record_change_chain: {
+        label: "레코드 변경 체인",
+        help: "레코드 변경으로 시작된 플로 실행이 몇 번 이어져 이 전송에 이르렀는지와 그중 가장 최근의 플로입니다. 그런 실행이 없으면 비어 있습니다."
+      },
       created_at: {
         label: "생성 일시"
       },
@@ -431,6 +435,10 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       error: {
         label: "오류",
         help: "이 행이 전송 완료된 호출이 아닌 이유입니다. 마지막 전송 오류이거나, 시도 횟수가 0인 행이라면 전송을 준비하지 못한 이유입니다."
+      },
+      record_change_chain: {
+        label: "레코드 변경 체인",
+        help: "레코드 변경으로 시작된 플로 실행이 몇 번 이어져 이 전송에 이르렀는지와 그중 가장 최근의 플로입니다. 그런 실행이 없으면 비어 있습니다."
       },
       created_at: {
         label: "생성 일시"

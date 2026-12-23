@@ -3,9 +3,12 @@
 /**
  * # Whose versions the history and rollback doors address (ADR-0150 D3/D4)
  *
- * A type stored per `(package, name)` (`PACKAGE_SLOTTED_STORE_TYPES`) keeps
- * one `sys_metadata` row per package for a name, and its versions are
- * numbered per name across those rows (`sys_metadata_history`'s unique
+ * A type these doors address by package
+ * (`PACKAGE_ADDRESSED_HISTORY_META_TYPES`, `@objectstack/spec/api`: every type
+ * stored per `(package, name)`, [#42948 ruling 7951138762] `dashboard`,
+ * `report`, `app`, `page`, `hook`, `book` and `analytics_cube`, and [#43568]
+ * `doc`) keeps one `sys_metadata` row per package for a name, and its versions
+ * are numbered per name across those rows (`sys_metadata_history`'s unique
  * `(type, name, version)`). So the name's change log interleaves every
  * holder's versions, and a version number alone does not say whose row it may
  * be restored into. `historyMetaItem` and `rollbackMetaItem` ask this module
@@ -20,7 +23,8 @@
  *    picks one (ADR-0150 D3, epic red line 2), except where the bare read
  *    serves the row-held base (#34441 cell 2): there the door addresses the
  *    base's slot, as naming the base does (#34681,
- *    `packagelessRowHeldBaseAddress`). So is a name the bare plain
+ *    `packagelessRowHeldBaseAddress`). So is, for a type stored per
+ *    `(package, name)`, a name the bare plain
  *    read refuses (ADR-0150 D5: a holder in code counts, so two packages
  *    shipping the name are two holders while only one has saved a row): the
  *    registry's resolver (`resolveItem`, the one the plain read asks) throws
@@ -63,6 +67,30 @@
  * while the name has no other slot: with two holders nothing says whose it
  * is, so it is never guessed.
  *
+ * [#42948, #34402 ruling A 7666203447, ADR-0150 D3] Beside the row slots, the
+ * bare rollback counts the holders the bare read counts
+ * ({@link refuseRollbackBesideOwnItemHolders}): a name an enabled package
+ * ships in code while another package's OWN item of it is the one stored row
+ * has one row slot and two holders. The slot alone answered that row, so the
+ * rollback wrote an earlier version over the other package's item.
+ *
+ * [#42948, #43568] The eight types outside `PACKAGE_SLOTTED_STORE_TYPES`
+ * record a version's package since they joined the list, so every older
+ * version of theirs is attributed to none: the sole-slot rule above decides
+ * those, with no back-fill (ruling 7517889498). So a version a deleted copy
+ * saved before that change still counts as the one remaining holder's.
+ *
+ * Named bare, those eight ask their row slots and never the registry's
+ * resolver: a package that ships the name in code is a holder to their
+ * rollback alone, beside another package's own item (above). The history and
+ * the diff of one stored row beside a shipper are read as before, and so are
+ * all three doors of an environment's overlay of a name two packages ship,
+ * which the bare read serves. The ruling refuses neither. A `doc` counts its
+ * row slots alone on all three doors: it is no package-scoped type (ADR-0150
+ * D1, bucket 1), so neither {@link ownItemHoldersRefusal} nor the
+ * disabled-holders judgment above judges it, and the seal refuses `403` a
+ * rollback of a package's row beside a shipper instead.
+ *
  * Every other type is not addressed by package on these doors: `?package=` is
  * refused `400 VALIDATION_ERROR` there, as `?member=` is on a type with no
  * members, never accepted and dropped (route rule 5).
@@ -75,7 +103,8 @@ import {
     type PackageScopedRefusal,
     type PackageScopedResolvableType,
 } from '@objectstack/core';
-import { PACKAGE_SLOTTED_STORE_TYPES } from '@objectstack/metadata';
+import { PACKAGE_ADDRESSED_HISTORY_META_TYPES, PACKAGE_SLOTTED_METADATA_TYPES } from '@objectstack/spec/api';
+import { ownItemHoldersRefusal } from './protocol-meta-item-face.js';
 import { packageScopedRefusalOf } from './protocol-meta-item-reads.js';
 import type { ProtocolHost } from './protocol-host.js';
 import { memberOption } from './protocol-bundle-members.js';
@@ -83,6 +112,12 @@ import { shippingPackageIds } from './protocol-environment-rows.js';
 import type { HistoryVersionOwner } from './sys-metadata-repository.js';
 import { packagelessHolderRefusal, packagelessRowHeldBaseAddress } from './protocol-save.js';
 import { metadataItemNotFoundError } from './protocol-client-failures.js';
+
+/** The types these doors address by package; `type` here is always the canonical key. */
+const ADDRESSED_TYPES: ReadonlySet<string> = new Set(PACKAGE_ADDRESSED_HISTORY_META_TYPES);
+
+/** Of those, the types whose bare request asks the registry's own judgment too ({@link refuseWhereBareReadRefuses}). */
+const REGISTRY_JUDGED_TYPES: ReadonlySet<string> = new Set(PACKAGE_SLOTTED_METADATA_TYPES);
 
 /** What {@link historySlotOf} answers for a door of a by-package type. */
 export interface HistorySlot {
@@ -130,13 +165,15 @@ function slotRefusal(
 }
 
 /**
- * `?package=` on a type these doors do not address by package: refused, as
+ * `?package=` on a type these doors do not address by package
+ * (`PACKAGE_ADDRESSED_HISTORY_META_TYPES`, wider than the types stored per
+ * `(package, name)`): refused, as
  * `?member=` is on a type with no members, never accepted and dropped. Asked
  * by both doors before any other gate, so the answer does not depend on
  * which of their early returns the type meets first.
  */
 export function refusePackageSelectorOutsideSlottedTypes(type: string, packageId: string | undefined): void {
-    if (packageId !== undefined && !PACKAGE_SLOTTED_STORE_TYPES.has(type)) throw packageSelectorRefusal(type);
+    if (packageId !== undefined && !ADDRESSED_TYPES.has(type)) throw packageSelectorRefusal(type);
 }
 
 function packageSelectorRefusal(type: string): Error {
@@ -191,18 +228,36 @@ function refuseDisabledHoldersOnlyRead(
 }
 
 /**
+ * [#42948, #34402 ruling A 7666203447, ADR-0150 D3] Throws the refusal a
+ * rollback naming no package answers beside a package's OWN stored item of a
+ * name another enabled package ships: the judgment of the read naming no
+ * package ({@link ownItemHoldersRefusal}), `409 RESOURCE_CONFLICT` naming
+ * each holder, nothing written. Returns when there is no such second holder.
+ *
+ * Every type that judgment covers is one this door addresses by package
+ * (pinned in `protocol-history-slots.test.ts`), so `?package=` names the
+ * holder whose row is restored: the refusal always has a remedy here.
+ */
+export async function refuseRollbackBesideOwnItemHolders(
+    host: Parameters<typeof ownItemHoldersRefusal>[0], type: string, name: string, member: string | undefined,
+): Promise<void> {
+    const refusal = await ownItemHoldersRefusal(host, type, name, member);
+    if (refusal) throw refusal;
+}
+
+/**
  * The row slot a history or rollback request of `(type, name)` addresses —
  * see the module header. `type` is the canonical type key and `member` the
  * resolved bundle member.
  *
- * @returns `undefined` for a type not stored per `(package, name)` named
+ * @returns `undefined` for a type these doors do not address by package named
  *   bare, and for a bare request of a name no row holds: the door answers as
  *   before. A bare request of a name one row slot holds answers that slot,
  *   `sole` and not `addressed`: the rollback and diff doors still judge each
  *   version they address against it (`isVersionOf`), the history read lists
  *   the whole log.
- * @throws a `400 VALIDATION_ERROR` for `?package=` on a type not stored per
- *   `(package, name)`.
+ * @throws a `400 VALIDATION_ERROR` for `?package=` on a type these doors do
+ *   not address by package.
  * [#34681, epic ruling 6781691009] A bare request of a name whose rows at the
  * member the read naming no package serves at the row-held base
  * ({@link packagelessRowHeldBaseAddress}) addresses that base's slot, as the
@@ -214,7 +269,8 @@ function refuseDisabledHoldersOnlyRead(
  *   any refusal below.
  * @throws {PackageScopedNameRefusedError} `ambiguous-in-environment` for a
  *   bare request of a name two or more row slots hold (other than a row-held
- *   base's, above), or the bare plain read's own refusal; `not-held-by-qualifier` for a package that neither
+ *   base's, above), or, for a type stored per `(package, name)`, the bare
+ *   plain read's own refusal; `not-held-by-qualifier` for a package that neither
  *   holds a row of the name nor ships it, while any slot holds one (the
  *   package-less row included, which such a package never addresses).
  */
@@ -236,7 +292,7 @@ export async function historySlotOf(
 ): Promise<HistorySlot | undefined> {
     const { type, name, member, packageId } = request;
     refusePackageSelectorOutsideSlottedTypes(type, packageId);
-    if (!PACKAGE_SLOTTED_STORE_TYPES.has(type)) return undefined;
+    if (!ADDRESSED_TYPES.has(type)) return undefined;
     const slots = await rowSlotsOf(host, type, name, member);
     if (packageId === undefined) {
         if (request.read === true) refuseDisabledHoldersOnlyRead(host, type, name, member, slots);
@@ -245,7 +301,7 @@ export async function historySlotOf(
             if (base !== undefined) return historySlotOf(host, { ...request, packageId: base });
             throw slotRefusal(type, name, 'ambiguous-in-environment', null, slots);
         }
-        refuseWhereBareReadRefuses(host, type, name, member);
+        if (REGISTRY_JUDGED_TYPES.has(type)) refuseWhereBareReadRefuses(host, type, name, member);
         if (slots.length === 0) return undefined;
         return { owner: { packageId: slots[0] ?? null, sole: true }, addressed: false, held: true };
     }

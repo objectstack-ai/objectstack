@@ -557,6 +557,21 @@
       "pinned": 1
     },
     {
+      "file": "packages/metadata-protocol/src/protocol-save-judge.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/protocol-save-judge.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/protocol-save-judge.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/metadata-protocol/src/protocol-stored-form-k4-flattened.test.ts",
       "verb": "delete",
       "pinned": 1
@@ -3512,6 +3527,21 @@
       "pinned": 1
     },
     {
+      "file": "packages/metadata-protocol/src/webhook-completeness-diagnostics.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/webhook-completeness-diagnostics.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/webhook-completeness-diagnostics.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/metadata/src/loaders/database-loader-14037-adapter-boundary-iso.test.ts",
       "verb": "findOne",
       "pinned": 1
@@ -3569,6 +3599,11 @@
     {
       "file": "packages/objectql/src/lifecycle/lifecycle-service.sealed-expiry.test.ts",
       "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/objectql/src/manifest-service-residual-package-less-row-heal.test.ts",
+      "verb": "findOne",
       "pinned": 1
     },
     {

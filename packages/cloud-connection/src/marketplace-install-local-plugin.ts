@@ -373,6 +373,7 @@ import { ConnectionCredentialStore } from './connection-credential-store.js';
 import { readJsonRequestBody } from './request-json-body.js';
 import { unchangedAdjustmentsIn, unchangedAdjustmentsOf } from './marketplace-install-local-adjustment-record.js';
 import { InstallProgressBoard, installProgressPhasesFor, INSTALL_PROGRESS_QUERY_PARAMS } from './marketplace-install-local-progress.js';
+import { listOpenAddresses, openAddressesAtInstall, recordOpenAddresses } from './marketplace-install-local-open-addresses.js';
 import { countSeedRows, matchSeedRows, purgeSeedRows, seedDatasetOfReceiptItem, type KeptSampleRows, type PurgeSeedDataset } from './marketplace-install-local-purge.js';
 import { noSampleDataInstallError } from './marketplace-install-local-config-app-refusal.js';
 import {
@@ -467,6 +468,8 @@ import { agentBoundsInstallRefusals, agentSpecInstallRefusal, deliveredAgents, r
 // [ADR-0146 D10] The arrangement keys' install step (1c-arrangement), judged by role.
 import { installArrangementRefusals, type ArrangementInstallRegistry, type DeliveredPackageBody } from './marketplace-install-local-arrangement.js';
 import { installPairValidationRuleNameRefusals, type PairRuleInstallRegistry } from './marketplace-install-local-pair-validation-rules.js';
+// [#42515] The organization customization package, checked whole before its first write.
+import { checkOrganizationCustomizationItems, nothingWrittenSentence, organizationCheckRefusalBody } from './marketplace-install-local-organization-check.js';
 // [ADR-0146 D2, #28410] The override write gate's one rule and its item walk,
 // asked at the managed install exactly as the publish doors ask them.
 import { judgeOverrideWrite, overrideWriteIdentityOf, overrideWriteItemsOf, type OverrideWriteItem, type OverrideWriteRule } from '@objectstack/metadata-protocol';
@@ -2515,6 +2518,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             return;
         }
 
+        const loaded: Array<{ entry: InstalledEntry; unit: string[] }> = [];
         for (const entry of this.inDependencyOrder(ctx, entries)) {
             try {
                 // [#21762] ADR-0087 D1: the handshake runs "before loading a
@@ -2610,10 +2614,14 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 // marked so Setup offers the load (#39798, ruling 7591829901 D2).
                 await this.maybeHealSampleData(ctx, entry, converted);
                 ctx.logger?.info?.(`[MarketplaceInstallLocal] rehydrated ${entry.manifestId}@${entry.version}`);
+                loaded.push({ entry, unit: installedUnitPackageIds(entry.manifestId, entry.manifest) });
             } catch (err: any) {
                 ctx.logger?.error?.(`[MarketplaceInstallLocal] rehydrate failed for ${entry.manifestId}`, err instanceof Error ? err : new Error(String(err)));
             }
         }
+        // [#43415] Once every package is registered, so a route two of them
+        // declare is read with its final owner.
+        await recordOpenAddresses(ctx, this.ledger, loaded);
     };
 
     /**
@@ -4519,6 +4527,13 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             ctx.logger?.warn?.(`[MarketplaceInstallLocal] hot-register failed for ${manifestId} (will load on next restart): ${registerError}`);
         }
 
+        // [#43415] Which addresses the version just registered opens to callers
+        //     who are not signed in. A version the kernel could not load opens
+        //     none until the restart, which records them.
+        const openAddresses = await openAddressesAtInstall(
+            ctx, manifestId, hotLoadError === undefined ? installedUnitPackageIds(manifestId, manifest) : [], previousEntry,
+        );
+
         // 4. Persist on disk
         const entry: InstalledEntry = {
             packageId,
@@ -4543,6 +4558,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             ...vendorAddedSetsOf(accessAdjustments, manifestId),
             // [ADR-0168 D2] And the adjustments it left as they were, for Setup's upgrade notices.
             ...unchangedAdjustmentsOf(accessAdjustments, manifestId, previousEntry),
+            ...openAddresses.record,
         };
         try {
             this.ledger.write(entry);
@@ -4739,6 +4755,11 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 // install, with where it is accepted. Omitted when there is
                 // none, so that answer's key set is unchanged.
                 ...(pendingSuggestions.length > 0 ? { pendingSuggestions } : {}),
+                // [#43415] Each address the package opens to callers who are not
+                // signed in; over an installed version, `new` marks the added
+                // ones; `null` when they could not be read. Omitted when there
+                // is none, so that answer's key set is unchanged.
+                ...openAddresses.answer,
                 translationsLoaded: seededSummary.translationsLoaded,
                 seeded: seededSummary.seeded,
                 // #6721: the RESOLVED ledger directory on THIS host — the same
@@ -4862,7 +4883,11 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             const marker = this.notLoadedMarker(e);
             if (marker) notLoaded.set(e.manifestId, marker);
         }
-        const withSampleData = await this.sampleDataInScope(c, ctx, entries.filter((e) => !notLoaded.has(e.manifestId)));
+        const loaded = entries.filter((e) => !notLoaded.has(e.manifestId));
+        const withSampleData = await this.sampleDataInScope(c, ctx, loaded);
+        const openAddresses = await listOpenAddresses(ctx, loaded.map((entry) => (
+            { entry, unit: installedUnitPackageIds(entry.manifestId, entry.manifest) }
+        )));
         return c.json({
             success: true,
             data: {
@@ -4883,6 +4908,11 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                             ? { sampleDataNotLoaded: e.sampleDataNotLoaded }
                             : {}),
                         ...(operator ? { installedBy: e.installedBy } : {}),
+                        // [#43415] The addresses the package opens now to callers
+                        // who are not signed in, to every caller like the marker:
+                        // `/openapi.json` lists the same ones. `null`: they could
+                        // not be read, now or at the install.
+                        ...(openAddresses.has(e.manifestId) ? { openAddresses: openAddresses.get(e.manifestId) } : {}),
                     };
                 }),
                 total: entries.length,
@@ -7257,18 +7287,27 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
      *  4. the ensure door answers the package, creating it when absent (its
      *     one creation path, merge question 20), its refusals answered as
      *     it states them;
-     *  5. every item through `saveMetaItem` with `mode: 'publish'` and the
-     *     package as its package — permission sets before positions.
+     *  5. THE CHECK, whole body ([#42515, ruling 7968260606]
+     *     `marketplace-install-local-organization-check.ts`): the save door is
+     *     asked about every item before one is written. Any refusal answers
+     *     one `422 INVALID_METADATA` listing every refused item and, for a
+     *     permission set, every object it grants on that is missing here
+     *     (`details.refused`); no item is written;
+     *  6. every item through `saveMetaItem` with `mode: 'publish'` and the
+     *     package as its package — permission sets before positions — stating
+     *     the objects the platform's own sets grant on here
+     *     (`inheritedGrantObjects`), as the check did.
      *
      * The install writes the package's items; it deletes none — an item the
      * package already holds that the body does not carry stays (merge
-     * question 22). A write the save door refuses answers failure, naming the
-     * item, with the save's own code and status, and ⛔ the package is never
-     * deleted, created by this install or not: it is never uninstalled (merge
-     * question 21), and an empty package is the ensure door's own state. The
-     * answer lists what was written (it stays published) and what was not.
-     * Nothing is registered as code, ledgered or rehydrated at boot, and no
-     * install disables it. Seed `data` is not loaded.
+     * question 22). ⛔ The package is never deleted, created by this install
+     * or not: it is never uninstalled (merge question 21), and an empty
+     * package is the ensure door's own state. A write that fails after the
+     * check passed (a store failure, or something changed in between) answers
+     * failure, naming the item, with the save's own code and status, and lists
+     * what was written (it stays published) and what was not. Nothing is
+     * registered as code, ledgered or rehydrated at boot, and no install
+     * disables it. Seed `data` is not loaded.
      */
     private installOrganizationCustomization = async (
         c: any,
@@ -7355,9 +7394,33 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 `Package '${manifestId}' cannot be installed: ${message} Nothing was installed or written.`);
         }
 
-        // 5. Every item through the save door: permission sets before the
-        //    positions that may name them (both load at the same order).
+        // 5. The whole package, asked of the save door before its first write.
+        //    Permission sets before the positions that may name them (both
+        //    load at the same order), here and in the writes below.
         const items = [...plan.items].sort((a, b) => Number(a.type !== 'permission') - Number(b.type !== 'permission'));
+        let engine: unknown;
+        try { engine = ctx.getService('objectql'); } catch { /* no data engine: no catalog, so nothing extra is accepted */ }
+        const check = await checkOrganizationCustomizationItems({
+            // The slot holds the class: only it carries the two doors asked for above.
+            protocol: protocol as ObjectStackProtocolImplementation,
+            engine, packageId: manifestId, items, actor: userId, refusalText: pairDoorRefusalText,
+        });
+        if (check.outcome === 'refused') {
+            return c.json(organizationCheckRefusalBody({
+                packageId: manifestId, itemCount: items.length, refused: check.refused, packageCreated: created,
+            }), 422);
+        }
+        if (check.outcome === 'failed') {
+            const resolved = resolveThrownHttpError(check.error, 500);
+            ctx.logger.error(`[MarketplaceInstallLocal] the check of ${manifestId} before its install failed (${resolved.status} `
+                + `${resolved.code}): ${(check.error as Error | undefined)?.message ?? check.error}`);
+            return refuse(resolved.status, resolved.code,
+                `Package '${manifestId}' was not installed: its items could not be checked; the reason is in the server log. `
+                + nothingWrittenSentence(created));
+        }
+
+        // 6. Every item through the save door. A refusal here came after the
+        //    check passed: something changed in between, or the store failed.
         const written: Array<{ type: string; name: string }> = [];
         for (const [at, entry] of items.entries()) {
             try {
@@ -7367,6 +7430,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                     item: entry.item,
                     mode: 'publish',
                     packageId: manifestId,
+                    inheritedGrantObjects: check.inheritedGrantObjects,
                     ...(userId ? { actor: userId } : {}),
                 });
                 written.push({ type: entry.type, name: entry.name });

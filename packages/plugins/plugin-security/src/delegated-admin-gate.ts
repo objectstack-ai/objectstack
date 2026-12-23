@@ -1477,6 +1477,10 @@ export class DelegatedAdminGate {
    * hold the position. An unreadable catalog throws
    * (`AuthzStoreUnavailableError`) and the write is refused with it.
    *
+   * [ADR-0168 D4.7] So does an adjustment of the position that cannot be read,
+   * here, once, for every branch: which sets the position distributes is
+   * unknown, so the write is refused and each listing leaves the position out.
+   *
    * The one answer to "which sets does this position carry" for both branches:
    * the delegated walk ({@link setsBoundToPosition}) reads it too. It answers
    * the position's catalog entry beside the names, because [ADR-0150 D7] each
@@ -1484,7 +1488,7 @@ export class DelegatedAdminGate {
    */
   private async setsCarriedByPosition(
     positionName: string,
-  ): Promise<{ position: SecurityCatalogEntry; sets: PositionGrantedSet[]; unreadable: boolean } | null> {
+  ): Promise<{ position: SecurityCatalogEntry; sets: PositionGrantedSet[] } | null> {
     const catalog = this.catalog();
     if (!catalog) return null;
     const position = await catalog.resolve('position', positionName);
@@ -1493,7 +1497,12 @@ export class DelegatedAdminGate {
     // `removeSets`, then `addSets`, each with its own scope — through the one
     // function every reader calls, never the declared list alone.
     const granted = await positionGrantedSets(catalog, position);
-    return { position, sets: [...granted.sets], unreadable: granted.adjustment === 'unreadable' };
+    if (granted.adjustment === 'unreadable') {
+      throw new AuthzStoreUnavailableError(
+        `position_extension '${positionName}' (the adjustment of the position cannot be read, so which sets it distributes is unknown)`,
+      );
+    }
+    return { position, sets: [...granted.sets] };
   }
 
   /** [ADR-0090 D12] {@link organizationBoundaryFailure}, against this gate's catalog. */
@@ -2378,22 +2387,14 @@ export class DelegatedAdminGate {
    *
    * ⛔ A catalog that cannot be read is not "distributes nothing": that would
    * approve every assignment's allowlist check. The read's own loud failure
-   * (`AuthzStoreUnavailableError`) propagates, and the write is refused with it.
+   * (`AuthzStoreUnavailableError`) propagates, and the write is refused with it;
+   * so does {@link setsCarriedByPosition}'s for an adjustment it cannot read.
    */
   private async setsBoundToPosition(positionName: string): Promise<BoundSet[]> {
     const catalog = this.catalog();
     if (!catalog || !positionName) return [];
     const carried = await this.setsCarriedByPosition(positionName);
     if (!carried) return [];
-    // [ADR-0168 D4.7] An unreadable adjustment distributes no set, and "no
-    // set" is NOT "nothing outside the allowlist": the delegate's writes on
-    // the position are refused exactly as an unreadable catalog's are (the
-    // listing leaves the position out).
-    if (carried.unreadable) {
-      throw new AuthzStoreUnavailableError(
-        `position_extension '${positionName}' (the adjustment of the position cannot be read, so which sets it distributes is unknown)`,
-      );
-    }
     const out: BoundSet[] = [];
     for (const granted of carried.sets) {
       // [ADR-0150 D7, ADR-0168 D3.2] Resolved in the scope the one function

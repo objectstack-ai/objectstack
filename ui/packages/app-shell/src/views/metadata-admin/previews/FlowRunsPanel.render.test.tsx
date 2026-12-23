@@ -8,7 +8,7 @@
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
-import { FlowRunsPanel } from './FlowRunsPanel';
+import { FlowRunsPanel, fetchFlowRuns } from './FlowRunsPanel';
 
 const FAILED_RUN = {
   id: 'run_run_dfc987a9',
@@ -178,5 +178,46 @@ describe('FlowRunsPanel — why the list is empty (objectstack#34818)', () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ data: { runs: [] } }), { status: 200 })));
     render(<FlowRunsPanel flowName="xin_huiyi_tixing" published />);
     expect(await screen.findByText('No runs yet.')).toBeTruthy();
+  });
+});
+
+// Two packages may each hold a flow of one name: the bare name is then refused
+// (409), so the panel lists the runs of the package whose flow is open.
+describe('FlowRunsPanel — whose runs (objectstack#42773)', () => {
+  const PACKAGES = { data: { packages: [
+    { manifest: { id: 'com.acme.notes', namespace: 'notes' }, writable: true },
+    { manifest: { id: 'com.acme.memos', namespace: 'memos' }, writable: true },
+    { manifest: { id: 'com.acme.bare' }, writable: true },
+  ] } };
+  const stub = () => {
+    const asked: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input instanceof Request ? input.url : input);
+      if (url.endsWith('/packages/summary')) return new Response(JSON.stringify(PACKAGES), { status: 200 });
+      asked.push(url.replace(/^.*\/automation\//, ''));
+      const owner = /automation\/(notes|memos)\/shared_note\/runs/.exec(url)?.[1];
+      return owner
+        ? new Response(JSON.stringify({ data: { runs: [{ id: `run_${owner}`, status: owner === 'notes' ? 'failed' : 'completed' }] } }), { status: 200 })
+        : new Response(JSON.stringify({ error: { code: 'RESOURCE_CONFLICT' } }), { status: 409 });
+    }));
+    return asked;
+  };
+
+  it("lists the open package's own runs, and re-reads for the other package", async () => {
+    const asked = stub();
+    const { rerender } = render(<FlowRunsPanel flowName="shared_note" packageId="com.acme.notes" published />);
+    expect(await screen.findByText('Failed')).toBeTruthy();
+    rerender(<FlowRunsPanel flowName="shared_note" packageId="com.acme.memos" published />);
+    expect(await screen.findByText('Completed')).toBeTruthy();
+    expect(screen.queryByText('Failed')).toBeNull();
+    expect(asked).toEqual(['notes/shared_note/runs?limit=25', 'memos/shared_note/runs?limit=25']);
+  });
+
+  it('control: no package, a package with no namespace, or a flow named like a sub-route asks by the bare name', async () => {
+    const asked = stub();
+    expect(await fetchFlowRuns('shared_note')).toBeNull();
+    expect(await fetchFlowRuns('shared_note', undefined, 'com.acme.bare')).toBeNull();
+    expect(await fetchFlowRuns('runs', undefined, 'com.acme.notes')).toBeNull();
+    expect(asked).toEqual(['shared_note/runs?limit=25', 'shared_note/runs?limit=25', 'runs/runs?limit=25']);
   });
 });

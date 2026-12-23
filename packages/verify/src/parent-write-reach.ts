@@ -48,6 +48,38 @@
 // detail record, and the platform's `404 RECORD_NOT_FOUND` where P's own read
 // of the record returned no row. An admitted write is a contradiction.
 //
+// ## A detail that declares `ownerMayEdit`
+//
+// ADR-0055 §3 as amended (ruling 6398566164): on a detail whose
+// `sharing.controlledByParent.ownerMayEdit` is `true`, the OWNER of a record
+// (its `owner_id`) edits it with READ on the master. The key covers that one
+// write. By operation:
+//
+//   - an edit by id of a record the persona owns: the second half is "P can
+//     read M", measured as above. The edit probed is an empty update, so it
+//     moves neither the owner nor the master;
+//   - an edit of a record another principal owns, every delete (the owner's
+//     too) and every create: "P can edit M", as for a detail without the key;
+//   - not probed, with or without the key: an update that re-points the
+//     master (the gate asks edit on the new one), one that empties an
+//     optional master (edit on the one it leaves), one that moves `owner_id`
+//     (the detail's `allowTransfer`), a predicate update and an on-behalf-of
+//     write (edit on the master). The key relaxes none of them.
+//
+// An unreadable master is therefore a refusal of the owner's edit, and that
+// one write is probed under it, answered as described above; the other writes
+// there stay outside the family's reach. On an object with no owner column the
+// key names nobody, at run time and here.
+//
+// The key does not travel down a chain. A write on a detail BELOW such a
+// master asks edit at every hop, and the walk never asks who owns the master
+// record; but the empty update of that master, made by its owner, is admitted
+// on read. So for a detail under a master that declares the key, "P can edit
+// M" is that empty update AND the same question of M's own master.
+//
+// The parse refuses the two keys together, so an object that declares both is
+// `excluded` with the parse's reason.
+//
 // Which objects are in the population, and through which field, is the spec's
 // own parse of the object (`ObjectSchema`): `sharingModel:
 // 'controlled_by_parent'` and exactly one `master_detail` field (ADR-0055 §1).
@@ -91,8 +123,8 @@
 // authors from the app's own objects (registered at boot by
 // `parentWriteReachSecurity`, granted by name, ADR-0131 D3/D4 — the RLS
 // family's probe-persona path), a fourth where a detail declares
-// `writeRequiresMasterRead` (it is granted nothing on the root master, and
-// writes those details only), and one persona per position the app declares
+// `writeRequiresMasterRead` or `ownerMayEdit` (it is granted nothing on the
+// root master, and writes those details only), and one persona per position the app declares
 // (`provisionRlsPositionPersona`, whose whole capability is what the app binds
 // to the position). Each persona meets two master chains: one another
 // principal owns (so an all-records grant, not ownership, is what is
@@ -115,6 +147,7 @@
 import {
   ObjectSchema,
   controlledByParentMasterOf,
+  controlledByParentOwnerMayEdit,
   controlledByParentWriteRequiresMasterRead,
   referenceCarrierOf,
 } from '@objectstack/spec/data';
@@ -169,6 +202,19 @@ export interface ParentWriteReachCase {
    * the edit of that master. Absent otherwise.
    */
   writeRequiresMasterRead?: true;
+  /**
+   * `true` when the detail declares
+   * `sharing.controlledByParent.ownerMayEdit: true` (ADR-0055 §3 as amended):
+   * the master half of an EDIT of a record the persona owns is READ on the
+   * master; every other write's stays edit. Absent otherwise.
+   */
+  ownerMayEdit?: true;
+  /**
+   * The masters of the chain that declare `ownerMayEdit` themselves: the
+   * owner's own edit of such a master is admitted on read, so it does not by
+   * itself measure the edit a detail below it needs. Absent when none does.
+   */
+  ownerMayEditMasters?: string[];
   /** Why the declaration states no master this family can compare against. */
   excluded?: string;
   /** Why no detail under its master chain can be built from the app's metadata. */
@@ -200,8 +246,9 @@ export interface ParentWriteReachProbeResult {
   detailOwner?: ParentWriteReachOwner;
   /**
    * The conjunction: the persona holds the verb on the detail's object AND
-   * edited the master — or, for a detail that declares
-   * `writeRequiresMasterRead`, read it.
+   * edited the master — or read it, for a detail that declares
+   * `writeRequiresMasterRead` and for the edit of a record the persona owns on
+   * one that declares `ownerMayEdit`.
    */
   expected: 'allowed' | 'refused';
   /**
@@ -227,7 +274,8 @@ export interface ParentWriteReachReach {
   masters: ParentWriteReachOwner | 'none';
   /**
    * `unreadable` — the persona cannot read the master, so the detail is outside its reach (not probed) — or,
-   * for a detail that declares `writeRequiresMasterRead`, every write of it is probed and expected refused;
+   * for a detail that declares `writeRequiresMasterRead`, every write of it is probed and expected refused, and for
+   * one that declares `ownerMayEdit`, the edit of the record the persona owns, alone;
    * `none` — there is no master to read (`masters: 'none'`).
    */
   masterRead: 'readable' | 'unreadable' | 'unmeasured' | 'none';
@@ -238,11 +286,13 @@ export interface ParentWriteReachReach {
    */
   unreadableDetails?: ParentWriteReachOwner[];
   /**
-   * The measured half: an empty update of the master as the persona. Absent
-   * for a detail that declares `writeRequiresMasterRead`, whose measured half
-   * is `masterRead`.
+   * The measured half: an empty update of the master as the persona, and, for
+   * a master that declares `ownerMayEdit`, of its own master too. Absent for a
+   * detail that declares `writeRequiresMasterRead`, whose measured half is
+   * `masterRead`, and where the master is unreadable.
    */
   masterEdit?: 'editable' | 'not-editable' | 'unmeasured';
+  /** What the last of those updates answered. */
   masterAnswer?: ParentWriteReachAnswer;
   /** The detail object's effective grants for the persona (`/auth/me/permissions`). */
   grants?: Record<ParentWriteReachVerb, boolean>;
@@ -266,6 +316,12 @@ export interface ParentWriteReachObjectResult {
   hops: ParentWriteReachHop[];
   /** The rule its writes were judged by: read on the master, as {@link ParentWriteReachCase.writeRequiresMasterRead}. Absent: edit. */
   writeRequiresMasterRead?: true;
+  /**
+   * An edit of a record the persona owns was judged by read on the master, as
+   * {@link ParentWriteReachCase.ownerMayEdit}. Absent too where the object
+   * carries no owner column, so the key names nobody.
+   */
+  ownerMayEdit?: true;
   status: ParentWriteReachObjectStatus;
   reason?: string;
   reaches: ParentWriteReachReach[];
@@ -276,7 +332,7 @@ export interface ParentWriteReachPersona {
   /**
    * `master-all-records`, `detail-only`, `master-all-records-no-delete`,
    * `master-unreadable` (only where a detail declares
-   * `writeRequiresMasterRead`), or `position:<name>`.
+   * `writeRequiresMasterRead` or `ownerMayEdit`), or `position:<name>`.
    */
   name: string;
   kind: 'verifier' | 'position';
@@ -391,6 +447,7 @@ export function deriveParentWriteReachCases(config: any): ParentWriteReachCase[]
     // master and whether it is optional, on the parsed field map.
     if (controlledByParentMasterOf(own.data.fields)?.optional === true) c.optionalMaster = true;
     if (controlledByParentWriteRequiresMasterRead(own.data)) c.writeRequiresMasterRead = true;
+    if (controlledByParentOwnerMayEdit(own.data)) c.ownerMayEdit = true;
     const visited = new Set<string>([name]);
     let current = name;
     let currentParsed = own.data;
@@ -423,6 +480,7 @@ export function deriveParentWriteReachCases(config: any): ParentWriteReachCase[]
           "(ADR-0055's amendment), where it refuses by design whatever a master answers";
         break;
       }
+      if (controlledByParentOwnerMayEdit(m.data)) (c.ownerMayEditMasters ??= []).push(master);
       current = master;
       currentParsed = m.data;
     }
@@ -452,10 +510,10 @@ const VERIFIER_PERSONAS = [
 ] as const;
 /**
  * The fourth verifier persona, present only where a probed detail declares
- * `writeRequiresMasterRead`. The three above all READ every root master, so
- * for such a detail none of them would be refused by the master half; this
- * one is granted nothing on the root, so every write is expected refused, by
- * the master. It writes those details only.
+ * `writeRequiresMasterRead` or `ownerMayEdit`. The three above all READ every
+ * root master, so none of them would be refused by a master half that asks
+ * read; this one is granted nothing on the root, so every write that half
+ * judges is expected refused, by the master. It writes those details only.
  */
 const MASTER_UNREADABLE_PERSONA = {
   name: 'master-unreadable',
@@ -483,12 +541,13 @@ const OWNER_EMAIL = 'verify-parent-write-owner@objectstack.test';
  *   and a delete refused by the detail's own permission (the master's
  *   all-records grant widens which rows, never which verbs).
  * - `verify_parent_write_no_master_read` — only where a detail declares
- *   `writeRequiresMasterRead`: those details and the details above them read /
+ *   `writeRequiresMasterRead` or `ownerMayEdit`: those details and the details above them read /
  *   create / edit / delete, and nothing on the root: every write is expected
  *   refused, by the master the persona cannot read.
  *
- * Under that key `verify_parent_write_detail_only` is expected ALLOWED: it
- * reads the root. What a set is for never decides a probe's expectation; the
+ * Under `writeRequiresMasterRead`, `verify_parent_write_detail_only` is
+ * expected ALLOWED: it reads the root; under `ownerMayEdit` it is, for the
+ * edit of a record it owns. What a set is for never decides a probe's expectation; the
  * measured halves do.
  *
  * Every set also reads every record of each object a probed detail's
@@ -529,7 +588,7 @@ function parentWriteReachPermissionSets(config: any): PermissionSet[] {
       },
     } as unknown as PermissionSet;
   };
-  const byMasterRead = cases.filter((c) => c.writeRequiresMasterRead);
+  const byMasterRead = cases.filter((c) => c.writeRequiresMasterRead || c.ownerMayEdit);
   const all = { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: true };
   const modifyAll = { allowRead: true, allowEdit: true, modifyAllRecords: true };
   return [
@@ -747,9 +806,14 @@ export async function runParentWriteReachProofs(stack: VerifyStack, config: any)
     personas.push({ ...base, status: 'run', permissionSets: me.sets, token, userId, objects: me.objects });
   };
 
+  /**
+   * Is the owner's own edit of this detail judged by read on its master? The
+   * key, where the object carries the owner column it names.
+   */
+  const ownerEditsByRead = (c: ParentWriteReachCase): boolean => c.ownerMayEdit === true && hasOwnerColumn(c.object);
   // Only the cases it is probed on call for the persona that reads no root
-  // master, so a run over an app without the key is the run it always was.
-  const verifiers = cases.some((c) => c.writeRequiresMasterRead && !c.excluded && !c.notDerivable)
+  // master, so a run over an app without either key is the run it always was.
+  const verifiers = cases.some((c) => (c.writeRequiresMasterRead || ownerEditsByRead(c)) && !c.excluded && !c.notDerivable)
     ? [...VERIFIER_PERSONAS, MASTER_UNREADABLE_PERSONA]
     : VERIFIER_PERSONAS;
   for (const v of verifiers) {
@@ -824,8 +888,9 @@ export async function runParentWriteReachProofs(stack: VerifyStack, config: any)
     return made;
   }
 
-  /** The master chain, root first, every record owned by `owner`; returns the immediate master's id. */
-  async function seedChain(c: ParentWriteReachCase, owner: string): Promise<{ id?: string; reason?: string }> {
+  /** The master chain, root first, every record owned by `owner`; returns the masters' ids in hop order, the immediate one first. */
+  async function seedChain(c: ParentWriteReachCase, owner: string): Promise<{ ids?: string[]; reason?: string }> {
+    const ids: string[] = [];
     let parent: string | undefined;
     for (let i = c.hops.length - 1; i >= 0; i--) {
       const object = c.hops[i]!.master;
@@ -833,8 +898,29 @@ export async function runParentWriteReachProofs(stack: VerifyStack, config: any)
       const made = await seedRecord(object, above ? { [above.field]: parent } : {}, owner);
       if (!made.id) return { reason: `the master chain's ${object} record: ${made.reason}` };
       parent = made.id;
+      ids.unshift(made.id);
     }
-    return { id: parent };
+    return { ids };
+  }
+
+  /**
+   * Can the persona edit the master of a detail? An empty update of it, whose
+   * own write gate asks every hop above it. A master that declares
+   * `ownerMayEdit` answers its owner by read there, and the walk a write on
+   * the detail takes does not, so its own master is asked the same question,
+   * and so on up to the first master that does not declare the key.
+   */
+  async function editMaster(
+    c: ParentWriteReachCase,
+    masterIds: readonly string[],
+    token: string,
+  ): Promise<{ edit: NonNullable<ParentWriteReachReach['masterEdit']>; answer: ParentWriteReachAnswer; object: string }> {
+    for (let i = 0; ; i++) {
+      const object = c.hops[i]!.master;
+      const answer = await write(stack, token, object, 'update', { id: masterIds[i]! });
+      const edit = answer.kind === 'written' ? 'editable' : deniedFor(answer, object, 'update') ? 'not-editable' : 'unmeasured';
+      if (edit !== 'editable' || !c.ownerMayEditMasters?.includes(object)) return { edit, answer: plain(answer), object };
+    }
   }
 
   const row = async (object: string, id: string) => (await stack.rows(object, { id }))[0];
@@ -950,7 +1036,13 @@ export async function runParentWriteReachProofs(stack: VerifyStack, config: any)
   const results: ParentWriteReachObjectResult[] = [];
   for (const c of cases) {
     const byRead = c.writeRequiresMasterRead === true;
-    const ruled = { object: c.object, hops: c.hops, ...(byRead ? { writeRequiresMasterRead: true as const } : {}) };
+    const ownEditByRead = ownerEditsByRead(c);
+    const ruled = {
+      object: c.object,
+      hops: c.hops,
+      ...(byRead ? { writeRequiresMasterRead: true as const } : {}),
+      ...(ownEditByRead ? { ownerMayEdit: true as const } : {}),
+    };
     if (c.excluded) {
       results.push({ ...ruled, status: 'excluded', reason: c.excluded, reaches: [] });
       continue;
@@ -966,7 +1058,7 @@ export async function runParentWriteReachProofs(stack: VerifyStack, config: any)
     const othersChain = await seedChain(c, ownerId);
 
     for (const p of personas) {
-      if (p.name === MASTER_UNREADABLE_PERSONA.name && !byRead) continue;
+      if (p.name === MASTER_UNREADABLE_PERSONA.name && !byRead && !ownEditByRead) continue;
       const entry = p.objects?.[c.object];
       const grants: Record<ParentWriteReachVerb, boolean> = {
         edit: objectPermissionGrants(entry, GRANT.edit),
@@ -982,11 +1074,11 @@ export async function runParentWriteReachProofs(stack: VerifyStack, config: any)
           continue;
         }
         const chain = masters === 'other' ? othersChain : await seedChain(c, p.userId);
-        if (!chain.id) {
+        if (!chain.ids) {
           reach.reason = chain.reason;
           continue;
         }
-        const masterId = chain.id;
+        const masterId = chain.ids[0]!;
 
         // The measured half: can this persona read the master, and, unless the
         // detail declares that reading it is enough, edit it?
@@ -995,7 +1087,7 @@ export async function runParentWriteReachProofs(stack: VerifyStack, config: any)
           reach.reason = readFault;
           continue;
         }
-        if (!readable && !byRead) {
+        if (!readable && !byRead && !ownEditByRead) {
           reach.masterRead = 'unreadable';
           reach.reason =
             `the persona's read of ${master} returns no row: the master is outside its read reach, so its details are ` +
@@ -1004,35 +1096,44 @@ export async function runParentWriteReachProofs(stack: VerifyStack, config: any)
         }
         reach.masterRead = readable ? 'readable' : 'unreadable';
         reach.grants = grants;
-        if (!byRead) {
-          const edit = await write(stack, p.token, master, 'update', { id: masterId });
-          reach.masterAnswer = plain(edit);
-          reach.masterEdit = edit.kind === 'written' ? 'editable' : deniedFor(edit, master, 'update') ? 'not-editable' : 'unmeasured';
-          if (reach.masterEdit === 'unmeasured') {
-            reach.reason = `the empty update of ${master} answered ${edit.code ?? edit.kind}, not a write gate's verdict on it: its edit reach could not be measured`;
+        // Under a master the persona cannot read, only a write judged by that
+        // read is in the family's reach: every write under
+        // `writeRequiresMasterRead`, the owner's own edit under `ownerMayEdit`.
+        const ownEditOnly = !readable && !byRead;
+        let editedMaster = master;
+        if (!byRead && readable) {
+          const measured = await editMaster(c, chain.ids, p.token);
+          reach.masterAnswer = measured.answer;
+          reach.masterEdit = measured.edit;
+          editedMaster = measured.object;
+          if (measured.edit === 'unmeasured') {
+            reach.reason = `the empty update of ${measured.object} answered ${measured.answer.code ?? measured.answer.kind}, not a write gate's verdict on it: its edit reach could not be measured`;
             continue;
           }
         }
 
-        const expect = (verb: ParentWriteReachVerb) => {
+        const expect = (verb: ParentWriteReachVerb, detailOwner?: ParentWriteReachOwner) => {
           const holds = grants[verb];
-          const reached = byRead ? readable : reach.masterEdit === 'editable';
+          const ownersEdit = ownEditByRead && verb === 'edit' && detailOwner === 'own';
+          const reached = byRead || ownersEdit ? readable : reach.masterEdit === 'editable';
           return {
             verb,
             expected: holds && reached ? ('allowed' as const) : ('refused' as const),
             why:
               `the persona ${holds ? 'holds' : 'lacks'} ${GRANT[verb]} on ${c.object} and ` +
-              (byRead
-                ? `${reached ? 'reads' : 'cannot read'} its master ${master} (the detail declares writeRequiresMasterRead)`
-                : `${reached ? 'edited' : 'was refused an edit of'} its master ${master}`),
+              (byRead || ownersEdit
+                ? `${reached ? 'reads' : 'cannot read'} its master ${master} ` +
+                  `(${byRead ? 'the detail declares writeRequiresMasterRead' : 'it owns the record, and the detail declares ownerMayEdit'})`
+                : `${reached ? 'edited' : 'was refused an edit of'} its master ${reached ? master : editedMaster}`),
           };
         };
 
-        for (const detailOwner of detailOwnerColumn ? (['other', 'own'] as const) : (['other'] as const)) {
+        const detailOwners: readonly ParentWriteReachOwner[] = ownEditOnly ? ['own'] : detailOwnerColumn ? ['other', 'own'] : ['other'];
+        for (const detailOwner of detailOwners) {
           const d = await seedRecord(c.object, { [field]: masterId }, detailOwner === 'own' ? p.userId : ownerId);
           if (!d.id) {
-            for (const verb of ['edit', 'delete'] as const) {
-              const e = expect(verb);
+            for (const verb of ownEditOnly ? (['edit'] as const) : (['edit', 'delete'] as const)) {
+              const e = expect(verb, detailOwner);
               reach.probes.push({ verb, detailOwner, expected: e.expected, outcome: 'not-run', detail: `the detail record: ${d.reason}` });
             }
             continue;
@@ -1042,21 +1143,21 @@ export async function runParentWriteReachProofs(stack: VerifyStack, config: any)
           // for it; one it does read must meet the authorization refusal.
           const hidden = !readable && (await readAs(p.token, c.object, d.id, c.object)).readable === false;
           {
-            const e = expect('edit');
+            const e = expect('edit', detailOwner);
             const before = await row(c.object, d.id);
             const answer = await write(stack, p.token, c.object, 'update', { id: d.id });
             const after = await row(c.object, d.id);
             const stamp = before && 'updated_at' in before ? after?.updated_at !== before.updated_at : undefined;
             reach.probes.push({ verb: 'edit', detailOwner, expected: e.expected, answer: plain(answer), ...judge(c, e, answer, stamp, hidden) });
           }
-          {
-            const e = expect('delete');
+          if (!ownEditOnly) {
+            const e = expect('delete', detailOwner);
             const answer = await write(stack, p.token, c.object, 'delete', { id: d.id });
             const gone = !(await row(c.object, d.id));
             reach.probes.push({ verb: 'delete', detailOwner, expected: e.expected, answer: plain(answer), ...judge(c, e, answer, gone, hidden) });
           }
         }
-        {
+        if (!ownEditOnly) {
           const e = expect('create');
           const cc = crud.get(c.object)!;
           const ids = new Map<string, string>();
@@ -1150,7 +1251,8 @@ export function formatParentWriteReachReport(report: ParentWriteReachReport): st
   for (const r of report.results) {
     const chain =
       (r.hops.length > 0 ? ` (${r.hops.map((h) => `${h.object}.${h.field} → ${h.master}`).join(', ')})` : '') +
-      (r.writeRequiresMasterRead ? ' [writeRequiresMasterRead: judged by read on the master, not edit]' : '');
+      (r.writeRequiresMasterRead ? ' [writeRequiresMasterRead: judged by read on the master, not edit]' : '') +
+      (r.ownerMayEdit ? " [ownerMayEdit: the owner's edit judged by read on the master, every other write by edit]" : '');
     const probes = r.reaches.flatMap((x) => x.probes.map((p) => ({ ...p, persona: x.persona, masters: x.masters })));
     if (r.status === 'proven') {
       lines.push(`  ✓ ${r.object}${chain}  held on ${probes.length} write(s)`);

@@ -163,7 +163,9 @@ describe('[#32366, ruling 6812637203 Q2] a refused package-less heal retires the
  * package-slotted type already retires the row's own package slot (#33127);
  * for those only the line moves (`action` below, the CONTROL). Since #32780 a
  * `permission` row bound to a package takes that package's own slot too, so
- * `permission` reads as the CONTROL and `flow` alone keeps the bare-slot shape.
+ * `permission` reads as the CONTROL. Since #42773 so does a `flow` row of a
+ * name no package ships in the registry, unless it declares `overrides`: that
+ * row is no item of its own package's, and it alone keeps the bare-slot shape.
  *
  * The holders here are served by the metadata service only (no composite slot
  * in the registry), the shape Q2's first pin measures.
@@ -172,7 +174,7 @@ describe('[#32620, ruling 6818436831] a refused heal of a non-holder\'s row reti
     const O = 'com.acme.other';
     const item = (label: string, extra: Record<string, unknown> = {}) => ({ name: NAME, label, description: label, ...extra });
 
-    async function boot(type: string, order: readonly string[]) {
+    async function boot(type: string, order: readonly string[], extra: Record<string, unknown> = {}) {
         const registry = new SchemaRegistry({ multiTenant: false });
         registry.logLevel = 'silent' as never;
         for (const id of [O, ...order]) registry.installPackage(manifest(id), 'code');
@@ -180,7 +182,7 @@ describe('[#32620, ruling 6818436831] a refused heal of a non-holder\'s row reti
         for (const id of order) manager.registerInMemory(type as never, NAME, item(`shipped:${id}`, { _packageId: id }));
         const rows: Array<Record<string, unknown>> = [{
             id: 'row_other', type, name: NAME, organization_id: null, package_id: O, state: 'active', checksum: 'sha256:head',
-            metadata: JSON.stringify(item('row:other')),
+            metadata: JSON.stringify(item('row:other', extra)),
         }];
         const engine = engineOver(registry, rows);
         const protocol: any = new ObjectStackProtocolImplementation(engine as never, () => new Map<string, unknown>([['metadata', manager]]) as never, undefined);
@@ -206,8 +208,8 @@ describe('[#32620, ruling 6818436831] a refused heal of a non-holder\'s row reti
 
     for (const type of ['flow']) {
         for (const order of [[A, B], [B, A]] as const) {
-            it(`${type} (${order[0] === A ? 'alpha' : 'beta'} first): the non-holder's removed row leaves the bare slot; each holder's read answers its own item, the bare read is the 409 naming both holders, and the list shows the two holders only`, async () => {
-                const h = await boot(type, order);
+            it(`${type} declaring an override (${order[0] === A ? 'alpha' : 'beta'} first): the non-holder's removed row leaves the bare slot; each holder's read answers its own item, the bare read is the 409 naming both holders, and the list shows the two holders only`, async () => {
+                const h = await boot(type, order, { overrides: { package: 'com.acme.gone', basedOn: '1.0.0' } });
                 // The row is in the bare slot, and a holder's read names it as a candidate.
                 expect(h.bareEntry()).toBe('row:other');
                 expect(await h.read(A)).toEqual(['RESOURCE_CONFLICT', 409, [{ kind: 'package', packageId: O }]]);
@@ -231,7 +233,7 @@ describe('[#32620, ruling 6818436831] a refused heal of a non-holder\'s row reti
         }
     }
 
-    it.each(['action', 'permission'])('CONTROL — %s, whose bound row takes its package\'s own slot (#33127, #32780): the holders serve as before the move, and the line says that slot was retired', async (type) => {
+    it.each(['action', 'permission', 'flow'])('CONTROL — %s, whose bound row takes its package\'s own slot (#33127, #32780, #42773): the holders serve as before the move, and the line says that slot was retired', async (type) => {
         const h = await boot(type, [A, B]);
         expect(h.bareEntry()).toBeUndefined();
 

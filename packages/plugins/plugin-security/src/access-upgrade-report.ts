@@ -135,8 +135,9 @@
  *
  * ## When it runs
  *
- * At `kernel:bootstrapped`, beside the catalog reference report: every
- * definition this boot registers is in the registry by then.
+ * After the boot (`runAfterBoot`), beside the catalog reference report: every
+ * definition this boot registers is in the registry by then, and no request
+ * waits for a report.
  */
 
 import { createHash } from 'node:crypto';

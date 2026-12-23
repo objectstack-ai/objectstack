@@ -37,6 +37,10 @@ import { render, cleanup, act, screen, fireEvent, waitFor } from '@testing-libra
 import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom';
 import { MetadataClient } from '@object-ui/data-objectstack';
 import { toast } from 'sonner';
+// First loads of the source's dynamic imports, paid here at collection (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
 
 vi.mock('@object-ui/permissions', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@object-ui/permissions')>();
@@ -218,7 +222,7 @@ beforeEach(() => {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL) =>
-      String(input) === '/api/v1/packages'
+      String(input) === '/api/v1/packages/summary'
         ? json({ success: true, data: { packages: [{ manifest: { id: 'demo', name: 'Demo' }, writable: true }] } }, 200)
         : json({ data: [] }, 200),
     ),

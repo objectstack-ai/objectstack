@@ -4,8 +4,9 @@
  * `pnpm --filter @objectstack/scenarios skill-evals` — run the published
  * skills' existing eval cases (`skills/BUNDLE/evals/*.json`) through the local
  * Claude Code login, each case on a with-skill and a no-skill arm, graded by
- * the case's own `must_contain` / `must_contain_any` / `must_not_contain` (an
- * any-of group is met by any one of its tokens); a trigger case
+ * the case's own `must_contain` / `must_contain_any` / `must_not_contain` /
+ * `must_not_contain_in_code` (an any-of group is met by any one of its tokens,
+ * and an in-code token is refused in fenced code only); a trigger case
  * (`should_trigger`) runs on the with-skill arm only, graded on whether the
  * turn loaded the bundle, and is reported beside them. A devx instrument run
  * from this checkout: not a CI job, not a merge gate, not in the package's

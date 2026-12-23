@@ -535,17 +535,14 @@ describe('the calendar feed reads a view as its owner, judged on every read', ()
       expect((await feed((await link(ALICE, ORG, { view_name: view })).raw))?.body).toContain('SUMMARY:Standup');
     });
 
-    it.each([
-      ['fails', { status: 503, code: 'SERVICE_UNAVAILABLE' }],
-      ['refuses an ambiguous name', { status: 409, code: 'RESOURCE_CONFLICT' }],
-    ])('a served read that %s answers no calendar, the metadata service\'s and the object\'s own list view included', async (_what, error) => {
+    it('a served read that refuses an ambiguous name answers no calendar, the metadata service\'s and the object\'s own list view included', async () => {
       const real = servedRead!;
       const { raw } = await link(ALICE);
       const asked: string[] = [];
       servedRead = {
         getMetaItem: async (ref) => {
           asked.push(ref.type);
-          if (ref.type === 'view') throw Object.assign(new Error('no view'), error);
+          if (ref.type === 'view') throw Object.assign(new Error('no view'), { status: 409, code: 'RESOURCE_CONFLICT' });
           return { item: { name: EVENT, listViews: { calendar: CALENDAR_VIEW } } };
         },
       };
@@ -553,6 +550,39 @@ describe('the calendar feed reads a view as its owner, judged on every read', ()
       expect(new Set(asked)).toEqual(new Set(['view']));
       servedRead = real;
       expect(await feed(raw)).toBeDefined();
+    });
+
+    // [#43362] An outage is not a link that is gone: a calendar app drops a
+    // subscription that answers 404 and tries one that answers a fault again.
+    it.each<[string, string, unknown, string[]]>([
+      ['the view, by a store that says so', 'view', Object.assign(new Error('metadata store down'), { status: 503, code: 'SERVICE_UNAVAILABLE' }), ['view']],
+      ['the view, by a bare error', 'view', new Error('metadata store down'), ['view']],
+      ['the object whose own list view it is', 'object', new Error('metadata store down'), ['view', 'object']],
+    ])('a served read that fails answers the feed\'s fault, never the 404 and never another copy of the view: %s', async (_what, failing, error, read) => {
+      const { raw } = await link(ALICE);
+      const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      const asked: string[] = [];
+      servedRead = {
+        getMetaItem: async (ref) => {
+          asked.push(ref.type);
+          if (ref.type === failing) throw error;
+          return { item: ref.type === 'object' ? { name: EVENT, listViews: { calendar: CALENDAR_VIEW } } : undefined };
+        },
+      };
+      try {
+        const answer = await call('GET', CALENDAR_FEED_READ_ROUTE, { params: { token: raw } });
+        expect([answer.status, answer.body?.error?.code]).toEqual([500, 'INTERNAL_ERROR']);
+        expect(answer.headers['cache-control']).toBe('no-store');
+        expect(answer.sent).toBeUndefined();
+        expect(JSON.stringify(answer.body)).not.toContain('metadata store down');
+        expect(asked).toEqual(read);
+        // The create door says it could not be read, not that the view is no calendar.
+        expect((await create('calendar')).status).toBeGreaterThanOrEqual(500);
+      } finally {
+        servedRead = kernel.getService<CalendarFeedServedRead>('protocol');
+        logged.mockRestore();
+      }
+      expect((await call('GET', CALENDAR_FEED_READ_ROUTE, { params: { token: raw } })).status).toBe(200);
     });
   });
 
@@ -747,6 +777,21 @@ describe('the calendar feed reads a view as its owner, judged on every read', ()
       const fresh = String(reset.body?.data?.url).split('/').at(-2)!;
       expect(await feed(raw)).toBeUndefined();
       expect(await feed(fresh)).toBeDefined();
+    } finally {
+      sessionUser = undefined;
+    }
+  });
+
+  it('creates sent together make one link: the others are told of it (#42847)', async () => {
+    await ql.delete(CALENDAR_FEED_OBJECT, { where: { user_id: BOB }, multi: true, ...SYS } as never);
+    sessionUser = { id: BOB, org: ORG };
+    try {
+      const answers = await Promise.all(Array.from({ length: 6 }, () =>
+        call('POST', CALENDAR_FEED_CREATE_ROUTE, { body: { object: EVENT, view: 'calendar' } })));
+      expect(answers.map((a) => a.status).sort()).toEqual([201, 409, 409, 409, 409, 409]);
+      const rows = await ql.find(CALENDAR_FEED_OBJECT, { where: { user_id: BOB }, ...SYS } as never) as Array<{ id: string }>;
+      expect(rows).toHaveLength(1);
+      for (const told of answers.filter((a) => a.status === 409)) expect(told.body.error.details.id).toBe(rows[0].id);
     } finally {
       sessionUser = undefined;
     }

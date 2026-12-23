@@ -204,6 +204,8 @@ const EN = {
   'delete.heldConfirm': 'Remove {n} and delete',
   'delete.heldSomeRefused': 'Removed {n}. {m} could not be removed, so nothing was deleted: {reason}',
   'delete.heldLeft': 'Removed {n}, but it was kept because it is still in use: {reason} Assignments in other organizations are removed from there.',
+  'delete.heldElsewhere':
+    '{n}{more} of its assignments {n|is in another organization|are in other organizations}, and only an administrator of that organization can remove {n|it|them}. Until then it cannot be deleted.',
   'delete.heldRemovedOnly': 'Removed {n}, but it was not deleted: {reason}',
 
   'write.failed': 'Not saved: {reason}',
@@ -466,6 +468,7 @@ const ZH: Record<PositionsCopyKey, string> = {
   'delete.heldConfirm': '移除这 {n} 条并删除',
   'delete.heldSomeRefused': '已移除 {n} 条，另有 {m} 条无法移除，所以没有删除：{reason}',
   'delete.heldLeft': '已移除 {n} 条，但它仍在使用，所以保留了：{reason}其他组织里的分配要到那些组织里移除。',
+  'delete.heldElsewhere': '其中 {n}{more} 条分配在其他组织，只能由那边的管理员移除。在那之前无法删除。',
   'delete.heldRemovedOnly': '已移除 {n} 条，但没有删除成功：{reason}',
 
   'write.failed': '保存没有成功：{reason}',
@@ -558,6 +561,14 @@ export function fill(template: string, values: Record<string, string | number>):
     if (one === undefined || other === undefined) return String(values[key]);
     return Number(values[key]) === 1 ? one : other;
   });
+}
+
+/**
+ * What stands between two whole sentences of one paragraph: a space in
+ * English, nothing in Chinese, whose 「。」 already closes the sentence.
+ */
+export function sentenceGap(locale: string): string {
+  return isZhLocale(locale) ? '' : ' ';
 }
 
 /** The copy in the designer locale, and a formatter over it. */

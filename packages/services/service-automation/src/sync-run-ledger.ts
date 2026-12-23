@@ -130,6 +130,14 @@ export interface SyncRunLedger {
     /** The position the latest committed run of `scope` stored, if any. */
     lastCommitted(scope: SyncRunScope): Promise<SyncRunPosition | undefined>;
     /**
+     * Of `runIds`, the runs of `scope`: those whose record says this mapping's
+     * holder ran them, in this organization. A run closed before it said what
+     * it reads names no holder, and is not among them. Optional: under a ledger
+     * without it, a row with no `_sync_source_package` belongs to no mapping
+     * (`./sync-source-identity.ts`).
+     */
+    ownRuns?(scope: SyncRunScope, runIds: readonly string[]): Promise<ReadonlySet<string>>;
+    /**
      * Store the position the run reached. The row also takes
      * the read position over from every run of the scope that committed
      * earlier, so retention keeps the run committed last.
@@ -247,6 +255,20 @@ export class ObjectStoreSyncRunLedger implements SyncRunLedger {
             targetObject: text(row.target_object),
             position,
         };
+    }
+
+    async ownRuns(scope: SyncRunScope, runIds: readonly string[]): Promise<ReadonlySet<string>> {
+        if (runIds.length === 0) return new Set();
+        const found = await this.engine.find(SYNC_RUN_OBJECT, {
+            // `describe` writes the holder and the target in one update, so a
+            // row with a target has said its holder: an empty one is then the
+            // environment, not a run that stopped before it resolved the mapping.
+            where: { ...scopeWhere(scope), target_object: { $null: false }, id: { $in: [...runIds] } },
+            limit: runIds.length,
+            fields: ['id'],
+            context: SYSTEM_CONTEXT,
+        });
+        return new Set(rowsOf(found).map((row) => String(row.id)));
     }
 
     async commit(runId: string, scope: SyncRunScope, position: string | number): Promise<void> {

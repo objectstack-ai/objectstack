@@ -69,7 +69,7 @@ import type { ProtocolHost } from './protocol-host.js';
 import type { RuntimeAuthoringIssue } from './runtime-authoring-gate.js';
 import { clientFacingFailureText } from './protocol-client-failures.js';
 import { declinesLeftoverDocRow, type LeftoverDocRegistry, recordPackagelessDocRow, SEALED_SIBLING_TYPES } from './protocol-leftover-doc-heal.js';
-import { isOwnPackageItemRow, isOwnPackageItemType } from './protocol-own-package-item.js';
+import { isOwnPackageItemType, takesOwnPackageSlot } from './protocol-own-package-item.js';
 import { followLentEnvelope, forgetLentEnvelope, LENT_ENVELOPE_TYPES, recordDeclinedViewRow, recordLentEnvelope } from './protocol-lent-envelope-heal.js';
 // [#29985 codemod] `ObjectStackProtocolImplementation` here is `ObjectStackProtocolImplementationStatics` (imported AS the class): forwarders to its statics (#30147).
 import { ObjectStackProtocolImplementationStatics as ObjectStackProtocolImplementation } from './protocol.js';
@@ -548,7 +548,7 @@ function healSoleHolderEnvelopes(registry: EnvelopeRegistry, records: Map<string
  * served its body while every read declined it. It is not registered, as a
  * declined package-less row is not (#32568). A shipper's own row (#4624,
  * #31699 R2-B) and a shipper's pair's row (#32692) keep their registration;
- * a package's own item is no declined row ({@link isOwnPackageItemRow}).
+ * a package's own item is no declined row (`isOwnPackageItemRow`).
  */
 function declinedStrangerRow(
     host: Pick<ProtocolHost, 'declinesStoredRow' | 'engine' | 'shippedArtifactsOf'>,
@@ -1132,12 +1132,14 @@ export class ProtocolRegistryHydrationFacet {
         // id falls back to; one that binds to no holder is declined. ⛔ Only
         // the types {@link judgesRowHolder} names.
         // [#34402 ruling A, #41151] A row that is its package's OWN item of
-        // the name ({@link isOwnPackageItemRow}: a package another package
+        // the name (`isOwnPackageItemRow`: a package another package
         // ships the name beside, with no claim on that package) is judged by
         // no holder: it wears no shipper's envelope, takes its own package's
         // overlay slot below, and so never stands in a shipper's slot.
-        const ownItem = scoped && boundPackageOf(options.packageId) !== undefined
-            && isOwnPackageItemRow(host.engine, canonicalType, rowName, { package_id: options.packageId, metadata: data }, rowShippers);
+        // A FLOW no package ships takes its own package's slot too (#42773);
+        // both readings are {@link takesOwnPackageSlot}'s.
+        const ownItem = rowShippers !== undefined
+            && takesOwnPackageSlot(host.engine, canonicalType, rowName, { package_id: options.packageId, metadata: data }, rowShippers);
         const judged = scoped && !ownItem && judgesRowHolder(canonicalType);
         const pairHolder = judged
             ? pairRowEnvelopeHolder(registry, canonicalType, options.packageId, rowName, data)

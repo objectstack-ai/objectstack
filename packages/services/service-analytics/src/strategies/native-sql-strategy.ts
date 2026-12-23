@@ -54,6 +54,7 @@ import { textMatchPredicateSql, sqlDialectFor, type AnalyticsSqlDialect } from '
 // [#41875] The statement leaves in the executing dialect's identifier quote.
 import { lowerIdentifierQuotes, quoteSqlIdentifier } from '../sql-identifier-quote.js';
 import { whereContainsMembershipSql } from '../contains-membership-sql.js';
+import { whereIntegerColumnComparison } from '../integer-column-comparison-sql.js';
 import {
   readScopeJsonColumnClassResolver,
   refuseWhereJsonColumnComparison,
@@ -2608,8 +2609,9 @@ export class NativeSQLStrategy implements AnalyticsStrategy {
       // Dates can legitimately appear in an `in`/`notIn` set (e.g. a multi-day
       // KPI), so coerce each element to the column's storage form too — same
       // SQLite epoch-vs-text root cause as the scalar operators below.
-      const placeholders = values.map(v => { params.push(this.coerceTemporal(ctx, target, v)); return `$${params.length}`; }).join(', ');
-      return `${this.temporalColumn(ctx, target, rawCol)} ${operator === 'in' ? 'IN' : 'NOT IN'} (${placeholders})`;
+      const side = whereIntegerColumnComparison(ctx, target, values);
+      const placeholders = values.map(v => { params.push(this.coerceTemporal(ctx, target, v)); return side(`$${params.length}`); }).join(', ');
+      return `${side(this.temporalColumn(ctx, target, rawCol))} ${operator === 'in' ? 'IN' : 'NOT IN'} (${placeholders})`;
     }
 
     const sqlOp = opMap[operator];
@@ -2705,8 +2707,12 @@ export class NativeSQLStrategy implements AnalyticsStrategy {
     // `assessed_at >= '2025-06-18'` compares an unnormalised comparand against
     // the stored form and is always false → "No rows", even though the rows
     // exist (the confirmed time-series chart bug).
+    //
+    // [#43343] `side` casts both sides where PostgreSQL would read a fraction
+    // as the integer column's type and refuse the statement.
+    const side = whereIntegerColumnComparison(ctx, target, [values[0]]);
     params.push(this.coerceTemporal(ctx, target, values[0]));
-    return `${this.temporalColumn(ctx, target, rawCol)} ${sqlOp} $${params.length}`;
+    return `${side(this.temporalColumn(ctx, target, rawCol))} ${sqlOp} ${side(`$${params.length}`)}`;
   }
 
   private extractObjectName(cube: Cube): string {

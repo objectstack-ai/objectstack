@@ -22,6 +22,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ObjectKernel, type Plugin } from '@objectstack/core';
 import { SCHEDULED_WORK_ENV, type ScheduledWorkPolicy } from '@objectstack/types';
 import { AppPlugin } from './app-plugin.js';
+import { noteInstalledPluginId } from './installed-plugin-identity.js';
 import {
     collectPullJobsWithoutOrganization,
     judgePullJobOrganization,
@@ -109,7 +110,7 @@ describe('the boot, through AppPlugin on the real kernel', () => {
     /** Boot one app; answers what the job service held when the boot settled, and the boot's refusal if it had one. */
     async function boot(
         jobs: unknown[],
-        opts: { job?: boolean; automation?: unknown; policy?: ScheduledWorkPolicy } = {},
+        opts: { job?: boolean; automation?: unknown; policy?: ScheduledWorkPolicy; installedId?: string } = {},
     ) {
         const armed: string[] = [];
         const cancel = vi.fn(async () => undefined);
@@ -128,7 +129,9 @@ describe('the boot, through AppPlugin on the real kernel', () => {
         };
         const kernel = new ObjectKernel({ logger: { level: 'silent' }, gracefulShutdown: false, skipSystemValidation: true } as never);
         await kernel.use(services);
-        await kernel.use(new AppPlugin(bundle(jobs), undefined, opts.policy ? { scheduledWorkPolicy: opts.policy } : {}));
+        const app = new AppPlugin(bundle(jobs), undefined, opts.policy ? { scheduledWorkPolicy: opts.policy } : {});
+        if (opts.installedId) noteInstalledPluginId(app, opts.installedId);
+        await kernel.use(app);
         let refusal: unknown;
         try {
             await kernel.bootstrap();
@@ -157,6 +160,21 @@ describe('the boot, through AppPlugin on the real kernel', () => {
         const { armed, refusal } = await boot([SCOPED_PULL]);
         expect(refusal).toBeUndefined();
         expect(armed).toEqual(['orders_hourly']);
+    });
+
+    it('an installed plugin: the refusal also names it by its installed id, and the commands that let the server start', async () => {
+        process.env.OS_TENANCY_POSTURE = 'isolated';
+        const { armed, refusal } = await boot([PULL_JOB], { installedId: 'com.acme.installed' });
+        expect(refusal).toBeInstanceOf(PullJobOrganizationMissingError);
+        expect(refusal).toMatchObject({ reason: 'job_organization_missing', appId: APP_ID, jobs: [{ name: 'orders_hourly' }] });
+        const { message } = refusal as Error;
+        expect(message).toContain("'orders_hourly'");
+        expect(message).toContain('`os plugin uninstall com.acme.installed`');
+        expect(message).toContain('`os plugin disable com.acme.installed`');
+        expect(armed).toEqual([]);
+
+        const own = await boot([PULL_JOB]);
+        expect((own.refusal as Error).message).not.toContain('os plugin');
     });
 
     it('single: boots, and the undeclared job is armed as before', async () => {

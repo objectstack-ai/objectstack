@@ -79,6 +79,7 @@ import { aggregatedRowColumnClasses, aggregatedRowColumnTypes, aggregatedRowColu
 import { coerceBooleanFields } from './validation/record-validator.js';
 import { declaredColumnSet, rowsWithDeclaredColumnsOnly, withDeclaredColumnsOnly } from './declared-read-columns.js';
 import { externalPredicateWriteRefusal, isExternalDriverFloor } from './external-driver-floor.js';
+import { refuseNullWhereMultiWrite } from './null-where-multi-write.js';
 import { ENGINE_DELETE_REJECT_MESSAGE, resolveEngineDeleteDispatch } from './engine-delete-dispatch.js';
 import type { EngineDeleteDispatchInput } from './engine-delete-dispatch.js';
 import {
@@ -221,6 +222,8 @@ export class DeleteAndAggregateFacet {
     // hook, default or validation runs, so a refusal costs nothing.
     this.enforceTransactionOrigin(object, driver, 'delete', options?.context?.transaction);
 
+    // An empty condition on a `multi: true` delete is refused first — see update().
+    refuseNullWhereMultiWrite(object, 'delete', options, resolveEngineDeleteDispatch(options as EngineDeleteDispatchInput | undefined).kind);
     // Fold the `filter` alias into `where` first — same reasoning as update()
     // above (#4346): unfolded, a `multi: true` delete with `{ filter }` had no
     // predicate on its AST and emptied the table.

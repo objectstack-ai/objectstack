@@ -336,9 +336,9 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         }
       },
       remove_sso_user: {
-        label: "Remove Pending User",
-        confirmText: "Remove this person, who has not signed in yet, and cancel their invitation? If they have signed in meanwhile, or the hosting organization cannot be reached, no one is removed.",
-        successMessage: "Pending user removed"
+        label: "Retirer l’utilisateur en attente",
+        confirmText: "Retirer cette personne, qui ne s’est pas encore connectée, et annuler son invitation ? Si elle s’est connectée entre-temps, ou si l’organisation hôte est injoignable, personne n’est retiré.",
+        successMessage: "Utilisateur en attente retiré"
       },
       resend_sso_invitation: {
         label: "Renvoyer l’invitation",
@@ -1765,86 +1765,86 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_calendar_feed: {
-    label: "Calendar Subscription",
-    pluralLabel: "Calendar Subscriptions",
+    label: "Abonnement d’agenda",
+    pluralLabel: "Abonnements d’agenda",
     description: "Private calendar subscription links. Each link shows one calendar view in a calendar app, with its owner's access.",
     fields: {
       id: {
-        label: "Calendar Subscription ID"
+        label: "ID de l’abonnement d’agenda"
       },
       created_at: {
-        label: "Created At"
+        label: "Créé le"
       },
       updated_at: {
-        label: "Updated At"
+        label: "Mis à jour le"
       },
       user_id: {
-        label: "Owner",
+        label: "Propriétaire",
         help: "The person this link belongs to. The link reads with this person's access."
       },
       label: {
-        label: "Name",
+        label: "Nom",
         help: "The calendar view's name when the link was created; calendar apps show it as the calendar's name."
       },
       object_name: {
-        label: "Object",
+        label: "Objet",
         help: "The object the calendar view lists (its machine name)."
       },
       view_source: {
-        label: "View Source",
+        label: "Origine de la vue",
         help: "Whether the link serves a calendar view of the object or one of the owner's own views.",
         options: {
-          package: "Calendar view",
-          personal: "My view"
+          package: "Vue calendrier",
+          personal: "Ma vue"
         }
       },
       view_name: {
-        label: "View",
+        label: "Vue",
         help: "The calendar view the link serves: the view's name for a calendar view, the view's id for one of My views."
       },
       record_url_base: {
-        label: "Record Address",
+        label: "Adresse de l’enregistrement",
         help: "The console address each event's \"Open in the platform\" link starts from, captured when the link was made."
       },
       token_prefix: {
-        label: "Link Prefix",
+        label: "Préfixe du lien",
         help: "The start of the link's secret, to tell links apart. The rest of the secret is never stored."
       },
       token_hash: {
-        label: "Hashed Link Secret",
+        label: "Secret du lien haché",
         help: "Hash of the link's secret — never exposed to clients."
       },
       last_used_at: {
-        label: "Last Used At",
+        label: "Dernière utilisation le",
         help: "When a calendar app last read this link, recorded at most once an hour."
       }
     },
     _views: {
       mine: {
-        label: "My Calendar Subscriptions",
+        label: "Mes abonnements d’agenda",
         emptyState: {
-          title: "You have no calendar subscriptions",
-          message: "Open a calendar view and choose Subscribe to calendar to get a private link for your calendar app."
+          title: "Vous n’avez aucun abonnement d’agenda",
+          message: "Ouvrez une vue calendrier et choisissez « S’abonner au calendrier » pour obtenir un lien privé destiné à votre application d’agenda."
         }
       }
     },
     _actions: {
       reset_calendar_feed: {
-        label: "Reset Link",
-        confirmText: "Reset this calendar link? The old link stops working at once, and every calendar app subscribed with it stops updating until you subscribe again with the new link.",
+        label: "Réinitialiser le lien",
+        confirmText: "Réinitialiser ce lien d’agenda ? L’ancien lien cesse immédiatement de fonctionner, et toutes les applications d’agenda qui l’utilisent cessent de se mettre à jour jusqu’à ce que vous vous abonniez de nouveau avec le nouveau lien.",
         resultDialog: {
-          title: "New calendar link",
-          description: "Copy the new link now: it is shown only once. Anyone who has the link can see these events, so do not forward it.",
-          acknowledge: "I have copied the link",
+          title: "Nouveau lien d’agenda",
+          description: "Copiez le nouveau lien maintenant : il n’est affiché qu’une seule fois. Toute personne qui possède le lien peut voir ces événements, ne le transférez donc pas.",
+          acknowledge: "J’ai copié le lien",
           fields: {
-            url: "Calendar link"
+            url: "Lien d’agenda"
           }
         }
       },
       delete_calendar_feed: {
-        label: "Delete Link",
-        confirmText: "Delete this calendar link? Calendar apps subscribed with it stop updating at once.",
-        successMessage: "Calendar link deleted"
+        label: "Supprimer le lien",
+        confirmText: "Supprimer ce lien d’agenda ? Les applications d’agenda qui l’utilisent cessent immédiatement de se mettre à jour.",
+        successMessage: "Lien d’agenda supprimé"
       }
     }
   },
@@ -2448,7 +2448,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         help: "OIDC uniquement. Lit l’e-mail, le nom et les groupes depuis le jeton d’ID vérifié du fournisseur d’identité, sans appeler son point de terminaison userinfo. À activer pour Microsoft Entra ID, dont la réponse userinfo ne contient ni groupes ni preferred_username. Désactivé par défaut : un fournisseur doté d’un point de terminaison userinfo lit ses revendications dans cette réponse. Modifiez-le avec « Modifier les options de connexion »."
       },
       sign_out_of_idp: {
-        label: "Sign Out of the Company Sign-In Too",
+        label: "Fermer aussi la session d’entreprise",
         help: "When someone signs out, also sign them out of the identity provider, so the next sign-in through it asks for their credentials again (for shared computers). SAML: single logout, which needs the IdP Logout URL; logout messages from the identity provider are accepted only when signed. OIDC: the identity provider’s end-session endpoint, read from its discovery document. Off by default: signing out ends only this system’s session. Change it with “Edit Sign-In Options”."
       },
       user_id: {
@@ -2504,15 +2504,15 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
             helpText: "Facultatif. URL du document de découverte OIDC (https). Laissez vide pour utiliser `<issuer>/.well-known/openid-configuration`. Un point de terminaison indiqué ici est approuvé pour ce fournisseur."
           },
           authorizationEndpoint: {
-            label: "Authorization URL",
+            label: "URL d’autorisation",
             helpText: "Optional. OIDC authorization endpoint URL (https), kept instead of the one the discovery document names. An endpoint named here is trusted for this provider: name it when registration is refused because the discovery document names an authorization host the server does not trust."
           },
           tokenEndpoint: {
-            label: "Token URL",
+            label: "URL de jeton",
             helpText: "Optional. OIDC token endpoint URL (https), kept instead of the one the discovery document names. An endpoint named here is trusted for this provider: name it when registration is refused because the discovery document names a token host the server does not trust. Google: https://oauth2.googleapis.com/token"
           },
           jwksEndpoint: {
-            label: "JWKS URL",
+            label: "URL JWKS",
             helpText: "Optional. URL of the IdP’s signing-key set (JWKS, https), kept instead of the one the discovery document names. An endpoint named here is trusted for this provider: name it when registration is refused because the discovery document names a key-set host the server does not trust. Google: https://www.googleapis.com/oauth2/v3/certs"
           },
           userInfoEndpoint: {
@@ -2574,7 +2574,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
             placeholder: "urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress"
           },
           logoutUrl: {
-            label: "IdP Logout URL",
+            label: "URL de déconnexion de l’IdP",
             helpText: "Optional. The IdP’s SAML single logout (redirect) endpoint. Needed only to turn on “Sign Out of the Company Sign-In Too” in Edit Sign-In Options."
           },
           mapEmail: {
@@ -2603,7 +2603,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
             placeholder: "groups"
           },
           mapAccountKey: {
-            label: "Map: Account key attribute",
+            label: "Mappage : attribut de clé de compte",
             helpText: "Optional. Assertion attribute with one stable value per person that the IdP sets and the user cannot edit (Entra ID object id, Okta user id; never an email, name or other attribute a user can change), used as the account key instead of the NameID, so a sign-in from your sign-in page and one from the IdP’s app portal reach the same account, and an email change keeps it. Leave blank for the default: Microsoft Entra ID (IdP Entity ID on sts.windows.net or login.microsoftonline.com) uses http://schemas.microsoft.com/identity/claims/objectidentifier, every other IdP the NameID. Set it when the provider is registered: accounts already made keep the key they were made with.",
             placeholder: "http://schemas.microsoft.com/identity/claims/objectidentifier"
           }
@@ -2671,7 +2671,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
             helpText: "Pendant la bascule de l’IdP, accepter les assertions signées par l’un ou l’autre certificat. Modifiez à nouveau sans cette option pour retirer l’ancien."
           },
           logoutUrl: {
-            label: "IdP Logout URL",
+            label: "URL de déconnexion de l’IdP",
             helpText: "The IdP’s SAML single logout (redirect) endpoint, used when “Sign Out of the Company Sign-In Too” is on. Leave blank to keep the stored one."
           }
         },
@@ -3101,7 +3101,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       display_title: {
         label: "Titre",
-        help: "Titre de l’enregistrement : le rôle projeté et l’utilisateur auquel il est accordé (calculé à la lecture)"
+        help: "Titre de l’enregistrement : l’ensemble d’autorisations et l’utilisateur auquel il est accordé (calculé à la lecture)"
       },
       connection_id: {
         label: "ID de connexion"
@@ -3130,8 +3130,8 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         help: "Valeur de l’attribut source, lorsque la nature de la source en porte une"
       },
       role: {
-        label: "Rôle",
-        help: "Le rôle/droit projeté sur l’utilisateur"
+        label: "Ensemble d’autorisations",
+        help: "L’ensemble d’autorisations que la correspondance du groupe accorde à l’utilisateur, désigné par son nom"
       },
       grant_key: {
         label: "Clé d’octroi",
@@ -3630,7 +3630,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         help: "Identifiant snake_case à points (par ex. auth.password_reset)"
       },
       package_id: {
-        label: "Package",
+        label: "Paquet",
         help: "The app the template comes from. Filled in by the platform; empty for templates created here."
       },
       label: {
@@ -3850,7 +3850,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
           running: "en cours",
           completed: "terminé",
           failed: "échec",
-          dlq: "dlq"
+          dlq: "lettres mortes (DLQ)"
         }
       },
       priority: {
@@ -4078,7 +4078,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         options: {
           filesystem: "système de fichiers",
           database: "base de données",
-          api: "api",
+          api: "API",
           migration: "migration"
         }
       },
@@ -4133,7 +4133,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         label: "Version"
       },
       package_id: {
-        label: "Package ID"
+        label: "ID du package"
       },
       operation_type: {
         label: "Type d’opération",
@@ -4231,51 +4231,51 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_metadata_commit: {
-    label: "Metadata Commit",
-    pluralLabel: "Metadata Commits",
+    label: "Commit de métadonnées",
+    pluralLabel: "Commits de métadonnées",
     description: "Package-scoped commit log grouping a turn’s metadata changes.",
     fields: {
       id: {
         label: "ID"
       },
       package_id: {
-        label: "Package"
+        label: "Paquet"
       },
       operation: {
-        label: "Operation",
+        label: "Opération",
         options: {
-          apply: "apply",
-          revert: "revert"
+          apply: "application",
+          revert: "annulation"
         }
       },
       message: {
-        label: "Message",
+        label: "Message du commit",
         help: "Change summary; for AI turns, the user instruction that produced it."
       },
       actor: {
-        label: "Actor"
+        label: "Auteur de l’action"
       },
       ai_model: {
-        label: "AI Model"
+        label: "Modèle d’IA"
       },
       parent_commit_id: {
-        label: "Parent Commit"
+        label: "Commit parent"
       },
       event_seq_start: {
-        label: "Event Seq Start"
+        label: "Séq. d’événement de début"
       },
       event_seq_end: {
-        label: "Event Seq End"
+        label: "Séq. d’événement de fin"
       },
       items: {
-        label: "Items",
+        label: "Éléments",
         help: "JSON: [{ type, name, existedBefore, prevVersion }] — the revert plan."
       },
       item_count: {
-        label: "Item Count"
+        label: "Nombre d’éléments"
       },
       created_at: {
-        label: "Created At"
+        label: "Créé le"
       }
     }
   },
@@ -4701,8 +4701,8 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_unit: {
-    label: "Unit of Measure",
-    pluralLabel: "Units of Measure",
+    label: "Unité de mesure",
+    pluralLabel: "Unités de mesure",
     description: "The organization's own units of measure, beside the standard units every organization has — one row per unit, named by a code in the organization namespace.",
     fields: {
       id: {
@@ -4713,99 +4713,99 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         help: "The code a quantity stores, in exact uppercase: letters, digits and underscores, at least 4 characters or containing an underscore (BOX_12, JIN1). Standard codes such as KGM and H87 are available to every organization and are not added here. The code cannot be changed after the unit is created."
       },
       label: {
-        label: "Label",
+        label: "Libellé",
         help: "The name shown beside a quantity in this unit, in the organization's own language."
       },
       dimension: {
-        label: "Dimension",
+        label: "Grandeur",
         help: "What the unit measures. A package unit (a box, a bag) has no fixed ratio. The dimension cannot be changed after the unit is created.",
         options: {
-          mass: "Mass",
-          length: "Length",
-          area: "Area",
+          mass: "Masse",
+          length: "Longueur",
+          area: "Surface",
           volume: "Volume",
-          time: "Time",
-          count: "Count",
-          package: "Package"
+          time: "Temps",
+          count: "Nombre",
+          package: "Emballage"
         }
       },
       ratio: {
-        label: "Ratio",
+        label: "Rapport",
         help: "1 of this unit = Ratio × the base unit of its dimension (mass KGM, length MTR, area MTK, volume MTQ, time SEC, count H87). Example: a unit of half a kilogram in the mass dimension has ratio 0.5. A package unit takes no ratio. Changing the ratio affects only records saved afterwards; records already saved keep the quantity and conversion they were saved with. A changed specification is a new unit, not an edited ratio."
       },
       decimal_places: {
-        label: "Decimal Places",
+        label: "Décimales",
         help: "How many decimal places a quantity in this unit displays with by default. It never rounds a stored value, and a field's own decimal places still limit what is stored."
       },
       retired: {
-        label: "Retired",
+        label: "Retirée",
         help: "A retired unit stays on file so its code can never be reused, and records that already use it keep showing it. New records cannot use a retired unit. Retiring cannot be undone."
       }
     },
     _views: {
       all_units: {
-        label: "All",
+        label: "Toutes",
         description: "1 of this unit = Ratio × the base unit of its dimension (mass KGM, length MTR, area MTK, volume MTQ, time SEC, count H87). Example: a unit of half a kilogram in the mass dimension has ratio 0.5. A package unit takes no ratio.",
         emptyState: {
-          title: "No units of measure yet",
-          message: "Standard units such as kilogram (KGM) and piece (H87) are available already. Add a unit here only when your organization needs one they do not cover."
+          title: "Aucune unité de mesure pour le moment",
+          message: "Les unités standard, comme le kilogramme (KGM) et la pièce (H87), sont déjà disponibles. Ajoutez une unité ici uniquement lorsque votre organisation en a besoin d’une qu’elles ne couvrent pas."
         }
       }
     },
     _validations: {
       unit_code_organization_namespace: {
-        message: "A unit code is uppercase letters, digits and underscores, at least 4 characters long or containing an underscore (for example BOX_12 or JIN1). Shorter codes are reserved for the standard units."
+        message: "Un code d’unité se compose de lettres majuscules, de chiffres et de traits de soulignement, et comporte au moins 4 caractères ou un trait de soulignement (par exemple BOX_12 ou JIN1). Les codes plus courts sont réservés aux unités standard."
       },
       unit_code_immutable: {
-        message: "A unit's code cannot be changed after it is created. Create a new unit with the new code instead."
+        message: "Le code d’une unité ne peut plus être modifié après sa création. Créez plutôt une nouvelle unité avec le nouveau code."
       },
       unit_dimension_immutable: {
-        message: "A unit's dimension cannot be changed after it is created. Create a new unit with the new dimension instead."
+        message: "La grandeur d’une unité ne peut plus être modifiée après sa création. Créez plutôt une nouvelle unité avec la nouvelle grandeur."
       },
       unit_ratio_required: {
-        message: "Enter the ratio to the base unit of this dimension."
+        message: "Saisissez le rapport à l’unité de base de cette grandeur."
       },
       unit_package_has_no_ratio: {
-        message: "A package unit has no ratio: how much a package holds belongs to the item, not to the unit. Clear the ratio."
+        message: "Une unité d’emballage n’a pas de rapport : la contenance d’un emballage relève de l’article, pas de l’unité. Effacez le rapport."
       },
       unit_retired_one_way: {
-        message: "A retired unit cannot be brought back. Create a unit with a new code instead."
+        message: "Une unité retirée ne peut pas être rétablie. Créez plutôt une unité avec un nouveau code."
       }
     }
   },
   sys_standard_unit_setting: {
-    label: "Standard Unit Setting",
-    pluralLabel: "Standard Unit Settings",
+    label: "Paramètre d’unité standard",
+    pluralLabel: "Paramètres d’unités standard",
     description: "How many decimal places a quantity in a standard unit of measure (KGM, H87, …) displays with in this organization — one row per standard unit the organization has set.",
     fields: {
       id: {
         label: "ID"
       },
       code: {
-        label: "Standard Unit",
+        label: "Unité standard",
         help: "The standard unit code (UN/ECE Recommendation 20) in exact uppercase, for example KGM for kilogram, GRM for gram or H87 for piece. The organization's own units carry their decimal places on the unit itself, under Units of Measure. The code cannot be changed after the setting is created."
       },
       decimal_places: {
-        label: "Decimal Places",
+        label: "Décimales",
         help: "How many decimal places a quantity in this unit displays with by default. It never rounds a stored value, and a field's own decimal places still limit what is stored and shown. Delete the setting to clear it."
       }
     },
     _views: {
       all_settings: {
-        label: "All",
+        label: "Tous",
         description: "Decimal places a quantity in a standard unit displays with in this organization. A field's own decimal places still limit what is stored and shown.",
         emptyState: {
-          title: "No standard unit settings yet",
-          message: "Standard units display with the decimal places of the field that holds the quantity. Add a setting to give a standard unit, such as grams or kilograms, its own number of decimal places."
+          title: "Aucun paramètre d’unité standard pour le moment",
+          message: "Les unités standard s’affichent avec les décimales du champ qui contient la quantité. Ajoutez un paramètre pour donner à une unité standard, comme le gramme ou le kilogramme, son propre nombre de décimales."
         }
       }
     },
     _validations: {
       standard_unit_setting_code_standard: {
-        message: "Enter a standard unit code in exact uppercase, for example KGM or H87. An organization's own unit carries its decimal places on the unit itself, under Units of Measure."
+        message: "Saisissez un code d’unité standard strictement en majuscules, par exemple KGM ou H87. Les unités propres à une organisation portent leurs décimales sur l’unité elle-même, sous « Unités de mesure »."
       },
       standard_unit_setting_code_immutable: {
-        message: "A setting's unit cannot be changed after it is created. Delete it and add a setting for the other unit instead."
+        message: "L’unité d’un paramètre ne peut plus être modifiée après sa création. Supprimez-le et ajoutez plutôt un paramètre pour l’autre unité."
       }
     }
   },

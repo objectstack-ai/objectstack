@@ -15,13 +15,13 @@ a row or a number here — fix the code, or the census, and regenerate.
 | Measure | Value |
 |---|---:|
 | Write call sites | 125 |
-| Object name statically decidable | 73 |
-| Object name chosen at run time | 52 |
+| Object name statically decidable | 74 |
+| Object name chosen at run time | 51 |
 | Object name spelled inline | 50 |
-| Object name spelled through a `const` | 23 |
+| Object name spelled through a `const` | 24 |
 | Object name is an `object: string` parameter | 4 |
-| Object name is some other run-time expression | 48 |
-| Against a tenancy-enabled object | 71 |
+| Object name is some other run-time expression | 47 |
+| Against a tenancy-enabled object | 72 |
 | Against an object declaring tenancy off | 2 |
 | Threading a tenant context | 79 |
 | Provably carrying none (options read, no context key) | 17 |
@@ -122,6 +122,7 @@ a row or a number here — fix the code, or the census, and regenerate.
 | `packages/plugins/plugin-auth/src/scim-connection-service.ts` | `update` | `sys_scim_connection_credential` | enabled | elevated | 2 |
 | `packages/plugins/plugin-auth/src/scim-deactivation-key-revocation.ts` | `update` | `SystemObjectName.API_KEY` | undecidable | context, elevation undecidable | 1 |
 | `packages/plugins/plugin-auth/src/scim-deactivation-password-removal.ts` | `delete` | `SystemObjectName.ACCOUNT` | undecidable | context, elevation undecidable | 1 |
+| `packages/plugins/plugin-auth/src/scim-group-projection.ts` | `update` | `sys_scim_projection_grant` | enabled | elevated | 1 |
 | `packages/plugins/plugin-auth/src/scim-group-projection.ts` | `delete` | `sys_user_permission_set` | enabled | PROVABLY NONE | 1 |
 | `packages/plugins/plugin-auth/src/scim-group-projection.ts` | `insert` | `sys_user_permission_set` | enabled | elevated | 1 |
 | `packages/plugins/plugin-auth/src/scim-identity-source.ts` | `update` | `sys_user` | enabled | context, elevation undecidable | 1 |
@@ -141,6 +142,5 @@ a row or a number here — fix the code, or the census, and regenerate.
 | `packages/plugins/plugin-auth/src/sso-provider-lifecycle.ts` | `delete` | `sys_user_permission_set` | enabled | elevated | 1 |
 | `packages/plugins/plugin-auth/src/sso-session-provider.ts` | `update` | `sys_device_code` | enabled | elevated | 1 |
 | `packages/plugins/plugin-auth/src/sso-session-provider.ts` | `update` | `sys_session` | enabled | elevated | 2 |
-| `packages/plugins/plugin-auth/src/sys-session-revoke.ts` | `update` | `SystemObjectName.SESSION` | undecidable | elevated | 1 |
 | `packages/plugins/plugin-auth/src/user-ban-write.ts` | `update` | `sys_user` | enabled | context, elevation undecidable | 1 |
 | `packages/plugins/plugin-auth/src/user-session-admission.ts` | `update` | `sys_user` | enabled | elevated | 2 |

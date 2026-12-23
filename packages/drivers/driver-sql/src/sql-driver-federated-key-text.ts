@@ -21,13 +21,17 @@
  * |:---|:---|
  * | an integer; on SQLite also a decimal declared with no fraction digits | a fraction, an exponent, an integer outside 64 bits |
  * | another number type the database compares as a double (SQLite's other decimals, a float) | a fraction or an exponent no JavaScript number holds |
- * | anything else (text, a uuid, PostgreSQL's `numeric` and MySQL's `decimal`, which are exact) | nothing |
+ * | PostgreSQL's `numeric` and MySQL's `decimal`, which are exact | no number |
+ * | any number column on MySQL, `decimal` included | also a text that is not entirely one number |
+ * | anything else (text, a uuid) | nothing |
  *
- * MySQL reads the number a text starts with, so there `'9007199254740993.5x'` is
- * judged as `'9007199254740993.5'`. Digits alone it reads exactly:
- * `'9007199254740993x'` is row ...993, never a neighbour (#43368).
+ * [#43368] MySQL also reads a text that is no number: as the number it starts
+ * with, else as 0. By `'1abc'` it answers row 1, and by `'abc'`, an empty text
+ * or a space row 0, which an UPDATE or a DELETE then changes. SQLite matches no row by one, and PostgreSQL refuses it itself.
  *
- * A column whose type was not read refuses nothing, as before.
+ * A column whose type was not read refuses nothing, as before. A host with a
+ * catalog of its own ({@link KeyColumnHost.keyCatalog}) is stricter: there a
+ * read that fails is thrown.
  *
  * ## Where it is asked
  *
@@ -44,11 +48,16 @@
  * ## What it costs
  *
  * A walk of the filter. The catalog is read only for an external object's table
- * that is sent a text of the suspect form, once per table and knex client. A
- * read that fails, or finds no table, records nothing, so the next statement
- * asks again.
+ * that is sent a text of the suspect form, once per table and knex client; on
+ * MySQL that is any text that is no number, so an external table keyed by text
+ * costs that one read too. A read that fails, or finds no table, records
+ * nothing, so the next statement asks again.
  *
  * SQL Server and Oracle are not read: neither was measured to round.
+ *
+ * [#43784] `driver-turso`'s remote face compiles its own SQL, so it asks these
+ * same functions through a host of its own: {@link KeyColumnHost.keyCatalog}
+ * and {@link KeyColumnHost.ownsTableOf} are what differs there.
  */
 
 import type { Knex } from 'knex';
@@ -68,8 +77,10 @@ interface KeyColumn {
   readonly whole: boolean;
   /** The largest integer the column's comparison takes exactly. */
   readonly largest: bigint;
-  /** MySQL reads the number a text starts with and drops the rest: `'1.5x'` is 1.5. */
-  readonly readsPrefix: boolean;
+  /** MySQL reads a number out of any text: `'1x'` is 1, and `'x'` is 0. */
+  readonly readsAnyText: boolean;
+  /** Compares a number written as text exactly, so no spelling of one is refused. */
+  readonly exact: boolean;
 }
 
 /** The smallest and largest signed, and the largest unsigned, 64-bit integers. */
@@ -77,15 +88,21 @@ const SMALLEST = -(2n ** 63n);
 const LARGEST_SIGNED = 2n ** 63n - 1n;
 const LARGEST_UNSIGNED = 2n ** 64n - 1n;
 
-const PG_INTEGER: KeyColumn = { whole: true, largest: LARGEST_SIGNED, readsPrefix: false };
+const PG_INTEGER: KeyColumn = { whole: true, largest: LARGEST_SIGNED, readsAnyText: false, exact: false };
 const PG_FLOAT: KeyColumn = { ...PG_INTEGER, whole: false };
-const SQLITE_INTEGER: KeyColumn = { whole: true, largest: LARGEST_UNSIGNED, readsPrefix: false };
+const SQLITE_INTEGER: KeyColumn = { ...PG_INTEGER, largest: LARGEST_UNSIGNED };
 const SQLITE_FRACTION: KeyColumn = { ...SQLITE_INTEGER, whole: false };
-const MYSQL_INTEGER: KeyColumn = { whole: true, largest: LARGEST_UNSIGNED, readsPrefix: true };
+const MYSQL_INTEGER: KeyColumn = { ...SQLITE_INTEGER, readsAnyText: true };
 const MYSQL_FLOAT: KeyColumn = { ...MYSQL_INTEGER, whole: false };
+const MYSQL_DECIMAL: KeyColumn = { ...MYSQL_FLOAT, exact: true };
 
-/** The number with a fraction or an exponent a text starts with, and what follows it. */
-const FRACTION_OR_EXPONENT = /^\s*([+-]?(?:\d+\.\d*(?:e[+-]?\d+)?|\.\d+(?:e[+-]?\d+)?|\d+e[+-]?\d+))(.*)$/is;
+/** A text that is one number with a fraction or an exponent. */
+const FRACTION_OR_EXPONENT = /^\s*([+-]?(?:\d+\.\d*(?:e[+-]?\d+)?|\.\d+(?:e[+-]?\d+)?|\d+e[+-]?\d+))\s*$/i;
+/**
+ * A text MySQL reads whole, as one number. Only these spaces are skipped: a no-break space before `1` makes it 0.
+ * It runs on every text of every filter, so no two digit runs may touch: `\d+\.?\d*` takes minutes on a long one.
+ */
+const MYSQL_NUMBER = /^[ \t\n\v\f\r]*[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?[ \t\n\v\f\r]*$/i;
 const INTEGER = /^\s*[+-]?\d+\s*$/;
 
 /** The integer `text` spells, when it is long enough to pass 64 signed bits. */
@@ -94,23 +111,35 @@ function longInteger(text: string): bigint | undefined {
   return text.length < 19 || !INTEGER.test(text) ? undefined : BigInt(text.trim().replace(/^\+/, ''));
 }
 
+const isMysql = (client: unknown): boolean => (client as { dialect?: unknown }).dialect === 'mysql';
+
 /** Whether some number column would not compare `text` exactly, so its type has to be read. */
-function isSuspect(text: unknown): text is string {
+function isSuspect(text: unknown, mysql: boolean): text is string {
   if (typeof text !== 'string') return false;
-  if (FRACTION_OR_EXPONENT.test(text)) return true;
+  if (FRACTION_OR_EXPONENT.test(text) || (mysql && !MYSQL_NUMBER.test(text))) return true;
   const value = longInteger(text);
   return value !== undefined && (value < SMALLEST || value > LARGEST_SIGNED);
 }
 
-function reachesAnother(text: unknown, column: KeyColumn): boolean {
-  if (typeof text !== 'string') return false;
-  const [, number, rest] = FRACTION_OR_EXPONENT.exec(text) ?? [];
-  if (number !== undefined) {
-    if (rest!.trim() !== '' && !column.readsPrefix) return false;
-    return column.whole || exactNumberOf(number.replace(/^\+/, '')) === undefined;
-  }
+/** Why comparing `column` with `text` could reach a row `text` does not name; `undefined` when it could not. */
+function whyRefused(text: unknown, column: KeyColumn): string | undefined {
+  if (typeof text !== 'string') return undefined;
+  if (column.readsAnyText && !MYSQL_NUMBER.test(text)) return NOT_A_NUMBER;
+  if (column.exact) return undefined;
+  const number = FRACTION_OR_EXPONENT.exec(text)?.[1];
+  if (number !== undefined) return column.whole || exactNumberOf(number.replace(/^\+/, '')) === undefined ? ROUNDED : undefined;
   const value = column.whole ? longInteger(text) : undefined;
-  return value !== undefined && (value < SMALLEST || value > column.largest);
+  return value !== undefined && (value < SMALLEST || value > column.largest) ? ROUNDED : undefined;
+}
+
+/** The reason the first of `texts` that `column` must not be compared with is refused for. */
+function firstRefusal(texts: readonly unknown[], column: KeyColumn | undefined): string | undefined {
+  if (column === undefined) return undefined;
+  for (const text of texts) {
+    const why = whyRefused(text, column);
+    if (why !== undefined) return why;
+  }
+  return undefined;
 }
 
 /** A table's number columns. SQLite and MySQL match a column name in any case, so theirs are kept in lower case. */
@@ -126,9 +155,22 @@ interface Readings {
 
 const readingsByClient = new WeakMap<object, Readings>();
 
+/** Runs a catalog read where the knex client has no connection: rows, as knex answers them for the dialect. */
+export interface KeyCatalog {
+  raw(sql: string, bindings: readonly unknown[]): PromiseLike<unknown>;
+}
+
 /** What a catalog read needs from the driver. */
 export interface KeyColumnHost {
   getBuilder: SqlDriver['getBuilder'];
+  /**
+   * Reads the catalog in place of the knex client. A read that fails is thrown
+   * to the door, before its statement: this one may go over a network, where it
+   * can fail and the statement after it still run.
+   */
+  readonly keyCatalog?: KeyCatalog;
+  /** Whether this driver created the object's table, where the builder cannot tell. Such a table is never judged. */
+  ownsTableOf?(object: string): boolean;
 }
 
 type AddressedBuilder = Knex.QueryBuilder & { _single?: { table?: unknown; schema?: unknown } };
@@ -159,9 +201,9 @@ async function postgresColumns(runner: Pick<Knex, 'raw'>, path: string[]): Promi
 }
 
 /**
- * A `decimal` is left out: MySQL compares one with a single text as a decimal,
- * exactly, so `'1.00'` names the key 1.00 and `'1.004'` names none. A list of
- * texts it compares as doubles, plain digits too (#43363).
+ * MySQL compares a `decimal` with a single number text as a decimal, exactly, so
+ * `'1.00'` names the key 1.00 and `'1.004'` names none. A list of texts it
+ * compares as doubles, plain digits too (#43363).
  */
 async function mysqlColumns(runner: Pick<Knex, 'raw'>, path: string[]): Promise<Array<[string, KeyColumn | undefined]>> {
   const [rows] = (await runner.raw(
@@ -169,10 +211,13 @@ async function mysqlColumns(runner: Pick<Knex, 'raw'>, path: string[]): Promise<
       'WHERE TABLE_SCHEMA = COALESCE(?, DATABASE()) AND TABLE_NAME = ?',
     [path.length > 1 ? path[path.length - 2]! : null, path[path.length - 1]!],
   )) as unknown as [Array<{ name: string; type: string }>];
-  return rows.map(({ name, type }) => [
-    name,
-    /^(?:tiny|small|medium|big)?int$/i.test(type) ? MYSQL_INTEGER : /^(?:float|double)$/i.test(type) ? MYSQL_FLOAT : undefined,
-  ]);
+  return rows.map(({ name, type }) => [name, mysqlKind(type)]);
+}
+
+function mysqlKind(type: string): KeyColumn | undefined {
+  if (/^(?:tiny|small|medium|big)?int$/i.test(type)) return MYSQL_INTEGER;
+  if (/^(?:float|double)$/i.test(type)) return MYSQL_FLOAT;
+  return /^decimal$/i.test(type) ? MYSQL_DECIMAL : undefined;
 }
 
 /** SQLite compares by the affinity its rules read from the declared type (https://sqlite.org/datatype3.html, 3.1). */
@@ -189,7 +234,7 @@ function sqliteKind(type: string): KeyColumn | undefined {
   return /^\s*(?:decimal|numeric)\s*\(\s*\d+\s*(?:,\s*0\s*)?\)\s*$/i.test(type) ? SQLITE_INTEGER : SQLITE_FRACTION;
 }
 
-/** `object`'s number columns, read once per table and knex client; `undefined` when the catalog did not answer. */
+/** The number columns of `object`, read once per table and knex client; `undefined` for a managed object, and when no reading was made. */
 async function keyColumnsOf(host: KeyColumnHost, object: string, options?: DriverOptions): Promise<KeyColumns | undefined> {
   // No options: the root client is the cache's key, as the compile site reads it.
   const builder = host.getBuilder(object) as Knex.QueryBuilder;
@@ -198,13 +243,20 @@ async function keyColumnsOf(host: KeyColumnHost, object: string, options?: Drive
   if (readings === undefined) readingsByClient.set(client, (readings = { byTable: new Map(), byObject: new Map() }));
   // [#43599] `getBuilder` names the object on an external one's builder alone. No
   // other is judged, and a generated id may start like a number: `3e7bkOF7gXbUhJyA`.
-  const columns = objectOf(builder) === undefined ? undefined : await tableColumns(builder, readings.byTable, options);
+  // On MySQL most filters carry a text that is no number.
+  const judged = objectOf(builder) !== undefined && !host.ownsTableOf?.(object);
+  const columns = judged ? await tableColumns(host, builder, readings.byTable, options) : undefined;
   if (columns === undefined) readings.byObject.delete(object);
   else readings.byObject.set(object, columns);
   return columns;
 }
 
-async function tableColumns(builder: Knex.QueryBuilder, byTable: Map<string, KeyColumns>, options?: DriverOptions): Promise<KeyColumns | undefined> {
+async function tableColumns(
+  host: KeyColumnHost,
+  builder: Knex.QueryBuilder,
+  byTable: Map<string, KeyColumns>,
+  options?: DriverOptions,
+): Promise<KeyColumns | undefined> {
   const { client } = builder;
   const { table, schema } = (builder as AddressedBuilder)._single ?? {};
   const dialect = String((client as { dialect?: unknown }).dialect);
@@ -218,7 +270,7 @@ async function tableColumns(builder: Knex.QueryBuilder, byTable: Map<string, Key
   try {
     // On the caller's own connection inside its transaction: a second one could
     // wait on a pool the transaction holds.
-    const rows = await read((options?.transaction ?? client) as Pick<Knex, 'raw'>, path);
+    const rows = await read((host.keyCatalog ?? options?.transaction ?? client) as Pick<Knex, 'raw'>, path);
     if (rows.length === 0) return undefined;
     const columns = new Map<string, KeyColumn>();
     for (const [name, kind] of rows) {
@@ -226,8 +278,12 @@ async function tableColumns(builder: Knex.QueryBuilder, byTable: Map<string, Key
     }
     byTable.set(key, columns);
     return columns;
-  } catch {
-    return undefined;
+  } catch (err) {
+    // A concurrent request may have read the table meanwhile. Its reading stands:
+    // answering none would take it from that request before its filter compiles.
+    const reading = byTable.get(key);
+    if (reading === undefined && host.keyCatalog !== undefined) throw err;
+    return reading;
   }
 }
 
@@ -236,23 +292,23 @@ function kindOf(columns: KeyColumns | undefined, column: string): KeyColumn | un
 }
 
 /** Add to `out` the object each suspect text in `node` is compared under; `object` until a `ReadableIds` scope names its own. */
-function collectSuspectObjects(node: unknown, object: string, out: Set<string>): void {
-  if (isSuspect(node)) {
+function collectSuspectObjects(node: unknown, object: string, mysql: boolean, out: Set<string>): void {
+  if (isSuspect(node, mysql)) {
     out.add(object);
     return;
   }
   if (isComposedReadableIds(node)) {
-    collectSuspectObjects(node.scope, readableIdsLeafObject(node), out);
+    collectSuspectObjects(node.scope, readableIdsLeafObject(node), mysql, out);
     return;
   }
   if (Array.isArray(node)) {
-    for (const member of node) collectSuspectObjects(member, object, out);
+    for (const member of node) collectSuspectObjects(member, object, mysql, out);
     return;
   }
   if (node === null || typeof node !== 'object') return;
   const proto = Object.getPrototypeOf(node);
   if (proto !== Object.prototype && proto !== null) return;
-  for (const value of Object.values(node)) collectSuspectObjects(value, object, out);
+  for (const value of Object.values(node)) collectSuspectObjects(value, object, mysql, out);
 }
 
 /**
@@ -267,16 +323,19 @@ export async function primeKeyColumnTypes(
   options?: DriverOptions,
 ): Promise<void> {
   const objects = new Set<string>();
-  collectSuspectObjects(where, object, objects);
+  collectSuspectObjects(where, object, isMysql((host.getBuilder(object) as Knex.QueryBuilder).client), objects);
   for (const target of objects) await keyColumnsOf(host, target, options);
 }
 
 /** The operators that compare the column with the value; a pattern operator matches text. */
 const COMPARISONS = new Set(['=', '$eq', '$ne', '$in', '$nin', '$gt', '$gte', '$lt', '$lte', '$between']);
 
-const WHY =
-  'is, or starts with, a number with a fraction, an exponent or more digits than the key can hold. ' +
+const ROUNDED =
+  'is a number with a fraction, an exponent or more digits than the key can hold. ' +
   'The database would round it, so it could reach another record.';
+const NOT_A_NUMBER =
+  'is empty, or is not a number, and the key is a number in the database. ' +
+  'The database would read it as the number it starts with, or as 0, so it could reach another record.';
 const REMEDY = 'Send the key as a string of its digits, the way the record answers it.';
 
 /** What {@link assertExactKeyText} reads from the driver. */
@@ -288,7 +347,7 @@ export interface KeyTextFilterHost {
 
 /**
  * Refuse (`INVALID_FILTER` / 400) a comparison of a key of `object`, an external
- * object, with a text its column would round. `column` is the field's column, as
+ * object, with a text its column would round or misread. `column` is the field's column, as
  * the statement names it.
  */
 export function assertExactKeyText(
@@ -302,17 +361,18 @@ export function assertExactKeyText(
 ): void {
   if (object === null || !COMPARISONS.has(operator)) return;
   const members = Array.isArray(value) ? value : [value];
-  if (!members.some(isSuspect)) return;
+  if (!members.some((member) => isSuspect(member, isMysql(host.knex.client)))) return;
   if (host.managedObjectFields.has(object)) return;
   if (field !== 'id' && !REFERENCE_VALUE_TYPES.has(String(host.valueShapeFields[object]?.[field]?.type ?? ''))) return;
   const columns = readingsByClient.get(host.knex.client)?.byObject.get(object);
   // A joined statement qualifies the column by its table.
   const kind = kindOf(columns, column) ?? kindOf(columns, column.slice(column.lastIndexOf('.') + 1));
-  if (kind === undefined || !members.some((member) => reachesAnother(member, kind))) return;
+  const why = firstRefusal(members, kind);
+  if (why === undefined) return;
   throw withheldFilterError(
-    `This filter compares a record's key with a value that ${WHY} ${REMEDY} The filter was NOT applied. ` +
+    `This filter compares a record's key with a value that ${why} ${REMEDY} The filter was NOT applied. ` +
       'The field is withheld from the message; the full diagnostic is in the server log.',
-    `"${field}" names a record, and it is compared with a value that ${WHY} ${REMEDY} The filter was NOT applied.`,
+    `"${field}" names a record, and it is compared with a value that ${why} ${REMEDY} The filter was NOT applied.`,
     subtree,
   );
 }
@@ -320,7 +380,7 @@ export function assertExactKeyText(
 /**
  * Refuse (`VALIDATION_FAILED` / 400, naming `id`) a door that was handed the
  * keys `ids` of `object`, or rows that carry them, when the key column would
- * round one. Asked before the statement, so nothing was written.
+ * round or misread one. Asked before the statement, so nothing was written.
  */
 export async function assertExactKeys(
   host: KeyColumnHost & { remoteColumn: SqlDriver['remoteColumn']; readonly physicalTableByObject: SqlDriver['physicalTableByObject'] },
@@ -328,11 +388,15 @@ export async function assertExactKeys(
   ids: readonly unknown[],
   options?: DriverOptions,
 ): Promise<void> {
-  // Filled by `registerExternalObject` alone, so a name in it is an external object.
-  if (host.physicalTableByObject[object] === undefined || !ids.some(isSuspect)) return;
+  // Filled by `registerExternalObject` alone, so a name in it is an external object,
+  // but for a host that registers its own tables there too.
+  if (host.physicalTableByObject[object] === undefined || host.ownsTableOf?.(object)) return;
+  const mysql = isMysql((host.getBuilder(object) as Knex.QueryBuilder).client);
+  if (!ids.some((id) => isSuspect(id, mysql))) return;
   const kind = kindOf(await keyColumnsOf(host, object, options), host.remoteColumn(object, 'id', 'id'));
-  if (kind === undefined || !ids.some((id) => reachesAnother(id, kind))) return;
-  const message = `id ${WHY} ${REMEDY} Nothing was written.`;
+  const why = firstRefusal(ids, kind);
+  if (why === undefined) return;
+  const message = `id ${why} ${REMEDY} Nothing was written.`;
   const err = validationFailure(message, [
     { field: 'id', code: 'invalid_number' satisfies FieldErrorCode, message },
   ]) as Error & { status?: number; object?: string };
