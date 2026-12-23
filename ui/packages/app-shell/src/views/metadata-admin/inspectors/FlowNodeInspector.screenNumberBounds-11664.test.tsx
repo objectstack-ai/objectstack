@@ -109,7 +109,7 @@ const SCREEN_CONFIG_SCHEMA = {
         },
       },
     },
-    waitForInput: { type: 'boolean', default: true, title: 'Stop for the user to confirm', description: 'On by default. When off, a text-only page is skipped and the user never sees it.' },
+    waitForInput: { type: 'boolean', title: 'Stop for the user to confirm', description: 'On by default. When off, a text-only page is skipped and the user never sees it.' },
     objectName: { type: 'string', title: 'Object form', xRef: { kind: 'object' }, description: 'Render this object’s full create/edit form (incl. master-detail) instead of a flat field list.' },
     idVariable: { type: 'string', title: 'Saved-record variable', description: 'Object form only: variable bound to the saved record’s id, for later steps.' },
     mode: { type: 'string', enum: ['create', 'edit'], default: 'create', title: 'Form mode', description: 'Object form only.' },

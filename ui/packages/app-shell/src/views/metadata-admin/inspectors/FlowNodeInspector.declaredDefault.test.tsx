@@ -84,12 +84,9 @@ import type { MetadataSelection } from '../preview-registry';
 // The inspector's CEL authoring reaches `@objectstack/lint`, and its tool
 // binding fields `@objectstack/metadata-core`, by a dynamic import; paying
 // their first loads here, at collection, keeps them out of a clocked case
-// (`check:test-source-alias`). The screen node's preview reaches the
-// formula engine's two lazy entries the same way.
+// (`check:test-source-alias`).
 import '@objectstack/lint';
 import '@objectstack/metadata-core';
-import '@objectstack/formula/formula-return';
-import '@objectstack/formula/eval-permissions';
 // The runtime's own answer for an omitted `escalation` key. Imported so the
 // #6620 rows below compare the RENDERED control against the installed contract
 // instead of against a literal this file would then own a second copy of.
@@ -370,15 +367,6 @@ describe('boolean: a declared defaultValue seeds the control (objectui#8451, arm
     ).toBe(false);
   });
 
-  it('objectstack#43807: an unset "Stop for the user to confirm" draws ticked, and an explicit false unticked', () => {
-    stubs.configSchemas = {};
-    renderInspector(draftWith('screen', { config: { title: 'Please confirm' } }));
-    expect(checkbox('Stop for the user to confirm')!.checked, 'unset: the runtime stops on this screen').toBe(true);
-    cleanup();
-    renderInspector(draftWith('screen', { config: { title: 'Please confirm', waitForInput: false } }));
-    expect(checkbox('Stop for the user to confirm')!.checked, 'false: the author turned it off').toBe(false);
-  });
-
   it('boolean: a field declaring NO default still draws unchecked when unset', () => {
     // The seed belongs to the DECLARATION, not to the control: a boolean with
     // nothing declared must not acquire a default from the repair. Measured on
@@ -393,17 +381,21 @@ describe('boolean: a declared defaultValue seeds the control (objectui#8451, arm
     // `approval.escalation.enabled`, `approval.escalation.notifySubmitter`,
     // `approval.lockRecord`, `boundary_event.boundaryConfig.interrupting` and
     // `screen.waitForInput`. Two of them declared a default when that sentence
-    // was written (objectui#8586) and four did after objectui#9277
-    // declared the middle two, so the count it reported was the DECLARING
+    // was written (objectui#8586) and four do now, objectui#9277 having
+    // declared the middle two — so the count it reported was the DECLARING
     // booleans mislabelled as the whole boolean surface.
-    // ⇒ `screen.waitForInput` was the offline undeclared boolean that sentence
-    // says does not exist, and it was undeclared correctly while the runtime
-    // applied nothing to an unset key. objectstack#43807 declared it (drawn
-    // ticked): the executor now stops on an unset screen with fields and, on
-    // a person's run, on a field-less one with a title or text, while the
-    // spec still applies no `.default()`. The reconciliation's UNBACKED
-    // register carries that row. All five offline booleans now declare one,
-    // which is why this row is measured on the online writer.
+    // ⇒ `screen.waitForInput` is the offline undeclared boolean that sentence
+    // says does not exist — and it is undeclared CORRECTLY, so ⛔ do not read
+    // this as an objectui#9277-class omission waiting to be declared. Measured
+    // on the installed `@objectstack/spec` (18.1.0, objectui#12030, objectui#12370, objectui#12626, objectui#12873, objectui#12971, objectui#13261, objectui#13440): `waitForInput` is typed
+    // `z.boolean().optional()` with no `.default(...)`, so an omitted key
+    // materialises nothing and there is no spec answer for a declaration to
+    // mirror. Declaring one here would invent a default the runtime does not
+    // apply — the opposite of what objectui#9277 did for `lockRecord` and
+    // `interrupting`, where the spec DOES materialise `true`.
+    // An offline twin of this row is therefore writable today; it is
+    // deliberately NOT written here, because that is a new assertion rather
+    // than the merge this file is being changed for.
     stubs.configSchemas = {
       approval: {
         type: 'object',
@@ -1029,9 +1021,6 @@ describe('the declaration surface this card names', () => {
       // omitted mode (objectui#11073) — the declaration objectui#9109 deleted
       // while the spec applied none, back now that it does.
       'screen.mode',
-      // objectstack#43807: drawn ticked, the runtime's answer for an unset key;
-      // the spec applies no `.default()` (the reconciliation's UNBACKED row).
-      'screen.waitForInput',
     ].sort());
   });
 

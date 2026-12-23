@@ -82,6 +82,7 @@ import { NESTED_NODE_KIND, parseNestedNodeId, locateFlowNode, type InspectorFlow
 import { displayRegionLabel } from '../previews/flow-region-label.js';
 import type { FlowDesignerEdge } from '../previews/flow-canvas-layout.js';
 import { ScreenPreview } from '../previews/ScreenPreview.js';
+import { readScreenStop, screenStopCommit, screenStopUnsetDraw } from './screenWaitForInput.js';
 import { ObjectLabelsProvider } from './ObjectPicker.js';
 import {
   boundaryRefsAfterNodeRename,
@@ -888,6 +889,13 @@ export function FlowNodeInspector({
         // through the same `disabled` control a read-only flow draws, and is
         // never offered as a cron: the designer edits cron cadences only.
         const cadence = readOnlyScheduleCadence(node, field);
+        // objectstack#43807 — a screen's "Stop for the user to confirm" draws
+        // what unset does on THIS node in THIS flow, and a commit that lands on
+        // it clears the key (`screenWaitForInput.ts`).
+        const stopReading =
+          node.type === 'screen' && field.path.length === 2 && field.path[0] === 'config' && field.path[1] === 'waitForInput'
+            ? readScreenStop(asConfig(node), draft)
+            : undefined;
         // A NESTED node can't wire top-level edges, so drop the virtual Target
         // column from its Branches editor and skip the withBranchTargets augment
         // (its region routing is out of scope this phase).
@@ -903,7 +911,18 @@ export function FlowNodeInspector({
                     help: t('engine.inspector.flowNode.cadenceReadOnly', locale),
                     placeholder: undefined,
                   }
-                : field;
+                : stopReading !== undefined
+                  ? {
+                      ...field,
+                      defaultValue: screenStopUnsetDraw(stopReading),
+                      help:
+                        stopReading === 'own'
+                          ? t('engine.inspector.flowNode.screenStopOwnHelp', locale)
+                          : stopReading === 'unattended'
+                            ? t('engine.inspector.flowNode.screenStopUnattendedHelp', locale)
+                            : field.help,
+                    }
+                  : field;
         // The Branches editor's Target column (#1942) is virtual: derived from the
         // node's out-edges, never stored on the branch rows (top-level only).
         const value = cadence
@@ -927,7 +946,7 @@ export function FlowNodeInspector({
             <FlowNodeConfigField
               field={effField}
               value={value}
-              onCommit={(v, alongside) => setField(field, v, alongside)}
+              onCommit={(v, alongside) => setField(field, stopReading !== undefined ? screenStopCommit(stopReading, v) : v, alongside)}
               disabled={readOnly || !!cadence}
               locale={locale}
               context={{ draft, node }}

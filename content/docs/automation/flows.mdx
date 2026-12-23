@@ -1673,14 +1673,19 @@ on. "用时 2 小时，保存吗？" ("2 hours. Save?") is read, and Cancel save
 ```
 
 - **Only on a run a person started.** A run started from the app, through the
-  trigger route or a `type: 'flow'` action (REST or MCP `run_action`), stops
-  there. A run with no person behind it passes through, so that it does not
+  trigger route, a `type: 'flow'` action (REST or MCP `run_action`) or a
+  declared `type: 'flow'` endpoint, stops there. A run with no person behind it passes through, so that it does not
   wait for nobody: a record-change, schedule, time-relative or webhook run, and
   a run the system principal starts. A `subflow` or `map` child answers as its
   parent's run does.
-- **`waitForInput: false` skips it** on every run; Studio's **Stop for the user
-  to confirm** switch, on by default, writes that value when you turn it off.
-  `waitForInput: true` stops it on every run, as before.
+- **`waitForInput: false` skips it** on every run. `waitForInput: true` stops
+  it on every run, as before. Studio's **Stop for the user to confirm** switch
+  shows what the screen does in its flow: ticked in a flow a person starts,
+  unticked in one a record change, schedule or webhook starts. Turning it off
+  writes `false`; turning it back on removes the key again. Ticking it where it
+  is unticked writes `true`. On a screen with fields the switch keeps its old
+  meaning: ticked writes `true`, which stops even when the caller already
+  answered the screen ([below](#a-screen-the-caller-already-answered-does-not-pause)).
 - **Screens with fields are unchanged**, and so is a field-less screen with
   neither a title nor a text: it has nothing to show and passes through.
 - **It counts as a step.** "Step 2 of 2" on the confirm screen, and the screen
@@ -1690,8 +1695,15 @@ on. "用时 2 小时，保存吗？" ("2 hours. Save?") is read, and Cancel save
   `{ "runId": "…", "values": {} }` continues the run, under the same rules as
   any paused screen (only the user who started it; see
   [actions as tools](/docs/ai/actions-as-tools#completing-a-paused-screen-flow)).
-  So no run is left that its caller cannot continue. The params of the call
-  never answer such a screen: it has no field to answer.
+  So an MCP caller is not left with a run it cannot continue. The params of the
+  call never answer such a screen: it has no field to answer.
+- **A public endpoint's guest cannot continue it.** A declared `type: 'flow'`
+  endpoint answers `200` with the run paused and the screen, as the trigger
+  route does. For an endpoint declared `authRequired: false` the caller is a
+  guest, and the resume door answers a guest `401`, so the run stays paused
+  until a signed-in user who may read the flow's runs (an administrator)
+  continues or cancels it. In a flow a public endpoint starts, set
+  `waitForInput: false` on a screen that only has text.
 
 Before this change, such a screen passed through unless its author set
 `waitForInput: true`. Existing flows now stop on it; set `waitForInput: false`

@@ -576,8 +576,9 @@ export interface ScreenSpec {
  *
  * "Another screen" means another `screen` node this run can still pause on
  * and serve before it ends. A screen that does not pause on this run does
- * not count: `waitForInput: false`, or no fields with `waitForInput` unset and
- * either no title or text or no person behind the run. A pause that serves no screen (an approval,
+ * not count: a flat screen with `waitForInput: false`, or one with no fields,
+ * `waitForInput` unset and either no title or text or no person behind the run
+ * (an object form always counts). A pause that serves no screen (an approval,
  * a wait) may end the stretch of screens a runner draws, so a screen that can
  * only be reached past one counts as possible, never as certain.
  */

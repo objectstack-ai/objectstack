@@ -363,12 +363,11 @@ export function registerScreenNodes(engine: AutomationEngine, ctx: PluginContext
                 },
               },
             },
-            // [#43807] `default: true` is what the designer draws when the key
-            // is unset (shown, never written): unset already stops on a
-            // screen with fields and, on a person's run, on one with a title
-            // or text. Explicit `true` still differs from unset in one place:
-            // a screen with fields the caller already answered (#15705).
-            waitForInput: { type: 'boolean', default: true, title: 'Stop for the user to confirm', description: 'On by default. When off, a text-only page is skipped and the user never sees it.' },
+            // [#43807] No `default`: unset is not the same as `true` (it
+            // passes on a run no person started, and on a screen with fields
+            // the caller already answered, #15705), so the designer reads the
+            // unset state from the node and its flow instead.
+            waitForInput: { type: 'boolean', title: 'Stop for the user to confirm', description: 'On by default. When off, a text-only page is skipped and the user never sees it.' },
             objectName: { type: 'string', title: 'Object form', xRef: { kind: 'object' }, description: 'Render this object’s full create/edit form (incl. master-detail) instead of a flat field list.' },
             idVariable: { type: 'string', title: 'Saved-record variable', description: 'Object form only: variable bound to the saved record’s id, for later steps.' },
             mode: { type: 'string', enum: ['create', 'edit'], default: 'create', title: 'Form mode', description: 'Object form only.' },

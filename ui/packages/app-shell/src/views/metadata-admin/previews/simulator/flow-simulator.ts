@@ -160,10 +160,18 @@ export class FlowSimulator {
    */
   private readonly locale?: string;
 
-  constructor(nodes: SimNode[], edges: SimEdge[], locale?: string) {
+  /**
+   * The flow's own `type` (objectstack#43807): `resolveFlowTriggerKind` reads
+   * a `schedule` or `api` flow as unattended by its type when the start node
+   * names no trigger, so a text-only screen is skipped there, as at runtime.
+   */
+  private readonly flowType?: unknown;
+
+  constructor(nodes: SimNode[], edges: SimEdge[], locale?: string, flowType?: unknown) {
     for (const n of nodes) this.nodes.set(n.id, n);
     this.edges = edges;
     this.locale = locale;
+    this.flowType = flowType;
   }
 
   /** The `engine.flowSim.note.*` row `key` in the designer locale, formatted with `vars`. */
@@ -368,7 +376,7 @@ export class FlowSimulator {
       const fields = Array.isArray(node.config?.fields) ? (node.config!.fields as unknown[]) : [];
       const waitForInput = node.config?.waitForInput;
       const hasText = (v: unknown) => typeof v === 'string' && v.trim().length > 0;
-      const personRun = resolveFlowTriggerKind({ nodes: [...this.nodes.values()] }) === undefined;
+      const personRun = resolveFlowTriggerKind({ type: this.flowType, nodes: [...this.nodes.values()] }) === undefined;
       const shouldPause = waitForInput === true
         || (waitForInput !== false && (fields.length > 0
           || ((hasText(node.config?.title) || hasText(node.config?.description)) && personRun)));

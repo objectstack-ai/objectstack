@@ -29,10 +29,14 @@ export function screenWantsPause(
 }
 
 /**
- * Whether a person started this run: the trigger door and the action door
- * (REST and MCP `run_action`) start a run with no trigger event, or the
- * trigger door's `'manual'`, which is also what the run log records for one
- * (`buildRunTrigger`). Every unattended start stamps its own event: a record
+ * Whether a person started this run: the trigger door, the action door
+ * (REST and MCP `run_action`) and a declared `type: 'flow'` endpoint (which
+ * builds its context with the trigger door's builder) start a run with no
+ * trigger event, or the trigger door's `'manual'`, which is also what the run
+ * log records for one (`buildRunTrigger`). This is a negative reading, so the
+ * guest caller of an `authRequired: false` endpoint reads as a person too: it
+ * gets the run back paused and cannot resume it (the resume door refuses a
+ * guest), which `flows.mdx` states. Every unattended start stamps its own event: a record
  * change (`record-*`), a schedule (`'schedule'`), a time-relative sweep
  * (`'time_relative'`), a webhook (`'api'`), and the schedule and sweep also
  * mark `startedBySystem`. A `subflow` / `map` child carries its parent's

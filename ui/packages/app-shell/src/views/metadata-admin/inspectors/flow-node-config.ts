@@ -982,14 +982,11 @@ const FLOW_NODE_CONFIG: Record<string, FlowConfigField[]> = {
         { key: 'visibleWhen', label: 'Visible when', kind: 'expression', placeholder: 'createOpportunity == true' },
       ],
     }),
-    // objectstack#43807 — drawn ticked when unset (shown, never written): the
-    // runtime stops on an unset screen with fields, and on a person's run on
-    // a field-less one with a title or text. The spec applies no `.default()`
-    // (an explicit `true` still differs from unset: a screen with fields the
-    // caller already answered, objectstack#15705), so this declaration is a
-    // row of the reconciliation's UNBACKED register.
+    // objectstack#43807 — no `defaultValue`: unset does not mean one thing on
+    // every screen (the spec applies no `.default()`), so the inspector draws
+    // the unset tick from this node in its flow and clears the key when a
+    // commit lands on what unset does (`screenWaitForInput.ts`).
     cfg('waitForInput', 'Stop for the user to confirm', 'boolean', {
-      defaultValue: 'true',
       help: 'On by default. When off, a text-only page is skipped and the user never sees it.',
     }),
     cfg('objectName', 'Object form', 'reference', {

@@ -508,7 +508,7 @@ describe('declared defaults ↔ per-node-type spec schemas (#6794, #6620, object
    *   here — ⛔ not "measured false". If it does, the fix is upstream and this
    *   register entry is how the two ends stay connected.
    *
-   * ⭐ **The register was EMPTIED by objectui#9109, and that is its resolution.** The
+   * ⭐ **The register is EMPTY, and that is objectui#9109's resolution.** The
    * four rows it opened with — `wait:waitEventConfig.eventType`,
    * `boundary_event:boundaryConfig.eventType`, `http_request:config.method` (the group is keyed `http` since
    * objectui#12742) and
@@ -529,16 +529,7 @@ describe('declared defaults ↔ per-node-type spec schemas (#6794, #6620, object
     region: string;
     key: string;
     state: 'required-no-default' | 'optional-no-default';
-  }> = [
-    // objectstack#43807 — the maintainer's ruling on that card ("ticked by
-    // default"), and the one row that is NOT objectui#9109's class: the
-    // EXECUTOR does apply "on" to an unset key (a screen with fields stops,
-    // and a field-less one with a title or text stops on a person's run). A
-    // `.default(true)` in the spec cannot say it: it would make every screen
-    // an explicit `true`, which a screen with fields the caller already
-    // answered reads differently (objectstack#15705). Re-measured below.
-    { region: 'screen:config', key: 'waitForInput', state: 'optional-no-default' },
-  ];
+  }> = [];
 
   /**
    * The other direction's register: the spec APPLIES a default and the form

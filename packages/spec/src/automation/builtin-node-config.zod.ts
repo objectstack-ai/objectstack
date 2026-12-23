@@ -1350,7 +1350,8 @@ export const ScreenConfigSchema = lazySchema(() => strictObject({
    * Whether the screen stops for the user. Unset: a screen with fields stops,
    * and so does a field-less one with a title or text on a run a person
    * started (a record-change, schedule or webhook run passes through it).
-   * `true` always stops; `false` always passes through.
+   * `true` always stops; on a flat screen `false` always passes through (an
+   * object form, `objectName`, stops whatever this says).
    */
   waitForInput: z.boolean().optional()
     .describe('Stop for the user to confirm. Unset, a screen with fields stops, and a field-less one with a title or text stops on a run a person started (a record-change, schedule or webhook run passes through); true always stops; false skips the screen'),
