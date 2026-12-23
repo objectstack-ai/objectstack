@@ -397,14 +397,12 @@ export function PageHeader({
       ) : pageBar ? (
         <div className="flex h-full items-center justify-between gap-3 px-4">
           {leading}
-          <div ref={textRef} className="flex min-w-0 flex-1 items-center gap-2">
-            {iconTile
-              ? <span className={PAGE_BAR_ICON_TILE}>{iconTile}</span>
-              : icon && (
-                <span className="flex shrink-0 text-muted-foreground [&_svg]:h-4 [&_svg]:w-4" data-testid="page-header-icon">
-                  {icon}
-                </span>
-              )}
+          <div ref={textRef} className={cn('flex min-w-0 flex-1 items-center gap-2', PAGE_BAR_ICON_TILE)}>
+            {iconTile ?? (icon && (
+              <span className="flex shrink-0 text-muted-foreground [&_svg]:h-4 [&_svg]:w-4" data-testid="page-header-icon">
+                {icon}
+              </span>
+            ))}
             {/* It shrinks, unlike the list's: the info icon and the kind after
                 it stay whole beside a title too long for the bar. */}
             <PageTitle className="min-w-0 truncate text-sm font-medium leading-5 text-foreground">
@@ -757,7 +755,8 @@ const PAGE_BAR_ACTIONS =
 
 /** A page's own icon tile in the page bar: a list bar's 20px tile, at whatever size the page drew it. */
 const PAGE_BAR_ICON_TILE =
-  'flex shrink-0 *:h-5 *:w-5 *:rounded-[5px] [&_svg]:h-3! [&_svg]:w-3!';
+  '[&>[data-object-icon-tile]]:h-5 [&>[data-object-icon-tile]]:w-5 [&>[data-object-icon-tile]]:rounded-[5px] ' +
+  '[&>[data-object-icon-tile]_svg]:h-3! [&>[data-object-icon-tile]_svg]:w-3!';
 
 /**
  * The accent-tinted icon chip: 36px on a phone, 32px in Setup's

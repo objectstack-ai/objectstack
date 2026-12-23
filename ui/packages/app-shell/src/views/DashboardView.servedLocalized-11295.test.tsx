@@ -35,7 +35,7 @@
 
 import * as React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, waitFor, cleanup } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
 import { MetadataCtx } from '@object-ui/react';
 import { I18nProvider } from '@object-ui/i18n';
 
@@ -165,6 +165,8 @@ async function mountIn(language: 'en' | 'zh-CN', dashboard: Record<string, unkno
   );
   // A skeleton first; the header exists once loading ends.
   await waitFor(() => expect(container.querySelector('h1')).not.toBeNull());
+  // The description is behind the info icon beside the title (objectstack#43766).
+  fireEvent.click(screen.getByTestId('page-header-info'));
   return container.querySelector('h1')!;
 }
 

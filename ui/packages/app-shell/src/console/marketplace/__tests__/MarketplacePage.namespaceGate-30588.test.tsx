@@ -191,7 +191,9 @@ describe('the marketplace pages wait for their strings (objectstack#30588)', () 
     expect(screen.getByTestId('marketplace-resolving')).toBeInTheDocument();
 
     expect(await screen.findByText(zhMarketplace.title)).toBeInTheDocument();
-    expect(screen.getByText(zhMarketplace.subtitle)).toBeInTheDocument();
+    // Behind the info icon beside the title (objectstack#43766).
+    fireEvent.click(screen.getByTestId('page-header-info'));
+    expect(screen.getByTestId('page-header-description')).toHaveTextContent(zhMarketplace.subtitle);
 
     const shown = (await view.shown()).join('\n');
     expect(shown).not.toContain(ENGLISH.title);
