@@ -1,5 +1,5 @@
 ---
-'@objectstack/spec': patch
+'@objectstack/spec': minor
 '@objectstack/runtime': patch
 '@objectstack/metadata-protocol': patch
 '@objectstack/cli': patch
@@ -8,7 +8,7 @@
 fix(packages): a package export carries its starting data, translations and email texts, and names what it leaves out
 
 Clause-②: yes (widening)
-Metadata-protocol: none
+Metadata-protocol: added
 
 An app moved to another environment with `os package export` and `os package install` now arrives with its starting data, its translations, its email templates in every language, and the choices it adds to shared picklists. Before, these were missing on the other side, and neither the export nor the install said so.
 
