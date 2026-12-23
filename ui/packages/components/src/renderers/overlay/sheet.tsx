@@ -19,6 +19,7 @@ import {
 } from '../../ui';
 import { renderChildren, renderNodeSlot, renderTriggerSlot } from '../../lib/utils';
 import { RecordHeaderBarContext } from '../layout/record-header-bar-context';
+import { triggerReturnFocus } from './trigger-return-focus';
 
 // ⛔ No `modal` read (objectui#11347). `SheetSchema` declares no `modal`, the
 // installed `@objectstack/spec` has no row for `sheet`, and no catalog entry,
@@ -28,7 +29,7 @@ ComponentRegistry.register('sheet',
   ({ schema, className, ...props }: { schema: SheetSchema; className?: string; [key: string]: unknown }) => (
     <Sheet defaultOpen={schema.defaultOpen} {...props}>
       {renderTriggerSlot(SheetTrigger, schema.trigger)}
-      <SheetContent side={schema.side || 'right'} className={className}>
+      <SheetContent {...triggerReturnFocus} side={schema.side || 'right'} className={className}>
         <SheetHeader>
           {schema.title && <SheetTitle>{schema.title}</SheetTitle>}
           {schema.description && <SheetDescription>{schema.description}</SheetDescription>}

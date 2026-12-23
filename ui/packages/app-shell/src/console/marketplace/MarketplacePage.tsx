@@ -51,6 +51,7 @@ import {
   listLocalInstalls,
   listOrgPackages,
   listInstalledPackages,
+  getCloudInstallationInfo,
   installPackage,
   installLocal,
   type MarketplaceFacetCount,
@@ -464,6 +465,10 @@ function MarketplacePageBody() {
     openAddresses?: OpenAddress[] | null;
   } | null>(null);
   const [orgDeploy, setOrgDeploy] = useState<OrgDeployState | null>(null);
+  // objectstack#43811 — what the control plane's install answer says the app
+  // opens to callers who are not signed in, for the install `orgDeploy` shows;
+  // `openAddresses` is `null` when they were not read.
+  const [orgOpen, setOrgOpen] = useState<{ packageId: string; openAddresses?: OpenAddress[] | null } | null>(null);
   // objectstack#39183 — an org card install the door stopped for a
   // confirmation: the package, the refusal's findings and what confirms them
   // (`pending`), the confirmations the stopped request already carried
@@ -636,6 +641,20 @@ function MarketplacePageBody() {
     settle({ phase: 'served', manifestId, version, name, app: filterActiveApps(wait.apps)[0] ?? null });
   };
 
+  // objectstack#43811 — an install answers before its environment serves the
+  // new version, so its addresses can be unread then. Once the environment
+  // serves it, they are read again, once, as on the package page.
+  const orgUnreadPackage = orgOpen?.openAddresses === null ? orgOpen.packageId : null;
+  const orgServed = orgDeploy?.phase === 'served';
+  useEffect(() => {
+    if (orgUnreadPackage === null || !orgServed) return;
+    let cancelled = false;
+    void getCloudInstallationInfo(orgUnreadPackage, getRuntimeConfig().defaultEnvironmentId ?? '').then((info) => {
+      if (!cancelled && info) setOrgOpen({ packageId: orgUnreadPackage, openAddresses: info.openAddresses });
+    });
+    return () => { cancelled = true; };
+  }, [orgUnreadPackage, orgServed]);
+
   // Install an org package into the current environment (ADR-0007 step ②).
   //
   // Two deployment shapes, two semantically-correct routes:
@@ -695,6 +714,7 @@ function MarketplacePageBody() {
         // unmount, as on the package page: an operator who leaves this page
         // while the app deploys still gets the refreshed cache when it lands.
         // It waits for the version the answer names (objectui#12098).
+        setOrgOpen({ packageId: pkg.id, openAddresses: installResp?.openAddresses });
         void awaitServedOrgInstall(pkg.manifest_id, installResp?.installation?.version, name);
         await load();
       }
@@ -787,6 +807,7 @@ function MarketplacePageBody() {
                 ? t('marketplace.install.deployed')
                 : t('marketplace.install.deployTimeout')}
           </div>
+          <OpenAddressesNote source={orgOpen} />
         </div>
         {orgDeployApp && appRouteSegment(orgDeployApp) ? (
           <Button size="sm" onClick={() => navigate(`/apps/${appRouteSegment(orgDeployApp)}`)}>

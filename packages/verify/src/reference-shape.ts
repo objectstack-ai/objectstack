@@ -48,7 +48,7 @@
 
 import { REFERENCE_VALUE_TYPES, isMultiValueField, referenceTargetOf, valueSchemaFor } from '@objectstack/spec/data';
 import { declaredCollection } from './artifact-collections.js';
-import { deriveCrudCases, fillRelationalRefs, type CrudCase } from './derive.js';
+import { deriveCrudCases, fillRelationalRefs, fixtureUnitCodes, type CrudCase } from './derive.js';
 import type { VerifyStack } from './harness.js';
 
 /** The kinds of wrong-shaped value written into a reference field. */
@@ -220,14 +220,17 @@ const clip = (s: unknown, n = 200): string => String(s ?? '').slice(0, n);
  * A variant of the base body whose `unique: true` values differ from every
  * other variant's, so an admitted probe insert is not then refused by the
  * uniqueness index for colliding with the base record — a refusal that would
- * read as `unattributed` and hide the hole.
+ * read as `unattributed` and hide the hole. A unit code moves to another code
+ * for the same reason: the engine refuses a tagged one.
  */
 function distinctBody(body: Record<string, unknown>, objectDef: any, n: number): Record<string, unknown> {
   const out: Record<string, unknown> = { ...body };
   const fields: Record<string, any> = objectDef?.fields ?? {};
+  const unitCodes = fixtureUnitCodes(body, objectDef, n, true);
   for (const [name, value] of Object.entries(body)) {
     if (fields[name]?.unique !== true) continue;
-    if (typeof value === 'number') out[name] = value + n;
+    if (unitCodes.has(name)) out[name] = unitCodes.get(name);
+    else if (typeof value === 'number') out[name] = value + n;
     else if (typeof value === 'string') {
       const at = value.indexOf('@');
       out[name] = at > 0 ? `${value.slice(0, at)}-${n}${value.slice(at)}` : `${value}-${n}`;

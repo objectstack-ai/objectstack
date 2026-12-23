@@ -298,8 +298,8 @@ const en = {
     // A save answered "environment starting, not executed" (objectstack#43218):
     // nothing was written and the form keeps every value. The second line is
     // for a surface that saves an edit by itself and draws no Save button.
-    environmentStarting: 'The environment is starting up, so this save was not submitted. Everything you entered is still here. Click "{{button}}" again in a moment.',
-    environmentStartingNoButton: 'The environment is starting up, so this save was not submitted. What you entered is still here. Try again in a moment.',
+    environmentStarting: 'The system is starting up, so this save was not submitted. Everything you entered is still here. Click "{{button}}" again in a moment.',
+    environmentStartingNoButton: 'The system is starting up, so this save was not submitted. What you entered is still here. Try again in a moment.',
     // The banner an edit form shows when its record read is refused: a
     // denial, a not-found (which row-level security answers for a hidden row,
     // so the line never tells the two apart), and any other failure.
@@ -521,6 +521,9 @@ const en = {
       copy: 'Copy value',
       show: 'Show QR code',
       hide: 'Hide QR code',
+      alt: 'QR code',
+      tooLong: 'This value is too long for a QR code.',
+      failed: 'The QR code could not be drawn. Hide it and show it again to retry.',
     },
     relativeDate: {
       overdue: 'Overdue {{count}}d',
@@ -1052,6 +1055,11 @@ const en = {
     yes: 'Yes',
     no: 'No',
     systemFields: 'System',
+    // A column that shows a field of the related record.
+    relatedColumn: {
+      noAccess: 'No access',
+      sortUnsupported: 'Sorting by a related field isn\'t supported yet',
+    },
     // objectui#10881 — the grouped grid's two refusals: over a data source
     // that cannot answer the group header query, and over rows a host
     // handed in while declaring them one page of more. `queryGroupHeaders`
@@ -2535,6 +2543,34 @@ const en = {
         last_90_days: 'Last 90 days',
         next_30_days: 'Next 30 days',
       },
+      bound: {
+        tomorrow: 'Tomorrow',
+        now: 'Now',
+        week_start: 'Start of this week',
+        week_end: 'End of this week',
+        month_start: 'Start of this month',
+        month_end: 'End of this month',
+        quarter_start: 'Start of this quarter',
+        quarter_end: 'End of this quarter',
+        year_start: 'Start of this year',
+        year_end: 'End of this year',
+        last_week_start: 'Start of last week',
+        last_week_end: 'End of last week',
+        last_month_start: 'Start of last month',
+        last_month_end: 'End of last month',
+        last_quarter_start: 'Start of last quarter',
+        last_quarter_end: 'End of last quarter',
+        last_year_start: 'Start of last year',
+        last_year_end: 'End of last year',
+        next_week_start: 'Start of next week',
+        next_week_end: 'End of next week',
+        next_month_start: 'Start of next month',
+        next_month_end: 'End of next month',
+        next_quarter_start: 'Start of next quarter',
+        next_quarter_end: 'End of next quarter',
+        next_year_start: 'Start of next year',
+        next_year_end: 'End of next year',
+      },
     },
   },
   appDesigner: {
@@ -2733,7 +2769,8 @@ const en = {
     savedViewsRefused: 'The server refused this request, so this list is empty because it could not be read — not because this object has no saved views. Sign in again, or ask an administrator for access.',
     savedViewsUnreadable: 'This list is empty because it could not be read, not because this object has no saved views. Try again, and report this if it keeps happening.',
     initializing: 'Opening your console…',
-    wakingEnvironment: 'Waking up your environment — the first open can take about half a minute…',
+    wakingEnvironment: 'Waking up your system — the first open can take about half a minute…',
+    environmentUnreachable: 'The system cannot be reached right now',
     skipToContent: 'Skip to content',
     search: 'Search…',
     breadcrumb: {
@@ -3078,7 +3115,7 @@ const en = {
     },
     commandPalette: {
       title: 'Command palette',
-      placeholder: 'Type a command or search…',
+      placeholder: 'Search, or type what you want to do…',
       noResults: 'No results found.',
       searching: 'Searching…',
       records: 'Records',
@@ -3106,6 +3143,14 @@ const en = {
       enterApplyTheme: 'Apply theme',
       enterOpen: 'Open',
       currentPage: 'Current page',
+      // The groups at the top: what the page behind the palette offers
+      // (objectstack#43809). `{{n}}`, not `{{count}}`: no plural family.
+      thisRecord: 'This record',
+      currentView: 'Current view',
+      selectedRows: 'Selected ({{n}})',
+      onSelectedRows: 'on {{n}} selected',
+      selectionChip: '{{n}} {{object}} selected',
+      moveHint: 'Select',
       formerName: 'Formerly {{keyword}}',
       navActions: 'Run an action',
       runsMarker: 'Runs',
@@ -3510,6 +3555,10 @@ const en = {
         truncated: 'Not every user field was counted; this AI service account may hold more.',
         report: 'Handed over {{updated}}, {{failed}} could not be moved, {{remaining}} still held.',
       },
+    },
+    // objectstack#43870 — what the ban dialog says on an AI service-account row, in place of the action's own description.
+    banDialog: {
+      agentDescription: 'Ban this AI service account? Its API keys are refused at once and until it is resumed. After this ban, only a platform administrator can resume it, and its accountable owner must be an active member of its organization. The same keys then work again.',
     },
     // objectstack#35403 — the Change Owner action, its dialog and its bulk report.
     changeOwner: {

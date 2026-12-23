@@ -121,7 +121,7 @@ async function pendingDraftOf(
 export const PAGE_HEADER_MARK = 'hidden min-w-0 shrink md:inline-flex';
 
 /** The metadata client calls Restore makes. */
-export type RestoreClient = Pick<MetadataClient, 'getDraft' | 'reset' | 'list'>;
+export type RestoreClient = Pick<MetadataClient, 'getDraft' | 'reset' | 'list' | 'listDrafts'>;
 
 /**
  * Bring the shipped item back: the customization's pending draft is deleted,
@@ -132,7 +132,7 @@ export type RestoreClient = Pick<MetadataClient, 'getDraft' | 'reset' | 'list'>;
  * first: with the customization gone, no mark is left to remove them from.
  */
 export async function restoreShippedItem(
-  client: Pick<RestoreClient, 'reset' | 'list'>,
+  client: RestoreClient,
   item: { type: string; name: string; member?: string },
   base: string,
 ): Promise<void> {

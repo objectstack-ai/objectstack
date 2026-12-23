@@ -94,8 +94,7 @@ const DROP_TICK = 'drop_jobs_tick';
 const DROP_KEPT = 'drop_jobs_kept';
 const DROP_GONE = 'drop_jobs_gone';
 
-/** "Writes no further row": let an in-flight run land, take the floor, then read again this much later. */
-const SETTLE_MS = 1_500;
+/** "Writes no further row": how long a stopped job is watched after its last run has ended. */
 const QUIET_WAIT_MS = 4_000;
 
 const HANDLER_APP_ID = 'com.example.handlerjobs';
@@ -345,17 +344,43 @@ async function awaitRuns(live: LiveStart, token: string, object: string, job: st
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /**
- * The reading for an act that must STOP `job`: let a run already in flight
- * land, take the row count as the floor, wait, and count again. A job that
- * was stopped leaves `after === floor`; one still scheduled (every second)
- * adds rows in between.
+ * Wait (bounded) until every run of the job `jobName` that is in flight NOW has
+ * ended, read off its `sys_job_run` rows: a run opens its row before its body
+ * starts and settles it after the body's last write. However long a run takes
+ * on a loaded machine, a row count taken after this holds every row of the runs
+ * that had begun before it. A run that begins later is not waited for, so a job
+ * that should have stopped and did not still shows.
+ */
+async function inFlightRunsEnded(live: LiveStart, token: string, jobName: string): Promise<void> {
+  const runs = () => http(live, 'GET', `/api/v1/data/sys_job_run?job_name=${encodeURIComponent(jobName)}&limit=500`, token);
+  const running = (answer: Answer) => rowsOf(answer).filter((r) => r.status === 'running').map((r) => String(r.id));
+  const first = await runs();
+  if (rowsOf(first).length === 0) throw new Error(`no sys_job_run row of ${jobName} to wait on: ${JSON.stringify(first.body)}`);
+  const begun = new Set(running(first));
+  const deadline = Date.now() + RUN_WAIT_MS;
+  while (begun.size > 0 && Date.now() < deadline) {
+    await sleep(200);
+    const still = new Set(running(await runs()));
+    for (const id of begun) if (!still.has(id)) begun.delete(id);
+  }
+}
+
+/** The rows `job` has written once the runs in flight have ended: the floor only a LATER run lifts. */
+async function floorAfterRuns(live: LiveStart, token: string, object: string, job: string): Promise<number> {
+  await inFlightRunsEnded(live, token, job);
+  return rowsOf(await jobRows(live, token, object, job)).length;
+}
+
+/**
+ * The reading for an act that must STOP `job`: take the floor, wait, and count
+ * again the same way. A job that was stopped leaves `after === floor`; one
+ * still scheduled (every second) has begun a run in between, whose row is
+ * waited for.
  */
 async function quietAfter(live: LiveStart, token: string, object: string, job: string): Promise<{ floor: number; after: number }> {
-  await sleep(SETTLE_MS);
-  const floor = rowsOf(await jobRows(live, token, object, job)).length;
+  const floor = await floorAfterRuns(live, token, object, job);
   await sleep(QUIET_WAIT_MS);
-  const after = rowsOf(await jobRows(live, token, object, job)).length;
-  return { floor, after };
+  return { floor, after: await floorAfterRuns(live, token, object, job) };
 }
 
 interface InstallRun { exit: number | null; output: string }
@@ -426,13 +451,13 @@ beforeAll(async () => {
   readings.dropReinstall = await packageInstall(dropAppV2, first);
   readings.dropGoneHot = await quietAfter(first, token, HOST_TICK, DROP_GONE);
   readings.dropKeptHot = await awaitRuns(first, token, HOST_TICK, DROP_KEPT,
-    rowsOf(await jobRows(first, token, HOST_TICK, DROP_KEPT)).length);
+    await floorAfterRuns(first, token, HOST_TICK, DROP_KEPT));
 
   // Uninstall the body package; the other package is the control.
   readings.uninstall = await http(first, 'DELETE', `/api/v1/marketplace/install-local/${BODY_APP_ID}`, token);
   readings.bodyGoneHot = await quietAfter(first, token, HOST_TICK, BODY_JOB);
   readings.otherHot = await awaitRuns(first, token, HOST_TICK, OTHER_JOB,
-    rowsOf(await jobRows(first, token, HOST_TICK, OTHER_JOB)).length);
+    await floorAfterRuns(first, token, HOST_TICK, OTHER_JOB));
   readings.output.install = first.output();
   await stopGroup(first.child);
 
@@ -447,8 +472,8 @@ beforeAll(async () => {
   readings.afterRestart = await awaitRuns(second, token2, HOST_TICK, OTHER_JOB, await floorOf(HOST_TICK, OTHER_JOB));
   readings.dropKeptRestart = await awaitRuns(second, token2, HOST_TICK, DROP_KEPT, await floorOf(HOST_TICK, DROP_KEPT));
   await sleep(Math.max(0, QUIET_WAIT_MS - (Date.now() - restartedAt)));
-  readings.bodyGoneRestart = { floor: bodyFloor, after: await floorOf(HOST_TICK, BODY_JOB) };
-  readings.dropGoneRestart = { floor: goneFloor, after: await floorOf(HOST_TICK, DROP_GONE) };
+  readings.bodyGoneRestart = { floor: bodyFloor, after: await floorAfterRuns(second, token2, HOST_TICK, BODY_JOB) };
+  readings.dropGoneRestart = { floor: goneFloor, after: await floorAfterRuns(second, token2, HOST_TICK, DROP_GONE) };
   readings.output.restart = second.output();
   await stopGroup(second.child);
 

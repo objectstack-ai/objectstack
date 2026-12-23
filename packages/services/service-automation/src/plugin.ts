@@ -83,9 +83,10 @@ import {
 import { connectorReadWithheldText, type ConnectorFailureTextRewrite } from './connector-read-withheld-text.js';
 import { CONNECTOR_CREDENTIAL_SOURCE_SERVICE, rewrittenThrown } from '@objectstack/types';
 import { createConnectorCredentialSource } from './connector-credential-source.js';
+import { SyncPurger } from './sync-purge.js';
 import { connectorNameResolver, mappingNameResolver, packageScopedRegistryOf } from './connector-package-scope.js';
 import { functionResolverOf, packageScopedFunctionEngineOf } from './function-package-scope.js';
-import type { PackageScopedRefusal, PackageScopedRegistry } from '@objectstack/objectql';
+import type { ObjectQL, PackageScopedRefusal, PackageScopedRegistry } from '@objectstack/objectql';
 import { createConnectorRequestSigner } from './request-signing/index.js';
 import { ConnectorConnectionStore, type ConnectorConnectionRecord } from './connector-connections.js';
 import {
@@ -2038,6 +2039,14 @@ export class AutomationServicePlugin implements Plugin {
         );
     }
 
+    /** [ADR-0153 D4] The purges this process runs (`./sync-purge.ts`); {@link destroy} ends them. */
+    private readonly syncPurger = new SyncPurger(() => {
+        const ctx = this.ctx;
+        const engine = ctx && this.syncRunLedgerOf(ctx) ? this.resolveDataEngine(ctx) as Partial<ObjectQL> | undefined : undefined;
+        if (!ctx || !engine || typeof engine.delete !== 'function' || !engine.registry) return undefined;
+        return { engine: engine as ObjectQL, logger: ctx.logger, mappingByPackage: mappingNameResolver(ctx) };
+    });
+
     /** [ADR-0153 D6] The data engine's live introspection (`IDataEngine.introspectDatasource`), when it serves one. */
     private datasourceIntrospectionOf(ctx: PluginContext): ConnectorPullDeps['introspect'] {
         const engine = this.resolveDataEngine(ctx) as Pick<IDataEngine, 'introspectDatasource'> | undefined;
@@ -2413,6 +2422,9 @@ export class AutomationServicePlugin implements Plugin {
         // job's `pull` run form binds through. Attached before the service is
         // registered, so no caller can resolve the service without it.
         this.engine.setConnectorPullSource((request) => this.pullConnectorSource(request));
+
+        // [ADR-0153 D4] The purge of one mapping's rows, attached beside it.
+        this.engine.setSyncPurgeSource((request) => this.syncPurger.start(request));
 
         // [#22450] A refused run's message in the run's language: the engine
         // reads the `i18n` service through this reader when a refusing `end`
@@ -6747,6 +6759,8 @@ export class AutomationServicePlugin implements Plugin {
         this.unsubscribeFlowMutations = undefined;
         this.pendingFlowMutations.clear();
         await this.flowSyncQueue;
+        // [ADR-0153 D4] A purge ends after the batch it is in, and its run record says so.
+        await this.syncPurger.stop();
         this.clearDeclarativeRetryTimer();
         this.degradedInstances.clear();
         // Tear down materialized provider-bound connectors (ADR-0097) — e.g. an

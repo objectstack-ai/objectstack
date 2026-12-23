@@ -77,6 +77,12 @@ task", "convert this lead". Note the body itself runs trusted (see the warning
 above); the caller context bounds *whether* the action fires and what record it
 loads, not what the handler does internally.
 
+When an action declares a `visible` or `disabled` condition, its row in
+`list_actions` carries `displayOnlyConditions`, for example
+`displayOnlyConditions: ['visible']`. Such a condition only hides or greys the
+button and `run_action` does not check it, so an agent should read the record,
+or ask its user, before running the action on it.
+
 ### Describing an action for the LLM
 
 Add an optional `ai:` block to give the model a precise, LLM-facing description

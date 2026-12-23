@@ -1,0 +1,240 @@
+/**
+ * ObjectUI
+ * Copyright (c) 2024-present ObjectStack Inc.
+ *
+ * This source code is licensed under the MIT license found in the
+ * LICENSE file in the root directory of this source tree.
+ *
+ * How a list draws a RELATED COLUMN (`<lookup>.<field>`, `parseRelatedColumn`
+ * in `@object-ui/core`): its header, its cell, and whether the reader may see
+ * it at all. The grid's table, its phone card and the list blocks of
+ * `@object-ui/plugin-list` read one answer from here, so a related column says
+ * the same thing on each.
+ *
+ * The value and the right to read it come from the server: the value from the
+ * related record the row carries, the right from the reader's permissions on
+ * both objects, the look from the related object's own definition.
+ */
+
+import React, { useMemo } from 'react';
+import type { DataSource, TableColumn } from '@object-ui/types';
+import {
+  columnIdentity,
+  isDeadlineSettled,
+  parseRelatedColumn,
+  readRelatedCell,
+  readWithheldFieldNames,
+  relatedColumnTargets,
+  type RelatedColumn,
+} from '@object-ui/core';
+import { EmptyValue } from '@object-ui/components';
+import { MaskedCellRenderer } from '@object-ui/fields';
+import { usePermissions } from '@object-ui/permissions';
+import { usePredicateScope, useSafeFieldLabel } from '@object-ui/react';
+import { Lock } from 'lucide-react';
+import { linkCellRenderer, resolveGridCellRendering } from './cellRendererResolution';
+import { useLookupTargetDefs } from './lookupGroupTargets';
+import { useGridTranslation } from './objectGridTranslations';
+
+type FieldDef = Record<string, any>;
+type ListedFields = Parameters<typeof parseRelatedColumn>[1];
+
+/** Everything a list needs to know to draw one related column. */
+export interface RelatedColumnFace extends RelatedColumn {
+  /**
+   * What is known of the related object's definition: still being read
+   * (`pending`), in hand (`ready`), or not to be had (`unread`).
+   */
+  status: 'pending' | 'ready' | 'unread';
+  /**
+   * Whether the reader may read the column: the lookup, and the field on the
+   * related object. `false` ⇒ the list draws no such column. `true` while the
+   * permission answer has not loaded, as every other column.
+   */
+  readable: boolean;
+  /** 「Account › Industry」, both halves in the reader's language. */
+  label: string;
+  /**
+   * The related field's definition, its options translated and its label the
+   * column's. A plain text field, `declared: false`, when the definition is
+   * not in hand or does not declare the field.
+   */
+  def: FieldDef;
+  /** Whether the related object's definition declares the field. */
+  declared: boolean;
+  /** The related object's fields, for a rule judged on its record. */
+  targetFields: Record<string, FieldDef> | undefined;
+}
+
+/** A related column's face by its name; `null` for every other column. */
+export type RelatedColumnResolver = (column: unknown) => RelatedColumnFace | null;
+
+const sentenceCase = (name: string): string => name.charAt(0).toUpperCase() + name.slice(1).replace(/_/g, ' ');
+
+const authoredLabel = (def: FieldDef | undefined, name: string): string =>
+  (typeof def?.label === 'string' && def.label ? def.label : sentenceCase(name));
+
+/**
+ * The faces of the related columns among `columns`, read off the definitions
+ * of the objects they point at. A list without one reads no definition.
+ *
+ * `targets` are those objects, for the list to re-read its rows when a record
+ * of one of them is saved; `lookups` the fields the columns reach them through.
+ */
+export function useRelatedColumns({ dataSource, objectName, fields, columns }: {
+  dataSource: Pick<DataSource, 'getObjectSchema'> | null | undefined;
+  objectName: string | undefined;
+  /** The listed object's fields; nothing is a related column until they are known. */
+  fields: ListedFields;
+  columns: readonly unknown[] | undefined;
+}): { relatedColumn: RelatedColumnResolver; targets: readonly string[]; lookups: ReadonlySet<string> } {
+  const perms = usePermissions();
+  const { fieldLabel, translateOptions } = useSafeFieldLabel();
+  const targetsKey = JSON.stringify(relatedColumnTargets(columns ?? [], fields));
+  const targets = useMemo(() => JSON.parse(targetsKey) as string[], [targetsKey]);
+  const lookups = new Set((columns ?? []).flatMap((column) => parseRelatedColumn(column, fields)?.lookup ?? []));
+  const targetDefs = useLookupTargetDefs(dataSource, targets);
+  // Nothing to ask ⇒ nothing to wait for.
+  const pending = targetDefs === undefined && typeof dataSource?.getObjectSchema === 'function';
+
+  const relatedColumn = useMemo((): RelatedColumnResolver => {
+    const faces = new Map<string, RelatedColumnFace | null>();
+    const faceOf = (name: string): RelatedColumnFace | null => {
+      const related = parseRelatedColumn(name, fields);
+      if (!related) return null;
+      const { lookup, field, target } = related;
+      const targetDef = targetDefs?.get(target) as { fields?: Record<string, FieldDef> } | undefined;
+      const targetFields = targetDef?.fields;
+      const declared = targetFields !== undefined && Object.prototype.hasOwnProperty.call(targetFields, field);
+      const own = declared ? targetFields[field] : undefined;
+      const lookupDef = (Array.isArray(fields)
+        ? fields.find((f) => (f as { name?: unknown } | null)?.name === lookup)
+        : (fields as Record<string, unknown> | undefined)?.[lookup]) as FieldDef | undefined;
+      const lookupLabel = authoredLabel(lookupDef, lookup);
+      const label = `${objectName ? fieldLabel(objectName, lookup, lookupLabel) : lookupLabel} › ${fieldLabel(target, field, authoredLabel(own, field))}`;
+      const mayRead = !perms?.isLoaded
+        || ((!objectName || perms.checkField(objectName, lookup, 'read')) && perms.checkField(target, field, 'read'));
+      return {
+        lookup, field, target, label, declared, targetFields,
+        status: targetFields ? 'ready' : pending ? 'pending' : 'unread',
+        readable: mayRead && !readWithheldFieldNames(targetDef).has(field),
+        def: own
+          ? { ...own, name: field, label, ...(own.options ? { options: translateOptions(target, field, own.options) } : {}) }
+          : { name: field, label, type: 'text' },
+      };
+    };
+    return (column) => {
+      const name = columnIdentity(column);
+      if (!name || !name.includes('.')) return null;
+      const held = faces.get(name);
+      if (held !== undefined) return held;
+      const face = faceOf(name);
+      faces.set(name, face);
+      return face;
+    };
+  }, [fields, objectName, targetDefs, pending, perms, fieldLabel, translateOptions]);
+
+  return { relatedColumn, targets, lookups };
+}
+
+/**
+ * Rows drawn from a save of their own lookup: the write answers with the new
+ * record's id alone, so what its related columns show is not known until the
+ * list has read the row again.
+ */
+const rowsAwaitingRelated = new WeakMap<object, ReadonlySet<string>>();
+
+/** Mark `row` as holding a just-saved `lookups` id whose record was not read yet. */
+export function awaitRelatedRecords(row: object, lookups: readonly string[]): void {
+  if (lookups.length > 0) rowsAwaitingRelated.set(row, new Set(lookups));
+}
+
+/**
+ * Whether the row names a related record this reader was not handed. Such a
+ * cell is not empty: it says so.
+ */
+export function relatedRecordRefused(row: unknown, face: RelatedColumn): boolean {
+  if (readRelatedCell(row, face).state !== 'refused') return false;
+  return !rowsAwaitingRelated.get(row as object)?.has(face.lookup);
+}
+
+/**
+ * The value a related column holds for `row`, for whatever a list reads beside
+ * the drawn cell: the copied text, the tooltip, the column's width. `undefined`
+ * whenever the cell draws none.
+ */
+export function relatedCellValue(row: unknown, face: RelatedColumnFace): unknown {
+  if (face.status !== 'ready' || !face.declared) return undefined;
+  const cell = readRelatedCell(row, face);
+  return cell.state === 'value' ? cell.value : undefined;
+}
+
+/** What a related column writes on its table column, on top of its look. */
+export function relatedTableColumn(
+  face: RelatedColumnFace,
+  t: (key: string) => string,
+): Pick<TableColumn, 'cellValue' | 'editable' | 'sortable' | 'sortDisabledReason' | 'masked'> {
+  return {
+    cellValue: (row: unknown) => relatedCellValue(row, face),
+    // The value belongs to another record: no editor, no paste, no fill.
+    editable: false,
+    sortable: false,
+    sortDisabledReason: t('grid.relatedColumn.sortUnsupported'),
+    // Until the related field's type is known, nothing says the value may be
+    // shown: it could be a credential.
+    ...(face.status === 'ready' ? {} : { masked: true }),
+  };
+}
+
+/** The words of a related record the reader was not handed. */
+function NoAccess(): React.ReactElement {
+  const { t } = useGridTranslation();
+  const label = t('grid.relatedColumn.noAccess');
+  return (
+    <span
+      data-slot="related-no-access"
+      className="inline-flex min-w-0 max-w-full items-center gap-1 text-muted-foreground"
+      title={label}
+    >
+      <Lock className="size-3.5 shrink-0" aria-hidden="true" />
+      <span className="truncate">{label}</span>
+    </span>
+  );
+}
+
+/**
+ * One cell of a related column, drawn by the related field's own type and
+ * judged on the related record: its currency, its deadline rule.
+ *
+ * `insideLink`: the cell stands inside the row's record link, so an email or a
+ * phone number is drawn without a link of its own.
+ */
+export function RelatedColumnCell({ face, row, insideLink, inGridColumn }: {
+  face: RelatedColumnFace;
+  row: unknown;
+  insideLink?: boolean;
+  inGridColumn?: boolean;
+}): React.ReactElement | null {
+  const predicateScope = usePredicateScope();
+  if (face.status === 'pending') return null;
+  const cell = readRelatedCell(row, face);
+  if (cell.state === 'refused') return relatedRecordRefused(row, face) ? <NoAccess /> : null;
+  if (cell.state === 'none') return <EmptyValue />;
+  if (face.status === 'unread') return <MaskedCellRenderer value={cell.value} />;
+  if (!face.declared) return <EmptyValue />;
+  const { rendererType, Renderer } = resolveGridCellRendering(face.def);
+  const Face = (insideLink && linkCellRenderer(rendererType, Renderer)) || Renderer;
+  return (
+    // eslint-disable-next-line react-hooks/static-components -- both sides answer a renderer the registry already holds, not a component created during render
+    <Face
+      value={cell.value}
+      field={face.def as never}
+      dependentValues={cell.record}
+      deadlineSettled={isDeadlineSettled(face.def as Parameters<typeof isDeadlineSettled>[0], cell.record, {
+        scope: predicateScope,
+        fields: face.targetFields as never,
+      })}
+      inGridColumn={inGridColumn}
+    />
+  );
+}

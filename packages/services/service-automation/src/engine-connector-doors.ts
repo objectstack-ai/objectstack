@@ -21,6 +21,8 @@
 import type {
     ConnectorSourcePullRequest,
     ConnectorSourcePullResult,
+    SyncPurgeRequest,
+    SyncPurgeStarted,
     ConnectorCredentialRef,
     ConnectorCredentialSetRequest,
     ConnectorCredentialClearRequest,
@@ -46,7 +48,10 @@ import type {
 } from './engine-registration.js';
 
 /** The connector sync executor {@link ConnectorDoorsModule.pullConnectorSource} serves. */
-type ConnectorPullSource = (request: ConnectorSourcePullRequest) => Promise<ConnectorSourcePullResult>;
+export type ConnectorPullSource = (request: ConnectorSourcePullRequest) => Promise<ConnectorSourcePullResult>;
+
+/** The purge {@link ConnectorDoorsModule.purgeSyncedRows} serves. */
+export type SyncPurgeSource = (request: SyncPurgeRequest) => Promise<SyncPurgeStarted>;
 
 /** The credential and connection doors of one `AutomationEngine`, and the state they read. */
 export class ConnectorDoorsModule {
@@ -56,6 +61,8 @@ export class ConnectorDoorsModule {
     private heldForAnyPackage?: FlowCredentialSource['holds'];
     /** [#20281 stage ③] The connector sync executor — see `AutomationEngine#setConnectorPullSource`. */
     private connectorPullSource?: ConnectorPullSource;
+    /** [ADR-0153 D4] The purge — see `AutomationEngine#setSyncPurgeSource`. */
+    private syncPurgeSource?: SyncPurgeSource;
     /** [#27237] The connector credential door — see `AutomationEngine#setConnectorCredentialDoor`. */
     private connectorCredentialDoor?: ConnectorCredentialDoor;
     /** ADR-0143 D5 — the connector connection door — see `AutomationEngine#setConnectorConnectionDoor`. */
@@ -154,6 +161,25 @@ export class ConnectorDoorsModule {
             );
         }
         return this.connectorPullSource(request);
+    }
+
+    /** `AutomationEngine#setSyncPurgeSource`; the method's docblock there is its contract. */
+    setSyncPurgeSource(source: SyncPurgeSource | undefined): void {
+        this.syncPurgeSource = source;
+    }
+
+    /** `AutomationEngine#purgeSyncedRows`; the method's docblock there is its contract. */
+    async purgeSyncedRows(request: SyncPurgeRequest): Promise<SyncPurgeStarted> {
+        if (!this.syncPurgeSource) {
+            throw Object.assign(
+                new Error(
+                    `[Automation] purgeSyncedRows('${request.object}'): this automation engine has no purge attached — `
+                    + 'it is attached by AutomationServicePlugin at init(). Nothing was removed.',
+                ),
+                { code: 'SERVICE_UNAVAILABLE', status: 503 },
+            );
+        }
+        return this.syncPurgeSource(request);
     }
 
     /** `AutomationEngine#setConnectorCredentialDoor`; the method's docblock there is its contract. */

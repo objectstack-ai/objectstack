@@ -1249,6 +1249,29 @@ describe('[ADR-0153 D3] delete marking on a datasource source', () => {
         expect(await marks(h.ql)).toEqual({ 'A-1': false, 'A-2': false, 'A-3': false });
     });
 
+    it.each([
+        ['by absence', undefined],
+        ['by deletedField', 'amount'],
+    ])('a mark that fails part-way (%s) leaves the count of the rows it marked on the failed run', async (_how, deletedField) => {
+        const mapping = { ...FULL, datasourceSource: { ...FULL.datasourceSource, ...(deletedField ? { deletedField } : {}) } };
+        // One watermark for all, so the source answers them in one batch.
+        const h = await harness(THREE.map((r) => ({ ...r, at: at(1000), amount: 0 })), { mapping, runs: true });
+        await pullConnectorSource(h.deps, { mapping: MAPPING.name, context: JOB });
+        // Every row is to be marked: gone from the source, or sent with a truthy value.
+        await h.erp.knex.raw(deletedField ? 'update ERP_ORDERS set AMOUNT = 5' : "delete from ERP_ORDERS where ORDER_NO <> 'A-1'");
+        const update = h.deps.protocol.updateData;
+        let marked = 0;
+        h.deps.protocol.updateData = async (args) => {
+            if ((args.data as Rec)._sync_deleted_at != null && ++marked === 2) throw new Error('the store went away');
+            return update(args);
+        };
+        await expect(pullConnectorSource(h.deps, { mapping: MAPPING.name, context: JOB })).rejects.toThrow('the store went away');
+        expect(Object.values(await marks(h.ql)).filter(Boolean)).toHaveLength(1);
+        const run = await lastRun(h.ql);
+        expect({ status: run.status, read: Number(run.read_count), marked: Number(run.marked_deleted_count) })
+            .toEqual({ status: 'failed', read: deletedField ? 3 : 1, marked: 1 });
+    });
+
     it('an incremental source reads deletedField: a truthy value marks the row, a falsy one clears it', async () => {
         const source = {
             ...SOURCE,

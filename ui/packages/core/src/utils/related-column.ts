@@ -187,3 +187,49 @@ export function columnRequestFields(columns: readonly unknown[], fields: FieldCo
   }
   return names;
 }
+
+/** The objects the related columns of a list read from, each once, in column order. */
+export function relatedColumnTargets(columns: readonly unknown[], fields: FieldContainerLike): string[] {
+  const targets = new Set<string>();
+  for (const column of columns) {
+    const related = parseRelatedColumn(column, fields);
+    if (related) targets.add(related.target);
+  }
+  return [...targets];
+}
+
+/**
+ * What a row holds for a related column:
+ *
+ *  - `value`: the related record arrived. `value` is its field, `undefined`
+ *    when the record carries no such key;
+ *  - `none`: the lookup is empty, so there is no related record;
+ *  - `refused`: the lookup names a record the server did not hand over.
+ */
+export type RelatedCell =
+  | { state: 'value'; record: Record<string, unknown>; value: unknown }
+  | { state: 'none' }
+  | { state: 'refused' };
+
+const NO_RELATED_RECORD: RelatedCell = { state: 'none' };
+const REFUSED_RELATED_RECORD: RelatedCell = { state: 'refused' };
+
+/**
+ * Read a related column's value off a row of a list that asked for its lookup
+ * expanded.
+ *
+ * The server answers such a lookup with the record, with nothing when the
+ * field is empty, and with the bare id when the reader may not read the record.
+ * It answers a deleted record's id the same way, on purpose, so `refused` covers
+ * both. A lookup that declares its name visible is served as the name with
+ * `readRefused: true` instead of the bare id; the name is all it serves, so
+ * every other field of that record is refused as well.
+ */
+export function readRelatedCell(row: unknown, { lookup, field }: Pick<RelatedColumn, 'lookup' | 'field'>): RelatedCell {
+  const held = row !== null && typeof row === 'object' ? (row as Record<string, unknown>)[lookup] : undefined;
+  if (held === undefined || held === null || held === '') return NO_RELATED_RECORD;
+  if (typeof held !== 'object' || Array.isArray(held)) return REFUSED_RELATED_RECORD;
+  const record = held as Record<string, unknown>;
+  if (record.readRefused === true) return REFUSED_RELATED_RECORD;
+  return { state: 'value', record, value: record[field] };
+}
