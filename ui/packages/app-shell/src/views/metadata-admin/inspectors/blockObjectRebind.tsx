@@ -137,7 +137,7 @@ export function ClearedBlockFieldsNotice({ fields, locale }: { fields: readonly 
     <p
       role="status"
       data-testid="block-fields-cleared"
-      className="break-words rounded-md border border-amber-500/30 bg-amber-500/5 px-2.5 py-1.5 text-xs text-amber-700 dark:text-amber-300"
+      className="break-words rounded-md border border-warning/40 bg-warning-subtle px-2.5 py-1.5 text-xs text-warning-subtle-foreground"
     >
       {tFormat('engine.inspector.pageBlock.fieldsCleared', locale, { fields: fields.join(separator) })}
     </p>
