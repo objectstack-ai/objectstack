@@ -79,6 +79,7 @@ import { aggregatedRowColumnClasses, aggregatedRowColumnTypes, aggregatedRowColu
 import { coerceBooleanFields } from './validation/record-validator.js';
 import { declaredColumnSet, rowsWithDeclaredColumnsOnly, withDeclaredColumnsOnly } from './declared-read-columns.js';
 import { externalPredicateWriteRefusal, isExternalDriverFloor } from './external-driver-floor.js';
+import { refuseNullWhereMultiWrite } from './null-where-multi-write.js';
 import { ENGINE_DELETE_REJECT_MESSAGE, resolveEngineDeleteDispatch } from './engine-delete-dispatch.js';
 import type { EngineDeleteDispatchInput } from './engine-delete-dispatch.js';
 import {
