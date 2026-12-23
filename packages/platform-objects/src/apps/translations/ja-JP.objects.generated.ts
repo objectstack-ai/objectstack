@@ -204,7 +204,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         description: "このユーザーを利用停止にしますか？サインアウトされてサインインできなくなり、利用停止中は API キー、OAuth アクセストークン、トークンの更新がすべて拒否されます。利用停止により、このユーザーが責任者である AI サービスアカウントも停止され、登録した OAuth アプリケーションは無効化、発行した SCIM 認証情報は失効します。利用停止が終わってもこれらは元に戻りません。",
         successMessage: "ユーザーを利用停止にしました",
         outcomeMessages: {
-          host_deferred: "Deactivated in this system. The cloud organization will be updated when it can be reached."
+          host_deferred: "このシステムでユーザーを無効化しました。クラウド側の組織には、接続できるようになりしだい反映されます。"
         },
         params: {
           banReason: {
@@ -221,7 +221,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         description: "このユーザーを無効にしますか？すぐにサインアウトされ、ホスト組織から削除されてシートが解放されます。再有効化すると新しい招待が送信されます。本人の AI サービスアカウント、OAuth アプリ、SCIM 資格情報も無効になり、再有効化しても元に戻りません。",
         successMessage: "ユーザーを無効化しました",
         outcomeMessages: {
-          host_deferred: "Deactivated in this system. The cloud organization will be updated when it can be reached."
+          host_deferred: "このシステムでユーザーを無効化しました。クラウド側の組織には、接続できるようになりしだい反映されます。"
         },
         params: {
           banReason: {

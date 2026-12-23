@@ -271,6 +271,12 @@ export interface RowTableRowAction {
    */
   successMessage?: I18nLabel;
   /**
+   * For `type: 'api'`: a dotted path into the answer (`adminAccessNote`), rooted where `{{ result.FIELD }}`
+   * is (objectstack#41478). A string there is the success toast's text, as plain text; without one the toast
+   * says `successMessage`, else "“LABEL” completed".
+   */
+  resultMessage?: string;
+  /**
    * `danger`: the menu entry is drawn destructive and the confirmation asks with a destructive confirm
    * button (objectstack#41480). The object action's `variant` key, its one value a menu entry draws.
    */
