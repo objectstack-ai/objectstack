@@ -357,7 +357,8 @@ export interface MetaReadGatePolicy {
     arms: 'all' | 'per-caller';
     /**
      * The `app` arm (the unpublished gate, `requiredPermissions`, the
-     * docs-audience entry arm).
+     * docs-audience entry arm, the dataset entry arm of
+     * `./meta-app-nav-dataset-admission.ts`).
      *
      * `gate` — the plain read's app answer: its refusal, or the pruned app,
      * for EVERY caller, authors included: read-to-display is per user.

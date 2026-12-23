@@ -27,6 +27,10 @@
  * and is never judged. A direct link is not judged here either: it opens the
  * page, which says there is no access.
  *
+ * What an entry opens is read as PUBLISHED, under `?preview=draft` as well: a
+ * draft that moves a dashboard to another dataset changes the menu once it is
+ * published.
+ *
  * ## The verdict is the query door's own
  *
  * `AnalyticsService#isDatasetReadRefused` (`@objectstack/service-analytics`)
