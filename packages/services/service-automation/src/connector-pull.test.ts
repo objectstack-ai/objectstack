@@ -954,7 +954,7 @@ describe('[ADR-0153 D4] a connector pull stamps provenance on a synced target', 
         await pullConnectorSource(h.deps, { mapping: 'crm_contacts', context: { isSystem: true } });
         expect(h.writes).toHaveLength(2);
         for (const [i, w] of (h.writes as Array<{ data: Record<string, unknown>; context: Record<PropertyKey, unknown> }>).entries()) {
-            expect(w.data).toMatchObject({ _sync_source: 'crm_contacts', _sync_external_id: body[i]!.id });
+            expect(w.data).toMatchObject({ _sync_source: 'crm_contacts', _sync_source_package: '_env', _sync_external_id: body[i]!.id });
             expect('_sync_run_id' in w.data).toBe(false);
             expect(typeof w.data._sync_pulled_at).toBe('string');
             expect('_sync_deleted_at' in w.data).toBe(false);

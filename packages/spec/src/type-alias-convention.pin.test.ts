@@ -313,7 +313,7 @@ import type * as M210 from './api/ai-agent-background.zod.js';
 import type * as M211 from './api/ai-agent-batch.zod.js';
 
 // ---------------------------------------------------------------------------
-// 932 isomorphic aliases: `z.input` === `z.infer`, so no `XParsed` is declared.
+// 933 isomorphic aliases: `z.input` === `z.infer`, so no `XParsed` is declared.
 //
 // That number is machine-checked, not hand-kept. The runtime companion at the
 // bottom of this file recomputes the pin count from the source and asserts that
@@ -1790,6 +1790,9 @@ export type Iso_ui_page__PageComponentType = Assert<Eq< z.input< typeof M163.Pag
 // and no transform in its tree, so `ElementApiDataSource` is the only name it
 // carries.
 export type Iso_ui_page__ElementApiDataSourceSchema = Assert<Eq< z.input< typeof M163.ElementApiDataSourceSchema >, z.infer< typeof M163.ElementApiDataSourceSchema > >>;
+// `NavItemApiDataSourceSchema` (#41811) is that binding without `face`, derived
+// from it, so `NavItemApiDataSource` is the only name it carries.
+export type Iso_ui_page__NavItemApiDataSourceSchema = Assert<Eq< z.input< typeof M163.NavItemApiDataSourceSchema >, z.infer< typeof M163.NavItemApiDataSourceSchema > >>;
 // `PagePrintSchema` (#22158) joins the family the day it lands: no defaults,
 // no transforms, so `PagePrint` is the only name it carries.
 export type Iso_ui_page__PagePrintSchema = Assert<Eq< z.input< typeof M163.PagePrintSchema >, z.infer< typeof M163.PagePrintSchema > >>;
@@ -1915,7 +1918,7 @@ describe('ADR-0122 type-alias convention', () => {
   // this title and the section header above the pin list — are now asserted
   // against the recomputed count below, so neither can go stale without a red
   // test naming it.
-  it('still declares all 932 isomorphic pins', () => {
+  it('still declares all 933 isomorphic pins', () => {
     // The truth of each pin is proved by tsc, not here — an `Assert<Eq<...>>`
     // that stops holding is a compile error with the alias named. What tsc
     // cannot notice is a pin that was DELETED: removing the assertion removes
@@ -3114,7 +3117,11 @@ describe('ADR-0122 type-alias convention', () => {
     // (`api/ai-agent-batch.zod.ts`), closed enums, a strict object, plain
     // objects and an `ApiErrorSchema` extension, none with a coercion, default
     // or transform (Iso_api_aiAgentBatch__*). +10 added.
-    expect(pins).toHaveLength(932);
+    // 932 -> 933 is #41811: a navigation entry's API binding,
+    // `NavItemApiDataSourceSchema` (`ui/page.zod.ts`), is the page element's
+    // binding without `face`, so it has no default or transform either
+    // (Iso_ui_page__NavItemApiDataSourceSchema). +1 added.
+    expect(pins).toHaveLength(933);
 
     // The count is stated in PROSE twice as well — this case's title and the
     // section header above the pin list — and until commit c6b05c76a nothing read either

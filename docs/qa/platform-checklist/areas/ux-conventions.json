@@ -9,7 +9,7 @@
       "title": "Every user-initiated write answers visibly — success names what changed, a refusal says why, and a no-op claims nothing",
       "since": "v17.7",
       "status": "active",
-      "revision": 19,
+      "revision": 20,
       "priority": "P1",
       "surface": "browser",
       "personas": [
@@ -24,7 +24,7 @@
           "an independent read of server truth for every row — a second browser context or the REST API — so a write is never judged by what the UI says about it"
         ],
         "knownGaps": [
-          "FIXED, regression row, expected PASS (objectui#11817): Setup → Users → Invite User toasts the copy of the delivery outcome the server answers (#27843): on a deployment that does not deliver mail the declared outcomeMessages.link_only, 'Invitation created for EMAIL. Mail is not configured on this server, so no email went out. Use Copy Invite Link on the invitation to share it.' (QA run #29890 read it verbatim), and 'Invitation sent to EMAIL' (outcomeMessages.sent) only where mail is delivered (packages/platform-objects/src/identity/invite-outcome-messages.ts#INVITE_USER_OUTCOME_MESSAGES on packages/platform-objects/src/identity/sys-user.object.ts#invite_user, whose successMessage `Invitation sent to {{ result.email }}` is the fallback for an answer without an outcome), interpolating the invitee from the action result — while the sys_invitation and sys_email rows are written (QA run #23163 at objectui 1fb1ced36243; pin ObjectView.inviteFeedback-11817.test.tsx)",
+          "FIXED, regression row, expected PASS (objectui#11817): Setup → Users → Invite User toasts the copy of the delivery outcome the server answers (#27843): on a deployment that does not deliver mail the declared outcomeMessages.link_only, 'Invitation created for EMAIL. Mail is not configured on this server, so no email went out.' followed by who can accept without mail, and 'Invitation created for EMAIL. The email is being sent; its delivery status shows on the invitation.' (outcomeMessages.sent) only where mail is delivered (packages/platform-objects/src/identity/invite-outcome-messages.ts#INVITE_USER_OUTCOME_MESSAGES on packages/platform-objects/src/identity/sys-user.object.ts#invite_user, whose successMessage `Invitation sent to {{ result.email }}` is the fallback for an answer without an outcome), interpolating the invitee from the action result — while the sys_invitation and sys_email rows are written (QA run #23163 at objectui 1fb1ced36243; pin ObjectView.inviteFeedback-11817.test.tsx)",
           "FIXED, regression rows, expected PASS (QA run #23953 at objectui daeb77fc84dd): Studio Publish gives a success confirmation (objectui#11807); the task grid's row save toasts '1 row saved' (objectui#12303 fixed for this row; since #35685 it is the save each committed cell makes, with no Save All); the approval decision's Approve toasted the framework-declared successMessage, read in the approvals drawer that route no longer has (variants[6]) `Approved \"{{ result.request.record_title }}\"` (packages/plugins/plugin-approvals/src/sys-approval-request.object.ts), e.g. Approved \"EXP-2001\" (#23157, closed). Studio's 'Discard draft' toast and its confirm now name the item by its LABEL — QA run #24570 at objectui 4016370a read 'Draft discarded: QA Widget' — a regression row, expected PASS (objectstack-ai/objectui#12690, closed by objectui PR #12830, 0f42aaf8, in the console pin 4016370a and on objectui main; ResourceEditPage.tsx falls back to type/name only for an item with no label)",
           "FIXED, regression row, expected PASS (objectui#11816): leaving an inline editor with no value change no longer reads '1 row modified · Save All (1)' (QA run #23163 at objectui 1fb1ced36243; pin data-table-noop-edit-11816.test.tsx) — negative[1]",
           "Undo is scored only where a surface offers it, and on stock TWO surfaces do: the import, and since #35685 a list cell save (the save toast's Undo button, or Ctrl+Z / Cmd+Z on the cell, sends a new If-Match update of the prior value and toasts 'Change undone'; the grid's own stack, not the shared one). An import run as a job (the wizard's 'runs as an undoable job' option) is listed in the import history with 'Undo import', which deletes the records it created and restores the records it updated to their previous values; QA run #25817 at 6679644a read it working in both create and update modes. Elsewhere no stock surface offers Undo: only an action declaring `undoable` pushes an Undo op onto the shared stack (form edits push none, and a list cell save's Undo is its grid's own), and the showcase declares no undoable action (records-forms.record-edit-undo, blocked(fixture)). So acceptance[5] is scored on the import variant, and may be read on variants[1]'s cell save too. Undo's absence elsewhere is recorded in the evidence and is never a FAIL of this item: which writes should offer Undo is a product decision, not this item's oracle"
@@ -46,7 +46,7 @@
       ],
       "steps": [
         "sign in as admin; keep a second context (or the REST API) open to read server truth independently of the UI",
-        "for each variant perform the write once, then within ~2 s capture a screenshot and the DOM of every feedback region — toasts ([data-sonner-toast]), role=status / role=alert regions, and the surface's own save indicator — recording the verbatim text, or its absence. An inline result is the surface's indicator: the update-mode import's result screen reads 'Import Complete · 2 updated' and raises no toast, while the create-mode import toasts 'Imported 2 rows.' (QA run #33914)",
+        "for each variant perform the write once, then within ~2 s capture a screenshot and the DOM of every feedback region — toasts ([data-sonner-toast]), role=status / role=alert regions, and the surface's own save indicator — recording the verbatim text, or its absence. An inline result is the surface's indicator: the import's result screen reads e.g. 'Import Complete · 2 updated', beside the toast 'Imported 2 rows.' that both the create and the update mode raise (QA record #42801)",
         "for each variant read server-side whether the write landed (GET the record, the metadata item or the sys_ row) and record the request's status from the network log. The settings save goes to /api/settings/localization, outside /api/v1, so a network filter on /api/v1 misses it (QA run #33861)",
         "repeat the record rows signed in as the member persona, on member-owned records — the stock member's set (showcase_member_default) grants showcase_task read + create only, and the console applies it up front: it offers the member no inline edit, no row selection and no kanban drag, so those three rows cannot be driven as the member (record them as not offered, never as refused). The member's create row runs; for the refusal row use the member's Mark Done on a task record, which answers 403 PERMISSION_DENIED (its error feedback is clause 3's to score). To drive the edit rows as a member, bind the member to the showcase_contributor position (showcase_contributor grants task edit, not delete)",
         "negative pass: (a) submit the create form with a required field empty; then break a validation rule — showcase_task's only rule is the UPDATE-time state machine task_status_flow (no create-time rule exists), so drive it as a refused transition, Backlog → Done, through the API: PATCH /api/v1/data/showcase_task/ID {status: 'done'} on a backlog task answers 400, with the rule's invalid_transition refusal and its message 'Invalid task status transition.' (packages/objectql/src/validation/rule-validator.ts). Record that request's status and error code for acceptance[3]. No console surface can send that write. The record form's status select and the grid's inline editor offer only the values the machine admits from the stored state (ui/packages/plugin-form/src/stateMachineOptions.ts, and plugin-grid through stateMachineNextValues), so Done is not offered from Backlog. Record the narrowed picker as those surfaces' answer, as with the kanban's dimmed lane. ⛔ Not the kanban: the drop gate (#25933, ui/packages/plugin-kanban/src/KanbanImpl.tsx) dims a lane the transition rule blocks (data-kanban-drop-blocked) and a drop there sends no request, so no refusal reaches the server; record the dimmed lane as that surface's answer; (b) open an inline editor and leave it without changing the value",
@@ -214,6 +214,12 @@
           "date": "2026-12-06",
           "change": "re-pointed at the new Studio shell (ADR-0084 as amended, ADR-0146 D1; card #36910): the three Studio rows. Studio's object designer no longer autosaves: the item header's Save writes the draft and publishes it (#36511, #36902), so variants[8] presses Save and reads its toast; the top bar's Publish is gone, so variants[9] publishes from the package's Overview → Pending tab; variants[10]'s per-package address opens the object designer, not a pillar. Measured on the showcase at 54f3450e: a field-label edit sends nothing until Save, which sends PUT …?mode=draft&package=PKG&surface=studio then POST …/publish and toasts 'Saved, live now: LABEL'; 'Publish all' on the Pending tab sends POST /api/v1/packages/PKG/publish-drafts and toasts 'Published 2 items in this package'. The discard row was not re-driven. The two verifies name the save status without the retired top bar and cite the files that raise the two toasts; what a row must show to pass is unchanged.",
           "ref": "#40018"
+        },
+        {
+          "revision": 20,
+          "date": "2026-12-22",
+          "change": "steps[1], fixtures.knownGaps[0]: an import that only updates rows toasts its count too; the invite copy is packages/platform-objects/src/identity/invite-outcome-messages.ts#INVITE_USER_OUTCOME_MESSAGES as it stands. QA record #42801 read it. Not re-run",
+          "ref": "#42853"
         }
       ]
     },
@@ -222,7 +228,7 @@
       "title": "Every disabled control explains itself — the reason shows on hover and on keyboard focus, and is exposed as an accessible description",
       "since": "v17.7",
       "status": "active",
-      "revision": 9,
+      "revision": 10,
       "priority": "P1",
       "surface": "browser",
       "personas": [
@@ -243,10 +249,10 @@
       "variants": [
         "declared action disabled by its `disabled` predicate — Archive on a not-done task, in its record header placement (its only declared location)",
         "Studio Publish on a read-only package — no longer drawn: the top bar's Publish retired with #36902, and a read-only package's Overview → Pending tab draws no publish button, enabled or disabled, while nothing is pending. Record it not offered unless the run finds a publish control drawn disabled",
-        "Studio controls on a read-only package — field inspector inputs, validation editor selects, and the default inspector of the All metadata item page (/_console/studio/~all/metadata/TYPE/NAME, #29897). Not the automation Enabled switch: it is the deployment's ledger switch and stays enabled on a read-only package (FlowLedgerSwitch.tsx draws it disabled only on a walled boot)",
+        "Studio controls on a read-only package — field inspector inputs, validation editor selects, and the default inspector of the All metadata item page (/_console/studio/~all/metadata/TYPE/NAME, #29897). An object item page's Preview draws sample inputs disabled: they picture the form and are not controls, so they owe no reason. Not the automation Enabled switch: it is the deployment's ledger switch and stays enabled on a read-only package (FlowLedgerSwitch.tsx draws it disabled only on a walled boot)",
         "import wizard — the step's continue/import button while a required field is unmapped",
         "a form submit button, where the surface disables it instead of validating on submit (QA run #29890 found no stock instance: record it not offered unless the run finds one)",
-        "toolbar or bulk buttons rendered disabled — the stock instance is the task list's 'Reassign…' with no row selected, drawn disabled with its reason for the admin (QA run #31486 (owed:weekly, at 0647dabb); QA run #29890 had found none). For a plain showcase_member_default member it is not rendered at all (QA run #33861), so the member leg records it not offered"
+        "toolbar or bulk buttons rendered disabled — the stock instance is the task list's 'Reassign…' with no row selected, drawn disabled with its reason for the admin (QA run #31486 (owed:weekly, at 0647dabb); QA run #29890 had found none). A plain showcase_member_default member's task list offers row selection and 'Reassign…' too (QA record #42801; QA run #33861 had found it not rendered), so score the member leg on it"
       ],
       "steps": [
         "sign in as admin; on each variant locate every control rendered disabled (the disabled attribute, aria-disabled=true, or data-disabled)",
@@ -340,6 +346,12 @@
           "date": "2026-12-06",
           "change": "re-pointed at the new Studio shell (ADR-0084 as amended, ADR-0146 D1; card #36910): variants[1]'s control is gone: Studio has no top-bar Publish since #36902. Measured on the showcase at 54f3450e: /studio/com.example.showcase/overview → Pending draws the 'What publishing will change' panel with no publish button and no disabled control. The row is kept as 'not offered' rather than dropped, so a run that finds a disabled publish control scores it. fieldRailReasonId's citation follows it to studio-design/DataPillar.tsx. No clause changed.",
           "ref": "#40018"
+        },
+        {
+          "revision": 10,
+          "date": "2026-12-22",
+          "change": "variants[2], variants[5]: a member's task list draws row selection and 'Reassign…', so the member leg is scored there; the drawn sample inputs of an object item page's Preview are a picture of the form, not controls. QA record #42801 read it. Not re-run",
+          "ref": "#42853"
         }
       ]
     },
@@ -348,7 +360,7 @@
       "title": "Where a label exists users see the label — machine names, raw ids and spec paths appear only as secondary text",
       "since": "v17.7",
       "status": "active",
-      "revision": 6,
+      "revision": 7,
       "priority": "P1",
       "surface": "browser",
       "personas": [
@@ -369,10 +381,10 @@
         ]
       },
       "variants": [
-        "Studio → Access → Explain access result (the principal line)",
+        "Setup → Access Overview → 'Check if someone can access' → its result (the principal line)",
         "Studio → Access → permission-set list (scratch package)",
         "the running app's design-mode menu editor items (scratch package; this variant read Studio → Interfaces → nav editor items until that pillar retired with #36502)",
-        "Studio → Changes panel (pending items)",
+        "Studio → a package's Overview → Pending tab (pending items; the former Changes panel)",
         "Studio → flow inspector Node Type select",
         "Studio → field type picker and the object pickers (Lookup related object, flow trigger object)",
         "console → list column headers and the filter field picker (showcase_task)",
@@ -456,7 +468,8 @@
           "change": "acceptance[0].verify, knownGaps[0] and knownGaps[2] re-pointed (ledger rows 11 and 267 of #32908: QA run #32949 card body, and QA run #33094, comment 6852480973). acceptance[0] carves out the position half of a security-assignment title per #32106 ruling A, which keeps the catalog machine name. knownGaps[0]: objectui#13056 is fixed (AccessExplainPanel.tsx and its pin) and did not reproduce. knownGaps[2] no longer cites http_request, which spec 18 retired (flow-reserved-node-types.ts). Read at base 82838e83",
           "ref": "#33328"
         },
-        { "revision":  6, "date":  "2026-11-24", "change":  "variants[2] reads the running app's design-mode menu editor, and knownGaps[0](b) marks Studio Interfaces' list-view Columns rows as retired with that pillar (#36502). No clause changed", "ref":  "#36502" }
+        { "revision":  6, "date":  "2026-11-24", "change":  "variants[2] reads the running app's design-mode menu editor, and knownGaps[0](b) marks Studio Interfaces' list-view Columns rows as retired with that pillar (#36502). No clause changed", "ref":  "#36502" },
+        { "revision": 7, "date": "2026-12-22", "change": "variants[0], variants[3], fixtures.knownGaps[0]: the access explanation opens from Setup → Access Overview, 'Check if someone can access' (ui/packages/app-shell/src/views/setup/accessOverview/ExplainAccessDialog.tsx, #41583), and the pending items are the package Overview's Pending tab. QA record #42801 read it. Not re-run", "ref": "#42853" }
       ]
     },
     {
@@ -580,7 +593,7 @@
       "title": "Common pages paint their first screen within 2.5 s: on a production build served over HTTPS with HTTP/2, signed in, on a cold cache, in desktop Chrome under Lighthouse's desktop profile, the median Largest Contentful Paint of 5 runs is at most 2.5 s on each of home, an object list and a record page",
       "since": "v18",
       "status": "active",
-      "revision": 2,
+      "revision": 3,
       "priority": "P1",
       "surface": "browser",
       "personas": [
@@ -591,7 +604,7 @@
         "requires": [
           "a production boot of the showcase from the tree under test (`objectstack start` with `NODE_ENV=production`), with the Console rebuilt from it (`pnpm build`, then `pnpm console:build`): /_console/ serves the copy in packages/console/dist, so an older Console build measures an older Console",
           "the server reached over HTTPS with HTTP/2: a deployment's own TLS front, or for a local run a TLS front that speaks HTTP/2 to Chrome and forwards to the server (a self-signed certificate with Chrome's `--ignore-certificate-errors` is enough). Plain-HTTP localhost is HTTP/1.1, where Lighthouse queues the first screen's ~150 script requests on six connections and charges each a round trip: about 1.5 s a real deployment does not pay",
-          "Lighthouse run with its desktop preset (`lighthouse --preset=desktop`, or its node API with `lighthouse/core/config/desktop-config.js`) against a Chrome whose session signed in before the measured navigation (attach with `--port`)",
+          "one Lighthouse version for the whole run, named in the record with every reading and the same as the record it is compared with (QA record #42801: the same record page read 2426 ms on 12.8.2 and 2707 ms on 13.9.1, either side of the limit), run with its desktop preset (`lighthouse --preset=desktop`, or its node API with `lighthouse/core/config/desktop-config.js`) against a Chrome whose session signed in before the measured navigation (attach with `--port`)",
           "one showcase_task record id, read over REST (`GET /api/v1/data/showcase_task?limit=1`)"
         ],
         "knownGaps": [
@@ -609,7 +622,7 @@
         {
           "clause": "every scored run measured the page itself, signed in, on a cold cache",
           "oracle": "screenshot",
-          "verify": "the run's final screenshot and finalDisplayedUrl show the requested page, not /login or a loading screen; the LCP element is page content; the page's script requests have transferSize above 0 (fetched over the network, not from cache)",
+          "verify": "the run's final screenshot and finalDisplayedUrl show the requested page, not /login or a loading screen; the LCP element is page content; the page's script requests have transferSize above 0 (fetched over the network, not from cache; 2 to 14 small modules a run read 0 in QA record #42801, so judge by the entry and the large chunks, and list the zero ones)",
           "evidence": "per run: finalDisplayedUrl and the LCP element; one Lighthouse JSON report per page"
         },
         {
@@ -671,6 +684,12 @@
           "date": "2026-11-26",
           "change": "the reading is taken on a production build served over HTTPS with HTTP/2, under ruling 7205984444. Fields changed: title (names the condition); personas (a production boot's account, not the dev seed admin); requires[0] (a production boot, `objectstack start` with `NODE_ENV=production`, in place of the dev boot); a new requires[1] (the HTTPS front speaking HTTP/2); step 1 (confirm h2, and `--disable-quic` where the front offers HTTP/3); step 5 (record the protocol; an HTTP/1.1 reading is a control); a new acceptance clause (every scored run served over HTTP/2, read from the report's network-requests); a new negative row (an HTTP/1.1, HTTP/3 or development-boot reading is a control); a new source row (ruling 7205984444). Why: on plain-HTTP localhost Lighthouse queues the first screen's ~150 script requests on six HTTP/1.1 connections, 1.4–2 s a real deployment does not pay. Reading at the new condition (local HTTP/2 TLS front, production build at 9476092c, Lighthouse 13.6.0 node API, desktop preset, headless Chrome for Testing 158 in a 4-core container), median of 5 runs: home 2297 ms, object list 2837 ms, record page 2685 ms. HTTP/1.1 control through the same front, median of 3 runs: 3689 / 4788 / 4309 ms. Per-run values in #37444 comment 7204645317",
           "ref": "#37444"
+        },
+        {
+          "revision": 3,
+          "date": "2026-12-22",
+          "change": "fixtures.requires[2], acceptance[0].verify, acceptance[1].evidence: the Lighthouse version moves the reading (one record page read 2426 ms on 12.8.2 and 2707 ms on 13.9.1), so a run names one version for all its pages and compares only with the same one; a run may carry a few small modules whose transferSize reads 0. QA record #42801 read it. Not re-run",
+          "ref": "#42853"
         }
       ]
     }

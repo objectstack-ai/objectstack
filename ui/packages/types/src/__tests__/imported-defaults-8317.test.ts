@@ -49,6 +49,7 @@ import {
   AppSchema as SpecAppSchema,
   AppContextSelectorSchema as SpecAppContextSelectorSchema,
   NavigationAreaSchema as SpecNavigationAreaSchema,
+  NavItemApiDataSourceSchema as SpecNavItemApiDataSourceSchema,
   ChartTypeSchema as SpecChartTypeSchema,
   ChartAxisSchema as SpecChartAxisSchema,
   ChartSeriesSchema as SpecChartSeriesSchema,
@@ -247,6 +248,7 @@ const IMPORTED: Array<readonly [string, z.ZodType]> = [
   ['AppSchema', SpecAppSchema],
   ['AppContextSelectorSchema', SpecAppContextSelectorSchema],
   ['NavigationAreaSchema', SpecNavigationAreaSchema],
+  ['NavItemApiDataSourceSchema', SpecNavItemApiDataSourceSchema],
   ['ChartTypeSchema', SpecChartTypeSchema],
   ['DashboardSchema', SpecDashboardSchema],
   ['DashboardWidgetSchema', SpecDashboardWidgetSchema],
@@ -776,7 +778,7 @@ describe('the import boundary strips every imported default (objectui#8317)', ()
       // objectstack#39053: a navigation group's `renamedFrom` rules, on `AppComponentSchema`.
       ['checkAppNavGroupRenamedFrom', checkAppNavGroupRenamedFrom],
       // objectstack#40180: the spec's navigation-target grammar (a refusal sentence or
-      // null), called inside `RowTableRowActionSchema`'s superRefine for a `url` row
+      // null), called inside `RowTableRequestRowActionSchema`'s superRefine for a `url` row
       // action's `target`. A function, not a schema: no default to strip.
       ['navigationTargetRefusal', navigationTargetRefusal],
     ]);

@@ -31,7 +31,7 @@ import { useWorkspaceAdminStatus } from '@object-ui/auth';
 import { useMayAddApp } from '../../hooks/useAddAppEntries.js';
 import { useCanAuthorMetadata } from '../../hooks/useCanAuthorMetadata.js';
 import { useServedAppLabel } from '../../hooks/useServedAppLabel.js';
-import { appAddressSegment } from '../../utils/appRoute.js';
+import { appAddressSegment, appIdentityKey } from '../../utils/appRoute.js';
 import { isProductApp } from '../../utils/homePath.js';
 import { LauncherAppIcon } from '../home/HomeAppsStrip.js';
 import {
@@ -152,7 +152,7 @@ export function WorkbenchAppDock({ launcherApps, routeApps, layout = 'row' }: Wo
         // name when it is not its package's first app.
         to={`/apps/${appAddressSegment(routeApps as any[], app) ?? app.name}`}
         title={label}
-        data-testid={`workbench-dock-app-${app.name}`}
+        data-testid={`workbench-dock-app-${appIdentityKey(routeApps as any[], app)}`}
         className={tileClasses}
       >
         <LauncherAppIcon app={app} boxClassName={DOCK_ICON_BOX_CLASSES} glyphClassName="size-[22px]" />
@@ -192,7 +192,7 @@ export function WorkbenchAppDock({ launcherApps, routeApps, layout = 'row' }: Wo
       >
         <ul className="grid grid-cols-4 gap-1">
           {shown.map((app) => (
-            <li key={app.name} className="min-w-0">
+            <li key={appIdentityKey(routeApps as any[], app)} className="min-w-0">
               {appTile(app, DOCK_GRID_TILE_CLASSES)}
             </li>
           ))}
@@ -222,7 +222,7 @@ export function WorkbenchAppDock({ launcherApps, routeApps, layout = 'row' }: Wo
       {shown.length > 0 && (
         <ul className="flex min-w-0 items-center gap-1">
           {shown.map((app) => (
-            <li key={app.name} className="shrink-0">
+            <li key={appIdentityKey(routeApps as any[], app)} className="shrink-0">
               {appTile(app, DOCK_TILE_CLASSES)}
             </li>
           ))}

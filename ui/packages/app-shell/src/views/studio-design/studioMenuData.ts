@@ -27,7 +27,7 @@ import { scopeDirectoryEntries } from "../metadata-admin/directoryScope.js";
 import { useAiServiceState, withoutAiServiceTypes } from "../../hooks/useAiService.js";
 import { customizationPackageId } from "@objectstack/spec/browser-safe";
 import { fetchPackageCustomizations } from "./packageCustomizations-io.js";
-import { fetchListedPackageIds } from "./packages-io.js";
+import { fetchListedPackageSummaries } from "./packageSummaryRead.js";
 import { countsWithPairAdditions } from "./studioMenuPairCounts.js";
 import { useMetadataRefreshNonce } from "./useMetadataRefreshNonce.js";
 import {
@@ -222,7 +222,7 @@ export function useStudioMenuTypes(segment: string): StudioMenuData {
   React.useEffect(() => {
     if (!pairId || !packageId) return undefined;
     let cancelled = false;
-    fetchListedPackageIds()
+    fetchListedPackageSummaries()
       .then((listed) =>
         cancelled || !listed.has(pairId)
           ? null

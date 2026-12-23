@@ -75,8 +75,11 @@ import { SysBusinessUnitMember } from './sys-business-unit-member.object.js';
  * re-derives `isPlatformAdmin` from `positions`, and the only way to make that
  * answer true there is the `'platform_admin'` position spelling the standing
  * must never be read from.
+ *
+ * `organizationId` is always present too: the console binds the active
+ * organization's id, or `null` when none is active (`buildExpressionUser`).
  */
-const USER = { id: 'u1', email: 'me@example.com', positions: ['org_owner'], isPlatformAdmin: true };
+const USER = { id: 'u1', email: 'me@example.com', positions: ['org_owner'], isPlatformAdmin: true, organizationId: 'org_active' };
 
 /**
  * `defineObject` normalizes a CEL shorthand string into a `{dialect, source}`

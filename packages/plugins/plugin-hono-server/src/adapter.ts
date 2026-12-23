@@ -69,6 +69,10 @@ import { ErrorCode, HttpStatusErrorCodeMap } from '@objectstack/spec/api';
 // (#3867 / #8086). Both are CALLED, never restated — a second ladder here is
 // how the `/api/v1/packages` two-door divergence arose in the first place.
 import {
+    applyRetryAfter,
+    declaredNotReady,
+    declaredRefusalMessage,
+    demotedDeclaredCode,
     resolveThrownHttpError,
     looksLikeInternalErrorLeak,
     INTERNAL_ERROR_MESSAGE,
@@ -390,8 +394,10 @@ function toLoggableError(thrown: unknown): Error {
  * precisely how two doors start disagreeing — so it is accepted and recorded,
  * not carved out.
  *
- * ⛔ `declaredCode` is deliberately NOT forwarded. Under this gate the
- * producer's spelling IS a registered member, so `demotedDeclaredCode`
+ * ⛔ `declaredCode` rides only on a not-ready answer whose producer spelled a
+ * code outside the vocabulary, the one throw this gate admits without a
+ * registered code. Everywhere else the producer's spelling IS a registered
+ * member, so `demotedDeclaredCode`
  * returns `undefined` by construction — forwarding it would put two
  * spellings of one fact on every envelope this seam renders. That holds for
  * the one throw whose `code` is translated below as well: `DUPLICATE_RECORD`
@@ -454,8 +460,13 @@ export function declaredEnvelopeForThrow(thrown: unknown): {
         return undefined;
     }
     // Condition 2 — the producer's OWN code is a member of the closed union.
-    if (resolved.declaredCode === undefined) return undefined;
-    if (!ErrorCode.safeParse(resolved.declaredCode).success) return undefined;
+    // One declaration needs no code: "the environment is still starting"
+    // (`declaredNotReady`, `@objectstack/types`), which is a complete answer by
+    // its status and its wait. Its `code` is the one the status derives, as at
+    // every other door.
+    const notReady = declaredNotReady(thrown);
+    const speaksCatalog = resolved.declaredCode !== undefined && ErrorCode.safeParse(resolved.declaredCode).success;
+    if (!speaksCatalog && notReady === undefined) return undefined;
 
     // The 5xx disclosure filter every door emitting a thrown message runs
     // (`HttpDispatcher.error` since #3867, `packages/rest`'s registrars since
@@ -464,9 +475,16 @@ export function declaredEnvelopeForThrow(thrown: unknown): {
     // 5xx would newly travel to the client, where the old bare 500 disclosed
     // nothing. Scoped to 5xx, like the twins: a 4xx message is a
     // caller-facing answer by design.
-    const message = resolved.status >= 500 && looksLikeInternalErrorLeak(resolved.message)
-        ? INTERNAL_ERROR_MESSAGE
-        : resolved.message;
+    //
+    // A not-ready throw without a catalog code was a generic 500 here, so its
+    // prose starts out withheld, as the dispatcher and REST doors withhold it,
+    // unless the producer declared the sentence to be for the caller.
+    const message = !speaksCatalog
+        ? declaredRefusalMessage(thrown) ?? INTERNAL_ERROR_MESSAGE
+        : resolved.status >= 500 && looksLikeInternalErrorLeak(resolved.message)
+            ? INTERNAL_ERROR_MESSAGE
+            : resolved.message;
+    const declaredCode = demotedDeclaredCode(resolved);
 
     // [#23587] The envelope's code: the producer's own, except the engine's
     // unique-constraint envelope, which crosses HTTP as the one ruled wire
@@ -503,6 +521,8 @@ export function declaredEnvelopeForThrow(thrown: unknown): {
                 // keys it always did.
                 ...(details ? { details } : {}),
                 ...(resolved.userMessage !== undefined ? { userMessage: resolved.userMessage } : {}),
+                ...(declaredCode !== undefined ? { declaredCode } : {}),
+                ...notReady,
             },
         },
     };
@@ -1250,6 +1270,7 @@ export class HonoHttpServer implements IHttpServer {
         if (outcome.failed && response === null && opts.renderDeclaredEnvelope) {
             const envelope = declaredEnvelopeForThrow(outcome.thrown);
             if (envelope) {
+                applyRetryAfter(c, envelope.body);
                 response = c.json(envelope.body, envelope.status);
                 rendered = { status: envelope.status, code: envelope.body.error.code };
             }
@@ -1484,6 +1505,7 @@ export class HonoHttpServer implements IHttpServer {
                 envelope ? { status: envelope.status, code: envelope.body.error.code } : undefined,
             );
 
+            if (envelope) applyRetryAfter(c, envelope.body);
             return envelope
                 ? c.json(envelope.body, envelope.status)
                 : c.json(

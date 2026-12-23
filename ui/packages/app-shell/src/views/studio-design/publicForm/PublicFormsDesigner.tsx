@@ -41,7 +41,8 @@ import { declaredOverrideOf, overrideDraftBody } from '../customizeOverride.js';
 import { formPreviewSource } from '../DataPillarHelpers.js';
 import { useWhenRomanizerLands } from '../../metadata-admin/romanizeHan.js';
 import { authorableForm } from '../../setup/publicForms.js';
-import { fetchListedPackageManifests, type ListedPackageManifest } from '../packages-io.js';
+import type { ListedPackageSummary } from '../packages-io.js';
+import { fetchListedPackageSummaries } from '../packageSummaryRead.js';
 import type { StudioBaseCustomization, StudioSavedDraft } from '../StudioPillarKit.js';
 import {
   addressHolderShownName,
@@ -60,6 +61,7 @@ import {
   removeFieldRefusal,
   requiredOnForm,
   slugFromTitle,
+  withAddress,
   takenAddresses,
   withField,
   withFieldMoved,
@@ -152,7 +154,7 @@ export function FormItemEditor(props: FormItemEditorProps): React.ReactElement {
   /** The package that serves each published form. */
   const [owners, setOwners] = React.useState<ReadonlyMap<string, string | null> | null>(null);
   /** The package list (id → entry), for the display name an address clash names a package by; `null` until read or when unreadable. */
-  const [packageNames, setPackageNames] = React.useState<ReadonlyMap<string, ListedPackageManifest> | null>(null);
+  const [packageNames, setPackageNames] = React.useState<ReadonlyMap<string, ListedPackageSummary> | null>(null);
   const [listError, setListError] = React.useState<string | null>(null);
   const [listNonce, setListNonce] = React.useState(0);
   const [open, setOpen] = React.useState<OpenForm | null>(null);
@@ -196,7 +198,7 @@ export function FormItemEditor(props: FormItemEditorProps): React.ReactElement {
         const [published, drafts, packages] = await Promise.all([
           client.list<FormDoc>(FORM_TYPE),
           client.listDrafts({ type: FORM_TYPE }).catch(() => []),
-          fetchListedPackageManifests().catch(() => null),
+          fetchListedPackageSummaries().catch(() => null),
         ]);
         const items = (published ?? []).filter(isDoc);
         const seen = new Set(items.map((i) => i.name).filter((n): n is string => typeof n === 'string'));
@@ -378,7 +380,7 @@ export function FormItemEditor(props: FormItemEditorProps): React.ReactElement {
         hasDraft: true,
         dirty: false,
         base: target.body,
-        model: { ...open.model, enabled: saved.enabled, allowAnonymous: saved.allowAnonymous },
+        model: { ...open.model, addressOptional: saved.addressOptional, enabled: saved.enabled, allowAnonymous: saved.allowAnonymous },
       });
       onDraftSaved?.({ type: FORM_TYPE, name: open.model.name });
       toast.success(tFormat('engine.studio.publicForms.saved', locale, { name: open.model.title || open.model.name }));
@@ -701,7 +703,7 @@ export function FormItemEditor(props: FormItemEditorProps): React.ReactElement {
                     data-testid="public-form-description"
                   />
                 </label>
-                {open.model.public && (
+                {(open.model.public || open.model.addressOptional) && (
                 <label className="block space-y-1">
                   <span className="text-xs font-medium">{t('engine.studio.publicForms.address', locale)}</span>
                   <div className="flex items-center gap-1">
@@ -710,7 +712,7 @@ export function FormItemEditor(props: FormItemEditorProps): React.ReactElement {
                       className={input}
                       value={open.model.slug}
                       disabled={!editable}
-                      onChange={(e) => edit({ ...open.model, slug: e.target.value.trim() })}
+                      onChange={(e) => edit(withAddress(open.model, e.target.value.trim()))}
                       data-testid="public-form-address"
                     />
                   </div>
@@ -719,6 +721,11 @@ export function FormItemEditor(props: FormItemEditorProps): React.ReactElement {
                       {problem === 'taken'
                         ? tFormat('engine.studio.publicForms.addressTakenBy', locale, { form: holderText(taken.get(open.model.slug)) })
                         : problemText(problem)}
+                    </span>
+                  )}
+                  {!open.model.public && (
+                    <span className="block text-2xs leading-4 text-muted-foreground" data-testid="public-form-address-optional">
+                      {t('engine.studio.publicForms.addressOptional', locale)}
                     </span>
                   )}
                 </label>

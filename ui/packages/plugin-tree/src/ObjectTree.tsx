@@ -396,8 +396,9 @@ function parentIdOf(record: any, parentField?: string): string | undefined {
 }
 
 /**
- * Build a nested forest from flat records. Records whose parent is missing
- * (or points outside the result set) become roots, so nothing is dropped.
+ * Build a nested forest from flat records. Every record that has an id is in
+ * it exactly once: one whose parent is missing (or points outside the result
+ * set) becomes a root, and so does one member of each stored parent loop.
  */
 function buildForest(records: any[], parentField?: string): TreeNode[] {
   const byId = new Map<string, TreeNode>();
@@ -410,12 +411,17 @@ function buildForest(records: any[], parentField?: string): TreeNode[] {
     order.push(id);
   }
 
+  const parentOf = (node: TreeNode): TreeNode | undefined => {
+    const pid = parentIdOf(node.record, parentField);
+    return pid != null ? byId.get(pid) : undefined;
+  };
+  const loopRoots = findLoopRoots(order.map((id) => byId.get(id)!), parentOf);
+
   const roots: TreeNode[] = [];
   for (const id of order) {
     const node = byId.get(id)!;
-    const pid = parentIdOf(node.record, parentField);
-    const parent = pid != null ? byId.get(pid) : undefined;
-    if (parent && parent !== node) {
+    const parent = loopRoots.has(node) ? undefined : parentOf(node);
+    if (parent) {
       parent.children.push(node);
     } else {
       roots.push(node);
@@ -431,6 +437,37 @@ function buildForest(records: any[], parentField?: string): TreeNode[] {
   };
   assignDepth(roots, 0);
   return roots;
+}
+
+/**
+ * The record each stored parent loop is drawn from (A under B while B is under
+ * A; a record under itself is the loop of one).
+ *
+ * No root leads to a loop, so its members, and everything below them, would
+ * otherwise be drawn nowhere while the footer still counts them. The member
+ * that comes first in `nodes` stands as the root: the others nest under it, in
+ * the order their pointers give, and whatever hangs below any of them keeps
+ * its parent. Each node is walked over once.
+ */
+function findLoopRoots(nodes: TreeNode[], parentOf: (node: TreeNode) => TreeNode | undefined): Set<TreeNode> {
+  const position = new Map(nodes.map((node, index) => [node, index]));
+  const walkedFrom = new Map<TreeNode, TreeNode>();
+  const loopRoots = new Set<TreeNode>();
+  for (const start of nodes) {
+    let node: TreeNode | undefined = start;
+    while (node && !walkedFrom.has(node)) {
+      walkedFrom.set(node, start);
+      node = parentOf(node);
+    }
+    // Only a walk that came back onto its own path has found a new loop.
+    if (!node || walkedFrom.get(node) !== start) continue;
+    let first = node;
+    for (let member = parentOf(node)!; member !== node; member = parentOf(member)!) {
+      if (position.get(member)! < position.get(first)!) first = member;
+    }
+    loopRoots.add(first);
+  }
+  return loopRoots;
 }
 
 /** Flatten the forest into the rows currently visible given expansion state. */

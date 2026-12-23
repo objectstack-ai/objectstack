@@ -29,7 +29,7 @@ interface ErrorResponse {
     httpStatus?: number; // HTTP status code
     retryable?: boolean; // Whether the request can be retried
     retryStrategy?: string;
-    retryAfterSeconds?: number; // Wait before retrying (rate limits)
+    retryAfterSeconds?: number; // Wait before retrying (a starting environment's 503)
     // One entry per offending value. Named `fields` on the wire AND in the spec
     // contract since ADR-0114 D4; the old `fieldErrors` is tombstoned.
     fields?: Array<{
@@ -243,7 +243,8 @@ Not all errors should be retried. Use this decision matrix:
 | Permission errors | 403 | ❌ No | Show access denied message |
 | Not found | 404 | ❌ No | Show not found message |
 | Rate limited | 429 | ✅ Yes | Wait `retryAfterSeconds`, then retry |
-| Server errors | 500 | ✅ Yes | Exponential backoff |
+| Environment starting | 503 with `retryable: true` and `retryAfterSeconds` | ✅ Yes, writes too | Wait `retryAfterSeconds`, then retry: the request was not executed |
+| Server errors | 500, any other 503 | ✅ Reads only | Exponential backoff; a write may already have been applied |
 | Network errors | 0 | ✅ Yes | Exponential backoff |
 
 ```typescript
@@ -264,6 +265,13 @@ async function withRetry<T>(
         // Don't retry client errors (except rate limits)
         if (error.status >= 400 && error.status < 500 && !error.isRateLimit) {
           throw error;
+        }
+
+        // The environment is still starting: nothing was executed, so wait as
+        // long as the server asked and send the same request again.
+        if (error.status === 503 && error.retryAfterSeconds != null) {
+          await sleep(error.retryAfterSeconds * 1000);
+          continue;
         }
 
         // Rate limited: honor the server's retry hint.

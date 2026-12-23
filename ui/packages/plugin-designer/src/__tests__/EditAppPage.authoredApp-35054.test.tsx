@@ -31,6 +31,7 @@ const apps: Record<string, unknown>[] = [];
 vi.mock('react-router-dom', () => ({
   useParams: () => ({ editAppName: 'qatr_app' }),
   useNavigate: () => vi.fn(),
+  useSearchParams: () => [new URLSearchParams()],
 }));
 
 vi.mock('@object-ui/react', async (importOriginal) => {
