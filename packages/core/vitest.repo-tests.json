@@ -1,5 +1,6 @@
 [
   "src/security/agent-account-run-context.callers.pin.test.ts",
+  "src/security/app-authored-system-context.pin.test.ts",
   "src/security/authz-store-unavailable.test.ts",
   "src/security/credential-use-client-doors.pin.test.ts",
   "src/security/granted-permissions-not-enforced.pin.test.ts",
