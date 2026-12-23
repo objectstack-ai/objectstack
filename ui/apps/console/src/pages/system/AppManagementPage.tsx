@@ -93,6 +93,15 @@
  * of both the wrapper and the button. A write in flight (`processing`) also
  * disables every star, but that is the page's own transient state, not a fact
  * about the app, so it gives no reason.
+ *
+ * ## Two apps of one name are two cards (objectstack#43777)
+ *
+ * Two packages may each ship an app of one name (ADR-0048), and an app is its
+ * name and its package. So a card, its selection and its delete confirmation
+ * are keyed by `appIdentityKey`, which is the app's name while nobody shares
+ * it; Set default demotes every other default, a same-named one included
+ * (`isSameApp`); Open goes to the app's own address (`appAddressSegment`); and
+ * Edit names the package when the name is shared.
  */
 
 import { useState, useCallback } from 'react';
@@ -120,7 +129,15 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import type { ObjectStackClient } from '@objectstack/client';
-import { ConsolePageHeader, useMetadata, useAdapter } from '@object-ui/app-shell';
+import {
+  ConsolePageHeader,
+  appAddressSegment,
+  appIdentityKey,
+  isSameApp,
+  sharesAppName,
+  useMetadata,
+  useAdapter,
+} from '@object-ui/app-shell';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { resolveKeyedI18nLabel } from '../../utils';
 
@@ -164,6 +181,15 @@ function owningPackage(app: { _packageId?: unknown }): string | undefined {
   return typeof packageId === 'string' && packageId !== '' && packageId !== PACKAGELESS_SENTINEL
     ? packageId
     : undefined;
+}
+
+/**
+ * The scope the Edit link names: the app's package when another app has the
+ * same name (objectstack#43777), else nothing, as before.
+ */
+function editScope(apps: Parameters<typeof sharesAppName>[0], app: { _packageId?: unknown }): string {
+  const packageId = sharesAppName(apps, app) ? owningPackage(app) : undefined;
+  return packageId ? `?package=${encodeURIComponent(packageId)}` : '';
 }
 
 /**
@@ -383,11 +409,17 @@ export function AppManagementPage() {
     );
   });
 
-  const toggleSelect = useCallback((name: string) => {
+  /** The one string a card, its selection and its delete confirmation know an app by. */
+  const appKey = useCallback(
+    (app: any): string => appIdentityKey(apps, app) ?? '',
+    [apps],
+  );
+
+  const toggleSelect = useCallback((key: string) => {
     setSelectedIds((prev) => {
       const next = new Set(prev);
-      if (next.has(name)) next.delete(name);
-      else next.add(name);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
       return next;
     });
   }, []);
@@ -396,9 +428,9 @@ export function AppManagementPage() {
     if (selectedIds.size === filteredApps.length) {
       setSelectedIds(new Set());
     } else {
-      setSelectedIds(new Set(filteredApps.map((a: any) => a.name)));
+      setSelectedIds(new Set(filteredApps.map(appKey)));
     }
-  }, [selectedIds.size, filteredApps]);
+  }, [selectedIds.size, filteredApps, appKey]);
 
   const handleToggleActive = useCallback(async (app: any) => {
     const meta = metaClient();
@@ -450,7 +482,7 @@ export function AppManagementPage() {
       // with two defaults. A refused write mid-way is then undone below, so it
       // does not leave it with NONE either.
       const outgoing = (apps || []).filter(
-        (a: any) => a?.isDefault === true && a.name !== app.name,
+        (a: any) => a?.isDefault === true && !isSameApp(a, app),
       );
       // Each app is saved in ITS OWN package's scope: the outgoing default and
       // the incoming one may belong to different packages, or to none.
@@ -507,8 +539,8 @@ export function AppManagementPage() {
   }, [apps, refresh, metaClient, readAuthored, t, appTitle, unknownError]);
 
   const handleDelete = useCallback(async (appToDelete: any) => {
-    if (confirmDelete !== appToDelete.name) {
-      setConfirmDelete(appToDelete.name);
+    if (confirmDelete !== appKey(appToDelete)) {
+      setConfirmDelete(appKey(appToDelete));
       return;
     }
     const meta = metaClient();
@@ -550,7 +582,7 @@ export function AppManagementPage() {
       await refresh();
       setProcessing(false);
     }
-  }, [confirmDelete, refresh, metaClient, t, appTitle, unknownError]);
+  }, [confirmDelete, appKey, refresh, metaClient, t, appTitle, unknownError]);
 
   const handleBulkToggle = useCallback(async (active: boolean) => {
     const meta = metaClient();
@@ -566,9 +598,9 @@ export function AppManagementPage() {
     let saved = 0;
     const failures: string[] = [];
     try {
-      const byName = new Map((apps || []).map((a: any) => [a?.name, a]));
-      for (const name of selectedIds) {
-        const app = byName.get(name);
+      const byKey = new Map((apps || []).map((a: any) => [appKey(a), a]));
+      for (const key of selectedIds) {
+        const app = byKey.get(key);
         if (!app) continue;
         try {
           await saveApp(meta, readAuthored, app, { active });
@@ -611,7 +643,7 @@ export function AppManagementPage() {
       await refresh();
       setProcessing(false);
     }
-  }, [apps, selectedIds, refresh, metaClient, readAuthored, t, appTitle, unknownError]);
+  }, [apps, appKey, selectedIds, refresh, metaClient, readAuthored, t, appTitle, unknownError]);
 
   return (
     <div>
@@ -690,18 +722,19 @@ export function AppManagementPage() {
           {filteredApps.map((app: any) => {
             const isActive = app.active !== false;
             const isDefault = app.isDefault === true;
-            const isDeleting = confirmDelete === app.name;
+            const key = appKey(app);
+            const isDeleting = confirmDelete === key;
             // One resolved display name for the row: the visible heading and
             // all six control labels below name the app the SAME way.
             const title = appTitle(app);
 
             return (
-              <Card key={app.name} className={!isActive ? 'opacity-60' : ''} data-testid={`app-card-${app.name}`}>
+              <Card key={key} className={!isActive ? 'opacity-60' : ''} data-testid={`app-card-${key}`}>
                 <CardContent className="flex items-center gap-3 py-3 px-4">
                   <Checkbox
-                    id={`select-app-${app.name}`}
-                    checked={selectedIds.has(app.name)}
-                    onCheckedChange={() => toggleSelect(app.name)}
+                    id={`select-app-${key}`}
+                    checked={selectedIds.has(key)}
+                    onCheckedChange={() => toggleSelect(key)}
                     aria-label={t('appManagement.selectApp', { defaultValue: 'Select {{name}}', name: title })}
                     className="shrink-0"
                   />
@@ -733,8 +766,9 @@ export function AppManagementPage() {
                       title={t('appManagement.openApp', { defaultValue: 'Open app' })}
                       aria-label={t('appManagement.openAppNamed', { defaultValue: 'Open {{name}}', name: title })}
                       // ADR-0048 — open via the canonical package-id route segment
-                      // (falls back to name for runtime apps without a package id).
-                      onClick={() => navigate(`/apps/${app._packageId ?? app.name}`)}
+                      // (falls back to name for runtime apps without a package id,
+                      // and for an app its package id does not open).
+                      onClick={() => navigate(`/apps/${appAddressSegment(apps, app)}`)}
                     >
                       <ExternalLink className="h-4 w-4" />
                     </Button>
@@ -743,7 +777,7 @@ export function AppManagementPage() {
                       size="icon"
                       title={t('appManagement.editApp', { defaultValue: 'Edit app' })}
                       aria-label={t('appManagement.editAppNamed', { defaultValue: 'Edit {{name}}', name: title })}
-                      onClick={() => navigate(`${basePath}/edit-app/${app.name}`)}
+                      onClick={() => navigate(`${basePath}/edit-app/${app.name}${editScope(apps, app)}`)}
                     >
                       <Pencil className="h-4 w-4" />
                     </Button>

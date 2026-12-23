@@ -8,7 +8,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { AppCreationWizard, navObjectNames } from '../AppCreationWizard';
 import { wizardDraftToAppSchema } from '@object-ui/types';
 import type { AppWizardDraft, ObjectSelection } from '@object-ui/types';
@@ -51,6 +51,7 @@ function pickDeclared(record: unknown, declared: ReadonlySet<string>): Record<st
 export function EditAppPage() {
   const navigate = useNavigate();
   const { appName, editAppName } = useParams();
+  const [searchParams] = useSearchParams();
   const { apps, objects, refresh } = useMetadata();
   const adapter = useAdapter();
   // objectstack#35101 — the generated nav entries' labels come from the
@@ -61,7 +62,16 @@ export function EditAppPage() {
 
   // Find the app to edit. The served list only says the app exists and where
   // it is served from: its words are translated for the console's locale.
-  const servedApp = apps.find((a: any) => a.name === targetAppName);
+  // objectstack#43777 — two packages may each ship an app of one name. The
+  // link to this page then names the package (`?package=`), and only that
+  // package's app is edited. A link that names none means the app no package
+  // owns, else the first of the name, which is the only one for a name nobody
+  // shares.
+  const requestedPackageId = searchParams.get('package');
+  const named = apps.filter((a: any) => a.name === targetAppName);
+  const servedApp = requestedPackageId
+    ? named.find((a: any) => owningPackage(a) === requestedPackageId)
+    : named.find((a: any) => owningPackage(a) === undefined) ?? named[0];
   // objectstack#35115 — the app's package is its address for the read below
   // AND the save: a packaged app is saved with `{ packageId }` (`?package=`),
   // the row the read came from. A package-less app is read and saved with no
@@ -69,6 +79,8 @@ export function EditAppPage() {
   // refused by the server at either address; naming its package writes
   // nothing the package-less save did not.
   const servedPackageId = owningPackage(servedApp);
+  // One app is its name at its package: what the read below is kept for.
+  const servedKey = servedApp ? `${servedPackageId ?? ''}/${servedApp.name}` : undefined;
 
   // objectstack#35054 (route D) — the wizard edits the app as its author
   // stored it, read from the untranslated layers (`getAuthoredItem`). The
@@ -83,17 +95,18 @@ export function EditAppPage() {
     if (!servedApp?.name) return;
     let cancelled = false;
     const name = servedApp.name as string;
+    const key = `${servedPackageId ?? ''}/${name}`;
     const read = adapter?.getAuthoredItem
       ? adapter.getAuthoredItem('app', name, servedPackageId ? { packageId: servedPackageId } : {})
       : Promise.reject(new Error('No metadata client'));
     read.then(
-      (app) => { if (!cancelled) setAuthored({ for: name, app }); },
-      (err: any) => { if (!cancelled) setAuthored({ for: name, app: null, error: String(err?.message ?? err) }); },
+      (app) => { if (!cancelled) setAuthored({ for: key, app }); },
+      (err: any) => { if (!cancelled) setAuthored({ for: key, app: null, error: String(err?.message ?? err) }); },
     );
     return () => { cancelled = true; };
   }, [adapter, servedApp?.name, servedPackageId]);
   const appToEdit: Record<string, any> | undefined =
-    authored && authored.for === servedApp?.name && authored.app ? authored.app : undefined;
+    authored && authored.for === servedKey && authored.app ? authored.app : undefined;
 
   // Map metadata objects to ObjectSelection format. An object is selected when
   // the stored navigation has an object entry for it ANYWHERE, a group's
@@ -154,12 +167,13 @@ export function EditAppPage() {
         }
         toast.success(`Application "${draft.title}" updated successfully`);
         await refresh?.();
-        navigate(`/apps/${draft.name}`);
+        // A shared name does not say which app was edited; its package does.
+        navigate(`/apps/${named.length > 1 && servedPackageId ? servedPackageId : draft.name}`);
       } catch (err: any) {
         toast.error(err?.message || 'Failed to update application');
       }
     },
-    [navigate, refresh, adapter, appToEdit, servedPackageId],
+    [navigate, refresh, adapter, appToEdit, servedPackageId, named.length],
   );
 
   const handleCancel = useCallback(() => {
@@ -179,7 +193,7 @@ export function EditAppPage() {
     }
   }, [targetAppName]);
 
-  if (servedApp && (!authored || authored.for !== servedApp.name)) {
+  if (servedApp && (!authored || authored.for !== servedKey)) {
     return <div className="mx-auto max-w-4xl py-8 px-4" data-testid="edit-app-loading" />;
   }
 
