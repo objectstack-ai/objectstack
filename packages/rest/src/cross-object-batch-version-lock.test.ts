@@ -147,6 +147,8 @@ for (const cell of CELLS) {
       await admin?.disconnect();
     });
 
+    const token = async (object: string, id: string) =>
+      new Date(((await engine.findOne(object, { where: { id } })) as any).updated_at).toISOString();
     let version: { invoice: string; line: string };
     beforeEach(async () => {
       overlap = false;
@@ -155,8 +157,6 @@ for (const cell of CELLS) {
       await engine.delete('bvl_invoice', { where: {}, multi: true });
       await engine.insert('bvl_invoice', { id: 'inv-1', memo: 'first' });
       await engine.insert('bvl_line', { id: 'line-1', invoice: 'inv-1', quantity: 1 });
-      const token = async (object: string, id: string) =>
-        new Date(((await engine.findOne(object, { where: { id } })) as any).updated_at).toISOString();
       version = { invoice: await token('bvl_invoice', 'inv-1'), line: await token('bvl_line', 'line-1') };
       // The clock moves past the stamp both writers hold.
       await new Promise((r) => setTimeout(r, 5));
@@ -195,18 +195,24 @@ for (const cell of CELLS) {
     });
 
     it('a second row judged after the wait is read as the winner left it', async () => {
-      // The batches share only the line, which the lock order puts last: the
+      // The batches share only a line, which the lock order puts last: the
       // loser's own row must not be compared (which on MySQL fixes the
       // transaction's snapshot) before the wait for the shared one is over.
+      // The line belongs to no invoice, so writing it recomputes no header the
+      // other batch holds (a cycle the database breaks: 409 LOCK_CONFLICT).
       await engine.insert('bvl_invoice', { id: 'inv-2', memo: 'other' });
-      const other = new Date(((await engine.findOne('bvl_invoice', { where: { id: 'inv-2' } })) as any).updated_at).toISOString();
+      await engine.insert('bvl_line', { id: 'line-2', quantity: 1 });
+      const other = await token('bvl_invoice', 'inv-2');
+      const shared = await token('bvl_line', 'line-2');
+      const sharedLine = (quantity: number) => ({ object: 'bvl_line', action: 'update', id: 'line-2', data: { quantity }, expectedVersion: shared });
       const answers = await Promise.all([
-        batch([header('A'), line(2)]),
-        batch([{ object: 'bvl_invoice', action: 'update', id: 'inv-2', data: { memo: 'B' }, expectedVersion: other }, line(3)]),
+        batch([header('A'), sharedLine(2)]),
+        batch([{ object: 'bvl_invoice', action: 'update', id: 'inv-2', data: { memo: 'B' }, expectedVersion: other }, sharedLine(3)]),
       ]);
       expect(answers.map((a) => a.status).sort()).toEqual([200, 409]);
       expect(answers.find((a) => a.status === 409)!.body.code).toBe('CONCURRENT_UPDATE');
-      expect((await stored()).quantity).toBe(answers[0]!.status === 200 ? 2 : 3);
+      const line2: any = await engine.findOne('bvl_line', { where: { id: 'line-2' } });
+      expect(Number(line2.quantity)).toBe(answers[0]!.status === 200 ? 2 : 3);
     });
 
     it('a batch beside a single-record PATCH with If-Match: one of the two is refused', async () => {
