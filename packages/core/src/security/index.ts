@@ -641,15 +641,19 @@ export {
   classifyAccessAdjustments,
   classifyAccessUpgradeAdjustments,
   compareAccessAdjustmentFindings,
+  isOwedAccessAdjustment,
   readAccessAdjustmentRows,
+  readAccessAdjustmentStanding,
   type AccessAdjustmentClass,
   type AccessAdjustmentFinding,
   type AccessAdjustmentRegistry,
   type AccessAdjustmentRow,
   type AccessAdjustmentRowType,
   type AccessAdjustmentSides,
+  type AccessAdjustmentStanding,
   type AccessUpgradeSides,
   type AppAccessSide,
+  type UnchangedAdjustmentCell,
 } from './access-adjustment-findings.js';
 
 // ADR-0168 D3.3 — the save side: an edited whole set compared with the app's
