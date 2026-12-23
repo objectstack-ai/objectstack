@@ -116,9 +116,11 @@ vi.mock('@object-ui/plugin-grid', async (importOriginal) => ({
   ImportWizard: ({ open }: { open: boolean }) => (open ? <div data-testid="import-wizard" /> : null),
 }));
 
-// `ObjectView` reaches dynamic `import('@objectstack/lint')` and
-// `import('@objectstack/metadata-core')`: pay their loads at collection, never
-// inside a case's clocked window (`check:test-source-alias`).
+// `ObjectView` and `ExpressionProvider` reach dynamic `import()`s of these four:
+// pay their loads at collection, never inside a case's clocked window
+// (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
 import '@objectstack/metadata-core';
 import { ObjectView, declaredPrimaryToolbarAction } from './ObjectView';

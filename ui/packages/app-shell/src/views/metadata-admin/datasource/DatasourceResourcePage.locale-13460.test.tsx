@@ -34,6 +34,11 @@ vi.mock('../useMetadata.js', () => ({
 }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
+// Loaded lazily by the source under test: paid here, at collection, so no
+// case's own timeout measures the load (`check:test-source-alias`).
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
 import { t } from '../i18n';
 import { DatasourceResourcePage } from './DatasourceResourcePage';
 
