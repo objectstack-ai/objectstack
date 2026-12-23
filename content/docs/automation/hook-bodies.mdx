@@ -438,7 +438,7 @@ The compiled artifact `dist/objectstack.json` carries every hook and `type='scri
       "target": "global_send_quote",
       "body": {
         "language": "js",
-        "source": "await ctx.api.object('quote').update(input.id, { sent_at: new Date().toISOString() }); return { ok: true };",
+        "source": "await ctx.api.object('quote').updateById(input.id, { sent_at: new Date().toISOString() }); return { ok: true };",
         "capabilities": ["api.write"]
       }
     }

@@ -1,9 +1,9 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
-// test-budget: 250 — spawns the real producer once per single-cause fixture: one sealing child, then 18 serial spawns of the source CLI's os audit verify (9 runs against a project's database: clean, human, tampered, keyless, unreachable archive, no seal of its own and the usage errors; 9 offline --bundle judgements, one per trusted-key and flag case), each a distinct cause the 13 tests read; slowest CI reading 196.14 s (run 49490260321) of the eight merge_group CI runs 49490260321, 49493146447, 49494201215, 49494204781, 49499359427, 49501756127, 49503385619, 49508667129, x 1.25, rounded up
+// test-budget: 70 — spawns the real producer once per single-cause fixture: one sealing child, then 18 serial spawns of the built CLI's os audit verify (9 runs against a project's database: clean, human, tampered, keyless, unreachable archive, no seal of its own and the usage errors; 9 offline --bundle judgements, one per trusted-key and flag case), each a distinct cause the 13 tests read; no CI reading of this shape yet: the 164 s median of ten full merge_group runs of 2026-12-22 x the local before/after ratio 105.7 s -> 33.6 s (best of three each) = 52 s, x 1.25, rounded up
 
 /**
  * `os audit verify` (ADR-0154 D9) end to end: the real command, spawned from
- * its source entry over a project whose ledger object declares
+ * the shipped entry over a project whose ledger object declares
  * `lifecycle.seal` and archives to a declared `archive` datasource.
  *
  * A child process seals the ledger with plugin-audit's own sealer, composed
@@ -33,7 +33,7 @@
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { spawn, spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -41,8 +41,14 @@ import Database from 'better-sqlite3';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CLI_ROOT = resolve(HERE, '..', '..', '..');
-/** The source entry, as `test/helpers/serve-process.ts` spawns it; `src/` cannot import that helper. */
-const CLI = resolve(HERE, '../../../bin/run-dev.js');
+/**
+ * `bin/run.js`, the SHIPPED entrypoint: the command compiled in `dist/`. The
+ * source entry answers the same over these fixtures and pays about three times
+ * the CPU per spawn, transpiling every module the command loads.
+ */
+const CLI = resolve(HERE, '../../../bin/run.js');
+/** What one build emits for the command; its absence means "never built". */
+const BUILT_COMMAND = resolve(HERE, '../../../dist/commands/audit/verify.js');
 
 const HOOK_TIMEOUT_MS = 480_000;
 const RUN_BUDGET_MS = 120_000;
@@ -110,7 +116,7 @@ if (!ql.getDriverByName('archive')) {
 }
 await audit.sealer.stop(); // the passes run here, not on the loop's clock
 const H = 3600000;
-const settled = Math.floor(Date.now() / H) * H - 3 * H;
+const settled = Math.floor(Date.now() / H) * H - 5 * H;
 const iso = (ms) => new Date(ms).toISOString();
 const k = ql.getDriverForObject(process.env.LEDGER).knex;
 await k(process.env.LEDGER).insert([
@@ -176,7 +182,12 @@ function verify(project: string, db: string, extra: string[], env: Record<string
 /** One `os audit verify <args…>` run in `cwd`. */
 function run(cwd: string, args: string[], env: Record<string, string | undefined>): Promise<Run> {
   return new Promise((resolveRun, rejectRun) => {
-    const child = spawn(process.execPath, [CLI, 'audit', 'verify', ...args], { cwd, env: childEnv(env), stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(process.execPath, [CLI, 'audit', 'verify', ...args], {
+      cwd,
+      // The shipped entry's own posture, whatever the runner exports.
+      env: childEnv({ ...env, NODE_ENV: undefined }),
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
     let stdout = '';
     let stderr = '';
     child.stdout.on('data', (c) => { stdout += String(c); });
@@ -207,6 +218,12 @@ let secretCiphertexts: string[];
 const dirs: string[] = [];
 
 beforeAll(async () => {
+  if (!existsSync(BUILT_COMMAND)) {
+    throw new Error(
+      `packages/cli is not built: ${BUILT_COMMAND} does not exist. This file spawns bin/run.js with NODE_ENV unset, `
+        + 'which resolves the command from dist/. Run: pnpm exec turbo run build --filter=@objectstack/cli',
+    );
+  }
   dir = mkdtempSync(join(tmpdir(), 'os-31908-'));
   dirs.push(dir);
   mkdirSync(join(dir, 'data'), { recursive: true });
@@ -222,12 +239,13 @@ beforeAll(async () => {
     cold.close();
   }
 
-  // A row of a window that is due and not yet sealed: a sealer armed on this
-  // one-shot boot, with a crypto provider, would seal it into a checkpoint.
+  // A row of the window after the sealed one, due for hours and not sealed: a
+  // sealer armed on this one-shot boot, with a crypto provider, would seal it
+  // into a checkpoint, and the report counts it as one sealing is behind on.
   const due = new Database(mainDb);
   try {
     const H = 3600000;
-    const at = new Date(Math.floor(Date.now() / H) * H - 2 * H + 60000).toISOString();
+    const at = new Date(Math.floor(Date.now() / H) * H - 4 * H + 60000).toISOString();
     due.prepare(`INSERT INTO ${LEDGER} (id, created_at, tenant_id, action, payload) VALUES ('due', ?, 'org_a', 'update', 'unsealed')`).run(at);
   } finally {
     due.close();
@@ -253,6 +271,9 @@ beforeAll(async () => {
   try {
     hot.prepare(`UPDATE ${LEDGER} SET payload = ? WHERE id = 'v1'`).run('{"from":2}');
     hot.prepare(`DELETE FROM ${LEDGER} WHERE id = 'v2'`).run();
+    // And one row past the sealed windows, first in the store's order, whose time does not parse.
+    const { created_at: due } = hot.prepare(`SELECT created_at FROM ${LEDGER} WHERE id = 'due'`).get() as { created_at: string };
+    hot.prepare(`INSERT INTO ${LEDGER} (id, created_at, tenant_id, action, payload) VALUES ('unread', ?, 'org_a', 'update', 'x')`).run(`${due.slice(0, 14)}00:0x`);
   } finally {
     hot.close();
   }
@@ -287,7 +308,7 @@ beforeAll(async () => {
 
   // A declared archive this boot cannot reach: a Postgres server on a port
   // nothing listens on (an unopenable SQLite file steps down to in-memory
-  // under the source entry's development posture instead of failing).
+  // under a development posture instead of failing).
   const unreachable = mkdtempSync(join(tmpdir(), 'os-31908-unreachable-'));
   dirs.push(unreachable);
   writeArtifact(unreachable, [
@@ -335,6 +356,17 @@ describe('os audit verify over a sealed ledger and its archive (ADR-0154 D9)', (
     expect(report.keys.untrusted).toEqual([]);
   });
 
+  it('1a. a row past its sealing time that no checkpoint covers is counted, with its chain and hour, and changes no verdict', () => {
+    const [behind, ...others] = doc(runs.clean).report.uncovered;
+    expect(behind).toMatchObject({ object: LEDGER, chain: 'org:org_a', rows: 1 });
+    expect(others).toEqual([]);
+    expect(runs.cleanHuman.stdout).toContain('Sealing is behind: 1 row(s)');
+    expect(runs.cleanHuman.stdout).toContain(`${LEDGER} org:org_a: 1 row(s), the oldest in the hour of ${behind.oldest_window}`);
+    expect(doc(runs.nothing).report.uncovered).toEqual([]);
+    expect(doc(bundleRuns.right).report.uncovered).toBeNull(); // a bundle does not carry them
+    expect(bundleRuns.rightHuman.stdout).not.toContain('Sealing is behind');
+  });
+
   it('1b. the human report prints the trusted fingerprint to publish, and says the ledger verifies', () => {
     const run = runs.cleanHuman;
     expect(run.code, run.stderr.slice(-2000)).toBe(0);
@@ -349,6 +381,12 @@ describe('os audit verify over a sealed ledger and its archive (ADR-0154 D9)', (
     const orgA = doc(run).report.chains.find((c: { chain: string }) => c.chain === 'org:org_a');
     expect(orgA.counts).toMatchObject({ unmodified: 2, modified: 1, missing: 1 });
     expect(doc(run).report.ok).toBe(false);
+  });
+
+  it('2b. a row past the sealed windows whose time does not parse stops the count, not the verdict: the report says where and why', () => {
+    const { report } = doc(runs.tampered);
+    expect(report.uncovered_incomplete).toEqual([{ object: LEDGER, from: expect.any(String), message: expect.stringContaining('unread.created_at') }]);
+    expect(doc(runs.clean).report.uncovered_incomplete).toEqual([]);
   });
 
   it('3. a usage error exits 2 before anything boots', () => {
@@ -373,7 +411,7 @@ describe('os audit verify over a sealed ledger and its archive (ADR-0154 D9)', (
     expect(doc(run).message).toMatch(/^The ledger holds checkpoints, and this run cannot open their seeds or signing keys/);
   });
 
-  it('3d. no run starts the sealer: a due, unsealed row stays unsealed, and no run says a word about sealing (ADR-0154 D3)', () => {
+  it('3d. no run starts the sealer: a due, unsealed row stays unsealed, and no run speaks as the sealer (ADR-0154 D3)', () => {
     // The command boots plugin-audit with `armSealer: false`: a read-only check
     // is not a second server, and writes no checkpoint (nor, on a first run, a key).
     expect(checkpointsAfterRuns).toBe(sealed.checkpoints);

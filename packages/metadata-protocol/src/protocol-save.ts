@@ -2606,6 +2606,7 @@ export class ProtocolSaveFacet {
                     name: request.name,
                     state: mode === 'draft' ? 'draft' : 'active',
                     body: request.item,
+                    packageId: request.packageId ?? null,
                 });
             }
         }

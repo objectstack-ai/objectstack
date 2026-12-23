@@ -173,14 +173,14 @@ async function resolveBoth(
 }
 
 describe('the prelude\'s grant read names the columns the resolver decides on', () => {
-  it('the grant read names exactly permission_set, permission_set_package, organization_id, valid_from and valid_until — no other read but the memberships names any', async () => {
+  it('the grant read names exactly permission_set, permission_set_package, organization_id, valid_from and valid_until — no other read but the memberships and the positions names any', async () => {
     const { projections } = await resolveBoth('u1', tablesFor(GRANT_FIXTURES.at(-1)!.grants), { tenantId: ORG_A, nowMs: T0 }, definitions);
     const grantReads = projections.filter((p) => p.object === 'sys_user_permission_set');
     expect(grantReads).toHaveLength(1);
     expect([...(grantReads[0]!.fields as string[])].sort()).toEqual(['organization_id', 'permission_set', 'permission_set_package', 'valid_from', 'valid_until']);
-    // No other read in the prelude changes; the membership reads name theirs
-    // (pinned below).
-    expect(projections.filter((p) => !['sys_user_permission_set', 'sys_member'].includes(p.object) && p.fields !== undefined)).toEqual([]);
+    // No other read in the prelude names its columns; the membership reads and
+    // the position read name theirs (pinned below).
+    expect(projections.filter((p) => !['sys_user_permission_set', 'sys_member', 'sys_user_position'].includes(p.object) && p.fields !== undefined)).toEqual([]);
   });
 
   describe.each(GRANT_FIXTURES)('$name', ({ grants, tenantId }) => {
@@ -291,6 +291,80 @@ describe('[#30454] the prelude\'s membership reads name the columns the resolver
     expect(projectedCounts.get('org_owner')).toBe(1);
     const memberRead = projected.projections.find((p) => p.object === 'sys_member');
     expect([...(memberRead!.fields as string[])].sort()).toEqual(['organization_id', 'role', 'user_id', 'valid_from', 'valid_until']);
+  });
+});
+
+/**
+ * [#43392] The prelude's `sys_user_position` read names the columns the
+ * resolver decides on, for the same reason again: the assignment's record title
+ * reads the person one hop through `user_id`, which a read naming no columns
+ * pays for with a `sys_user` read and a round trip in every request a position
+ * holder makes. Pinned the same way, per assignment state the resolver
+ * discriminates. The statements of a whole request are counted on a real kernel
+ * in `@objectstack/runtime` (`default-organization-statements.golden.test.ts`).
+ */
+describe('[#43392] the prelude\'s position read names the columns the resolver decides on', () => {
+  /** An assignment row as stored: every column the object declares, and the title a full read computes. */
+  const assignment = (id: string, cols: Record<string, unknown> = {}) => ({
+    id,
+    user_id: 'u1',
+    position: 'sales_rep',
+    organization_id: ORG_A,
+    business_unit_id: 'bu_1',
+    granted_by: 'u_granter',
+    valid_from: null,
+    valid_until: null,
+    reason: 'pinned',
+    created_at: past,
+    ...cols,
+    display_title: `Ursula → ${String(cols.position ?? 'sales_rep')}`,
+  });
+  const tablesWith = (assignments: Array<Record<string, unknown>>) => ({ ...tablesFor([]), sys_user_position: assignments });
+  const catalog = { ...definitions, positions: [{ name: 'sales_rep', permissionSets: ['tools'] }, { name: 'analyst', permissionSets: ['reports'] }] };
+
+  /** `held`: the assigned positions that resolve. */
+  const POSITION_FIXTURES: Array<{ name: string; assignments: Array<Record<string, unknown>>; tenantId?: string; held: string[] }> = [
+    { name: 'an assignment in the active organization', tenantId: ORG_A, held: ['sales_rep'],
+      assignments: [assignment('p_active')] },
+    { name: 'an assignment inside its window', tenantId: ORG_A, held: ['sales_rep'],
+      assignments: [assignment('p_window', { valid_from: past, valid_until: future })] },
+    { name: 'an assignment not yet valid (valid_from future)', tenantId: ORG_A, held: [],
+      assignments: [assignment('p_pending', { valid_from: future })] },
+    { name: 'an expired assignment (valid_until past)', tenantId: ORG_A, held: [],
+      assignments: [assignment('p_expired', { valid_until: past })] },
+    { name: 'an assignment in another organization', tenantId: ORG_A, held: [],
+      assignments: [assignment('p_other', { organization_id: ORG_B })] },
+    { name: 'an assignment with no organization, in an organization', tenantId: ORG_A, held: [],
+      assignments: [assignment('p_orgless', { organization_id: null })] },
+    { name: 'an assignment, with no organization active', held: [],
+      assignments: [assignment('p_active')] },
+    { name: 'an assignment with no organization, with none active', held: [],
+      assignments: [assignment('p_orgless', { organization_id: null })] },
+    { name: 'every state at once', tenantId: ORG_A, held: ['analyst'],
+      assignments: [
+        assignment('p_pending', { valid_from: future }),
+        assignment('p_expired', { valid_until: past }),
+        assignment('p_other', { organization_id: ORG_B }),
+        assignment('p_orgless', { organization_id: null }),
+        assignment('p_analyst', { position: 'analyst', valid_from: past, valid_until: future }),
+      ] },
+  ];
+
+  it('the position read names exactly position, organization_id, valid_from and valid_until', async () => {
+    const { projections } = await resolveBoth('u1', tablesWith([assignment('p_active')]), { tenantId: ORG_A, nowMs: T0 }, catalog);
+    const reads = projections.filter((p) => p.object === 'sys_user_position').map((p) => [...(p.fields as string[])].sort());
+    expect(reads).toEqual([['organization_id', 'position', 'valid_from', 'valid_until']]);
+  });
+
+  describe.each(POSITION_FIXTURES)('$name', ({ assignments, tenantId, held }) => {
+    it('resolves the identical envelope from the projected rows as from the full rows', async () => {
+      const opts = { ...(tenantId ? { tenantId } : {}), nowMs: T0 };
+      const { full, projected } = await resolveBoth('u1', tablesWith(assignments), opts, catalog);
+      expect(projected).toEqual(full);
+      expect(projected.positions.filter((p) => ['sales_rep', 'analyst'].includes(p))).toEqual(held);
+      const sets = held.map((p) => (p === 'sales_rep' ? 'tools' : 'reports'));
+      expect(projected.permissions).toEqual(sets);
+    });
   });
 });
 
