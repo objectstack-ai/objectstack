@@ -38,8 +38,9 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { SourceMap } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { build } from 'esbuild';
+import { build, stop } from 'esbuild';
 import ts from 'typescript';
 
 /** `packages/qa/dogfood`, resolved from this module's own location. */
@@ -127,7 +128,8 @@ function importsByVariable(file, source) {
  * The module the bundle calls for an import whose specifier is only known at run
  * time: the bundle's own copy when it has one, else what the importing module
  * would have got from Node. `names` and `files` map a specifier and an absolute
- * file to a chunk.
+ * file to a chunk. ⛔ Text only: vite bundles this file with the config, so a
+ * function of it printed into the text would carry names vite made up.
  */
 const osImportSource = ({ names, files }) => `
 import fs from 'node:fs';
@@ -137,8 +139,15 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const names = new Map(${JSON.stringify([...names])});
 const files = new Map(${JSON.stringify([...files])});
 const REPO = ${JSON.stringify(REPO + path.sep)};
-const isLinked = ${isLinked};
-const packageNameOf = ${packageNameOf};
+/** A workspace package that a node_modules above \`file\` links, by its specifier. */
+function linkedPackage(spec, file) {
+  if (!${WORKSPACE_SPECIFIER}.test(spec)) return undefined;
+  const name = spec.split('/').slice(0, 2).join('/');
+  for (let dir = path.dirname(file); ; dir = path.dirname(dir)) {
+    if (fs.existsSync(path.join(dir, 'node_modules', name, 'package.json'))) return name;
+    if (dir === path.dirname(dir)) return undefined;
+  }
+}
 function refuse(parent, specifier, why) {
   const error = new Error(\`${LABEL} \${fileURLToPath(parent)} imports \${specifier}, \${why}\`);
   // The platform turns a failed provider import into a warning. The run must still end red.
@@ -157,10 +166,8 @@ export async function osImport(parent, specifier, options) {
     try {
       url = pathToFileURL(createRequire(parent).resolve(spec)).href;
     } catch {
-      const name = packageNameOf(spec);
-      if (${WORKSPACE_SPECIFIER}.test(spec) && isLinked(name, path.dirname(fileURLToPath(parent)))) {
-        refuse(parent, spec, 'which is linked but has no built entry. Build it: pnpm turbo run build --filter=' + name);
-      }
+      const name = linkedPackage(spec, fileURLToPath(parent));
+      if (name) refuse(parent, spec, \`which is linked but has no built entry. Build it: ${buildCommand('${name}')}\`);
       return import(spec, options);
     }
   }
@@ -276,8 +283,7 @@ async function buildBundle(alias) {
     outExtension: { '.js': '.mjs' },
     splitting: true,
     metafile: true,
-    // vitest reads the map of a file named in a failure's stack, so a frame in the
-    // bundle is reported at the package's own source. The process never loads one.
+    // Read when a failure is reported, and only then: see `mapFrame`.
     sourcemap: 'linked',
     sourcesContent: false,
     define: {
@@ -336,15 +342,31 @@ async function buildBundle(alias) {
     throw new Error(`${LABEL} CommonJS files cannot be bundled with their named exports: ${commonjs.join(', ')}`);
   }
   fs.writeFileSync(path.join(dir, 'os-import.mjs'), osImportSource({ names, files }));
+  // esbuild's own process would sit beside the workers for the whole run.
+  await stop();
   return { dir, entries, metafile };
 }
 
 function refuseMissing(missing) {
   if (missing.size === 0) return;
   const lines = [...missing].map(
-    ([name, importer]) => `  ${name} (imported by ${importer}) has no built entry. Build it: ${buildCommand(name)}`,
+    ([name, importer]) => `  ${name} (imported by ${importer}) is not linked or has no built entry. Run \`pnpm install\`, then: ${buildCommand(name)}`,
   );
   throw new Error(`${LABEL} no isolated test can run: ${missing.size} package(s) of the platform are missing.\n${lines.join('\n')}`);
+}
+
+/** Put a stack frame that names a chunk back at the package's own source file and line. */
+function mapFrame(frame, maps) {
+  if (!BUNDLE_FILE.test(frame.file)) return;
+  if (!maps.has(frame.file)) {
+    const map = fs.existsSync(`${frame.file}.map`) && JSON.parse(fs.readFileSync(`${frame.file}.map`, 'utf8'));
+    maps.set(frame.file, map && new SourceMap(map));
+  }
+  const { originalSource, originalLine, originalColumn } =
+    maps.get(frame.file)?.findEntry?.(frame.line - 1, frame.column - 1) ?? {};
+  if (!originalSource) return;
+  const file = path.resolve(path.dirname(frame.file), originalSource);
+  Object.assign(frame, { file, line: originalLine + 1, column: originalColumn + 1 });
 }
 
 /** Calls that need a module registry the bundle does not take part in. */
@@ -362,9 +384,12 @@ export function platformBundle() {
       bundle = await buildBundle(alias);
       const modules = Object.keys(bundle.metafile.inputs).length;
       console.log(`${LABEL} ${modules} modules, ${Math.round(performance.now() - started)} ms`);
-      if (process.env.P3_META) fs.writeFileSync(process.env.P3_META, JSON.stringify(bundle.metafile));
     },
-    configureVitest({ vitest }) {
+    configureVitest({ vitest, project }) {
+      // vitest maps the frames of a test's error, but neither those of its `cause` nor of an
+      // unhandled error, which it reports through the root project whatever file it came from.
+      const maps = new Map();
+      for (const { config } of [vitest, project]) config.onStackTrace = (_error, frame) => mapFrame(frame, maps);
       if (vitest.config.watch) {
         vitest.logger.warn(`${LABEL} built once, at start. Restart after a change outside packages/qa/dogfood.`);
       }
@@ -375,7 +400,7 @@ export function platformBundle() {
       const chunk = bundle.entries.get(found.id);
       if (chunk) return path.join(bundle.dir, chunk);
       throw new Error(
-        `${LABEL} ${importer} imports ${source}, which is ${fromRepo(found.id)}, a file that is not in the platform bundle. ` +
+        `${LABEL} this file imports ${source}, which is ${fromRepo(found.id)}, a file that is not in the platform bundle. ` +
           'Loaded beside the bundle, it would bring second copies of the modules it shares with it. The bundle holds what the ' +
           'files under packages/qa/dogfood/test import with a literal specifier: write the import that way.',
       );

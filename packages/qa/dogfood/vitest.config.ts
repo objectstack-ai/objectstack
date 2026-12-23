@@ -15,6 +15,9 @@
 //
 // `isolated` keeps vitest defaults (fresh fork registry per file) for
 // everything else — fixture stacks, custom security/plugins, env-flag files.
+// Its files load the platform from one bundle built at the start of the run
+// (#36646, `./platform-bundle.mjs`); `isolated-own-modules` is the same project
+// without the bundle, for the files `OWN_MODULE_COPY` lists.
 //
 // ── #13517: this suite asks the SchemaRegistry for quiet, DECLARATIVELY ─────
 //
@@ -112,9 +115,8 @@ const SHARED_SHOWCASE = [
   'test/showcase-static-readonly.dogfood.test.ts',
 ];
 
-// #36646 -- files that keep the module-by-module load of the platform, each with
-// its reason in one line. Every other isolated file loads the one bundle that
-// `./platform-bundle.mjs` builds at the start of the run.
+// #36646 -- the isolated files that load the platform module by module instead of
+// from the bundle, each with its reason in one line.
 const OWN_MODULE_COPY = [
   // Boots the showcase twice in one process: the second needs the fresh copy `vi.resetModules()` gives.
   'test/armed.dogfood.test.ts',
