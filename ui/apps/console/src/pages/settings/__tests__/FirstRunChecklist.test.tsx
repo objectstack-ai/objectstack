@@ -32,6 +32,7 @@ import {
 const { AUTH, toastError, toastSuccess, SHELL } = vi.hoisted(() => ({
   // What the Connect an AI Assistant row reads: the served apps (for the page's
   // path) and the adapter (for what this administrator has connected).
+  // Also what the invite row reads: the served `sys_user` object (`getObjectSchema`).
   SHELL: { apps: [] as unknown[], adapter: null as unknown },
   AUTH: {
     user: { id: 'u_admin' },
@@ -157,6 +158,25 @@ function freshLocalization(): Record<string, ReturnType<typeof resolved>> {
     currency: resolved(null),
   };
 }
+
+/**
+ * `sys_user` as the server serves it. A host that offers its own invitation
+ * (plugin-auth's `offerInviteUserAction: false`) registers the object without
+ * `invite_user`; its other actions stay.
+ */
+const SERVED_SYS_USER = {
+  name: 'sys_user',
+  label: 'User',
+  actions: [
+    { name: 'invite_user', label: 'Invite User', type: 'api', locations: ['list'] },
+    { name: 'create_user', label: 'Create User', type: 'api', locations: ['list'] },
+  ],
+};
+const SYS_USER_INVITE_WITHHELD = {
+  ...SERVED_SYS_USER,
+  actions: SERVED_SYS_USER.actions.filter((action) => action.name !== 'invite_user'),
+};
+const getObjectSchema = vi.fn<(objectName: string) => Promise<unknown>>();
 
 let localizationValues = freshLocalization();
 let mailValues: Record<string, ReturnType<typeof resolved>> = { provider: resolved('smtp') };
@@ -325,7 +345,8 @@ beforeEach(() => {
   aiPayload = null;
   AUTH.activeOrganization = { id: 'org_1', name: 'Default Organization' };
   SHELL.apps = [];
-  SHELL.adapter = null;
+  SHELL.adapter = { getObjectSchema };
+  getObjectSchema.mockReset().mockResolvedValue(SERVED_SYS_USER);
   AUTH.getMembers.mockReset().mockResolvedValue([{ id: 'm_1' }]);
   AUTH.listInvitations.mockReset().mockResolvedValue([]);
   AUTH.getAuthConfig.mockReset().mockResolvedValue({ features: { cloudManaged: false } });
@@ -530,6 +551,73 @@ describe('one required row, the basics; every other platform row optional (objec
     expect(await screen.findByText('完成初始设置')).toBeTruthy();
     expect(await screen.findByText('组织基本信息')).toBeTruthy();
     expect((await screen.findByTestId('first-run-checklist-optional-mail')).textContent).toBe('可选');
+  });
+});
+
+describe("the invite row follows the platform's invitation, read from the served sys_user object (objectstack#41755)", () => {
+  const usersLinks = () =>
+    [...document.querySelectorAll('a[href]')].filter((a) => a.getAttribute('href')?.includes('/sys_user'));
+
+  it('CONTROL: a host that leaves it offered draws the row as before, from one read', async () => {
+    renderChecklist(ADMIN);
+    await screen.findByTestId('first-run-checklist-row-invite');
+    expect(drawnRowIds()).toEqual(['organization_basics', 'mail', 'invite']);
+    expect(usersLinks()).toHaveLength(1);
+    expect(progressText()).toBe('0 of 3 done');
+    expect(getObjectSchema.mock.calls).toEqual([['sys_user']]);
+  });
+
+  it('a host that withholds it: no row and no link to that page, and the progress counts the rows drawn', async () => {
+    getObjectSchema.mockResolvedValue(SYS_USER_INVITE_WITHHELD);
+    renderChecklist(ADMIN);
+    await screen.findByTestId('first-run-checklist');
+    await settle();
+    expect(screen.queryByTestId('first-run-checklist-row-invite')).toBeNull();
+    expect(screen.getByTestId('first-run-checklist-row-organization_basics')).toBeTruthy();
+    expect(screen.getByTestId('first-run-checklist-row-mail')).toBeTruthy();
+    expect(usersLinks()).toEqual([]);
+    expect(progressText()).toBe('0 of 2 done');
+  });
+
+  it('withheld, with colleagues already here: the done row is left out too, and not counted', async () => {
+    getObjectSchema.mockResolvedValue(SYS_USER_INVITE_WITHHELD);
+    AUTH.getMembers.mockResolvedValue([{ id: 'm_1' }, { id: 'm_2' }]);
+    renderPill(ADMIN);
+    expect((await screen.findByTestId('first-run-checklist-pill-count')).textContent).toBe('0/2');
+  });
+
+  it('withheld, every other row done: the checklist is finished and the pill stands aside', async () => {
+    getObjectSchema.mockResolvedValue(SYS_USER_INVITE_WITHHELD);
+    AUTH.activeOrganization = { id: 'org_1', name: 'Acme' };
+    localizationValues = ALL_KEYS_SET();
+    mailValues = DELIVERING_MAIL();
+    renderAccountMenu(ADMIN);
+    // The way back is offered only once the answers are in and nothing is left.
+    await settle();
+    expect(within(openAccountMenu()).getByTestId('first-run-checklist-menu-item')).toBeTruthy();
+    expect(screen.queryByTestId('first-run-checklist-pill')).toBeNull();
+  });
+
+  it.each([
+    ['offered', SERVED_SYS_USER, '0/3'],
+    ['withheld', SYS_USER_INVITE_WITHHELD, '0/2'],
+  ])('while the answer is out nothing is drawn, then the whole count at once (%s)', async (_label, served, count) => {
+    let answer: (object: unknown) => void = () => {};
+    getObjectSchema.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    renderPill(ADMIN);
+    await settle();
+    // Every other reading has answered.
+    expect(AUTH.listInvitations).toHaveBeenCalledTimes(1);
+    expect(getObjectSchema).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('first-run-checklist-pill')).toBeNull();
+    await act(async () => answer(served));
+    expect((await screen.findByTestId('first-run-checklist-pill-count')).textContent).toBe(count);
+  });
+
+  it('a refused or failed read leaves the row out, as an unreadable member list does, and the rest is drawn', async () => {
+    getObjectSchema.mockRejectedValue(Object.assign(new Error('Forbidden'), { status: 403 }));
+    renderPill(ADMIN);
+    expect((await screen.findByTestId('first-run-checklist-pill-count')).textContent).toBe('0/2');
   });
 });
 
@@ -980,7 +1068,7 @@ describe('Connect an AI assistant: done from a real record, never from a click',
     list = vi.fn(async () => ({ clients: granted, truncated: false }));
     find = vi.fn(async () => ({ data: keys }));
     SHELL.apps = [ACCOUNT_APP];
-    SHELL.adapter = { getClient: () => ({ oauth: { authorizedClients: { list } } }), find };
+    SHELL.adapter = { getClient: () => ({ oauth: { authorizedClients: { list } } }), find, getObjectSchema };
   });
 
   it('nothing connected: the row is not done and links to the page', async () => {
@@ -1073,6 +1161,7 @@ describe('one Home card per item (objectstack#32021 item 3)', () => {
       SHELL.adapter = {
         getClient: () => ({ oauth: { authorizedClients: { list: async () => ({ clients: granted, truncated: false }) } } }),
         find: async () => ({ data: [] }),
+        getObjectSchema,
       };
     });
 
@@ -1244,6 +1333,7 @@ describe('the built-in AI: the provider the server runs, from live.provider (obj
       SHELL.adapter = {
         getClient: () => ({ oauth: { authorizedClients: { list: async () => ({ clients: [], truncated: false }) } } }),
         find: async () => ({ data: [] }),
+        getObjectSchema,
       };
     });
 
@@ -1286,7 +1376,7 @@ describe('the host profile: a managed environment adds the first-app and first-r
   /** An adapter whose `sys_activity` read answers `rows`; every other read answers nothing. */
   function activityAdapter(rows: unknown[]) {
     const find = vi.fn(async (object: string) => ({ data: object === 'sys_activity' ? rows : [] }));
-    SHELL.adapter = { find };
+    SHELL.adapter = { find, getObjectSchema };
     return find;
   }
   const activityReads = (find: ReturnType<typeof vi.fn>) => find.mock.calls.filter(([object]) => object === 'sys_activity');
@@ -1668,9 +1758,10 @@ describe("the checklist's copy names the Setup app by its own label in each lang
 
 describe('objectstack#42130 — a checklist that stands aside reads nothing on a full load, until it is reopened', () => {
   // Every read the provider can send: settings (list, localization, mail),
-  // members, invitations, connected access (authorized clients + API keys) and
-  // the first record (`sys_activity`), on a managed environment with the
-  // Connect an AI Assistant page served, so all five paths are live.
+  // members, invitations, whether the platform's invitation is offered (the
+  // served `sys_user` object), connected access (authorized clients + API keys)
+  // and the first record (`sys_activity`), on a managed environment with the
+  // Connect an AI Assistant page served, so all six paths are live.
   const ACCOUNT_APP = {
     name: 'account',
     navigation: [{ type: 'group', id: 'grp', children: [{ type: 'page', id: 'nav_connect_agent', pageName: 'connect_agent' }] }],
@@ -1697,7 +1788,7 @@ describe('objectstack#42130 — a checklist that stands aside reads nothing on a
       truncated: false,
     }));
     const find = vi.fn(async (object: string) => ({ data: object === 'sys_activity' && connected ? [{ id: 'act_1' }] : [] }));
-    SHELL.adapter = { getClient: () => ({ oauth: { authorizedClients: { list } } }), find };
+    SHELL.adapter = { getClient: () => ({ oauth: { authorizedClients: { list } } }), find, getObjectSchema };
     return { list, find };
   }
 
@@ -1707,12 +1798,13 @@ describe('objectstack#42130 — a checklist that stands aside reads nothing on a
       settings: fetchMock.mock.calls.filter(([url]) => String(url).startsWith('/api/settings')).length,
       members: AUTH.getMembers.mock.calls.length,
       invitations: AUTH.listInvitations.mock.calls.length,
+      inviteOffered: getObjectSchema.mock.calls.length,
       connectedAccess:
         adapter.list.mock.calls.length + adapter.find.mock.calls.filter(([object]) => object === 'sys_api_key').length,
       firstRecord: adapter.find.mock.calls.filter(([object]) => object === 'sys_activity').length,
     };
   }
-  const NONE = { settings: 0, members: 0, invitations: 0, connectedAccess: 0, firstRecord: 0 };
+  const NONE = { settings: 0, members: 0, invitations: 0, inviteOffered: 0, connectedAccess: 0, firstRecord: 0 };
 
   /** A full page load: a new mount with a new adapter, every read counted from zero. */
   function reload(systemPermissions: string[] = ADMIN) {
@@ -1720,6 +1812,7 @@ describe('objectstack#42130 — a checklist that stands aside reads nothing on a
     fetchMock.mockClear();
     AUTH.getMembers.mockClear();
     AUTH.listInvitations.mockClear();
+    getObjectSchema.mockClear();
     const adapter = mountAdapter();
     renderAccountMenu(systemPermissions);
     return adapter;
@@ -1739,7 +1832,7 @@ describe('objectstack#42130 — a checklist that stands aside reads nothing on a
     SHELL.apps = [SETUP_APP, OWN_APP, ACCOUNT_APP];
   });
 
-  it('hidden on this device: the next full load sends none of the five reads, and the menu item stays', async () => {
+  it('hidden on this device: the next full load sends none of the six reads, and the menu item stays', async () => {
     let adapter = reload();
     fireEvent.click(await screen.findByTestId('first-run-checklist-pill'));
     // CONTROL: the first load read every path, so the counts below can see one.
@@ -1756,7 +1849,7 @@ describe('objectstack#42130 — a checklist that stands aside reads nothing on a
     expect(within(openAccountMenu()).getByTestId('first-run-checklist-menu-item')).toBeTruthy();
   });
 
-  it('every row done: the next full load sends none of the five reads, and the menu item stays', async () => {
+  it('every row done: the next full load sends none of the six reads, and the menu item stays', async () => {
     allDone();
     let adapter = reload();
     await waitFor(() => expect(localStorage.getItem(ASIDE_KEY)).not.toBeNull());

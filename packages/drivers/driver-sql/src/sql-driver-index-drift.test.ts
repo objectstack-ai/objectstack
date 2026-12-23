@@ -671,6 +671,43 @@ describe('a retired generated index is a safe drop; every other orphan stays des
     ).toBe('destructive');
   });
 
+  it("a 19.0 database's three-column amendment index: the boot builds the two-column one, and a plain apply drops the old", async () => {
+    const AMENDMENT = 'sys_audit_amendment';
+    const OLD = 'idx_sys_audit_amendment_sealed_object_chain_key_kind';
+    const NEW = 'idx_sys_audit_amendment_sealed_object_chain_key';
+    const amendment = (key: string[]) => [
+      {
+        name: AMENDMENT,
+        fields: {
+          sealed_object: { name: 'sealed_object', type: 'text', maxLength: 255 },
+          chain_key: { name: 'chain_key', type: 'text', maxLength: 259 },
+          kind: { name: 'kind', type: 'select' },
+        },
+        indexes: [{ fields: key }],
+      },
+    ];
+    dir = mkdtempSync(join(tmpdir(), 'retired-index-'));
+    const file = join(dir, 'db.sqlite');
+    const old = boot(file);
+    await old.initObjects(amendment(['sealed_object', 'chain_key', 'kind']));
+    await old.create(AMENDMENT, { id: 'a1', sealed_object: 'sys_audit_log', chain_key: 'org:o1', kind: 'expiry' });
+    expect(await (old as any).getExistingIndexNames(AMENDMENT)).toContain(OLD);
+
+    const next = boot(file);
+    await next.initObjects(amendment(['sealed_object', 'chain_key']));
+    expect([...(await (next as any).getExistingIndexNames(AMENDMENT))]).toEqual(expect.arrayContaining([OLD, NEW]));
+    const drift = await next.detectManagedDrift();
+    expect(drift).toHaveLength(1);
+    expect(drift[0]).toMatchObject({ category: 'safe', op: { type: 'drop_index', table: AMENDMENT, indexName: OLD } });
+
+    await next.applyMigrationEntries(drift, { allowDestructive: false });
+    const names = await (next as any).getExistingIndexNames(AMENDMENT);
+    expect(names).toContain(NEW);
+    expect(names).not.toContain(OLD);
+    expect(await next.count(AMENDMENT, {})).toBe(1);
+    expect(await next.detectManagedDrift()).toHaveLength(0);
+  });
+
   it('a walled deployment declares the index again under the same name: no drift at all', () => {
     expect(
       diffManagedIndexes({

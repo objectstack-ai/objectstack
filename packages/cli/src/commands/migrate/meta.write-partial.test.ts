@@ -26,6 +26,12 @@
  *     title): every edit is written and a second run finds none left. Where the
  *     objects are honestly shared, they are refused and the bundle's strings are
  *     still moved.
+ *  7. A key beside a spread that carries it too is refused, with the spread
+ *     named, while that conversion's other sites are written.
+ *  8. A write that did not stand (restored, or refused before any file changed)
+ *     lists nothing under `written` in `--json`: each of its sites, and the
+ *     declared range, is left with the reason.
+ *  9. A config in JSON's own layout (no trailing commas) is written.
  *
  * In-process over the real command (`MigrateMeta.run`), against temp projects
  * that link the real `@objectstack/spec`: no process is spawned and no kernel
@@ -39,7 +45,8 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { stripVTControlCharacters } from 'node:util';
-import MigrateMeta, { disagreeingUnits } from './meta.js';
+import { ALL_CONVERSIONS } from '@objectstack/spec';
+import MigrateMeta, { disagreeingUnits, writeOutcomeJson } from './meta.js';
 import type { AuthoredSourceWritePlan } from '../../utils/authored-source-codemod.js';
 // The packages the command reaches through dynamic imports, loaded at module top so the
 // first load is paid during collection, never inside a clocked case (`check:test-source-alias`).
@@ -439,6 +446,57 @@ describe('the re-check ties a change no written entry names to the conversion th
   });
 });
 
+describe('what `--json` lists for a write that did not stand', () => {
+  const entry = (path: string) => ({ toMajor: 19, conversionId: RENAME, surface: 's', from: 'a', to: 'b', path });
+  const plan: AuthoredSourceWritePlan = {
+    projectRoot: '/p',
+    rewrites: [{ path: '/p/a.ts', file: 'a.ts', before: 'x', after: 'y' }],
+    written: [{ application: entry('actions[0].locations'), file: 'a.ts', line: 3 }],
+    manual: [{ application: entry('actions[1].locations'), refusal: { kind: 'helper', reason: 'r' } }],
+    unexplained: [],
+    range: { rewrite: { path: 'manifest.engines.protocol', from: '^18', to: '^19', major: 19 }, status: 'written', file: 'a.ts', line: 1 },
+  };
+
+  it.each([
+    ['restored', 'it was written, and every file was then restored to its previous bytes: why'],
+    ['unwritten', 'nothing was written: why'],
+  ] as const)('%s: nothing under `written`, and every site left with the reason', (status, reason) => {
+    const left = { kind: 'unverified', reason };
+    expect(writeOutcomeJson({ plan, status, error: 'why' })).toEqual({
+      status,
+      files: [],
+      written: [],
+      manual: [
+        { conversionId: RENAME, path: 'actions[1].locations', kind: 'helper', reason: 'r' },
+        { conversionId: RENAME, path: 'actions[0].locations', ...left },
+      ],
+      unexplained: [],
+      range: { status: 'manual', path: 'manifest.engines.protocol', from: '^18', to: '^19', ...left },
+      error: 'why',
+    });
+  });
+
+  it('written: the plan as it is', () => {
+    expect(writeOutcomeJson({ plan, status: 'written' })).toMatchObject({
+      files: [{ file: 'a.ts', sites: 1 }], written: [{ path: 'actions[0].locations', line: 3 }], range: { status: 'written' },
+    });
+  });
+});
+
+describe('a config in JSON\u2019s own layout, with no trailing commas', () => {
+  it('has every change of the related-list placement conversion written, and a second run finds none left', async () => {
+    const { before } = ALL_CONVERSIONS.find((c) => c.id === 'field-related-list-placement-removed')!.fixture;
+    const dir = writeProject({ 'objectstack.config.ts': `export default ${JSON.stringify(before, null, 2)};\n` });
+    const run = await runMeta(dir, ['--write', '--json'], '19.0');
+    const out = json(run);
+    expect(out.write.manual).toEqual([]);
+    expect(out.write.status).toBe('written');
+    expect(run.exitCode, run.stderr).toBeUndefined();
+    expect(sites(out.write.written)).toEqual(sites(out.applied));
+    expect(json(await runMeta(dir, ['--json'], '19.0')).applied).toEqual([]);
+  }, RUN_TIMEOUT);
+});
+
 /** An app from the scaffold: `Field.*` objects behind barrels, each seeded with `defineSeed`, and a bundle. */
 const SCAFFOLD: Record<string, string> = {
   'objectstack.config.ts': `import { defineStack } from '@objectstack/spec';
@@ -609,6 +667,31 @@ export const defineSeed = (object: any, seed: any) => seedOf(object, seed);
     expect(new Set(out.write.manual.map((m: any) => m.kind))).toEqual(new Set(['shared']));
     expect(out.write.verification).toEqual({ ok: true, stillApplied: [], vanished: [] });
     expect(snapshot(dir)).toEqual({ ...before, 'src/translations/index.ts': MOVED_BUNDLE });
+  }, RUN_TIMEOUT);
+
+  it('leaves a key a spread would bring back, names the spread, and writes that conversion’s other sites', async () => {
+    const line = SCAFFOLD['src/objects/deal-line.object.ts']!;
+    const spreading = edit(edit(line,
+      "    name: Field.text({ label: 'Name', required: true }),\n",
+      `    name: Field.text({ label: 'Name', required: true }),
+    company: Field.lookup('seeded_company', { ...listed, relatedList: true, label: 'Company' }),
+    payer: Field.lookup('seeded_company', { ...labelled, relatedList: true }),
+`), '\nexport const DealLine', `
+const listed = { relatedList: false } as const;
+const labelled = { label: 'Payer' };
+
+export const DealLine`);
+    const dir = writeProject({ ...SCAFFOLD, 'src/objects/deal-line.object.ts': spreading });
+    const run = await runMeta(dir, ['--write', '--json'], '19.0');
+    expect(run.exitCode, run.stderr).toBe(1);
+    const { write } = json(run);
+    expect(write.status).toBe('written');
+    expect(write.manual).toMatchObject([{ path: 'objects[2].fields.company.relatedList', kind: 'spread' }]);
+    expect(write.manual[0].reason).toContain('`...listed` at src/objects/deal-line.object.ts:');
+    expect(sites(write.written)).toContain('objects[2].fields.payer.relatedList (field-related-list-placement-removed)');
+    const after = snapshot(dir)['src/objects/deal-line.object.ts'];
+    expect(after).toContain('{ ...listed, relatedList: true, label');
+    expect(after).toContain('{ ...labelled })');
   }, RUN_TIMEOUT);
 
   it('prints a move under the file it left and the file it went to', async () => {

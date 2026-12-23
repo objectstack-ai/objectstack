@@ -770,8 +770,8 @@ const WRITE_SITES: Record<string, WriteSite> = {
   // the related list's rows: a holder added is a junction row created
   // (`relatedNew`, as Add existing with a link field), a holder removed one
   // deleted (`relatedRowDelete`), each asked of the assignment object.
-  'packages/app-shell/src/views/metadata-admin/AssignedUsersSection.tsx :: AssignedUsersSection > addUsers :: create':
-    mapped(['relatedNew'], ASSIGNED_USERS),
+  // objectstack#43085 — the permission set's section has no Add (a new grant needs an end date and a reason, which
+  // Setup's Usage tab asks for), so it writes no row; only its Remove is left.
   'packages/app-shell/src/views/metadata-admin/AssignedUsersSection.tsx :: AssignedUsersSection > removeUser :: delete':
     mapped(['relatedRowDelete'], ASSIGNED_USERS),
   'packages/app-shell/src/views/metadata-admin/PositionHoldersSection.tsx :: PositionHoldersSection > addHolders :: create':

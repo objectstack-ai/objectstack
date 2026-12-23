@@ -49,7 +49,9 @@
  *      PRE-FILLS the four keys (objectui#11693 B2): nothing is written until the
  *      administrator presses Save. Done once the organization carries a name of
  *      its own and every key is set.
- *   2. Email delivery (objectstack#32643), 3. invite colleagues, 4. the
+ *   2. Email delivery (objectstack#32643), 3. invite colleagues (only where
+ *      the served `sys_user` object offers the platform's invitation,
+ *      objectstack#41755), 4. the
  *      built-in AI (`live.provider`, never the saved value), 5. connect an
  *      external AI assistant (`useConnectedAccess`; while it is drawn and not
  *      done it claims Home's `connect_assistant` item). All OPTIONAL: each says

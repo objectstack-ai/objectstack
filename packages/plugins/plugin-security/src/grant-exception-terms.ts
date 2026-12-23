@@ -46,6 +46,17 @@
  * - An INSERT that names no user or no permission set: the engine refuses it
  *   for that (`required`).
  *
+ * ## What is recorded
+ *
+ * The mark lives on the write's context and is gone once the row is stored, so
+ * the hook writes it down: `granted_at_account_creation` is `true` on a grant
+ * the mark excuses. Setup reads it to tell a grant that is open-ended by design
+ * from an old one that still needs an end date. On any other non-system insert a
+ * value the caller sent is taken off the row: the engine's create-side
+ * `readonly` strip does not judge `sys_` objects. A grant re-pointed at another
+ * user or set is a new grant, so it loses the record. A host whose own
+ * definition of the table does not declare the column has its rows left alone.
+ *
  * Engine hooks, not a middleware, so they run after the guards that refuse on
  * authority. Their place among the grant's other value refusals is at
  * `HOOK_PRIORITY`.
@@ -67,6 +78,8 @@ const END_FIELD = 'valid_until';
 const START_FIELD = 'valid_from';
 const REASON_FIELD = 'reason';
 const HOLDER_FIELD = 'user_id';
+/** The stored record of the account-creation mark (module doc, "What is recorded"). */
+const ACCOUNT_CREATION_FIELD = 'granted_at_account_creation';
 
 /** The `packageId` the hooks register under, so a re-run of `start()` replaces it. */
 export const GRANT_EXCEPTION_TERMS_HOOK_PACKAGE = 'plugin-security:grant-exception-terms';
@@ -164,6 +177,7 @@ function endHasPassed(row: Record<string, unknown>, nowMs: number): boolean {
 }
 
 interface GrantTermsEngine {
+  getSchema?: (object: string) => unknown;
   registerHook?: (
     event: string,
     handler: (ctx: any) => void | Promise<void>,
@@ -189,13 +203,23 @@ const endMissing = (locale: unknown): TermsFault =>
 const reasonMissing = (locale: unknown): TermsFault =>
   ({ field: REASON_FIELD, code: 'required', message: sentence(GRANT_REASON_REQUIRED_COPY, locale) });
 
+/** Is this insert the set a new account starts with? Read off the caller's own options bag: the engine copies no such mark onto the session. */
+const isCreationGrant = (row: Record<string, unknown>, ctx: any): boolean =>
+  isAccountCreationGrantFor(ctx?.input?.options?.context, row[HOLDER_FIELD]);
+
+/** Does the grant table, as registered, declare the record's column? */
+function declaresAccountCreation(engine: GrantTermsEngine): boolean {
+  const schema = engine.getSchema?.(GRANT_OBJECT);
+  const fields = isPlainRecord(schema) ? schema.fields : undefined;
+  return isPlainRecord(fields) && hasOwn(fields, ACCOUNT_CREATION_FIELD);
+}
+
 /** What a new grant's row leaves unsaid, or says of a window already over. */
 function newGrantFaults(row: Record<string, unknown>, ctx: any): TermsFault[] {
   if (isBlank(row[HOLDER_FIELD]) || isBlank(row[GRANT_SET_NAME_FIELD])) return [];
   const locale = ctx.session?.locale;
   const faults: TermsFault[] = [];
-  // The caller's own options bag: the engine copies no such mark onto the session.
-  if (!isAccountCreationGrantFor(ctx?.input?.options?.context, row[HOLDER_FIELD])) {
+  if (!isCreationGrant(row, ctx)) {
     if (isBlank(row[END_FIELD])) faults.push(endMissing(locale));
     if (isBlank(row[REASON_FIELD])) faults.push(reasonMissing(locale));
   }
@@ -210,14 +234,18 @@ function refuse(faults: TermsFault[]): void {
 }
 
 /** `beforeInsert`: one dispatch per row, handed the caller's row as sent. */
-function onInsert(ctx: any): void {
+function onInsert(engine: GrantTermsEngine, ctx: any): void {
   if (ctx?.object !== GRANT_OBJECT || ctx?.session?.isSystem === true) return;
   const data = ctx?.input?.data;
-  if (isPlainRecord(data)) refuse(newGrantFaults(data, ctx));
+  if (!isPlainRecord(data)) return;
+  refuse(newGrantFaults(data, ctx));
+  if (!declaresAccountCreation(engine)) return;
+  if (isCreationGrant(data, ctx)) data[ACCOUNT_CREATION_FIELD] = true;
+  else delete data[ACCOUNT_CREATION_FIELD];
 }
 
 /** `beforeUpdate`: one dispatch per matched row, `previous` bound. */
-function onUpdate(ctx: any): void {
+function onUpdate(engine: GrantTermsEngine, ctx: any): void {
   if (ctx?.object !== GRANT_OBJECT || ctx?.session?.isSystem === true) return;
   const data = ctx?.input?.data;
   if (!isPlainRecord(data)) return;
@@ -226,6 +254,7 @@ function onUpdate(ctx: any): void {
     .some((column) => hasOwn(data, column) && data[column] !== previous[column]);
   if (repointed) {
     refuse(newGrantFaults({ ...previous, ...data }, ctx));
+    if (previous[ACCOUNT_CREATION_FIELD] && declaresAccountCreation(engine)) data[ACCOUNT_CREATION_FIELD] = null;
     return;
   }
   const clears = (column: string) => hasOwn(data, column) && isBlank(data[column]) && !isBlank(previous[column]);
@@ -243,7 +272,7 @@ export function registerGrantExceptionTermsHook(engine: GrantTermsEngine | null 
   if (!engine || typeof engine.registerHook !== 'function') return false;
   engine.unregisterHooksByPackage?.(GRANT_EXCEPTION_TERMS_HOOK_PACKAGE);
   const options = { object: GRANT_OBJECT, priority: HOOK_PRIORITY, packageId: GRANT_EXCEPTION_TERMS_HOOK_PACKAGE };
-  engine.registerHook('beforeInsert', onInsert, options);
-  engine.registerHook('beforeUpdate', onUpdate, options);
+  engine.registerHook('beforeInsert', (ctx) => onInsert(engine, ctx), options);
+  engine.registerHook('beforeUpdate', (ctx) => onUpdate(engine, ctx), options);
   return true;
 }

@@ -40,7 +40,7 @@ import { isRealCalendarDate, toDateInputValue, toDisplayDate, toDisplayEndDate, 
 import { useDisplayLocale } from "@object-ui/i18n"
 import { computeCriticalPath, computeProjectRescheduleDetailed, wouldCreateDependencyCycle, type WorkingCalendar, type RescheduleChange, type RescheduleOptions } from "./scheduling"
 import { shiftDayStart, type NormShiftSegments } from "./shifts"
-import { makeTzShift } from "./tzShift"
+import { makeTzShift, shiftTasks } from "./tzShift"
 import { useGanttTranslation } from "./useGanttTranslation"
 
 // Width, in px, of the resize "grab zone" at each end of a task bar. The visible
@@ -722,8 +722,9 @@ export interface GanttViewProps {
    * as the instant the shim maps exactly onto its local midnight, so it is
    * drawn from that midnight here, and writes a `date` field back as the day
    * of the display date the emitted instant was translated from, recovered
-   * exactly (`invertTo` / `invertFrom` in `./tzShift`, which say why the shim's
-   * own round trip is not exact around a DST change). Note: dates handed to
+   * exactly (`invertTo` / `invertFrom` in `./tzShift`). Left out, the chart is
+   * drawn on the browser's clock; `ObjectGantt` always names a zone where the
+   * page declares one, the display zone (objectstack#43017). Note: dates handed to
    * `onBeforeTaskUpdate` are in this display space (durations/deltas are
    * unaffected).
    */
@@ -942,26 +943,17 @@ export function GanttView({
   // wall time; translate emitted date changes back to real instants. All
   // calendar logic below runs unchanged and becomes zone-correct.
   const tzShift = React.useMemo(() => makeTzShift(timeZone), [timeZone]);
-  const tasks = React.useMemo(() => {
-    if (tzShift.delta === 0) return tasksProp;
-    return tasksProp.map((tk) => ({
-      ...tk,
-      start: tzShift.to(tk.start),
-      end: tzShift.to(tk.end),
-      baselineStart: tk.baselineStart ? tzShift.to(tk.baselineStart) : tk.baselineStart,
-      baselineEnd: tk.baselineEnd ? tzShift.to(tk.baselineEnd) : tk.baselineEnd,
-    }));
-  }, [tasksProp, tzShift]);
+  const tasks = React.useMemo(() => shiftTasks(tasksProp, tzShift), [tasksProp, tzShift]);
   const startDate = React.useMemo(
-    () => (startDateProp && tzShift.delta !== 0 ? tzShift.to(startDateProp) : startDateProp),
+    () => (startDateProp && !tzShift.identity ? tzShift.to(startDateProp) : startDateProp),
     [startDateProp, tzShift],
   );
   const endDate = React.useMemo(
-    () => (endDateProp && tzShift.delta !== 0 ? tzShift.to(endDateProp) : endDateProp),
+    () => (endDateProp && !tzShift.identity ? tzShift.to(endDateProp) : endDateProp),
     [endDateProp, tzShift],
   );
   const markers = React.useMemo(() => {
-    if (!markersProp || tzShift.delta === 0) return markersProp;
+    if (!markersProp || tzShift.identity) return markersProp;
     // A date-only marker names a DAY of the chart's own calendar, so it stands
     // at that day's display-local midnight and is NOT re-based like an instant:
     // re-basing moved it to another hour, and for some zones another day
@@ -1022,7 +1014,7 @@ export function GanttView({
   // field the instant, a `date` field its day (see `timeZone`, objectui#10866).
   const onTaskUpdate = React.useMemo(() => {
     if (effectiveReadOnly || !onTaskUpdateProp) return undefined;
-    if (tzShift.delta === 0) return onTaskUpdateProp;
+    if (tzShift.identity) return onTaskUpdateProp;
     return (task: GanttTask, changes: Partial<Pick<GanttTask, 'title' | 'start' | 'end' | 'progress'>>) => {
       const out = { ...changes };
       if (out.start instanceof Date) out.start = tzShift.from(out.start);
@@ -3409,11 +3401,11 @@ export function GanttView({
   // characters are stripped from the label.
   const exportFileBase = React.useCallback(() => {
     const base = (exportFileName ?? '').replace(/[\\/:*?"<>|\s]+/g, ' ').trim() || 'gantt';
-    const d = new Date();
+    const d = tzShift.now();
     const p = (n: number) => String(n).padStart(2, '0');
     const ts = `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}`;
     return `${base}-${ts}`;
-  }, [exportFileName]);
+  }, [exportFileName, tzShift]);
 
   const exportPng = React.useCallback(async () => {
     const built = buildExportSvg();

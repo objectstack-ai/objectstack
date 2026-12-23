@@ -273,3 +273,78 @@ describe('AuthProvider.signOut with a provider-logout answer (#26618)', () => {
     expect(authRef.current!.error).toBeNull();
   });
 });
+
+/**
+ * The provider redirects only to an exact registered address, so a caller's
+ * `returnTo` must never change the one sent (objectstack#42893). It goes to
+ * the tab's note instead (`signOutRoundTrip-33183.test.tsx` reads it back).
+ */
+describe('createAuthClient.signOut({ returnTo }) leaves the address sent to the provider alone (#42893)', () => {
+  const NOTE = 'objectui:auth:signed-out-via-provider';
+  const INVITATION = '/accept-invitation/inv-1';
+  const note = () => JSON.parse(sessionStorage.getItem(NOTE) ?? 'null') as Record<string, unknown> | null;
+
+  it('hold: same callbackURL, and the note is read on the sign-in page', async () => {
+    setBaseHref('/_console/');
+    const { fetchFn, bodies } = afterSignOutFetch({ directSignIn: true, afterSignOut: 'hold' });
+    await createAuthClient({ baseURL: '/api/v1/auth', fetchFn }).signOut({ returnTo: INVITATION });
+
+    expect(bodies).toEqual([{ callbackURL: '/_console/login' }]);
+    expect(assignSpy).toHaveBeenCalledWith(END_SESSION_URL);
+    expect(note()).toMatchObject({ path: '/_console/login', returnTo: INVITATION, returnAt: ['/_console/login'] });
+  });
+
+  it('identity-provider: same callbackURL, and the note is read on the Console root or the sign-in page', async () => {
+    setBaseHref('/_console/');
+    const { fetchFn, bodies } = afterSignOutFetch({ directSignIn: true, afterSignOut: 'identity-provider' });
+    await createAuthClient({ baseURL: '/api/v1/auth', fetchFn }).signOut({ returnTo: INVITATION });
+
+    expect(bodies).toEqual([{ callbackURL: '/api/v1/auth/sign-in/direct' }]);
+    expect(assignSpy).toHaveBeenCalledWith(END_SESSION_URL);
+    expect(note()).toMatchObject({ returnTo: INVITATION, returnAt: ['/_console', '/_console/login'] });
+    expect(note()).not.toHaveProperty('path');
+  });
+
+  it('writes no note when the sign-out stays in the page', async () => {
+    const { fetchFn } = signOutFetch({ success: true });
+    await createAuthClient({ baseURL: '/api/v1/auth', fetchFn }).signOut({ returnTo: INVITATION });
+    expect(note()).toBeNull();
+  });
+
+  it('a later sign-out without returnTo leaves no earlier return path behind', async () => {
+    const { fetchFn } = afterSignOutFetch({ directSignIn: true, afterSignOut: 'identity-provider' });
+    const client = createAuthClient({ baseURL: '/api/v1/auth', fetchFn });
+    await client.signOut({ returnTo: INVITATION });
+    expect(note()).not.toBeNull();
+    await client.signOut();
+    expect(note()).toBeNull();
+  });
+
+  it('AuthProvider hands on a returnTo, and nothing of an event from onClick={signOut}', async () => {
+    const client = {
+      signOut: vi.fn().mockResolvedValue(undefined),
+      getSession: vi.fn().mockResolvedValue(null),
+      listOrganizations: vi.fn().mockResolvedValue([]),
+      getActiveOrganization: vi.fn().mockResolvedValue(null),
+    };
+    function SignOutButton() {
+      const auth = useAuth();
+      useEffect(() => {
+        authRef.current = auth;
+      }, [auth]);
+      return <button type="button" onClick={auth.signOut}>Sign out</button>;
+    }
+    const view = render(
+      <AuthProvider authUrl="/api/v1/auth" client={client as unknown as AuthClient}>
+        <SignOutButton />
+      </AuthProvider>,
+    );
+    await act(async () => {
+      view.getByRole('button').click();
+    });
+    await act(async () => {
+      await authRef.current!.signOut({ returnTo: INVITATION });
+    });
+    expect(client.signOut.mock.calls).toEqual([[], [{ returnTo: INVITATION }]]);
+  });
+});

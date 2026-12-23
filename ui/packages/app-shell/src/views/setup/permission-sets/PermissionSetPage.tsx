@@ -60,8 +60,10 @@ import { definitionOf, holderCountOf, isEditableSource } from '../positions/posi
 import { PersonalExceptionsSection } from './exceptions/PersonalExceptionsSection.js';
 import { SourceBadge } from '../positions/positionsUi.js';
 import { ConfirmWriteDialog } from '../positions/ConfirmWriteDialog.js';
+import { joinSentences } from '../positions/PositionPage.js';
 import { isWriteConflict, refusalSentence } from '../positions/positionWrites.js';
 import { refusedForHierarchyScope, usePermissionSetsCopy, type PermissionSetsC } from './permissionSetsCopy.js';
+import { holdersWithoutPosition } from './permissionSetDeleteCopy.js';
 import {
   anchorGuardOf,
   anchorsOf,
@@ -212,7 +214,7 @@ export function PermissionSetPage(): React.ReactElement {
   const { pathname } = useLocation();
   const paths = setPaths(pathname, rest);
   const { data, canWrite } = usePermissionSetsContext();
-  const { c } = usePermissionSetsCopy();
+  const { c, locale } = usePermissionSetsCopy();
   const navigate = useNavigate();
   const client = useMetadataClient();
   const sourceOf = useSourceOf();
@@ -742,15 +744,17 @@ export function PermissionSetPage(): React.ReactElement {
         <ConfirmWriteDialog
           testId="permission-set-delete-confirm"
           title={c('delete.title', { label })}
-          body={[
-            used.length > 0
-              ? c(people === null ? 'delete.usedNoCount' : 'delete.used', {
-                  positions: used.map((p) => positionLabel(data.positionsByName, p)).join(c('delete.listSep')),
-                  n: people ?? 0,
-                })
-              : c('delete.unused'),
+          body={joinSentences(locale, [
+            ...(used.length > 0
+              ? [
+                  c(people === null ? 'delete.usedNoCount' : 'delete.used', {
+                    positions: used.map((p) => positionLabel(data.positionsByName, p)).join(c('delete.listSep')),
+                    n: people ?? 0,
+                  }),
+                ]
+              : (holdersWithoutPosition(locale, set) ?? [c('delete.unused')])),
             c('delete.final'),
-          ].join('')}
+          ])}
           confirm={c('delete.confirm')}
           onClose={() => setDialog(null)}
           onConfirm={async () => {

@@ -22,9 +22,10 @@
  * - not at all, either, while the checklist stands aside for this
  *   organization, user and capability set on this device (`wasStoodAside`):
  *   hidden here, or every row done, it draws nothing in the sidebar or on
- *   Home, so none of its reads (settings, members, invitations, connected
- *   access, first record) go out until the administrator reopens it from the
- *   account menu's 「Initial setup」 item ({@link useFirstRunChecklistEntry});
+ *   Home, so none of its reads (settings, members, invitations, the served
+ *   `sys_user` object, connected access, first record) go out until the
+ *   administrator reopens it from the account menu's 「Initial setup」 item
+ *   ({@link useFirstRunChecklistEntry});
  * - the invite row's two questions (members, invitations) only when the active
  *   member's role may list invitations (`canListInvitations`): the capability
  *   above is the platform's, held in every organization, while the server
@@ -32,6 +33,11 @@
  *   platform administrator who is a plain member (objectstack#41600). A role
  *   still being read is waited for; a role that may not, or none once
  *   membership has resolved, leaves the row out as a failed read does;
+ * - beside those two, whether the deployment offers the platform's invitation
+ *   at all (`readInviteOffered`, the served `sys_user` object): a host that
+ *   offers its own leaves the row out, done or not, and out of the progress
+ *   (objectstack#41755). While that read is out the checklist is not handed
+ *   out, and a read that fails leaves the row out as the others do;
  * - each answer is stored with the identity it was read for (organization,
  *   user, capability set), so an answer read for another one is never drawn.
  *
@@ -70,6 +76,7 @@ import {
   organizationBasics,
   readBrowserAnswers,
   readChecklistSettings,
+  readInviteOffered,
   stoodAsideRecordKey,
   wasAnsweredNotShown,
   wasDismissed,
@@ -106,7 +113,11 @@ export interface ChecklistReadings {
   basics: OrganizationBasics;
   /** `undefined` when this session may not write mail, or its read failed. */
   mail?: { done: boolean };
-  /** `undefined` while unread, or when members or invitations are unreadable or not this role's to list. */
+  /**
+   * `undefined` while unread; when members, invitations or the served
+   * `sys_user` object are unreadable, or the first two not this role's to
+   * list; and when the host does not offer the platform's invitation.
+   */
   colleagues?: boolean;
   /** The built-in AI, as `readChecklistSettings` answers it. */
   ai?: ChecklistSettingsState['ai'];
@@ -230,7 +241,8 @@ export function FirstRunChecklistProvider({ children }: { children: ReactNode })
   const quiet = recordedAside && (identity === null || reopenedFor !== identity);
 
   const [loaded, setLoaded] = useState<{ identity: string; settings: ChecklistSettingsState } | null>(null);
-  // `colleagues: null` is a read that failed: settled, and the row left out.
+  // `colleagues: null` is a read that failed, or a host that does not offer the
+  // platform's invitation: settled, and the row left out.
   const [invited, setInvited] = useState<{ identity: string; colleagues: boolean | null } | null>(null);
   const [hiddenKey, setHiddenKey] = useState<string | null>(null);
   // `null` until the auth config answers: drawing the self-hosted rows first
@@ -310,21 +322,22 @@ export function FirstRunChecklistProvider({ children }: { children: ReactNode })
   // role the server answers.
   const askColleagues = settings !== null && mayListInvitations === true;
   useEffect(() => {
-    if (!askColleagues || !identity || !orgId) return;
+    if (!askColleagues || !identity || !orgId || !dataSource) return;
     let cancelled = false;
-    Promise.all([getMembers(orgId), listInvitations(orgId)])
-      .then(([members, invitations]) => {
-        if (!cancelled) setInvited({ identity, colleagues: hasInvitedColleagues(members, invitations) });
+    Promise.all([readInviteOffered(dataSource), getMembers(orgId), listInvitations(orgId)])
+      .then(([offered, members, invitations]) => {
+        if (!cancelled) setInvited({ identity, colleagues: offered ? hasInvitedColleagues(members, invitations) : null });
       })
       .catch(() => {
-        // Members or invitations unreadable: the invite row is left out.
+        // Any of the three unreadable: the invite row is left out.
         if (!cancelled) setInvited({ identity, colleagues: null });
       });
     return () => {
       cancelled = true;
     };
     // `getMembers` / `listInvitations` are the provider's stable callbacks;
-    // `identity` carries the organization.
+    // `identity` carries the organization. The console mounts this provider
+    // below its adapter gate (`ConsoleShell`), so `dataSource` is there.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [askColleagues, identity]);
   const colleaguesRead = invited && invited.identity === identity ? invited : null;

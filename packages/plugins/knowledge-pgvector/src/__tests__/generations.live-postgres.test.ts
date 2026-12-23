@@ -11,13 +11,13 @@
  * build whose session died is resumed by the next one with what it wrote.
  */
 
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import type { KnowledgeDocument, KnowledgeSource } from '@objectstack/spec/ai';
 import type { AdapterContext } from '@objectstack/spec/contracts';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { KnowledgeService } from '@objectstack/service-knowledge';
 import { KNOWLEDGE_REBUILD_REQUIRED, poolFromPg, type PgPoolLike, type PgvectorKnowledgeAdapter } from '../index.js';
-import { FakeEmbedder, PG_URL, liveStore, requireLiveCell } from './live-pg.testkit.js';
+import { FakeEmbedder, PG_URL, holdIdleClock, liveStore, requireLiveCell } from './live-pg.testkit.js';
 
 requireLiveCell('knowledge-pgvector generations');
 
@@ -254,26 +254,18 @@ describe.skipIf(!PG_URL)('knowledge-pgvector generations on a LIVE PostgreSQL', 
     const b = store.adapter({ schema: schemaOf(a) });
     const s = source('idle');
     await a.upsert([doc(s, '1', 'granite quarry')], ctx(s, FP_A));
-    const started = Date.now();
+    holdIdleClock();
     await a.beginBuild(ctx(s, FP_B));
-    await expect(b.beginBuild(ctx(s, FP_B))).rejects.toMatchObject({ code: 'LOCK_CONFLICT', status: 409 });
     // The walk has stopped; record events keep arriving for the source under
     // the new fingerprint. They are not progress of the build, so the lock
     // still goes once the idle time has passed since the build's last call.
-    let released = false;
-    for (let i = 0; i < 60 && !released; i++) {
-      await a.upsert([doc(s, '2', `marble quarry ${i}`)], { source: s, reason: 'event-sync', index: FP_B });
-      await new Promise((r) => setTimeout(r, 50));
-      released = await b.beginBuild(ctx(s, FP_B)).then(
-        () => true,
-        (e: unknown) => {
-          if ((e as { code?: string }).code !== 'LOCK_CONFLICT') throw e;
-          return false;
-        },
-      );
+    for (const passed of [150, 149]) {
+      vi.advanceTimersByTime(passed);
+      await a.upsert([doc(s, '2', `marble quarry ${passed}`)], { source: s, reason: 'event-sync', index: FP_B });
     }
-    expect(released).toBe(true);
-    expect(Date.now() - started).toBeGreaterThanOrEqual(300);
+    await expect(b.beginBuild(ctx(s, FP_B))).rejects.toMatchObject({ code: 'LOCK_CONFLICT', status: 409 });
+    await store.lapseBuilderLock(a, s.name, 1);
+    await b.beginBuild(ctx(s, FP_B));
     await b.completeBuild(ctx(s, FP_B));
   });
 

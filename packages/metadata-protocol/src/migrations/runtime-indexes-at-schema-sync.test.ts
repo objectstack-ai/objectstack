@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ACTIVATION_LEDGER_PACKAGELESS_INDEX_NAME, ACTIVATION_LEDGER_TABLE } from './activation-ledger-packageless-index.js';
 import { NOTIFICATION_PREFERENCE_IDENTITY_INDEX_NAME, NOTIFICATION_PREFERENCE_TABLE } from './notification-preference-identity-index.js';
-import { createRuntimeIndexesAtSchemaSync, readRuntimeIndexStanding } from './runtime-indexes-at-schema-sync.js';
+import { createRuntimeIndexesAtSchemaSync, readRuntimeIndexObstacle, readRuntimeIndexStanding } from './runtime-indexes-at-schema-sync.js';
 import { SYS_SETTING_IDENTITY_INDEX_NAME, SYS_SETTING_TABLE } from './sys-setting-identity-index.js';
 
 /**
@@ -139,6 +139,18 @@ describe('createRuntimeIndexesAtSchemaSync', () => {
         expect(new Set(Object.values(await ensure()))).toEqual(new Set(['created']));
         statements.length = 0;
         expect(new Set(Object.values(await ensure()))).toEqual(new Set(['built-earlier']));
+        expect(statements).toEqual([]);
+    });
+
+    it('[#43078] readRuntimeIndexObstacle: MariaDB names one for the two NULL-safe keys, and no other dialect or index has one', async () => {
+        const maria = async (sql: string) => { statements.push(sql); return [[{ version: '10.11.14-MariaDB' }], []]; };
+        for (const table of [SYS_SETTING_TABLE, NOTIFICATION_PREFERENCE_TABLE]) {
+            expect(await readRuntimeIndexObstacle(maria, table, 'mysql2'), table).toContain('MariaDB');
+        }
+        statements.length = 0;
+        expect(await readRuntimeIndexObstacle(maria, ACTIVATION_LEDGER_TABLE, 'mysql2')).toBeUndefined();
+        expect(await readRuntimeIndexObstacle(maria, SYS_SETTING_TABLE, 'pg')).toBeUndefined();
+        expect(await readRuntimeIndexObstacle(maria, SYS_SETTING_TABLE, 'better-sqlite3')).toBeUndefined();
         expect(statements).toEqual([]);
     });
 

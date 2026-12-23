@@ -39,8 +39,13 @@
  *     Under a host with no `ParamCollectionHandler` the runner would skip the
  *     dialog and send the action without its inputs, so the block refuses to
  *     run it there and says so in the row instead.
- *   - Every copy slot (`label`, `confirmText`, an input's `label`,
- *     `placeholder` and `helpText`) is a string or an inline locale map,
+ *   - An `api` action's `successMessage` (objectstack#41403) is the object
+ *     action's success toast, handed to the runner as the action's
+ *     `successMessage`: the runner fills its `{{ record.… }}` holes from the
+ *     row stash and its `{{ result.… }}` holes from the answer. Without one
+ *     the toast names the action's label; a refusal's toast never reads it.
+ *   - Every copy slot (`label`, `confirmText`, `successMessage`, an input's
+ *     `label`, `placeholder` and `helpText`) is a string or an inline locale map,
  *     resolved to the viewer's language here, before the runner sees it.
  *   - An action's `visible` is the action family's row predicate, evaluated
  *     per row by `isCustomRowActionVisible` (`@object-ui/components`), the
@@ -80,7 +85,7 @@ const isRecord = (v: unknown): v is Record<string, unknown> =>
   !!v && typeof v === 'object' && !Array.isArray(v);
 
 /** The keys one row action reads, in the order its refusal names them. */
-export const ROW_TABLE_ACTION_KEYS = ['name', 'label', 'visible', 'type', 'target', 'values', 'confirmText', 'variant', 'params'] as const;
+export const ROW_TABLE_ACTION_KEYS = ['name', 'label', 'visible', 'type', 'target', 'values', 'confirmText', 'successMessage', 'variant', 'params'] as const;
 
 /**
  * The values of the object action's `variant` (`@objectstack/spec`
@@ -143,6 +148,8 @@ export interface RowTableAction {
   target: string;
   values?: Record<string, string>;
   confirmText?: unknown;
+  /** For `api`: the success toast's text, its `{{ }}` holes filled by the runner from the row and the answer. */
+  successMessage?: unknown;
   /** `danger`: a destructive menu entry, confirmed with a destructive confirm button. */
   variant?: (typeof ROW_TABLE_ACTION_VARIANTS)[number];
   params?: RowTableActionParam[];
@@ -243,6 +250,22 @@ export function readRowTableActions(
     if (action.confirmText !== undefined && !isLabel(action.confirmText)) {
       return { ok: false, message: `${at}.confirmText is not a string or a translation map.` };
     }
+    if (action.successMessage !== undefined) {
+      if (action.type !== 'api') {
+        return { ok: false, message: `${at}.successMessage is read only by an action of type api.` };
+      }
+      if (!isLabel(action.successMessage)) {
+        return { ok: false, message: `${at}.successMessage is not a string or a translation map.` };
+      }
+      // `target`'s token spelling: the runner shows it as written in this copy.
+      const sentences = isRecord(action.successMessage) ? Object.values(action.successMessage) : [action.successMessage];
+      if (sentences.some((sentence) => typeof sentence === 'string' && sentence.includes('${'))) {
+        return {
+          ok: false,
+          message: `${at}.successMessage holds a \${…} token, which is shown as written there: write {{ record.FIELD }}.`,
+        };
+      }
+    }
     if (
       action.variant !== undefined
       && !(ROW_TABLE_ACTION_VARIANTS as readonly unknown[]).includes(action.variant)
@@ -267,6 +290,7 @@ export function readRowTableActions(
       target: action.target,
       values,
       confirmText: action.confirmText,
+      ...(action.successMessage !== undefined ? { successMessage: action.successMessage } : {}),
       ...(action.variant !== undefined ? { variant: action.variant as RowTableAction['variant'] } : {}),
       ...(params ? { params } : {}),
     });
@@ -477,12 +501,14 @@ export function RowTableActionsCell({
       return;
     }
     setRefused(false);
+    const successMessage = action.successMessage === undefined ? '' : pickLocalized(action.successMessage, language);
     void execute({
       type: action.type,
       name: action.name,
       label: pickLocalized(action.label, language),
       target: action.target,
       params: { ...rowActionValues(action, row), _rowRecord: row },
+      ...(successMessage ? { successMessage } : {}),
       // The runner's confirmation reads the object action's `variant`: a
       // `danger` one asks with a destructive confirm button (`confirmOptions`).
       ...(action.variant ? { variant: action.variant } : {}),

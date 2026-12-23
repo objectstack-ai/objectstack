@@ -133,8 +133,14 @@ function oracleInstant(zoned: boolean): FederatedInstant {
 /** A knex builder's table, as `getBuilder` addressed it. */
 type AddressedBuilder = Knex.QueryBuilder & { _single?: { table?: unknown; schema?: unknown } };
 
-/** Per knex client: the remote table's key → its columns finer than the presented millisecond. */
-const instantsByClient = new WeakMap<object, Map<string, ReadonlyMap<string, FederatedInstant>>>();
+/** What one catalog read of a remote table says: every column's type, and those finer than the presented millisecond. */
+interface TableReading {
+  readonly types: ReadonlyMap<string, string>;
+  readonly instants: ReadonlyMap<string, FederatedInstant>;
+}
+
+/** Per knex client: the remote table's key → its reading. */
+const readingsByClient = new WeakMap<object, Map<string, TableReading>>();
 
 function addressOf(builder: Knex.QueryBuilder): { table: string; schema: string | undefined; key: string } | undefined {
   const { table, schema: named } = (builder as AddressedBuilder)._single ?? {};
@@ -155,36 +161,56 @@ export async function federatedInstants(
   dialect: FederatedInstantDialect,
   options: DriverOptions | undefined,
 ): Promise<ReadonlyMap<string, FederatedInstant>> {
+  return (await tableReading(table, dialect, options))?.instants ?? new Map();
+}
+
+/** [#43021] The type of every column of `table`, from the same catalog read; none when the catalog does not answer. */
+export async function federatedColumnTypes(
+  table: Knex.QueryBuilder,
+  dialect: FederatedInstantDialect,
+  options: DriverOptions | undefined,
+): Promise<ReadonlyMap<string, string>> {
+  return (await tableReading(table, dialect, options))?.types ?? new Map();
+}
+
+async function tableReading(
+  table: Knex.QueryBuilder,
+  dialect: FederatedInstantDialect,
+  options: DriverOptions | undefined,
+): Promise<TableReading | undefined> {
   const address = addressOf(table);
-  if (address === undefined) return new Map();
+  if (address === undefined) return undefined;
   const { client } = table;
-  let known = instantsByClient.get(client);
-  if (known === undefined) instantsByClient.set(client, (known = new Map()));
+  let known = readingsByClient.get(client);
+  if (known === undefined) readingsByClient.set(client, (known = new Map()));
   const cached = known.get(address.key);
   if (cached !== undefined) return cached;
   try {
     const columns = dialect === 'mssql' ? mssqlColumnsRead(table) : oracleColumnsRead(client, address.table, address.schema);
     if (options?.transaction) columns.transacting(options.transaction as Knex.Transaction);
     const rows = (await columns) as unknown as RemoteColumn[];
-    if (!Array.isArray(rows) || rows.length === 0) return new Map();
+    if (!Array.isArray(rows) || rows.length === 0) return undefined;
+    const types = new Map<string, string>();
     const instants = new Map<string, FederatedInstant>();
     for (const row of rows) {
+      types.set(row.column_name, row.type_name);
       const instant = dialect === 'mssql' ? mssqlColumnInstant(row) : oracleColumnInstant(row);
       if (instant !== undefined) instants.set(row.column_name, instant);
     }
-    known.set(address.key, instants);
-    return instants;
+    const reading = { types, instants };
+    known.set(address.key, reading);
+    return reading;
   } catch {
     // A catalog that cannot be read records nothing: this read keeps the
     // stored order it always had, and the next one asks again.
-    return new Map();
+    return undefined;
   }
 }
 
 /** Drop the reading {@link federatedInstants} keeps for `table`: the next one asks the catalog. */
 export function forgetFederatedInstants(table: Knex.QueryBuilder): void {
   const address = addressOf(table);
-  if (address !== undefined) instantsByClient.get(table.client)?.delete(address.key);
+  if (address !== undefined) readingsByClient.get(table.client)?.delete(address.key);
 }
 
 interface RemoteColumn {

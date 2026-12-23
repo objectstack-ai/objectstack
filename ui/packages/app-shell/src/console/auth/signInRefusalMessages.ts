@@ -103,6 +103,12 @@ export function signInRefusalMessages(
     BANNED_USER: t('auth.login.errors.accountDisabled', {
       defaultValue: 'Your account has been disabled, so you cannot sign in. Ask your administrator to enable it again.',
     }),
+    // objectstack#43135 — the server could not reach what a sign-in needs (its
+    // database above all), so it answers 503 and judges no password.
+    SERVICE_UNAVAILABLE: t('auth.login.errors.serviceUnavailable', {
+      defaultValue:
+        'Sign-in is temporarily unavailable because of a problem on the server. Wait a moment and try again. If it keeps happening, contact your administrator.',
+    }),
     INVALID_ORIGIN: invalidOriginMessage(t, 'login', context.publicBaseUrl),
     // objectstack#29105 — refusals of the two-factor step (better-auth's
     // `twoFactor()` codes). A wrong code is shown on the step itself; a spent

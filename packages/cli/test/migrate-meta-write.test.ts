@@ -509,6 +509,9 @@ describe('os migrate meta --write fails closed', () => {
     const payload = json(run);
     expect(payload.write.status).toBe('unwritten');
     expect(payload.write.error).toMatch(/changed on disk/);
+    // Nothing is listed as written: every change is left, with the reason.
+    expect(payload.write).toMatchObject({ files: [], written: [] });
+    expect(payload.write.manual.map((m: any) => m.path).sort()).toEqual(payload.applied.map((a: any) => a.path).sort());
     const rel = relative(realpathSync(dir), touched).split('\\').join('/');
     expect(snapshot(dir)).toEqual({ ...PROJECT, [rel]: `${PROJECT[rel]}// edited meanwhile\n` });
   }, RUN_TIMEOUT);

@@ -21,6 +21,9 @@ import {
 import { useRestrictedFileText } from './file-affordance.js';
 import { getPersonInitials } from './personDisplay.js';
 
+/** The largest picture a pick may be, in MB: the guard and the hint under the button read this one number. */
+const MAX_AVATAR_MB = 5;
+
 /**
  * Avatar field widget - provides an avatar/profile picture uploader.
  *
@@ -80,9 +83,9 @@ export function AvatarField({ value, onChange, field, readonly, onUploadingChang
       return;
     }
 
-    // Check file size (max 5MB)
-    if (file.size > 5 * 1024 * 1024) {
-      console.error('File size must be less than 5MB');
+    // Check file size
+    if (file.size > MAX_AVATAR_MB * 1024 * 1024) {
+      console.error(`File size must be less than ${MAX_AVATAR_MB}MB`);
       return;
     }
 
@@ -183,12 +186,14 @@ export function AvatarField({ value, onChange, field, readonly, onUploadingChang
           ) : (
             <>
               <Upload className="w-4 h-4 mr-2" />
-              {value ? 'Change' : 'Upload'} Avatar
+              {value
+                ? t('fields.image.replace', { defaultValue: 'Replace image' })
+                : t('fields.image.upload', { defaultValue: 'Upload image' })}
             </>
           )}
         </Button>
         <p className="text-xs text-muted-foreground">
-          PNG, JPG up to 5MB
+          {t('form.maxFileSize', { defaultValue: 'Max size: {{size}}', size: `${MAX_AVATAR_MB} MB` })}
         </p>
         {/* A failed or refused pick — same presentation as ImageField's row. */}
         {uploadError && <p className="text-xs text-destructive">{uploadError}</p>}

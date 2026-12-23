@@ -750,6 +750,30 @@ export function hasInvitedColleagues(
   return members.length > 1 || invitations.some((invitation) => invitation?.status === 'pending');
 }
 
+/** The object whose list (Setup → Users) the invite row opens, and the platform's invitation action on it. */
+const INVITE_OBJECT = 'sys_user';
+const INVITE_ACTION = 'invite_user';
+
+/** The slice of the data source {@link readInviteOffered} uses. */
+export interface ServedObjectSource {
+  getObjectSchema(objectName: string): Promise<unknown>;
+}
+
+/**
+ * Does this deployment offer the platform's invitation on the page the invite
+ * row opens? Read from the object definition the server serves: a host that
+ * offers its own invitation instead registers `sys_user` without
+ * `invite_user` (plugin-auth's `offerInviteUserAction: false`,
+ * objectstack#41321), and the row would lead to a page with no way to invite
+ * (objectstack#41755). A read that fails rejects, so the caller never takes
+ * it for either answer.
+ */
+export async function readInviteOffered(source: ServedObjectSource): Promise<boolean> {
+  const served = (await source.getObjectSchema(INVITE_OBJECT)) as { actions?: unknown } | null | undefined;
+  const actions = Array.isArray(served?.actions) ? (served.actions as Array<{ name?: unknown } | null>) : [];
+  return actions.some((action) => action?.name === INVITE_ACTION);
+}
+
 /**
  * The built-in AI row: the provider the RUNNING system uses, as the server
  * states it (`live.provider` of `GET /api/settings/ai`), and the option that

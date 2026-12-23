@@ -60,6 +60,14 @@ interface PlaneOptions {
    * until the body carries its token as `confirm_schema_upgrade`.
    */
   judgeSchemaUpgrade?: boolean;
+  /**
+   * cloud#6072: the version POST also asks about access choices, BEFORE the
+   * schema verdict: refused 409 with {@link ACCESS_STOP} until the body carries
+   * its token as `confirm_access_upgrade`. The dry run answers it as `access_verdict`.
+   */
+  judgeAccessUpgrade?: boolean;
+  /** The dry run could not read every access choice (`access_adjustments_unavailable`). */
+  accessUnread?: boolean;
   /** #30887: the version POST answers this refusal instead (another door's 4xx). */
   versionRefusal?: { status: number; body: unknown };
   /**
@@ -127,6 +135,31 @@ function hostedSchemaRefusal(version: string) {
   };
 }
 
+/** Cloud's access stop (`routes/package-install/access-upgrade-gate.ts`), in the token spelling the framework mints. */
+const ACCESS_STOP = {
+  findings: [{ kind: 'access-adjustment', describe: "The access adjustment of position 'crm_rep' made in this system would no longer take effect." }],
+  findingSet: 'security.access_upgrade:0123456789abcdef0123456789abcdef',
+};
+
+function hostedAccessRefusal(version: string) {
+  return {
+    success: false,
+    error: {
+      code: 'ACCESS_UPGRADE_CONFIRMATION_REQUIRED',
+      message: `Upgrading Acme CRM to v${version} would change what access choices made in this system cover`,
+      httpStatus: 409,
+      details: {
+        package_id: 'pkg_1',
+        manifest_id: 'com.acme.crm',
+        previous_version: '1.1.0',
+        version,
+        ...ACCESS_STOP,
+        confirmWith: { body: { confirm_access_upgrade: ACCESS_STOP.findingSet } },
+      },
+    },
+  };
+}
+
 const ENV_ORIGIN = 'https://acme.example.test';
 
 /** The control plane: list, detail, package upsert, version publish (+install), package read — and the environment itself. */
@@ -187,10 +220,17 @@ function stubPlane(options: PlaneOptions = {}): Call[] {
           verdict: stops
             ? { requires_confirmation: true, findings: HOSTED_VERDICT.findings, findingSet: HOSTED_VERDICT.findingSet, confirmWith: { body: { confirm_schema_upgrade: HOSTED_VERDICT.findingSet } } }
             : { requires_confirmation: false, findings: [], findingSet: HOSTED_VERDICT.findingSet },
+          access_verdict: options.judgeAccessUpgrade
+            ? { requires_confirmation: true, ...ACCESS_STOP, confirmWith: { body: { confirm_access_upgrade: ACCESS_STOP.findingSet } } }
+            : { requires_confirmation: false, findingSet: null },
+          ...(options.accessUnread ? { access_adjustments_unavailable: { reason: 'environment_unavailable' } } : {}),
         });
       }
       if (options.versionRefusal) {
         return { ok: false, status: options.versionRefusal.status, statusText: '', json: async () => options.versionRefusal!.body } as any;
+      }
+      if (options.judgeAccessUpgrade && body.install_env_id && body.confirm_access_upgrade !== ACCESS_STOP.findingSet) {
+        return { ok: false, status: 409, statusText: '', json: async () => hostedAccessRefusal(body.version) } as any;
       }
       // A refused install stores no version row (cloud package-publish.ts:1919 returns before :1961).
       if (options.judgeSchemaUpgrade && body.install_env_id && body.confirm_schema_upgrade !== HOSTED_VERDICT.findingSet) {
@@ -452,7 +492,8 @@ describe('os deploy — the dev loop with no flags', () => {
 
     expect(askYesNo).not.toHaveBeenCalled();
     expect(versionPosts(calls)).toHaveLength(1);
-    expect(versionPost(calls)!.body.confirm_schema_upgrade).toBeUndefined();
+    expect(versionPost(calls)!.body).not.toHaveProperty('confirm_schema_upgrade');
+    expect(versionPost(calls)!.body).not.toHaveProperty('confirm_access_upgrade');
     expect(text()).toContain('Live: Acme (env_acme) now serves');
   });
 
@@ -507,7 +548,132 @@ describe('os deploy — the dev loop with no flags', () => {
     expect(text()).toContain('Live: Acme (env_acme) now serves');
   });
 
-  it('only the Q3 refusal asks: another refused POST on a terminal prints its reason and asks nothing', async () => {
+  // ── cloud#6072: the access stop, judged before the schema one ──
+
+  it('the access refusal stops the deploy off a terminal: the findings, the pinned retry, exit 1, no wait', async () => {
+    const calls = stubPlane({ served: live, judgeAccessUpgrade: true });
+
+    expect(await deploy()).toBe(1);
+
+    expect(askYesNo).not.toHaveBeenCalled();
+    expect(versionPosts(calls)).toHaveLength(1);
+    expect(packageReads(calls)).toHaveLength(0);
+    expect(text()).toContain(ACCESS_STOP.findings[0].describe);
+    expect(text()).toContain(`os deploy --env env_acme --confirm-access-upgrade ${ACCESS_STOP.findingSet}`);
+  });
+
+  it('--confirm-access-upgrade on the cloud target sends confirm_access_upgrade on the first POST and installs', async () => {
+    const calls = stubPlane({ served: live, judgeAccessUpgrade: true });
+
+    expect(await deploy(['--confirm-access-upgrade', ACCESS_STOP.findingSet]), text()).toBeUndefined();
+
+    expect(versionPosts(calls)).toHaveLength(1);
+    expect(versionPost(calls)!.body.confirm_access_upgrade).toBe(ACCESS_STOP.findingSet);
+    expect(versionPost(calls)!.body).not.toHaveProperty('confirm_schema_upgrade');
+  });
+
+  it('both kinds, no dry run, on a terminal: each stop is asked in turn, and the last re-send carries BOTH tokens', async () => {
+    canAskOnTerminal.mockImplementation(() => true);
+    askYesNo.mockImplementation(async () => true);
+    const calls = stubPlane({ served: live, judgeAccessUpgrade: true, judgeSchemaUpgrade: true });
+
+    expect(await deploy(), text()).toBeUndefined();
+
+    expect(askYesNo).toHaveBeenCalledTimes(2);
+    const posts = versionPosts(calls);
+    expect(posts.map((p) => [p.body.confirm_access_upgrade ?? null, p.body.confirm_schema_upgrade ?? null])).toEqual([
+      [null, null],
+      [ACCESS_STOP.findingSet, null],
+      [ACCESS_STOP.findingSet, HOSTED_VERDICT.findingSet],
+    ]);
+    expect(new Set(posts.map((p) => p.body.version)).size).toBe(1);
+  });
+
+  it('both kinds, no dry run, off a terminal: the schema stop of a confirmed access upgrade keeps the access token in its retry', async () => {
+    stubPlane({ served: live, judgeAccessUpgrade: true, judgeSchemaUpgrade: true });
+
+    expect(await deploy(['--confirm-access-upgrade', ACCESS_STOP.findingSet])).toBe(1);
+
+    expect(text()).toContain(`os deploy --env env_acme --confirm-access-upgrade ${ACCESS_STOP.findingSet} --confirm-upgrade ${HOSTED_VERDICT.findingSet}`);
+  });
+
+  it('both kinds read off the dry run: one question, and ONE install with both tokens', async () => {
+    canAskOnTerminal.mockImplementation(() => true);
+    askYesNo.mockImplementation(async () => true);
+    const calls = stubPlane({ served: live, offersDryRun: true, judgeAccessUpgrade: true, judgeSchemaUpgrade: true });
+
+    expect(await deploy(), text()).toBeUndefined();
+
+    expect(askYesNo).toHaveBeenCalledTimes(1);
+    expect(versionPosts(calls).map((p) => [p.body.confirm_access_upgrade, p.body.confirm_schema_upgrade]))
+      .toEqual([[ACCESS_STOP.findingSet, HOSTED_VERDICT.findingSet]]);
+    expect(text()).toContain(ACCESS_STOP.findings[0].describe);
+    expect(text()).toContain('acme_lead.company (text) is removed while acme_lead.account_name (text) is added');
+  });
+
+  it('declining the access stop deploys nothing: exit 1, one POST', async () => {
+    canAskOnTerminal.mockImplementation(() => true);
+    const calls = stubPlane({ served: live, judgeAccessUpgrade: true });
+
+    expect(await deploy()).toBe(1);
+
+    expect(askYesNo).toHaveBeenCalledTimes(1);
+    expect(versionPosts(calls)).toHaveLength(1);
+    expect(text()).toContain('Nothing was deployed to Acme (env_acme).');
+  });
+
+  it('a stop refused again right after it was confirmed is not asked a second time', async () => {
+    canAskOnTerminal.mockImplementation(() => true);
+    askYesNo.mockImplementation(async () => true);
+    const calls = stubPlane({ versionRefusal: { status: 409, body: hostedAccessRefusal('1.2.0') } });
+
+    expect(await deploy()).toBe(1);
+
+    expect(askYesNo).toHaveBeenCalledTimes(1);
+    expect(versionPosts(calls)).toHaveLength(2);
+  });
+
+  it('--json on the access stop: one document with the code, the findings and the confirm command, never asked', async () => {
+    canAskOnTerminal.mockImplementation(() => true);
+    stubPlane({ judgeAccessUpgrade: true });
+
+    const { exit, stdout } = await deployJson([]);
+
+    expect(exit).toBe(1);
+    expect(askYesNo).not.toHaveBeenCalled();
+    expect(JSON.parse(stdout)).toMatchObject({
+      result: 'refused',
+      refusal: { status: 409, code: 'ACCESS_UPGRADE_CONFIRMATION_REQUIRED', details: { findingSet: ACCESS_STOP.findingSet } },
+      wouldStop: null,
+      accessWouldStop: ACCESS_STOP.findings,
+      confirm: `os deploy --json --env env_acme --confirm-access-upgrade ${ACCESS_STOP.findingSet}`,
+    });
+  });
+
+  it('--dry-run --json with both kinds: both finding lists and one command that confirms both, exit 0, nothing written', async () => {
+    const calls = stubPlane({ offersDryRun: true, judgeAccessUpgrade: true, judgeSchemaUpgrade: true });
+
+    const { exit, stdout } = await deployJson(['--dry-run']);
+
+    expect(exit).toBeUndefined();
+    expect(versionPosts(calls)).toHaveLength(0);
+    expect(JSON.parse(stdout)).toMatchObject({
+      result: 'planned',
+      wouldStop: HOSTED_VERDICT.findings,
+      accessWouldStop: ACCESS_STOP.findings,
+      confirm: `os deploy --json --env env_acme --confirm-access-upgrade ${ACCESS_STOP.findingSet} --confirm-upgrade ${HOSTED_VERDICT.findingSet}`,
+    });
+  });
+
+  it('--dry-run --json: no access finding reads `[]`, access choices that could not be read read `null`', async () => {
+    stubPlane({ offersDryRun: true });
+    expect(JSON.parse((await deployJson(['--dry-run'])).stdout)).toMatchObject({ accessWouldStop: [], confirm: null });
+    vi.unstubAllGlobals();
+    stubPlane({ offersDryRun: true, accessUnread: true });
+    expect(JSON.parse((await deployJson(['--dry-run'])).stdout)).toMatchObject({ accessWouldStop: null, confirm: null });
+  });
+
+  it('only an upgrade stop asks: another refused POST on a terminal prints its reason and asks nothing', async () => {
     canAskOnTerminal.mockImplementation(() => true);
     stubPlane({ versionRefusal: { status: 403, body: { success: false, error: { code: 'PERMISSION_DENIED', message: 'You are not an owner or admin of this organization.' } } } });
 
@@ -1125,15 +1291,6 @@ describe('os deploy — a self-hosted runtime as the active target (os environme
     expect(await deploy()).toBe(1);
     expect(sent).toHaveLength(0);
     expect(text()).toContain('Nothing was installed.');
-  });
-
-  it('--confirm-access-upgrade is refused when the target is ObjectOS Cloud, before anything is sent', async () => {
-    await writeFile(join(home, '.objectstack', 'cloud.json'), JSON.stringify({ url: CLOUD_PLANE, token: 'cloud_tok', createdAt: 'now' }));
-    const sent = stubRuntime({});
-
-    expect(await deploy(['--confirm-access-upgrade', 'fs_123'])).toBe(1);
-    expect(sent).toHaveLength(0);
-    expect(compileForDeploy).not.toHaveBeenCalled();
   });
 
   it('--confirm-global-uniques is refused when the target is ObjectOS Cloud, before anything is sent', async () => {

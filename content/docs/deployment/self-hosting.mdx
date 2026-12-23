@@ -439,6 +439,88 @@ No font file ships with ObjectStack. If you hold licences for the real fonts,
 mount a directory of them read-only at `/usr/local/share/fonts/licensed`; an
 installed font is used as itself, ahead of its Noto replacement.
 
+## Printing
+
+`os start`, `os dev` and `os serve` compose the print service on every boot,
+through the always-on `print` capability, so a record page that declares
+`print` ([Print Pages](/docs/ui/print-pages)) can be downloaded as a PDF. The
+official image carries the service but **no browser**: the PDF is rendered in a
+headless Chromium that you supply. A `--preset minimal` boot composes no print
+service at all.
+
+**Without an engine the app still prints, from the browser.** With no browser
+configured, or one that did not answer at startup, a print button opens the
+record's print page and tells the user, in their language, to print it from
+the browser ([When nothing can print to a file](/docs/ui/print-pages#when-nothing-can-print-to-a-file)).
+Supply an engine when you want one click, a file named after the record, the
+same output whatever the user's browser, and a PDF for callers that have no
+browser.
+
+### Variables
+
+Configure **exactly one** placement, plus the console URL. Both placements set,
+a token with no remote endpoint, or a value that does not parse is reported once
+at startup with the setting to fix, and every print is refused until it is
+fixed. The same variables are listed under
+[Printing](/docs/deployment/environment-variables#printing) in the variable
+catalog.
+
+| Variable | Placement | Meaning |
+|:---|:---|:---|
+| `OS_PRINT_CHROMIUM_PATH` | local | A Chromium executable on the app's own host or container, launched once per print. |
+| `OS_PRINT_BROWSER_ENDPOINT` | remote | A browser's DevTools WebSocket endpoint, `ws://` or `wss://`, connected once per print. Logged by its scheme and host only, since it may carry a token. |
+| `OS_PRINT_BROWSER_TOKEN` | remote | The token that browser authenticates the connection by, without a `Bearer ` prefix. Sent as `Authorization: Bearer` on every connection, the startup probe and each print. Never logged. |
+| `OS_PRINT_CONSOLE_URL` | both | The URL that browser loads this deployment's console from, `/_console` included. No credentials, query or fragment. |
+
+At startup the service probes the engine (it launches the executable or
+connects to the endpoint) and logs the placement and the Chromium version.
+
+### Local placement: Chromium in your image
+
+The simple shape: build your own image `FROM` the official one and add a
+Chromium and a CJK font to it. The official image is `node:22-slim`
+underneath, a Debian base, so the distribution's Chromium package and a Noto
+CJK font package (`fonts-noto-cjk`) are the usual pair. Then set:
+
+- `OS_PRINT_CHROMIUM_PATH` to the Chromium executable that package installs;
+- `OS_PRINT_CONSOLE_URL` to an address of the app that Chromium can reach from
+  inside the same container. On plain http that is the container's own port,
+  `http://127.0.0.1:8080/_console` with the official image's `OS_PORT`.
+
+The browser signs in as the user who asked for the print, with a short-lived
+session cookie under the deployment's own cookie attributes. On an https
+deployment that cookie is `Secure`, and with a cookie domain configured it
+belongs to that domain. There, set `OS_PRINT_CONSOLE_URL` to the public https
+address, `https://crm.example.com/_console`, and make sure the container can
+resolve and reach it.
+
+### Remote placement: a browser you run elsewhere
+
+For hosts that cannot carry a browser of their own, point
+`OS_PRINT_BROWSER_ENDPOINT` at any browser service that offers a **fixed**
+DevTools WebSocket endpoint, and set `OS_PRINT_BROWSER_TOKEN` when it
+authenticates by header. `OS_PRINT_CONSOLE_URL` is then the console address
+**as that browser reaches it**, not as the app sees itself.
+
+The requesting user's session cookie travels in the endpoint's frames, and so
+does the token. Use `ws://` in two cases only: a browser on loopback, or one on a
+private container network the app shares with it (a compose network, a cluster
+Service), typically behind a token. Anywhere else use `wss://`.
+
+A bare headless Chromium container is not such a service on its own:
+
+- **Its DevTools port has no authentication.** Anything that reaches the port
+  drives the browser, so never publish it beyond the private network, and put
+  something in front of it that checks a token when anything else shares that
+  network.
+- **Its WebSocket path changes on every start.** Chromium serves its endpoint at
+  `/devtools/browser/` followed by an id it picks at each launch, and
+  `OS_PRINT_BROWSER_ENDPOINT` must be a `ws://` or `wss://` URL, so a restarted
+  browser no longer answers at the address you configured. Something in front
+  of it has to offer one fixed address.
+- **It has only the fonts its image has.** Chinese, Japanese and Korean text
+  prints as empty boxes unless a CJK font is installed where the browser runs.
+
 ## Health checks & orchestration
 
 Every runtime exposes two probe endpoints — wire them into Docker

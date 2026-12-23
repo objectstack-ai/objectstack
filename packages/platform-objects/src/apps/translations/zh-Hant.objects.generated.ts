@@ -44,6 +44,17 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       ban_reason: {
         label: "停權原因"
       },
+      ban_cause: {
+        label: "停權起因",
+        help: "平台停用此使用者的原因（由平台停用時記錄）。AI 服務帳號已暫停：此帳號被暫停，暫停時填寫的說明（如有）記在停權原因中。負責人已離開組織、負責人已被目錄停用、負責人已被管理員停權：此帳號因其負責人而被暫停。已被目錄停用：組織的目錄（SCIM）停用或刪除了此使用者。由管理員停權時此項為空，原因見停權原因。",
+        options: {
+          service_account_suspended: "AI 服務帳號已暫停",
+          owner_left: "負責人已離開組織",
+          owner_deactivated: "負責人已被目錄停用",
+          owner_banned: "負責人已被管理員停權",
+          scim_deactivated: "已被目錄停用"
+        }
+      },
       ban_expires: {
         label: "停權到期時間",
         help: "設定後，到達該時間會自動解除停權。"

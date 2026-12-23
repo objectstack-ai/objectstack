@@ -44,6 +44,17 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       ban_reason: {
         label: "封禁原因"
       },
+      ban_cause: {
+        label: "封禁起因",
+        help: "平台停用该用户的原因（由平台停用时记录）。AI 服务账号已暂停：该账号被暂停，暂停时填写的说明（如有）记在封禁原因中。负责人已离开组织、负责人已被目录停用、负责人已被管理员封禁：该账号因其负责人而被暂停。已被目录停用：组织的目录（SCIM）停用或删除了该用户。由管理员封禁时此项为空，原因见封禁原因。",
+        options: {
+          service_account_suspended: "AI 服务账号已暂停",
+          owner_left: "负责人已离开组织",
+          owner_deactivated: "负责人已被目录停用",
+          owner_banned: "负责人已被管理员封禁",
+          scim_deactivated: "已被目录停用"
+        }
+      },
       ban_expires: {
         label: "封禁到期时间",
         help: "设置后，到达该时间会自动解除封禁。"

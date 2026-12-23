@@ -378,12 +378,17 @@ function AcceptInvitationPageBody() {
   // Sign out of the account the invitation was not sent to. Signed out, the
   // page's own redirect above sends the visitor to sign-in with this
   // invitation as the return path (sign-up is offered there too), or, when
-  // the link carried the mailbox proof, shows the one-step form here.
+  // the link carried the mailbox proof, shows the one-step form here. Where the
+  // sign-out leaves through an identity provider, this page is gone by then:
+  // `returnTo` brings the next sign-in back to it (objectstack#42893). The
+  // proof does not travel with it, so that person signs in or up first. Nor
+  // does the query: its one key is the provider-return marker, and the next
+  // account answers the invitation itself.
   const handleSignOutToSwitch = async () => {
     if (isSigningOut) return;
     setIsSigningOut(true);
     try {
-      await signOut();
+      await signOut({ returnTo: location.pathname });
     } finally {
       // A sign-out that did not end the session leaves the button usable.
       setIsSigningOut(false);

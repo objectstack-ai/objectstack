@@ -324,7 +324,7 @@ function reportDegradation(
             `[metadata-protocol] this database cannot build the NULL-safe notification preference index — ` +
                 `'${NOTIFICATION_PREFERENCE_IDENTITY_INDEX_NAME}' on "${NOTIFICATION_PREFERENCE_TABLE}" stays ` +
                 `NULL-distinct on user_id over (${columns}). The system keeps looking healthy while ${consequence}. ` +
-                'The index needs a functional key part, which this server refused (see the cause below): MySQL ' +
+                'The index needs a functional key part, which this server does not have (see the cause below): MySQL ' +
                 'before 8.0.13 and MariaDB have none, while MySQL 8.0.13 and later build it. Upgrade to MySQL ' +
                 '8.0.13+ (or run on PostgreSQL/SQLite) and run "os migrate apply" or restart for the guarantee, and meanwhile watch for ' +
                 `duplicates with: ${duplicateQuery}`,

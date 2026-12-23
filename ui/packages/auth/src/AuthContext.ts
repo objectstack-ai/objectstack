@@ -7,7 +7,7 @@
  */
 
 import { createContext } from 'react';
-import type { AuthUser, AuthClientSession, PreviewModeOptions, AuthOrganization, AuthOrganizationMember, AuthInvitation, AuthInvitationPreview, AuthInvitationOneStepInput, AuthInvitationOneStepOutcome, AuthPublicConfig, SignInWithProviderOptions, DelegableScope, TwoFactorChallenge, SignInTwoFactorCodeKind, LinkedAccount, LinkSocialAccountOptions } from './types.js';
+import type { AuthUser, AuthClientSession, PreviewModeOptions, AuthOrganization, AuthOrganizationMember, AuthInvitation, AuthInvitationPreview, AuthInvitationOneStepInput, AuthInvitationOneStepOutcome, AuthPublicConfig, SignInWithProviderOptions, SignOutOptions, DelegableScope, TwoFactorChallenge, SignInTwoFactorCodeKind, LinkedAccount, LinkSocialAccountOptions } from './types.js';
 
 export interface AuthContextValue {
   /** Current authenticated user */
@@ -27,6 +27,15 @@ export interface AuthContextValue {
    * "the session lapsed under the person", who comes back to the same page.
    */
   sessionEndedBySignOut: boolean;
+  /**
+   * objectstack#42893 — the page the last `signOut({ returnTo })` in this tab
+   * asked for, on the load that comes back from the identity provider's logout
+   * (or from the sign-in after it); `null` otherwise. The landing page that
+   * follows it reads it once and calls `clearSignOutReturnTo`.
+   */
+  signOutReturnTo: string | null;
+  /** Drop `signOutReturnTo`: the landing page has taken it over. */
+  clearSignOutReturnTo: () => void;
   /**
    * Whether real authentication is enabled in this environment.
    * - `true`: real auth backend is in use; sign-in / sign-out are meaningful.
@@ -84,8 +93,16 @@ export interface AuthContextValue {
     captchaToken?: string,
     invitationId?: string,
   ) => Promise<{ requiresVerification: boolean }>;
-  /** Sign out the current user */
-  signOut: () => Promise<void>;
+  /**
+   * Sign out the current user. `returnTo` names the page the person who signs
+   * in next goes on to when the sign-out leaves through an identity provider
+   * (`SignOutOptions`). Two signatures, so `onClick={signOut}` still
+   * type-checks; an event handed over that way carries no `returnTo`.
+   */
+  signOut: {
+    (): Promise<void>;
+    (options: SignOutOptions): Promise<void>;
+  };
   /**
    * objectui#4467 — re-resolve `user`/`session` from the server, in place.
    *

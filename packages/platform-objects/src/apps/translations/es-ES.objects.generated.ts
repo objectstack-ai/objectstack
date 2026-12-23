@@ -44,6 +44,17 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       ban_reason: {
         label: "Motivo del bloqueo"
       },
+      ban_cause: {
+        label: "Causa del bloqueo",
+        help: "Por qué la plataforma deshabilitó a este usuario, cuando fue ella quien lo hizo. Cuenta de servicio de IA suspendida: la cuenta se suspendió, y el motivo del bloqueo recoge las palabras con que se suspendió, si las hubo. El responsable dejó la organización, fue desactivado por el directorio o fue bloqueado por un administrador: la cuenta se suspendió por causa de su responsable. Desactivado por el directorio: el directorio de la organización (SCIM) desactivó o eliminó al usuario. Vacío en un bloqueo hecho por un administrador, cuyo motivo es el motivo del bloqueo.",
+        options: {
+          service_account_suspended: "Cuenta de servicio de IA suspendida",
+          owner_left: "El responsable dejó la organización",
+          owner_deactivated: "El responsable fue desactivado por el directorio",
+          owner_banned: "El responsable fue bloqueado por un administrador",
+          scim_deactivated: "Desactivado por el directorio"
+        }
+      },
       ban_expires: {
         label: "El bloqueo caduca el",
         help: "Si se establece, el bloqueo se elimina automáticamente en ese momento."

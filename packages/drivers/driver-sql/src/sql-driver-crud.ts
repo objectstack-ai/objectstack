@@ -112,6 +112,7 @@ export interface CrudHost {
   mapSortField: SqlDriver['mapSortField'];
   oracleUuidBinding: SqlDriver['oracleUuidBinding'];
   orderKeysFor: SqlDriver['orderKeysFor'];
+  readonly physicalTableByObject: SqlDriver['physicalTableByObject'];
   primeMssqlGuidColumns: SqlDriver['primeMssqlGuidColumns'];
   primeMssqlPagingKey: SqlDriver['primeMssqlPagingKey'];
   primeOracleRawUuidColumns: SqlDriver['primeOracleRawUuidColumns'];
@@ -347,7 +348,7 @@ export class CrudFacet {
   }
 
   /** The body of `SqlDriver#create`; the method's docblock there is its contract. */
-  static async create(this: Pick<CrudHost, 'applyWriteColumnMap' | 'auditMissingTenant' | 'collidingAutoNumberReservations' | 'decorateHashShadowDuplicate' | 'fillAutoNumberFields' | 'formatInput' | 'formatOutput' | 'getBuilder' | 'injectTenantOnInsert' | 'insertReturnsStoredRows' | 'isMssql' | 'isOracle' | 'primeOracleRawUuidColumns' | 'readBackInsertedRows' | 'remoteColumn' | 'resyncSequenceToDataMax' | 'rotationWriteTarget' | 'stampInsertTimestamps' | 'valueShapeFields'>, object: string, data: Record<string, any>, options?: DriverOptions): Promise<Record<string, unknown>> {
+  static async create(this: Pick<CrudHost, 'applyWriteColumnMap' | 'auditMissingTenant' | 'collidingAutoNumberReservations' | 'decorateHashShadowDuplicate' | 'fillAutoNumberFields' | 'formatInput' | 'formatOutput' | 'getBuilder' | 'injectTenantOnInsert' | 'insertReturnsStoredRows' | 'isMssql' | 'isOracle' | 'physicalTableByObject' | 'primeOracleRawUuidColumns' | 'readBackInsertedRows' | 'remoteColumn' | 'resyncSequenceToDataMax' | 'rotationWriteTarget' | 'stampInsertTimestamps' | 'valueShapeFields'>, object: string, data: Record<string, any>, options?: DriverOptions): Promise<Record<string, unknown>> {
     // [#31390] On Oracle a federated object's RAW(16) uuid columns are read from
     // the remote catalog before a comparand or a written value is bound.
     if (this.isOracle) await this.primeOracleRawUuidColumns(object);
@@ -460,10 +461,10 @@ export class CrudFacet {
    * Every row reaches the INSERT carrying the id this driver gave it: the
    * caller's `id`, else its `_id`, else one minted in `create` /
    * `bulkCreate` before the statement is built. The one exception is an
-   * imported Oracle table whose numeric key the database makes: its INSERT
-   * names no id and answers the one made, which is the written id here
-   * (`insertLearningKeys`, #42787). MySQL's insert id is never read: the
-   * managed `id` column is a `varchar(255)` PRIMARY KEY with no
+   * imported table whose numeric key the database makes: its INSERT names no id
+   * and answers the one made, which is the written id here
+   * (`insertLearningKeys`, #42787, #43023). MySQL's insert id is read for such a
+   * table alone: the managed `id` column is a `varchar(255)` PRIMARY KEY with no
    * AUTO_INCREMENT, and MySQL reports `0` for it. The column is resolved through
    * {@link remoteColumn}, so an external object whose `columnMap` renames
    * `id` is read by its physical column, as its INSERT was written.

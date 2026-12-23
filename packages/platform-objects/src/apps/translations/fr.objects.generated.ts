@@ -44,6 +44,17 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       ban_reason: {
         label: "Motif du bannissement"
       },
+      ban_cause: {
+        label: "Cause du bannissement",
+        help: "Pourquoi la plateforme a désactivé cet utilisateur, lorsque c’est elle qui l’a fait. Compte de service IA suspendu : le compte a été suspendu, et le motif du bannissement contient les mots donnés lors de la suspension, le cas échéant. Le responsable a quitté l’organisation, a été désactivé par l’annuaire ou a été banni par un administrateur : le compte a été suspendu à cause de son responsable. Désactivé par l’annuaire : l’annuaire de l’organisation (SCIM) a désactivé ou supprimé l’utilisateur. Vide pour un bannissement prononcé par un administrateur, dont le motif est le motif du bannissement.",
+        options: {
+          service_account_suspended: "Compte de service IA suspendu",
+          owner_left: "Le responsable a quitté l’organisation",
+          owner_deactivated: "Le responsable a été désactivé par l’annuaire",
+          owner_banned: "Le responsable a été banni par un administrateur",
+          scim_deactivated: "Désactivé par l’annuaire"
+        }
+      },
       ban_expires: {
         label: "Fin du bannissement",
         help: "Si renseigné, le bannissement est levé automatiquement à cette date."

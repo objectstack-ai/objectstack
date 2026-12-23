@@ -121,12 +121,20 @@
  *   - `--json` prints the one document: `plan` and `environment` are the dry
  *     run's, and `null` where the control plane offers none.
  *
+ * The control plane stops an upgrade that would change what an access choice
+ * made in the environment covers in the same way, before the schema one
+ * (`utils/publish-access-upgrade.ts`): `--confirm-access-upgrade` sends its
+ * token, the retry carries every token still needed, and on a terminal the same
+ * question confirms it. A dry run finds both kinds at once, so one question and
+ * one command cover both; without one they are met, and asked, one after the
+ * other.
+ *
  * `--dry-run` builds, reads the dry run and stops, exit 0, writing nothing:
  * the package is addressed by its manifest id, so not even its row is
  * upserted. Where the control plane offers no dry run it exits 1 having sent
  * only the capability read — a flag that previews nothing must never let a
- * deploy through. The self-hosted confirmations `--confirm-global-uniques` and
- * `--confirm-access-upgrade` are refused there too.
+ * deploy through. The self-hosted confirmation `--confirm-global-uniques` is
+ * refused there too.
  */
 
 import { readFile } from 'node:fs/promises';
@@ -144,8 +152,17 @@ import { fetchEnvironmentOrigin, waitUntilServed, wakeEnvironment, type ServedVe
 import { activeRuntimeTarget } from '../utils/runtime-target.js';
 import type { RuntimeTarget } from '../utils/cloud-config.js';
 import PackagePublish, { type PublishOutcome } from './package/publish.js';
-import { retryCommandOf, withFlagsBeforeTail, type PublishRefusal, type RetryFlagSpec } from '../utils/publish-confirm-upgrade.js';
-import type { PublishPreview } from '../utils/publish-dry-run.js';
+import { retryCommandOf, type PublishRefusal, type RetryFlagSpec } from '../utils/publish-confirm-upgrade.js';
+import { previewStops, type PublishPreview } from '../utils/publish-dry-run.js';
+import {
+  confirmCommand,
+  confirmationFlags,
+  confirmationsFor,
+  hasStop,
+  type AccessUpgradeFinding,
+  type UpgradeConfirmations,
+  type UpgradeStops,
+} from '../utils/publish-access-upgrade.js';
 import PackageInstall, { type PackageInstallOutcome } from './package/install.js';
 
 /** The artifact the build writes and the publish reads — `os build`'s default output. */
@@ -159,9 +176,9 @@ const CONFIRMATION_FLAGS = ['confirm-global-uniques', 'confirm-access-upgrade', 
 
 /**
  * The flags only a self-hosted runtime target reads; the ObjectOS Cloud target
- * refuses each by name. `--confirm-upgrade` and `--json` serve both targets.
+ * refuses each by name. The other confirmations and `--json` serve both targets.
  */
-const RUNTIME_ONLY_FLAGS = ['confirm-global-uniques', 'confirm-access-upgrade'] as const;
+const RUNTIME_ONLY_FLAGS = ['confirm-global-uniques'] as const;
 
 /**
  * The typed flags the ObjectOS Cloud stop's retry line keeps (an allowlist:
@@ -181,8 +198,9 @@ const CLOUD_RETRY_FLAGS: ReadonlySet<string> = new Set(['server', 'wait', 'wait-
  * does not, its refusal carrying the verdict's findings and not the plan); `refusal` is the door's error envelope,
  * verbatim, when it refused; `wouldStop` is the Q3 findings the install asks
  * to confirm — on a runtime the dry run's preview of them, on ObjectOS Cloud
- * the ones its refusal listed (`null`: none read); `confirm` is the command
- * that confirms exactly the refused Q3 findings.
+ * the ones its refusal listed (`null`: none read); `accessWouldStop` is the
+ * same for the access findings, on ObjectOS Cloud only; `confirm` is the
+ * command that confirms exactly the refused findings, of either kind.
  */
 export interface DeployDocument {
   target: 'runtime' | 'cloud';
@@ -192,6 +210,7 @@ export interface DeployDocument {
   plan: unknown;
   environment: unknown;
   wouldStop: Array<{ kind?: string; describe?: string }> | null;
+  accessWouldStop: AccessUpgradeFinding[] | null;
   /** The permission widening the control plane's dry run read (kind → names), which the install refuses until accepted; `null`: none read or none asked for. */
   permissions: Record<string, string[]> | null;
   refusal: { status: number; code: string | null; message: string; details: unknown } | null;
@@ -218,7 +237,7 @@ export default class Deploy extends Command {
     '$ os deploy --env env_abc123    # your account reaches several environments',
     '$ os deploy --no-wait           # return once the install is recorded',
     '$ os deploy --confirm-global-uniques                 # self-hosted: confirm installation-wide uniques',
-    '$ os deploy --confirm-access-upgrade <finding-set>   # self-hosted: confirm the findings the runtime printed',
+    '$ os deploy --confirm-access-upgrade <finding-set>   # confirm the access findings the refusal printed',
     '$ os deploy --confirm-upgrade <finding-set>          # confirm the schema findings the refusal printed',
     '$ os deploy --dry-run                                # print the upgrade plan, install nothing',
     '$ os deploy --json                                   # the plan, the result and any refusal as one JSON document',
@@ -266,8 +285,10 @@ export default class Deploy extends Command {
     }),
     'confirm-access-upgrade': Flags.string({
       description:
-        'Self-hosted runtime target: confirm the access findings of this upgrade with the finding-set token the '
-        + "runtime's refusal printed (as `os package install --confirm-access-upgrade`)",
+        'Confirm the access findings of this upgrade (an access choice made in the target system that the new version '
+        + "would change) with the finding-set token the refusal printed: the self-hosted runtime's (as `os package "
+        + "install --confirm-access-upgrade`) or the ObjectOS Cloud control plane's (as `os package publish --install "
+        + '--confirm-access-upgrade`)',
     }),
     // [epic cloud#3652 Q3, #30884] The schema findings' confirmation, passed
     // through to the install as `--confirm-access-upgrade` is: the embedded
@@ -345,7 +366,7 @@ export default class Deploy extends Command {
    */
   private async deployToCloud(flags: {
     env?: string; wait: boolean; 'wait-timeout': number; server: string; token?: string;
-    'confirm-upgrade'?: string; json: boolean; 'dry-run': boolean;
+    'confirm-upgrade'?: string; 'confirm-access-upgrade'?: string; json: boolean; 'dry-run': boolean;
   }): Promise<void> {
     const doc: DeployDocument = deployDocument({ target: 'cloud' });
     const finish = async (code: number, update: Partial<DeployDocument>): Promise<void> => {
@@ -428,7 +449,7 @@ export default class Deploy extends Command {
     // decides what follows (the question, the document) and exits once.
     let preview: PublishPreview | undefined;
     const publish = async (
-      confirmUpgrade: string | undefined,
+      confirmations: UpgradeConfirmations,
       options: { dryRun?: boolean; skipPreview?: boolean } = {},
     ): Promise<{ outcome?: PublishOutcome; refusal?: PublishRefusal; stopped: boolean }> => {
       const command = new PackagePublish(
@@ -439,7 +460,7 @@ export default class Deploy extends Command {
           '--env', target.environmentId,
           '--server', baseUrl,
           ...(flags.token ? ['--token', flags.token] : []),
-          ...(confirmUpgrade !== undefined ? ['--confirm-upgrade', confirmUpgrade] : []),
+          ...confirmationFlags(confirmations),
           ...(options.dryRun ? ['--dry-run'] : []),
         ],
         this.config,
@@ -465,14 +486,19 @@ export default class Deploy extends Command {
       ? { plan: preview.plan, environment: preview.environment, permissions: preview.widenedPermissions }
       : {});
 
+    // The tokens sent so far: the typed ones, then each one confirmed below.
+    let sent: UpgradeConfirmations = { access: flags['confirm-access-upgrade'], schema: flags['confirm-upgrade'] };
+    const stopsOf = (refusal: PublishRefusal | undefined): UpgradeStops => ({ access: refusal?.accessUpgrade, schema: refusal?.schemaUpgrade });
     const refusalOf = (refusal: PublishRefusal | undefined): Partial<DeployDocument> => {
       if (!refusal) return { result: 'failed' };
+      const stops = stopsOf(refusal);
       const details = (refusal.details ?? {}) as { manifest_id?: unknown; version?: unknown; previous_version?: unknown };
       return {
         result: 'refused',
         refusal: { status: refusal.status, code: refusal.code, message: refusal.message, details: refusal.details },
-        confirm: refusal.schemaUpgrade ? withFlagsBeforeTail(retry, ['--confirm-upgrade', refusal.schemaUpgrade.findingSet]) : null,
-        wouldStop: refusal.schemaUpgrade ? refusal.schemaUpgrade.findings : null,
+        confirm: hasStop(stops) ? confirmCommand(retry, stops, sent) : null,
+        wouldStop: stops.schema?.findings ?? null,
+        accessWouldStop: stops.access?.findings ?? null,
         package: typeof details.manifest_id === 'string'
           ? {
             manifestId: details.manifest_id,
@@ -485,37 +511,46 @@ export default class Deploy extends Command {
 
     // `--dry-run`: the control plane's plan for this build, and nothing written.
     if (flags['dry-run']) {
-      const dry = await publish(flags['confirm-upgrade'], { dryRun: true });
+      const dry = await publish(sent, { dryRun: true });
       if (dry.stopped || !preview) {
         await finish(1, { ...refusalOf(dry.refusal), ...planOf(), error: `${baseUrl} did not answer the dry run with a plan (see above). Nothing was published.` });
         return;
       }
-      const wouldStop = preview.wouldStop;
+      const stops = previewStops(preview);
+      const accessUnread = preview.unavailable.includes('access');
       await finish(0, {
         result: 'planned',
         ...planOf(),
         package: { manifestId: preview.manifestId ?? String(artifact?.manifest?.id ?? ''), version: versioned.version, installedVersion: preview.previousVersion },
-        wouldStop: wouldStop ? wouldStop.findings : [],
-        confirm: wouldStop ? withFlagsBeforeTail(retry, ['--confirm-upgrade', wouldStop.findingSet]) : null,
+        wouldStop: stops.schema?.findings ?? [],
+        accessWouldStop: stops.access?.findings ?? (accessUnread ? null : []),
+        confirm: hasStop(stops) ? confirmCommand(retry, stops, sent) : null,
       });
-      if (!flags.json) printSuccess(`Dry run: nothing was published or installed into ${where}.${wouldStop || preview.widenedPermissions ? '' : ' Run `os deploy` without --dry-run to deploy it.'}`);
+      if (!flags.json) printSuccess(`Dry run: nothing was published or installed into ${where}.${hasStop(stops) || accessUnread || preview.widenedPermissions ? '' : ' Run `os deploy` without --dry-run to deploy it.'}`);
       return;
     }
 
-    let run = await publish(flags['confirm-upgrade']);
-    // The Q3 stop, on a terminal: ask, and on yes send the same version again
-    // with the refusal's own token. The refused POST stored no version, so the
-    // same version string publishes.
-    if (run.stopped && run.refusal?.schemaUpgrade && !flags.json && canAskOnTerminal()) {
-      const confirmToken = run.refusal.schemaUpgrade.findingSet;
+    let run = await publish(sent);
+    // An upgrade stop, on a terminal: ask, and on yes send the same version
+    // again with the refusal's own token(s). The refused POST stored no
+    // version, so the same version string publishes. The control plane answers
+    // its access and schema stops one after the other, so the confirmed re-send
+    // can meet the other one; a stop already confirmed is never asked again.
+    const asked = new Set<string>();
+    while (run.stopped && !flags.json && canAskOnTerminal()) {
+      const stops = stopsOf(run.refusal);
+      const tokens = [stops.access?.findingSet, stops.schema?.findingSet].filter((token) => token !== undefined);
+      if (tokens.every((token) => asked.has(token))) break;
       console.log('');
       if (!(await askYesNo('  Deploy anyway, accepting each finding as listed? [y/N] '))) {
         printError(`Nothing was deployed to ${where}.`);
         this.exit(1);
         return;
       }
+      for (const token of tokens) asked.add(token);
+      sent = confirmationsFor(stops, sent);
       printStep(`Publishing ${versioned.version} into ${where} again, confirming those findings...`);
-      run = await publish(confirmToken, { skipPreview: true });
+      run = await publish(sent, { skipPreview: true });
     }
     if (run.stopped) {
       await finish(1, { ...refusalOf(run.refusal), ...planOf(), error: `${baseUrl} did not publish and install ${versioned.version} (see above).` });
@@ -706,6 +741,7 @@ function deployDocument(fields: Partial<DeployDocument> & Pick<DeployDocument, '
     plan: null,
     environment: null,
     wouldStop: null,
+    accessWouldStop: null,
     permissions: null,
     refusal: null,
     confirm: null,

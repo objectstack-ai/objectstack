@@ -130,6 +130,7 @@ export type {
   PreviewModeOptions,
   SignInCredentials,
   SignInResult,
+  SignOutOptions,
   SignInTwoFactorCodeKind,
   TwoFactorChallenge,
   TwoFactorMethod,

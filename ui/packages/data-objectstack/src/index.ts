@@ -7579,16 +7579,22 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
    *
    * @param dashboardName - Dashboard identifier (e.g. 'crm_overview_dashboard')
    * @param schema - Full dashboard schema (widgets, layout, etc.)
+   * @param options.packageId - The package whose dashboard this is, sent as
+   *   `?package=`. Where two packages hold a dashboard of this name, a save
+   *   naming none is refused `409 RESOURCE_CONFLICT`, and naming the package
+   *   here is the remedy that refusal gives. Omitted, the save names no package.
    */
   async updateDashboard(
     dashboardName: string,
-    schema: Record<string, any>
+    schema: Record<string, any>,
+    options?: { packageId?: string }
   ): Promise<Record<string, any> | void> {
     await this.connect();
     const result: any = await this.client.meta.saveItem(
       'dashboard',
       dashboardName,
-      schema
+      schema,
+      options
     );
     // Invalidate dashboards list and any cached dashboard read so the
     // next render reflects the change.

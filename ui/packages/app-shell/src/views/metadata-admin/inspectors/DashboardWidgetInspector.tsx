@@ -200,7 +200,8 @@ type FilterPickerDimension = Pick<DatasetDimensionInfo, 'name' | 'label' | 'type
  *   does not judge.
  * - A `text` filter searches for text: a field the engine allows a text
  *   search on (`filterOperatorFieldTypeFit` for `$contains`). A global filter
- *   with no `type` is a text filter at runtime, so its row offers the same.
+ *   with no `type` takes its bound field's type at runtime, but it reaches
+ *   this function as `text`, so its row offers the text fields only.
  * - A `select` or `lookup` filter offers every dimension.
  */
 function filterFieldFits(filterType: DashboardFilterDef['type'], d: FilterPickerDimension): boolean {

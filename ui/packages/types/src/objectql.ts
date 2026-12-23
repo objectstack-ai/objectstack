@@ -383,9 +383,11 @@ export type GanttConfig = SpecGanttConfig & {
   /**
    * Business time zone, IANA name like 'Asia/Shanghai'. Renders the
    * chart's calendar — shift bands, day columns, snapping, today line, date
-   * labels — in this zone's wall time for every viewer, instead of the
-   * browser's zone (which misplaces shift bands for viewers elsewhere). A
-   * `datetime` value stays a real instant: a drag writes it back as one. A
+   * labels — in this zone's wall time for every viewer. Omitted, the chart
+   * uses the display zone (`getDisplayTimeZone()` in `@object-ui/core`: the
+   * workspace's time zone in the console), the one every other date-time is
+   * shown in; set it only when this chart must run on another zone's calendar.
+   * A `datetime` value stays a real instant: a drag writes it back as one. A
    * `date` value is a calendar day, not an instant: the chart draws it from
    * that day's midnight in this zone's calendar, and a drag writes back the day
    * it was dropped on there, `YYYY-MM-DD` (objectui#10866), on a DST change of

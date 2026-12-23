@@ -1412,8 +1412,9 @@ export const ERROR_CODE_LEDGER = {
     // reports each row's `code` in its results, and the connector sync
     // executor in `@objectstack/service-automation` returns the same report.
     //
-    // Four of the match-key row codes below (`AMBIGUOUS_MATCH`,
-    // `BLANK_MATCH_KEY`, `DUPLICATE_MATCH_KEY`, `NON_SCALAR_MATCH_KEY`; not
+    // Five of the match-key row codes below (`AMBIGUOUS_MATCH`,
+    // `BLANK_MATCH_KEY`, `DUPLICATE_MATCH_KEY`, `INEXACT_MATCH_KEY`,
+    // `NON_SCALAR_MATCH_KEY`; not
     // `NO_MATCH`, since the batch creates an unmatched row) are also the
     // batch upsert's (`POST /data/:object/batch`, `operation: 'upsert'` with
     // `matchFields`, ruling 7777750322 on #41614): both doors match through
@@ -1431,6 +1432,12 @@ export const ERROR_CODE_LEDGER = {
     // (`ok: true`) under this same code.
     'BLANK_MATCH_KEY',
     'DUPLICATE_MATCH_KEY',        // [#26133] a row shares its match key with another row of the same import or batch request; none of them is written; 400 on a batch row
+    // [#42994] A row matched by a number field whose value the field cannot
+    // hold exactly (an integer past 2^53, or a decimal with more digits than a
+    // double carries), or by any field sent a JSON number past 2^53: rounded,
+    // it names another record, so it is refused at both doors (400 on a batch
+    // row), never matched and never created.
+    'INEXACT_MATCH_KEY',
     'NO_MATCH',                   // import upsert found no record for the match key
     // [#39764 R-c, ruling 7792937708] A row whose value for a match key field
     // is an object or an array: it would reach the lookup as a filter
@@ -2538,6 +2545,16 @@ export const PROVENANCE_WAIVERS: readonly ProvenanceWaiver[] = [
       'mints one token, but metadata-core has no HTTP door. The refusal ships on the wire from ' +
       'install-local\'s own Hono route (`marketplace-install-local-plugin.ts`), the cloud-connection ' +
       'row\'s emitter, which imports the constant; a host\'s install door forwards the same verdict.',
+  },
+  {
+    package: '@objectstack/cli',
+    code: 'ACCESS_UPGRADE_CONFIRMATION_REQUIRED',
+    registeredUnder: '@objectstack/cloud-connection',
+    reason: 'Client-side synthesis: `os package publish --install` and `os deploy` read this refusal off a ' +
+      'control plane\'s answer, and when its dry run already reports the findings they stop before the install ' +
+      'and name the stop with the code the install would have answered (`utils/publish-access-upgrade.ts`), so ' +
+      'a script keyed on `refusal.code` matches either way. A CLI exit, no HTTP door; the serving door is ' +
+      'install-local\'s, which the cloud-connection row records.',
   },
   {
     package: '@objectstack/metadata-core',

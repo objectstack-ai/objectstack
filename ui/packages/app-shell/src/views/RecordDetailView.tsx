@@ -22,7 +22,7 @@ import { ServerReadScope, usePermissions } from '@object-ui/permissions';
 import { useDisplayLocale, useLocalization, pickLocalized } from '@object-ui/i18n';
 import { ActionProvider, useObjectTranslation, useObjectLabel, useActionTextLocalizer, usePageAssignment, isRecordPageOf, useMetadata, RecordContextProvider, SchemaRenderer, ElementApiRereadScope, createElementApiReread, DiscussionContextProvider, HighlightFieldsProvider, InlineEditProvider, resolveApprovalLock, useGlobalUndo, useDataInvalidation, notifyDataChanged, subscribeDataChanges, dataChangeMatches, useRowPredicate, usePredicateScope, classifyLoadError, answeredLoadFailure, extractWriteErrorMessage, isExternalWriteRefusal } from '@object-ui/react';
 import type { AnsweredLoadFailure } from '@object-ui/react';
-import { auditRowDetailsWithheld, buildExpandFields, captureUpdateUndoData, recordDelete, resolveAffordance, resolveOwnRowDelete, ownsOwnRowDoorRow, resolveRecordIdParamSeed, userActionPredicates, withoutDeniedFields, type AffordanceGrantPrincipal, type SchemaLike } from '@object-ui/core';
+import { auditRowDetailsWithheld, buildExpandFields, captureUpdateUndoData, captureUpdateUndoVersions, recordDelete, resolveAffordance, resolveOwnRowDelete, ownsOwnRowDoorRow, resolveRecordIdParamSeed, userActionPredicates, withoutDeniedFields, type AffordanceGrantPrincipal, type SchemaLike } from '@object-ui/core';
 import { toast } from 'sonner';
 import { useRecordPresence, PresenceAvatars } from '@object-ui/collaboration';
 import { Database, ArrowLeft, ChevronLeft, ChevronRight, Lock, AlertTriangle, RotateCw, Printer, FileText, CheckCircle2, Inbox, X } from 'lucide-react';
@@ -503,6 +503,39 @@ export function resolveRecordHeaderActionGates(
 /** `ServerReadScope`'s object list on a record page the server reads no record for (objectstack#39709): one identity, so the scope's value is cached once. */
 const NO_SERVER_READ_OBJECTS: readonly string[] = Object.freeze([]);
 
+/** The slots of a named slotted page that declares none: one identity, so the memos on it hold. */
+const NO_NAMED_SLOTS: Record<string, unknown> = Object.freeze({}) as Record<string, unknown>;
+
+/**
+ * The page a named record page route draws (objectstack#43107). A page name is
+ * unique within its package, not across packages, so two installed apps may
+ * each ship a record page `document` for one object. The page is the first of
+ * these, in the order the print door judges the same request in
+ * (`requestedPage` in `@objectstack/service-print`), so what is printed is what
+ * was judged:
+ *
+ *  1. the record page of the object that the app in the route ships;
+ *  2. the one the package that ships the object ships (`packageIds`, in order);
+ *  3. the first page of that name, for the caller to accept or refuse.
+ *
+ * `_packageId` is the package a served page belongs to. A page the environment
+ * customized is served once, in the shipped page's place and under its package
+ * id, so it is the one found here.
+ */
+function namedRecordPageOf(
+  pages: unknown,
+  pageName: string,
+  objectName: string | undefined,
+  packageIds: readonly unknown[],
+): Record<string, any> | undefined {
+  const named = (Array.isArray(pages) ? pages : []).filter((p) => p?.name === pageName);
+  for (const packageId of packageIds) {
+    const own = packageId ? named.find((p) => p._packageId === packageId && isRecordPageOf(p, objectName)) : undefined;
+    if (own) return own;
+  }
+  return named[0];
+}
+
 /** Gated copies of served rows, keyed on the served row object itself. */
 const READABLE_ROWS = new WeakMap<object, { kept: string; row: unknown }>();
 
@@ -935,24 +968,36 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   const requestedPageName = embedded ? undefined : params.pageName;
   const metadata = useMetadata();
   const metadataApps = metadata.apps;
-  const routeAppName = matchAppBySegment(metadataApps, appName)?.name;
-  const {
-    page: resolvedPage,
-    slots: resolvedSlots,
-    loading: pageAssignmentLoading,
-  } = usePageAssignment(objectName, requestedPageName ? { pageName: requestedPageName } : { app: routeAppName });
+  const routeApp = matchAppBySegment(metadataApps, appName);
+  const assignment = usePageAssignment(objectName, requestedPageName ? { pageName: requestedPageName } : { app: routeApp?.name });
+  const pageAssignmentLoading = assignment.loading;
   const namedPageCandidates: unknown = !requestedPageName
     ? undefined
     : objectName && metadata.readRecordPages
       ? metadata.readRecordPages(objectName).pages
       : metadata.pages;
-  const namedPageState: 'none' | 'pending' | 'accepted' | 'refused' = useMemo(() => {
-    if (!requestedPageName) return 'none';
-    if (pageAssignmentLoading) return 'pending';
-    const pages: unknown[] = Array.isArray(namedPageCandidates) ? namedPageCandidates : [];
-    const named = pages.find((p) => (p as { name?: unknown } | null)?.name === requestedPageName);
-    return isRecordPageOf(named, objectName) ? 'accepted' : 'refused';
-  }, [requestedPageName, pageAssignmentLoading, namedPageCandidates, objectName]);
+  // Page names are unique within a package only, so the page is the one of the
+  // app in the route (`namedRecordPageOf`). It is picked once, here: the state
+  // below judges the page that is drawn. The assignment starts the page reads
+  // and says when they are in hand; its own `pageName` answer, the first page
+  // of that name whichever package ships it, is not read.
+  const routePackageId = (routeApp as { _packageId?: unknown } | undefined)?._packageId ?? appName;
+  const objectPackageId = (objectDef as { _packageId?: unknown } | undefined)?._packageId;
+  const namedPage = useMemo(
+    () => (requestedPageName && !pageAssignmentLoading
+      ? namedRecordPageOf(namedPageCandidates, requestedPageName, objectName, [routePackageId, objectPackageId])
+      : undefined),
+    [requestedPageName, pageAssignmentLoading, namedPageCandidates, objectName, routePackageId, objectPackageId],
+  );
+  const namedPageState: 'none' | 'pending' | 'accepted' | 'refused' = !requestedPageName
+    ? 'none'
+    : pageAssignmentLoading
+      ? 'pending'
+      : isRecordPageOf(namedPage, objectName) ? 'accepted' : 'refused';
+  // A named page is read by its `kind`, as the assignment reads the default one.
+  const namedSlots = namedPage?.kind === 'slotted' ? namedPage.slots ?? NO_NAMED_SLOTS : null;
+  const resolvedPage = requestedPageName ? (namedSlots ? null : namedPage ?? null) : assignment.page;
+  const resolvedSlots = requestedPageName ? namedSlots : assignment.slots;
   const namedPageBlocked = namedPageState === 'pending' || namedPageState === 'refused';
   // objectstack#26988 — a related list or rail entry the page lists for an
   // object this install does not hold is left out, by the rule `DashboardView`
@@ -1685,6 +1730,12 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
       else notifyRecordChanged();
       toast.success(t('actions.undone'));
     },
+    // objectstack#42809 — the record changed after the action: nothing was
+    // written, and the re-read shows the values that were kept.
+    onConflict: (op) => {
+      notifyDataChanged({ objectName: op.objectName, recordId: op.recordId });
+      toast.error(t('form.conflictTitle'), { description: t('actions.undoConflict') });
+    },
   });
 
   const toastHandler = useCallback((message: string, options?: { type?: string; duration?: number; description?: string; undo?: { label?: string } }) => {
@@ -2037,7 +2088,8 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
                 undoMissing = written.filter((k) => captureUpdateUndoData([k], record, objectFields) === undefined);
               }
             }
-            await dataSource.update(targetObject, String(targetId), params);
+            const updated = await dataSource.update(targetObject, String(targetId), params);
+            if (undo) Object.assign(undo, captureUpdateUndoVersions(pageRecord, updated));
             if (undoMissing) {
               console.warn(
                 '[RecordDetailView] `undoable` action succeeded but offers no Undo: the record it ran on '

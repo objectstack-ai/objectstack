@@ -102,11 +102,22 @@ function useLazyInView<T extends Element>(rootMargin = '300px') {
   return { ref, inView };
 }
 
+/** A block whose preview is not drawn yet: off screen, or its code is loading. */
+function BlockPreviewPending() {
+  return <div className="min-h-[64px] animate-pulse rounded bg-muted/40" aria-hidden="true" />;
+}
+
 /** Render a single block via the real runtime renderer, behind a click-trap, so
  *  the design canvas mirrors the live preview. Mounting is deferred until the
  *  block scrolls near the viewport: data-bound blocks (grids, related lists,
  *  repeaters) each fetch on mount, so a tall page would otherwise fire every
- *  query at once. Capped height keeps a tall widget from dominating the canvas. */
+ *  query at once. Capped height keeps a tall widget from dominating the canvas.
+ *
+ *  The block waits for its own code: a form block's field editors load lazily,
+ *  after the form's object has answered, and suspend into the nearest
+ *  `Suspense`. Without the one here that was the Studio route's, so the whole
+ *  editor was hidden for the length of the load, and a press on "Add block"
+ *  that straddled it was released on another element and opened no picker. */
 function BlockLivePreview({
   block,
   maxHeightClass = 'max-h-72',
@@ -123,11 +134,13 @@ function BlockLivePreview({
       {inView ? (
         <PreviewErrorBoundary fallbackHint={tFormat('engine.pageBlockCanvas.renderFailed', locale, { type: typeStr })}>
           <PreviewModeProvider>
-            <SchemaRenderer schema={toCanvasSchema(block) as never} />
+            <React.Suspense fallback={<BlockPreviewPending />}>
+              <SchemaRenderer schema={toCanvasSchema(block) as never} />
+            </React.Suspense>
           </PreviewModeProvider>
         </PreviewErrorBoundary>
       ) : (
-        <div className="min-h-[64px] animate-pulse rounded bg-muted/40" aria-hidden="true" />
+        <BlockPreviewPending />
       )}
     </div>
   );

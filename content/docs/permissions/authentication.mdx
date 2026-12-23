@@ -199,6 +199,13 @@ The plugin creates the following auth objects (using ObjectStack `sys_` protocol
 
 These objects are `managedBy: 'better-auth'` (an identity-owned [lifecycle bucket](/docs/data-modeling/objects#lifecycle-bucket-managedby)): generic user-context CRUD through the `/data` API is suppressed — a fail-closed identity write guard (ADR-0092/0103) rejects direct writes so password hashing, session validation, and verification flows can't be bypassed. better-auth's own writes run under a **system context** and pass through. Mutate these records through the sign-in, invitation, and security flows above, never by writing the objects directly.
 
+Fields that an installed code package adds to `sys_user` or `sys_organization` through [`objectExtensions`](/docs/data-modeling/object-extensions) are the exception. They are your package's fields, so `PATCH /api/v1/data/sys_user/:id` saves them under the standard permissions: record access decides which rows a person edits (by default, a member edits their own user row), and [field permissions](/docs/permissions/field-level-security) can lock a field. The platform's own columns stay protected, also when an extension declares one of them again, and so do system column names such as `organization_id`, `owner_id` and `created_by`. When a write also carries a field that is refused, the other fields are saved and the response names the refused one in `droppedFields`.
+
+Two things to know when your package locks such a field with a permission set:
+
+- **The lock is not in force on install day.** A set marked `isDefault: true` is only [suggested](/docs/permissions/permission-sets) until an administrator accepts it. Until then, each person can edit the field on their own row. Once accepted, the lock also applies to administrators, except those who hold a set that keeps the field editable.
+- **External members need the set granted to them directly.** An accepted everyone set does not reach them.
+
 ---
 
 ## Authentication Methods

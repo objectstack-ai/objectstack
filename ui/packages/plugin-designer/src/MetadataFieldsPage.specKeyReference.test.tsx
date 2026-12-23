@@ -187,6 +187,16 @@ function realClient(): MetadataClient {
   });
 }
 
+// The page shows "Loading fields…" until `client.layered()` answers, and the
+// first `layered()` call in a file also loads the answer schemas: the client
+// takes them through `import()` (`@object-ui/data-objectstack`'s
+// `specApiSchemas`), which brings in the `@objectstack/spec/api` graph. Loaded
+// inside the first case, that import ran on `waitFor`'s 1 s clock and could
+// outlast it on a busy machine. Make the page's own read once here, at module
+// scope, where no test or hook timeout applies (ui/AGENTS.md 测试纪律); every
+// client in this file then finds the schemas already loaded.
+await realClient().layered('object', OBJECT_BODY.name);
+
 async function renderPage() {
   render(<MetadataFieldsPage objectName="probe_widget" client={realClient()} />);
   await waitFor(() => expect(designerProps).not.toBeNull());

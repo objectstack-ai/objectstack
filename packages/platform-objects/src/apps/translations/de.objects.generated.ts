@@ -44,6 +44,17 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       ban_reason: {
         label: "Sperrgrund"
       },
+      ban_cause: {
+        label: "Sperrursache",
+        help: "Warum die Plattform diesen Benutzer deaktiviert hat, sofern sie es getan hat. KI-Dienstkonto gesperrt: Das Konto wurde gesperrt; der Sperrgrund enthält die dabei angegebenen Worte, falls vorhanden. Verantwortliche Person hat die Organisation verlassen, wurde vom Verzeichnis deaktiviert oder von einem Administrator gesperrt: Das Konto wurde wegen seiner verantwortlichen Person gesperrt. Vom Verzeichnis deaktiviert: Das Verzeichnis der Organisation (SCIM) hat den Benutzer deaktiviert oder gelöscht. Leer bei einer Sperre durch einen Administrator, deren Grund der Sperrgrund ist.",
+        options: {
+          service_account_suspended: "KI-Dienstkonto gesperrt",
+          owner_left: "Verantwortliche Person hat die Organisation verlassen",
+          owner_deactivated: "Verantwortliche Person vom Verzeichnis deaktiviert",
+          owner_banned: "Verantwortliche Person von einem Administrator gesperrt",
+          scim_deactivated: "Vom Verzeichnis deaktiviert"
+        }
+      },
       ban_expires: {
         label: "Sperre läuft ab",
         help: "Wenn gesetzt, wird die Sperre zu diesem Zeitpunkt automatisch aufgehoben."
