@@ -550,9 +550,10 @@ an override naming at least one searchable field there still has its other names
 ### Searching by a related record's title — mirror the value
 
 `search` scans **the queried object's own columns**. A dotted path
-(`project_id.name`) is not a search target — unlike `fields` / `sort` / `filters`,
-the search axis does not resolve traversal, and a dotted entry is refused, not
-silently dropped:
+(`project_id.name`) is not a search target, nor an entry of `fields` or `orderBy`:
+the data API refuses it in all three, and never drops it silently. Only a filter reaches
+a related record, in its nested form (`where: { project_id: { name: 'Apollo' } }`).
+The refusal of a search target reads:
 
 ```text
 Unknown field 'project_id.name' on object 'task'. '$searchFields' narrows which

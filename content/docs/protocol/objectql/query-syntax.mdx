@@ -1370,8 +1370,9 @@ expansion ignores them.
 
 Search targets are **this object's own columns**. A dotted path is not one of
 them: `searchFields: ['project_id.name']` is refused at the ingress rather than
-dropped, because the search axis does not resolve traversal the way `fields`,
-`sort` and `filters` do:
+dropped, and so is a dotted entry of `fields` or `orderBy`.
+Only a filter reaches a related record, in its nested form
+(`where: { project_id: { name: 'Apollo' } }`). The refusal reads:
 
 ```text
 Unknown field 'project_id.name' on object 'task'. '$searchFields' narrows which
