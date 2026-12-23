@@ -35,7 +35,8 @@
  * A set the context ADDRESSES came from the person's grants, and it brings a
  * depth through the posts the person holds when the run goes on: the run's
  * stored posts are dropped then (`resumed-run-posts.ts`,
- * `@objectstack/service-automation`) and read again here. A set whose
+ * `@objectstack/service-automation`) and read again here, once, afresh, each
+ * time the run goes on. A set whose
  * assignment has ended is held through no post: it brings no depth, of any
  * width, and no write grant to another post. The permission bits of the run's
  * sets are not read again. A context that carries set NAMES
@@ -257,9 +258,11 @@ export interface RecordDepthHost {
 /**
  * The person's grants, read again for a context whose producer did not state
  * the posts its sets are held through: once per address list the context
- * carries, which every operation of one resumed run segment shares, and once
- * per context object where it carries none. The failure is kept too. `null`
- * when they could not be read.
+ * carries, and once per context object where it carries none. The operations of
+ * one resumed run segment share a list, and each segment is handed a list of
+ * its own (`withoutStoredPosts`, `@objectstack/service-automation`), so no read
+ * outlives the segment it was made for. The failure is kept too. `null` when
+ * they could not be read.
  */
 const rereadHoldings = new WeakMap<object, { readonly of: string; readonly read: Promise<readonly HeldAddress[] | null> }>();
 

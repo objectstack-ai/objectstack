@@ -963,9 +963,11 @@ export interface HierarchyScopeContext {
    * from the posts read when the caller was resolved, and, for a flow run that
    * goes on after a wait, from the posts read again then, never from the ones
    * the run was stored with. A run stored with the names of its permission sets
-   * and no addresses does not say which of them an assignment brought: such a
-   * set stays a post without a unit. A resolver is not asked to judge it, and could
-   * not: another post may be anchored to the same unit. What the RESOLVER owes
+   * and no addresses does not say which of them the caller's grants brought, so
+   * a set those grants do not explain counts as one a caller named, a post
+   * without a unit, also after its assignment ended. A resolver is not asked to
+   * judge which assignments have ended, and could not: another post may be
+   * anchored to the same unit. What the RESOLVER owes
    * is the anchor at the moment of its own call, as the first item below states.
    *
    *  - A `unit` / `unit_and_below` leg with `units` answers the members

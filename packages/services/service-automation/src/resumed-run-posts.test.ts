@@ -3,8 +3,9 @@
 /**
  * [ADR-0090 Addendum] A run that goes on after a pause keeps its permission
  * sets, by name and address, and states no posts for them: the ones held now
- * are read by the security plugin. The real stack is in the dogfood suite
- * (`record-depth-resumed-run.dogfood.test.ts`).
+ * are read by the security plugin, once for each time the run goes on. The real
+ * security plugin is in `resumed-run-posts.integration.test.ts`, the real stack
+ * over a restart in the dogfood suite (`record-depth-resumed-run.dogfood.test.ts`).
  */
 
 import { describe, expect, it } from 'vitest';
@@ -29,18 +30,30 @@ describe('withoutStoredPosts', () => {
     expect(runPermissionSetAddresses(parked)![0]).toEqual({ ...LEAD, posts: [post] });
   });
 
-  it('answers a segment as it is when it states no posts, carries no addresses, or had its own resolved', () => {
-    const unposted = parkedWith([LEAD]);
-    expect(withoutStoredPosts(unposted, unposted)).toBe(unposted);
+  it('hands the segment an address list of its own, also when it states no posts or is empty', () => {
+    for (const addresses of [[LEAD], []]) {
+      const parked = parkedWith(addresses);
+      const segment = withoutStoredPosts(parked, parked);
+      expect(segment).toEqual(parked);
+      expect(runPermissionSetAddresses(segment)).not.toBe(runPermissionSetAddresses(parked));
+    }
+  });
+
+  it('keeps the posts of addresses resolved for the segment, on a list of its own', () => {
+    const decider = parkedWith([{ ...LEAD, posts: [post] }]);
+    const segment = withoutStoredPosts(decider, parkedWith([{ ...LEAD, posts: [post] }]));
+    expect(segment).toEqual(decider);
+    expect(runPermissionSetAddresses(segment)).not.toBe(runPermissionSetAddresses(decider));
+  });
+
+  it('answers a segment that carries no addresses as it is', () => {
     const named = parkedWith(undefined);
     expect(withoutStoredPosts(named, named)).toBe(named);
-    const decider = parkedWith([{ ...LEAD, posts: [post] }]);
-    expect(withoutStoredPosts(decider, parkedWith([{ ...LEAD, posts: [post] }]))).toBe(decider);
   });
 });
 
-describe('a run, before and after its pause', () => {
-  it('states the posts it was started with, then none, and one address list for the whole segment', async () => {
+describe('a run, before and after each pause', () => {
+  it('states the posts it was started with, then none, and one address list for each segment', async () => {
     const logger: any = { info() {}, warn() {}, error() {}, debug() {}, child: () => logger };
     const engine = new AutomationEngine(logger);
     const seen: unknown[] = [];
@@ -53,14 +66,18 @@ describe('a run, before and after its pause', () => {
       name: 'waits', label: 'Waits', type: 'autolaunched',
       nodes: [
         { id: 'start', type: 'start', label: 'Start' }, { id: 'before', type: 'look', label: 'Before' }, { id: 'hold', type: 'hold', label: 'Hold' },
-        { id: 'after', type: 'look', label: 'After' }, { id: 'last', type: 'look', label: 'Last' }, { id: 'end', type: 'end', label: 'End' },
+        { id: 'after', type: 'look', label: 'After' }, { id: 'last', type: 'look', label: 'Last' },
+        { id: 'again', type: 'hold', label: 'Again' }, { id: 'later', type: 'look', label: 'Later' }, { id: 'end', type: 'end', label: 'End' },
       ],
-      edges: ['start', 'before', 'hold', 'after', 'last'].map((source, i, ids) => ({ id: `e${i}`, source, target: ids[i + 1] ?? 'end' })),
+      edges: ['start', 'before', 'hold', 'after', 'last', 'again', 'later'].map((source, i, ids) => ({ id: `e${i}`, source, target: ids[i + 1] ?? 'end' })),
     } as never);
     const started = await engine.execute('waits', { ...parkedWith([{ ...LEAD, posts: [post] }]), event: 'manual' });
     expect(started.status).toBe('paused');
+    // No store: the run waits in memory both times.
+    expect((await engine.resume(started.runId!)).status).toBe('paused');
     expect((await engine.resume(started.runId!)).success).toBe(true);
-    expect(seen).toEqual([[{ ...LEAD, posts: [post] }], [LEAD], [LEAD]]);
-    expect(seen[2]).toBe(seen[1]);
+    expect(seen).toEqual([[{ ...LEAD, posts: [post] }], [LEAD], [LEAD], [LEAD]]);
+    expect(seen[2], 'one list for the operations of one segment').toBe(seen[1]);
+    expect(seen[3], 'another for the next segment').not.toBe(seen[2]);
   });
 });
