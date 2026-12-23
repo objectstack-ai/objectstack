@@ -34,7 +34,7 @@ describe('findTakenIdentifier — scoped to one package (objectstack#39998)', ()
 describe('findTakenIdentifier — one member of a bundle (objectstack#43566)', () => {
   const ask = (rows: unknown[], drafts: unknown[], member?: string) =>
     findTakenIdentifier({ list: async () => rows, listDrafts: async () => drafts } as never, 'email_template', 'shipped', 'en', {
-      bundle: { field: 'locale', ...(member ? { member } : {}) },
+      bundle: { memberField: 'locale', ...(member ? { member } : {}) },
     });
   const zh = { name: 'shipped', label: 'Chinese', locale: 'zh-CN' };
   const bare = { name: 'shipped', label: 'Bare' };

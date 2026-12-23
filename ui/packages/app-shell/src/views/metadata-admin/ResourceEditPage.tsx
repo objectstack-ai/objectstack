@@ -2407,7 +2407,7 @@ function MetadataResourceEditPageImpl({
       const savedMemberScope = savedMember ? { member: savedMember } : {};
       const takenScope = {
         ...(activePackage ? { packageId: activePackage } : {}),
-        ...(memberField ? { bundle: { field: memberField, ...savedMemberScope } } : {}),
+        ...(memberField ? { bundle: { memberField, ...savedMemberScope } } : {}),
       };
       if (createMode) {
         const taken = await findTakenIdentifier(client, type, savedName, locale, takenScope);

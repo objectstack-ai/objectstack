@@ -84,7 +84,7 @@ export async function findTakenIdentifier(
   type: string,
   name: string,
   locale: string,
-  options: { packageId?: string; bundle?: { field: string; member?: string } } = {},
+  options: { packageId?: string; bundle?: { memberField: string; member?: string } } = {},
 ): Promise<{ name: string; label: string } | null> {
   const scope = options.packageId ? { packageId: options.packageId } : {};
   const [published, drafts] = await Promise.all([
@@ -93,7 +93,7 @@ export async function findTakenIdentifier(
   ]);
   const { bundle } = options;
   const publishedRow = (published ?? []).find(
-    (row) => row?.name === name && (!bundle || bundleMemberOf(row, bundle.field) === bundle.member),
+    (row) => row?.name === name && (!bundle || bundleMemberOf(row, bundle.memberField) === bundle.member),
   );
   const draftRow = (drafts ?? []).find((row) => row?.name === name && (!bundle || row.member === bundle.member));
   if (!publishedRow && !draftRow) return null;
