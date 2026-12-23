@@ -99,6 +99,9 @@ const ZH_KEY = slot('email_template', 'welcome', 'zh-CN');
 const ofOp = (op: string) => srv.calls.filter((c) => c.op === op);
 
 beforeAll(() => registerDefaultMetadataSchemas());
+// What the translation table reads beside the item; up for the whole file.
+vi.stubGlobal('fetch', vi.fn(async () => new Response('[]', { status: 200, headers: { 'content-type': 'application/json' } })));
+
 beforeEach(() => {
   for (const map of [srv.live, srv.drafts, srv.liveVersion]) map.clear();
   srv.calls.length = 0;

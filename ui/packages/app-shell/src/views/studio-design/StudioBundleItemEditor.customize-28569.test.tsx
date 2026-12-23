@@ -127,6 +127,15 @@ const mockClient = vi.hoisted(() => ({
       { seq: 1, op: 'create', version: 1, actor: 'ada' },
     ],
   })),
+  publish: vi.fn(async (type: string, name: string, opts: Record<string, unknown> = {}) => {
+    const key = slot(type, name, opts.member as string | undefined);
+    const pkg = String(opts.packageId ?? '');
+    const draft = srv.drafts.get(pkg)?.get(key);
+    if (!draft) throw Object.assign(new Error('No draft'), { status: 404, code: 'NO_DRAFT' });
+    at(srv.rows, pkg).set(key, draft);
+    srv.drafts.get(pkg)?.delete(key);
+    return { success: true, version: 'p1' };
+  }),
   reset: vi.fn(async (type: string, name: string, opts: Record<string, unknown> = {}) => {
     srv.resets.push({ type, name, opts: clone(opts) });
     const map = opts.state === 'draft' ? srv.drafts : srv.rows;
@@ -505,6 +514,26 @@ describe('Customize a read-only base’s email template, one locale (objectstack
     const pairDraftReads = srv.reads.filter((r) => r.op === 'getDraft' && r.opts.packageId === PAIR);
     expect(pairDraftReads.length).toBeGreaterThan(0);
     expect(pairDraftReads.every((r) => r.opts.member === 'zh-CN')).toBe(true);
+  });
+
+  it('objectstack#43644 — Publish on the page makes the pair’s draft of that locale live, the base untouched', async () => {
+    mount({ type: 'email_template', name: 'welcome', member: 'zh-CN' });
+    await field('Subject');
+    await customize();
+    fireEvent.change(await field('Subject'), { target: { value: '欢迎加入' } });
+    fireEvent.click(await screen.findByTestId('studio-item-draft-publish', undefined, { timeout: 5000 }));
+    await waitFor(() => expect(screen.queryByTestId('studio-item-draft')).toBeNull());
+    expect(mockClient.publish).toHaveBeenCalledTimes(1);
+    expect(mockClient.publish).toHaveBeenCalledWith('email_template', 'welcome', {
+      packageId: PAIR,
+      member: 'zh-CN',
+      draftVersion: 'v1',
+      ifNoneMatch: '*',
+    });
+    expect(srv.rows.get(PAIR)?.get(slot('email_template', 'welcome', 'zh-CN'))).toMatchObject({ subject: '欢迎加入' });
+    expect(srv.rows.get(BASE)?.get(slot('email_template', 'welcome', 'zh-CN'))).toEqual(WELCOME_ZH);
+    // The customized version stays open to edit.
+    expect(await field('Subject')).not.toHaveAttribute('readonly');
   });
 
   it('the other locale of the same template is untouched: no badge, the base’s version, nothing written', async () => {

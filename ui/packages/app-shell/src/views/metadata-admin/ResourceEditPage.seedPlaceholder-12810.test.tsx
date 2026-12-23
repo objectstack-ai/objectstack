@@ -73,6 +73,15 @@ vi.mock('./useMetadata', async (importOriginal) => {
           schema: DATASET_JSON_SCHEMA,
           createSeed: getMetadataCreateSeed('dataset'),
         },
+        {
+          type: 'email_template',
+          label: 'Email Template',
+          domain: 'system',
+          allowEnvironmentOverlay: true,
+          allowRuntimeCreate: true,
+          schema: EMAIL_JSON_SCHEMA,
+          createSeed: getMetadataCreateSeed('email_template'),
+        },
       ],
     }),
   };
@@ -84,6 +93,10 @@ import { registerBuiltinPreviews } from './previews';
 import { registerBuiltinInspectors } from './inspectors';
 
 const DATASET_JSON_SCHEMA = z.toJSONSchema(getMetadataTypeSchema('dataset') as z.ZodType, {
+  io: 'input',
+  unrepresentable: 'any',
+}) as Record<string, unknown>;
+const EMAIL_JSON_SCHEMA = z.toJSONSchema(getMetadataTypeSchema('email_template') as z.ZodType, {
   io: 'input',
   unrepresentable: 'any',
 }) as Record<string, unknown>;
@@ -157,5 +170,35 @@ describe('dataset create with no base object (objectui#12810)', () => {
     expect(body.object).toBe('crm_account');
     expect(body.label).toBe('Probe Ds');
     expect(JSON.stringify(body)).not.toContain(PLACEHOLDER);
+  });
+});
+
+/**
+ * objectstack#43644 — the seed's stand-in mail texts are never saved: the form
+ * starts them empty, and a Save with them untouched names both and sends nothing.
+ */
+describe('email template create with untouched texts (objectstack#43644)', () => {
+  async function openNewTemplate() {
+    render(
+      <MemoryRouter initialEntries={['/metadata/email_template/new']}>
+        <Routes>
+          <Route path="/metadata/email_template/new" element={<MetadataResourceEditPage type="email_template" name="" createMode />} />
+          <Route path="/metadata/email_template/:name" element={<div data-testid="landed" />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    const label = await screen.findByRole('textbox', { name: 'Label' }, { timeout: 8000 });
+    fireEvent.change(label, { target: { value: 'Order shipped' } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Name' }), { target: { value: 'orders.shipped' } });
+  }
+
+  it('starts both texts empty, and Save is refused naming the two fields', async () => {
+    await openNewTemplate();
+    expect(screen.getByRole('textbox', { name: 'Subject' })).toHaveValue('');
+    fireEvent.click(saveButton());
+    const alert = await screen.findByText(/before saving: a new item is never saved with the placeholder/, {}, { timeout: 8000 });
+    expect(alert.textContent).toMatch(/“subject”, “bodyHtml”/);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(server.puts).toEqual([]);
   });
 });
