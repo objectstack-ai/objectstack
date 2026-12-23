@@ -94,28 +94,34 @@ export function readOnlyLineOf(reason: StudioAccessReadOnly, c: StudioAccessC): 
   return null;
 }
 
-/** Whether the listed package was declared in code (`source: 'code'`); `false` while unread or unknown. */
-function useDeclaredInCode(packageId: string): boolean {
-  const [code, setCode] = React.useState(false);
+/**
+ * Whether the listed package was declared in code (`source: 'code'`); `false`
+ * while unread or unknown. objectstack#43261 — asked of a read-only package
+ * alone: `source` is on the full package list only, and a writable package
+ * draws no line that needs it, so it downloads none.
+ */
+function useDeclaredInCode(packageId: string, readOnly: boolean): boolean {
+  const [codePackage, setCodePackage] = React.useState<string | null>(null);
   React.useEffect(() => {
+    if (!readOnly) return undefined;
     let cancelled = false;
     fetchListedPackageManifests().then(
       (listed) => {
-        if (!cancelled) setCode(listed.get(packageId)?.source === 'code');
+        if (!cancelled) setCodePackage(listed.get(packageId)?.source === 'code' ? packageId : null);
       },
       () => undefined,
     );
     return () => {
       cancelled = true;
     };
-  }, [packageId]);
-  return code;
+  }, [packageId, readOnly]);
+  return codePackage === packageId;
 }
 
 /** Why the open package's Access pages offer no write, or `null` when they do. */
 export function useStudioAccessReadOnly(packageId: string, readOnly: boolean): StudioAccessReadOnly {
   const canAuthor = useCanAuthorMetadata();
-  const declaredInCode = useDeclaredInCode(packageId);
+  const declaredInCode = useDeclaredInCode(packageId, readOnly);
   return readOnly ? (declaredInCode ? 'code' : 'installed') : canAuthor ? null : 'viewer';
 }
 

@@ -35,6 +35,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import React from 'react';
+// First loads of the source's dynamic imports, paid here at collection (`check:test-source-alias`).
+import '@objectstack/spec/kernel';
 
 vi.mock('@object-ui/plugin-form', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -64,9 +66,8 @@ vi.mock('../../../assistant/assistantBus.js', () => ({ emitMetadataRefresh: vi.f
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 /** The package list the editor reads (id → entry); empty unless a test serves one. */
 const servedPackages = vi.hoisted(() => ({ list: new Map<string, unknown>() }));
-vi.mock('../packages-io.js', async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  fetchListedPackageManifests: async () => servedPackages.list,
+vi.mock('../packageSummaryRead.js', () => ({
+  fetchListedPackageSummaries: async () => servedPackages.list,
 }));
 
 import { FormSchema } from '@objectstack/spec/ui';

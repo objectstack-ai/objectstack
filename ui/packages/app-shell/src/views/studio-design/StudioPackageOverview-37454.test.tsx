@@ -208,7 +208,7 @@ beforeEach(() => {
       const url = new URL(String(input), 'http://localhost');
       const path = url.pathname;
       const method = (init?.method ?? 'GET').toUpperCase();
-      if (path === '/api/v1/packages') return json({ success: true, data: listed });
+      if (path === '/api/v1/packages' || path === '/api/v1/packages/summary') return json({ success: true, data: listed });
       // objectstack#41133 — the detail door: the listed row with the disable
       // door's verdict beside it (`true` for a writable package). The ⋯ menu
       // draws Disable, Enable and Delete from this answer.

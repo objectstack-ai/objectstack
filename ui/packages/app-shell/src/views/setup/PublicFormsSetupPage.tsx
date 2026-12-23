@@ -74,7 +74,8 @@ import {
   type PublicFormRow,
 } from './publicForms.js';
 import { addressHolderShownName } from '../studio-design/publicForm/publicFormDesign.js';
-import { fetchListedPackageManifests, type ListedPackageManifest } from '../studio-design/packages-io.js';
+import type { ListedPackageSummary } from '../studio-design/packages-io.js';
+import { fetchListedPackageSummaries } from '../studio-design/packageSummaryRead.js';
 
 /**
  * The recipe that routes a submission to an owner and tells them: an assignment
@@ -126,7 +127,7 @@ function addressTakenText(t: Translate, row: PublicFormRow, read: HolderRead | n
 /** The holder of an address, with the package list its package's display name is read from (`null`: unreadable). */
 interface HolderRead {
   holder: PublicAddressHolder;
-  packageNames: ReadonlyMap<string, ListedPackageManifest> | null;
+  packageNames: ReadonlyMap<string, ListedPackageSummary> | null;
 }
 
 /** What each row's 提交后 line is read from, or `null` when it could not be read. */
@@ -310,7 +311,7 @@ function PublicFormsSetupBody() {
     const holder = refusedAddressHolderOf(err, read.kind === 'ready' ? read.rows : []);
     if (!holder) return null;
     // Only a holder sharing the row's title is named with its package.
-    const packageNames = holder.title === row.title ? await fetchListedPackageManifests().catch(() => null) : null;
+    const packageNames = holder.title === row.title ? await fetchListedPackageSummaries().catch(() => null) : null;
     return { holder, packageNames };
   };
 

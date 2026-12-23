@@ -22,6 +22,8 @@ import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+// First loads of the source's dynamic imports, paid here at collection (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
 
 const session = vi.hoisted(() => ({ view: true as boolean, walled: false as boolean }));
 vi.mock('@object-ui/i18n', async (importOriginal) => ({
@@ -88,15 +90,17 @@ vi.mock('../metadata-admin/useMetadata', async (importOriginal) => ({
 }));
 vi.mock('../studio-design/packages-io', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  fetchListedPackageManifests: async () =>
-    new Map([
-      ['app.hotcrm', { id: 'app.hotcrm', name: 'HotCRM', writable: false, manifest: {} }],
-      ['com.marketing', { id: 'com.marketing', name: 'Marketing', writable: false, manifest: {} }],
-    ]),
   ensureCustomizationPackage: async (base: string) => {
     written.push(['ensure', base]);
     return { basePackageId: base, packageId: 'app.hotcrm.custom', namespace: 'crm_custom', created: true, writable: true };
   },
+}));
+vi.mock('../studio-design/packageSummaryRead', () => ({
+  fetchListedPackageSummaries: async () =>
+    new Map([
+      ['app.hotcrm', { id: 'app.hotcrm', name: 'HotCRM', writable: false, manifest: {} }],
+      ['com.marketing', { id: 'com.marketing', name: 'Marketing', writable: false, manifest: {} }],
+    ]),
 }));
 
 import { useRecordTabsConfig } from '../RecordTabsConfig';

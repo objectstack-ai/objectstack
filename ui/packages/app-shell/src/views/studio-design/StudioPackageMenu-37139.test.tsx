@@ -232,7 +232,7 @@ beforeEach(() => {
         return json({ success: true, data: {} });
       }
       srv.reads.push(path);
-      if (path === '/api/v1/packages') return json(packageList());
+      if (path === '/api/v1/packages' || path === '/api/v1/packages/summary') return json(packageList());
       if (packageId && door === '') {
         const row = ROWS.find((r) => r.manifest.id === packageId);
         const verdicts = srv.verdicts[packageId];
