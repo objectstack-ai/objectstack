@@ -2556,6 +2556,17 @@ const ru = {
         sms: "Приглашение по SMS",
         temporary: "Одноразовый пароль",
       },
+      notSavedTitle: "Импортировано, но часть строки не сохранена",
+      notSaved: {
+        fields: "Поля",
+        positions: "Должности",
+        manager: "Руководитель",
+        notAllowed: "вы не можете это изменить",
+        duplicate: "значение уже используется",
+        notFound: "не найдено",
+        unreadable: "не удалось прочитать ячейку",
+      },
+      ignoredTitle: "Столбцы, которые импорт не сохранил, и число строк со значением",
     },
     ai: {
       pendingDrafts: {
@@ -2829,6 +2840,7 @@ const ru = {
       },
     },
     initializing: "Открытие консоли…",
+    wakingEnvironment: "Среда пробуждается… Первое открытие может занять около полуминуты.",
     skipToContent: "Перейти к содержимому",
     breadcrumb: {
       system: "Система",
@@ -2990,6 +3002,10 @@ const ru = {
     error: {
       connectionFailed: "Не удаётся подключиться к серверу",
       checkServer: "Проверьте сетевое подключение или работает ли бэкенд.",
+      notAnswering: "Время ожидания: {{seconds}} с. Среда по-прежнему не отвечает.",
+      notAnsweringStatus: "Время ожидания: {{seconds}} с. Среда по-прежнему не отвечает (HTTP {{status}}).",
+      refusedStatus: "Сервер отклонил запрос (HTTP {{status}}).",
+      unreadable: "Не удалось прочитать ответ сервера.",
     },
     actions: {
       retry: "Повторить",
@@ -5250,6 +5266,7 @@ const ru = {
       dataset: 'Набор данных',
       metrics: 'Метрики',
       noAddedFilter: 'Без фильтров сверх определения набора данных',
+      nonMetricReading: 'Не по определённой метрике',
     },
     recordCitations: {
       title: 'Цитаты из записей',

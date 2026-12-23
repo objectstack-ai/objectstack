@@ -140,7 +140,7 @@ const readSites: Array<{ file: string; text: string; why: string }> = [
   },
   {
     file: 'packages/fields/src/widgets/LookupField.tsx',
-    text: 'const option = { value: val, label: String(label), description, ...record };',
+    text: 'const option: LookupOption = { description, ...record, value: val, label: String(label) };',
     why: 'recordToOption emits the same key for fetched records',
   },
 ];

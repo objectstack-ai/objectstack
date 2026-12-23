@@ -248,6 +248,76 @@ process.stderr.on('error', function objectstackStderrErrorIsNotFatal() {
   // Nothing to report, and nowhere left to report it.
 });
 
+/**
+ * How long a reader may take NOTHING before a failing command stops waiting for
+ * it. 10 s is the bound a zero-exit command already has here (`flush()`'s
+ * default), counted from the last progress rather than from the start, so a
+ * reader that is slow but alive is never cut off.
+ */
+const DRAIN_STALL_MS = 10_000;
+const DRAIN_POLL_MS = 50;
+
+/** Resolve once `stream` has handed over what was written so far, or its reader has stalled or gone. */
+function drained(stream) {
+  // Empty is the usual case: a terminal and a file are written synchronously.
+  if (!stream.writableLength) return Promise.resolve();
+  return new Promise((resolve) => {
+    // `writableLength` moves only when a WHOLE chunk is done, so one large
+    // `console.log` at a slow reader would look like a stall. libuv's own queue
+    // shrinks with every partial write.
+    const pending = () => stream.writableLength + (stream._handle?.writeQueueSize ?? 0);
+    let last = pending();
+    // Counted in samples, not clock time: a process that was itself suspended
+    // or starved must not blame the reader for the gap.
+    let idleSamples = 0;
+    const finish = () => {
+      clearInterval(poll);
+      resolve();
+    };
+    const poll = setInterval(() => {
+      const now = pending();
+      idleSamples = now < last ? 0 : idleSamples + 1;
+      last = now;
+      if (idleSamples * DRAIN_POLL_MS >= DRAIN_STALL_MS) finish();
+    }, DRAIN_POLL_MS);
+    // Called after everything queued ahead of it, and called with an error when
+    // the pipe is closed, which is what ends `| head -1` promptly.
+    stream.write('', finish);
+  });
+}
+
+/**
+ * oclif's `handle()`, with stdout and stderr delivered before the process ends.
+ *
+ * `handle()` ends in `process.exit()`, and a write to a pipe is asynchronous, so
+ * whatever the pipe had not taken yet was dropped: a long report from a command
+ * that failed lost its end, with nothing saying so. Every failure that reaches
+ * this file ends there (`this.exit(1)`, `this.error()`, any thrown error).
+ *
+ * The exit is held back rather than drained for in advance, because `handle()`
+ * writes too (the error, the usage dump) and exits right on top of it.
+ * ⛔ A `process.exit()` called inside a command does not come through here and
+ * still drops what is queued: such a command awaits its own write (`emitText` /
+ * `emitJson` in `src/utils/format.ts`) or throws `this.exit(n)`.
+ */
+async function handleAndDeliver(error) {
+  // Ctrl-C at a prompt: `handle()` relies on this exit not returning, and there
+  // is nothing to wait for.
+  if (error?.message === 'SIGINT') return handle(error);
+  const exit = process.exit;
+  let code;
+  process.exit = (status) => {
+    code ??= status;
+  };
+  try {
+    await handle(error);
+  } finally {
+    process.exit = exit;
+  }
+  await Promise.all([drained(process.stdout), drained(process.stderr)]);
+  process.exit(code ?? 1);
+}
+
 await run(process.argv.slice(2), import.meta.url)
   .then(async (result) => {
     flush();
@@ -255,5 +325,5 @@ await run(process.argv.slice(2), import.meta.url)
   })
   .catch(async (error) => {
     await announceInvocationFailure(error);
-    return handle(error);
+    return handleAndDeliver(error);
   });

@@ -20,6 +20,9 @@
  */
 
 // Paid at collection, not inside a case's clock (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 import '@objectstack/lint';
 import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
@@ -43,9 +46,7 @@ const CLIENT = {
       return APPS.byPackage.get(options?.packageId ?? '') ?? [{ name: 'crm_app_one', label: 'One app' }];
     }
     if (EMPTY_TYPES.has(type)) return [];
-    return type === 'package'
-      ? [{ manifest: { id: BASE, name: 'HotCRM', scope: 'installed' } }]
-      : [{ name: `crm_${type}_one`, label: `One ${type}`, _packageId: BASE }];
+    return [{ name: `crm_${type}_one`, label: `One ${type}`, _packageId: BASE }];
   },
 };
 const entry = (type: string, domain: string) => ({ type, label: type, domain, allowEnvironmentOverlay: false, allowRuntimeCreate: true });
@@ -56,6 +57,11 @@ const ENTRIES = [
   entry('dashboard', 'ui'),
   entry('report', 'ui'),
 ];
+
+/** The package summary the page takes its scope from (objectstack#43259). */
+vi.mock('../studio-design/packageSummaryRead', () => ({
+  fetchPackageSummaries: async () => [{ id: BASE, name: 'HotCRM', writable: true, namespace: null }],
+}));
 
 vi.mock('./useMetadata', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
