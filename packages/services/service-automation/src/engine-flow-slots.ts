@@ -45,11 +45,6 @@ import type { RunModule } from './engine-run.js';
 import type { EnablementModule } from './engine-enablement.js';
 import type { FlowCatalogModule } from './engine-flow-catalog.js';
 
-/** The package a resolution answers with, or `undefined` for every other answer. */
-function packageHolderOf(resolution: PackageScopedResolution | undefined): string | undefined {
-    return resolution?.status === 'resolved' && resolution.holder.kind === 'package' ? resolution.holder.packageId : undefined;
-}
-
 export class FlowSlotsModule {
     /**
      * [ADR-0150 D4, #31696] Which `(package, name)` slot each key of
@@ -852,43 +847,6 @@ export class FlowSlotsModule {
         return this.armedFlowPackage(caller) ?? null;
     }
 
-    /**
-     * [ADR-0150 D3] The package to record beside a name the run of `context`
-     * hands on to be resolved LATER, outside the run, or `null` to record none:
-     * the `notify` step's email template, which the delivery resolves.
-     *
-     * A flow a package ships answers its shipper ({@link flowCallerPackage}).
-     * A flow a package STORES (made in Studio, no loader ships it) is asked by
-     * the rule its `subflow` call follows: the name keeps the meaning it has
-     * for a caller with no package, and only where THAT is refused is it the
-     * package's. `resolve` answers the name for a caller package (`null`: no
-     * package). So the stored package is recorded
-     *
-     * - where `resolve(null)` is a refusal: two packages hold the name;
-     * - where both callers mean one package's item, so recording it changes
-     *   nothing now, and keeps the name's meaning when a second package comes
-     *   to hold it before the delivery (a copy made while the send is queued).
-     *
-     * Everywhere else none is recorded: a name only a package outside the
-     * stored package's dependencies holds, or the environment authored, keeps
-     * resolving as it did. A flow of no package and an environment override of
-     * a packaged flow record none, whatever `resolve` answers. Read-only.
-     */
-    deferredNameCallerPackage(
-        context: AutomationContext | undefined,
-        resolve: (callerPackageId: string | null) => PackageScopedResolution | undefined,
-    ): string | null {
-        const shipper = this.flowCallerPackage(context);
-        if (shipper !== null) return shipper;
-        const caller = this.flowKeyOfRun(context);
-        const stored = caller === undefined ? null : this.storedFlowPackage(caller);
-        if (stored === null) return null;
-        const bare = resolve(null);
-        if (bare?.status === 'refused') return stored;
-        const own = resolve(stored);
-        return packageHolderOf(bare) !== undefined && packageHolderOf(bare) === packageHolderOf(own) ? stored : null;
-    }
-
     /** The body of `AutomationEngine#armedFlowPackage`; the method's docblock there is its contract. */
     armedFlowPackage(name: string): string | undefined {
         const armed = this.flows.get(name);
@@ -928,4 +886,66 @@ export class FlowSlotsModule {
         if (answer?.status === 'refused') return { packageId: this.armedFlowPackage(name) ?? null, claimBare: false };
         return { packageId: answer?.status === 'resolved' && answer.holder.kind === 'package' ? answer.holder.packageId : null, claimBare: true };
     }
+}
+
+/** What {@link deferredNameCallerPackage} reads of an engine: its slots, and the slot key a run's flow is filed under. */
+interface BoundFlowSlots {
+    readonly slots: FlowSlotsModule;
+    readonly flowKeyOfRun: FlowCatalogModule['flowKeyOfRun'];
+}
+
+const slotsByEngine = new WeakMap<object, BoundFlowSlots>();
+
+/** Record what {@link deferredNameCallerPackage} reads of an engine; called by the engine's constructor. */
+export function bindFlowSlots(engine: object, slots: FlowSlotsModule, flowKeyOfRun: FlowCatalogModule['flowKeyOfRun']): void {
+    slotsByEngine.set(engine, { slots, flowKeyOfRun });
+}
+
+/** The package a resolution answers with, or `undefined` for every other answer. */
+function packageHolderOf(resolution: PackageScopedResolution | undefined): string | undefined {
+    return resolution?.status === 'resolved' && resolution.holder.kind === 'package' ? resolution.holder.packageId : undefined;
+}
+
+/**
+ * [ADR-0150 D3] The package to record beside a name the run of `context`
+ * hands on to be resolved LATER, outside the run, or `null` to record none:
+ * the `notify` step's email template, which the delivery resolves.
+ *
+ * A flow a package ships answers its shipper ({@link FlowSlotsModule.flowCallerPackage}).
+ * A flow a package STORES (made in Studio, no loader ships it) is asked by
+ * the rule its `subflow` call follows: the name keeps the meaning it has
+ * for a caller with no package, and only where THAT is refused is it the
+ * package's. `resolve` answers the name for a caller package (`null`: no
+ * package). So the stored package is recorded
+ *
+ * - where `resolve(null)` is a refusal: two packages hold the name;
+ * - where both callers mean one package's item, so recording it changes
+ *   nothing now, and keeps the name's meaning when a second package comes
+ *   to hold it before the delivery (a copy made while the send is queued).
+ *
+ * Everywhere else none is recorded: a name only a package outside the
+ * stored package's dependencies holds, or the environment authored, keeps
+ * resolving as it did. A flow of no package and an environment override of
+ * a packaged flow record none, whatever `resolve` answers. Read-only.
+ *
+ * A function of this internal module, for this package's own nodes, rather than
+ * a member of the published `AutomationEngine`; the engine binds what it reads
+ * ({@link bindFlowSlots}), like `shareAdvancingRuns` (./advancing-run-registry.ts).
+ */
+export function deferredNameCallerPackage(
+    engine: object,
+    context: AutomationContext | undefined,
+    resolve: (callerPackageId: string | null) => PackageScopedResolution | undefined,
+): string | null {
+    const bound = slotsByEngine.get(engine);
+    if (!bound) throw new Error('deferredNameCallerPackage: not an AutomationEngine');
+    const shipper = bound.slots.flowCallerPackage(context);
+    if (shipper !== null) return shipper;
+    const caller = bound.flowKeyOfRun(context);
+    const stored = caller === undefined ? null : bound.slots.storedFlowPackage(caller);
+    if (stored === null) return null;
+    const bare = resolve(null);
+    if (bare?.status === 'refused') return stored;
+    const own = resolve(stored);
+    return packageHolderOf(bare) !== undefined && packageHolderOf(bare) === packageHolderOf(own) ? stored : null;
 }

@@ -199,7 +199,7 @@ import {
 } from './engine-registration.js';
 
 // [#38905 item 9] The flow slots own their state; the engine delegates to them.
-import { FlowSlotsModule } from './engine-flow-slots.js';
+import { FlowSlotsModule, bindFlowSlots } from './engine-flow-slots.js';
 // [#38905 item 1] The connector doors own their state; the engine delegates to them.
 import { ConnectorDoorsModule } from './engine-connector-doors.js';
 // [#38905 item 2] The dispatch claims own their state; the engine delegates to them.
@@ -352,6 +352,7 @@ export class AutomationEngine implements IAutomationService {
             (...a) => this.run.rekeyFlow(...a),
             (...a) => this.suspension.rekeyFlow(...a),
         );
+        bindFlowSlots(this, this.slots, (...a) => this.catalog.flowKeyOfRun(...a));
         this.evaluation = new FlowEvaluation(
             this.collaborators,
             (...a) => this.flowCallerPackage(...a),
@@ -1765,11 +1766,6 @@ export class AutomationEngine implements IAutomationService {
      */
     flowCallerPackage(context: AutomationContext | undefined): string | null {
         return this.slots.flowCallerPackage(context);
-    }
-
-    /** [ADR-0150 D3] {@link FlowSlotsModule.deferredNameCallerPackage}. @internal for this package's nodes. */
-    deferredNameCallerPackage(context: AutomationContext | undefined, resolve: (callerPackageId: string | null) => PackageScopedResolution | undefined): string | null {
-        return this.slots.deferredNameCallerPackage(context, resolve);
     }
 
     /**

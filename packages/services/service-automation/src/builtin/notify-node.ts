@@ -12,6 +12,7 @@ import type { NotifyConfigParsed, NotifyEmailFieldRecipientParsed } from '@objec
 import { resolvePackageScopedName, type PackageScopedResolution } from '@objectstack/objectql';
 import type { AutomationEngine } from '../engine.js';
 import { packageScopedRegistryOf } from '../connector-package-scope.js';
+import { deferredNameCallerPackage } from '../engine-flow-slots.js';
 import { renderTextSlot, type VariableMap } from './template.js';
 import { parseNodeConfig } from './parse-config.js';
 import { resolveKernelCache } from './kernel-cache.js';
@@ -846,7 +847,7 @@ function resolveStringSlot(
 /**
  * [ADR-0150 D3, #31699] A node's literal `payload` without the key the
  * delivery reads as the template's caller package: only the engine names it
- * (`AutomationEngine.deferredNameCallerPackage`), so an authored key can never resolve
+ * (`deferredNameCallerPackage`, ../engine-flow-slots.ts), so an authored key can never resolve
  * the template from another package.
  */
 function withoutTemplateCallerPackage(payload: unknown): Record<string, unknown> {
@@ -1189,7 +1190,7 @@ export function registerNotifyNode(engine: AutomationEngine, ctx: PluginContext)
             const referencedTemplate = template ?? literalPayloadTemplate(cfg.payload);
             const templateCallerPackageId = referencedTemplate === undefined
                 ? null
-                : engine.deferredNameCallerPackage(context, (callerPackageId) =>
+                : deferredNameCallerPackage(engine, context, (callerPackageId) =>
                     resolveTemplateName(referencedTemplate, callerPackageId));
             const templateData = cfg.templateData
                 ? resolveValueSlotMap(engine, cfg.templateData, variables, 'templateData', context)
