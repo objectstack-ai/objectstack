@@ -1784,7 +1784,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       label: {
         label: "Nom",
-        help: "Le nom de la vue calendrier au moment de la création du lien ; les applications d’agenda l’affichent comme nom du calendrier."
+        help: "Le nom de la vue calendrier dans la langue de la personne à qui appartient ce lien ; les applications d’agenda l’affichent comme nom du calendrier."
       },
       object_name: {
         label: "Objet",

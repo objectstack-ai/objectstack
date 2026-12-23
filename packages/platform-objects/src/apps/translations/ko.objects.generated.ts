@@ -1784,7 +1784,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       label: {
         label: "이름",
-        help: "링크를 만들 때의 캘린더 뷰 이름입니다. 캘린더 앱에는 캘린더 이름으로 표시됩니다."
+        help: "이 링크 주인의 언어로 표시되는 캘린더 뷰 이름입니다. 캘린더 앱에는 캘린더 이름으로 표시됩니다."
       },
       object_name: {
         label: "객체",

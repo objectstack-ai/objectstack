@@ -1784,7 +1784,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       label: {
         label: "Name",
-        help: "Der Name der Kalenderansicht beim Erstellen des Links; Kalender-Apps zeigen ihn als Namen des Kalenders an."
+        help: "Der Name der Kalenderansicht in der Sprache der Person, der dieser Link gehört; Kalender-Apps zeigen ihn als Namen des Kalenders an."
       },
       object_name: {
         label: "Objekt",

@@ -1784,7 +1784,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       label: {
         label: "名前",
-        help: "リンク作成時のカレンダービューの名前。カレンダーアプリではカレンダー名として表示されます。"
+        help: "このリンクの持ち主の言語で表示されるカレンダービューの名前。カレンダーアプリではカレンダー名として表示されます。"
       },
       object_name: {
         label: "オブジェクト",

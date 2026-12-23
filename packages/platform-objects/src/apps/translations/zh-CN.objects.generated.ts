@@ -1784,7 +1784,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       label: {
         label: "名称",
-        help: "创建链接时日历视图的名称；日历应用把它显示为日历名称。"
+        help: "日历视图的名称，按链接所有人的语言显示；日历应用把它显示为日历名称。"
       },
       object_name: {
         label: "对象",
