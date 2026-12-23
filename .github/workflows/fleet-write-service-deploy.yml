@@ -17,9 +17,11 @@ name: Fleet-write service
 #
 # Two more variables decide whether the service writes. ⛔ Setting the first is the
 # maintainer's decision (#43325): `FLEET_WRITE_SERVICE_MODE` in the environment
-# (`record`, also when it is absent, or `write`), and the organization's
+# (`record` or `write`; absent everywhere means `record`), and the organization's
 # `OS_FLEET_APP_ID`. The App key does not pass through here: a person types it in
-# Cloudflare.
+# Cloudflare. ⛔ No variable named `FLEET_WRITE_SERVICE_MODE` in the repository or
+# the organization: GitHub falls back to those when the environment has none, so
+# deleting the environment's could then turn writing on.
 #
 # A missing setting is a RED run that names it, never a skip: a service that
 # quietly stops being deployed answers with old rules.

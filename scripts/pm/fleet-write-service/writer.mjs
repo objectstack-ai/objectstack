@@ -13,7 +13,7 @@
  *              refused payload is not stored and goes to `finished` at once
  *   started    its check run exists and it was still inside its age limit after that; it may write from here on
  *   finished   the outcome is known and not yet on the check run
- *   closed     answered. The payload was deleted when it left `started`
+ *   closed     answered, or let go because GitHub never took the answer. The payload was deleted when it left `started`
  *
  * ## Never twice, and never after "never started"
  *
@@ -281,7 +281,7 @@ export class FleetWriter {
     }
   }
 
-  /** Whether a stroke sent now would be written: the mode, deliveries that arrive, and no back-off longer than a minute. */
+  /** Whether a stroke sent now would be written: the mode, deliveries that arrive, and no back-off longer than a minute. A full minute of comments does not count: it frees within one. */
   canWrite() {
     const at = this.now();
     if (!writes(this.env) || at - Number(this.meta.get('delivery_at') ?? 0) > DELIVERY_FRESH_MS) return false;

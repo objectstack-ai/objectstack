@@ -38,7 +38,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'the bundle: the relay sources themselves, stamped': 8,
   'the comparison: missed, doubled, extra, late, sender, verdict': 10,
   'the comparison: coverage, input and the run list': 8,
-  'Cloudflare: the deploy, its order and its silence, and the records read back': 24,
+  'Cloudflare: the deploy, its order and its silence, and the records read back': 25,
   ...WRITER_BATTERIES,
 });
 const SELF_TEST_BATTERY_FLOOR = 16;
@@ -289,12 +289,15 @@ async function cloudflareBattery(t) {
   const wrong = [await onCloudflare(['deploy'], { env: { ...SETTINGS, FLEET_WRITE_SERVICE_MODE: 'wrote' } }), await onCloudflare(['deploy'], { env: { ...SETTINGS, FLEET_WRITE_SERVICE_MODE: 'write' } })];
   t('an unknown mode, and "write" without the App id, send nothing', wrong.map(({ code, asked }) => [code, asked]), [[3, []], [3, []]]);
   const drains = [];
+  const asks = [];
   const liveService = async (url, init) => {
+    asks.push([new URL(url).host, init.headers.authorization]);
     if (!String(url).endsWith('/drain')) return Response.json({ check_runs: [{ name: STATUS_NAME, app: { slug: ANSWER_APP }, external_id: statusId(true, NOW - 60_000), details_url: 'https://live.test/version' }] });
     drains.push([String(url), JSON.parse(init.body).until > NOW, init.headers['x-hub-signature-256'] === sign(init.body, SETTINGS.OS_FLEET_WEBHOOK_SECRET)]);
     return Response.json({ idle: drains.length === 1 });
   };
-  const drained = await onCloudflare(['deploy'], { fetchImpl: liveService });
+  const drained = await onCloudflare(['deploy'], { env: { ...SETTINGS, GH_TOKEN: 'PLANTED-token' }, fetchImpl: liveService });
+  t('the status is read from GitHub with the token, and the service never gets it', asks, [['api.github.com', 'Bearer PLANTED-token'], ['live.test', undefined]]);
   t('a live service that writes is asked, signed, to finish first, and only then replaced', [drained.code, drained.asked.slice(-3), drains], [0, ['check-runs', 'drain', 'deploy'], [['https://live.test/drain', true, true]]]);
   t('one that is not idle, and one that cannot be reached, are said and deployed over', [(await onCloudflare(['deploy'], { fetchImpl: liveService })).said.includes('NOT idle'), await onCloudflare(['deploy'], { fetchImpl: async () => { throw new Error('unreachable'); } }).then(({ code, said }) => [code, said.includes('was not asked to finish first')])], [true, [0, true]]);
   t('the committed configuration still has every place the deploy fills in', (() => { try { configFor('{}', 'id'); return 'filled'; } catch { return 'refused'; } })(), 'refused');

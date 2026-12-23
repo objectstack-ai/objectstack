@@ -14,8 +14,8 @@
  *     back their retries. Those calls wait for no gap: a stroke makes two of them, around its writes.
  *
  * ⛔ The documented 500 an hour is counted (`contentInHour`) and shown in the status, and holds nothing back. A stroke
- * the service turns away is written by the relay with the same App, so a cap here lowers no total; it would only close
- * the service at the peak, when runners are scarcest (#43325 has the numbers of 2026-12-23).
+ * the service turns away goes to the relay, which writes it with the same App or loses it to the wait for a runner. A
+ * cap here would close the service at the peak, when runners are scarcest (#43325 has the numbers of 2026-12-23).
  *
  * It fills the four calls `execute.mjs` makes into `write-pace.mjs`. A stop holds back the next stroke, never the one in
  * hand: a refused write already ended that one.
