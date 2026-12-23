@@ -337,7 +337,7 @@ const ACTION_BODY = [
   'refusal-reasons-list-literal-judged',
   'publish-refuses-seeds-and-actions-that-save-and-do-not-work',
 ];
-const ACTION_TYPE = ['ui-action-type-ask-ai-retired', 'action-locations-page-parts-retired', 'action-target-browser-time-zone-misspelling-refused', 'cel-list-equality-refused', 'cel-equality-ahead-of-a-mismatch-refused', 'record-site-date-number-ordering-refused', 'timestamp-call-number-field-ordering-refused', 'day-offset-field-refused'];
+const ACTION_TYPE = ['ui-action-type-ask-ai-retired', 'lookup-filter-empty-field-refused', 'action-locations-page-parts-retired', 'action-target-browser-time-zone-misspelling-refused', 'cel-list-equality-refused', 'cel-equality-ahead-of-a-mismatch-refused', 'record-site-date-number-ordering-refused', 'timestamp-call-number-field-ordering-refused', 'day-offset-field-refused'];
 const LIST_VIEW = [
   'navigation-mode-record-open-deprecated',
   'publish-refuses-kanban-gallery-grouping-by-a-dotted-path',
@@ -367,6 +367,7 @@ const FIELD = [
   'lookup-depends-on-param-computed-field-refused',
   'lookup-depends-on-param-computed-field-refused-on-tree',
   'lookup-filter-record-path-structured-refused',
+  'lookup-filter-empty-field-refused',
   'master-detail-related-list-tab-by-default',
   'body-table-currency-total-needs-sum-roll-up',
   'transfer-cascade-never-offered-refused',

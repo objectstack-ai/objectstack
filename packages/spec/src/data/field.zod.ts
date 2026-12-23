@@ -1678,6 +1678,19 @@ function refuseMalformedLookupFilterEntry(
 }
 
 /**
+ * What a `lookupFilters` entry whose `field` is empty or only whitespace meets.
+ * The picker sends the entry's `field` as the filtered column, and the server
+ * refuses a filter on a column the object does not have (400 `INVALID_FIELD`),
+ * so one such entry leaves the picker unable to list anything. Only the blank
+ * name is judged here: whether a written name exists on the referenced object
+ * is lint's to say (`object-field-ref-unknown`). The issue path carries the
+ * holder and the entry's position, so the sentence does not repeat them.
+ */
+const LOOKUP_FILTER_FIELD_BLANK =
+  'This lookup filter names no field: `field` is blank, so every query the record picker sends is refused and nobody can pick a '
+  + 'record. Write the name of the column to filter on, a field of the object the picker lists, or delete the entry.';
+
+/**
  * One `lookupFilters` entry: a column of the CANDIDATE record compared with a
  * value. The one shape both pickers that take one declare it in —
  * `FieldSchema.lookupFilters` and an action param's
@@ -1698,7 +1711,9 @@ export const LookupFilterEntrySchema = lazySchema(() => strictObject({
     values: 'a multi-value filter puts the array in `value` with `operator: \'in\'`',
   },
 }, {
-  field: z.string(),
+  field: z.string().regex(/\S/, LOOKUP_FILTER_FIELD_BLANK).describe(
+    'The column of the candidate record to compare: the name of a field of the object the picker lists. Never blank.',
+  ),
   operator: z.enum(['eq', 'ne', 'gt', 'lt', 'gte', 'lte', 'contains', 'in', 'notIn']),
   value: z.any().describe(
     'The comparand: a literal (an array for `in` / `notIn`), a date placeholder such as `{today}` or a '
