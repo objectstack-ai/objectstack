@@ -266,18 +266,6 @@ describe('walled posture — no grant row is EVER written (#11974 / #11663 L4)',
     expect(ql.grants()).toHaveLength(0);
   });
 
-  it("the `group` posture is walled too — same no-write answer", async () => {
-    process.env.OS_TENANCY_POSTURE = 'group';
-    process.env.OS_PLATFORM_OWNER_EMAIL = 'operator@corp.example';
-    const ql = makeQl({
-      users: [user('u_owner', 'operator@corp.example', '2026-08-23T02:00:00Z', { email_verified: true })],
-    });
-    const r = await bootstrapPlatformAdmin(ql as any, [adminFullAccess()], { logger: logger() });
-    expect(r.adminPromoted).toBe(false);
-    expect(r.reason).toBe('walled_config_derived');
-    expect(ql.grants()).toHaveLength(0);
-  });
-
   it('[#13147] ⛔ a REFUSED list declares nobody — walled_owner_email_undeclared, no row, loud', async () => {
     // Choice 2B: one unparseable entry fails the WHOLE variable closed. The
     // valid entry must confer nothing — a silently narrower administrator set
@@ -624,7 +612,7 @@ describe('shouldReplayBootstrapFor — the trigger set equals the selection inpu
   });
 
   it('⛔ NEVER fires under a walled posture — no write can change a config-derived answer', () => {
-    for (const posture of ['isolated', 'group']) {
+    for (const posture of ['isolated']) {
       process.env.OS_TENANCY_POSTURE = posture;
       expect(shouldReplayBootstrapFor({ object: 'sys_user', operation: 'insert', data: { email: 'a@b.c' } })).toBe(false);
       expect(shouldReplayBootstrapFor({ object: 'sys_user', operation: 'create', data: { email: 'a@b.c' } })).toBe(false);

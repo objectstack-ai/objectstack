@@ -16,6 +16,13 @@
  * - A preset goes on the wire BY NAME and the server resolves it (in the
  *   request's time zone, against one "now" for the whole query); a custom pick
  *   goes as `[start, end]`. Nothing here turns a preset into dates.
+ * - A custom pick naming ONE end is not a window the entry can state (its array
+ *   is two bounds), so it goes out as a filter: `$gte` the start or `$lte` the
+ *   end, joined to the `runtimeFilter` of every query the report makes. The
+ *   server reads its day by the same whole-day rule as a window's end. It is
+ *   keyed by the OBJECT FIELD the dimension reads, which is what a
+ *   `runtimeFilter` and a drill list are keyed by, so the dataset definition is
+ *   read for it, and only then, when the report declares its `dimension`.
  * - `defaultRange` / `allowCustomRange` are the dashboard's declaration
  *   verbatim, so the chip offers the dashboard's preset list
  *   (`DATE_RANGE_PRESETS`) under the dashboard's labels
@@ -98,8 +105,9 @@ export function initialReportPeriod(decl: ReportDateRangeDeclaration): ReportPer
 
 /**
  * The window a period puts on the wire, or `undefined` for none: All time, and
- * a custom pick that does not yet name both ends (`custom` opens the picker
- * with no window).
+ * a custom pick that does not name both ends. A pick naming one end is
+ * {@link reportOpenEndedFilter}'s; one naming neither filters nothing (`custom`
+ * opens the picker with no window).
  */
 export function reportTimeWindow(dimension: string, period: ReportPeriod): ReportTimeWindow | undefined {
   if (period.kind === 'preset') return { dimension, dateRange: period.preset };
@@ -109,17 +117,48 @@ export function reportTimeWindow(dimension: string, period: ReportPeriod): Repor
   return undefined;
 }
 
+/** Whether the period is a custom pick naming exactly one of its two ends. */
+export function isOpenEndedPeriod(period: ReportPeriod | undefined): boolean {
+  return period?.kind === 'custom' && !!period.from !== !!period.to;
+}
+
+/**
+ * The filter a custom pick naming one end puts on `field`, the object field the
+ * window's dimension reads; `undefined` for every other period. The day goes as
+ * picked: no time zone is calculated here.
+ */
+export function reportOpenEndedFilter(
+  field: string,
+  period: ReportPeriod,
+): Record<string, unknown> | undefined {
+  if (period.kind !== 'custom' || !isOpenEndedPeriod(period)) return undefined;
+  return { [field]: period.from ? { $gte: period.from } : { $lte: period.to } };
+}
+
 export type ReportDateDimension =
   | { status: 'off' }
-  | { status: 'loading' }
-  | { status: 'ready'; dimension: string }
+  /** `dimension` when the report declares one and only its field is being read. */
+  | { status: 'loading'; dimension?: string }
+  /** `field` is the object field the dimension reads, set once the definition was read. */
+  | { status: 'ready'; dimension: string; field?: string }
   | { status: 'error'; message: string };
+
+/** One `dimensions[]` entry of the dataset definition, as far as the period reads it. */
+interface DatasetDimensionRead {
+  name: string;
+  type?: unknown;
+  field?: unknown;
+}
 
 /**
  * The dataset dimension the window applies to: `dateRange.dimension` as
  * declared, or — omitted — the dataset's one `type: 'date'` dimension, read
  * from the dataset definition through the host's authenticated `apiFetch`
  * (the read `ObjectChart`'s dataset path makes).
+ *
+ * `needsField` asks for the object field that dimension reads too, for a period
+ * naming one end ({@link reportOpenEndedFilter}). A declared dimension reads the
+ * definition only then.
  *
  * `callerPackage` is the report's own served package: the definition is read
  * as that reader's (`?callerPackage=`, ADR-0150 D3), the same dataset the
@@ -130,15 +169,16 @@ export function useReportDateDimension(
   dataset: string,
   decl: ReportDateRangeDeclaration | undefined,
   callerPackage?: string,
+  needsField = false,
 ): ReportDateDimension {
   const { t } = useObjectTranslation();
   const apiFetch = React.useContext(SchemaRendererContext)?.apiFetch;
   const declared = typeof decl?.dimension === 'string' && decl.dimension ? decl.dimension : undefined;
-  const needsRead = !!decl && !declared && !!dataset;
+  const needsRead = !!decl && !!dataset && (!declared || needsField);
   // The read's identity: another caller package may resolve another dataset.
   const readKey = `${callerPackage ?? ''}|${dataset}`;
   const [read, setRead] = React.useState<
-    { key: string; dateDimensions: string[] } | { key: string; failed: string } | null
+    { key: string; dimensions: DatasetDimensionRead[] } | { key: string; failed: string } | null
   >(null);
 
   React.useEffect(() => {
@@ -156,12 +196,9 @@ export function useReportDateDimension(
         const doc = await res.json();
         const def = doc?.item ?? doc?.data ?? doc;
         const dims: unknown[] = Array.isArray(def?.dimensions) ? def.dimensions : [];
-        const dateDimensions = dims
-          .filter((d): d is { name: string; type?: unknown } =>
-            !!d && typeof (d as { name?: unknown }).name === 'string')
-          .filter((d) => d.type === 'date')
-          .map((d) => d.name);
-        if (!cancelled) setRead({ key: readKey, dateDimensions });
+        const dimensions = dims.filter((d): d is DatasetDimensionRead =>
+          !!d && typeof (d as { name?: unknown }).name === 'string');
+        if (!cancelled) setRead({ key: readKey, dimensions });
       } catch (e) {
         if (!cancelled) setRead({ key: readKey, failed: String((e as Error)?.message ?? e) });
       }
@@ -172,26 +209,39 @@ export function useReportDateDimension(
   }, [needsRead, dataset, callerPackage, readKey, apiFetch]);
 
   if (!decl) return { status: 'off' };
-  if (declared) return { status: 'ready', dimension: declared };
-  if (!read || read.key !== readKey) return { status: 'loading' };
+  if (declared && !needsField) return { status: 'ready', dimension: declared };
+  if (!read || read.key !== readKey) return { status: 'loading', dimension: declared };
   if ('failed' in read) {
     return {
       status: 'error',
-      message: t('report.dateRange.datasetUnreadable', {
+      // A declared dimension was read for its field alone, so the sentence below
+      // (it "names no dimension") would be false: the read's own reason is
+      // drawn, as a refused dataset query's is.
+      message: declared ? `${dataset}: ${read.failed}` : t('report.dateRange.datasetUnreadable', {
         defaultValue: 'This report’s date range names no dimension, and the “{{dataset}}” dataset could not be read to find its date dimension ({{reason}}).',
         dataset,
         reason: read.failed,
       }),
     };
   }
-  if (read.dateDimensions.length === 1) return { status: 'ready', dimension: read.dateDimensions[0] };
+  const dateDimensions = read.dimensions.filter((d) => d.type === 'date').map((d) => d.name);
+  const dimension = declared ?? (dateDimensions.length === 1 ? dateDimensions[0] : undefined);
+  if (dimension) {
+    const field = read.dimensions.find((d) => d.name === dimension)?.field;
+    if (typeof field === 'string' && field) return { status: 'ready', dimension, field };
+    // Without the field a one-ended period cannot be applied, and the report is
+    // never drawn unfiltered under it.
+    return needsField
+      ? { status: 'error', message: `Dataset "${dataset}" declares no field for the date dimension "${dimension}".` }
+      : { status: 'ready', dimension };
+  }
   return {
     status: 'error',
     message: t('report.dateRange.noSingleDateDimension', {
       defaultValue: 'This report’s date range names no dimension, and the “{{dataset}}” dataset declares {{total}} date dimensions ({{found}}) where it needs exactly one. Name the date dimension in the report’s dateRange.dimension.',
       dataset,
-      total: read.dateDimensions.length,
-      found: read.dateDimensions.join(', ') || '—',
+      total: dateDimensions.length,
+      found: dateDimensions.join(', ') || '—',
     }),
   };
 }
@@ -312,8 +362,8 @@ export function reportChartComparable(
 
 /**
  * The comparison a query carries: only while the switch is on AND the period
- * names a window. All time, or a custom pick missing an end, has no window to
- * step back from, so nothing is compared.
+ * names a window. All time, or a custom pick missing an end, has no length to
+ * step back by, so nothing is compared.
  */
 export function reportCompareTo(on: boolean, window: ReportTimeWindow | undefined): ReportCompareTo | undefined {
   if (!on || !window) return undefined;

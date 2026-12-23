@@ -133,7 +133,7 @@ import {
 import { readErrorEnvelope } from './error-envelope';
 import { createObjectStackUploadAdapter } from './upload-adapter';
 import { recordPageNamedObjects, writeStalesRecordPage } from './recordPageStaleness';
-import { longListReadBody } from './find-request';
+import { longListReadBody, tooLongForAddress } from './find-request';
 
 /**
  * Map human-readable filter operator names produced by SDUI view configs
@@ -6083,6 +6083,9 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
    * filter / sort are translated the same way as `rawFindWithPopulate` so the
    * exported file mirrors the active list view. Returns the file as a Blob;
    * the caller triggers the browser download.
+   *
+   * A filter too long for an address goes to the same route's `POST`, which
+   * takes the same parameters in its body (objectstack#44103).
    */
   async exportDownload(resource: string, request: ExportDownloadRequest = {}): Promise<Blob> {
     const queryParams = new URLSearchParams();
@@ -6157,8 +6160,9 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
   }
 
   /**
-   * GET `/api/v1/data/:object/export` with the given query and answer the body
-   * as a Blob. A failure throws an `Error` that carries the server's `status`
+   * GET `/api/v1/data/:object/export` with the given query, or POST that query
+   * as a JSON body when it is too long for an address, and answer the body as a
+   * Blob. A failure throws an `Error` that carries the server's `status`
    * and its ADR-0112 `code`. The one request path {@link exportDownload} and
    * {@link downloadImportTemplate} share.
    */
@@ -6167,12 +6171,19 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
     queryParams: URLSearchParams,
     extraHeaders?: Record<string, string>,
   ): Promise<Blob> {
-    const url = `${this.baseUrl}/api/v1/data/${encodeURIComponent(resource)}/export?${queryParams.toString()}`;
-
+    const door = `${this.baseUrl}/api/v1/data/${encodeURIComponent(resource)}/export`;
     const headers: Record<string, string> = { ...this.getAuthHeaders(), ...extraHeaders };
+    // Every export parameter is set once, so the entries are the whole query.
+    const [url, request]: [string, RequestInit] = tooLongForAddress(queryParams)
+      ? [door, {
+          method: 'POST',
+          headers: { ...headers, 'Content-Type': 'application/json' },
+          body: JSON.stringify(Object.fromEntries(queryParams)),
+        }]
+      : [`${door}?${queryParams.toString()}`, { method: 'GET', headers }];
     // `credentials: 'include'` carries the session cookie for the browser
     // console (which authenticates by cookie, not a bearer token).
-    const res = await this.fetchImpl(url, { method: 'GET', headers, credentials: 'include' });
+    const res = await this.fetchImpl(url, { ...request, credentials: 'include' });
     if (!res.ok) {
       const errorBody = await res.json().catch(() => ({ message: res.statusText }));
       const envelope = readErrorEnvelope(errorBody);

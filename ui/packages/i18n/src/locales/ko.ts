@@ -322,6 +322,9 @@ const ko = {
       copy: '값 복사',
       show: 'QR 코드 표시',
       hide: 'QR 코드 숨기기',
+      alt: 'QR 코드',
+      tooLong: '값이 너무 길어 QR 코드로 만들 수 없습니다.',
+      failed: 'QR 코드를 그리지 못했습니다. 숨겼다가 다시 표시하면 다시 시도합니다.',
     },
     // The scan button text and lookup fields show inside the mobile shell.
     scan: {
@@ -792,6 +795,11 @@ const ko = {
     yes: "예",
     no: "아니요",
     systemFields: "시스템",
+    // A column that shows a field of the related record.
+    relatedColumn: {
+      noAccess: "조회 권한 없음",
+      sortUnsupported: "관련 필드로 정렬하는 기능은 아직 지원되지 않습니다",
+    },
     // objectui#10881 — the grouped grid's two refusals: over a data source
     // that cannot answer the group header query, and over rows a host
     // handed in while declaring them one page of more. `queryGroupHeaders`
@@ -1887,6 +1895,34 @@ const ko = {
         last_30_days: "최근 30일",
         last_90_days: "최근 90일",
         next_30_days: "향후 30일",
+      },
+      bound: {
+        tomorrow: "내일",
+        now: "현재",
+        week_start: "이번 주 시작일",
+        week_end: "이번 주 종료일",
+        month_start: "이번 달 시작일",
+        month_end: "이번 달 종료일",
+        quarter_start: "이번 분기 시작일",
+        quarter_end: "이번 분기 종료일",
+        year_start: "올해 시작일",
+        year_end: "올해 종료일",
+        last_week_start: "지난주 시작일",
+        last_week_end: "지난주 종료일",
+        last_month_start: "지난달 시작일",
+        last_month_end: "지난달 종료일",
+        last_quarter_start: "지난 분기 시작일",
+        last_quarter_end: "지난 분기 종료일",
+        last_year_start: "작년 시작일",
+        last_year_end: "작년 종료일",
+        next_week_start: "다음 주 시작일",
+        next_week_end: "다음 주 종료일",
+        next_month_start: "다음 달 시작일",
+        next_month_end: "다음 달 종료일",
+        next_quarter_start: "다음 분기 시작일",
+        next_quarter_end: "다음 분기 종료일",
+        next_year_start: "내년 시작일",
+        next_year_end: "내년 종료일",
       },
     },
     total: "합계",

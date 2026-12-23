@@ -748,6 +748,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.inspector.pageBlock.list.remove': '删除',
   'engine.inspector.pageBlock.list.removeItem': '删除项',
   'engine.inspector.pageBlock.objectPlaceholder': 'snake_case 对象名',
+  'engine.inspector.pageBlock.fieldsCleared': '新对象没有这些字段，已从这个区块中移除：{fields}',
   'engine.inspector.pageBlock.fieldPlaceholder': '字段名',
   // 页面区块检查器 —— curated 属性 label(#3913)。
   // 键形状与 en 侧一一对应,由 `previews/__tests__/block-config-i18n.test.ts`
@@ -3845,7 +3846,8 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.packageMenu.duplicatePartial': '「{name}」已创建，但有 {count} 项没有复制：',
   'engine.studio.packageMenu.duplicateEmpty': '「{name}」已创建，但里面是空的，没有复制任何内容。',
   'engine.studio.packageMenu.duplicateLinksRemoved': '以下表单已复制，但公开链接仍留在原软件包：{forms}。如需让访客填写，请在副本中为表单设置新地址。',
-  'engine.studio.packageMenu.duplicateFormSeparator': '、',
+  'engine.studio.packageMenu.duplicateWebhooksOff': '以下 Webhook 在副本中保存为关闭状态：{webhooks}。如需从副本发送，请在副本的「{place}」中打开该 Webhook 并启用。',
+  'engine.studio.packageMenu.duplicateListSeparator': '、',
   'engine.studio.packageMenu.duplicateOpen': '打开副本',
   'engine.studio.packageMenu.duplicateClose': '关闭',
   'engine.studio.packageMenu.revertTitle': '将「{name}」还原到上次发布？',
