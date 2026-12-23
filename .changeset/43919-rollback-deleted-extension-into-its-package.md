@@ -4,7 +4,7 @@
 
 fix(metadata-protocol): a deleted object extension or picklist extension can be rolled back into the package it was deleted from
 
-Clause-②: no
+Clause-②: yes (widening)
 Metadata-protocol: none
 
 Add a field to an app's object, or a value to its picklist, in your own writable package, then delete that extension by mistake. A rollback to a saved version (`POST /api/v1/meta/object_extension/:name/rollback`, or `picklist_extension`) now puts it back into the package it was deleted from, and the field or the value is served at once. Before, no request could undo the delete: a rollback naming no package answered `400` and said to name one, and a rollback naming it answered `400` and said to leave it out.
