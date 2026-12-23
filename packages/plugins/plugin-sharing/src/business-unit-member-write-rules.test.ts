@@ -14,6 +14,7 @@
 
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { ObjectQL } from '@objectstack/objectql';
+import { markFlowWriteReferenceCheck } from '@objectstack/core';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { SysBusinessUnit, SysBusinessUnitMember, SysOrganization, SysUser } from '@objectstack/platform-objects/identity';
 import { resolveThrownHttpError } from '@objectstack/types';
@@ -311,16 +312,40 @@ describe('the unit is judged on what the writer reads', () => {
     expect(err.message).toContain("Business unit 'Unit closed' is switched off");
   });
 
-  it('a system writer keeps the refusal in every organization', async () => {
+  it('a system writer is judged on the stored unit, whatever organization its context names: on create and on hand-over', async () => {
+    vi.stubEnv('OS_TENANCY_POSTURE', 'isolated');
     const engine = await boot();
     for (const unit of ['closed', 'far_closed']) {
       const err = await add(engine, 'm1', unit).catch((e) => e);
       expectRefusal(err, 'business_unit_id');
       expect(err.message).toContain(`'Unit ${unit}' is switched off`);
     }
-    const bound = { isSystem: true, tenantId: ORG } as any;
-    expectRefusal(await engine.insert(MEMBER, own('m1', 'closed'), { context: bound }).catch((e) => e), 'business_unit_id');
-    await add(engine, 'm1', 'far');
+    const BOUND = { isSystem: true, tenantId: ORG } as any;
+    const FLOW = markFlowWriteReferenceCheck({ ...BOUND, userId: 'u1', actor: 'svc:flow:join' }) as any;
+    for (const context of [BOUND, FLOW]) {
+      for (const unit of ['closed', 'far_closed']) {
+        const err = await engine.insert(MEMBER, own('m1', unit), { context }).catch((e) => e);
+        expectRefusal(err, 'business_unit_id');
+        expect(err.message).toContain(`'Unit ${unit}' is switched off`);
+      }
+    }
+    expect(await flags(engine)).toEqual({});
+
+    // An active unit of another organization: the rule lets it pass, and it is
+    // compared inside the organization the context names.
+    await engine.insert(MEMBER, own('m1', 'far'), { context: BOUND });
+    await engine.insert(MEMBER, own('m2', 'east'), { context: BOUND });
+    expect(await flags(engine)).toEqual({ m1: true, m2: false });
+    const hand = (user_id: string, context: any) => engine.update(MEMBER, { id: 'm1', user_id }, { context } as any);
+    await hand('u2', BOUND);
+    await engine.update(BU, { id: 'far', active: false }, { context: SYS } as any);
+    for (const context of [BOUND, FLOW]) expectRefusal(await hand('u1', context).catch((e) => e), 'business_unit_id');
+    const stored = (await engine.findOne(MEMBER, { where: { id: 'm1' }, context: SYS })) as any;
+    expect([stored.user_id, stored.organization_id]).toEqual(['u2', ORG]);
+
+    // No stored unit: nothing to judge, as for the engine's own check of a system write.
+    await engine.insert(MEMBER, own('m3', UNKNOWN), { context: BOUND });
+    await engine.update(MEMBER, { id: 'm3', user_id: 'u2' }, { context: BOUND } as any);
   });
 
   it('a writer who reads no units places nobody: naming one, or handing a membership over, answers the same for each', async () => {
