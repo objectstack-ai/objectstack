@@ -3,7 +3,7 @@ import { test, expect, type Locator, type Page } from '@playwright/test';
 /**
  * Live e2e: the record header in two rows (objectstack-ai/objectstack#35853).
  *
- * Row 1, the navigation row (40 px): ↑ / ↓ and 「第 N 条，共 M 条 · 视图名」 when
+ * Row 1, the navigation row (48 px, objectstack#43758): ↑ / ↓ and 「第 N 条，共 M 条 · 视图名」 when
  * the record was opened from a list, the object when it was not, with ✕ first,
  * at the row's left, on every face (objectstack#36603), and 「整页打开」 at the
  * right in the drawer. Row 2, the
@@ -58,10 +58,10 @@ test.describe('record header at 1280 px', () => {
     const nav = bar.locator(NAV);
     const record = bar.locator(RECORD);
 
-    // Two rows, 40 then 48, the navigation row on top.
+    // Two rows, 48 each, the navigation row on top.
     const navBox = await box(nav);
     const recordBox = await box(record);
-    expect(Math.round(navBox.height)).toBe(40);
+    expect(Math.round(navBox.height)).toBe(48);
     expect(Math.round(recordBox.height)).toBe(48);
     expect(recordBox.y).toBeGreaterThanOrEqual(navBox.y + navBox.height - 1);
 

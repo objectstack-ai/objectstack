@@ -158,6 +158,8 @@ export interface DatasourcePullResult {
     deletes: SyncPullDeletes;
     /** [ADR-0153 D6] Whether the mapped source columns were judged. */
     drift: SyncDriftNote;
+    /** [ADR-0153 D2] Rows an earlier pull refused that are still not written; absent for none. */
+    openRefused?: { rows: number; atLeast: boolean };
     /**
      * The import runner's counters for every batch, summed. `results` holds at
      * most {@link REFUSED_ROW_SAMPLE} refused rows, never one result per row read.
@@ -376,6 +378,7 @@ export async function pullDatasourceSource(
         if (reading.ok) {
             from = Math.max(reading.canon, start);
             resumed = previous.runId;
+            run.refused.resume(previous.runId, previous.openRefused);
         }
     }
     await run.describe({
@@ -476,6 +479,7 @@ export async function pullDatasourceSource(
         });
         const batch = refuseBlankMatchKeys(ran, mapping, matchFields).summary;
         addBatch(summary, batch);
+        run.refused.add(stamped, matchFields, batch.results);
         const written = rows.map((_, i) => isWritten(batch.results[i]));
         // [D3] `deletedField` marks and clears, row by row.
         await marker.afterBatch(rows, stamped, written);
