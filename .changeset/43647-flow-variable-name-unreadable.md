@@ -21,7 +21,7 @@ A flow variable named `金额` or `a b` saved and published, and no `{{ }}` hole
 
 **What to change:** FROM `variables: [{ name: '金额' }]` TO `variables: [{ name: 'total_amount' }]`, together with everything that reads or sets the old name: `{{ }}` holes, conditions and CEL values (`vars["金额"]`), script functions, the inputs callers pass and the outputs they read.
 
-A flow already published with such a name still loads, runs and resumes. Saving or publishing an edit of it reports the names the live flow already has as warnings and refuses only a new one.
+A flow already published with such a name still loads, runs and resumes. Saving or publishing an edit of it reports the names the live flow already has as warnings and refuses only a new one. Once a rename is published the old name counts as new: a rollback to a version that holds it is refused, and so is writing it back. Change everything that reads the name in the same release, and try the rename as a draft first.
 
 In Studio, the boxes that name a flow variable take letters, digits and `_`, and a step's boxes the dots of a name like `cfg.mode`. A space becomes `_`, other characters and leading digits do not enter, and text from an input method is filtered when its composition ends. A line under the box says what a name may hold. An unreadable name already stored is shown as it is, with the reason.
 

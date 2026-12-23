@@ -2576,7 +2576,10 @@ refused. To rename it, change the name where it is bound and every place that
 reads it together: `{{ }}` holes, conditions and CEL values (`vars["金额"]`), script
 functions that read `variables`, the inputs a caller or a `subflow` passes, and
 the outputs they read. A run paused before the rename holds the old name, so let
-those runs finish first.
+those runs finish first. Once the rename is published, a version of the flow that
+holds the old name can no longer be restored: a rollback to it is refused, as is
+writing the name back. So change every reader in the same release, and try the
+rename as a draft first.
 
 Each run starts from its own copy of a declared object or list `defaultValue`
 and of the trigger record (`record` and `$record`). A dotted write under a value

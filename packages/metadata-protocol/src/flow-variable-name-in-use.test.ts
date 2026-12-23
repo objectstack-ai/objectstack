@@ -197,6 +197,20 @@ describe('#43647 — a flow in use with such a name is still edited', () => {
         expect(ruled((await refusal(save(pay(['金额'])))).issues)).toHaveLength(1);
     });
 
+    it.each([['naming its package', at], ['naming none', { type: 'flow', name: 'pay' }]])(
+        'a rollback %s: to a version with the held name while the live flow binds it, and not once it is renamed', async (_how, address) => {
+            const { protocol, save, stored } = protocolOver({ live: pay(['金额']) });
+            await save(pay(['金额'], { label: 'First' }));
+            await save(pay(['金额'], { label: 'Second' }));
+            await protocol.rollbackMetaItem({ ...address, toVersion: 1 });
+            expect(stored('active')).toEqual([expect.objectContaining({ label: 'First' })]);
+            await save(pay(['amount'], { label: 'Renamed' }));
+            const error = await refusal(protocol.rollbackMetaItem({ ...address, toVersion: 1 }));
+            expect(error).toMatchObject({ code: 'INVALID_METADATA', status: 422 });
+            expect(ruled(error.issues)).toEqual([['flows[0].variables.0.name', 'error']]);
+            expect(stored('active')).toEqual([expect.objectContaining({ label: 'Renamed' })]);
+        });
+
     it('the first edit of a flow its package ships with such a name lands too', async () => {
         const { save } = protocolOver({ shipped: pay(['金额']) });
         expect(ruled((await save(pay(['金额'], { label: 'Mine' }))).advisories)).toEqual([['flows[0].variables.0.name', 'warning']]);
