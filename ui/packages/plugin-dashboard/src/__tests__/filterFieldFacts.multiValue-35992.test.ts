@@ -24,6 +24,7 @@ import {
 import {
   filterFieldSource,
   jsonColumnOperatorsFor,
+  relatedOptionPaths,
   resetFilterFieldFactsWarnings,
   settleUntypedFilters,
   settleUntypedFiltersForWidget,
@@ -280,6 +281,75 @@ describe('settleUntypedFilters (objectstack#43067)', () => {
       expect(settle({ field: 'tags' }, { facts: choices }).def.type).toBe('text');
       expect(settle({ field: 'status', type: 'text' }, { facts: choices, value: 'sig' }).lowered()).toEqual({ status: { $contains: 'sig' } });
       expect(settle({ field: 'status' }, { facts: choices, sites: [site('w1'), site('w2', { f: 'total' })] }).def.type).toBe('text');
+    });
+  });
+
+  // objectstack#43733: these two shapes offered nothing but "All".
+  describe('a declared select with no options', () => {
+    const YES_NO = [{ value: 'true', label: 'Yes' }, { value: 'false', label: 'No' }];
+    const REGIONS = [{ value: 'amer', label: 'AMER' }, { value: 'emea', label: 'EMEA' }];
+    const related: Record<string, FilterFieldFacts> = {
+      invoice: {
+        status: 'ready',
+        object: 'invoice',
+        fields: { account: { type: 'lookup' }, region: { type: 'select', options: [{ value: 'apac', label: 'APAC' }] } },
+        related: {
+          'account.region': { type: 'select', options: REGIONS },
+          'account.active': { type: 'boolean' },
+          'account.segments': { type: 'multiselect', options: REGIONS },
+        },
+      },
+    };
+
+    it('offers Yes / No on a yes/no field and compares it', () => {
+      const { def, lowered } = settle({ field: 'paid', type: 'select' }, { value: 'false' });
+      expect(def.options).toEqual(YES_NO);
+      expect(lowered()).toEqual({ paid: 'false' });
+    });
+
+    it('reads a default written as a boolean as the option it names, and keeps any other', () => {
+      const no = settle({ field: 'paid', type: 'select', defaultValue: false });
+      expect([no.def.defaultValue, no.values.f, no.lowered()]).toEqual(['false', 'false', { paid: 'false' }]);
+      const other = settle({ field: 'paid', type: 'select', defaultValue: 'maybe' });
+      expect([other.def.defaultValue, other.values.f]).toEqual(['maybe', 'maybe']);
+    });
+
+    it('offers no Yes / No beside a field of another kind, or one not read yet', () => {
+      const sites = [site('w1'), site('w2', { f: 'total' })];
+      expect(settle({ field: 'paid', type: 'select' }, { sites }).def.options).toBeUndefined();
+      const pending = { invoice, other: { status: 'pending' } as FilterFieldFacts };
+      expect(settle({ field: 'paid', type: 'select' }, { sites: [site('w1'), site('w2', undefined, 'other')], facts: pending }).def.options).toBeUndefined();
+    });
+
+    it("offers a related field's options on a dotted path, alone and beside the object's own", () => {
+      const { def, lowered } = settle({ field: 'account.region', type: 'select' }, { facts: related, value: 'emea' });
+      expect(def.options).toEqual(REGIONS);
+      expect(lowered()).toEqual({ 'account.region': 'emea' });
+      const both = settle({ field: 'region', type: 'select' }, { facts: related, sites: [site('w1'), site('w2', { f: 'account.region' })] });
+      expect(both.def.options?.map((o) => o.value)).toEqual(['apac', 'amer', 'emea']);
+      expect(settle({ field: 'account.active', type: 'select' }, { facts: related }).def.options).toEqual(YES_NO);
+    });
+
+    it('sends $contains for a related field that holds several values', () => {
+      const defs = resolveDashboardFilterDefs({ globalFilters: [{ name: 'f', field: 'account.segments', type: 'select' }] });
+      expect(buildWidgetScopedFilter({ id: 'w' }, defs, { f: 'emea' }, undefined, jsonColumnOperatorsFor(related.invoice)))
+        .toEqual({ 'account.segments': { $contains: 'emea' } });
+    });
+
+    it('leaves an untyped filter on the same path a text box', () => {
+      expect(settle({ field: 'account.region' }, { facts: related }).def.type).toBe('text');
+    });
+
+    it('asks for the paths of these filters only, following filterBindings', () => {
+      const paths = (filter: Record<string, unknown>, sites = [site('w')]) =>
+        relatedOptionPaths(resolveDashboardFilterDefs({ globalFilters: [{ name: 'f', field: 'account.region', ...filter }] }), sites);
+      expect(paths({ type: 'select' })).toEqual(['account.region']);
+      expect(paths({ type: 'select' }, [site('w', { f: false })])).toEqual([]);
+      expect(paths({ type: 'select', field: 'region' }, [site('w1'), site('w2', { f: 'account.region' })])).toEqual(['account.region']);
+      expect(paths({ type: 'select', options: REGIONS })).toEqual([]);
+      expect(paths({ type: 'select', optionsFrom: { object: 'account', valueField: 'region', labelField: 'region' } })).toEqual([]);
+      expect(paths({ type: 'text' })).toEqual([]);
+      expect(paths({})).toEqual([]);
     });
   });
 
