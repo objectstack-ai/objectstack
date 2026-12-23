@@ -25,6 +25,11 @@
  *      ⛔ never that run's start time; the diff base is read from the selector step only (`SELECTOR_STEP`). "Green" =
  *      the run's `Test Core` aggregate job concluded `success`; "PR run" = a `pull_request` run of `ci.yml` whose head
  *      is one of this PR's commits (a branch name is reused across PRs, so the branch alone never decides).
+ *      A DRAFT runs no Test Core (#43281), so the run that gates its landing starts when it is marked ready. That run
+ *      tests GitHub's test merge of the head, and marking ready does not refresh the merge: on 5 of 5 ready runs read
+ *      on 2026-12-23 the printed base was the one the last push had. So on a draft PRBASE = the first parent of
+ *      `merge_commit_sha`, ⛔ never main's tip and never a green run of an older commit; when the head itself already
+ *      carries a green Test Core (an earlier ready period), that run is read instead, the older base of the two.
  *   3. K ≥ 15 ⇒ merge main first and wait for a green re-run. `behind` alone is not a reason (the K decides).
  *   4. At any K, the locale leg: a label PR, when a new locale pack landed on main after PRBASE. A new locale pack is a
  *      file ADDED under a `translations/` directory in `PRBASE..main` whose locale (the file name up to its first dot)
@@ -36,7 +41,8 @@
  * ## Fail closed — exit 3 is never read as 0
  *
  * A log that cannot be read (expired, 404, refused), a run list with no green Test Core within the bound, a green run
- * whose Test Core printed no diff base (its shards were skipped), a PRBASE the local clone does not hold as an ancestor
+ * whose Test Core printed no diff base (its shards were skipped), a draft whose test merge is absent, in conflict,
+ * unreadable or not of the PR's head, a PRBASE the local clone does not hold as an ancestor
  * of main, a local `origin/main` that is not GitHub's `main`, or a PR file list shorter than the PR's own count: each is
  * exit 3 with the gap named. ⛔ The clean verdict is printed only when every leg answered. A leg that already says
  * "merge main first" decides exit 1 even when another leg is unread; the unread leg is still named.
@@ -110,7 +116,7 @@ export const LOCALE_FILE = /^(.*\/)?translations\/([a-z]{2,3}(?:-[A-Za-z0-9]{2,8
 /** Where the rule lives, and the phrases this file is built from — the self-test pins each one present. */
 export const LANDING_PATH = '.claude/skills/pm-dispatch/references/landing-operations.md';
 export const RULE_PHRASES = Object.freeze([
-  'PRBASE = 末次绿 PR 跑 Test Core 所印 `Affected-set diff base`,⛔ 不取该跑起始时刻。',
+  'PRBASE = 末次绿 PR 跑 Test Core 所印 `Affected-set diff base`,⛔ 不取该跑起始时刻;draft 的现 head 无绿跑 ⇒ 取 GitHub 测试合并的首父。',
   'K ≥ 15 ⇒ 先 merge main 等重跑绿,`behind` 例外;任何 K 同:标签 PR 的 PRBASE 后 main 落新语种包;',
   '`skills/**`:`scripts/check-skills-token-ratchet.mjs`;`ui/**/locales/en.ts`:`ui/scripts/check-eager-closure-budget.mjs`',
   '标签即 `check-generated-translation-bundles`、`check-no-new-untranslated-declared-labels` 所计显示标签。',
@@ -286,7 +292,8 @@ function readList(get, path, maxPages = 30) {
 }
 
 /**
- * The last green PR run's diff base. Returns `{ ok, run, job, base }` or `{ ok: false, gap }`.
+ * The last green PR run's diff base. Returns `{ ok, run, job, base }` or `{ ok: false, gap }`; `none` on the gap when
+ * the whole run list was read and held no green run (⛔ never on an unread or cut list, a lost log or a missing line).
  * Runs are walked newest first; a run counts only when its head is one of the PR's commits.
  */
 export function readPrBase({ repo, pr, commits, get, getText }) {
@@ -313,7 +320,24 @@ export function readPrBase({ repo, pr, commits, get, getText }) {
     return { ok: true, run, job, base: read.base };
   }
   const why = runs.truncated ? ` (the run list was cut at ${MAX_RUN_PAGES} pages)` : '';
-  return { ok: false, gap: `no completed pull_request ${CI_WORKFLOW} run on this PR's commits has a green \`${TEST_CORE_GATE}\` (${mine.length} run(s) on its commits, ${inspected} inspected)${why}` };
+  return { ok: false, none: !runs.truncated && inspected < MAX_RUNS_INSPECTED, gap: `no completed pull_request ${CI_WORKFLOW} run on this PR's commits has a green \`${TEST_CORE_GATE}\` (${mine.length} run(s) on its commits, ${inspected} inspected)${why}` };
+}
+
+/**
+ * A draft's PRBASE: the main side of the merge its ready run will test. `readPrBase` on the head alone decides first;
+ * only when that head carries no green run is GitHub's test merge read. Same return shape, `run` / `job` null.
+ */
+export function readDraftBase({ repo, pr, get, getText }) {
+  const atHead = readPrBase({ repo, pr, commits: [pr.head.sha], get, getText });
+  if (atHead.ok || !atHead.none) return atHead;
+  const no = (why) => ({ ok: false, gap: `a draft runs no \`${TEST_CORE_GATE}\`, so PRBASE is its test merge's first parent, and ${why}` });
+  if (pr.mergeable === false) return no(`the PR conflicts with \`${pr.base?.ref}\`, so GitHub has no test merge of this head`);
+  if (!pr.merge_commit_sha) return no('GitHub has not computed the test merge (`merge_commit_sha` is empty) — re-run');
+  const merge = get(`/repos/${repo}/commits/${pr.merge_commit_sha}`);
+  if (!merge.ok) return no(`the test merge ${pr.merge_commit_sha.slice(0, 10)} could not be read (${merge.error})`);
+  const parents = (merge.value?.parents ?? []).map((x) => x?.sha);
+  if (parents.length !== 2 || parents[1] !== pr.head.sha || !/^[0-9a-f]{40}$/.test(String(parents[0]))) return no(`${pr.merge_commit_sha.slice(0, 10)} is not a merge of the PR head ${pr.head.sha.slice(0, 10)} — re-run`);
+  return { ok: true, run: null, job: null, base: { sha: parents[0], why: `first parent of GitHub's test merge ${pr.merge_commit_sha.slice(0, 10)}` } };
 }
 
 /**
@@ -341,8 +365,9 @@ export function landingK({ repo, number, mainRef = 'origin/main', get = ghApi, g
   else out.mainSha = localMain;
 
   if (commits.ok) {
-    const base = readPrBase({ repo, pr, commits: commits.value.map((c) => c.sha), get, getText });
+    const base = pr.draft && pr.state === 'open' ? readDraftBase({ repo, pr, get, getText }) : readPrBase({ repo, pr, commits: commits.value.map((c) => c.sha), get, getText });
     if (!base.ok) out.gaps.push(base.gap);
+    else if (!base.run) out.prbase = { sha: base.base.sha, why: base.base.why, run: null, run_head: null, at_head: true, job: null, job_id: null, test_merge: pr.merge_commit_sha };
     else out.prbase = { sha: base.base.sha, why: base.base.why, run: base.run.id, run_head: base.run.head_sha, at_head: base.run.head_sha === pr.head?.sha, job: base.job.name, job_id: base.job.id };
   }
 
@@ -400,7 +425,8 @@ export function verdictLine(r) {
 
 export function renderText(r) {
   const L = [`landing-k — ${r.repo} #${r.number}${r.pr ? ` · ${r.pr.merged_at ? `merged ${r.pr.merged_at}` : r.pr.state} · head ${String(r.pr.head).slice(0, 10)} · ${r.pr.ref}` : ''}`];
-  if (r.prbase) L.push(`PRBASE ${r.prbase.sha.slice(0, 10)} (${r.prbase.why}) — from \`${r.prbase.job}\` of run ${r.prbase.run}, the last green ${TEST_CORE_GATE} (run head ${r.prbase.run_head.slice(0, 10)}${r.prbase.at_head ? ', the PR head' : ', NOT the PR head'})`);
+  if (r.prbase?.test_merge) L.push(`PRBASE ${r.prbase.sha.slice(0, 10)} (${r.prbase.why}) — a draft with no green \`${TEST_CORE_GATE}\` on its head; marking it ready runs \`${TEST_CORE_GATE}\` and \`Test UI\` on this merge`);
+  else if (r.prbase) L.push(`PRBASE ${r.prbase.sha.slice(0, 10)} (${r.prbase.why}) — from \`${r.prbase.job}\` of run ${r.prbase.run}, the last green ${TEST_CORE_GATE} (run head ${r.prbase.run_head.slice(0, 10)}${r.prbase.at_head ? ', the PR head' : ', NOT the PR head'})`);
   else L.push('PRBASE — not read');
   L.push(r.k === null ? 'K — not read' : `K = ${r.k} first-parent commit(s) on ${r.mainRef} (${r.mainSha.slice(0, 10)}) since PRBASE · hold at ${K_HOLD} → ${r.k >= K_HOLD ? 'merge main first' : 'ok'} · \`behind\` alone is no reason`);
   if (r.locale) {
@@ -425,7 +451,7 @@ export function renderJson(r) {
 // ---------------------------------------------------------------------------
 
 /**
- * `{ pr, commits, files, runs, jobs: {runId: []}, logs: {jobId: text|null}, branch_sha, git: { refs: {ref: sha},
+ * `{ pr, commits, files, merges: {sha: [parent, …]}, runs, jobs: {runId: []}, logs: {jobId: text|null}, branch_sha, git: { refs: {ref: sha},
  * commits: [sha], ancestors: ["a..b"], counts: {"a..b": n}, added: {"a..b": []}, names: {"a..b": []},
  * trees: {"rev:dir": []} }, extract_roots }`. A path the fixture does not hold answers 404; a `null` log answers 410.
  */
@@ -440,6 +466,8 @@ export function fixtureReaders(fx, repo) {
     if (bare === `/repos/${repo}/pulls/${fx.pr?.number}`) return fx.pr ? { ok: true, value: fx.pr } : { ok: false, error: 'HTTP 404' };
     if (bare === `/repos/${repo}/pulls/${fx.pr?.number}/commits`) return fx.commits === null ? { ok: false, error: 'HTTP 502' } : { ok: true, value: page((fx.commits ?? []).map((sha) => ({ sha })), path) };
     if (bare === `/repos/${repo}/pulls/${fx.pr?.number}/files`) return fx.files === null ? { ok: false, error: 'HTTP 502' } : { ok: true, value: page((fx.files ?? []).map((filename) => ({ filename })), path) };
+    const c = /^\/repos\/[^/]+\/[^/]+\/commits\/([0-9a-f]{40})$/.exec(bare);
+    if (c) return fx.merges?.[c[1]] ? { ok: true, value: { sha: c[1], parents: fx.merges[c[1]].map((x) => ({ sha: x })) } } : { ok: false, error: 'HTTP 404' };
     if (bare.startsWith(`/repos/${repo}/branches/`)) return fx.branch_sha ? { ok: true, value: { commit: { sha: fx.branch_sha } } } : { ok: false, error: 'HTTP 502' };
     if (bare === `/repos/${repo}/actions/workflows/${CI_WORKFLOW}/runs`) return fx.runs === null ? { ok: false, error: 'HTTP 502' } : { ok: true, value: { total_count: (fx.runs ?? []).length, workflow_runs: page(fx.runs ?? [], path) } };
     const m = /^\/repos\/[^/]+\/[^/]+\/actions\/runs\/(\d+)\/jobs$/.exec(bare);
@@ -539,13 +567,14 @@ export function main(argv, deps = {}) {
 const SELF_TEST_BATTERIES = Object.freeze({
   'the rule text: every phrase this file is built from is in the file that writes it': 5,
   'PRBASE: the last green Test Core run on this PR, its log line, never a branch alone': 10,
+  'a draft: the base its ready run will test, never main, never an older green': 12,
   'K: the count, the hold at 15, and a clone that cannot count': 6,
   'the locale leg: a new pack after PRBASE under a label PR, at any K': 6,
   'the shared-budget leg: the same book on both sides, at any K': 5,
   'fail closed: every unread leg is exit 3, never 0': 8,
   'the CLI: usage, exits and the footer': 7,
 });
-const SELF_TEST_BATTERY_FLOOR = 7;
+const SELF_TEST_BATTERY_FLOOR = 8;
 const UNATTRIBUTED_BATTERY = '(unattributed)';
 const batteryCases = new Map();
 let openBattery = null;
@@ -613,7 +642,7 @@ export function selfTest() {
     t('both closed books still exist where the rule names their ledgers', BUDGET_BOOKS.filter((b) => !existsSync(join(REPO_ROOT, b.ledger))).map((b) => b.ledger), []);
     const runFirstLines = text(`.github/workflows/${CI_WORKFLOW}`).split('\n').filter((l, i, all) => /^\s+run: \|\s*$/.test(all[i - 1] ?? '') && l.trim() === SELECTOR_STEP).length;
     t('⭐ ci.yml\'s planner and shard steps still open their run block with the selector, the step the diff base is read from', runFirstLines >= 2, true);
-    t('ci.yml still names the aggregate, the shard and the planner jobs this file reads', [TEST_CORE_GATE, 'Test Core (${{ matrix.shard }}/14)', TEST_CORE_PLAN].filter((n) => !text(`.github/workflows/${CI_WORKFLOW}`).includes(`name: ${n}`)), []);
+    t('ci.yml still names the aggregate, the shard and the planner jobs this file reads', ['Test Core (${{ matrix.shard }}/14)', TEST_CORE_PLAN, `\${{ github.event.pull_request.draft && '${TEST_CORE_GATE} (not run on a draft)' || '${TEST_CORE_GATE}' }}`].filter((n) => !text(`.github/workflows/${CI_WORKFLOW}`).includes(`name: ${n}\n`)), []);
   }
 
   battery('PRBASE: the last green Test Core run on this PR, its log line, never a branch alone');
@@ -636,6 +665,40 @@ export function selfTest() {
     const sameTwice = read(fixture({ logs: { 12: `${stepLine('pnpm install --frozen-lockfile')}${baseLine()}${log()}${stepLine('node scripts/partition-test-shards.mjs')}` } }));
     t('the same base printed again outside the step still reads, from the selector step', [sameTwice.exit, sameTwice.prbase?.sha], [EXIT_OK, BASE]);
     t('the text names the run, the job and the reason', renderText(ok).includes(`PRBASE ${BASE.slice(0, 10)} (merge-base of origin/main and HEAD) — from \`Test Core (1/10)\` of run 2`), true);
+  }
+
+  battery('a draft: the base its ready run will test, never main, never an older green');
+  {
+    const MERGE = sha('5');
+    const OLDER = sha('6');
+    const g = fixture().git;
+    const draftPr = (over = {}) => ({ ...fixture().pr, draft: true, mergeable: true, merge_commit_sha: MERGE, ...over });
+    // A draft's run: the aggregate is skipped under another name and no shard ran.
+    const draftJobs = [job(21, 'Plan Test Core shards', 'skipped'), job(22, 'Test Core (not run on a draft)', 'skipped'), job(23, 'Lint & Repo Gates')];
+    const draft = (over = {}, pr = {}) => fixture({ pr: draftPr(pr), jobs: { 2: draftJobs }, logs: {}, merges: { [MERGE]: [BASE, HEAD] }, ...over });
+    const ok = read(draft());
+    t('⭐ a draft with no Test Core run is counted from the first parent of its test merge, exit 0', [ok.exit, ok.k, ok.prbase?.sha, ok.prbase?.test_merge, ok.prbase?.run], [EXIT_OK, 3, BASE, MERGE, null]);
+    t('⭐ …and the text says the head has no green Test Core and ready runs both suites', renderText(ok).includes(`PRBASE ${BASE.slice(0, 10)} (first parent of GitHub's test merge ${MERGE.slice(0, 10)}) — a draft with no green \`Test Core\` on its head; marking it ready runs`), true);
+    const lagging = read(draft({ git: { counts: { [`${BASE}..${MAIN}`]: 69 } } }));
+    t('⭐ marking ready does not refresh the merge: a draft whose test merge is 69 behind is merge main first, never K = 0', [lagging.exit, lagging.k], [EXIT_MERGE_MAIN_FIRST, 69]);
+    const olderGreen = read(draft({ runs: [...fixture().runs, { id: 1, head_sha: OLD, status: 'completed', created_at: '2026-11-19T12:00:00Z' }], jobs: { 2: draftJobs, 1: greenJobs }, logs: { 12: log(OLDER) } }));
+    t('⭐ a green run of an OLDER commit, from an earlier ready period, is not the run that gates: the test merge decides', [olderGreen.exit, olderGreen.prbase?.sha], [EXIT_OK, BASE]);
+    const greenAtHead = read(draft({ runs: [...fixture().runs, { id: 1, head_sha: HEAD, status: 'completed', created_at: '2026-11-19T12:00:00Z' }], jobs: { 2: draftJobs, 1: greenJobs }, logs: { 12: log(OLDER) }, git: { commits: [...g.commits, OLDER], ancestors: [...g.ancestors, `${OLDER}..${MAIN}`], counts: { ...g.counts, [`${OLDER}..${MAIN}`]: 20 }, added: { [`${OLDER}..${MAIN}`]: [] }, names: { [`${OLDER}..${MAIN}`]: [] } } }));
+    t('⭐ a green Test Core at the head itself can gate the landing at once: its own printed base is read, the older of the two', [greenAtHead.exit, greenAtHead.k, greenAtHead.prbase?.run], [EXIT_MERGE_MAIN_FIRST, 20, 1]);
+    const lostLog = read(draft({ jobs: { 2: greenJobs }, logs: { 12: null } }));
+    t('⭐ a green run at the head whose log is gone stays exit 3: the test merge never papers over it', [lostLog.exit, lostLog.prbase, lostLog.gaps[0].includes('expired or refused')], [EXIT_CANT_ANSWER, null, true]);
+    const noRuns = read(draft({ runs: null }));
+    t('an unread run list on a draft is exit 3', [noRuns.exit, noRuns.gaps[0].includes('run list could not be read')], [EXIT_CANT_ANSWER, true]);
+    const uncomputed = read(draft({}, { mergeable: null, merge_commit_sha: null }));
+    t('⭐ a test merge GitHub has not computed is exit 3', [uncomputed.exit, uncomputed.gaps[0].includes('has not computed the test merge')], [EXIT_CANT_ANSWER, true]);
+    const conflict = read(draft({}, { mergeable: false }));
+    t('⭐ a draft in conflict is exit 3, its stale merge commit unread', [conflict.exit, conflict.prbase, conflict.gaps[0].includes('conflicts with `main`')], [EXIT_CANT_ANSWER, null, true]);
+    const unread = read(draft({ merges: {} }));
+    t('a test merge that cannot be read is exit 3', [unread.exit, unread.gaps[0].includes('could not be read (HTTP 404)')], [EXIT_CANT_ANSWER, true]);
+    const stale = [[BASE, OLD], [BASE], [HEAD, BASE]].map((parents) => read(draft({ merges: { [MERGE]: parents } })));
+    t('⭐ a merge commit of an older head, a non-merge, or parents the other way round is exit 3', stale.map((x) => [x.exit, x.prbase]), [[3, null], [3, null], [3, null]]);
+    const ready = read(draft({}, { draft: false }));
+    t('⭐ a PR that is not a draft never takes this path: no green run stays exit 3', [ready.exit, ready.gaps[0].startsWith('no completed pull_request ci.yml run')], [EXIT_CANT_ANSWER, true]);
   }
 
   battery('K: the count, the hold at 15, and a clone that cannot count');
