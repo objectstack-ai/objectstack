@@ -20,6 +20,8 @@ import { describe, it, expect, vi } from 'vitest';
 import { renderHook } from '@testing-library/react';
 import React from 'react';
 import { MetadataCtx } from '@object-ui/react';
+// The first load of this module is paid here, during collection, and not inside a case's clock.
+import '@objectstack/formula/eval-permissions';
 import { useActionModal } from './useActionModal';
 import { modalActionPackageId, type ModalActionScope } from '../utils/modalActionPackage';
 import { modalTargetRefusalMessage } from '../utils/modalTargetDiagnostics';

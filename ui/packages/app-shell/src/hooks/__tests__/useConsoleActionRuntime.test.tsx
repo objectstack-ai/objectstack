@@ -82,6 +82,8 @@ vi.mock('sonner', () => {
 });
 
 import { toast } from 'sonner';
+// The first load of this module is paid here, during collection, and not inside a case's clock.
+import '@objectstack/formula/eval-permissions';
 import { useConsoleActionRuntime, ConsoleActionRuntimeProvider } from '../useConsoleActionRuntime';
 import { modalTargetRefusalMessage } from '../../utils/modalTargetDiagnostics';
 import { useAction, usePageVariables, PageVariablesProvider, PageVariableActionBridge } from '@object-ui/react';

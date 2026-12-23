@@ -119,6 +119,8 @@ vi.mock('@object-ui/react', async (importOriginal) => {
   };
 });
 
+// The first load of this module is paid here, during collection, and not inside a case's clock.
+import '@objectstack/formula/eval-permissions';
 import { MetadataCtx } from '@object-ui/react';
 import { RecordDetailView } from './RecordDetailView';
 import { modalTargetRefusalMessage } from '../utils/modalTargetDiagnostics';

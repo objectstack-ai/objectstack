@@ -65,6 +65,8 @@ vi.mock('@object-ui/react', async (orig) => {
   };
 });
 
+// The first load of this module is paid here, during collection, and not inside a case's clock.
+import '@objectstack/formula/eval-permissions';
 import { PageView } from '../PageView';
 
 beforeEach(() => {
