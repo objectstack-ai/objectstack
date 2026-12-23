@@ -60,9 +60,9 @@ import type { JobExecutionContext } from './job-execution-context.js';
  * });
  *
  * // the handler — no module-scope global, no onEnable binding seam
- * async function sweep({ jobId, ql, logger }: JobHandlerContext) {
- *   const stale = await ql.find('task', { where: { status: 'open' } });
- *   for (const t of stale) await ql.update('task', { id: t.id, status: 'expired' });
+ * async function sweep({ jobId, ql, logger, executionContext }: JobHandlerContext) {
+ *   const stale = await ql.find('task', { where: { status: 'open' }, context: executionContext });
+ *   for (const t of stale) await ql.update('task', { id: t.id, status: 'expired' }, { context: executionContext });
  *   logger.info('swept', { job: jobId, count: stale.length });
  * }
  * ```
