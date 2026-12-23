@@ -189,7 +189,7 @@ export const QUEUE_FIELD_DEF: Readonly<Record<string, unknown>> = {
 };
 
 /**
- * [ADR-0153 D4] The five sync-in provenance columns of a `managedBy: 'synced'`
+ * [ADR-0153 D4] The six sync-in provenance columns of a `managedBy: 'synced'`
  * object, keyed by {@link SYNC_PROVENANCE_COLUMNS} (the `satisfies` clause is
  * the sync, as on {@link AUDIT_FIELD_DEFS}).
  *
@@ -254,6 +254,18 @@ export const SYNC_PROVENANCE_FIELD_DEFS = {
       'When a pull found this row deleted at the source (ADR-0153 D3): gone from a complete full read, or carrying '
       + "the source's deletedField value. Cleared when a later pull reads the row again; empty under deletePolicy "
       + "'ignore'. Written by the pull only.",
+  },
+  _sync_source_package: {
+    type: 'text',
+    label: 'Sync Source Package',
+    required: false,
+    hidden: true,
+    readonly: true,
+    system: true,
+    description:
+      "The package that holds the mapping in _sync_source, or '_env' for a mapping no package holds (ADR-0153 D4, "
+      + 'ADR-0150 D8). Two packages may each hold a mapping of one name. Empty on a row last written before this '
+      + 'column existed. Written by the pull only.',
   },
 } satisfies Record<SyncProvenanceColumn, Record<string, unknown>>;
 
