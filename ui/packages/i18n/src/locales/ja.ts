@@ -2809,6 +2809,16 @@ const ja = {
       transferRefused: '引き継ぎは拒否されました: {{message}}',
       report: '{{updated}} 件を引き継ぎました。{{failed}} 件は移せませんでした。まだ {{remaining}} 件を担当しています。',
       failure: '{{object}} {{id}}: {{message}}',
+      agent: {
+        title: 'この AI サービスアカウントが担当しているレコード',
+        loading: 'この AI サービスアカウントが担当しているレコードを数えています…',
+        countFailed: 'この AI サービスアカウントが担当しているレコードを数えられませんでした: {{message}}',
+        noClient: 'ここではこの AI サービスアカウントが担当しているレコードを数えられません。',
+        summary: 'あなたが読み取れるレコードのうち {{total}} 件を担当しています: 所有 {{owned}} 件、割り当て {{assigned}} 件。',
+        none: 'この AI サービスアカウントが担当している、あなたが読み取れるレコードはありません。',
+        truncated: 'すべてのユーザー項目は数えていません。この AI サービスアカウントの担当レコードはさらにある可能性があります。',
+        report: '{{updated}} 件を引き継ぎました。{{failed}} 件は移せませんでした。まだ {{remaining}} 件を担当しています。',
+      },
     },
     // objectstack#35403 — the Change Owner action, its dialog and its bulk report.
     changeOwner: {
