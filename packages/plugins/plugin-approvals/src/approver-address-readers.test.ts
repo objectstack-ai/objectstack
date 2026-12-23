@@ -159,7 +159,7 @@ const SLOT_SITES: Readonly<Record<string, { role: SiteRole; why: string }>> = {
     role: 'slot-vs-slot',
     why: 'server code names the slot a token is minted for; tokens bind a slot, not a caller',
   },
-  'approval-service.ts · resolveActionToken · (request.pending_approvers ?? []).includes(token.approver_id)': {
+  'approval-service.ts · linkStanding · (request.pending_approvers ?? []).includes(token.approver_id)': {
     role: 'slot-vs-slot',
     why: 'is the token\'s bound slot still on the slate (ADR-0043 invalidation)',
   },

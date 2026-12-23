@@ -272,6 +272,14 @@ async function storedStatus(h: Harness, name: string): Promise<number> {
   return (await h.stack.apiAs(h.operator, 'GET', `/meta/object/${name}`)).status;
 }
 
+/**
+ * The limit of the case that imports a table over REST and over MCP.
+ * Vitest's default is 5000 ms; in 10 green merge-queue builds of 2026-12-22
+ * it ran for 1503 to 2634 ms.
+ * It is a ceiling for a loaded machine, not a claim about how fast the doors are.
+ */
+const SLOW_CASE_LIMIT_MS = 60_000;
+
 describe('[ADR-0131 D12 items 7–8] group: an import and a catalog refresh are writes to the environment\'s catalog, and they are the platform operator\'s at every door', () => {
   let h: Harness;
   const previous = snapshotEnv();
@@ -362,7 +370,7 @@ describe('[ADR-0131 D12 items 7–8] group: an import and a catalog refresh are 
     expect(mcp.isError, JSON.stringify(mcp)).toBe(false);
     expect(mcp.object?.name).toBe(mcpName);
     expect(await storedStatus(h, mcpName)).toBe(200);
-  });
+  }, SLOW_CASE_LIMIT_MS);
 });
 
 describe('[ADR-0131 D11] single: the wall is not enforced, and an administrator below the platform operator imports at both doors and refreshes the catalog as before', () => {

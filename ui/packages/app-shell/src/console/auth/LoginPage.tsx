@@ -242,6 +242,7 @@ export function LoginPage() {
           forcedPasswordChangeDescription: t('auth.login.forcedPasswordChangeDescription'),
           forcedPasswordChangeNewPasswordLabel: t('auth.login.forcedPasswordChangeNewPasswordLabel'),
           forcedPasswordChangeConfirmPasswordLabel: t('auth.login.forcedPasswordChangeConfirmPasswordLabel'),
+          forcedPasswordChangeSignOutOthersLabel: t('auth.login.forcedPasswordChangeSignOutOthersLabel'),
           forcedPasswordChangeRuleText: t('auth.login.forcedPasswordChangeRuleText'),
           forcedPasswordChangeSubmitButton: t('auth.login.forcedPasswordChangeSubmitButton'),
           forcedPasswordChangeSubmittingButton: t('auth.login.forcedPasswordChangeSubmittingButton'),
