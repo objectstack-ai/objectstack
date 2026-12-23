@@ -94,12 +94,22 @@ function protocolOver(...webhooks: Rec[]) {
             rowsOf(table).splice(at, 1);
             return { deleted: 1 };
         },
-        transaction: async (run: (ctx: unknown, info: { owned: boolean }) => unknown) => run(undefined, { owned: true }),
+        /** A refusal inside it puts every table back, as a store that rolls back does. */
+        async transaction(run: (ctx: unknown, info: { owned: boolean }) => unknown) {
+            const before = [...tables].map(([table, rows]) => [table, rows.map((row) => ({ ...row }))] as const);
+            try {
+                return await run(undefined, { owned: true });
+            } catch (error) {
+                tables.clear();
+                for (const [table, rows] of before) tables.set(table, rows);
+                throw error;
+            }
+        },
         syncObjectSchema: async () => true,
     };
     const protocol = new ObjectStackProtocolImplementation(engine as never, () => new Map(), 'env_1') as any;
     const stored = (state: string) => rowsOf('sys_metadata').filter((r) => r.state === state).map((r) => JSON.parse(r.metadata));
-    return { protocol, stored };
+    return { protocol, stored, rowsOf };
 }
 
 const at = (name: string) => ({ type: 'webhook', name, packageId: APP });
@@ -244,6 +254,30 @@ describe('#43823 — the live doors refuse a new webhook that can never fire', (
     });
 });
 
+describe('#43823 — the doors that write a webhook at another address refuse one that never fires', () => {
+    const addresses = (rows: Rec[]) => rows.map((row) => `${row.name}@${row.package_id}`);
+
+    it('a package duplicate copies the rest, answers `success: false` and names it in `failed[]`', async () => {
+        const { protocol, rowsOf } = protocolOver(NEVER_FIRES, FIRES);
+        const res = await protocol.duplicatePackage({ sourcePackageId: APP, targetPackageId: 'app.copy', targetNamespace: 'copy' });
+        expect(res).toMatchObject({ success: false, copied: [{ type: 'webhook', name: 'fires' }] });
+        expect(res.failed).toEqual([expect.objectContaining({ type: 'webhook', name: 'never_fires', error: expect.stringContaining(WEBHOOK_WITHOUT_TRIGGERS) })]);
+        expect(addresses(rowsOf('sys_metadata'))).toEqual([`never_fires@${APP}`, `fires@${APP}`, 'fires@app.copy']);
+    });
+
+    it('a move into a package moves nothing and names it in `refused[]`', async () => {
+        const { protocol, rowsOf } = protocolOver();
+        for (const body of [NEVER_FIRES, FIRES]) {
+            rowsOf('sys_metadata').push({ id: body.name, type: 'webhook', name: body.name, state: 'active', package_id: null, metadata: JSON.stringify(body) });
+        }
+        const items = [NEVER_FIRES, FIRES].map(({ name }) => ({ type: 'webhook', name }));
+        const res = await protocol.moveIntoPackage({ targetPackageId: APP, items });
+        expect(res.outcome).toBe('refused');
+        expect(res.refused).toEqual([expect.objectContaining({ name: 'never_fires', code: 'INVALID_METADATA' })]);
+        expect(addresses(rowsOf('sys_metadata')).sort()).toEqual(['fires@null', 'never_fires@null']);
+    });
+});
+
 describe('#43823 — one that was already live without a trigger is still edited', () => {
     const ADVISED = [expect.objectContaining({ rule: WEBHOOK_WITHOUT_TRIGGERS, severity: 'warning' })];
 
@@ -261,6 +295,66 @@ describe('#43823 — one that was already live without a trigger is still edited
         expect(res.advisories).toEqual(ADVISED);
         expect(stored('active')).toEqual([expect.objectContaining({ label: 'Edited' })]);
     });
+
+    it.each([
+        ['the draft saved under the package', at('never_fires')],
+        ['the draft saved naming none', { type: 'webhook', name: 'never_fires' }],
+    ])('a publish that names no package finds the live one too: %s', async (_how, address) => {
+        const { protocol, stored } = protocolOver(NEVER_FIRES);
+        await protocol.saveMetaItem({ ...address, item: { ...NEVER_FIRES, label: 'Edited' }, mode: 'draft' });
+        const draft = await protocol.getMetaItem({ ...at('never_fires'), state: 'draft' });
+        expect(draft.item._diagnostics).toEqual({ valid: true, warnings: [finding] });
+        const res = await protocol.publishMetaItem({ type: 'webhook', name: 'never_fires' });
+        expect(res.advisories).toEqual(ADVISED);
+        expect(stored('active')).toEqual([expect.objectContaining({ label: 'Edited' })]);
+    });
+
+    it('a draft stored with no package, beside a live one in a package: the draft and its publish agree', async () => {
+        const { protocol, stored, rowsOf } = protocolOver(NEVER_FIRES);
+        rowsOf('sys_metadata').push({
+            id: 'unbound', type: 'webhook', name: 'never_fires', state: 'draft', package_id: null, metadata: JSON.stringify({ ...NEVER_FIRES, label: 'Edited' }),
+        });
+        const draft = await protocol.getMetaItem({ ...at('never_fires'), state: 'draft' });
+        expect(draft.item._diagnostics).toEqual({ valid: true, warnings: [finding] });
+        expect((await protocol.publishMetaItem({ type: 'webhook', name: 'never_fires' })).advisories).toEqual(ADVISED);
+        expect(stored('active')).toEqual([expect.objectContaining({ label: 'Edited' })]);
+    });
+
+    it('CONTROL: a publish that names no package refuses where the live one has a trigger or is off', async () => {
+        for (const live of [{ ...NEVER_FIRES, triggers: ['create'] }, { ...NEVER_FIRES, isActive: false }]) {
+            const { protocol, stored } = protocolOver(live);
+            await protocol.saveMetaItem({ ...at('never_fires'), item: NEVER_FIRES, mode: 'draft' });
+            await expect(protocol.publishMetaItem({ type: 'webhook', name: 'never_fires' })).rejects.toMatchObject({ code: 'INVALID_METADATA' });
+            expect(stored('active')).toEqual([live]);
+        }
+    });
+
+    it('a package publish of a draft over it agrees with the draft: a warning, then published', async () => {
+        const { protocol, stored } = protocolOver(NEVER_FIRES);
+        await protocol.saveMetaItem({ type: 'webhook', name: 'never_fires', item: { ...NEVER_FIRES, label: 'Edited' }, mode: 'draft' });
+        const judged = await protocol.draftPublishJudgement({ type: 'webhook', name: 'never_fires', packageId: APP });
+        expect(judged).toMatchObject({ refusals: [], advisories: ADVISED });
+        const res = await protocol.publishPackageDrafts({ packageId: APP });
+        expect(res.failed ?? []).toEqual([]);
+        expect(res.published).toEqual([expect.objectContaining({ name: 'never_fires', advisories: ADVISED })]);
+        expect(stored('active')).toEqual([expect.objectContaining({ label: 'Edited' })]);
+    });
+
+    it.each([['naming its package', at('never_fires')], ['naming none', { type: 'webhook', name: 'never_fires' }]])(
+        'a rollback %s: to a version without triggers over one without, and not over one that was repaired or switched off', async (_how, address) => {
+            const { protocol, stored } = protocolOver(NEVER_FIRES);
+            const save = (over: Rec) => protocol.saveMetaItem({ ...at('never_fires'), item: { ...NEVER_FIRES, ...over } });
+            await save({ label: 'First' });
+            await save({ label: 'Second' });
+            await protocol.rollbackMetaItem({ ...address, toVersion: 1 });
+            expect(stored('active')).toEqual([expect.objectContaining({ label: 'First' })]);
+            for (const over of [{ triggers: ['create'] }, { isActive: false }]) {
+                await save({ ...over, label: 'Third' });
+                await expect(protocol.rollbackMetaItem({ ...address, toVersion: 1 })).rejects.toMatchObject({ code: 'INVALID_METADATA' });
+                expect(stored('active')).toEqual([expect.objectContaining({ label: 'Third' })]);
+            }
+        },
+    );
 
     it('it is repaired, switched off and deleted; once repaired it cannot lose its trigger again', async () => {
         const { protocol, stored } = protocolOver(NEVER_FIRES);

@@ -243,17 +243,28 @@ ages it out.
 An active webhook with no `triggers`, or with an empty list, never fires: the
 dispatcher drops it and there is no other way to fire it. `os validate` and
 `os build` refuse one in a package's source, and the metadata doors refuse it
-too: a live save, a publish, a rollback, a package duplicate, a move into a
-package and an unmanaged package install answer `422 INVALID_METADATA` with the
-`webhook/without-triggers` finding. Name at least one event, or switch the
-webhook off with `isActive: false`.
+too, with the `webhook/without-triggers` finding. Name at least one event, or
+switch the webhook off with `isActive: false`.
 
-- A **draft** of one still saves. Its read lists the finding in
-  `_diagnostics.errors`, because publishing it is refused.
+- A live save, the publish of one item and a rollback answer
+  `422 INVALID_METADATA`. So does an unmanaged package install, which is rolled
+  back whole.
+- A package publish names the webhook in `failed[]` and publishes nothing.
+- A move into a package answers `outcome: 'refused'`, names the webhook in
+  `refused[]` and moves nothing.
+- A package duplicate answers `200` with `success: false`, names the webhook in
+  `failed[]` and makes the copy without it.
+
+What is not refused:
+
+- A **draft** of one still saves. The read of the draft itself lists the
+  finding in `_diagnostics.errors`, because publishing it is refused. A list
+  with drafts previewed does not ask the publish and shows it as a warning.
 - A webhook that was **already live** without a trigger is still read, edited,
-  repaired, switched off and deleted. Saving it again without a trigger
-  succeeds and returns the finding in the answer's advisories; its published
-  read says `_diagnostics.valid: false`, and the Diagnostics page lists it.
+  repaired, switched off and deleted. Saving or publishing over it without a
+  trigger succeeds, with the finding as an advisory on the answer. Its published
+  read says `_diagnostics.valid: false`, and the Diagnostics page lists it. A
+  managed package's own webhook is changed in the package, as before.
 - A **managed** install of a package that ships one is not refused, and neither
   is a restart. The webhook is listed and does not fire.
 

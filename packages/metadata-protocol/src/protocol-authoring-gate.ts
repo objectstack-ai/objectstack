@@ -527,6 +527,13 @@ export async function judgeRuntimeAuthoringRules(
      */
     packageId?: string | null;
     /**
+     * [#43823] The package binding of the ACTIVE row this write replaces, where
+     * it differs from what the caller stated as `packageId`: a publish that names
+     * no package promotes into the package it resolved. Read to find that row,
+     * never to decide the closure. Absent, it is `packageId`.
+     */
+    replacesPackageId?: string | null;
+    /**
      * [#10377] The declarations this write's own BATCH is publishing
      * alongside it, when the caller HAS a batch: `publishPackageDrafts`, and a
      * package copy's flow write, its copy's flow names only (#35143). Every other
@@ -917,7 +924,7 @@ export async function judgeRuntimeAuthoringRules(
     // rule reached this door, so editing it stays possible. Any other webhook
     // write pays no read. A read that fails fails the write.
     const replacesNeverFiringWebhook = singular === 'webhook' && isActiveWebhookThatNeverFires(evt.body)
-        ? await liveWebhookNeverFires.call(this, { type: singular, name: evt.name, packageId: evt.packageId ?? null })
+        ? await liveWebhookNeverFires.call(this, { type: singular, name: evt.name, packageId: (evt.replacesPackageId !== undefined ? evt.replacesPackageId : evt.packageId) ?? null })
         : false;
 
     const judgeAgainst = (judgedObjects: unknown[]) => evaluateRuntimeAuthoringGate({
@@ -1201,6 +1208,8 @@ type DraftVerdictHost = RuntimeRulesHost & Pick<AuthoringGateHost, 'collectBatch
      * service, as {@link sealedFlowNodeTypeVocabulary} does.
      */
     servicesRegistry: () => (() => Map<string, any>) | undefined;
+    /** [#43823] Where the publish of a package-unbound draft lands: the address its door resolves. */
+    packagelessDraftAddress: ObjectStackProtocolImplementation['packagelessDraftAddress'];
 };
 
 /**
@@ -1318,12 +1327,19 @@ export async function draftPublishJudgement(
     // [#29557] The body the promotion judges: a flow draft in its
     // D2-converted spelling, every other draft as stored.
     const judged = storedFlowVerdictBody(singular, body);
+    // [#43823] A package-unbound draft of a webhook that is live in a package
+    // is promoted into that package, so that row is the one it replaces.
+    // Resolved only for the webhook whose verdict turns on it.
+    const landsAt = singular === 'webhook' && draft.packageId === null && isActiveWebhookThatNeverFires(body)
+        ? await this.packagelessDraftAddress(singular, draft.name)
+        : undefined;
     const verdict = await judgeRuntimeAuthoringRules.call(this, {
         type: singular,
         name: draft.name,
         state: 'active',
         body: judged,
         packageId: draft.packageId,
+        ...(landsAt !== undefined && landsAt.kind !== 'ambiguous' ? { replacesPackageId: landsAt.into } : {}),
         ...(pending !== undefined ? { pending } : {}),
         ...(channel
             ? { restoredCredentialPaths: () => channel.heldPaths({ name: draft.name, state: 'draft', item: body, packageId: draft.packageId }) }
