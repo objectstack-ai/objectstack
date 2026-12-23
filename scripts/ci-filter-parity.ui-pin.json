@@ -1,6 +1,7 @@
 {
   "about": "The ui scheduling pin of scripts/check-ci-filter-parity.mjs (objectstack#38132, its sixth subject): how .github/workflows/ci.yml schedules the ui jobs, held EXACTLY as a ratchet. `inputs` (the paths-filter step with: keys), `outputs` (the filter job outputs the ui jobs read), `rows` (per filter; the `ui` list above its UI TEST READS OUTSIDE ui/ heading, the reads group being the fifth subject's) and `conditions` (per ui job if:, compared in CNF with GitHub's implicit success()) must each equal ci.yml: an edit that schedules less reds as a narrowing, and one that schedules more reds until this file names it, so that undoing it later is caught.",
   "inputs": [
+    "base",
     "filters"
   ],
   "outputs": {
