@@ -31,9 +31,10 @@ only what the README does not say.
 
 - Every claim in the narration is visible on screen, or listed in `sourceFacts`.
 - Look at stills yourself before you compose a whole film. After any change except one to `compose.py`, they need
-  a new recording: start the run, stop it with SIGTERM when its log says `→ film`, and draw the stills from the
-  newest `product-demo-*` directory in the system temp directory. For a change to `compose.py`, a work directory
-  from an earlier run will do.
+  a new recording. Start the run in its own process group and record the id
+  (`setsid sh -c 'echo $$ > <id file>; exec node …'`). As soon as its log says `→ film`, stop the whole group with
+  `kill -TERM -- -<id>`. Then draw the stills from the newest `product-demo-*` directory in the system temp
+  directory. For a change to `compose.py`, a work directory from an earlier run will do.
 - Both films share the composing, title and sound code. Compare stills of the film you did not mean to change,
   before and after.
 - The storyboards keep text per language, but only English is recorded: another language also needs its own
