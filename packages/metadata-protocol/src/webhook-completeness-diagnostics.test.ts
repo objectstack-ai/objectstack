@@ -1,15 +1,16 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * #43588 — a stored webhook that can never fire reads as invalid, and nothing
- * but its reads changes.
+ * #43588, #43823 — a stored webhook that can never fire reads as invalid, and
+ * the save and publish doors refuse a new one.
  *
  * A webhook with no `triggers` parses, so every read served it as
  * `valid: true` while the dispatcher dropped it and said so only in the server
  * log. The served `_diagnostics` now carry the rule's own finding, under its
  * own id, on the reads an author meets: the list, the item, the layered read
- * behind the editor, and the Diagnostics sweep. The write doors do not consult
- * it: the same webhook is still saved, published and deleted.
+ * behind the editor, and the Diagnostics sweep. The write doors run the same
+ * rule. A webhook that was already live without a trigger is the exception: it
+ * is still edited, with the finding as an advisory.
  */
 // Pays the lint root's first load at collection, never inside a clocked case.
 import './lint-root-preload.testkit.js';
@@ -141,7 +142,7 @@ describe('#43588 — an active webhook with no triggers is served as invalid', (
     });
 });
 
-describe('#43588 — a draft states what its publish refuses, so there the finding is a warning', () => {
+describe('#43588 — a draft states what its publish refuses: over a live one that never fires the finding is a warning', () => {
     const WARNED = { valid: true, warnings: [finding] };
     /** A published webhook and a pending draft of it, both without triggers. */
     async function publishedWithDraft() {
@@ -187,32 +188,94 @@ describe('#43588 — a draft states what its publish refuses, so there the findi
     });
 });
 
-describe('#43588 — the finding is a reading, not a refusal', () => {
-    it('a stored one is still edited live, still without triggers', async () => {
+describe('#43823 — the live doors refuse a new webhook that can never fire', () => {
+    const REFUSED = { code: 'INVALID_METADATA', status: 422, issues: [expect.objectContaining({ rule: WEBHOOK_WITHOUT_TRIGGERS, path: 'webhooks[0].triggers' })] };
+    const refusal = (write: Promise<unknown>) => write.then(() => { throw new Error('the write was not refused'); }, (error) => error);
+    const save = (protocol: any, item: Rec, mode?: string) => protocol.saveMetaItem({ ...at(item.name), item, ...(mode ? { mode } : {}) });
+
+    it('a new one is refused, with `triggers` absent or empty, and nothing is stored', async () => {
+        for (const item of [NEVER_FIRES, { ...NEVER_FIRES, triggers: [] }, { ...NEVER_FIRES, isActive: true }]) {
+            const { protocol, stored } = protocolOver();
+            const error = await refusal(save(protocol, item));
+            expect(error).toMatchObject(REFUSED);
+            expect(JSON.stringify(error.issues) + error.message).not.toContain(SECRET);
+            expect(stored('active')).toEqual([]);
+        }
+    });
+
+    it('CONTROL: one with a trigger, and one that is switched off, save with no finding', async () => {
+        const { protocol, stored } = protocolOver();
+        for (const item of [FIRES, SWITCHED_OFF]) expect((await save(protocol, item)).advisories ?? [], item.name).toEqual([]);
+        expect(stored('active').map((b: Rec) => b.name).sort()).toEqual(['fires', 'switched_off']);
+    });
+
+    it('switching one on without a trigger is refused', async () => {
+        const { protocol, stored } = protocolOver(SWITCHED_OFF);
+        expect(await refusal(save(protocol, { ...SWITCHED_OFF, isActive: true }))).toMatchObject(REFUSED);
+        expect(stored('active')).toEqual([SWITCHED_OFF]);
+    });
+
+    it('removing the last trigger of a live one is refused', async () => {
+        const { protocol, stored } = protocolOver(FIRES);
+        expect(await refusal(save(protocol, { ...FIRES, triggers: [] }))).toMatchObject(REFUSED);
+        expect(stored('active')).toEqual([FIRES]);
+    });
+
+    it('a draft of a new one saves, reads as invalid once, and its publish is refused', async () => {
+        const { protocol, stored } = protocolOver();
+        await save(protocol, NEVER_FIRES, 'draft');
+        const draft = await protocol.getMetaItem({ ...at('never_fires'), state: 'draft' });
+        expect(draft.item._diagnostics).toEqual(NEVER);
+        // The verdict the AI draft tool answers its save with.
+        const judged = await protocol.draftPublishJudgement({ type: 'webhook', name: 'never_fires', packageId: APP });
+        expect(judged.refusals).toEqual(REFUSED.issues);
+        expect(await refusal(protocol.publishMetaItem(at('never_fires')))).toMatchObject(REFUSED);
+        expect(stored('active')).toEqual([]);
+        expect(stored('draft').map((b: Rec) => b.name)).toEqual(['never_fires']);
+    });
+
+    it('a package publish that carries one publishes nothing and names it', async () => {
+        const { protocol, stored } = protocolOver();
+        for (const item of [NEVER_FIRES, FIRES]) await save(protocol, item, 'draft');
+        const res = await protocol.publishPackageDrafts({ packageId: APP });
+        expect(res.success).toBe(false);
+        expect(res.failed.filter((f: Rec) => f.code === 'INVALID_METADATA').map((f: Rec) => f.name)).toEqual(['never_fires']);
+        expect(stored('active')).toEqual([]);
+    });
+});
+
+describe('#43823 — one that was already live without a trigger is still edited', () => {
+    const ADVISED = [expect.objectContaining({ rule: WEBHOOK_WITHOUT_TRIGGERS, severity: 'warning' })];
+
+    it('a save of another key lands, with the finding as an advisory', async () => {
         const { protocol, stored } = protocolOver(NEVER_FIRES);
-        await protocol.saveMetaItem({ ...at('never_fires'), item: { ...NEVER_FIRES, label: 'Renamed' } });
+        const res = await protocol.saveMetaItem({ ...at('never_fires'), item: { ...NEVER_FIRES, label: 'Renamed' } });
+        expect(res.advisories).toEqual(ADVISED);
         expect(stored('active')).toEqual([expect.objectContaining({ name: 'never_fires', label: 'Renamed' })]);
     });
 
-    it('a draft of one is still published', async () => {
-        const { protocol, stored } = protocolOver();
-        await protocol.saveMetaItem({ ...at('never_fires'), item: NEVER_FIRES, mode: 'draft' });
-        await protocol.publishMetaItem(at('never_fires'));
-        expect(stored('active').map((b: Rec) => b.name)).toEqual(['never_fires']);
-    });
-
-    it('a package publish that carries one publishes it and its neighbour', async () => {
-        const { protocol, stored } = protocolOver();
-        for (const item of [NEVER_FIRES, FIRES]) await protocol.saveMetaItem({ ...at(item.name), item, mode: 'draft' });
-        const res = await protocol.publishPackageDrafts({ packageId: APP });
-        expect(res.failed ?? []).toEqual([]);
-        expect(stored('active').map((b: Rec) => b.name).sort()).toEqual(['fires', 'never_fires']);
-    });
-
-    it('a stored one is still deleted', async () => {
+    it('a draft over it publishes, with the finding as an advisory', async () => {
         const { protocol, stored } = protocolOver(NEVER_FIRES);
+        await protocol.saveMetaItem({ ...at('never_fires'), item: { ...NEVER_FIRES, label: 'Edited' }, mode: 'draft' });
+        const res = await protocol.publishMetaItem(at('never_fires'));
+        expect(res.advisories).toEqual(ADVISED);
+        expect(stored('active')).toEqual([expect.objectContaining({ label: 'Edited' })]);
+    });
+
+    it('it is repaired, switched off and deleted; once repaired it cannot lose its trigger again', async () => {
+        const { protocol, stored } = protocolOver(NEVER_FIRES);
+        const save = (over: Rec) => protocol.saveMetaItem({ ...at('never_fires'), item: { ...NEVER_FIRES, ...over } });
+        expect((await save({ object: 'account', triggers: ['create'] })).advisories ?? []).toEqual([]);
+        await expect(save({})).rejects.toMatchObject({ code: 'INVALID_METADATA' });
+        expect((await save({ isActive: false })).advisories ?? []).toEqual([]);
         await protocol.deleteMetaItem(at('never_fires'));
         expect(stored('active')).toEqual([]);
+    });
+
+    it('CONTROL: another live one that never fires excuses nothing', async () => {
+        const { protocol } = protocolOver(NEVER_FIRES);
+        await expect(protocol.saveMetaItem({ ...at('other'), item: { ...NEVER_FIRES, name: 'other' } }))
+            .rejects.toMatchObject({ code: 'INVALID_METADATA' });
     });
 });
 

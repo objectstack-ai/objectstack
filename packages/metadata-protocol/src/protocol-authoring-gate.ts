@@ -63,6 +63,7 @@ import { toolRecordPublishOpenings } from './protocol-tool-record-publish-openin
 import { toolRecordReachOf, toolRecordUnjudged } from './protocol-tool-record-targets.js';
 import { installedManifestsOfEngine } from './installed-manifests.js';
 import { withDisabledExtensionsFolded, withDisabledRedeclarationsFolded } from './metadata-diagnostics.js';
+import { isActiveWebhookThatNeverFires } from './webhook-completeness-diagnostics.js';
 import { unresolvedConnectorSteps, type ProbeAutomation } from './build-probes.js';
 import type { PackagedRuleCopyRefusal, RuntimeAuthoringIssue, RuntimeAuthoringVerdict, RuntimePendingDeclarations } from './runtime-authoring-gate.js';
 import { savedItemNameRefusal } from '@objectstack/metadata/view-container-name';
@@ -476,7 +477,7 @@ export function withTargetFoldedWithout(
  * The members {@link judgeRuntimeAuthoringRules} reads: the host facts and
  * collections every judgement of the shared rules is made against.
  */
-type RuntimeRulesHost = Pick<AuthoringGateHost, 'authoringChannel' | 'engine' | 'foldStoredCollection' | 'hierarchyResolverMounted' | 'orgWallEnforced' | 'resolveSduiManifest' | 'resolveWritePackageScope' | 'rlsMembershipResolverKeys' | 'sealedFlowNodeTypeVocabulary' | 'settledNotifyChannelRoster' | 'tenancyPostureInForce'> & {
+type RuntimeRulesHost = Pick<AuthoringGateHost, 'authoringChannel' | 'engine' | 'foldStoredCollection' | 'getOverlayRepo' | 'hierarchyResolverMounted' | 'orgWallEnforced' | 'resolveSduiManifest' | 'resolveWritePackageScope' | 'rlsMembershipResolverKeys' | 'sealedFlowNodeTypeVocabulary' | 'settledNotifyChannelRoster' | 'tenancyPostureInForce'> & {
     /**
      * [#35143] The protocol's services registry reader, read per call and
      * recorded nowhere: {@link deploymentFlowNamesOf} asks its `automation`
@@ -911,6 +912,14 @@ export async function judgeRuntimeAuthoringRules(
         })
         : undefined;
 
+    // [#43823] On the write of an active webhook that can never fire: whether
+    // the live row this write replaces is one too. It was published before the
+    // rule reached this door, so editing it stays possible. Any other webhook
+    // write pays no read. A read that fails fails the write.
+    const replacesNeverFiringWebhook = singular === 'webhook' && isActiveWebhookThatNeverFires(evt.body)
+        ? await liveWebhookNeverFires.call(this, { type: singular, name: evt.name, packageId: evt.packageId ?? null })
+        : false;
+
     const judgeAgainst = (judgedObjects: unknown[]) => evaluateRuntimeAuthoringGate({
         type: singular,
         name: evt.name,
@@ -1000,6 +1009,8 @@ export async function judgeRuntimeAuthoringRules(
         ...(toolRecordReach !== undefined ? { toolRecordReach } : {}),
         // [ADR-0164 D1] With it the gate refuses an agent naming a skill that does not exist.
         ...(agentSkills !== undefined ? { agentSkills } : {}),
+        // [#43823] With it the finding the live webhook already has is an advisory.
+        ...(replacesNeverFiringWebhook ? { replacesNeverFiringWebhook } : {}),
     });
     // [#42179] Judged first with every served field as the object serves it.
     // Refused there, and only where a disabled package redeclares a field of
@@ -1029,6 +1040,23 @@ export async function judgeRuntimeAuthoringRules(
         if (extra.length > 0) return { ...verdict, advisories: [...verdict.advisories, ...extra] };
     }
     return verdict;
+}
+
+/**
+ * [#43823] Is the live row at this write address an active webhook that can
+ * never fire? No live row (a new webhook, a draft that was never published)
+ * answers no, and so does a live one that is switched off or has a trigger.
+ */
+async function liveWebhookNeverFires(
+    this: Pick<RuntimeRulesHost, 'getOverlayRepo'>,
+    address: { readonly type: string; readonly name: string; readonly packageId: string | null },
+): Promise<boolean> {
+    const repo = this.getOverlayRepo();
+    const live = await repo.get(
+        { type: address.type, name: address.name, org: 'env' } as Parameters<typeof repo.get>[0],
+        { state: 'active', packageId: address.packageId },
+    );
+    return live !== null && isActiveWebhookThatNeverFires(live.body);
 }
 
 /**

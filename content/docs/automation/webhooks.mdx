@@ -238,6 +238,28 @@ row, or move the values into their encrypted columns yourself. Never type a toke
 ages it out.
 </Callout>
 
+### A webhook needs a trigger event
+
+An active webhook with no `triggers`, or with an empty list, never fires: the
+dispatcher drops it and there is no other way to fire it. `os validate` and
+`os build` refuse one in a package's source, and the metadata doors refuse it
+too: a live save, a publish, a rollback, a package duplicate, a move into a
+package and an unmanaged package install answer `422 INVALID_METADATA` with the
+`webhook/without-triggers` finding. Name at least one event, or switch the
+webhook off with `isActive: false`.
+
+- A **draft** of one still saves. Its read lists the finding in
+  `_diagnostics.errors`, because publishing it is refused.
+- A webhook that was **already live** without a trigger is still read, edited,
+  repaired, switched off and deleted. Saving it again without a trigger
+  succeeds and returns the finding in the answer's advisories; its published
+  read says `_diagnostics.valid: false`, and the Diagnostics page lists it.
+- A **managed** install of a package that ships one is not refused, and neither
+  is a restart. The webhook is listed and does not fire.
+
+A `sys_webhook` row created in Setup is a record, not metadata, and is not
+judged by this rule.
+
 ### Objects a webhook cannot subscribe to
 
 A delivery never triggers another delivery. Record events on two objects are

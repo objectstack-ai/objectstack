@@ -284,6 +284,13 @@ const TYPE_TO_STACK_KEY: Readonly<Record<string, string>> = {
   // `stackKeyForType('connector')` itself. Not a context row either, for the
   // `position` / `app` reason above: the rule judges each entry on its own.
   connector: 'connectors',
+  // [#43823] `webhook` — `PUT /meta/webhook/:name` publishes one, and
+  // `validateFunctionalCompleteness` crosses the wall for it with this row. ⛔
+  // NOT a mapping ahead of its rule: the rule walks `stack.webhooks`, the key
+  // `ObjectStackDefinitionSchema` gives the collection, and
+  // `runtime-gate.webhook-writes.test.ts` fires it through the door. Not a
+  // context row either: the rule judges each entry on its own.
+  webhook: 'webhooks',
   // [#31998] `object_extension` — `allowRuntimeCreate: true` (ADR-0146 D10):
   // Studio's add-field on a base's `.custom` pair and the `/meta` doors write
   // one, and its publish reaches this gate like any other item. Until this row
