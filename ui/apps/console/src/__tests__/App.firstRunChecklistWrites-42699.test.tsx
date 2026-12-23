@@ -29,9 +29,12 @@ vi.mock('@object-ui/auth', async (importOriginal) => ({
 }));
 vi.mock('@object-ui/app-shell', async (importOriginal) => {
   const { Outlet } = await import('react-router-dom');
+  const { Suspense } = await import('react');
   return {
     ...(await importOriginal<Record<string, unknown>>()),
-    ConsoleShell: passthrough,
+    // With the real shell's boundary: the consent page is lazy, and without one the
+    // whole of `App`, the listener included, would wait for it to load.
+    ConsoleShell: ({ children }: { children?: ReactNode }) => <Suspense fallback={null}>{children}</Suspense>,
     ConnectedShell: passthrough,
     RequireOrganization: passthrough,
     ConsoleToaster: () => null,
