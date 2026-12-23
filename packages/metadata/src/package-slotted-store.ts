@@ -1234,7 +1234,9 @@ export function refuseSlotNotHeld(store: ReadonlyMap<string, unknown> | undefine
  * pick one package's action over another's. [#32365] Otherwise a read naming
  * none answers a package-less slot first (the environment's own item, D3),
  * and a read naming a package answers that package's own slots first; the
- * slot written last decides only among those. [#32517] A slot that holds a
+ * slot written last decides only among those, except that one package's action
+ * bound to no object answers before its actions bound to one
+ * ({@link packageAnswerOf}). [#32517] A slot that holds a
  * bundle's members answers its member written last, as the slot keyed by
  * `(package, name)` alone held it.
  *
@@ -1270,15 +1272,29 @@ export function readStoreEntry(
     // binds the name to, never the one written last between them.
     const packageless = keys.filter((key) => slotPackageOf(key) === undefined);
     if (packageless.length > 0) return { found: true, data: store.get(writtenLast(store, packageless)) };
+    return { found: true, data: store.get(packageAnswerOf(store, type, keys)) };
   } else {
     // [#32365] …and a read naming a package is served that package's own
     // item first (D3 step 1), never the environment's item on another object
     // because it was written last; the package-less slot answers only where
     // the package holds no slot of the name.
     const own = keys.filter((key) => slotPackageOf(key) === packageId);
-    if (own.length > 0) return { found: true, data: store.get(writtenLast(store, own)) };
+    if (own.length > 0) return { found: true, data: store.get(packageAnswerOf(store, type, own)) };
   }
   return { found: true, data: store.get(writtenLast(store, keys)) };
+}
+
+/**
+ * [ADR-0150 D4] Which of one package's slots of a name a by-name read answers:
+ * the action bound to no object, the one item the name alone is the whole key
+ * of, else the slot written last. The schema registry's by-name read answers
+ * the same one (`ItemsFacet.placePackageAction` in `@objectstack/objectql`).
+ */
+function packageAnswerOf(store: ReadonlyMap<string, unknown>, type: string, keys: readonly string[]): string {
+  const objectLess = OWNER_KEYED_SLOT_TYPES.has(type)
+    ? keys.find((key) => boundObjectOf(store.get(key)) === undefined)
+    : undefined;
+  return objectLess ?? writtenLast(store, keys);
 }
 
 /**
@@ -1290,7 +1306,7 @@ export function readStoreEntry(
  * the object it binds the name to (`ambiguous-in-environment`, `409`).
  *
  * One package binding the name to two objects is one holder: the read answers
- * the one written last, as before. A package-less item beside one package's
+ * one of them ({@link packageAnswerOf}). A package-less item beside one package's
  * is not two packages: [#32365] it answers first ({@link readStoreEntry}).
  * Beside two packages it is named too (`environment`).
  *

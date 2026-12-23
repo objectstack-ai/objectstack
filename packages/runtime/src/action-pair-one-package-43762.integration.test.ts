@@ -1,0 +1,328 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+// [#43762, ADR-0150 D4] One package ships two actions of one name on two
+// objects, or one on an object and one on none. An action is identified by its
+// package, its object and its name, so those are two actions: each is served
+// at its own object, runs its own body, and answers by its own declaration.
+// The registry kept one of the two, so the other was not served.
+//
+// Two packages: ONE is built by `defineStack` and extends another package's
+// objects; RAW is a plain manifest that binds its own. Every shape is declared
+// in both orders, and the two declarations differ, each side in turn, so the
+// one an answer was judged by shows. A body answers the object it was written
+// for.
+//
+// Both kernels: with an `environmentId` (`os serve`) and without one.
+
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { ObjectKernel, type Plugin, type PluginContext } from '@objectstack/core';
+import { MetadataPlugin } from '@objectstack/metadata';
+import { ObjectQL, ObjectQLPlugin } from '@objectstack/objectql';
+import { SqlDriver } from '@objectstack/driver-sql';
+import { SysMetadataActivation } from '@objectstack/platform-objects/system';
+import { defineStack } from '@objectstack/spec';
+import type { IMetadataService } from '@objectstack/spec/contracts';
+import { resolveThrownHttpError } from '@objectstack/types';
+import { AppPlugin } from './app-plugin.js';
+import { bindAppArtifactHandlers } from './app-artifact-handlers.js';
+import { HttpDispatcher } from './http-dispatcher.js';
+import { loadArtifactBundle } from './load-artifact-bundle.js';
+
+const CASE_MS = 60_000;
+const HOST = 'com.qa.host', BASE = 'com.qa.base', ONE = 'com.qa.one', RAW = 'com.qa.raw', TWO = 'com.qa.two';
+const NAMESPACE: Record<string, string> = { [ONE]: 'one', [RAW]: 'raw' };
+/** The object-less key, as the route and the tools spell it. */
+const NONE = 'global';
+const ASKED = 'qa_special';
+const MEMBER = { userId: 'u_admin', tenantId: 'org_qa', isSystem: false, positions: [], permissions: [], systemPermissions: ['manage_metadata', 'studio.access', 'setup.access'] };
+const HOLDER = { ...MEMBER, userId: 'u_holder', systemPermissions: [...MEMBER.systemPermissions, ASKED] };
+
+interface Declared { readonly on: string; readonly asks: boolean }
+interface Pair { readonly name: string; readonly pkg: string; readonly actions: readonly [Declared, Declared] }
+/** Every shape, the asking action on either side, in both declaration orders. */
+const PAIRS: Pair[] = ([
+    ['own_objects', RAW, 'raw_a', 'raw_b'],
+    ['extended_objects', ONE, 'base_x', 'base_y'],
+    ['extended_and_none', ONE, 'base_x', NONE],
+    ['own_and_none', ONE, 'one_a', NONE],
+] as const).flatMap(([shape, pkg, first, second]) => [0, 1].flatMap((asking) => {
+    const actions = [{ on: first, asks: asking === 0 }, { on: second, asks: asking === 1 }] as [Declared, Declared];
+    return [
+        { name: `${shape}_${asking}_ab`, pkg, actions },
+        { name: `${shape}_${asking}_ba`, pkg, actions: [actions[1], actions[0]] as [Declared, Declared] },
+    ];
+}));
+/** A name ONE binds to an object and to none, and TWO to another object. */
+const SHARED = 'two_owners';
+
+const script = (name: string, { on, asks }: Declared, says = on) => ({
+    name, label: `${name} on ${on}`, type: 'script', ...(on === NONE ? {} : { objectName: on }),
+    ...(asks ? { requiredPermissions: [ASKED] } : {}),
+    ai: { exposed: true, description: `Runs the action this package binds to ${on} and answers what ran` },
+    body: { language: 'js', source: `return { ran: '${says}' };`, capabilities: [] },
+});
+const objectOf = (name: string) => ({ name, label: name, sharingModel: 'private', fields: { name: { name: 'name', type: 'text', label: 'Name' } } });
+const HOST_MANIFEST = { id: HOST, name: 'host', namespace: 'host', version: '1.0.0', type: 'app' };
+const BASE_MANIFEST = { id: BASE, name: 'base', namespace: 'base', version: '1.0.0', type: 'module', dependencies: { [HOST]: '*' }, objects: [objectOf('base_x'), objectOf('base_y')] };
+/** The actions of `pkg`, in declaration order; `keep` picks one side of every pair. */
+const actionsOf = (pkg: string, keep: (index: number) => boolean) =>
+    PAIRS.filter((pair) => pair.pkg === pkg).flatMap((pair) => pair.actions.filter((_, i) => keep(i)).map((action) => script(pair.name, action)));
+
+const one = (version = '1.0.0', keep: (index: number) => boolean = () => true): any => {
+    const { manifest, ...rest } = JSON.parse(JSON.stringify(defineStack({
+        manifest: { id: ONE, name: 'one', namespace: 'one', version, type: 'module', dependencies: { [HOST]: '*', [BASE]: '*' } },
+        objects: [objectOf('one_a')],
+        objectExtensions: ['base_x', 'base_y'].map((extend) => ({ extend, fields: { [`one_${extend}`]: { type: 'text', label: 'Extra' } } })),
+        actions: [...actionsOf(ONE, keep), script(SHARED, { on: 'base_x', asks: false }), script(SHARED, { on: NONE, asks: false })],
+    } as any)));
+    return { ...manifest, ...rest };
+};
+const raw = (version = '1.0.0', keep: (index: number) => boolean = () => true): any => ({
+    id: RAW, name: 'raw', namespace: 'raw', version, type: 'module', dependencies: { [HOST]: '*' },
+    objects: [objectOf('raw_a'), objectOf('raw_b')], actions: actionsOf(RAW, keep),
+});
+const TWO_MANIFEST: any = {
+    id: TWO, name: 'two', namespace: 'two', version: '1.0.0', type: 'module', dependencies: { [HOST]: '*', [BASE]: '*' },
+    objects: [objectOf('two_a')], actions: [script(SHARED, { on: 'base_y', asks: false }, 'two')],
+};
+
+/** How the packages reach the kernel: installed on it while it runs, registered by a plugin, or in the artifact it boots. */
+type Arrival = 'installed' | 'plugin' | 'booted';
+type ManifestService = { register(manifest: unknown, options?: { source?: 'code' | 'marketplace' }): void | Promise<void> };
+interface Rig { kernel: ObjectKernel; engine: ObjectQL; dispatcher: HttpDispatcher; ctx: PluginContext; protocol: any; as: (caller: unknown) => void }
+
+const bind = (engine: ObjectQL, ctx: PluginContext, manifest: any) => bindAppArtifactHandlers(engine, manifest, {
+    appId: manifest.id, logger: ctx.logger, source: 'MarketplaceInstallLocal', withholdHooksWithoutBody: true, getService: (n) => ctx.getService<unknown>(n),
+});
+/** The install door's registration, and its rehydrate's on a restart. */
+async function registerInstalled(engine: ObjectQL, ctx: PluginContext, manifest: any): Promise<void> {
+    await ctx.getService<ManifestService>('manifest').register(manifest, { source: 'marketplace' });
+    await engine.syncSchemas();
+    bind(engine, ctx, manifest);
+}
+
+/** A kernel over `root`'s database file, holding `modules` as `arrival` brings them. */
+async function boot(root: string, environmentId: string | undefined, arrival: Arrival, modules: any[]): Promise<Rig> {
+    const engine = new ObjectQL();
+    engine.registerDriver(new SqlDriver({ client: 'better-sqlite3', connection: { filename: join(root, 'db.sqlite') }, useNullAsDefault: true }) as any, true);
+    const artifact = join(root, 'objectstack.json');
+    writeFileSync(artifact, JSON.stringify({
+        manifest: HOST_MANIFEST, objects: [], views: [], apps: [], flows: [], requires: [],
+        packages: [{ manifest: HOST_MANIFEST }, { manifest: BASE_MANIFEST }, ...(arrival === 'booted' ? modules.map((manifest) => ({ manifest })) : [])],
+    }));
+    const kernel = new ObjectKernel({ logger: { level: 'silent' }, gracefulShutdown: false });
+    await kernel.use(new MetadataPlugin({ watch: false, artifactWatch: false, artifactSource: { mode: 'local-file', path: artifact }, rootDir: root, ...(environmentId ? { environmentId } : {}) } as any));
+    await kernel.use(new ObjectQLPlugin({ ql: engine, ...(environmentId ? { environmentId, hydrateMetadataFromDb: true, bridgeLateManifests: true } : {}) } as any));
+    let ctx: PluginContext | undefined;
+    await kernel.use({
+        name: 'qa.packages', dependencies: ['com.objectstack.engine.objectql'],
+        init: async (pluginCtx: PluginContext) => {
+            ctx = pluginCtx;
+            const manifests = pluginCtx.getService<ManifestService>('manifest');
+            await manifests.register({ id: 'com.qa.ledger', name: 'ledger', version: '1.0.0', type: 'plugin', scope: 'system', objects: [SysMetadataActivation] });
+            if (arrival === 'plugin') for (const manifest of modules) await manifests.register(manifest);
+        },
+        start: async (pluginCtx: PluginContext) => {
+            if (arrival === 'booted') return;
+            pluginCtx.hook('kernel:ready', async () => {
+                for (const manifest of modules) await (arrival === 'installed' ? registerInstalled(engine, pluginCtx, manifest) : bind(engine, pluginCtx, manifest));
+            });
+        },
+    } as Plugin);
+    await kernel.use(new AppPlugin(await loadArtifactBundle(artifact, { tag: '[#43762 rig]', unwrapEnvelope: true }), undefined, { skipSeedData: true, securityMetadataRegistrar: 'artifact-door' }));
+    await kernel.bootstrap();
+    await engine.syncSchemas();
+    const dispatcher = new HttpDispatcher(kernel as any, undefined, { enforceProjectMembership: false });
+    let caller: any = MEMBER;
+    (dispatcher as any).timedResolveExecutionContext = async () => ({ ...caller });
+    return { kernel, engine, dispatcher, ctx: ctx!, protocol: kernel.getService('protocol'), as: (c) => { caller = c; } };
+}
+/** Install `modules` on the running kernel, one after the other, as the install door does; again, an upgrade. */
+async function install(rig: Rig, modules: any[]): Promise<void> {
+    for (const manifest of modules) {
+        rig.engine.removeActionsByPackage(`app:${manifest.id}`);
+        await registerInstalled(rig.engine, rig.ctx, manifest);
+        await rig.ctx.trigger('metadata:reloaded', { changed: [`app/${manifest.id}`] });
+    }
+}
+async function uninstall(rig: Rig, packageId: string): Promise<void> {
+    rig.engine.registry.uninstallPackage(packageId);
+    rig.engine.removeActionsByPackage(`app:${packageId}`);
+    await rig.ctx.trigger('metadata:reloaded', { changed: [`app/${packageId}`] });
+}
+
+async function http(rig: Rig, method: string, path: string, body?: unknown, query: Record<string, unknown> = {}) {
+    try {
+        const out: any = await rig.dispatcher.dispatch(method, path, body, query, { request: new Request(`http://localhost/api/v1${path}`, { method }) } as any, '/api/v1');
+        const answer = out.response?.body;
+        return { status: out.response?.status as number, code: answer?.error?.code, data: answer?.data ?? answer };
+    } catch (err) {
+        const thrown = resolveThrownHttpError(err);
+        return { status: thrown.status, code: thrown.code, data: undefined as any };
+    }
+}
+const ran = (answer: unknown) => /"ran":"(\w+)"/.exec(JSON.stringify(answer))?.[1];
+/** What a call answers `caller`: the body that ran, or the refusal. */
+async function call(rig: Rig, caller: unknown, path: string): Promise<unknown> {
+    rig.as(caller);
+    const answer = await http(rig, 'POST', `/actions/${path}`, {});
+    rig.as(MEMBER);
+    return answer.status === 200 ? ran(answer.data) : `${answer.status} ${answer.code}`;
+}
+const bridgeOf = (rig: Rig, caller: object) => (rig.dispatcher as any).buildMcpBridge({ request: {}, environmentId: 'env_local', executionContext: { ...caller } });
+const objectsOf = (items: any, name: string) => (Array.isArray(items) ? items : []).filter((item) => item?.name === name).map((item) => item.objectName ?? NONE).sort();
+const REFUSED = '403 PERMISSION_DENIED';
+const ABSENT = '404 RESOURCE_NOT_FOUND';
+const answerOf = ({ on, asks }: Declared, caller: unknown) => (asks && caller === MEMBER ? REFUSED : on);
+
+/** Each action of `pairs` on its own route, by its bare and its package address. */
+async function runs(rig: Rig, pairs: readonly Pair[]) {
+    const out: Record<string, unknown> = {};
+    for (const { name, pkg, actions } of pairs) for (const action of actions) for (const [who, caller] of [['member', MEMBER], ['holder', HOLDER]] as const) {
+        out[`${name} on ${action.on}, ${who}`] = [await call(rig, caller, `${action.on}/${name}`), await call(rig, caller, `${NAMESPACE[pkg]}/${action.on}/${name}`)];
+    }
+    return out;
+}
+const eachItsOwn = (pairs: readonly Pair[]) => Object.fromEntries(pairs.flatMap(({ name, actions }) => actions.flatMap((action) => (
+    [['member', MEMBER], ['holder', HOLDER]] as const).map(([who, caller]) => [`${name} on ${action.on}, ${who}`, [answerOf(action, caller), answerOf(action, caller)]]))));
+
+/** Every place that lists actions, each with the objects it lists the pair at. */
+async function lists(rig: Rig, pairs: readonly Pair[]) {
+    const served = (await rig.protocol.getMetaItems({ type: 'action' })).items;
+    const objects: any[] = (await rig.protocol.getMetaItems({ type: 'object' })).items;
+    const mcp = await bridgeOf(rig, HOLDER).listActions();
+    const exported: Record<string, any> = {};
+    const ofPackage: Record<string, any> = {};
+    for (const pkg of [ONE, RAW]) {
+        ofPackage[pkg] = (await rig.protocol.getMetaItems({ type: 'action', packageId: pkg })).items;
+        const answer = await http(rig, 'GET', `/packages/${pkg}/export`);
+        exported[pkg] = (answer.data?.manifest ?? answer.data)?.actions;
+    }
+    return Object.fromEntries(pairs.map(({ name, pkg, actions }) => [name, {
+        registry: objectsOf(rig.engine.registry.listItems('action'), name),
+        served: objectsOf(served, name),
+        ofPackage: objectsOf(ofPackage[pkg], name),
+        exported: objectsOf(exported[pkg], name),
+        mcp: objectsOf(mcp, name),
+        attached: actions.filter(({ on }) => on !== NONE).map(({ on }) => objectsOf(objects.find((o) => o.name === on)?.actions, name)),
+    }]));
+}
+const bothListed = (pairs: readonly Pair[]) => Object.fromEntries(pairs.map(({ name, actions }) => {
+    const both = actions.map(({ on }) => on).sort();
+    return [name, { registry: both, served: both, ofPackage: both, exported: both, mcp: both, attached: actions.filter(({ on }) => on !== NONE).map(({ on }) => [on]) }];
+}));
+
+const KERNELS = [
+    { environmentId: 'env_local', title: 'a kernel with an environmentId' },
+    { environmentId: undefined, title: 'a kernel with no environmentId' },
+] as const;
+
+describe('[#43762] a package ships two actions of one name on different objects', () => {
+    const priorHome = process.env.OS_HOME;
+    let root: string;
+    let rig: Rig | undefined;
+    beforeEach(() => {
+        root = mkdtempSync(join(tmpdir(), 'os-43762-'));
+        process.env.OS_HOME = join(root, 'home');
+    });
+    afterEach(async () => {
+        await rig?.kernel.shutdown();
+        rig = undefined;
+        if (priorHome === undefined) delete process.env.OS_HOME; else process.env.OS_HOME = priorHome;
+        rmSync(root, { recursive: true, force: true });
+    });
+    const started = async (environmentId: string | undefined, arrival: Arrival): Promise<Rig> => {
+        const modules = [one(), raw(), TWO_MANIFEST];
+        rig = await boot(root, environmentId, arrival, arrival === 'installed' ? [] : modules);
+        if (arrival === 'installed') await install(rig, modules); else await rig.ctx.trigger('metadata:reloaded', { changed: [] });
+        return rig;
+    };
+
+    describe.each(KERNELS)('$title', ({ environmentId }) => {
+        it.each(['installed', 'plugin', 'booted'] as const)('%s: each is listed and runs at its own object, and answers by its own declaration', async (arrival) => {
+            const at = await started(environmentId, arrival);
+            // The runs first: on a kernel with no environmentId a list read registers rows.
+            expect(await runs(at, PAIRS)).toEqual(eachItsOwn(PAIRS));
+            expect(await lists(at, PAIRS)).toEqual(bothListed(PAIRS));
+            // The AI tool runs the one on the object it is asked for.
+            for (const { name, actions } of PAIRS) for (const action of actions) {
+                expect(ran(await bridgeOf(at, HOLDER).runAction(name, { objectName: action.on })), `${name} on ${action.on}`).toBe(action.on);
+                const asMember = bridgeOf(at, MEMBER).runAction(name, { objectName: action.on });
+                if (action.asks) await expect(asMember).rejects.toMatchObject({ code: 'PERMISSION_DENIED', status: 403 });
+                else expect(ran(await asMember)).toBe(action.on);
+            }
+        }, CASE_MS);
+
+        it('a read by name answers one of them: the one on no object, else the one declared last', async () => {
+            const at = await started(environmentId, 'booted');
+            for (const { name, pkg, actions } of PAIRS) {
+                const expected = actions.some(({ on }) => on === NONE) ? NONE : actions[1].on;
+                for (const query of [{}, { package: pkg }]) {
+                    const read = await http(at, 'GET', `/meta/action/${name}`, undefined, query);
+                    expect([read.status, (read.data?.item ?? read.data)?.objectName ?? NONE], name).toEqual([200, expected]);
+                }
+                // The metadata service's own copies: both, and the same one by name.
+                const metadata = at.kernel.getService<IMetadataService>('metadata');
+                expect(objectsOf(await metadata.list('action'), name)).toEqual(actions.map(({ on }) => on).sort());
+                expect((await metadata.get('action', name) as { objectName?: string } | undefined)?.objectName ?? NONE, name).toBe(expected);
+            }
+        }, CASE_MS);
+
+        it('one activation row stands for the name, so the switch refuses an installed pair on two objects, and both keep running', async () => {
+            const at = await started(environmentId, 'installed');
+            for (const { name, actions } of PAIRS.filter((pair) => pair.actions.every(({ on }) => on !== NONE))) for (const { on } of actions) {
+                const flipped = await http(at, 'POST', `/actions/_activation/${on}/${name}`, { enabled: false });
+                expect([flipped.status, flipped.code], `${name} on ${on}`).toEqual([409, 'RESOURCE_CONFLICT']);
+            }
+            expect(await runs(at, PAIRS)).toEqual(eachItsOwn(PAIRS));
+        }, CASE_MS);
+
+        it('a restart after the install answers what the install answered', async () => {
+            await (await started(environmentId, 'installed')).kernel.shutdown();
+            rig = await boot(root, environmentId, 'installed', [one(), raw(), TWO_MANIFEST]);
+            expect(await runs(rig, PAIRS)).toEqual(eachItsOwn(PAIRS));
+            expect(await lists(rig, PAIRS)).toEqual(bothListed(PAIRS));
+        }, CASE_MS);
+
+        it('an upgrade that drops one leaves the other, and one that brings it back serves both', async () => {
+            const at = await started(environmentId, 'installed');
+            for (const kept of [0, 1]) {
+                await install(at, [one(`1.${kept + 1}.0`, (i) => i === kept), raw(`1.${kept + 1}.0`, (i) => i === kept)]);
+                const pairs = PAIRS.filter(({ actions }) => actions.every(({ on }) => on !== NONE));
+                for (const { name, actions } of pairs) {
+                    expect(await call(at, HOLDER, `${actions[kept].on}/${name}`), `${name}, the one kept`).toBe(actions[kept].on);
+                    expect(await call(at, HOLDER, `${actions[1 - kept].on}/${name}`), `${name}, the one dropped`).toBe(ABSENT);
+                }
+                for (const { name, actions } of PAIRS) expect(objectsOf(at.engine.registry.listItems('action'), name), name).toEqual([actions[kept].on]);
+            }
+            await install(at, [one('2.0.0'), raw('2.0.0')]);
+            expect(await runs(at, PAIRS)).toEqual(eachItsOwn(PAIRS));
+            expect(await lists(at, PAIRS)).toEqual(bothListed(PAIRS));
+        }, CASE_MS);
+
+        it('a disabled package serves neither, and the enabled one both again', async () => {
+            const at = await started(environmentId, 'installed');
+            const pairs = PAIRS.filter(({ pkg }) => pkg === ONE);
+            expect((await http(at, 'PATCH', `/packages/${ONE}/disable`)).status).toBe(200);
+            for (const [route, answer] of Object.entries(await runs(at, pairs))) for (const each of answer as string[]) expect(each, route).toMatch(/^404 /);
+            for (const { name } of pairs) expect(objectsOf((await at.protocol.getMetaItems({ type: 'action' })).items, name), name).toEqual([]);
+            expect((await http(at, 'PATCH', `/packages/${ONE}/enable`)).status).toBe(200);
+            expect(await runs(at, pairs)).toEqual(eachItsOwn(pairs));
+        }, CASE_MS);
+
+        it('of two packages that ship the name, an uninstall takes its own actions and leaves the other\'s', async () => {
+            const at = await started(environmentId, 'installed');
+            const said = async () => [await call(at, MEMBER, `base_x/${SHARED}`), await call(at, MEMBER, `${NONE}/${SHARED}`), await call(at, MEMBER, `base_y/${SHARED}`)];
+            expect(await said()).toEqual(['base_x', NONE, 'two']);
+            await uninstall(at, TWO);
+            // ONE's action on no object answers a route no action is bound to.
+            expect(await said()).toEqual(['base_x', NONE, NONE]);
+            await install(at, [TWO_MANIFEST]);
+            await uninstall(at, ONE);
+            expect(await said()).toEqual([ABSENT, ABSENT, 'two']);
+        }, CASE_MS);
+    });
+});

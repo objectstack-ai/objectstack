@@ -32,7 +32,7 @@
  *
  * #22024's call-site pin (`protocol.lookup-artifact-item-call-sites.test.ts`)
  * scans this module beside `protocol.ts`: the lookup's definition and
- * `shippedArtifactsOf`'s two calls of it live here now.
+ * `shippedArtifactsOf`'s three calls of it live here now.
  *
  * What the bodies read at module level they import from where `protocol.ts`
  * imported it; `ShippingPackages` is `protocol.ts`'s own exported type.
@@ -44,6 +44,7 @@
  */
 
 import { boundObjectOf } from '@objectstack/metadata/stored-item-package';
+import { isCodeArtifactBody } from '@objectstack/metadata-core';
 import { pluralToSingular } from '@objectstack/spec/shared';
 import { resolveArtifactLockLayer, type ItemAddress } from './item-lock.js';
 import type { ObjectStackProtocolImplementation, ShippingPackages } from './protocol.js';
@@ -65,10 +66,22 @@ export interface ArtifactLookupHost {
 /**
  * [ADR-0150 D4, #33456] The owner key an `action` artifact must be bound to
  * for {@link lookupArtifactItem} to answer it: the object of the item the
- * envelope is for, `undefined` for an object-less one.
+ * envelope is for, `undefined` for an object-less one. `besides` asks instead
+ * for the named package's next artifact of the name, whatever its object, that
+ * is not among these: how {@link shippedArtifactsOf} reads every one of them.
  */
-export interface ArtifactOwnerKey {
-    readonly object: string | undefined;
+export type ArtifactOwnerKey =
+    | { readonly object: string | undefined }
+    | { readonly besides: readonly unknown[] };
+
+/**
+ * [ADR-0150 D4] Every `action` artifact package `packageId` ships under `name`,
+ * one per object it binds: a by-name lookup answers one of them. None on a
+ * registry without the read.
+ */
+function ownActionArtifactsOf(registry: any, name: string, packageId: string): unknown[] {
+    const own: unknown = typeof registry?.getPackageOwnActions === 'function' ? registry.getPackageOwnActions(name, packageId) : [];
+    return Array.isArray(own) ? own.filter((action) => isCodeArtifactBody(action)) : [];
 }
 
 /** The body of `ObjectStackProtocolImplementation#lookupArtifactItem`; the method's docblock there is its contract. */
@@ -79,13 +92,18 @@ export function lookupArtifactItem(
     const artifact = lookupArtifactItemByName.call(this, type, name, currentPackageId, member);
     const singular = pluralToSingular(type);
     if (owner === undefined || singular !== 'action') return artifact;
+    const registry = (this.engine as any)?.registry;
+    if ('besides' in owner) {
+        return currentPackageId === undefined ? undefined
+            : ownActionArtifactsOf(registry, name, currentPackageId).find((own) => !owner.besides.includes(own));
+    }
     // [ADR-0150 D4, #33456] An action is keyed `(package, object, name)`: an
     // artifact bound to another owner key is another item, and lends this one
     // no envelope. A package-less item's holder is the ONE package whose own
     // artifact is bound to the item's owner key; none, or two, and no
     // artifact answers (an ambiguity is not guessed).
-    if (currentPackageId) return artifact !== undefined && boundObjectOf(artifact) === owner.object ? artifact : undefined;
-    const registry = (this.engine as any)?.registry;
+    const onKey = (own: unknown): boolean => own !== undefined && boundObjectOf(own) === owner.object;
+    if (currentPackageId) return onKey(artifact) ? artifact : ownActionArtifactsOf(registry, name, currentPackageId).find(onKey);
     // [#34258] With no package named, the by-name answer is the FIRST
     // registered holder's artifact, so it is that answer only when no other
     // package's artifact is bound to the key (below): two holders at the key,
@@ -101,8 +119,9 @@ export function lookupArtifactItem(
     }
     const owners: Array<{ _packageId?: unknown }> = [];
     for (const packageId of new Set(Array.isArray(holders) ? holders : [])) {
-        const own = lookupArtifactItemByName.call(this, type, name, packageId, member) as { _packageId?: unknown } | undefined;
-        if (own !== undefined && own._packageId === packageId && boundObjectOf(own) === owner.object) owners.push(own);
+        const byName = lookupArtifactItemByName.call(this, type, name, packageId, member);
+        const own = (onKey(byName) ? byName : ownActionArtifactsOf(registry, name, packageId).find(onKey)) as { _packageId?: unknown } | undefined;
+        if (own !== undefined && own._packageId === packageId) owners.push(own);
     }
     if (owners.length === 1) return owners[0];
     // [#34258, #32354, ADR-0150 D3] …and of two or more, a disabled package
@@ -169,6 +188,9 @@ export function shippedArtifactsOf(
     for (const packageId of new Set([...(packages.byName.get(name) ?? []), ...packages.anyName])) {
         const own = this.lookupArtifactItem(type, name, packageId, member) as { _packageId?: unknown } | undefined;
         if (own?._packageId === packageId) add(own);
+        // [ADR-0150 D4] …and the package's actions of the name on its other objects.
+        if (pluralToSingular(type) !== 'action') continue;
+        for (let more: unknown; (more = this.lookupArtifactItem(type, name, packageId, member, { besides: shipped })) !== undefined && !shipped.includes(more);) add(more);
     }
     return shipped;
 }
