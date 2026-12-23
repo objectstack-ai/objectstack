@@ -106,7 +106,7 @@ describe('the package redactor', () => {
   });
 
   it('serves exactly the declared manifest keys, so a new one is a decision taken here', () => {
-    const declared = Object.entries(AssembledPackageBodySchema.shape)
+    const declared = Object.entries((AssembledPackageBodySchema as unknown as { shape: Record<string, unknown> }).shape)
       .filter(([, schema]) => {
         let node: any = schema;
         while (node?.def?.innerType) node = node.def.innerType;
