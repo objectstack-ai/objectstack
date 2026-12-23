@@ -552,6 +552,17 @@ describe('a pending draft whose refusal spells the rule by its name (objectstack
     vi.mocked(mockClient.getDraft as () => unknown).mockImplementation(served as () => unknown);
   });
 
+  /**
+   * The condition editor's refusals: a row's own label notice marked as one, or
+   * the served sentence. Together, so a finding drawn both ways counts twice.
+   */
+  const refusals = () => [
+    ...screen.queryAllByTestId('condition-option-literal-refused'),
+    ...screen.queryAllByTestId('condition-option-literal-warning'),
+    ...screen.queryAllByTestId('cel-server-error'),
+  ];
+  const refusedRow = () => screen.findByTestId('condition-option-literal-refused');
+
   /** The draft opened on the Validations tab, at the refused rule; the refusal's one finding. */
   async function open(refused: Record<string, unknown>, path: string) {
     const draft = body([beside, refused]);
@@ -565,36 +576,51 @@ describe('a pending draft whose refusal spells the rule by its name (objectstack
 
   it('shows at that rule\'s condition once, and at no other rule', async () => {
     const { message } = await open(script(LABEL), 'validations.amount_cap.condition');
-    expect(await screen.findByTestId('cel-server-error')).toHaveTextContent(message);
-    expect(screen.getAllByText(message)).toHaveLength(1);
+    // The row says it, as a refusal, with the fix beside it.
+    expect(await refusedRow()).toHaveTextContent(t('engine.inspector.condition.optionUseValue', 'en').replace('{value}', 'open'));
+    expect(refusals()).toHaveLength(1);
+    // The raw editor has no row to say it: the served sentence does, once.
+    await rawGuard();
+    expect(refusals().map((e) => e.textContent)).toEqual([message]);
 
     fireEvent.click(screen.getByText('Beside'));
-    await waitFor(() => expect(screen.queryByTestId('cel-server-error')).toBeNull());
+    await waitFor(() => expect(refusals()).toEqual([]));
+  });
+
+  it('the row\'s fix ends it, and the Save goes out', async () => {
+    await open(script(LABEL), 'validations.amount_cap.condition');
+    fireEvent.click(within(await refusedRow()).getByRole('button'));
+    await waitFor(() => expect(refusals()).toEqual([]));
+    await pressStudioSave();
+    await waitFor(() => expect(server.sent).toHaveLength(1), AUTOSAVE);
+    expect((server.sent[0]!.validations as Array<{ condition?: string }>)[1]!.condition).toBe(VALUE);
   });
 
   it('a condition stored as its envelope reads as its source', async () => {
-    const { message } = await open(script({ dialect: 'cel', source: LABEL }), 'validations.amount_cap.condition');
-    expect(await screen.findByTestId('cel-server-error')).toHaveTextContent(message);
+    await open(script({ dialect: 'cel', source: LABEL }), 'validations.amount_cap.condition');
+    expect(await refusedRow()).toBeInTheDocument();
   });
 
   it('the index spelling shows the same', async () => {
     verdict = (draft) => found(draft).map((f) => ({ ...f, path: 'validations.1.condition' }));
-    const { message } = await open(script(LABEL), 'validations.amount_cap.condition');
-    expect(await screen.findByTestId('cel-server-error')).toHaveTextContent(message);
+    await open(script(LABEL), 'validations.amount_cap.condition');
+    expect(await refusedRow()).toBeInTheDocument();
+    expect(refusals()).toHaveLength(1);
   });
 
   it('a name two rules bear places nothing', async () => {
     const draft = body([script(LABEL), { ...script(LABEL), label: 'Its twin' }]);
     mount(draft);
     await openRule();
-    await pause(100);
-    expect(screen.queryByTestId('cel-server-error')).toBeNull();
+    // Only the row's own advice, as on a draft nothing refuses.
+    expect((await screen.findAllByTestId('condition-option-literal-warning'))).toHaveLength(1);
+    expect(refusals()).toHaveLength(1);
   });
 
   it('editing the condition ends it, the refused text put back shows it again and holds the Save', async () => {
     await open(script(LABEL), 'validations.amount_cap.condition');
-    await screen.findByTestId('cel-server-error');
     const box = await rawGuard();
+    await screen.findByTestId('cel-server-error');
     fireEvent.change(box, { target: { value: VALUE } });
     await waitFor(() => expect(screen.queryByTestId('cel-server-error')).toBeNull());
     fireEvent.change(box, { target: { value: LABEL } });
@@ -606,16 +632,17 @@ describe('a pending draft whose refusal spells the rule by its name (objectstack
 
   it('switching the rule off, which the server lets through, releases the Save', async () => {
     await open(script(LABEL), 'validations.amount_cap.condition');
-    await screen.findByTestId('cel-server-error');
+    await refusedRow();
     fireEvent.click(screen.getByLabelText(t('engine.studio.rules.enabled', 'en')));
-    await waitFor(() => expect(screen.queryByTestId('cel-server-error')).toBeNull());
+    await waitFor(() => expect(screen.queryByTestId('condition-option-literal-refused')).toBeNull());
     await pressStudioSave();
     await waitFor(() => expect(server.sent).toHaveLength(1), AUTOSAVE);
   });
 
   it('a conditional rule\'s "when" shows at its condition', async () => {
-    const { message } = await open(conditional(LABEL, 'record.amount != null'), 'validations.amount_cap.when');
-    expect(await screen.findByTestId('cel-server-error')).toHaveTextContent(message);
+    await open(conditional(LABEL, 'record.amount != null'), 'validations.amount_cap.when');
+    expect(await refusedRow()).toBeInTheDocument();
+    expect(refusals()).toHaveLength(1);
     expect(screen.queryByTestId('rule-server-error')).toBeNull();
   });
 
