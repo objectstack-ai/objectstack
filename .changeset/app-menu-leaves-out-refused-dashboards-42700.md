@@ -1,7 +1,7 @@
 ---
-'@objectstack/rest': minor
-'@objectstack/runtime': minor
-'@objectstack/service-analytics': minor
+'@objectstack/rest': patch
+'@objectstack/runtime': patch
+'@objectstack/service-analytics': patch
 ---
 
 feat(rest,runtime,service-analytics): a dashboard or report whose data a member may not read is no longer in that member's app menu
