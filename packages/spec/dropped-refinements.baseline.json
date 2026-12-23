@@ -3,7 +3,7 @@
   "measured": {
     "zod": "4.4.3",
     "publishedSchemasWithDroppedRefinements": 296,
-    "droppedRefinementSites": 1301,
+    "droppedRefinementSites": 1305,
     "refinementSitesThatDidProject": 880,
     "refinementSitesWithNoJsonFormToCompare": 0
   },
@@ -102,7 +102,7 @@
     },
     "ai/QueryDatasetInput": {
       "sites": [
-        "selection.runtimeFilter.lazy"
+        "selection.runtimeFilter.lazy", "selection.timezone"
       ]
     },
     "ai/QueryDatasetOutput": {
@@ -147,7 +147,7 @@
     },
     "api/AnalyticsQueryRequest": {
       "sites": [
-        "where.lazy"
+        "timezone", "where.lazy"
       ]
     },
     "api/AnalyticsResultResponse": {
@@ -327,7 +327,7 @@
     },
     "api/DatasetSelection": {
       "sites": [
-        "runtimeFilter.lazy"
+        "runtimeFilter.lazy", "timezone"
       ]
     },
     "api/DisablePackageResponse": {
@@ -1097,7 +1097,7 @@
     },
     "data/AnalyticsQuery": {
       "sites": [
-        "where.lazy"
+        "timezone", "where.lazy"
       ]
     },
     "data/AutoPersistenceConfig": {

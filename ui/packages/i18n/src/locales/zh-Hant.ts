@@ -3014,8 +3014,8 @@ const zhHant = {
     objectView: {
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {
-        inviteLine: '此環境由雲端託管，請直接在本頁新增成員。「未授權」的使用者只有基礎權限，請為其分配權限集或職位。',
-        inviteLineNoAdd: '此環境由雲端託管，成員由平台管理員在本頁新增。「未授權」的使用者只有基礎權限，請為其分配權限集或職位。',
+        inviteLine: '本系統由雲端託管，請直接在本頁新增成員。「未授權」的使用者只有基礎權限，請為其分配權限集或職位。',
+        inviteLineNoAdd: '本系統由雲端託管，成員由平台管理員在本頁新增。「未授權」的使用者只有基礎權限，請為其分配權限集或職位。',
         unauthorized: '未授權',
         unauthorizedHint: '除每位已登入成員都有的基礎權限外，未持有任何權限集。請為其分配權限集或職位。',
         // objectstack#41302 — the roster state the hosting cloud reports for a row.
@@ -3423,8 +3423,8 @@ const zhHant = {
     register: {
       title: '建立賬戶',
       byInvitationTitle: '僅限受邀註冊',
-      description: '建立賬號，開始搭建。',
-      invitationTitle: '註冊賬號並加入',
+      description: '建立賬戶，開始搭建。',
+      invitationTitle: '註冊賬戶並加入',
       invitationDescription: '請使用收到邀請的郵箱註冊，邀請只能由該郵箱接受。',
       invitationPreviewDescription: '請使用收到邀請的郵箱（{{email}}）註冊，邀請只能由該郵箱接受。',
       nameLabel: '姓名',
@@ -3441,8 +3441,8 @@ const zhHant = {
       emailRequiredError: '請輸入郵箱地址',
       emailInvalidError: '請輸入有效的郵箱地址，例如 name@example.com',
       firstOwner: {
-        title: '建立所有者賬號',
-        description: '這裡還沒有任何賬號。你現在建立的賬號將成為此部署的所有者，之後可以邀請同事加入。',
+        title: '建立所有者賬戶',
+        description: '這裡還沒有任何賬戶。你現在建立的賬戶將成為此部署的所有者，之後可以邀請同事加入。',
       },
       submitButton: '建立賬戶',
       submittingButton: '建立中…',

@@ -271,7 +271,7 @@ function AccountMenuView({ trigger, accountApp, features }: AccountMenuViewProps
             className="data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground"
           >
             {avatar('md')}
-            <span className="grid min-w-0 flex-1 text-left leading-tight">
+            <span className="grid min-w-0 flex-1 text-start leading-tight">
               <span className="truncate text-sm font-medium">{user?.name ?? 'User'}</span>
               {walledOrganization && (
                 <span className="truncate text-xs text-muted-foreground" data-testid="sidebar-account-organization">
@@ -305,7 +305,7 @@ function AccountMenuView({ trigger, accountApp, features }: AccountMenuViewProps
                 {getUserInitials(user)}
               </AvatarFallback>
             </Avatar>
-            <div className="grid flex-1 text-left text-sm leading-tight">
+            <div className="grid flex-1 text-start text-sm leading-tight">
               <span className="truncate font-medium">{user?.name ?? 'User'}</span>
               <span className="truncate text-xs text-muted-foreground">{user?.email ?? ''}</span>
             </div>
