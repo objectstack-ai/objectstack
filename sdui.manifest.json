@@ -1749,6 +1749,15 @@
           "description": "Heading of the list. Defaults to the related object's label (its translation when one is loaded, otherwise the humanized object name). Accepts either a plain string or an inline per-locale map (`{ en: \"Open tasks\", \"zh-CN\": \"未完成任务\" }`) — the `I18nLabel` union the contract admits on this key — and the list resolves the map against the active UI language, falling back through base language, a region-qualified sibling, `default`, then `en`, and finally to any remaining entry."
         },
         {
+          "name": "variant",
+          "type": "enum",
+          "enum": [
+            "card",
+            "bare"
+          ],
+          "description": "`card` (the default) draws the list’s own outline and inset; `bare` drops them, for a list already sitting inside a card (`page:card`), so its title and table line up with that card’s content. A panel in the record page’s related column and the enlarged tab keep their own look."
+        },
+        {
           "name": "showViewAll",
           "type": "boolean"
         },

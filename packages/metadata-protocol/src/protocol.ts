@@ -2778,14 +2778,7 @@ export class ObjectStackProtocolImplementation implements
         stats: Record<string, { count: number; locked: number; packages: string[] }>;
     }> {
         // [#25467 cut 2] The body moved to `protocol-meta-diagnostics.ts` (see `MetaDiagnosticsHost`).
-        const host: ThisParameterType<typeof getMetaDiagnostics> = {
-            artifactLockLayerAt: (...a) => this.artifactLockLayerAt(...a),
-            getMetaItems: (...a) => this.getMetaItems(...a),
-            isArtifactBacked: (...a) => this.isArtifactBacked(...a),
-            servedLockState: (...a) => this.servedLockState(...a),
-            shippingPackagesOf: (...a) => this.shippingPackagesOf(...a),
-        };
-        return getMetaDiagnostics.call(host, request);
+        return getMetaDiagnostics.call(protocolHost(this), request);
     }
 
     /** Docblock and body: {@link ProtocolDiscoveryAndBasesFacet.rethrowUnlessMetadataStoreUnprovisioned} in `protocol-discovery-and-bases.ts` [#29985 codemod]. */
