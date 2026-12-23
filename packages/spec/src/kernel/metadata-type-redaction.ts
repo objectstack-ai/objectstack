@@ -73,7 +73,7 @@ import { redactDatasourceConfig, refusedCredentialKeys } from '../data/datasourc
 import { resolveDriverId } from '../data/driver/config-registry.zod';
 import { redactConnectorItem } from '../integration/connector-credential-redaction';
 import { derivedCredentialRedactorFor } from './metadata-credential-fields';
-import { redactPackageItem } from './package-manifest-redaction';
+import { redactPackageItem, restorePackageValues } from './package-manifest-redaction';
 import {
   getMetadataTypeSchema,
   listMetadataTypeSchemaTypes,
@@ -352,6 +352,21 @@ export function getMetadataTypeCarryForwardRetirement(type: string): MetadataCar
   return Object.prototype.hasOwnProperty.call(BUILTIN_CARRY_FORWARD_RETIREMENTS, type)
     ? BUILTIN_CARRY_FORWARD_RETIREMENTS[type]
     : undefined;
+}
+
+/**
+ * What to store when a served package manifest comes back over the same
+ * version: `incoming`, with the stored value at every place the read withheld
+ * it and the author left as served. `served` is what the read gives this
+ * caller for `stored`. The rule, item by item, is `restorePackageValues`'
+ * (`package-manifest-redaction.ts`).
+ */
+export function restoreWithheldPackageValues(
+  incoming: Record<string, unknown>,
+  stored: Record<string, unknown>,
+  served: Record<string, unknown>,
+): Record<string, unknown> {
+  return restorePackageValues(incoming, stored, served, getMetadataTypeRedactor, getMetadataTypeCarryForwardRetirement);
 }
 
 /**

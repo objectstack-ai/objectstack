@@ -235,7 +235,8 @@ Every answer that carries a package follows one rule, on `/packages`, its export
 - **Each item as its own door serves it.** An item the caller may not open is left out.
 - **Saving it back keeps what was left out.** A `POST /packages` overwrite or a
   `POST /packages/publish` of the same id and version keeps the stored value wherever the
-  manifest carries that place as it was served.
+  manifest carries that place as it was served and the next read withholds it again. A flow node
+  that changed its kind, or a datasource that names another driver, does not get it back.
 
 Reading a package takes `studio.access` or `setup.access`, on `GET /meta/package` too; any other
 caller is refused `403 PERMISSION_DENIED`.

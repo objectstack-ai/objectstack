@@ -32,15 +32,17 @@
  * form is saved back ({@link restoreWithheldPackageValues}).
  */
 
-import { refusedCredentialKeys } from '../data/datasource-credential-redaction';
 import { resolveDriverId } from '../data/driver/config-registry.zod';
 import { PLURAL_TO_SINGULAR } from '../meta-spelling/manifest-collection-spelling';
 import { METADATA_READ_DECORATIONS } from './metadata-read-decorations';
 import { METADATA_PROTECTION_FIELD_KEYS } from './protection-field-keys';
-import type { MetadataRedactionResult, MetadataTypeRedactor } from './metadata-type-redaction';
+import type { MetadataCarryForwardRetirement, MetadataRedactionResult, MetadataTypeRedactor } from './metadata-type-redaction';
 
 /** Answers the read-path redactor of a metadata type, `getMetadataTypeRedactor`'s contract. */
 type RedactorLookup = (type: string) => MetadataTypeRedactor | undefined;
+
+/** Answers what an incoming body retires, `getMetadataTypeCarryForwardRetirement`'s contract. */
+type RetirementLookup = (type: string) => MetadataCarryForwardRetirement | undefined;
 
 type Dict = Record<string, unknown>;
 
@@ -87,7 +89,7 @@ const collectionType = (key: string): string | undefined =>
   Object.prototype.hasOwnProperty.call(PLURAL_TO_SINGULAR, key) ? PLURAL_TO_SINGULAR[key] : undefined;
 
 /** One entry as served, `undefined` when it is withheld whole. */
-type ServedEntry = { value: unknown; redactedKeys: string[] };
+type ServedEntry = { value: unknown; redactedKeys: string[]; notCarriedForwardKeys?: readonly string[] };
 
 /** Apply `serve` to each entry of a collection, written as a list or as a map. */
 function serveEntries(
@@ -141,7 +143,11 @@ function serveItem(type: string, redactor: MetadataTypeRedactor, entry: unknown)
     redactedKeys.push('config');
   }
   const result = redactor(item);
-  return { value: result.redactedKeys.length > 0 ? result.item : item, redactedKeys: [...redactedKeys, ...result.redactedKeys] };
+  return {
+    value: result.redactedKeys.length > 0 ? result.item : item,
+    redactedKeys: [...redactedKeys, ...result.redactedKeys],
+    notCarriedForwardKeys: result.notCarriedForwardKeys,
+  };
 }
 
 function redactManifest(manifest: Dict, prefix: string, redactorFor: RedactorLookup): MetadataRedactionResult {
@@ -218,11 +224,11 @@ function same(a: unknown, b: unknown): boolean {
     && keys.every((key) => same(a[key], b[key]));
 }
 
-/** An entry's identity in its list: what a package author names it by. */
+/** An entry's identity in its list: its `id`, or what a package author names it by. */
 function identityOf(entry: unknown): string | undefined {
   if (typeof entry === 'string') return `glob:${entry}`;
   if (!isDict(entry)) return undefined;
-  for (const key of ['name', 'id', 'key', 'object']) {
+  for (const key of ['id', 'name', 'key', 'object']) {
     const value = entry[key];
     if (typeof value === 'string' && value !== '') return `${key}:${value}`;
   }
@@ -243,31 +249,42 @@ function byIdentity(entries: readonly unknown[]): Map<string, unknown> {
   return found;
 }
 
-function restoreDict(incoming: Dict, stored: Dict, served: Dict): Dict {
+/** Gives one place its withheld value back: what was sent, what is stored, what the read served of it. */
+type Restore = (incoming: unknown, stored: unknown, served: unknown) => unknown;
+
+function restoreDict(incoming: Dict, stored: Dict, served: Dict, restore: Restore = restoreValue): Dict {
   const out: Dict = { ...incoming };
   for (const [key, value] of Object.entries(stored)) {
     if (value === undefined) continue;
     if (served[key] === undefined) {
       if (incoming[key] === undefined) out[key] = value;
     } else if (incoming[key] !== undefined) {
-      out[key] = restoreValue(incoming[key], value, served[key]);
+      out[key] = restore(incoming[key], value, served[key]);
     }
   }
   return out;
 }
 
-function restoreList(incoming: readonly unknown[], stored: readonly unknown[], served: readonly unknown[]): unknown[] {
+function restoreList(
+  incoming: readonly unknown[],
+  stored: readonly unknown[],
+  served: readonly unknown[],
+  restore: Restore = restoreValue,
+): unknown[] {
   const storedBy = byIdentity(stored);
   const servedBy = byIdentity(served);
   const incomingBy = byIdentity(incoming);
   const out = incoming.map((entry, index) => {
     const identity = identityOf(entry);
-    if (identity !== undefined && storedBy.has(identity) && servedBy.has(identity) && incomingBy.has(identity)) {
-      return restoreValue(entry, storedBy.get(identity), servedBy.get(identity));
+    if (identity !== undefined && storedBy.has(identity)) {
+      // Two entries sent under one stored identity cannot be told apart.
+      return servedBy.has(identity) && incomingBy.has(identity)
+        ? restore(entry, storedBy.get(identity), servedBy.get(identity))
+        : entry;
     }
-    // No identity to go by: only an entry still standing where it was served.
+    // No stored identity to go by: only an entry still standing where it was served.
     return stored.length === served.length && same(entry, served[index])
-      ? restoreValue(entry, stored[index], served[index])
+      ? restore(entry, stored[index], served[index])
       : entry;
   });
   for (const [identity, entry] of storedBy) {
@@ -289,6 +306,133 @@ function restoreValue(incoming: unknown, stored: unknown, served: unknown): unkn
   return incoming;
 }
 
+/** Every list element inside `item` that carries an `id`, by the key of its list and the `id`; one two elements share is left out. */
+function elementsById(item: unknown): Map<string, Dict> {
+  const found = new Map<string, Dict>();
+  const shared = new Set<string>();
+  const visit = (node: unknown): void => {
+    if (Array.isArray(node)) return node.forEach(visit);
+    if (!isDict(node)) return;
+    for (const [key, value] of Object.entries(node)) {
+      if (Array.isArray(value)) {
+        for (const element of value) {
+          if (!isDict(element) || typeof element.id !== 'string' || element.id === '') continue;
+          const address = `${key}:${element.id}`;
+          if (found.has(address)) shared.add(address);
+          found.set(address, element);
+        }
+      }
+      visit(value);
+    }
+  };
+  visit(item);
+  for (const address of shared) found.delete(address);
+  return found;
+}
+
+/**
+ * An element the author MOVED inside the item (a flow node taken into a loop
+ * body) keeps its `id` and what was withheld from it, while the place it was
+ * stored at no longer holds it. It is found by that `id` among the lists of
+ * the same key, exactly one or none.
+ */
+function restoreMoved(item: unknown, stored: unknown, served: unknown): unknown {
+  const storedBy = elementsById(stored);
+  const servedBy = elementsById(served);
+  const withheldFrom = [...storedBy.keys()].filter((address) =>
+    servedBy.has(address) && !same(storedBy.get(address), servedBy.get(address)));
+  if (withheldFrom.length === 0) return item;
+  const itemBy = elementsById(item);
+  const visit = (node: unknown): unknown => {
+    if (Array.isArray(node)) return node.map(visit);
+    if (!isDict(node)) return node;
+    const out: Dict = {};
+    for (const [key, value] of Object.entries(node)) {
+      out[key] = Array.isArray(value)
+        ? value.map((element) => {
+          const address = isDict(element) ? `${key}:${String(element.id)}` : '';
+          return visit(withheldFrom.includes(address) && itemBy.has(address)
+            ? restoreValue(element, storedBy.get(address), servedBy.get(address))
+            : element);
+        })
+        : visit(value);
+    }
+    return out;
+  };
+  return visit(item);
+}
+
+/** `stored` with the value the read served at the dotted `path`: a retired value is not there to be given back. */
+function withoutRetired(stored: unknown, served: unknown, path: string): unknown {
+  const segments = path.split('.');
+  // A key may itself hold a dot, so the shortest key the body holds is tried first.
+  for (let cut = 1; cut <= segments.length; cut += 1) {
+    const key = segments.slice(0, cut).join('.');
+    const rest = segments.slice(cut).join('.');
+    if (Array.isArray(stored)) {
+      if (!Object.prototype.hasOwnProperty.call(stored, key) || !Array.isArray(served)) return stored;
+      return stored.map((value, index) => (String(index) === key ? withoutRetired(value, served[index], rest) : value));
+    }
+    if (!isDict(stored)) return stored;
+    if (!Object.prototype.hasOwnProperty.call(stored, key)) continue;
+    const shown = isDict(served) ? served[key] : undefined;
+    if (rest === '') {
+      const { [key]: _retired, ...kept } = stored;
+      return shown === undefined ? kept : { ...kept, [key]: shown };
+    }
+    const next = withoutRetired(stored[key], shown, rest);
+    if (next !== stored[key]) return { ...stored, [key]: next };
+  }
+  return stored;
+}
+
+/**
+ * ⛔ A value given back never lands where the next read would SERVE it.
+ *
+ * What a redactor withholds follows from the item it is handed (a flow node's
+ * kind, a datasource's driver), and the author may have changed that. So a
+ * value given back is kept only where the next read shows exactly what the
+ * author sent; anywhere else the author's own value stands.
+ */
+function keptWhereWithheld(restored: unknown, sent: unknown, shown: unknown): unknown {
+  if (same(restored, sent) || same(shown, sent)) return restored;
+  if (isDict(restored) && isDict(sent) && isDict(shown)) {
+    const out: Dict = {};
+    for (const [key, value] of Object.entries(restored)) {
+      if (sent[key] !== undefined) out[key] = keptWhereWithheld(value, sent[key], shown[key]);
+      else if (shown[key] === undefined) out[key] = value;
+    }
+    return out;
+  }
+  if (Array.isArray(restored) && Array.isArray(sent) && Array.isArray(shown)
+    && restored.length === sent.length && restored.length === shown.length) {
+    return restored.map((value, index) => keptWhereWithheld(value, sent[index], shown[index]));
+  }
+  return sent;
+}
+
+/** Give one item of a collection its credentials back, under the rules its own type's save follows. */
+function restoreItem(type: string, redactor: MetadataTypeRedactor, retirement: MetadataCarryForwardRetirement | undefined): Restore {
+  return (sent, stored, served) => {
+    if (same(stored, served) || !isDict(sent) || !isDict(stored)) return restoreValue(sent, stored, served);
+    const masked = serveItem(type, redactor, stored);
+    const retired = [...(masked?.notCarriedForwardKeys ?? []), ...(retirement?.(sent, stored) ?? [])];
+    // A config withheld whole belongs to the driver it was written for.
+    const driverOf = (item: Dict) => resolveDriverId(item.driver) ?? item.driver;
+    if (type === 'datasource' && driverOf(sent) !== driverOf(stored) && resolveDriverId(stored.driver) === undefined) {
+      retired.push('config');
+    }
+    const kept = retired.reduce<unknown>((item, path) => withoutRetired(item, served, path), stored);
+    let restored = restoreMoved(restoreValue(sent, kept, served), kept, served);
+    // Taking a value out can change what is withheld beside it, so to a fixed point; each round only takes out.
+    for (;;) {
+      const next = keptWhereWithheld(restored, sent, serveItem(type, redactor, restored)?.value);
+      if (same(next, restored)) return restored;
+      restored = next;
+    }
+  };
+}
+
 /**
  * What to store when a served package comes back: `incoming`, with the stored
  * value at every place the read withheld it and the author left as served.
@@ -298,35 +442,46 @@ function restoreValue(incoming: unknown, stored: unknown, served: unknown): unkn
  * their word: a new value is stored as sent, a part or an entry they were
  * served and removed stays removed.
  *
- * A credential belongs to the connection it was given for, so a datasource
- * that names another driver than the stored one gets nothing back, and one
- * that binds `external.credentialsRef` does not get its inline credentials
- * back: the rules the datasource's own save follows.
+ * An item follows the rules its own type's save follows (the carry-forward of
+ * `@objectstack/metadata-protocol`), read from the same three facts:
  *
- * Reads three JSON-shaped values and changes none of them.
+ *  - a position the redactor names in `notCarriedForwardKeys`, and one the
+ *    incoming body retires (`getMetadataTypeCarryForwardRetirement`: a
+ *    datasource that names another driver, or binds
+ *    `external.credentialsRef`), is not given back. The answer of a package
+ *    save does not name it;
+ *  - a value is given back only where the next read withholds it again
+ *    ({@link keptWhereWithheld});
+ *  - an element moved inside its item is followed by its `id`.
+ *
+ * Reads three JSON-shaped values and changes none of them. The two lookups
+ * come in as parameters, for the reason the module note gives.
  */
-export function restoreWithheldPackageValues(incoming: Dict, stored: Dict, served: Dict): Dict {
-  const restored = restoreDict(incoming, stored, served);
-  if (Array.isArray(incoming.datasources) && Array.isArray(stored.datasources) && Array.isArray(restored.datasources)) {
-    const incomingBy = byIdentity(incoming.datasources);
-    const storedBy = byIdentity(stored.datasources);
-    restored.datasources = restored.datasources.map((entry) => {
-      const identity = identityOf(entry);
-      const sent = identity === undefined ? undefined : incomingBy.get(identity);
-      const had = identity === undefined ? undefined : storedBy.get(identity);
-      if (!isDict(entry) || !isDict(sent) || !isDict(had)) return entry;
-      const driverOf = (item: Dict) => resolveDriverId(item.driver) ?? item.driver;
-      if (driverOf(sent) !== driverOf(had)) return sent;
-      const bound = isDict(sent.external) && typeof sent.external.credentialsRef === 'string' && sent.external.credentialsRef !== '';
-      if (!bound || !isDict(entry.config)) return entry;
-      // A bound reference replaces the inline credential slots, and only those.
-      const config: Dict = { ...entry.config };
-      const sentConfig = isDict(sent.config) ? sent.config : {};
-      for (const key of resolveDriverId(sent.driver) === undefined ? Object.keys(config) : refusedCredentialKeys(sent.driver)) {
-        if (sentConfig[key] === undefined) delete config[key];
-      }
-      return { ...entry, config };
-    });
+export function restorePackageValues(
+  incoming: Dict,
+  stored: Dict,
+  served: Dict,
+  redactorFor: RedactorLookup,
+  retirementFor: RetirementLookup,
+): Dict {
+  // First what this caller alone was not served, still without its credentials.
+  const masked = redactManifest(stored, '', redactorFor).item;
+  const sent = restoreDict(incoming, masked, served);
+  const out: Dict = { ...sent };
+  for (const [key, value] of Object.entries(stored)) {
+    if (value === undefined) continue;
+    if (masked[key] === undefined) {
+      if (sent[key] === undefined) out[key] = value;
+      continue;
+    }
+    if (sent[key] === undefined) continue;
+    const type = collectionType(key);
+    const redactor = type === undefined ? undefined : redactorFor(type);
+    // Seed records are withheld whatever the seed says, so they need no second look.
+    const restore = key === SEED_COLLECTION || !redactor ? restoreValue : restoreItem(type!, redactor, retirementFor(type!));
+    const [now, had, shown] = [sent[key], value, masked[key]];
+    if (Array.isArray(now) && Array.isArray(had) && Array.isArray(shown)) out[key] = restoreList(now, had, shown, restore);
+    else if (isDict(now) && isDict(had) && isDict(shown)) out[key] = restoreDict(now, had, shown, restore);
   }
-  return restored;
+  return out;
 }

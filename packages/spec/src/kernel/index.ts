@@ -67,7 +67,6 @@ export * from './metadata-type-redaction';
 export {
   PACKAGE_MANIFEST_SERVED_KEYS,
   PACKAGE_RECORD_SERVED_KEYS,
-  restoreWithheldPackageValues,
 } from './package-manifest-redaction';
 // Pre-parse unknown-key walker over EVERY metadata collection (#3786). Lives
 // here, not in data/, because covering every type means importing every schema.

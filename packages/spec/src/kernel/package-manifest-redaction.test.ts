@@ -6,15 +6,19 @@
  * judge; and a served package saved back keeps what the read withheld.
  */
 
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { PLURAL_TO_SINGULAR } from '../meta-spelling/manifest-collection-spelling';
 import { AssembledPackageBodySchema } from '../stack.zod';
 import { InstalledPackageSchema } from './package-registry.zod';
-import { getMetadataTypeRedactor, listMetadataTypeRedactorTypes } from './metadata-type-redaction';
+import {
+  getMetadataTypeRedactor,
+  listMetadataTypeRedactorTypes,
+  registerMetadataTypeRedactor,
+  restoreWithheldPackageValues,
+} from './metadata-type-redaction';
 import {
   PACKAGE_MANIFEST_SERVED_KEYS,
   PACKAGE_RECORD_SERVED_KEYS,
-  restoreWithheldPackageValues,
 } from './package-manifest-redaction';
 
 const redact = (item: Record<string, unknown>) => getMetadataTypeRedactor('package')!(item);
@@ -131,7 +135,9 @@ describe('a served package saved back', () => {
   const served = redact(manifest()).item as any;
 
   it('keeps every withheld value when nothing was changed', () => {
-    expect(restoreWithheldPackageValues(structuredClone(served), stored, served)).toEqual(stored);
+    // The one exception is the connector's own: an undeclared `auth` key is not carried forward.
+    const connectors = [{ ...stored.connectors[0], auth: { type: 'bearer' } }];
+    expect(restoreWithheldPackageValues(structuredClone(served), stored, served)).toEqual({ ...stored, connectors });
   });
 
   it('keeps the author\'s changes, and the withheld value beside each', () => {
@@ -180,5 +186,110 @@ describe('a served package saved back', () => {
     const before = structuredClone([incoming, stored, served]);
     restoreWithheldPackageValues(incoming, stored, served);
     expect([incoming, stored, served]).toEqual(before);
+  });
+});
+
+/**
+ * What a redactor withholds follows from the item, and the author may have
+ * changed that. The rule: a value given back is given back only where the next
+ * read withholds it again. `flow` has its redactor from service-automation; the
+ * stand-in here emits the same paths.
+ */
+describe('a value given back is withheld again by the next read', () => {
+  const flowRedactor = (item: Record<string, unknown>) => {
+    const redactedKeys: string[] = [];
+    const serve = (nodes: any[], at: string): any[] => nodes.map((node, index) => {
+      const config = { ...node.config };
+      if (node.type === 'start' && 'secret' in config) {
+        delete config.secret;
+        redactedKeys.push(`${at}.${index}.config.secret`);
+      }
+      if (Array.isArray(config.nodes)) config.nodes = serve(config.nodes, `${at}.${index}.config.nodes`);
+      return { ...node, config };
+    });
+    const nodes = serve(item.nodes as any[], 'nodes');
+    return redactedKeys.length === 0 ? { item, redactedKeys } : { item: { ...item, nodes }, redactedKeys };
+  };
+  const before = getMetadataTypeRedactor('flow');
+  beforeEach(() => registerMetadataTypeRedactor('flow', flowRedactor));
+  afterEach(() => registerMetadataTypeRedactor('flow', before ?? ((item) => ({ item, redactedKeys: [] }))));
+
+  const stored = () => ({
+    id: 'a', version: '1.0.0',
+    flows: [{
+      name: 'f',
+      nodes: [
+        { id: 'end', type: 'end', config: {} },
+        { id: 'begin', type: 'start', config: { hookId: 'h', secret: 'S3' } },
+        { id: 'loop', type: 'loop', config: { nodes: [{ id: 'inner', type: 'script', config: {} }] } },
+      ],
+    }],
+  });
+  /** Edit the served package, save it, and read it again. */
+  const save = (body: Record<string, any>, edit: (served: any) => void) => {
+    const served = redact(structuredClone(body)).item as any;
+    const edited = structuredClone(served);
+    edit(edited);
+    const kept = restoreWithheldPackageValues(edited, body, served) as any;
+    return { kept, read: JSON.stringify(redact(kept).item) };
+  };
+
+  it('an unchanged save keeps the value, and so does an edit beside it', () => {
+    expect(save(stored(), () => {}).kept).toEqual(stored());
+    const { kept, read } = save(stored(), (p) => { p.flows[0].label = 'F'; p.flows[0].nodes.reverse(); });
+    expect(kept.flows[0].nodes[1].config).toEqual({ hookId: 'h', secret: 'S3' });
+    expect(read).not.toContain('S3');
+  });
+
+  it('a node that changed its kind gets nothing back', () => {
+    const { kept, read } = save(stored(), (p) => { p.flows[0].nodes[1].type = 'script'; });
+    expect(kept.flows[0].nodes[1]).toEqual({ id: 'begin', type: 'script', config: { hookId: 'h' } });
+    expect(read).not.toContain('S3');
+  });
+
+  it('a node moved into a region keeps the value, unless it changed its kind too', () => {
+    const move = (type: string) => (p: any) => {
+      const [begin] = p.flows[0].nodes.splice(1, 1);
+      p.flows[0].nodes[1].config.nodes.push({ ...begin, type });
+    };
+    const moved = save(stored(), move('start'));
+    expect(moved.kept.flows[0].nodes[1].config.nodes[1]).toEqual({ id: 'begin', type: 'start', config: { hookId: 'h', secret: 'S3' } });
+    expect(moved.read).not.toContain('S3');
+    expect(JSON.stringify(save(stored(), move('script')).kept)).not.toContain('S3');
+  });
+
+  it('two nodes sharing the id get nothing back', () => {
+    const { kept } = save(stored(), (p) => { p.flows[0].nodes.push({ ...p.flows[0].nodes[1] }); });
+    expect(JSON.stringify(kept)).not.toContain('S3');
+  });
+
+  const pool = { name: 'own', driver: 'com.example.driver', config: { foo: 'S3' } };
+  it.each([
+    ['a list', { id: 'a', version: '1.0.0', datasources: [pool] }, (p: any) => p.datasources[0]],
+    ['a map', { id: 'a', version: '1.0.0', datasources: { own: { driver: pool.driver, config: pool.config } } }, (p: any) => p.datasources.own],
+  ])('a datasource in %s that names another driver gets nothing back', (_form, body, at) => {
+    expect(save(body, () => {}).kept).toEqual(body);
+    for (const driver of ['postgres', 'com.example.other']) {
+      const { kept, read } = save(body, (p) => { at(p).driver = driver; });
+      expect(at(kept)).toMatchObject({ driver, config: {} });
+      expect(JSON.stringify(kept)).not.toContain('S3');
+      expect(read).not.toContain('S3');
+    }
+  });
+
+  it('a position a type never carries forward is dropped, and what the caller was not served is kept', () => {
+    const body = {
+      id: 'a', version: '1.0.0',
+      connectors: [{ name: 'c', type: 'api', provider: 'rest', auth: { type: 'bearer', token: 'S3' }, providerConfig: { headers: { A: 'S3' } } }],
+      skills: [{ name: 's', label: 'S', instructions: 'I' }],
+    };
+    const served = redact(structuredClone(body)).item as any;
+    delete served.skills[0].instructions;
+    const edited = structuredClone(served);
+    edited.skills[0].label = 'S2';
+    const kept = restoreWithheldPackageValues(edited, body, served) as any;
+    expect(kept.connectors[0]).toMatchObject({ auth: { type: 'bearer' }, providerConfig: { headers: { A: 'S3' } } });
+    expect(kept.connectors[0].auth).not.toHaveProperty('token');
+    expect(kept.skills).toEqual([{ name: 's', label: 'S2', instructions: 'I' }]);
   });
 });
