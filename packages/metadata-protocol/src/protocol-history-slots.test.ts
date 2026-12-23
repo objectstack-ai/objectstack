@@ -213,9 +213,9 @@ describe('the doors and the console read one list of types addressed by package'
         }
     });
 
-    it('[#42948] seven types are addressed by package here and still kept by name in the metadata service', () => {
+    it('[#42948, #43568] eight types are addressed by package here and still kept by name in the metadata service', () => {
         const added = PACKAGE_ADDRESSED_HISTORY_META_TYPES.filter((type) => !isPackageSlottedMetaType(type));
-        expect([...added].sort()).toEqual(['analytics_cube', 'app', 'book', 'dashboard', 'hook', 'page', 'report']);
+        expect([...added].sort()).toEqual(['analytics_cube', 'app', 'book', 'dashboard', 'doc', 'hook', 'page', 'report']);
         expect(PACKAGE_SLOTTED_METADATA_TYPES.filter((type) => !isPackageAddressedHistoryMetaType(type))).toEqual([]);
         // Any `/meta/:type` spelling folds, as the item doors fold it.
         expect(isPackageAddressedHistoryMetaType('dashboards')).toBe(true);

@@ -1357,6 +1357,23 @@ export default defineConfig({
             { name: 'i18n-ns-calendar-subscription-ja', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]calendar-subscription[\\/]ja\.ts$/, priority: 84 },
             { name: 'i18n-ns-calendar-subscription-ko', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]calendar-subscription[\\/]ko\.ts$/, priority: 84 },
             //
+            // The `grid-import` namespace: `grid.import.*`, the import wizard's strings,
+            // moved out of the packs. Every catalogue is `import()`ed by
+            // `packages/i18n/src/namespaces/grid-import/index.ts` when the wizard opens,
+            // one group per catalogue. The loader module takes no group of its own, as
+            // `organization`'s does not: it is eager and sits in `i18n-runtime` below.
+            { name: 'i18n-ns-grid-import-en', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]grid-import[\\/]en\.ts$/, priority: 84 },
+            { name: 'i18n-ns-grid-import-zh-Hans', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]grid-import[\\/]zh-Hans\.ts$/, priority: 84 },
+            { name: 'i18n-ns-grid-import-zh-Hant', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]grid-import[\\/]zh-Hant\.ts$/, priority: 84 },
+            { name: 'i18n-ns-grid-import-es', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]grid-import[\\/]es\.ts$/, priority: 84 },
+            { name: 'i18n-ns-grid-import-ar', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]grid-import[\\/]ar\.ts$/, priority: 84 },
+            { name: 'i18n-ns-grid-import-fr', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]grid-import[\\/]fr\.ts$/, priority: 84 },
+            { name: 'i18n-ns-grid-import-pt-BR', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]grid-import[\\/]pt-BR\.ts$/, priority: 84 },
+            { name: 'i18n-ns-grid-import-ru', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]grid-import[\\/]ru\.ts$/, priority: 84 },
+            { name: 'i18n-ns-grid-import-de', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]grid-import[\\/]de\.ts$/, priority: 84 },
+            { name: 'i18n-ns-grid-import-ja', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]grid-import[\\/]ja\.ts$/, priority: 84 },
+            { name: 'i18n-ns-grid-import-ko', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]grid-import[\\/]ko\.ts$/, priority: 84 },
+            //
             // ⛔ `i18n-runtime` takes `includeDependenciesRecursively: false`
             // for the reason `data-adapter` below does (objectui#9345, read out
             // there in full): it outranks `framework` (83 over 80), and since

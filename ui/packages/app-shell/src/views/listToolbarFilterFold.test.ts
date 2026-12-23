@@ -21,6 +21,10 @@ const KINDS: Array<[kind: string, chip: unknown[], rules: unknown[]]> = [
   ['an end date', [['due', '<=', '2026-12-31']], [{ field: 'due', operator: 'less_than_or_equal', value: '2026-12-31' }]],
   ['text', [['name', 'contains', 'acme']], [{ field: 'name', operator: 'contains', value: 'acme' }]],
   ['a record or person', [['owner', 'in', ['u1', 'u2']]], [{ field: 'owner', operator: 'in', value: ['u1', 'u2'] }]],
+  ['a value of a field that holds several (objectstack#43856)', [['people', 'contains', 'u1']], [{ field: 'people', operator: 'contains', value: 'u1' }]],
+  ['any of several values of such a field', [['or', ['people', 'contains', 'u1'], ['people', 'contains', 'u2']]], [
+    { or: [{ field: 'people', operator: 'contains', value: 'u1' }, { field: 'people', operator: 'contains', value: 'u2' }] },
+  ]],
   ['in a queue', [['owner_id', 'is_empty', true], ['queue', 'is_not_empty', true]], [
     { field: 'owner_id', operator: 'is_empty', value: true }, { field: 'queue', operator: 'is_not_empty', value: true },
   ]],

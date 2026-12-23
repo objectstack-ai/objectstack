@@ -297,6 +297,13 @@ const ko = {
         languageMismatch: '샘플 데이터는 현재 사용 중인 {{console}}가 아니라 {{seed}}로 로드됩니다. 사용 중인 언어로 로드하려면 먼저 조직 언어를 설정한 뒤 설치하세요.',
         languageSettings: '언어 및 지역 열기',
       },
+      openAddresses: {
+        opens: "이 앱은 로그인하지 않아도 누구나 호출할 수 있는 주소 {{count}}개를 엽니다:",
+        opens_one: "이 앱은 로그인하지 않아도 누구나 호출할 수 있는 주소 {{count}}개를 엽니다:",
+        opens_other: "이 앱은 로그인하지 않아도 누구나 호출할 수 있는 주소 {{count}}개를 엽니다:",
+        new: "신규",
+        unread: "앱이 설치되었지만, 로그인하지 않아도 누구나 호출할 수 있는 주소를 읽지 못했습니다. 이 앱이 그런 주소를 열었을 수 있습니다. 읽을 수 있게 되면 앱의 마켓플레이스 페이지에 표시됩니다. 원인은 서버 로그에서 확인하세요.",
+      },
     },
     // objectui#12146 — the install dialog opened as an UPDATE of the copy
     // this environment holds (MarketplacePackagePage).
