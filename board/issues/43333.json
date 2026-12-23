@@ -1,0 +1,36 @@
+{
+  "number": 43333,
+  "kind": "issue",
+  "title": "Setup first-run checklist on a phone: the popover runs off the top, so its title and close button cannot be seen",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:ui",
+    "finding",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T15:57:34Z",
+  "updated_at": "2026-12-22T22:16:47Z",
+  "closed_at": "2026-12-22T22:15:51Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43333",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmT64V2xbcJJWwKsmAt\n\nFiling gate: ① product defect · Source: fleet · dev report 7957574474 on card #41755\nSuggested-grade: priority:p2 · Area: area:ux · Domain: domain:ui · Type: Bug\nIf-never-done: customer-visible — on a phone, an administrator opens the first-run checklist and cannot see its title or its close button.\nWho benefits: administrators who set up a new environment on a phone.\nReader: the zone that takes `area:ux` for Setup (ost-UX3); first step: the popover's height limit in `ui/apps/console/src/pages/settings/FirstRunChecklist.tsx`.\nDedupe: searched `FirstRunChecklist popover phone` and `first-run checklist close button` (is:issue, open and closed). Nearest: #42194 (closed), the close button's focus ring, another fault.\n\n## What happens\n`reach:` Setup on a phone, 390 by 664, signed in as an administrator, four checklist rows, press **Get started**. The popover is taller than the space above its button, so its top is cut off: the section starts 45 px above the screen and the close button sits 33 px above it. Measured live on a local server on 2026-12-22, by the developer of PR #43315.\n\n## Done when\n- At 390 by 664 with four rows, the title and the close button are on screen, and the rows scroll inside the popover if they do not fit.\n- A screenshot at 390 by 664 and at 1280 wide."
+}

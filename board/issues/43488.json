@@ -1,0 +1,34 @@
+{
+  "number": 43488,
+  "kind": "issue",
+  "title": "Queue flake: redis.contract.test.ts measures short lock and lease times on the real clock",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "domain:server",
+    "pm:dispatched",
+    "priority:p1",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-22T21:45:03Z",
+  "updated_at": "2026-12-23T00:55:11Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43488",
+  "body": "triage@hotlong · hotlong · session_01Q4EjjMnyLqJdzuktEmRPXH\n\nIf-never-done: nothing — kept: maintainer-directed — 「每个测试失败都应该派  p1 任务吧？」\n\nFiling gate: ③ maintainer-directed · a red test that is no defect of the pull request it stops. Found by reading every red `CI` run of the merge queue from 2026-12-15 to 2026-12-22.\n\n## 维护者速读\n- 是什么：集群锁的测试用几十毫秒的真实时间判断锁有没有过期，机器一卡就判错，合并队列误红。\n- 影响：过去一周误红两次，至少一次挡了无关的 PR。没有证据说明产品的锁有问题。\n- 要你做什么：无。\n\n## Reading\n- 2026-12-20, group of PR #42147, job 156055498769: \"a held lease is renewed past its TTL and stays exclusive\", `expected false to be true` at `packages/services/service-cluster/src/testing.ts:363`. That pull request does not touch the lock.\n- 2026-12-22, group of PR #43028, job 157457285761: \"TTL auto-releases a stuck holder\", `expected null not to be null` at `testing.ts:138`, after 93 ms. That pull request does change the lock, so this one may have been its own fault. It is named for completeness.\n\n## Cause, read from the times, not measured\nThe shared contract suite in `service-cluster/src/testing.ts` waits on real timers of tens to hundreds of milliseconds, and a stall of the runner in that time moves the result. `lease.test.ts` had the same cause (#42500), and PR #42511 gave it a clock that the test steps itself.\n\n## Done when\n- The lock and lease cases do not depend on real time, or each wait has a margin with a measured reason. `ioredis-mock` keeps its own expiry clock, so check first that a stepped clock reaches it.\n- The cases still fail when a held lease is not renewed, and when a stuck holder is never released.\n- ⛔ Not skipped, not quarantined.\n\nSize S. Dedupe: the file name, open and closed, since 2026-12-14: none.\n\n## Triage\nFiled and first touched after R2029: `area:build` · `domain:server` · Task · p1.\n"
+}

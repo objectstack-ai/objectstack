@@ -1,0 +1,34 @@
+{
+  "number": 43263,
+  "kind": "issue",
+  "title": "Studio's left menu waits on a full diagnostics sweep (2.4-3.2 s of server time) to learn its types and counts",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:server",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T14:14:33Z",
+  "updated_at": "2026-12-22T23:43:57Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43263",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n_Measured on staging (os-4e4qa4.objectos.app) on 2026-12-22 by clicking each of Studio's 26 left-menu entries (Resource Timing + Server-Timing; the network was slow and the environment had just cold-started, so seconds are inflated and bytes are not). The cause was read against `origin/main` 5214dbdaf4._\n\n## Ruling\nThe maintainer ruled in the seat's direct chat on 2026-12-22 and accepted every recommendation: 「都按推荐」. The five points, across the Studio card set:\n1. The metadata client's GETs move from `cache: 'no-store'` to `cache: 'no-cache'`, so the server confirms each use (as #42129 did for the package summary). This is not a client reuse window.\n2. `GET /packages/summary` gains `version` and `admittedTypes`, so the Studio surface's own read leaves the full list too.\n3. A failed chunk after a deploy gets a Refresh button in the error box. There is **no** automatic reload.\n4. The diagnostics sweep is measured warm first. A counts-only read is not added unless that measurement asks for it.\n5. The builder remount between `:tab` and `metadata/*` is accidental and gets fixed; it is not kept as a state reset.\n\n_Measured in the browser on 2026-12-22 (staging, Resource Timing and Server-Timing; the link was slow and the environment had just cold-started, so seconds are inflated and bytes are not); cause read against `origin/main` 5214dbdaf4._\n\n## Observed\n- `GET /api/v1/meta/diagnostics?severity=error&package=app.objectstack.hotcrm`: `Server-Timing` `runtime` 3182 ms on 访问总览, 2617 ms on 诊断. Other reads on the same environment report 7-195 ms.\n- The readings were taken minutes after a cold start; a warm reading is owed before any fix is chosen.\n\n## Cause\n- `packages/metadata-protocol/src/protocol-meta-diagnostics.ts#getMetaDiagnostics` walks `DEFAULT_METADATA_TYPE_REGISTRY` in a `for` loop, awaiting `getMetaItems` per type, then validates every item and resolves its lock. Serial, linear in types x items. The REST route (`meta-collection-routes.ts`) calls it with no memo; the per-type list memo of #42127 does not cover it.\n- `ui/packages/app-shell/src/views/studio-design/studioMenuData.ts#useStudioMenuTypes` uses the sweep for `stats` only: the per-type `count` and `packages`. `scopeDirectoryEntries` needs `packagesByType` to decide which types the menu lists, and `settled` waits for it. So the menu's entries wait on work (validation) whose result the menu does not read.\n- It is read again whenever the builder remounts (see the remount card) and on every metadata-refresh pulse.\n\n## Expected\nThe menu lists a package's types and counts in the low hundreds of ms on HotCRM, with the slow step named.\n\n## Fix direction\n- First (no contract change): add `Server-Timing` members for list reads, validation and lock resolution, as #42434 did for the record page, and take three warm readings.\n- Then, recommended if list reads dominate: read the types concurrently (bounded), keeping the answer byte-identical.\n- Ruled (point 4): measure warm first. A counts-only form of the sweep (a new served surface) is proposed only if that measurement shows validation dominates.\n\n## Re-check\n`curl -s -D - -o /dev/null -H \"Authorization: Bearer <admin token>\" \"<base>/api/v1/meta/diagnostics?severity=error&package=<pkg>\" | grep -i server-timing`, three times on a warm showcase server with HotCRM: read `runtime` and the new members. In Studio, the left menu's entries are drawn before the list page's rows.\n\n## Notes\n- Size M. Files: `protocol-meta-diagnostics.ts`, `meta-collection-routes.ts`, tests; the menu only if the counts-only form is ruled.\n- Related: #42697 (access overview and permission usage server time) is the same shape on other reads; this read is not covered there.\n- Risk: concurrency changes the order of store reads; `entries` and `stats` must keep registry order."
+}

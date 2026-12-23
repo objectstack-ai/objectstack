@@ -1,0 +1,38 @@
+{
+  "number": 43447,
+  "kind": "pull_request",
+  "title": "feat(spec): an answer's source block can say it is a non-metric reading, and the chat labels it",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "protocol:ai",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "zhuangjianguo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T20:05:36Z",
+  "updated_at": "2026-12-23T01:28:57Z",
+  "closed_at": "2026-12-23T01:23:32Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T01:23:32Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43447",
+  "body": "Fixes #33752\n\nClause-②: yes (widening)\nMetadata-protocol: added\nSkills-docs: none — no page under `skills/**` describes the answer's `source` block or its keys; an answer producer sets the marker, not a metadata author, and the generated reference page carries it\n\n## 维护者速读\n\n- 用户能看到什么变化：AI 回答业务指标问题时，如果没有用到管理员定义的指标、而是直接查了记录，聊天里的「计算方式」会多一个「非指标口径」标签。普通的查记录不会有。标签要等云端 AI 开始发送这个标记后才会出现。\n- 为什么做：现在这句话只写在回答文字里，「计算方式」看起来和正式指标查询没有区别。\n- 出错会怎样：没有标记的回答显示和以前一样；本改动可直接撤回。\n- 要你做什么：无\n\n## What changes\n\n- **Contract.** `ObjectQuerySourceSchema` gains the optional `nonMetricReading: true`. It is `true` or absent; `false` and `null` are refused, as for every other optional key of the block. An older reader strips it.\n- **Chat.** The \"How this was computed\" block draws a \"Non-metric reading\" badge beside the object name when the key is present, in all 11 console languages. It never reads the words of `line`. In a turn with several sources, only the marked section is labelled.\n\n## Why\n\nADR-0149 D3 rule 4 says a metric question answered by an object query states that it is not the governed metric. Only the text of `source.line` said so, and the block does not draw `line`.\n\nThe marker sits on the object-query source and not on `DatasetProvenanceSchema`, because a fallback is not a dataset answer.\n\n**This is the framework half.** Nothing sends the marker yet. The producer, cloud `service-ai`, gets its own cloud card once cloud's pin carries this change.\n\n## Tests\n\n- `packages/spec` `src/ai` and `ai-answer`: 657 passed. New: the marker round-trips, a plain block carries none, and `false`, `null`, `'true'` and `1` are refused.\n- `ui` `plugin-chatbot` and `i18n`: 217 files, 3033 passed, 13 skipped. After the last layout edit, the touched test file was run again: 38 passed.\n- New rendered pins: the label with the marker; CONTROL, no label without it even when `line` says \"non-metric reading\"; a mixed turn labels one section; the Chinese wording.\n\n## Screenshots\n\nLight theme, real chat component in a browser with a sample answer (no live AI). Files are in the project folder `/mnt/project-files/evidence/objectstack-33752/`.\n\n- `fallback-zh-CN-desktop.png`: 1280 px, marked answer\n- `fallback-en-US-desktop.png`: 1280 px, marked answer\n- `fallback-zh-CN-phone.png`: 390 px, marked answer\n- `fallback-en-US-phone.png`: 390 px, marked answer, the badge wraps under the name\n- `plain-read-zh-CN-desktop.png`: 1280 px, CONTROL, no label\n\nQuality lines: the badge sits in the existing card (①), beside what it describes (②), and is a badge, not punctuation (④). The rest of the block is unchanged.\n\n## Verification\n\nRead first: `packages/spec/src/ai/object-query-source.zod.ts`, then the object row in `ui/packages/plugin-chatbot/src/AnswerSource.tsx`.\n\nGates: 118 derived, run on the first two commits; the changeset gates were run again after the one-line changeset fix (CI had refused `Metadata-protocol: none`, since a key was added). 114 exit 0, counting two re-runs: `check:skill-examples` after building a missing package, and the `ui` script tests in two halves (5,261 passed) after the container ran out of memory. Not green locally, left to CI:\n\n- `check-empty-changeset --correction-only`: does not apply, no existing changeset is corrected.\n- `check-plugin-teardown-shape --self-test`: needs full git history, and this clone is shallow.\n- `check-adr-0087-registration --self-test`: NOT MEASURED, over 10 minutes here.\n- `check:dual-build-cjs-loads`: NOT MEASURED, needs a full build.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Lft5Dnzceyp3GxQRUsUWzc\n\n<!-- signed: repo:cloud@zhuangjianguo · zhuangjianguo · session_01Lft5DmR2nyMYd6pAFo1mLP -->\n"
+}

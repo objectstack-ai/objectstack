@@ -1,0 +1,32 @@
+{
+  "number": 43576,
+  "kind": "issue",
+  "title": "Four designers take a select field's value as free text, so an option's label silently matches nothing",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "bug",
+    "domain:ui",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T00:10:55Z",
+  "updated_at": "2026-12-23T01:18:48Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43576",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nFiling gate: ① (named landing: the value inputs of `ui/packages/app-shell/src/views/metadata-admin/inspectors/AppNavInspector.tsx` (URL filter), the dashboard `globalFilters` renderer, the flow create/update-record field values, and the dataset scope filter; reach: Studio, measured by hand) · Source: fleet\nGrade (proposed): area:build · Bug → priority:p2\nIf-never-done: wrong-data — a label typed as a value answers 0 rows\n\n_Measured in the browser on 2026-12-22, local build of `main` 95d9711108, Chinese interface, a package made for the test. A landing that states a mechanism was read in the code (`origin/main` 0302694258); one that does not is where the claimer starts reading._\n\n## What happens\n\n- Each asks for the value of a select field in a text box. Typing the label the user sees (\"Signed\") gives: menu URL filter, 0 records where 2 match; dashboard global filter, \"no data yet\"; dataset scope filter, 0 rows; flow update-record value, a save refused in long English that does not name the right value.\n- Three of the four say nothing about the mismatch.\n- The report builder's filters and the flow edge conditions already offer the options as a drop-down for the same fields.\n\n## Expected\n\nA select field's value is picked from its options in all four places.\n\n## Fix direction\n\nReuse the option-aware value control that the report builder and the flow edge conditions use. One card because the fix is one control in four places.\n\n## Re-check\n\nIn each of the four, choose a select field: its options are offered by label, and the result matches.\n\nSize: M.\nBusiness reason: a filter that quietly answers zero is read as \"there is no such data\".\nReader: the seat that takes area:build cards (first act: the Re-check on current `main`).\nDedupe: searched (REST search, is:issue, open and closed) `select option value free text filter label 0 rows designer`: 75 hits, first five titles read, none covers this. The full Studio walk-through was also searched as a set on 2026-12-22.\n\n**Dedupe words:** option label typed as value, global filter text box select field, nav filter select value"
+}

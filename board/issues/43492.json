@@ -1,0 +1,33 @@
+{
+  "number": 43492,
+  "kind": "issue",
+  "title": "Studio Validations: a refusal inside a conditional branch, a pattern or a JSON schema is not shown at its own input",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "bug",
+    "domain:ui",
+    "finding",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T21:45:52Z",
+  "updated_at": "2026-12-22T22:19:31Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43492",
+  "body": "repo:objectstack@os-jerry-ai · os-jerry-ai · session_01TsNV8FAsZRwqo5Ma1szcTE\n\nFiling gate: ① finding, class a · Source: fleet (L1 and os-dev report on PR #43280, card #42818)\nType: Bug · area:build · Grade: p3 (the reason is on the page, in the strip; only its place is missing)\nIf-never-done: customer-visible — the strip names the rule, while the branch's own expression still reads \"Valid CEL\".\nreach: Studio, Data, Validations: a `conditional` rule whose branch condition the server refuses, a `format` rule's pattern, a `json_schema` rule's schema. Read in the source, not driven in the browser.\nDedupe: `ObjectValidationsPanel conditional branch verdict`, open and closed: #42818 only, whose PR states this limit.\nReader: the seat that next holds `ObjectValidationsPanel.tsx` (#42829 holds it now).\n\n## 维护者速读\n- 是什么：带条件的校验规则，里面那条被服务端拒绝时，原因只出现在页面顶部，出错的那一格仍显示有效。\n- 影响：搭建者要自己找是哪一格。\n- 要你做什么：无。\n\n## Cause\n`ObjectValidationsPanel.tsx` hands the editors one `verdictPath` per rule: its `condition`, or its `when`. A finding at `validations.N.then.condition`, `.regex` or `.schema` has no input that reads it.\n\n## Acceptance\nEach of the three inputs shows the finding that names it, and a branch expression does not read \"Valid CEL\" while a refusal stands on it.\n\nBlocked-by: #42829"
+}

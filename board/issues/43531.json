@@ -1,0 +1,33 @@
+{
+  "number": 43531,
+  "kind": "pull_request",
+  "title": "fix(identity): a member's record title shows the role's name in the reader's language",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T22:39:14Z",
+  "updated_at": "2026-12-23T00:51:17Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43531",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9Y8oQhpUdtz4u7b9AE1UKVx)_\n\nFixes #43431\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：打开一条组织成员记录，标题里的角色改为按读者的语言显示，中文界面看到「李雷 (管理员)」，英文界面看到「李雷 (Admin)」；以前两种界面都显示「李雷 (admin)」。\n- 为什么做：清理身份相关页面里露出来的系统内部写法，接着上一轮成员类标题的修复。\n- 出错会怎样：最坏是成员标题的角色写法不合心意，不会改动任何数据，可以直接撤回。\n- 要你做什么：无。\n\n## What changes\n\nThe record title of `sys_member` was built from `record.role`, the stored value, so every language read `李雷 (admin)` while the Role field beside it read the translated name. The formula now reads `label(record.role)`, the option label in the reader's language. This is the formula engine's existing function for a select inside a record title, so nothing new is added to the engine. The person half and the behavior for a member with no role are unchanged.\n\n| Stored role | English reader | zh-CN reader |\n|---|---|---|\n| `admin` | `李雷 (Admin)` | `李雷 (管理员)` |\n| `delegated_admin` | `李雷 (Delegated Admin)` | `李雷 (受托管理员)` |\n| `sales_rep` (no option declares it) | `李雷 (sales_rep)` | `李雷 (sales_rep)` |\n| none | `李雷` | `李雷` |\n\n**The SCIM grant title moved to #43518.** The card also named `sys_scim_projection_grant`. I ran the real SCIM producer: that object's `role` column holds the id of an identity-provider group mapping, not a role, so there is no label to translate. The card now covers `sys_member` alone.\n\n**Existing records.** The title is computed on read and stored nowhere, and `sys_member` is not searchable, so existing members show the new title with no migration. An audit entry copies the title when it is written. Entries that exist keep `(admin)`; new ones carry the declared English label `(Admin)`, because better-auth's membership writes state no language.\n\n## Tests\n\n- `identity-display-title.test.ts`: 57 passed. New cases pin all five declared roles in en and zh-CN against the shipped translation pack, and an undeclared role in both.\n- `member-title.test.ts` (new, in plugin-security beside the business-unit member title test): 4 passed. It goes through the real engine and a real SQLite driver: one stored row read by an en and a zh-CN reader, on `findOne`, on a projected `find` and through the server's title accessor; a read with no language; an undeclared role; no role.\n- `auth-prelude-query-count.pin.test.ts` (plugin-auth): two existing cases read a member's title and expected the stored value. They now expect the declared English label, because the read states no language. 34 passed; the read counts they pin are unchanged.\n- Ablation: with the formula put back to `record.role`, 7 of the 57 fail, each showing the stored value. The file was restored and matches the commit.\n- Whole `@objectstack/platform-objects` suite: 3399 passed. Type checks of `platform-objects`, `plugin-security` and `plugin-auth` pass. The whole `plugin-security` suite does not finish in this container and is left to CI.\n- Live server: the record read over REST answers `李雷 (Admin)` for `Accept-Language: en` and `李雷 (管理员)` for `zh-CN`.\n\n## Screenshots\n\nThe record page of one real member (李雷, role `admin`) in Setup, showcase app, same database read by the old and the new source. 1440 px wide, light theme. Files are in the project folder `/mnt/project-files/card-43431/shots/`.\n\n| Reader | Before | After |\n|---|---|---|\n| English | `before-en.png`: title `李雷 (admin)` | `after-en.png`: title `李雷 (Admin)` |\n| zh-CN | `before-zh-CN.png`: title `李雷 (admin)` | `after-zh-CN.png`: title `李雷 (管理员)` |\n\nOnly the words in the title change; the title fits on its line and the layout is the same. The feed on the same page names the member by the current title, so its \"Created Member\" line changes with it.\n\n## Acceptance notes\n\n- A member holding two roles at once, stored as `owner,admin`, is still titled with the stored text. The console's member list does the same.\n\n## Verification\n\nRead first: the `display_title` expression in `packages/platform-objects/src/identity/sys-member.object.ts`. The risk is a read path that evaluates the title without option labels, which would leave the title empty; the engine test covers the read paths.\n\nTwo-minute check: `pnpm --filter @objectstack/platform-objects exec vitest run src/identity/identity-display-title.test.ts`. Expect 57 passed.\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmPAMLmMjCiqTXVxWC3 -->\n"
+}

@@ -1,0 +1,36 @@
+{
+  "number": 43463,
+  "kind": "pull_request",
+  "title": "test(dogfood): the purge cases carry a time limit that fits what they do",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/s",
+    "skip-changeset",
+    "tests"
+  ],
+  "assignees": [
+    "os-wangyibo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T20:32:39Z",
+  "updated_at": "2026-12-22T21:40:21Z",
+  "closed_at": "2026-12-22T21:40:18Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T21:40:18Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43463",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-support-ai\"} -->\n_Requested by **Yibo Wang** · [project thread](https://claude.ai/code/project/chan_01BVUyyPie8gHwoPM18iABwB?thread=cmsg_01BVUyyPie8gHwoPM18iABwBFfkK6RocCg6Lo3nMdHaG4f)_\nFixes #43456\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：用户无感，只改一个测试文件的时限。\n- 为什么做：这个测试正常就要跑 3 到 5.5 秒，时限却是默认的 5 秒，机器一慢就超时，把合并队列卡住。现在给它 60 秒。\n- 出错会怎样：只影响测试，可以直接撤回。检查的内容一条没改，清除示例数据时误删用户记录，测试照样会红。\n- 要你做什么：无。\n\n## What changes\n\n`install-local-purge-keeps-added-records.dogfood.test.ts` gets one constant, `APP_DOORS_LIMIT_MS = 60_000`, on the four cases that reload, uninstall, install or purge the example CRM through its real doors. The fifth case only reads the listing and the ledger, and keeps the default. No assertion, no order and no product code changes. Nothing is skipped.\n\n| Case | In the three red builds | Limit before | Limit now |\n|---|---|---|---|\n| a line item … survives (purge) | 838 to 1047 ms | 5 s | 60 s |\n| the listing still says … (reads only) | 19 to 35 ms | 5 s | 5 s |\n| with the line item gone, the next purge … | 127 to 171 ms | 5 s | 60 s |\n| the number offered for deletion … (reload, uninstall, install, purge) | 5066 to 5521 ms, timed out | 5 s | 60 s |\n| with nothing left … (uninstall, install) | 3140 to 3330 ms | 5 s | 60 s |\n\nThe times are read from jobs 157978377913, 157981288797 and 157982031089. The card has the 16 green groups: 2911 to 4975 ms for the fourth case.\n\n## Tests\n\nRun on this head in a tree with the dogfood dependencies built, on the seat's container:\n\n| Run | Result | The five cases |\n|---|---|---|\n| this head | 5 passed | 648, 13, 108, 3141, 2037 ms |\n| this head, `--testTimeout=100` in place of the default 5000 | 5 passed | 768, 45, 139, 3368, 2238 ms |\n| the file as on `main`, `--testTimeout=100` | 5 failed, `timed out in 100ms` | |\n\nThe second and third rows are the control: the four cases follow their own limit and no longer the default.\n\n- eslint on the file: exit 0.\n- The Dogfood Regression Gate shards are skipped on a pull request, so no check on this head runs the file. The merge queue runs it before it lands.\n\n## Acceptance notes\n\n- The fifth row was the next one to fail: at 3.3 s it stood closer to the limit than anything but the red case.\n- Whether a reload, an uninstall or an install is slow for a product reason was not measured. The card sends that to a card of its own.\n\n## Verification\n\nRead first: the comment on `APP_DOORS_LIMIT_MS`, then the four closing lines that carry it. Two-minute check, once the dependencies of `@objectstack/dogfood` are built: `pnpm --filter @objectstack/dogfood exec vitest run test/install-local-purge-keeps-added-records.dogfood.test.ts --testTimeout=100`, 5 passed.\n\nChangeset: none, label `skip-changeset`. The file is a test in a private package and publishes nothing.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01WGufzhuNRZRpXzNdc87inw\n\n<!-- signed: repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzhuNRZRpXzNdc87inw -->\n"
+}

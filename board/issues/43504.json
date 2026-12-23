@@ -1,0 +1,36 @@
+{
+  "number": 43504,
+  "kind": "pull_request",
+  "title": "fix(plugin-security)!: an organization administrator assigns only a position whose adjustment can be read",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "needs:dogfood-battery",
+    "pm:awaiting-merge",
+    "security",
+    "size/s",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T22:01:17Z",
+  "updated_at": "2026-12-23T00:31:49Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43504",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjs8iKugW4bFzpjfN3YukPgcY)_\n\nClause-②: no (narrowing)\nMetadata-protocol: none\nSkills-docs: none — no skill or docs page teaches what the assignment door answers an organization administrator while an adjustment of the position cannot be read\n\n## 维护者速读\n\n- **用户能看到什么变化**：组织管理员给人分配或移除一个岗位时，如果客户对这个岗位的调整读不出来，系统会拒绝并说明是哪条调整；修好或删掉那条调整后照常可用。\n- **为什么做**：岗位到底带哪些权限还不清楚时不应放行，委派管理员早已如此，这次让组织管理员和它一致。\n- **出错会怎样**：只影响调整已经损坏的岗位，其他岗位不变；可以直接撤回。\n- **要你做什么**：批准后由安全席位合并。\n\n## What changes\n\nAn organization administrator assigns, removes and is offered only a position whose adjustment (`position_extension`) can be read. While it cannot be read, the insert and the removal are refused with `503 SERVICE_UNAVAILABLE`, naming the adjustment, and the position is left out of the assignable positions.\n\nThat is the answer a delegated administrator already got. The refusal moves into the one function both branches read (`setsCarriedByPosition` in `packages/plugins/plugin-security/src/delegated-admin-gate.ts`), so it is stated once for every branch. The delegated administrator's answer does not change.\n\n## Why\n\nADR-0168 D4.7: which permission sets a position distributes is unknown while its adjustment cannot be read.\n\n## Tests\n\n`packages/plugins/plugin-security/src/position-extension-authz.test.ts`: insert, removal and listing, for `organization_admin` and `organization_admin_no_bypass`. The control is the same position with no adjustment. Without the source change 2 of the file's 16 cases fail; with it all 16 pass.\n\n## Acceptance notes\n\n- Declared as a narrowing: a write the door admitted is refused in this one state. No key, export, error code or status is added or changed.\n- ADR-0087: `not-required`. Nothing stored has to be rewritten.\n- A tenant-level administrator is judged as before.\n\n## Verification\n\nRead first: the `setsCarriedByPosition` hunk in `packages/plugins/plugin-security/src/delegated-admin-gate.ts`.\n\nTwo-minute check: `pnpm --filter @objectstack/plugin-security exec vitest run src/position-extension-authz.test.ts`, expected 16 passed.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [ ] 3. No formatter ran; `pnpm lint` passes. (No formatter ran; the full lint is left to CI.)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request. (No issue: work assigned directly.)\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: not touched.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English, but for the maintainer summary.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcSCchx7YNNhSVCNJzM\n\n<!-- signed: security@sunhaolin · sunhaolin · session_017xRBcSCchx7YNNhSVCNJzM -->\n"
+}

@@ -1,0 +1,38 @@
+{
+  "number": 43427,
+  "kind": "pull_request",
+  "title": "feat(plugin-auth): the user import saves the fields a code package adds, and names what it did not take",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "needs:dogfood-battery",
+    "size/xl",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-wangyibo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T19:16:38Z",
+  "updated_at": "2026-12-23T01:32:22Z",
+  "closed_at": "2026-12-23T01:23:34Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T01:23:34Z",
+  "comments": 9,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43427",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-support-ai\"} -->\n_Requested by **Yibo Wang** · [project thread](https://claude.ai/code/project/chan_01BVUyyPie8gHwoPM18iABwB?thread=cmsg_01BVUyyPie8gHwoPM18iABwBVQXsVfuaBnZkszqZoNt1co)_\n\nFixes #42798\n\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：管理员批量导入用户时，开发人员给“用户”加的字段也会保存；文件里没被采用的列，结果里会逐个点名，以前是悄悄丢掉。\n- 为什么做：按你在“扩展用户和组织”专题上的决定，这类字段走标准权限，导入不另设规则。\n- 出错会怎样：最坏是某个新增字段没保存，但用户照样建好，结果会写明是哪个人的哪个字段、什么原因；平台自己的字段（邮箱、封禁状态等）和以前一样。\n- 要你做什么：不需要，等审查通过后由席位决定合并还是交给你。\n\n## What changes\n\n`POST /api/v1/auth/admin/import-users` dropped a column that names a field an installed code package adds to `sys_user`, without a word. It now saves it, and names every column it did not take.\n\n- **Which fields** comes from `packageAddedFields(engine, 'sys_user')`, the reader of #42790, called once per request.\n- **Who may write them** is not decided here. After the rows land, each user's added values are saved in one update under the importing administrator's own access, so field permissions, `readonly`, `unique` and the object's validation judge them as they judge an edit of that user. Nothing of this pass runs as the system. A host that wires no grant seam reports the fields as refused; it never writes them as the system.\n- **A refused field costs that field, never the user.** `rows[].addedFields` names each field with `saved` or `refused` and the refusal's own code, the way `positions` and `manager` already report.\n- **A column nothing took** is in the new `summary.ignoredColumns`, with the number of rows that held a value in it, on a dry run too.\n\n**The import screen** (Setup, Users, Import):\n\n- The mapping step offers the fields a package adds, next to its fixed list, when they are writable and the person importing may edit them.\n- The result step names each user for whom a field, a position or the manager was refused, with the reason, and the columns that were not saved. A refused position or manager was not shown on the screen before.\n- A field added through the interface is offered too, because a served field does not say who added it. The server does not save it and the result step names it.\n\nRead first: `admin-import-users-added-fields.ts`, then its calls in `admin-import-users.ts`, then the HTTP test; for the screen, `identityImportFields` and `IdentityImportNotSaved` in `IdentityImportPanels.tsx`.\n\n## Why\n\nRuling 7942120532 on #42783: standard permissions decide who writes a developer's field. ADR-0092 D2 Amendment states it, and #42790 opened the edit of a user the same way. The import was the remaining door.\n\n## Tests\n\n- `import-users-added-fields.dogfood.test.ts`: a real server over HTTP with one package installed. 12 passed.\n- `admin-import-users-added-fields.test.ts`: the pass and the ignored columns by themselves, including the field-by-field repeat after a refused update.\n- `identityImport.addedFields-42798.test.tsx` and `identityImportFields.endpointColumns-34536.test.ts`: what the mapping step offers, what several batches add up to, and what the result step names.\n\n| Acceptance | Answer now |\n|:---|:---|\n| three new and two existing people, an added column and an unknown one | all five hold the value, the unknown column is named |\n| `email`, `banned` and other platform columns | written or not written as before; one that is not taken is now named |\n| the importer's field permission locks the added field | not written, `PERMISSION_DENIED` on the row, the user is there |\n| a read-only added field | the same |\n| a value a unique field already holds | `DUPLICATE_RECORD` for that field; the row's other added fields are saved |\n| a value of the wrong type | the row fails before the account exists, dry run too |\n| importer without admin permission | refused as before |\n| a field added through the interface, or any field after the package is uninstalled | not saved, named in `ignoredColumns` |\n| the import screen | the added field can be mapped and its value is stored; a field the importer may not edit is not offered |\n\n## Screenshots\n\nThe real page of the showcase app with one test package installed, light theme. Files are in the project folder `card-42798/screens/`. One-time passwords are masked.\n\n- `mapping-1360-en.png`, `mapping-1360-zh.png`: 1360 px, mapping step. \"Badge number\" and \"Desk\" are the package's fields; \"Salary band\" is locked for this administrator and is not offered.\n- `result-1360-en.png`: 1360 px, result step, one refused position and one value already in use.\n- `result-1360-zh.png`: the same in Chinese, plus a column that was not saved. For this one the browser was given one extra field, to stand for a field added through the interface; the answer is the server's own.\n- `mapping-390-en.png`, `mapping-390-en-scrolled.png`, `result-390-en-scrolled.png`: 390 px, the same steps.\n\nQuality lines: ① the new lists are in bordered blocks inside the dialog; ② not applicable, no new action; ③ short lists in blocks, as the two lists beside them; ④ the reason is a line under the person, in the warning tone; ⑤ no large empty area; ⑥ existing text sizes and the warning tokens. The one-time password block beside it keeps its older colours.\n\n## Acceptance notes\n\n- The line in the platform test checklist (`identity-auth.json`) is not in this PR: #43232 changes the same item. It follows once that lands.\n- One update per row that holds an added value, after the runner's own write. A file without such columns costs no extra write.\n- A refused update of several fields is repeated field by field, so one locked field does not cost the row its others.\n- `docs/audits/…/plugin-auth.md` and `scripts/engine-double-contract.pinned.json` are regenerated counts; the new file moves them.\n- Directory sync (SCIM) is out of scope, as the card says.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [ ] 3. No formatter ran; `pnpm lint` passes.\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (Not touched.)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [ ] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01WGufziHSiAQKx3V9Qp1Vio\n<!-- signed: repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufziHSiAQKx3V9Qp1Vio -->\n"
+}

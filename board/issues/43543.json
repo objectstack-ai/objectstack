@@ -1,0 +1,33 @@
+{
+  "number": 43543,
+  "kind": "pull_request",
+  "title": "fix(react): a failed chunk after a deploy offers Refresh, not a Retry that cannot recover",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T23:00:25Z",
+  "updated_at": "2026-12-23T01:36:24Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43543",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9T5KV3WkYgf4ZFUsV1iXsiB)_\n\nFixes #43262\nClause-②: yes (widening) — `@object-ui/react` exports one new symbol, `isChunkFetchError`; nothing existing changes\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：发版后一直开着的页面再加载新模块失败时，错误框显示「Refresh」（刷新页面），点了就能恢复；以前的「Retry」永远重试同一个失败的模块，点了没用。其他错误仍显示 Retry。\n- 为什么做：每次部署后都有用户卡在这个错误框里出不来。\n- 出错会怎样：最坏是这类错误又只显示 Retry，与现在相同，可直接撤回。不会自动刷新页面（按卡片裁定第 3 点）。\n- 要你做什么：无。\n\n## What changes\n- New `isChunkFetchError` in `@object-ui/react` (`ui/packages/react/src/chunkFetchError.ts`, exported from the barrel): the one recogniser for a failed dynamic-import chunk (Chromium, Firefox, Safari, Vite CSS preload).\n- `SchemaErrorBoundary` (`SchemaRenderer.tsx`): on a chunk-fetch error it shows **Refresh** (`window.location.reload`, only when clicked) instead of Retry, because `lazy()` keeps its rejection and Retry would throw again. Any other error keeps Retry.\n- app-shell `ErrorBoundary`: with no `reloadFor`, the default fallback offers Refresh for chunk errors through the shared recogniser. A caller's `reloadFor` still decides.\n- console `studioChunkRecovery.tsx` imports the shared recogniser and drops its own copy. Its builder-only guarded reload is unchanged. Per the card's ruling point 3, nothing reloads automatically.\n- Changeset: `@object-ui/react` patch.\n\n## Tests\n- New pins: `chunkFetchError.test.ts`, `SchemaRenderer.chunkFetchRefresh-43262.test.tsx`, `ErrorBoundary.chunkFetchRefresh-43262.test.tsx`.\n- Against main's sources: 2 fail and the recogniser test cannot resolve. Per-behaviour ablations on the head each turn exactly their own test red (3 of 14).\n- `@object-ui/react` 1726/1726; app-shell chrome plus console StudioRoute 384/384; react and app-shell type-check exit 0. Console `tsc` is left to CI's Type Check UI (its closure was not built locally).\n- dispatch-gates --commands: 40 derived, 36 run with exit 0 (the route-0 fall-through of `check-empty-changeset --correction-only` is expected). 4 whole-tree checks timed out locally and are NOT MEASURED; CI runs them.\n\n## Screenshots\nProject files `objectstack-seat-os-steve/card-43262/`:\n- `schema-error-boundary-chunk-refresh-1280.png`: 1280 px wide, light theme. A lazy cell whose code chunk answered 404 (as after a redeploy) now shows its error box with Refresh instead of Retry. The browser raised the real `TypeError: Failed to fetch dynamically imported module`.\n- Method: a throwaway console preview (not committed) rendering the real `SchemaErrorBoundary` from `@object-ui/react` around one lazy cell whose chunk URL the dev server answered with 404.\n\n## Acceptance notes\n- The label \"Refresh\" is plain English, the same as the existing \"Retry\". Translating that box is out of scope.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmRs1djSg59eH4MHV8Z\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmRs1djSg59eH4MHV8Z -->\n"
+}

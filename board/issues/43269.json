@@ -1,0 +1,38 @@
+{
+  "number": 43269,
+  "kind": "pull_request",
+  "title": "fix(ui): Setup says, before a grant is saved, that a holder of Manage Metadata counts as an administrator",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "security",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T14:14:56Z",
+  "updated_at": "2026-12-22T22:47:59Z",
+  "closed_at": "2026-12-22T22:47:57Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T22:47:57Z",
+  "comments": 10,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43269",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjs2bG6L5VPUvVWDLdkEbxz5E)_\n\nGHSA-4px9-qf5w-mwxj\n\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## 维护者速读\n\n- 产品和文档现在都写明:拿到「管理元数据」(能搭建应用)的人,等同于管理员,只应授予你愿意设为管理员的人。\n- 在设置里,打开这项功能,或把含有它的权限集交给某个人或岗位时,保存之前会出现一条黄色提示。只提醒,不拦截,也不多一步确认。\n- 没有任何权限行为变化,现有用户能做的事和以前一样。可直接撤回。\n- 要你做的事:请确认是否合并。\n\n## What changes\n\nA holder of `manage_metadata` can change what every permission set and position grants, so it is given only to people you would make administrators. The product and the docs now say so:\n\n- **The capability's description** ends with that sentence: `packages/spec/src/security/capabilities.ts` (a string, no schema change) and the 11 language packs.\n- **Setup shows one notice before the save** (`AdministratorCapabilityNotice` in `@object-ui/fields`, in the style of the existing high-privilege warnings):\n  - permission set page: an edit or an adjustment that turns the capability on, restoring the app's version when that brings it back, and adding a personal exception;\n  - position pages: adding a set, creating a position with one, saving an adjustment, restoring the default, adding members and moving a member;\n  - every form that picks a permission set or a position by name (`RegistryRefField`): the grant forms on a user's page, Create User, and an identity provider's group mapping.\n- **The docs** state the rule once, in *Who may build apps is an administrator* (`permission-sets.mdx`). The pages that described the holder as a builder or a Studio user link to it.\n\n```\nCreate User\n  Permission Set  [ App builders (app_builders)                    ⇅ ]\n  ┌ notice ────────────────────────────────────────────────────────┐\n  │ Includes “Manage Metadata”: a holder can change what every     │\n  │ permission set and position grants. Give it only to people you │\n  │ would make administrators.                                     │\n  └────────────────────────────────────────────────────────────────┘\n                                            [ Cancel ]  [ Confirm ]\n```\n\nNew public surface, all optional: `DataSource.listCapabilityCarriers(capability)` in `@object-ui/types`, implemented by `ObjectStackAdapter`, and `AdministratorCapabilityNotice`, `ADMINISTRATOR_CAPABILITY` and `carriesAdministratorCapability` exported from `@object-ui/fields`. The picker needs the reader because its catalog read lists names, not what a set grants.\n\nRead first: `RegistryRefField.tsx` and `listCapabilityCarriers` in `data-objectstack/src/index.ts`. The risk is a missing notice, not a blocked save: when the read fails or a data source has no such reader, the forms are what they were.\n\n## Tests\n\n- The Setup forms: the notice shows for a grant that carries the capability and the save stays offered; the permission set page, the exception dialog and the member dialogs also have a control where it does not show. Restoring a position's default has no case of its own.\n- `RegistryRefField.administratorNotice.test.tsx`: the pickers, with the reader, without it, and with a failed read.\n- `listCapabilityCarriers.test.ts`: an app's set is judged as the organization adjusted it.\n- With the notice rendering nothing, 12 of these cases are red. With it, all pass (485 files, 6,618 tests in the affected packages).\n- Driven by hand in the showcase app, in English and Chinese: permission set page, adding a set to a position, adding members, Create User.\n\n## Acceptance notes\n\n- The permission editors in Studio, with their assigned-users section, and copying a set show the new description but not the notice. The holders section of the generic position page shows no notice either.\n- The positions page now reads permission sets with their usage, the read the permission sets page already makes, so it sees each set as adjusted.\n- Gates not measured locally, left to CI: `check:query-options-erasure`, `check:changeset-gate-self-tests` and the ADR-0087 self-test (over 300 s here), and the teardown-shape self-test (shallow clone). Every other derived gate passes.\n\n## Verification\n\n`cd ui && pnpm exec vitest run packages/fields/src/widgets/__tests__/RegistryRefField.administratorNotice.test.tsx packages/data-objectstack/src/listCapabilityCarriers.test.ts`\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcWAW5QbhnA7i7FZP2D\n\n<!-- signed: security@sunhaolin · sunhaolin · session_017xRBcWAW5QbhnA7i7FZP2D -->"
+}

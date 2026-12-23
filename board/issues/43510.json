@@ -1,0 +1,33 @@
+{
+  "number": 43510,
+  "kind": "pull_request",
+  "title": "fix(scenarios): gallery-publish publishes every gallery listing with the Beta marker",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T22:13:12Z",
+  "updated_at": "2026-12-22T22:39:17Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43510",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjs3uUFUG87TxNAGH6y6D1iV3)_\n\nPart of #35134\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- **用户能看到什么变化**：以后从场景库发布到应用市场的每个应用，都会带上 Beta 标记，客户安装前就知道它还不成熟；现在还没有发布任何应用。\n- **为什么做**：落实您在场景库上架问题上的裁决：人工审核、公开上架、标 Beta。\n- **出错会怎样**：如果某个应用的上架信息文件缺失或损坏，这个应用不会发布，并写明原因，不会不带标记就上架；可以直接撤回本次改动。\n- **要你做什么**：无。\n\n## What changes\n\n`gallery-publish` publishes every gallery listing with `maturity: 'beta'`.\n\n- `os package publish` has no flag for maturity. It reads the key only from `objectstack.manifest.json` in its working directory. So after the build, and before the publish that carries the key, `gallery-publish` sets `\"maturity\": \"beta\"` in that file in the work copy, whatever the source or the build put there. The gallery checkout is not written.\n- An app whose `objectstack.manifest.json` is missing, is not JSON or is not a JSON object now fails by name before anything runs with the API key. The publish command ignores such a file, so the app would have been listed without the marker.\n- `--dry-run` names the step.\n- The README says that every listing carries the marker, and why.\n\nWhat stays open on the card: refreshing the one app in the gallery on a 19.x release, and the gallery's own workflow and README. Those wait for a release that contains this change, and for the publishing organization and its key.\n\n## Why\n\nRuling on #35134 (comment 7968736627, 2026-12-22): 「人工审核,公开上架,标 Beta」. Nothing under `packages/qa/scenarios/src` named `maturity` before this change, so a listing would have been stored as `stable`, the default.\n\n## Tests\n\n`packages/qa/scenarios/test/export/publish.test.ts`, a new top-level `describe` with seven cases. All seven failed before the change.\n\n- The manifest is read at the moment the publish child starts, in that child's working directory: it holds `maturity: 'beta'` beside every key the export wrote, and the file in the gallery checkout is byte-identical after the run.\n- A `stable` declared by the source, or written by the build, is replaced.\n- A link the build left in place of the file is replaced, and its target is not written.\n- A manifest that is missing, not JSON, or not an object fails the app, and the publish child never starts.\n- The dry run names the step between the build and the publish.\n\n## Acceptance notes\n\n- The marker needs `@objectstack/cli` 18.4.0 or later, the first release that sends `maturity`. The publishing CLI is installed at each app's own framework version, and the gallery's one app is on 18.5.0, so it is covered.\n- When a version is already held but not yet approved, the publish command still rewrites the package's listing fields before it is refused. `maturity` is now one of them; the README and the file header say so.\n\n## Verification\n\nRead first: `markListingBeta` in `packages/qa/scenarios/src/export/publish.ts`, and its call just before the keyed publish.\n\nTwo-minute check: `pnpm --filter @objectstack/scenarios exec vitest run test/export/publish.test.ts`. Expected: 31 passed.\n\n<details><summary>Readings at 23773964</summary>\n\n- `@objectstack/scenarios`: 50 test files passed. 48 passed in the full run; the other two, under `test/build`, need this package's `dist` and passed after building it. `typecheck` exit 0; eslint on the two changed source files exit 0.\n- The real `os package publish` from this checkout, driven by `gallery-publish` against a fake control plane on localhost with a made-up key: the package request carried `\"maturity\": \"beta\"`. With `publish.ts` from `main`, the same run carried no `maturity`. The install and build steps were stubbed in both. Nothing was sent to a real marketplace.\n- Derived checks: 69. 64 exit 0. `check-empty-changeset --correction-only` exits 1 because it does not apply: this pull request corrects no changeset.\n- NOT MEASURED locally, left to CI: `check:dual-build-cjs-loads` (needs every package built), and `check:query-options-erasure`, `check:changeset-gate-self-tests` and `check-adr-0087-registration --self-test` (stopped at a 540 s limit on a shared box).\n\n</details>\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [ ] 3. No formatter ran; `pnpm lint` passes. (No formatter ran; the full lint is left to CI.)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (Not touched.)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English. (The Chinese block is the maintainer's quick read this repository asks for.)\n- [ ] The *Before Submitting* list in CONTRIBUTING.md is done. (Full lint and the checks named above are CI's.)\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcSaYKpaeXsUi94u7tf\n"
+}

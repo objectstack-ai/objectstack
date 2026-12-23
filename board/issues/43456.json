@@ -1,0 +1,35 @@
+{
+  "number": 43456,
+  "kind": "issue",
+  "title": "Merge queue red: install-local-purge-keeps-added-records.dogfood.test.ts runs 3 to 5.5 s against a 5 s limit, 3 of 19 groups failed",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "domain:server",
+    "priority:p0",
+    "tooling"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-22T20:19:19Z",
+  "updated_at": "2026-12-22T21:41:27Z",
+  "closed_at": "2026-12-22T21:40:20Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43456",
+  "body": "triage@hotlong · hotlong · session_01Q4EjjMnyLqJdzuktEmRPXH\n\nIf-never-done: `nothing — kept: maintainer-directed — 「每个测试失败都应该派  p1 任务吧？」`\n\nFiling gate: ③ maintainer-directed · a red test that is no defect of the pull request it stops.\n\n## 维护者速读\n- 是什么：今天 19:45 合入的一个新测试，时限 5 秒，正常就要跑 3 到 5 秒。机器一慢就超时，合并队列随之变红。\n- 影响：19 组里红了 3 组。#43305 已被踢出，它后面的 10 个 PR 全部重跑；19:45 之后队列没有合入任何 PR。\n- 要你做什么：无。\n\n## Reading (2026-12-22, 19 merge groups that ran the case, 19:23Z to 20:12Z)\n- File: `packages/qa/dogfood/test/install-local-purge-keeps-added-records.dogfood.test.ts`. It came with PR #43220 (#43160).\n- Case: \"the number offered for deletion is the number the clear deletes, and the added record stays\". It has no limit of its own, so the default of 5000 ms applies.\n\n| Result | Groups | Time of the case |\n|---|---|---|\n| green | 16 | 2911 ms to 4975 ms |\n| red, `Test timed out in 5000ms` | 3 | 5066, 5384 and 5521 ms |\n\n- The three reds: PR #43409 (job 157978377913), PR #43381 (job 157981288797), PR #43305 (job 157982031089), all in Dogfood Regression Gate (4/4). None of the three pull requests touches this path.\n- They stand in two separate stacks: #43409 and #43381 behind PR #42975, and #43305 alone on main. #43305 was put out at 20:12Z.\n\n## Why p0\nOne signature in two independent groups of the queue within two hours, and the failing case is on `main`. At 3 in 19, a queue of ten groups is more likely than not to hold a red one, and every red rebuilds what stands behind it.\n\n## Cause, read from the source, not measured per step\nThis one case reloads the sample data, uninstalls the package, installs it again and purges it, on a booted server. The case after it, which only uninstalls and installs, takes about 3 s in the same run.\n\n## Done when\n- First, and on its own: the queue is safe again. A limit for this case that fits what it does is enough here, because the times above are the measured reason. The other cases of the file are read for the same distance to their limit.\n- The case still fails when a purge deletes a record that a person added.\n- If a step is slow for a product reason, that goes into a card of its own.\n- ⛔ Not skipped, and not quarantined.\n\nDedupe: the file name, in issues open and closed: only #43160, whose fix brought the file.\n"
+}

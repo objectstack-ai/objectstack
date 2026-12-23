@@ -1,0 +1,36 @@
+{
+  "number": 43473,
+  "kind": "pull_request",
+  "title": "test(service-storage): the generating preview case ends its own conversion",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/s",
+    "skip-changeset",
+    "tests"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T21:08:20Z",
+  "updated_at": "2026-12-23T01:23:36Z",
+  "closed_at": "2026-12-23T01:23:34Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T01:23:34Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43473",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9DCbCYxpR8jaeJASQjDQW5vL)_\n\nFixes #43416\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:用户无感;只改了一个测试。\n- 为什么做:这个测试会留下一个没结束的文件预览转换,机器查域名慢时,后面的测试会等到超时,让无关的改动变红。\n- 出错会怎样:最坏是这一个测试自己变红;可以直接撤回。\n- 要你做什么:无。\n\n## What changes\n\nOne case in `packages/services/service-storage/src/success-envelope.conformance.test.ts`, `GET /files/:fileId/preview/url (generating)`:\n\n- It uses the fake converter on a loopback port, as its two neighbours do, instead of `http://converter.invalid`. No name lookup is involved.\n- It keeps the first answer, waits until its own conversion has ended, closes the fake converter, and returns the first answer.\n- Its comment already claimed a loopback converter. That is now true, and it says why the case waits.\n\nNo assertion changes: the case still pins 202 with `status`, `retryAfterSeconds` and `giveUpAfterSeconds`. No product code changes. No published package changes, because this package ships only `dist`, its README and its changelog; so `skip-changeset`.\n\n## Why\n\nThe case returned at the first 202 and left its conversion running. Each running conversion holds one of the process's two slots until its name lookup fails. The file runs the case twice, so a slow lookup held both slots, and the next preview case gave up after about 2.5 s with `the preview never settled`.\n\nThe first answer is always 202, however fast the converter is. `prepare` in `preview-door.ts` starts the conversion without awaiting it and returns `generating` in the same step.\n\nThe wait ends only after the slot is free: `run` releases the slot before the file leaves the running set, and until then every ask answers 202.\n\n## Tests\n\nA temporary preload, not committed, delayed the lookup of `converter.invalid` by 4 s and counted the lookups.\n\nBefore the fix:\n\n```text\n ❯ src/success-envelope.conformance.test.ts (12 tests | 1 failed) 2992ms\n     × the pre-#3689 shapes are dead — no top-level payload, no second success word 2599ms\nError: the preview never settled\n      Tests  1 failed | 11 passed (12)\nvitest exit 1; delayed lookups: 2\n```\n\nAfter the fix, the same command 15 times, all alike:\n\n```text\nrun 1:       Tests  12 passed (12) | vitest exit 0; delayed lookups: 0\n...\nrun 15:       Tests  12 passed (12) | vitest exit 0; delayed lookups: 0\n```\n\nWhole package at `ac26a50de9`: `Test Files 94 passed (94)`, `Tests 1909 passed | 1 skipped (1910)`. `typecheck` exit 0.\n\n## Acceptance notes\n\n- **Other cases in this file:** none leaves a conversion running. The other two preview cases wait for their copy.\n- **`error-envelope.conformance.test.ts`:** none either. Its two `converter.invalid` cases are refused by type and by size before the door contacts the converter or starts a conversion. The same preload counted 0 lookups there, 21 passed. Not changed.\n- **Gates:** 59 derived for this diff; 57 ran with exit 0. `check:dual-build-cjs-loads` and `check:i18n` answered exit 3 (they need a full build), so they are not measured here and are left to CI. `check:query-options-erasure` ran past a 300 s limit once while other work shared the machine; run again with a longer limit, exit 0.\n\n## Verification\n\n1. Read the changed case in the test file; it is the only hunk.\n2. Run `pnpm --filter @objectstack/service-storage exec vitest run src/success-envelope.conformance.test.ts`. Expect 12 passed.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [ ] 3. No formatter ran; `pnpm lint` passes. (eslint ran clean on the changed file; the whole-repo lint is left to CI.)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset. (Nothing publishes.)\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (Not touched.)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English. (The four-line maintainer summary is in Chinese, as the fleet rules ask.)\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4cxBkCoaTRthzDr8jzs\n\n<!-- signed: repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cxBkCoaTRthzDr8jzs -->\n"
+}

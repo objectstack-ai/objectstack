@@ -1,0 +1,33 @@
+{
+  "number": 43556,
+  "kind": "issue",
+  "title": "AppSchemaRenderer shows a menu entry with an API data source that the console's own menu hides",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:ui",
+    "finding",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T23:59:07Z",
+  "updated_at": "2026-12-23T01:02:32Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43556",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmP1osixURZLyoyKFfT\n\nFiling gate: ① product defect (two menus draw one app differently) · Source: fleet · L1 read of PR #43538 (card #41604); older than that PR\nSuggested-grade: priority:p3 · Area: area:ux · Domain: domain:ui\nIf-never-done: customer-visible — an app shell built on `AppSchemaRenderer` shows a menu entry that the console hides while its data loads or is refused.\nWho benefits: people who embed the published layout package.\nReader: the seat that takes `area:ux`; first step: `AppSchemaRenderer.tsx` line 575 in `ui/packages/layout/src`.\nDedupe: searched `AppSchemaRenderer visible dataSource` (is:issue, open and closed): no card on this.\n\n## What happens\n`reach:` the published `AppSchemaRenderer` of `@object-ui/layout`. It builds its own default `visible` rule, which ignores an entry's API `dataSource`. `NavigationRenderer` has its own default, which hides such an entry. Read in the code by the reviewer.\n\n## Done when\n- Both use one default, and a test holds an entry with a `dataSource` in each."
+}

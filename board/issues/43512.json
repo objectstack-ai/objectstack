@@ -1,0 +1,35 @@
+{
+  "number": 43512,
+  "kind": "pull_request",
+  "title": "fix(driver-sql)!: a create in an external SQL Server or Oracle table no longer stores a row with an empty key",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "needs:dogfood-battery",
+    "pm:awaiting-merge",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T22:15:25Z",
+  "updated_at": "2026-12-23T00:00:11Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43512",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\n\nPart of #43139\n\nThis is item 2 of the card. Item 1 (the MySQL `BINARY(16)` key) stays open there and gets its own pull request.\n\nClause-②: yes (narrowing)\nMetadata-protocol: none\nSkills-docs: none — no key, value or schema an author writes changes, and no skill describes how an external table gets its key\n\n## 维护者速读\n\n- 用户会看到什么变化：接入的 SQL Server 或 Oracle 外部表，如果编号列是可以为空的数字，数据库又不会自动生成编号，那么不带编号新建记录现在会被拒绝，并提示是哪一列。\n- 为什么改：以前 SQL Server 会显示成功，Oracle 会报错但其实已经存进去；存下的记录没有编号，谁也打不开、改不了、删不掉。\n- 出问题会怎样：原来不带编号就能新建的这类表，现在要自己带上编号，或者在数据库里给该列加自增或默认值。撤回这个 PR 就恢复原样，没有数据或表结构改动。\n- 需要你做什么：这是收紧行为，合并前需要批准。\n\n## What changes\n\nA row created without an `id` in an external table whose key is a number is left to the database, which is expected to fill the key in. A key column that is not declared a key may be NULL, and then nothing refuses the row.\n\n| The numeric key column | SQL Server before | Oracle before | Now |\n|---|---|---|---|\n| may be NULL, nothing fills it | success, `id: null`, row stored | 500, **row stored anyway** | refused, nothing stored |\n| the same, declared `DEFAULT NULL` | as above | as above | refused, nothing stored |\n| filled by an identity, a default or a trigger | works | works | unchanged |\n| `NOT NULL`, nothing fills it | refused by the database | refused by the database | unchanged |\n\n- `sql-driver-federated-key.ts`: the catalog query that already decides who makes the key now also says whether anything fills it. If nothing does, `insertKeySource` throws `VALIDATION_FAILED` / 400 on `id` with the reason `required`, naming the column. Both callers ask before they send any statement, so a batch stores none of its rows.\n- The refusal is not cached: a default added while the server runs is used by the next create.\n- Read first: the two catalog queries, `mssqlKeySource` and `oracleKeySource`.\n\nOver REST the answer is `400 VALIDATION_FAILED` with `id` in `fields`, measured on both databases with a temporary probe over the dogfood stack.\n\n## Tests\n\n- `sql-driver-42787-insert-key-form.test.ts` on live SQL Server 2022 and Oracle Free 23: 74 passed. New cases: a nullable `int` / `NUMBER`, a decimal and a `DEFAULT NULL` column, each also with its schema named; `create` and `bulkCreate` refused with the row count still 0; a create that sends its id is stored; a default added later; an enabled and a disabled trigger; on Oracle a nullable key filled by a `BEFORE INSERT` trigger. The catalog answers are also tested without a server, so CI runs that part.\n- **Ablation:** with the source file as on `main`, 19 of the 70 tests written by then fail. Restored.\n- The `driver-sql` suite without live servers: 4969 passed, 341 skipped, 0 failed. Typecheck and eslint on both files are clean. The source file has not changed since; tests and the changeset have (head `9f9d8635`).\n- A login with only `SELECT` and `INSERT` on the table sees the triggers the check reads, on both databases (measured).\n- NOT MEASURED here, left to CI: `check:lean-entry-closure` (needs a build), `check:query-options-erasure` (timed out), and the remaining derived gates.\n\n## Acceptance notes\n\n- **Not covered: `id: null`.** Over REST and through the engine, a create that sends `id: null`, or `\"\"` where `id` is declared a number, still stores a row without a key: SQL Server answers 201, Oracle 500 (measured). `create` and `bulkCreate` take only a missing id as \"no id\". The fix is in `sql-driver-crud.ts` and `sql-driver-bulk-operations.ts`, which open pull requests of #43179 and #43013 hold, so it goes with this card's second part. The changeset says so.\n- **Not caught:** a table with a trigger that could fill the key but does not, and a view. The catalog does not say what the row gets, so the create goes to the database as before.\n- **Not caught:** on SQL Server, a `DEFAULT NULL` column when the login lacks `VIEW DEFINITION`; the default's text is hidden from it.\n- PostgreSQL does not store such a row: it already leaves this column out of the \"database makes it\" case. MySQL leaves only an `AUTO_INCREMENT` key to the database.\n- No CI job runs SQL Server or Oracle, so those cells are skipped there.\n\n## Verification\n\nWith a SQL Server at `OS_TEST_MSSQL_URL`: `pnpm --filter @objectstack/driver-sql exec vitest run src/sql-driver-42787-insert-key-form.test.ts`. Expect the `[#43139]` cases to pass.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01MonzH8hzwpP9kJJskszgcs\n\n<!-- signed: repo:objectstack@os-yushun · os-yushun · session_01MonzH8hzwpP9kJJskszgcs -->\n"
+}

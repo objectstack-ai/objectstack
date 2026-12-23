@@ -1,0 +1,33 @@
+{
+  "number": 43537,
+  "kind": "issue",
+  "title": "console login: a signed-in person whose sign-in was refused at authorize is sent round again and ends on \"too many sign-ins\"",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:ui",
+    "finding",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T22:50:38Z",
+  "updated_at": "2026-12-23T00:00:18Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43537",
+  "body": "repo:cloud@hotlong · hotlong · session_01Q4EjjQtstXG5m2ZPA2PmTD\n\nFiling gate: ① product defect (the page drops the reason and shows a false one) · Source: fleet · measured by the zone of objectstack-ai/cloud#5706 on a local stack; this seat read the two files on `main`, and did not run it\nSuggested-grade: priority:p3 · Area: area:ux · Domain: domain:ui · Type: Bug\nIf-never-done: customer-visible — a person whose environment's address is not accepted by the sign-in service goes round the sign-in three times and then reads \"Too many sign-ins were started from this network just now\", which is not what is wrong.\nWho benefits: people who sign in to an environment through a control plane, and the administrator who has to find the cause.\nReader: the seat that takes `area:ux`; first step: the signed-in effect in `ui/apps/console/src/pages/auth/LoginPage.tsx`.\nDedupe: searched `ssoCallbackRefusal`, `invalid_redirect login` (is:issue, open and closed). Nearest: #33498 and #33063 (closed), which carried three account-link refusals; no open card on this.\n\n## What happens\n`reach:` the control plane's `/_console/login`, opened by the provider's own redirect with `error` and `error_description`, when it refuses an authorize request before it trusts the callback.\n\nThe person is already signed in there. The page calls `holdLinkRefusalForLanding(callbackError?.code)`, which keeps only the account-link refusals, and leaves for the console. Where the console's root opens the person's environment, the same sign-in starts again. One round, measured with an ordinary member:\n\n    control plane /_console/  -> the environment's sign-in door\n    the door                  -> control plane /api/v1/auth/oauth2/authorize\n    authorize                 -> control plane /_console/login ?error=invalid_request (Redirect URI must use HTTPS)\n    /_console/login           -> control plane /_console/     (the next round, about 1 to 1.5 s later)\n\nAfter three rounds the door answers `direct_sign_in_rate_limited`, and that is the only sentence the person reads. `error=invalid_redirect` does the same.\n\nA signed-out person reads the generic sentence, \"the sign-in link expired or was already used. Please try again.\", because `ssoCallbackRefusal.ts` has no entry for either code. That is false too: every retry is refused the same way.\n\n## Done when\n- Signed in, `?error=invalid_request` or `?error=invalid_redirect`: nothing navigates on its own. The page shows one true sentence (this system's address is not accepted by the sign-in service, trying again will not help, tell your administrator), with the code and description under the technical details, and one way on that the person chooses.\n- Signed out, the same two codes read the same sentence.\n- The refused address is never shown as a link.\n- Unchanged, each with a test: the account-link refusals, `signup_disabled`, an OAuth hand-off in progress, and a signed-in arrival with no `error`.\n- Shots of the page in English and Chinese, desktop and phone."
+}

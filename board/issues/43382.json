@@ -1,0 +1,37 @@
+{
+  "number": 43382,
+  "kind": "pull_request",
+  "title": "feat(spec): carry the app a conversation was started in on the conversation contract",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T17:09:19Z",
+  "updated_at": "2026-12-22T22:40:16Z",
+  "closed_at": "2026-12-22T22:40:14Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T22:40:14Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43382",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjsT94NiZeSg54kmpR7LBUKCq)_\n\nFixes #39771\n\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## 维护者速读\n\n- **改了什么**：AI 对话的服务约定里补上了“这段对话是在哪个应用里开始的”这一项；控制台新建对话和读取历史对话的请求，改为按已公布的接口定义来检查。\n- **为什么要改**：这一项早已对外公布，服务约定却漏写，云端只能自己另写一份，两边容易走样；控制台的请求以前写错字段名也不会被发现，现在构建时就会报错。\n- **风险**：很低。只增加可选项，发出的请求和用户看到的文字都不变。\n- **要你做什么**：无。\n\n## What changes\n\nThe last two open rows of the sweep card, both from the contract review of #41730.\n\n- **The service contract (row N2).** `AIConversation` gains an optional `packageId`, and so do the options of `IAIConversationService.create` and `IAIConversationService.list`. It is an optional string, absent and never null, which matches both the wire row (`AiConversationSchema.packageId`) and the local types the cloud services use today (read at cloud 1407d9b7), so cloud can drop those.\n- **The console hooks (row N3).** `useChatConversation` types its create body as `CreateAiConversationRequest`, and `useConversationList` types its query as `ListAiConversationsRequest`, both type-only imports from `@objectstack/spec/api`.\n\n**The row's wording was not followed for N3.** It suggested moving the hooks onto the client's conversation calls. That would change what users see and what is sent: the history sidebar prints the error's message, and the client words its errors differently; the list request would gain a `Content-Type` header; the client always calls its own AI base path, while these hooks accept a configured one; and app-shell would need a new direct dependency on `@objectstack/client`. Typing the requests gives what the row is for, a key that cannot drift from the contract, with nothing changed on the wire or on screen.\n\n## Tests\n\n- `ai-service.test.ts`: a conversation carries the app it was created with, one created without an app has no such key, and the list filters by app. Before the contract change this file failed the test type-check, only on the missing `packageId`.\n- `useChatConversation.test.tsx` and `useConversationList.test.tsx`: the exact request (URL, method, credentials, headers, body string). These passed on the unchanged hooks first, then again after the change, so they pin that nothing moved.\n- Reverse check: a misspelt key in the create body and an unknown key in the list query each fail the app-shell type-check (TS2551, TS2353). Both were restored.\n\n## Acceptance notes\n\n- `create` documents that `packageId` is recorded as given: checking that the user can see the app stays with the caller, as the published request describes.\n- An existing service that ignores the new list option still compiles and would list every app's conversations. The changeset says so.\n- No generated file changed; `check:generated` is clean.\n\n## Verification\n\nRead first: `packages/spec/src/contracts/ai-service.ts`, then the two hooks.\n\nTwo-minute check, from the repository root: `pnpm --dir ui exec vitest run packages/app-shell/src/hooks/__tests__/useConversationList.test.tsx packages/app-shell/src/hooks/__tests__/useChatConversation.test.tsx`\n\n<details>\n<summary>Gates and runs at 429386ef</summary>\n\n- 97 gates derived: 95 run, 2 not measured.\n- 93 exit 0.\n- `pnpm --dir ui exec vitest run scripts/` exited 1: 3 of 5,261 tests, all in `check-i18n-call-site-keys.test.ts`, timed out at 15 s while other gates were running. That file run alone: 152 passed. The full command was not run again.\n- `check-empty-changeset --correction-only` exited 1: that mode is for a PR that corrects an existing changeset, which this one does not; the full gate exits 0.\n- Not measured (exit 3): `check-plugin-teardown-shape --self-test` (shallow clone) and `check:dual-build-cjs-loads` (needs every package built).\n- app-shell `src/hooks`: 121 files, 1,147 tests passed. spec `src/contracts`: 57 files, 508 tests passed. The full spec and ui suites are left to CI.\n- `@objectstack/spec` typecheck and `@object-ui/app-shell` type-check: exit 0.\n\n</details>\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcUeguz1fMesz7oFc2Y\n"
+}

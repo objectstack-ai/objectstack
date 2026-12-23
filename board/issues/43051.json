@@ -2,8 +2,8 @@
   "number": 43051,
   "kind": "issue",
   "title": "The pre-enqueue check says a narrowing PR may land; the queue guard then refuses it, and every PR behind it is rebuilt",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -12,7 +12,6 @@
   },
   "labels": [
     "area:fleet",
-    "pm:dispatched",
     "priority:p2",
     "tooling"
   ],
@@ -22,9 +21,13 @@
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-22T07:14:21Z",
-  "updated_at": "2026-12-22T15:28:23Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-22T23:51:32Z",
+  "closed_at": "2026-12-22T23:42:06Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
   "merged_at": null,
   "comments": 3,
   "locked": false,

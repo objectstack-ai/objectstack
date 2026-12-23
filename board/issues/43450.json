@@ -1,0 +1,36 @@
+{
+  "number": 43450,
+  "kind": "pull_request",
+  "title": "fix(app-shell): the default visibility dialog keeps its title and Save on the screen",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T20:07:49Z",
+  "updated_at": "2026-12-22T23:34:40Z",
+  "closed_at": "2026-12-22T23:34:38Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T23:34:38Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43450",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9KQUuHkn4Cr3fNXGB7gn7Zz)_\nFixes #43407\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n用户能看到什么变化：管理员在「设置 → 访问总览」里改某个对象默认谁能看时，手机或矮窗口上，弹窗的标题、放宽权限要勾的确认框和「保存」「取消」也一直在屏幕上，其余内容可以滚动。\n为什么做：替改默认可见范围的管理员解决点不到「保存」的问题，和刚修好的岗位确认弹窗是同一类毛病。\n出错会怎样：最坏是弹窗排版不好看，不影响谁能看什么；可以直接撤回。\n要你做什么：无\n\n## What changes\n\n- **The dialog** (`DefaultVisibilityDialog` in `AccessOverviewPage.tsx`) is at most 90vh tall. Its header, the confirm step and its buttons stay in place, and the rest is one scrolling region, with the classes #43391 gave `ConfirmWriteDialog`.\n- **The confirm step** (its sentence and the checkbox) sits between the region and the buttons, so Save is never disabled without the reason on the screen.\n- **A refused save** scrolls its reason into view.\n- **Keyboard:** the region has a name and takes focus. The dialog still opens on its first choice, as before.\n- **The impact panel** (`AccessImpactPanel.tsx`) loses its own 40vh limit and the internal `bounded` prop. Both dialogs that mount it now scroll, so neither has a user left. Its people list keeps its 240px box.\n\nRead first: `DefaultVisibilityDialog` with whitespace hidden. Most of that hunk is indentation.\n\n## Tests\n\nRead at `dda6e719`.\n\nMeasured in Chromium on the showcase app: object Announcement, \"Everyone can see and edit\" chosen, 19 people checked. Positions are pixels from the top of the screen.\n\n| Screen | Before: title top, Save bottom, click on Save | After: title top, confirm checkbox, Save bottom, click on Save | Height of the scrolling region |\n|---|---|---|---|\n| 1280 by 640 | -65, 705, fails | 57, 515 to 535, 583, works | 350 |\n| 390 by 664 (phone) | -129, 753, fails | 58, 470 to 510, 566, works | 286 |\n| 390 by 844 (phone) | -50, 854, works on the part still visible | 67, 641 to 681, 737, works | 448 |\n| 1280 by 900 | 49, 851, works | 70, 762 to 782, 830, works | 584 |\n\nLongest confirm step (object Contact, app default \"Only the owner\", current \"Everyone can see and edit\", \"Everyone can see\" chosen, so the sentence stands above the checkbox): at 390 by 664 the sentence is at 426 to 466, the checkbox at 470 to 510, Save ends at 566, and the scrolling region is 260 tall for 480 of content. Save works at all four sizes there too.\n\n- Keyboard: End on the focused region scrolls it to its end at all four sizes.\n- A refused save (answered 500 by the test, nothing stored) shows its reason in view at all four sizes.\n- One new case and one stronger one in `AccessOverviewPage.test.tsx`; the panel case of #43391 is reworded for the removed prop. With the three source files as on main, the first head's two cases failed. With `AccessOverviewPage.tsx` as at that first head (confirm step inside the region), the new case fails and the other 31 of the file pass. Restored, `git diff HEAD` is empty.\n- 20 app-shell test files that reach the touched components, and `ui-style-ratchet`: 494 passed. `@object-ui/app-shell` type-check passes for sources and tests.\n\n<details><summary>Gates run locally</summary>\n\n22 of the 39 derived commands. 21 exit 0, among them the changeset, ADR-0087 registration, undeclared dependency imports, test source alias and nul bytes gates. `check-empty-changeset --correction-only` exits 1 because this pull request corrects no existing changeset; that mode is only for one that does. The self-tests and the long whole-tree runs are left to CI.\n\n</details>\n\n## Screenshots\n\nShowcase app, English, light theme, the data above. Files are in the project folder `/mnt/project-files/objectstack-seat-os-steve/card-43407/`:\n\n| Width | Before | After, value chosen | After, scrolled to the end |\n|---|---|---|---|\n| Desktop 1280 by 640 | `before-desktop.png` | `after-desktop.png` | `after-desktop-scrolled.png` |\n| Desktop 1280 by 900 | `before-desktop-tall.png` | `after-desktop-tall.png` | `after-desktop-tall-scrolled.png` |\n| Phone 390 by 664 | `before-phone-short.png` | `after-phone-short.png` | `after-phone-short-scrolled.png` |\n| Phone 390 by 844 | `before-phone.png` | `after-phone.png` | `after-phone-scrolled.png` |\n\nLongest confirm step: `after-longest-desktop.png`, `after-longest-phone-short.png`, and the same names for the other two sizes.\n\nQuality lines ① to ⑥ pass for what this diff draws. It adds no element, text size or color except the focus ring.\n\n## Acceptance notes\n\nOn a 390 wide phone the confirm step is 40 to 84 pixels tall, taken from the scrolling region. At 390 by 664 the region keeps 260 of its 480 pixels of content in the longest case, enough for the three choices.\n\n## Verification\n\nIn Setup, Access Overview, press Change on an object in a window about 640px tall and choose \"Everyone can see and edit\". Expect the title, the confirm checkbox and Save on the screen, and the text above the checkbox to scroll.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01ADHkmT1vSNeraYJDvUWAR3)_\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmT1vSNeraYJDvUWAR3 -->\n"
+}

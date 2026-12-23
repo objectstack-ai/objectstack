@@ -1,0 +1,32 @@
+{
+  "number": 43555,
+  "kind": "pull_request",
+  "title": "fix(ui): both ends of a custom range fit the list filter panel",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T23:53:55Z",
+  "updated_at": "2026-12-23T00:56:15Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43555",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9YHkrLVk8eCtvenHiXhcvrz)_\nFixes #43465\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：在列表的筛选面板里选自定义时间段时，开始和结束两个输入框都完整显示在面板里，一行放不下就上下排成两行。\n- 为什么做：以前两个框硬挤在一行，结束时间在电脑上伸出面板外，在手机上被截掉，看不到也不好改。\n- 出错会怎样：只影响这两个输入框的排列，不影响筛选结果和已保存的筛选，撤回代码即可还原。\n- 要你做什么：无\n\n## What changes\n\nThe two native inputs of a custom range shared one line at `width: 100%` each. A native date input does not shrink below the text it shows, so the second one ran past the panel. In `DateValues` the line may now wrap, and each input is sized by its own content. The two share a line when both fit and take a line each when they do not. No breakpoint and no fixed width.\n\n**A date range changes on a desktop too.** The card asks for a date-only range to look as it does today. At 1280 today it has the same defect, 36px past the panel, so it now takes two lines there. On a phone it fits and looks as before. A time range fits at both widths and looks as before.\n\n| Second bound past the panel's edge | Before, 1280 | After, 1280 | Before, 390 | After, 390 |\n|---|---|---|---|---|\n| Date-time | **196px** | inside, two lines | **120px, cut off** | inside, two lines |\n| Date | **36px** | inside, two lines | inside, one line | the same |\n| Time | inside, one line | the same | inside, one line | the same |\n\nMeasured in Chromium in English and in Chinese, with the same numbers in both.\n\n**The other places that draw two bounds**\n\n- The advanced filter (`filter-builder.tsx`) has a different defect, not fixed here. Its two date boxes stay inside the panel but share about 170px, so at 1280 their icons take all the room and the chosen dates do not show at all, for a date and for a date-time field. The same on the base. On a phone the list's filter sheet does not offer the advanced filter.\n- The quick filter chips of type `date-range` (`UserFilters.tsx`) already put each bound on its own line.\n- The report's custom period (`ReportDateRange.tsx`) and the list filter form (`FilterUI.tsx`) were read in code only, not run. The first sizes each date input by its content, the second lets each shrink.\n- A number range in the same panel uses number inputs, which do shrink.\n\n## Tests\n\nOn `05156d7d`, one commit on main `de3ddfaa`:\n\n- `FilterValuePanel.rangeWidth-43465.test.tsx`: the line can wrap and neither input is held at full width, for date-time, date and time; the start stays first and each input writes its own bound. jsdom lays nothing out, so the widths above come from the browser run.\n- Undoing either half turns 3 of its 4 cases red: the line without `flex-wrap`, and the inputs back at full width.\n- All of `plugin-list`: 2163 passed, 6 skipped. `tsc` with its tests: exit 0. eslint on the changed files: 0 errors.\n\n<details><summary>Gates</summary>\n\nThe 39 commands `dispatch-gates --commands` derives: 38 pass. `check-empty-changeset --correction-only` answers that it does not apply: this change corrects no existing changeset. `check:changeset-gate-self-tests` ran as its three commands, side by side.\n\n</details>\n\n## Screenshots\n\nShowcase example, Field Zoo list, light theme, one real server, with the console built from the base and from this branch. Desktop 1280×800 and phone 390×844, English and Chinese.\n\nFiles are in the project folder `objectstack-seat-os-steve/card-43465/`, named `before-` or `after-`, then `datetime`, `date` or `time`, then `en` or `zh`, then `desktop` or `phone`. The advanced filter's own defect is in `before-datetime-en-desktop-builder.png`.\n\nQuality line: only the arrangement of the two inputs changed. No colour, text or control changed.\n\n## Acceptance notes\n\n- In a wide input the browser draws its calendar icon right after the text, not at the right edge. A single date input in this panel already looks so today.\n- The two inputs carry their names, From and To, for a screen reader only, as before. On two lines the start is the upper one.\n\n## Verification\n\n`pnpm --dir ui exec vitest run packages/plugin-list/src/conditions/__tests__/FilterValuePanel.rangeWidth-43465.test.tsx`\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; eslint on the changed files: 0 errors.\n- [x] 4. One issue, one branch, one pull request.\n- [x] 5. A changeset is included, and both declaration lines are filled in here and in it.\n- [x] 6. `packages/spec` is not touched.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English, except the maintainer summary.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01ADHkmSBjGLiVG3xEnTPNm5)_\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmSBjGLiVG3xEnTPNm5 -->\n"
+}

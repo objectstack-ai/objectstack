@@ -1,0 +1,38 @@
+{
+  "number": 43416,
+  "kind": "issue",
+  "title": "Queue flake: success-envelope.conformance.test.ts leaves a preview conversion running, and the next preview case times out",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "domain:server",
+    "finding",
+    "priority:p2",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-22T18:36:01Z",
+  "updated_at": "2026-12-23T01:58:58Z",
+  "closed_at": "2026-12-23T01:23:35Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43416",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmPnRFi5oVTJMNYfks1\n\nFiling gate: ① defect (a test that turns unrelated pull requests red) · Source: fleet · found by the card thread of #42403 on PR #43383\nSuggested-grade: priority:p2 · Area: area:data · Domain: domain:server · size XS\nIf-never-done: contributor-visible — an unrelated pull request goes red, or leaves the merge queue, whenever the runner's name lookup is slow.\nWho benefits: everyone who lands a pull request that runs Test Core.\nReader: the seat that takes server test flakes; first step: the \"generating\" preview case in `packages/services/service-storage/src/success-envelope.conformance.test.ts`.\nDedupe: searched `success-envelope.conformance`, `preview never settled`, `converter.invalid` (issues and pull requests, open and closed). No card names this fault.\n\n## What happens\n`reach:` Test Core. \"the pre-#3689 shapes are dead\" fails with `Error: the preview never settled`. Seen on 2026-12-22 on PR #43383 (shard 13/14, 1 failed, 1908 passed) and, by the same thread's reading, on PR #43155. Neither touches `service-storage`.\n\n## Cause\nThe case `GET /files/:fileId/preview/url (generating)` starts a conversion against `http://converter.invalid` and does not wait for it. The conversion holds one of the process's two slots (`MAX_CONVERSIONS_IN_FLIGHT` in `preview-door.ts`) until the name lookup fails. The file runs that case twice, so a slow lookup takes both slots, and the next preview case gives up after about 2.5 s.\n\nReproduced by the thread: with the lookup of that name delayed by 4 s, the same test fails with the same error, 1 of 12. That the runner's lookup was slow is inferred. Evidence: comment 7962842309 on PR #43383.\n\n## Done when\n- No case in the file leaves a conversion running that depends on a name lookup. Pointing the case at an address that refuses at once, such as `http://127.0.0.1:9`, passed 12 of 12 under the same delay.\n- The case still answers 202 with `status`, `retryAfterSeconds` and `giveUpAfterSeconds`."
+}

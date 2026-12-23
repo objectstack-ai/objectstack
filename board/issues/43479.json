@@ -1,0 +1,35 @@
+{
+  "number": 43479,
+  "kind": "pull_request",
+  "title": "test(console): load the submit-answer schemas before the FormPage cases run",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/s",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T21:29:13Z",
+  "updated_at": "2026-12-23T01:43:15Z",
+  "closed_at": "2026-12-23T01:43:12Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T01:43:12Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43479",
+  "body": "Part of #43188\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n1. 用户无感：只改四个自动测试文件，产品代码一行没动。\n2. 控制台公开表单的四个测试在机器慢时会误报，今天两次把无关的改动踢出合并队列，这里先修这四个；同一张卡上另外十六个设计器测试在下一个改动里修。\n3. 出错只影响这四个测试本身，用户碰不到，可以直接撤回。\n4. 无。\n\n## What changes\n\nAfter a public submit, `FormPage` loads the module that reads the answer with `import()` (`readThankYouAnswerFields`, `ui/apps/console/src/components/FormPage.tsx`) before it shows the thank-you panel. In a test file, the first case that waits for that panel paid the first load of the whole `@objectstack/spec/api` graph inside its 1 s wait. On a slow runner the load alone passes the second. That put two merge groups out of the queue today, both on \"still shows the anonymous thank-you confirmation\" (jobs 157966649655 and 157986537549).\n\nEach of these four files in `ui/apps/console/src/components/` now imports `../specApiSchemas` once, after `FormPage`, so the load is paid at collection:\n\n- `FormPage.submit.test.tsx`\n- `FormPage.recordId.test.tsx`\n- `FormPage.outcomeToast.test.tsx`\n- `FormPage.thankYouRecordFields-28444.test.tsx`\n\nIt is the recipe PR #43324 uses for `FormPage.chromeI18n-11039.test.tsx`. No wait, timeout, retry, skip or assertion changes.\n\nThe header of `specApiSchemas.ts` says never to import it statically. That is about the console's bundle: a test file is in no bundle, and `nativePushRegistration-29042.test.tsx` already imports it this way.\n\nNothing in the four files defeats the import: none calls `vi.resetModules`, and the only mock in each is `sonner`.\n\n## Tests\n\nThe four files and `FormPage.chromeI18n-11039.test.tsx` (unmodified, as the control), one `vitest run` per row, on the committed tree. Cells are passed / failed.\n\n| Run | submit | recordId | outcomeToast | thankYouRecordFields | chromeI18n (control) |\n|---|---|---|---|---|---|\n| before, no delay | 5 / 0 | 13 / 0 | 6 / 0 | 9 / 0 | 5 / 0 |\n| before, 1.5 s delay | **4 / 1** | **12 / 1** | **5 / 1** | **8 / 1** | 4 / 1 |\n| after, 1.5 s delay | 5 / 0 | 13 / 0 | 6 / 0 | 9 / 0 | **4 / 1** |\n| after, no delay | 5 / 0 | 13 / 0 | 6 / 0 | 9 / 0 | 5 / 0 |\n\nThe delay was a top-level `await` of a 1.5 s timer appended to `specApiSchemas.ts`, so it is paid once per test file, on the module's first load, and not on each call. It was restored after the runs and is in no commit. The control stays red in the third row: the delay was live there, and it is the import that turns the other four green.\n\nRed cases before the change, under the delay:\n\n| File | Case |\n|---|---|\n| submit | still shows the anonymous thank-you confirmation (the case the queue lost) |\n| recordId | reads no record and still POSTs to the public submit endpoint |\n| outcomeToast | leaves only the confirmation after a refused submit is retried and accepted |\n| thankYouRecordFields | shows the answer's value for a record token in the message and the title |\n\n## Acceptance notes\n\n- The card stays open for the sixteen `ui/packages/plugin-designer` files, a second pull request.\n- `FormPage.chromeI18n-11039.test.tsx` keeps this flake until PR #43324 lands.\n- Tests only, nothing published, so `skip-changeset`.\n\n## Verification\n\nRead first: `ui/apps/console/src/components/FormPage.submit.test.tsx`, the import and its comment.\n\nTwo-minute check, after the `@objectstack/*` packages are built: `pnpm --dir ui exec vitest run apps/console/src/components/FormPage.submit.test.tsx` gives 5 passed. Append `await new Promise((resolve) => setTimeout(resolve, 1500));` to `ui/apps/console/src/specApiSchemas.ts` and it still gives 5; remove the new import as well and one case goes red.\n\n<details><summary>Local gates at f9c214827d</summary>\n\n- `turbo run type-check --filter=@object-ui/console`: green; `tsc --listFilesOnly` lists the four files.\n- eslint on the four files, with the console's config and with the root config (`--no-inline-config`): green.\n- 22 of the 26 gate commands `dispatch-gates.mjs --commands` derives: exit 0.\n- NOT MEASURED locally, left to CI: `check:query-options-erasure` (its self-test passed, the scan did not finish in 400 s), `check-comment-mask-corpus.mjs` (did not finish in 120 s), `check:type-check-debt` and `pnpm --dir ui exec vitest run scripts/` (whole-workspace runs, not started).\n\n</details>\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_016WV4czANAqvLAFrAuh2RDg)_\n"
+}

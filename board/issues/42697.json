@@ -2,8 +2,8 @@
   "number": 42697,
   "kind": "issue",
   "title": "The access overview and the permission-set usage read recompute on every request, 0.2-1.0 s of server time each",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,18 +13,19 @@
   "labels": [
     "area:ux",
     "domain:server",
-    "pm:dispatched",
     "priority:p3"
   ],
-  "assignees": [
-    "os-steve"
-  ],
+  "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-21T23:22:05Z",
-  "updated_at": "2026-12-22T17:42:55Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-22T20:46:15Z",
+  "closed_at": "2026-12-22T20:43:40Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
   "comments": 7,
   "locked": false,

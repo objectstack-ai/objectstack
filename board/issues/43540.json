@@ -1,0 +1,33 @@
+{
+  "number": 43540,
+  "kind": "pull_request",
+  "title": "fix(rest,runtime,client): an environment that is still starting answers the same retry signal at every door",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/xl",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T22:56:28Z",
+  "updated_at": "2026-12-23T00:37:35Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43540",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\n\nFixes #43216\n\nClause-②: yes (widening)\nMetadata-protocol: added\nSkills-docs: none — no skill teaches error-body fields; objectstack-api links to the error catalog page, which this PR updates\n\n## 维护者速读\n\n环境还在启动时，各接口现在给出同一种回答（元数据接口等 #43215 合并后补上）：503，请求没有执行，过几秒再试，保存也可以放心重发。\n以前有的接口只说出错，有的直接报 500，调用方分不清是“等一等就好”还是真的坏了。\n如果判断有误，最坏的情况是已经执行过的操作被重发一次；数据库故障等其他 503 不带这个信号，应用自己写的脚本也发不出它。\n您不需要做任何事；没有新增错误码，旧调用方不受影响。\n\n## What changes\n\nA producer that throws status `503` with a positive `retryAfterSeconds` gets one answer at every door: `503`, `retryable: true`, `retryStrategy: 'retry_after'`, `retryAfterSeconds`, and the same number in the standard `Retry-After` header. On a `503` these fields mean the request was not executed. There is no new error code.\n\n- **Contract** (`packages/spec`): `ApiErrorSchema` declares the three members as optional, with no default. References and the authorable surface are regenerated.\n- **One reader** (`packages/types/src/not-ready-answer.ts`): `declaredNotReady` reads the throw where a body is built, and `applyRetryAfter` reads the body where one is sent. The header therefore always matches the field beside it.\n- **REST**: the flat classification and the shared exits carry the fields and the header. The families whose catch builds its own `500` or `400` (approvals, sharing, security, user work, email, public form, recycle bin, external datasource) ask `answerNotReady` first.\n- **Dispatcher and Hono**: the throw exits carry the same fields. The Hono adapter now renders this one declaration without a registered `code`. It used to answer such a throw as a generic `500`.\n- **Client**: a thrown error carries `retryable` and `retryAfterSeconds` from either envelope. Before, a flat `/data` body lost `retryable`, and `retryAfterSeconds` was never read.\n- **Docs**: the `SERVICE_UNAVAILABLE` section showed a `Retry-After: 300` that no door sent. It now shows the real shape.\n\n## Tests\n\n- New tests cover the schema, the reader, the REST doors, the dispatcher, both Hono doors, the Hono app adapter and the client. The REST one drives every registered route outside `/meta` that resolves its caller, 69 in all, instead of a hand-kept list.\n- Whole suites passed: `types` 1069, `client` 880, `hono` 284, `plugin-hono-server` 615. Every `rest` test file passed; 43 of them were run a second time, because a gate running beside the first run had replaced the built packages they load. In `runtime`, the 45 dispatcher, envelope and refusal files passed (705), not the whole suite.\n- Reverting each half turns its test red: without `answerNotReady`, 39 REST routes and the external-datasource family; without the classification's fields, the `types` test; without the Hono admission, 4 cases; without the header call, the dispatcher case.\n- Of the 129 derived gates, these gave no verdict here and are left to CI: `check:skill-examples` and `check:dual-build-cjs-loads` need a full build, `check-plugin-teardown-shape --self-test` needs an older commit than this clone holds, and `check:changeset-gate-self-tests`, `check-adr-0087-registration --self-test`, `check:query-options-erasure` and `check:type-check-debt` ran past ten minutes. `check-empty-changeset --correction-only` does not apply, since no existing changeset is edited. The rest passed.\n\n## Acceptance notes\n\n- **`/meta` is not covered yet.** Its shared gate still turns the resolver's `503` into a `401`, which is #43215. The route sweep skips `/meta` for that reason. This PR stays a draft until #43215 is on `main`; then the `/meta` check and the direct-mount package routes are added here.\n- **`code` on `/data`.** The flat envelope never invents a `code` that the producer did not declare, so a bare `{ statusCode: 503, retryAfterSeconds: 15 }` answers `/data` with the three retry fields and no `code`. The nested envelopes require one and answer `SERVICE_UNAVAILABLE`.\n- **The host's own sentence** is shown only when the producer also declares a `code` and `refusal: true`. Otherwise the message is withheld, like every other declared 5xx.\n- **Answers composed after dispatch** (the `/actions` door, declarative endpoints) do not carry the signal, because by then something may have run.\n- **`/auth/me/*` and `/me/apps`** keep their current body, with the `Retry-After` header they already sent.\n- The staging capture named in the issue needs a deployment that contains this change, so it is not measured here.\n\n## Verification\n\n先读：`packages/types/src/not-ready-answer.ts`、`packages/rest/src/not-ready-route-answer.ts`、`packages/rest/src/not-ready-answer-43216.test.ts`\n\n两分钟验证：\n\n```bash\npnpm --filter @objectstack/types exec vitest run src/not-ready-answer-43216.test.ts\npnpm --filter @objectstack/rest exec vitest run src/not-ready-answer-43216.test.ts\n```\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01MonzHBCqagL675A53rzoBq\n\n<!-- signed: repo:objectstack@os-yushun · os-yushun · session_01MonzHBCqagL675A53rzoBq -->\n"
+}

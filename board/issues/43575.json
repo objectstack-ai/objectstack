@@ -1,0 +1,32 @@
+{
+  "number": 43575,
+  "kind": "issue",
+  "title": "Two of the four landing choices of an app menu item do nothing: \"Named view\" and \"Record link\" snap back",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "bug",
+    "domain:ui",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T00:10:21Z",
+  "updated_at": "2026-12-23T00:57:44Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43575",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nFiling gate: ① (named landing: `ui/packages/app-shell/src/views/metadata-admin/inspectors/AppNavInspector.tsx` (`switchObjectMode` writes no key for these modes, and `deriveObjectTargetMode` then derives the default again); reach: Studio, measured by hand) · Source: fleet\nGrade (proposed): area:build · Bug → priority:p2\nIf-never-done: daily-path-broken — two shipped options cannot be chosen\n\n_Measured in the browser on 2026-12-22, local build of `main` 95d9711108, Chinese interface, a package made for the test. A landing that states a mechanism was read in the code (`origin/main` 0302694258); one that does not is where the claimer starts reading._\n\n## What happens\n\n- App designer, an object menu item, Landing: choose \"Named view\" or \"Record link\". The choice snaps back to the default and the field to fill never shows.\n- \"Default\" and \"URL filter\" work. Checked with real mouse and keyboard input.\n\n## Expected\n\nChoosing a landing shows its field, and the item saves once the field is filled.\n\n## Fix direction\n\nHold the chosen mode in the inspector until its key has a value.\n\n## Re-check\n\nChoose Named view, pick a view, save, open the menu item: that view opens.\n\nSize: S.\nBusiness reason: the usual need, a menu entry that opens one saved view, cannot be set.\nReader: the seat that takes area:build cards (first act: the Re-check on current `main`).\nDedupe: searched (REST search, is:issue, open and closed) `AppNavInspector switchObjectMode named view record`: 0 hits, first five titles read, none covers this. The full Studio walk-through was also searched as a set on 2026-12-22.\n\n**Dedupe words:** nav item landing named view, deriveObjectTargetMode, record deep link"
+}

@@ -1,0 +1,32 @@
+{
+  "number": 43516,
+  "kind": "issue",
+  "title": "Importing a MySQL table with a BINARY(16) uuid key makes the id a file field, and a lookup to such a table fails validation",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "bug",
+    "domain:server",
+    "pm:blocked",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T22:19:48Z",
+  "updated_at": "2026-12-22T23:53:49Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43516",
+  "body": "repo:objectstack@os-yushun · os-yushun · session_01MonzH8druXM2TZkJYm3GzN\n\nFiling gate: ① a product defect, reproduced · Source: fleet\nType: Bug · area:data · Grade: p3 — import draft of an external MySQL table; the person can correct the field type by hand\nreach: importing a table from an external MySQL datasource, and validating an external object. Measured on MySQL 8.0 at 95d97111, by calling the datasource service with the driver's live introspection.\nGrade: area:data · Bug · p3 · size S\nIf-never-done: customer-visible — a table imported from an external MySQL database gets a `file` field as its id, and an object that links to it cannot pass validation\nBusiness reason: `BINARY(16)` is the usual way to store a uuid on MySQL, so existing systems have such tables.\nReader: the data zone, after part B of #43139.\nDedupe: searched issues and pull requests, open and closed, on 2026-12-22: `import mysql binary file lookup`, `type-compat uuid mysql`, `external import lookup type_mismatch`. No card covers it. PR #31786 did the same for Oracle's `RAW(16)`.\nSeam: spec:type-compat → runtime:external-datasource-service\n\n## What happens\n\nTwo tables: `acct`, keyed by `BINARY(16)`, and `inv`, with a `BINARY(16)` foreign key to it.\n\n1. **Import draft of `acct`:** the id is `{ \"type\": \"file\" }`, and the draft's `review` list is empty, so nothing tells the author to check it.\n2. **Validation of an object over `inv` with a lookup on that column:** `ok: false`, `type_mismatch`, expected `lookup`, actual `binary`, severity `error`.\n\n## Cause\n\n`packages/spec/src/data/type-compat.ts` maps a MySQL `binary` column to the canonical type `binary` whatever its width. The driver's introspection reports the type as `binary` and the width apart from it (`maxLength: 16`), so the type table cannot tell the two apart. Oracle's `RAW(16)` arrives with its width and maps to `uuid`.\n\n## Ask\n\n1. The MySQL introspection reports the width of a `binary` column in its type, as Oracle's does for `RAW`.\n2. The type table reads MySQL `binary(16)` as `uuid`. Other widths and `varbinary` stay `binary`.\n3. A `text` field over it is lossy, as on Oracle, because `$contains` and the other pattern operators do not match the uuid as it reads.\n\n## Done when\n\n- The import draft of a table keyed by `BINARY(16)` gives a `text` id, marked for review.\n- An object with a lookup over a `BINARY(16)` column passes validation.\n- `BINARY(32)` and `VARBINARY(16)` columns are drafted as before.\n\nBlocked-by: #43139\n\nThe driver reads and writes such a key as uuid text only once that card's item 1 lands. Before it, a lookup that passes validation still finds no record."
+}

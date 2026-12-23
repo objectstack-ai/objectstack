@@ -1,0 +1,35 @@
+{
+  "number": 43461,
+  "kind": "issue",
+  "title": "Charts grouped by a lookup show stored ids when the target object's title is a formula",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:server",
+    "finding",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T20:28:30Z",
+  "updated_at": "2026-12-23T01:13:20Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 6,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43461",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmPJwWXPcQnSZpfnsgx\n\nFound by the card thread of #42822 (PR #43430) while reworking it; not in that PR.\n\n## What a person sees\nA dataset query or a chart grouped by a lookup labels each group with the stored record id when the lookup's target object has a formula title and no `name`, `title` or `label` field. Measured on a real app-crm server: `crm_activity` grouped by `contact` answers rows like `{\"contact\":\"con_0001\"}` for contacts that have a first and last name.\n\n## Why\n`pickDisplayField` in `packages/services/service-analytics/src/dimension-labels.ts` falls through to the first text field. On such objects that is the registry-injected `queue` column, which is empty on every record, so the label falls back to the id. The function's own comment covers an autonumber title, but a formula title still reaches the last rung.\n\n## Fix idea\nSkip injected system columns on the last rung (or resolve the formula title). The option search in `ui/packages/plugin-dashboard/src/filterOptionQuery.ts` (`displayFieldOf`) copies this ladder and must change with it.\n\nClass: b, public door (the dataset query and every chart grouped by such a lookup).\nDedupe words: pickDisplayField, displayFieldOf, queue, nameField formula, crm_contact."
+}

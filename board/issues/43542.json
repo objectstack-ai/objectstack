@@ -1,0 +1,33 @@
+{
+  "number": 43542,
+  "kind": "pull_request",
+  "title": "fix(platform-objects): the deferred-deactivation message is translated in every shipped language",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T23:00:10Z",
+  "updated_at": "2026-12-23T00:53:24Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43542",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9FWF9LwZCiK3Bc4842T4Kjp)_\nFixes #41763\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：管理员封禁或停用用户时，如果云端组织暂时连不上，提示语以前在日语、西班牙语等 8 种语言里是英文，现在显示各自的语言。\n- 为什么做：云端审核时发现这句提示漏了翻译，管理员在自己的语言界面里读到英文。\n- 出错会怎样：只影响这一句提示的文字，停用本身不变；可以直接撤回。\n- 要你做什么：无\n\n## What changes\n\nThe message shown when a user is banned or deactivated here while the cloud organization cannot be reached was still English in 8 of the 10 translated languages. The card names Japanese and Spanish; German, French, Korean, Brazilian Portuguese, Russian and Arabic had the same gap. All 8 are filled, on both actions that show it (`ban_user` and `deactivate_managed_user`). Simplified and Traditional Chinese were already translated and are unchanged.\n\nOld text in all 8: \"Deactivated in this system. The cloud organization will be updated when it can be reached.\"\n\n| Language | New text |\n|---|---|\n| `ja-JP` | このシステムでユーザーを無効化しました。クラウド側の組織には、接続できるようになりしだい反映されます。 |\n| `es-ES` | Usuario desactivado en este sistema. La organización en la nube se actualizará cuando se pueda contactar con ella. |\n| `de` | Benutzer in diesem System deaktiviert. Die Cloud-Organisation wird aktualisiert, sobald sie erreichbar ist. |\n| `fr` | Utilisateur désactivé dans ce système. L’organisation cloud sera mise à jour dès qu’elle sera joignable. |\n| `ko` | 이 시스템에서 사용자를 비활성화했습니다. 클라우드 조직은 연결할 수 있게 되면 업데이트됩니다. |\n| `pt-BR` | Usuário desativado neste sistema. A organização na nuvem será atualizada quando for possível acessá-la. |\n| `ru` | Пользователь деактивирован в этой системе. Облачная организация будет обновлена, когда станет доступна. |\n| `ar` | تم إلغاء تنشيط المستخدم في هذا النظام. ستُحدَّث المؤسسة السحابية عندما يصبح الوصول إليها ممكنًا. |\n\nThe first half of each sentence uses the words of that language's own \"User deactivated\" message. The values are edited in the bundles, as `AGENTS.md` allows for translated languages; `node scripts/check-i18n-bundles.mjs --write` then removed the 16 matching entries from the `*.source-hashes.generated.ts` files, which list the texts still equal to the English source.\n\n## Tests\n\n- `@objectstack/platform-objects`, whole suite at c115b78b: 158 files, 3402 passed. Type check of the package: exit 0.\n- New in `ban-outcome-messages.test.ts`: for each of the 10 translated languages, both actions serve this sentence translated and in one spelling, read off the served bundle. With the bundles put back to `main`, exactly the 8 languages above fail (8 failed, 5 passed); with the change, 13 passed.\n- Derived gate list at c115b78b, 69 commands: 67 exit 0, `check:i18n` and `check:i18n-stale-fill` among them. `check-empty-changeset --correction-only` exits 1 because this PR corrects no earlier changeset; the plain form exits 0. NOT MEASURED: `check:dual-build-cjs-loads` (exit 3), reason: it needs the build of every package, and only this change's packages were built here.\n\n## Screenshots\n\n- 1440 px, light theme, `es-ES`, a user just banned from their record page in Setup: `ban-deferred-es-desktop.png`, in the project folder `/mnt/project-files/card-41763/shots/`.\n\nThe message wraps to three lines inside its box and nothing is cut. Taken on the showcase app at this head. The ban itself is real; the showcase has no cloud host, so the browser added `outcome: \"host_deferred\"` to the server's answer to bring up this message.\n\n## Acceptance notes\n\n- The two actions share one sentence, as the source does, so banning a user also says \"deactivated\". Chinese already reads this way.\n- The wording has not been read by a native speaker of the 8 languages.\n- Noted, not changed: `remove_sso_user` (label, confirmation and success message) is still English in `ar`, `de`, `fr`, `ko`, `pt-BR` and `ru`. It is a different action, outside this card; reported to the seat.\n\n## Verification\n\nRead first: the table above, then `packages/platform-objects/src/identity/ban-outcome-messages.test.ts`. The risk is wording, not behaviour.\n\nTwo-minute check: `pnpm --filter @objectstack/platform-objects exec vitest run src/identity/ban-outcome-messages.test.ts`. Expect 13 passed, one case for each translated language.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01ADHkmSH9xCYYGAJtyRjkPR)_\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmSH9xCYYGAJtyRjkPR -->"
+}

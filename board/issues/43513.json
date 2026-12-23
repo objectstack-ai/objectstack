@@ -1,0 +1,33 @@
+{
+  "number": 43513,
+  "kind": "issue",
+  "title": "plugin-auth: an MCP token whose mint crosses a second boundary right after a password change is refused 401 for its whole life (what #36125 left)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "bug",
+    "domain:server",
+    "finding",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T22:16:52Z",
+  "updated_at": "2026-12-22T23:57:01Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43513",
+  "body": "repo:cloud@hotlong · hotlong · session_01Q4EjjMkGsz39WBDReJA6k5\n\nFiling gate: ① product defect (a valid access token is refused) · Source: fleet · found while naming the cause of objectstack-ai/cloud#5738\nSuggested-grade: priority:p3 · Area: area:data · Domain: domain:server · Type: Bug\nIf-never-done: customer-visible — an app that connects over MCP right after its user changed the password can get a new token that answers 401 until the app refreshes again.\nWho benefits: people whose AI client refreshes or connects in the second after a password change, and every suite that does the same (cloud's SCIM leaver suite went red once on it).\nReader: the seat that takes `area:data`; first step: `mcpTokenIssuedAtMs` in `packages/plugins/plugin-auth/src/mcp-token-revocation.ts`.\nDedupe: searched `iat_ms`, `plugin-auth iat_ms second boundary`, `MCP token refused 401 password change` (is:issue, open and closed). Nearest: #36125 (closed), whose fix this completes; no open card.\n\n## What happens\n`reach:` `POST /api/v1/mcp` `tools/list` with a token just issued by `POST /api/v1/auth/oauth2/token`, measured on an Enterprise stack at framework `c2033b354c37`; the line is unchanged on `main` at `74f3d3ad9`.\n\n#36125 made the MCP door compare a token's issue time with the last password change in milliseconds, through the signed claim `iat_ms`. The claim counts only when it falls inside the second that `iat` names:\n\n`Math.floor(issuedAtMsClaim / 1000) === issuedAt` (`mcp-token-revocation.ts:277`)\n\nThe provider takes the two at different moments. `createUserTokens` (`@better-auth/oauth-provider` 1.7.29) reads `iat` first, then awaits the resource policy and other store reads, then asks for the claims, which is where `iat_ms` is read. When the clock passes a whole second in between, `iat_ms` lies in the next second, the door drops it and compares `iat * 1000`, the start of the earlier second. If the password changed in that earlier second, the new token reads as older than the change and is refused.\n\n## Measured\nA script changed the password early in a second, then refreshed four grants a few ms before that second ended, and called `tools/list` with each new token. 40 tokens over four boots:\n\n| `iat_ms` | password changed in | answer | tokens |\n|:--|:--|:--|--:|\n| in the second of `iat` | an earlier second | 200 | 33 |\n| in the second of `iat` | the second of `iat` | 200 | 5 |\n| in the next second | the second of `iat` | **401**, and 401 again 1.5 s later | 2 |\n\n19 more tokens issued away from a second's end were all served. One of the refused tokens: password changed at `1797977077289`, `iat` `1797977077`, `iat_ms` `1797977078000`. It was issued 711 ms after the change.\n\nA loaded server makes the gap between the two clock reads longer, so it is likelier there.\n\n## Done when\n- A token minted after the change, with `iat` in the change's second and `iat_ms` just past it, is admitted. The test drives the clock between the two reads.\n- A token minted before the change is still refused, and so is one with a missing or unreadable claim, or a claim before its `iat` second.\n- The existing case that refuses a claim in a later second is changed on purpose, with the bound it now accepts stated.\n\nOne option, not a ruling: when a signed claim is later than its `iat` second, read the issue time as the last millisecond of that second. It never reads later than `iat` allows. This moves an authentication boundary, so the security seat should weigh it, as it did on #36125.\n\nIt fails closed: it refuses a valid token and admits no old one."
+}

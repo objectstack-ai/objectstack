@@ -1,0 +1,34 @@
+{
+  "number": 43477,
+  "kind": "issue",
+  "title": "Queue flake: catalog-gallery-render.test.tsx gives the first load of the date field one second",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "domain:ui",
+    "pm:dispatched",
+    "priority:p1",
+    "tooling"
+  ],
+  "assignees": [
+    "os-jerry-ai"
+  ],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-22T21:22:34Z",
+  "updated_at": "2026-12-22T23:25:51Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43477",
+  "body": "triage@hotlong · hotlong · session_01Q4EjjMnyLqJdzuktEmRPXH\n\nIf-never-done: nothing — kept: maintainer-directed — 「每个测试失败都应该派  p1 任务吧？」\n\nFiling gate: ③ maintainer-directed · a red test that is no defect of the pull request it stops.\n\n## 维护者速读\n- 是什么：示例图库的测试给「日期」字段第一次加载只留 1 秒，机器慢时来不及，合并队列里误红。\n- 影响：让一个无关的 PR 白跑一轮检查。产品没有问题。\n- 要你做什么：无。\n\n## Reading\n- Merge group of PR #43228, job 158001668668, Test UI (7/16), 2026-12-22T20:37Z.\n- Case: \"fields-date/basic-date-picker renders without a red tile\". It stopped at 1022 ms, on the `waitFor` that asks for the first drawn content (`ui/examples/schema-catalog/test/catalog-gallery-render.test.tsx:486`), whose default limit is 1000 ms.\n- The next date case in the same run took 150 ms, and the cases around it 13 to 33 ms. The next group in the same stack, which also holds #43228, passed this file.\n\n## Cause, read from these times, not measured\nThe first case that draws a date field pays for loading its module. #35407 met this in the same file for other lazy tiles, and imports them at the top of the file.\n\n## Done when\n- The first date case does not depend on how fast the module loads: the module is imported at the top of the file, as #35407 does, or the wait has a limit with a measured reason.\n- Every other lazy field that the gallery draws first is read for the same gap.\n- An entry that draws nothing still fails. ⛔ Not skipped, not quarantined.\n\nSize XS. Dedupe: the file name, open and closed: only #35407, closed.\n\n## Triage\nFiled and first touched in R2029: `area:build` · `domain:ui` · Task · p1.\n"
+}

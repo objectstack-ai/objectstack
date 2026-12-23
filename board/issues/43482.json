@@ -1,0 +1,35 @@
+{
+  "number": 43482,
+  "kind": "issue",
+  "title": "Setup, Users on a cloud-managed environment: the line above the list sends the administrator to the cloud organization to invite people, beside the Add User button that does it here",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:ui",
+    "finding",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T21:39:49Z",
+  "updated_at": "2026-12-23T01:34:53Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43482",
+  "body": "repo:cloud@hotlong · hotlong · session_01Q4EjjQtstXG5m2ZPA2PmTD\n\nFiling gate: ① product defect (a page's own guidance contradicts its button) · Source: fleet · seen on the screenshots of cloud#6157, confirmed in the code by this seat; not run by this seat\nSuggested-grade: priority:p3 · Area: area:ux · Domain: domain:ui · Type: Bug\nIf-never-done: customer-visible — the administrator of every cloud-managed environment is told, above the Users list, to leave the page to add an employee.\nWho benefits: administrators of cloud-managed environments adding their first employees.\nReader: the seat that takes `area:ux`; first step: `ManagedUsersInviteLine` in `ui/packages/app-shell/src/views/managedEnvironmentUsers.tsx`.\nDedupe: searched `managed from the cloud invite people users banner`, `Setup Users banner add user cloud organization`, `请在云端组织中邀请成员` (is:issue, open and closed); no hit on this. #25083 (closed) introduced the line; #33181 (closed) added the in-place button later.\n\n## What happens\n`reach:` Setup, Users in an environment that serves `features.cloudManaged: true`. The line above the list reads \"Managed from the cloud: invite people in your cloud organization.\" (「此环境由云端托管，请在云端组织中邀请成员。」). On the same page a platform administrator has the Add User button (`add_sso_user`), which adds an employee right here, with position and permission sets.\n\nThe line dates from when the environment refused every door that adds people. The cloud side now says the opposite of it: the console's invitation dialog, its Members page and the assistant's help all send employees to Setup, Users. A reader who follows both goes in a circle.\n\n## Done when\n- The line says that people are added here, and keeps its second half about users marked \"Not authorized\". An administrator who is not offered the button is not told to use it.\n- All eleven locales carry the new text (`console.objectView.managedUsers.inviteLine`), and the code's default text and the module's header comment agree with it.\n- Shots of the page in English and Chinese, desktop and phone."
+}

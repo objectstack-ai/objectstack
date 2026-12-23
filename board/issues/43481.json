@@ -1,0 +1,33 @@
+{
+  "number": 43481,
+  "kind": "pull_request",
+  "title": "perf(core): a position holder's signed-in request no longer pays an extra user read",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T21:33:43Z",
+  "updated_at": "2026-12-22T22:11:50Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43481",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi92EYrrMhRsxf9QWJqY74BFJ)_\n\nPart of #43392\n\nThis PR delivers the code and the counts. The staging reading in the card's last line stays with the card: it needs this change and #43320 deployed.\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 有岗位的用户登录后，每次打开页面或读数据都少查一次数据库；本地模拟远程数据库时，每个请求快约 20 毫秒，页面内容不变。\n- 系统判断「这个人能做什么」时，会顺带算出每条岗位分配的标题，标题里有人名，所以又查了一次用户表，而这个标题没人用。\n- 如果出错，会影响有岗位的用户实际拥有的权限；测试已逐种情况核对改前改后完全一致，可以直接撤回。\n- 无\n\n## What changes\n\n`resolveUserAuthzGrants` in `@objectstack/core` reads the caller's own `sys_user_position` rows on every signed-in request. The read named no columns, so the engine also computed each row's record title. That title is a formula that names the person through `user_id`, which costs one `sys_user` statement after the first reads have answered.\n\nThe read now names the four columns the resolution decides on: `position`, `organization_id`, `valid_from` and `valid_until`. These are all the columns that any later step reads:\n\n- the held-position rule reads the position, the organization and both dates;\n- the grants cache reads both dates again, to know when the next one passes.\n\nThe two organization-wide reads from #43320 use the same list plus `user_id`, so there is one list to keep.\n\n**The test that pinned this read as unprojected.** `resolve-authz-context.grant-projection.test.ts` asserted that no read other than the grant and membership reads names columns. Its comment says \"No other read in the prelude changes\": it recorded the scope of the earlier change to the grant read, and gives no reason for the position read to stay whole. The assertion now allows this read as well, and a new block pins its exact columns.\n\n## Tests\n\nStatements of one warm signed-in request on a real kernel, for the same administrator holding one position. Both rows are local readings:\n\n| request | main `95d97111` | this branch |\n|---|---|---|\n| `GET /api/v1/auth/get-session` | 9 | 8 |\n| `GET /api/v1/data/pin_note?$top=1` | 11 | 10 |\n\n8 and 10 are the counts of a person without a position. The new case in `default-organization-statements.golden.test.ts` pins them; without the column list it fails with 9 and 11.\n\nThree timed requests each, in ms, on a shared container with an in-memory SQLite. The \"20 ms\" rows wait 20 ms before every driver read, to stand in for a database a network hop away. These are local readings, not staging ones:\n\n| request | main | this branch |\n|---|---|---|\n| session, 20 ms per read | 77.5 / 78.5 / 83.2 | 59.7 / 58.5 / 60.7 |\n| data read, 20 ms per read | 124.8 / 129.1 / 125.2 | 103.9 / 106.7 / 102.2 |\n| session, no delay | 10.3 / 9.7 / 10.3 | 14.4 / 11.3 / 9.5 |\n| data read, no delay | 10.9 / 20.1 / 29.7 | 23.2 / 19.3 / 18.8 |\n\nWith no delay the difference is below the noise.\n\n- **Same grants.** New block in `resolve-authz-context.grant-projection.test.ts`: the whole resolved envelope from the four columns equals the one from full rows. It covers an active row, a row inside its window, a future start, a past end, another organization, no organization, no active organization, and all of them together. Each case also names the positions and permission sets it must resolve to.\n- **Every column is needed.** Removing any one of the four from the list turns 6 or 7 tests in that file red.\n- `core`, whole suite without the repo project: 185 files, 4314 passed. `plugin-auth` `auth-prelude-query-count.pin.test.ts`: 34 passed. `plugin-security` `resolve-authz*`: 8 passed. The runtime golden file: 7 passed. Type check of `core` and `runtime`: exit 0.\n\n<details><summary>Derived gate list at 22d4501b: 80 commands</summary>\n\n- 78 pass. Three of them hit my 280 s limit while four ran at once, and passed when given more time: `check-adr-0087-registration --self-test`, `check-comment-mask-corpus`, `check:query-options-erasure`. `check:changeset-gate-self-tests` also hit it; its three parts each passed on their own.\n- `check-plugin-teardown-shape --self-test` first refused the shallow clone, and passed after the history was fetched.\n- `check:dual-build-cjs-loads`: **NOT MEASURED** locally, reason: exit 3, it needs every package built. Left to CI.\n- `check-empty-changeset --correction-only` exits 1 because this PR corrects no earlier changeset. The plain form exits 0.\n- `test:repo` was not run locally. It is CI's.\n\n</details>\n\n## Acceptance notes\n\n- NOT MEASURED: `Server-Timing` of `GET /api/v1/security/access-overview` on staging. The zone reads it after both changes are deployed.\n- No route, type, answer or admission changes.\n\n## Verification\n\nRead first: `POSITION_ROW_COLUMNS` in `packages/core/src/security/resolve-authz-context.ts`, then `heldPositionNames` and `nextGrantValidityBoundary`. The risk is a column that a later step reads and the list leaves out: the row would then read as having no bound or no organization.\n\nTwo-minute check: `pnpm --filter @objectstack/core exec vitest run src/security/resolve-authz-context.grant-projection.test.ts`. Expect 47 passed.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01ADHkmQiVdqoUZRR6jxbbNn)_\n"
+}

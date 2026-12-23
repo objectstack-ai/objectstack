@@ -1,0 +1,33 @@
+{
+  "number": 43508,
+  "kind": "pull_request",
+  "title": "fix(driver-sql): a SQLite table rebuild keeps the indexes no metadata declares",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T22:11:38Z",
+  "updated_at": "2026-12-22T22:49:16Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43508",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\nFixes #43351\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n用户能看到什么变化:在 SQLite 上自己建过索引的管理员,升级、开发环境启动或发布对象改了字段之后,自己建的索引还在;以前会悄悄消失,重复数据也能写进去。\n为什么做:替用自建唯一索引防重复数据的用户守住这条规则。\n出错会怎样:重建失败时整张表退回原样,字段改动记为跳过并写日志;本改动可以直接撤回。\n要你做什么:无\n\n## What changes\n\nOn SQLite, changing a column (drop, NOT NULL, DEFAULT) rebuilds the table. The rebuild dropped every index and put back only the ones metadata declares. It now also puts back the others:\n\n- **Before the swap** it reads the table's indexes. **After the rename, in the same transaction**, it runs the stored statement of each undeclared one again. If a statement fails, the whole rebuild rolls back.\n- **An index that uses a dropped column goes with the column**, and a log line names it.\n- **A `UNIQUE` inside a table's own definition**, in a table ObjectStack did not create, has no statement to run again. An error line names it and its columns.\n- **Declared indexes** still come from the sync at the end, so they get the declared shape as before.\n\nOne visible side effect: an undeclared index with a generated name (`uniq_…`, `idx_…`) now stays until its own `drop_index` is applied. The report already answered `skipped` for it while the rebuild removed it anyway.\n\nRead first: `sqlite-rebuild-indexes.ts` (new), then the hunks in `rebuildSqliteTablePatched`. The riskiest part is `identifiersInKey`, which decides whether an index needs a dropped column.\n\n## Why\n\nThe operator's own unique index was removed with no message, and duplicates were stored from then on. It was not only `os migrate apply`: `set_column_default` and `drop_column_default` are safe ops, which from the code also run at a development start and on publish.\n\n**Why the dropped column is found by reading the statement, not by trying it.** sql.js, which the wasm driver runs on, accepts a quoted name that is no column as a string literal. `CREATE UNIQUE INDEX … (\"gone\")` then succeeds, keys the index on a constant and refuses every second row. better-sqlite3 refuses the statement.\n\n## Verification\n\n- **driver-sql**, full suite: 301 files, 4944 passed, 337 skipped. **driver-sqlite-wasm**, full suite: 43 files, 774 passed. Both ran before the second commit, which only rewrites the statement scanner. After it, the two new test files (6 and 1 tests) and the driver-sql `typecheck` passed.\n- The live PostgreSQL and MySQL cells were not run here. The changed function runs on SQLite only.\n- ESLint over the changed TypeScript files: exit 0.\n- **Without the restore**, 4 of the 6 new driver-sql tests fail. **Without the dropped-column check**, the wasm test fails: `on_key` is put back.\n- **Repository gates**: 74 derived from the diff. NOT MEASURED locally, left to CI:\n  - `check:query-options-erasure` and `check:type-check-debt`: not started, for time.\n  - `check:dual-build-cjs-loads` and `check:lean-entry-closure`: they need packages this change does not touch to be built.\n  - `check-adr-0087-registration --self-test` and `check:changeset-gate-self-tests`: they hit a 400 s local limit.\n  - `check-comment-mask-corpus` passed on the first commit and hit a 240 s limit on the second.\n  - `check-empty-changeset --correction-only` answers that its route does not apply: no existing changeset is edited.\n  - The rest exit 0. The other self-tests were run on the first commit only.\n\nTwo-minute check: `pnpm --filter @objectstack/driver-sql exec vitest run 43351` prints 6 passed.\n\n## Acceptance notes\n\n- An index lost in an earlier rebuild does not come back. The changeset says so.\n- The scanner can hold back an index whose statement calls a function or collation with the same name as the dropped column. The log then names that index.\n- The scan is written by hand, as in `driver-turso/src/remote-relax-not-null.ts`. `js-comment-mask.mjs` reads JavaScript, not SQL.\n- Not in this PR: the rebuild also removes an operator's own triggers (#43486), and a view over the table makes the rebuild fail (#43489).\n- `sql-driver-schema-sync.ts` is shared with #43047 by consent. The second to land merges `main`.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic. (`packages/spec` is not touched.)\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran. ESLint ran on the changed files; the full `pnpm lint` is CI's.\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: no.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English, apart from the maintainer's summary.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01MonzHC37TtDYF8avZEwqtN\n"
+}

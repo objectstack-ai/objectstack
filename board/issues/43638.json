@@ -1,0 +1,29 @@
+{
+  "number": 43638,
+  "kind": "issue",
+  "title": "Queue-flake anchor: test/rollup-grouped-recompute-33795.test.ts",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "github-actions[bot]",
+    "id": 41898282,
+    "type": "Bot"
+  },
+  "labels": [
+    "finding",
+    "queue-flake-anchor"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T01:52:38Z",
+  "updated_at": "2026-12-23T01:55:41Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43638",
+  "body": "`test/rollup-grouped-recompute-33795.test.ts` has ejected **13 pull requests** from the merge\nqueue within a rolling 24 hours — **1 independent hit** once\nGitHub's speculative stacking is accounted for. This issue is the single place for\nthat conversation; it is refreshed by the merge-queue-triage workflow on every\nfurther ejection.\n\n⚠️ 同签名的上一个汇总 issue #43599 已经关闭（不是作为重复关闭的），\n之后这个文件又开始弹出 PR ⇒ 这是一次**回归**，上一轮的结论在那张 issue 里。\n\n| PR | stack | queue build |\n|---|---|---|\n| #43002 | S1 · inherited | [51207817641](https://github.com/objectstack-ai/objectstack/actions/runs/51207817641) |\n| #43099 | S1 · inherited | [51207822716](https://github.com/objectstack-ai/objectstack/actions/runs/51207822716) · [51203713338](https://github.com/objectstack-ai/objectstack/actions/runs/51203713338) |\n| #43102 | S1 · inherited | [51213580214](https://github.com/objectstack-ai/objectstack/actions/runs/51213580214) · [51207826716](https://github.com/objectstack-ai/objectstack/actions/runs/51207826716) |\n| #43114 | S1 · inherited | [51213567775](https://github.com/objectstack-ai/objectstack/actions/runs/51213567775) · [51207812719](https://github.com/objectstack-ai/objectstack/actions/runs/51207812719) · [51202301888](https://github.com/objectstack-ai/objectstack/actions/runs/51202301888) |\n| #43124 | S1 · inherited | [51207808501](https://github.com/objectstack-ai/objectstack/actions/runs/51207808501) · [51201219762](https://github.com/objectstack-ai/objectstack/actions/runs/51201219762) |\n| #43145 | S1 · inherited | [51200759385](https://github.com/objectstack-ai/objectstack/actions/runs/51200759385) |\n| #43176 | S1 · inherited | [51200752380](https://github.com/objectstack-ai/objectstack/actions/runs/51200752380) |\n| #43178 | S1 · inherited | [51217904128](https://github.com/objectstack-ai/objectstack/actions/runs/51217904128) |\n| #43191 | S1 · root | [51200303722](https://github.com/objectstack-ai/objectstack/actions/runs/51200303722) |\n| #43268 | S1 · inherited | [51207834452](https://github.com/objectstack-ai/objectstack/actions/runs/51207834452) · [51203908383](https://github.com/objectstack-ai/objectstack/actions/runs/51203908383) |\n| #43427 | S1 · inherited | [51213601269](https://github.com/objectstack-ai/objectstack/actions/runs/51213601269) |\n| #43447 | S1 · inherited | [51213585265](https://github.com/objectstack-ai/objectstack/actions/runs/51213585265) |\n| #43475 | S1 · inherited | [51217672502](https://github.com/objectstack-ai/objectstack/actions/runs/51217672502) |\n\n⚠️ **Queue depth is not evidence.** The `stack` column is read out of the queue\nbranch names: GitHub builds each queued PR on top of the previous entry, so a\nbuild whose BASE chain reaches another victim's queue HEAD (directly, or through\ngreen groups queued between them) contains that victim's tree by construction.\nA single deterministic break therefore ejects every PR\nbehind it, and the raw victim count climbs with QUEUE DEPTH until the owner\nlands a fix. Start with the root above; an `inherited` row is a bystander until shown otherwise.\n\n**This issue is a NAME, not a diagnosis.** The workflow that files it reads the\nfailing test file path out of the job logs and counts PRs; it does not\nknow whether this is a flake, a load/timing cliff, a semantic conflict between\nqueued PRs, or a real regression, and it does not act on any of those. No test is\nskipped, quarantined or re-queued by it, and no PR is labelled by it — weakening\na gate stays a human act.\n\nWhat to do with it: read one victim PR's triage comment for the failure REASON\nline beside the FAIL line (a timeout and an assertion are the same FAIL line and\nopposite diagnoses), decide the cause, and close this issue with the fix or with\nthe reason it is not one.\n\nA later queue build that went green on the same `main` is a control only if its\naffected-only selection ran the failing package; a green group that never selected\nit carried the same tree without testing it.\n\nLast refreshed by queue build [51217904128](https://github.com/objectstack-ai/objectstack/actions/runs/51217904128) (PR #43178).\n\n---\n_Filed by the merge-queue-triage workflow (#4859, aggregation #10128)._\n\n<!-- queue-signature-anchor:test/rollup-grouped-recompute-33795.test.ts -->"
+}

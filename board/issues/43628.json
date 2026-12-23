@@ -1,0 +1,32 @@
+{
+  "number": 43628,
+  "kind": "pull_request",
+  "title": "fix(console): the managed Users page says people are added here, not in the cloud organization",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T01:32:51Z",
+  "updated_at": "2026-12-23T01:59:11Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43628",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9RSEjCY9tQbr1HpZWgMCorx)_\nFixes #43482\n\nClause-②: yes\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：云端托管环境的「设置 → 用户」页，列表上方那句话以前叫管理员去云端组织邀请成员，现在说直接在本页添加；没有「添加用户」按钮的管理员看到的是「成员由平台管理员在本页添加」。\n- 为什么做：同一页就有「添加用户」按钮，云端的说明也让人来这里添加，原来的话让人来回绕圈。\n- 出错会怎样：只影响这一句提示的文字，添加用户本身不变；可以直接撤回。\n- 要你做什么：无\n\n## What changes\n\nOn a cloud-managed environment (`features.cloudManaged: true`), the line above Setup → Users told the administrator to invite people in the cloud organization, beside the Add User button that adds them on the page.\n\n| Reader | Line now (English) |\n|---|---|\n| Offered Add User | Managed from the cloud: add people here, on this page. Users marked “Not authorized” have only basic access; give them a permission set or a position. |\n| Not offered Add User | Managed from the cloud: a platform administrator adds people on this page. Users marked “Not authorized” have only basic access; give them a permission set or a position. |\n\n- Which line is drawn comes from the toolbar's own verdict on the page's actions (`listToolbarDrawsAction`, asked about `add_sso_user` alone). There is no second copy of the action's visibility rule. `ObjectView.tsx` hands the line the same `listActions` its toolbar gets; the line cannot read them itself, because a scoped route does not load the metadata store's objects.\n- `console.objectView.managedUsers.inviteLine` keeps its key and changes its text. It has one reader, this line. `console.objectView.managedUsers.inviteLineNoAdd` is new. Both are in all eleven packs; `zh-Hant` is written by its generator.\n- The module's header comment, the default texts in the code and two comments that named the old meaning now agree with the page.\n\n## Tests\n\n- `ObjectView.managedEnvironmentUsers-13330.test.tsx`, through the real `ObjectView`: a reader offered Add User is told to add people here; a reader not offered it, with another toolbar button drawn, is told who adds them. With `__tests__/managedEnvironmentUsers-13330.test.tsx`: 31 passed at 70a0b810.\n- Ablation: with the verdict replaced by `true`, exactly the second case fails (1 failed, 7 passed). The file was restored and its hash matches `HEAD`.\n- `packages/i18n/src/__tests__/` and the call-site key test: 117 files, 2176 passed, 13 skipped. `check:i18n-keys`: exit 0.\n- Type check of `@object-ui/app-shell` before the merge of `main`: exit 0. NOT MEASURED on 70a0b810, reason: the merge moved packages it reads built; CI's Type Check UI covers it.\n- Exit 0 locally: ESLint on the touched files (no errors), `ui-style-ratchet`, `check:nul-bytes`, `check:role-word`, `check-sdui-manifest`, `check-adr-0087-registration`, `check-changeset-no-major`, `check-empty-changeset`. The other derived gates are left to CI.\n\n## Screenshots\n\nTaken on a real server started with `OS_CLOUD_MANAGED=1`, light theme, four users. Folder: `/mnt/project-files/card-43482/shots/`.\n\n| Reader | 1280 px, en | 1280 px, zh-CN | 390 px, en | 390 px, zh-CN |\n|---|---|---|---|---|\n| Platform administrator, has Add User | `with-add-user-en-1280.png` | `with-add-user-zh-CN-1280.png` | `with-add-user-en-390.png` | `with-add-user-zh-CN-390.png` |\n| Organization administrator, no Add User | `no-add-user-en-1280.png` | `no-add-user-zh-CN-1280.png` | `no-add-user-en-390.png` | `no-add-user-zh-CN-390.png` |\n\nThe text wraps inside its band and nothing is cut. At 390 px Add User is the first entry of the page's \"…\" menu, read there on the same server.\n\n## Acceptance notes\n\n- The line does not name the button, so it stays true on a phone, where the button sits in the \"…\" menu, and for a host that relabels the action.\n- The wording has not been read by a native speaker of the nine languages other than English and Chinese.\n- An app that overrides `inviteLine` should review its wording; the changeset says so.\n\n## Verification\n\nRead first: `ManagedUsersInviteLine` in `ui/packages/app-shell/src/views/managedEnvironmentUsers.tsx`, the one hunk with behaviour.\n\nTwo-minute check: in `ui/`, run `npx vitest run packages/app-shell/src/views/ObjectView.managedEnvironmentUsers-13330.test.tsx`. Expect 8 passed.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01ADHkmRXbadNttJeywkhioU)_"
+}

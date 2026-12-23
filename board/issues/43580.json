@@ -1,0 +1,32 @@
+{
+  "number": 43580,
+  "kind": "issue",
+  "title": "A screen flow's field type is a free text box, and an unknown type publishes",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "bug",
+    "domain:ui",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T00:12:38Z",
+  "updated_at": "2026-12-23T01:19:54Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43580",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nFiling gate: ① (named landing: `ui/packages/app-shell/src/views/metadata-admin/inspectors/FlowObjectListField.tsx` (the Type column of a screen node's fields) and the flow publish check; reach: Studio, measured by hand) · Source: fleet\nGrade (proposed): area:workflow · Bug → priority:p2\nIf-never-done: silent-drop — an unknown screen field type publishes\n\n_Measured in the browser on 2026-12-22, local build of `main` 95d9711108, Chinese interface, a package made for the test. A landing that states a mechanism was read in the code (`origin/main` 0302694258); one that does not is where the claimer starts reading._\n\n## What happens\n\n- Flow designer, a screen node, Fields: Type is an empty text box with no suggestions. Typing \"文本\" (the word the rest of Studio shows) is accepted and publishes.\n- Diagnostics report nothing. Most labels of this editor (Options, Default, Placeholder, Min, Max, Help text, Target object) are English in a Chinese interface.\n\n## Expected\n\nThe type is picked from the types a screen can render, and an unknown one is refused at save.\n\n## Fix direction\n\nRender the column as a select from the spec's screen field types, and close the enum in the schema if it is open.\n\n## Re-check\n\nAdd a screen field: the type is a drop-down; a file with an unknown type is refused by `os validate`.\n\nSize: S.\nBusiness reason: the form is what the end user sees, and its fields are guesswork for the author.\nReader: the seat that takes area:workflow cards (first act: the Re-check on current `main`).\nDedupe: searched (REST search, is:issue, open and closed) `screen flow field type free text unknown type publishes`: 48 hits, first five titles read, none covers this. The full Studio walk-through was also searched as a set on 2026-12-22.\n\n**Dedupe words:** screen node field type text input, ScreenFieldSpec type, unknown type"
+}

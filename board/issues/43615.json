@@ -1,0 +1,33 @@
+{
+  "number": 43615,
+  "kind": "issue",
+  "title": "Filter panel: a time-of-day field offers Today and This week, which write a date window onto it",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:ui",
+    "finding",
+    "pm:blocked",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T00:53:03Z",
+  "updated_at": "2026-12-23T01:26:59Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43615",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmP1osixURZLyoyKFfT\n\nFiling gate: ① product defect (a choice that cannot match) · Source: fleet · L1 read of PR #43555 (card #43465); older than that PR\nSuggested-grade: priority:p2 · Area: area:ux · Domain: domain:ui\nIf-never-done: customer-visible — a person who filters a list by a time-of-day field is offered \"Today\" and \"This week\"; picking one writes a date window onto a field that holds only a time, so the filter is wrong.\nWho benefits: people who filter lists by a time field, such as opening hours or shifts.\nReader: the seat that takes `area:ux`; first step: `DateValues` in `ui/packages/plugin-list/src/conditions/FilterValuePanel.tsx`, after PR #43555 has merged.\nDedupe: searched `time field filter Today preset` (is:issue, open and closed): no card on this.\nBlocked-by: #43465\n\n## What happens\n`reach:` a list, the filter panel of a `time` field. The panel draws the presets Today, This week, This month and Last 30 days for every date-like type. Seen in the panel; what the server answers for such a filter is not measured yet.\n\n## Done when\n- A time field offers no date preset, and a date or date-time field offers the same ones as today.\n- A saved filter that already holds such a preset on a time field shows what it holds and can be cleared.\n- A test for each type."
+}

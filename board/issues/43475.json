@@ -1,0 +1,36 @@
+{
+  "number": 43475,
+  "kind": "pull_request",
+  "title": "test(plugin-auth): the package-root import scan no longer strips every file of two packages",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/s",
+    "skip-changeset",
+    "tests"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T21:12:03Z",
+  "updated_at": "2026-12-23T01:52:39Z",
+  "closed_at": "2026-12-23T01:43:11Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T01:43:11Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43475",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9DCbCYxpR8jaeJASQjDQW5vL)_\n\nFixes #43366\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:用户无感。只改一条内部检查的做法,检查的内容不变。\n- 为什么做:机器忙的时候,这条检查会超过 10 秒上限,让不相干的改动变红、卡住合并。\n- 出错会怎样:只影响开发者看到的检查结果,不影响产品;可以直接撤回。\n- 要你做什么:无\n\n## What changes\n\nOne test case in `packages/plugins/plugin-auth/src/rate-limit-storage-isolation.test.ts`: \"no cross-package consumer reaches the counter through the package ROOT\".\n\n- It strips comments only from files whose raw text names `@objectstack/plugin-auth`: 59 of 932 files.\n- It lists and reads the two packages while the test file is collected, not inside the timed case.\n\nBoth packages are still scanned in full, and the assertion and the time limit are the same.\n\n## Why\n\nThe case stripped the comments of every `.ts` file in `packages/runtime/src` and `packages/services/service-sms/src` (17.8 MB) to look for one import. On a busy runner that passed the 10 s limit.\n\nSkipping a file cannot lose an offender. An offender is an import whose specifier text equals the literal. `stripComments` only deletes comment characters and copies string literals unchanged, so that text is already in the raw source.\n\nThe reading moved out because skipping alone was not enough on a cold disk: the case still took 5.7 s of its 10 s under load.\n\n## Tests\n\nLoad: the test run shares one core with 15 busy loops. \"Cold\" means the scanned files were first dropped from the page cache.\n\n| Time of the case | Before | Skip only | This PR |\n|:--|:--|:--|:--|\n| Idle | 778 ms | 123-137 ms | 85-93 ms |\n| Load | 11.8 s, timed out | 1.9-2.2 s | 1.3-1.8 s |\n| Load, cold | 15.0 s, timed out | 5.7 s | 1.4 s |\n\nTemporary files, not committed:\n\n| Planted file | Result |\n|:--|:--|\n| Value import of `incrementFixedWindow` in `packages/runtime/src` | red, names the file |\n| Type import of `CounterStore` in `packages/services/service-sms/src` | red, names the file |\n| The same imports only inside line and block comments, in both packages | green |\n| `packages/services/service-sms/src` moved away | red, \"consumer directory moved\" |\n\nThe whole package: 349 files and 7384 tests passed, 10 skipped. Its typecheck passes.\n\n## Acceptance notes\n\n- \"the ROOT entry really does value-import better-auth\" is now the slowest case of this file: 261 ms idle, 3.5-4.5 s under the same load. It walks this package's own import graph and must read every file in it, so the same change does not apply. It stays under the limit at the load that broke the old case, so it is left as it is.\n- The other two import-graph cases took at most 0.2 s under load.\n- No changeset: the package publishes `dist`, `README.md` and `CHANGELOG.md`, and no test file is in them.\n\n## Verification\n\n`pnpm --filter @objectstack/plugin-auth exec vitest run src/rate-limit-storage-isolation.test.ts` gives 5 passed.\n\nLeft to CI: `check:i18n`, `check:type-check-debt` and `check:dual-build-cjs-loads`. The last one needs every package built. The other 58 gates derived for this file pass locally at a89778b9c3.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4cxBkCoaTRthzDr8jzs\n\n<!-- signed: repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cxBkCoaTRthzDr8jzs -->\n"
+}

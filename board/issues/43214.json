@@ -4,7 +4,7 @@
   "title": "docs(skills,docs): the seed guide and the seeds skill say what an update patch may set beside another dataset of the same key",
   "state": "open",
   "state_reason": null,
-  "draft": true,
+  "draft": false,
   "author": {
     "login": "objectstack-fleet[bot]",
     "id": 332303061,
@@ -22,7 +22,7 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-22T13:18:20Z",
-  "updated_at": "2026-12-22T16:57:17Z",
+  "updated_at": "2026-12-23T00:53:33Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,

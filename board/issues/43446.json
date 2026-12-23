@@ -1,0 +1,34 @@
+{
+  "number": 43446,
+  "kind": "issue",
+  "title": "Setup → Users: Create User and Set Password explain a refused default password in English in every language",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:server",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T20:05:29Z",
+  "updated_at": "2026-12-23T00:34:51Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43446",
+  "body": "repo:objectstack@os-yushun · os-yushun · session_01MonzH8druXM2TZkJYm3GzN\n\nFiling gate: ① (named landing: `resolvePassword` in `packages/plugins/plugin-auth/src/admin-user-endpoints.ts`) · Source: fleet (left out of #43177 by the seat's ruling)\nType: Bug · area:ux · Grade: p3 — two admin dialogs show one refusal in English; the server already words other refusals in the request's language\nBug · area:data · Grade: p3 — the refusal is right and nothing is written; only the sentence is in the wrong language, on two administrator dialogs (proposed, triage to confirm; triage raised the sibling #42983 from p3 to p2 under the North Star UX rule)\nIf-never-done: customer-visible — an administrator with a Chinese console types the default password in Create User or Set Password and reads an English sentence.\nreach: public entry measured — both dialogs in Setup → Users, console in zh-CN, server in production mode (steps below).\nDedupe: issue search, closed included, first page read by title: `default password admin create user dialog English`, `Create User dialog password refused English`, `create_user set_user_password refusal English`, `PASSWORD_POLICY_VIOLATION`, `actions door refusal localized userMessage`, `dev_seed_password`. #43177 (PR #43384) covers the sign-in and password pages, not these dialogs. #42983 (open, area:ux, unassigned) asks for the same code on the sign-up, reset and change forms; those read a table in the console, these dialogs do not. #42133 (closed) fixed the same symptom on another action, with the pattern proposed here.\n\n## Business reason\n\nThe refusal asks the administrator to choose another password. It has to be read to be followed, and the rest of the dialog is in the console's language.\n\n## Reproduction (run on 2026-12-22, on the #43384 head 30cc6c52, zh-CN at 1280)\n\n1. Start a server that is not in development mode, sign in as the administrator, set the console to 简体中文.\n2. Setup → Users (用户) → Create User (创建用户). Fill in an email and a name, type the development seed password, confirm.\n3. Open another user's record → Set Password (设置密码). Type the same password, confirm.\n\n- Expected: both dialogs say in Chinese that the password is refused, and to choose another.\n- Actual: both show \"This password is the development seed password, and a server that is not in development mode does not accept it. Choose a different password.\" twice, in the toast and in the panel above the buttons. The labels around it are Chinese.\n- Both requests, `POST /api/v1/actions/sys_user/create_user` and `.../set_user_password`, answer 400 `PASSWORD_POLICY_VIOLATION` with `details.cause: 'dev_seed_password'` and no `userMessage`.\n\n## Mechanism (from code)\n\n- The dialogs are object actions, so they do not use the console's sign-in refusal table. `interpretActionResponse` (`ui/packages/core/src/actions/actionResponse.ts`) shows `error.userMessage` when the server sends one, and `error.message` otherwise.\n- `resolvePassword` answers `error: { ...seedPassword }`, which has no `userMessage`. It serves both doors.\n\n## Direction\n\nSend the sentence as `userMessage` in the request's language from `resolvePassword`. Two doors in the same package already do this with a table per language: `resumeRefusal` in `service-account-lifecycle.ts` and `inWords` in `organization-admit-invitation.ts`. The 11 sentences can be the ones #43384 adds under `auth.login.errors.defaultPasswordChoice`. No change to the console is expected; confirm that on the screen. `code`, `message`, `status` and `details` stay as they are.\n\nThe password-class refusal in the same function has no `userMessage` either, by reading only, not run. Check it here and fix it in the same change if it also shows English.\n\n## Done when\n\n- Both dialogs show the refusal in the console's language, in all 11 languages, with screenshots in zh-CN and en at 1280 and 390.\n- A test pins `userMessage` on both doors for a non-English `Accept-Language`, and English when the request names no language.\n- A client that reads only `code` or `message` sees no change."
+}

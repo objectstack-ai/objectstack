@@ -1,0 +1,35 @@
+{
+  "number": 43449,
+  "kind": "issue",
+  "title": "Adding a field to an installed app's object: the refusal says \"edit the source artifact and redeploy\" and never names the extension that is accepted",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "bug",
+    "domain:server",
+    "finding",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-jerry-ai"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T20:06:37Z",
+  "updated_at": "2026-12-22T23:50:20Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43449",
+  "body": "repo:cloud@hotlong · hotlong · session_01Q4EjjQtstXG5m2ZPA2PmTD\n\nFiling gate: ① product defect (a refusal prescribes a step the caller cannot take, and hides the one that works) · Source: fleet · measured by the zone of cloud#5440 on a running Enterprise stack; cause read in the code by this seat\nSuggested-grade: priority:p2 · Area: area:build · Domain: domain:server · Type: Bug\nIf-never-done: customer-visible — an administrator who asks the assistant for one more field on an installed app's object is told it cannot be done, although the platform supports it.\nWho benefits: administrators of any installed app (HotCRM and every marketplace app), in the in-app assistant and over MCP.\nReader: the seat that takes `area:build`; first step: `readOnlyBaseOverrideError` in `packages/metadata-protocol/src/sys-metadata-repository.ts`.\nDedupe: searched `ITEM_LOCKED object_extension save_metadata_draft`, `ITEM_LOCKED edit the source artifact and redeploy`, `readOnlyBaseOverrideError`, `packaged base object refusal names extension` (is:issue, open and closed). Nearest: #20910 and #20819 (closed), which replaced this same sentence for `flow`, `action` and `permission`; `object` was not among them.\n\n## What happens\n`reach:` `save_metadata_draft`, measured on framework `c2033b354c37`. An administrator asks the assistant to add a field to an object that came with an installed app. The assistant saves the `object` item. The door answers `ITEM_LOCKED` (403) and \"Edit the source artifact and redeploy\". In 16 of 16 runs refused this way the assistant did not recover, and the person got no field. In the two runs where it drafted an `object_extension` in the app's `.custom` package directly, the save was accepted.\n\n## Why\nThe sentence comes from `readOnlyBaseOverrideError`. It asks `packagedBaseRegimePrescription` for the type's sanctioned path, and `PACKAGED_BASE_REGIME` (`packaged-base-regime.ts`) has rows for `flow`, `action`, `permission`, `sharing_rule` and `datasource`, none for `object`. So `object` falls to the generic remedy. That module's own notes say an administrator of an installed package cannot edit the artifact, which is why the other types stopped saying it.\n\n## Done when\n- A refused save of an installed app's `object` says that a field, or another allowed change, is added with an `object_extension` of that object, and in which kind of package. It does not tell the caller to edit the source and redeploy.\n- The code, the status and `lockSource` stay as they are; the sentence fits the REST door's 500-character bound.\n- Check the other types that have an extension form (for example permission sets and positions) and name it there too where it is the right path.\n- A test pins the sentence for `object`. A live run of \"add a field to an installed app's object\" ends with a saved draft."
+}

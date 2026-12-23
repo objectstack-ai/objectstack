@@ -1,0 +1,37 @@
+{
+  "number": 43624,
+  "kind": "pull_request",
+  "title": "fix(driver-sql): a record id that starts like a number no longer costs an extra catalog read on the platform's own tables",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T01:19:18Z",
+  "updated_at": "2026-12-23T01:52:24Z",
+  "closed_at": "2026-12-23T01:51:17Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-23T01:51:17Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43624",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wgVqLLPkndhqwRUz2P7kA87Z)_\n\nFixes #43599\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：看不到变化；某些记录编号恰好以数字开头时，系统少查一次数据库。\n- 为什么做：这次多余的查询让合并队列随机变红，别人的改动也被挡在外面，19.1.0 也在等。\n- 出错会怎样：只少做一次没有用到的查询，外部数据表的检查照旧，可直接撤回。\n- 要你做什么：无\n\n## What changes\n\n`keyColumnsOf` in `sql-driver-federated-key-text.ts` reads a table's column types only when the builder carries an external object. `getBuilder` puts the object there for external objects alone (`sql-driver-internal-helpers.ts:113`).\n\n## Why\n\nPR #43238 reads the catalog once per table when a filter is sent a text that starts like a number with a fraction or an exponent. It did so for the platform's own tables too, where the check then stops before it uses the answer. A generated id such as `3e7bkOF7gXbUhJyA` has that form, so a run sometimes issued one more statement. `rollup-grouped-recompute-33795.test.ts` counts statements and read 32 where 31 is right. That test is correct and is not changed.\n\n## Tests\n\nOne new case in `sql-driver-43013-key-text.test.ts`: create, find, count, update and delete with three such ids on a table of our own issue no `pragma_table_info` read. With the new condition taken out, that case fails and the other nine pass.\n\n<details><summary>Local readings</summary>\n\nAt ca27f5af4064ee06eecacebb99d6b2d3b1ff0faa, on main 4b8ffc91:\n\n- `sql-driver-43013-key-text.test.ts`: 10 passed, 2 skipped.\n- `rollup-grouped-recompute-33795.test.ts`: 26 passed, 26 skipped, one run, with the driver built from this patch. One green run says little about a random failure.\n- The rate was measured by the workflow seat, not here (comment 7974276067 on the card): red in 21 of 150 runs on 2bc8079a, 150 of 150 green with this patch, on SQLite.\n- `tsc --noEmit` of the package and eslint on both files: exit 0. `check-changeset-no-major` and `check-adr-0087-registration --base origin/main`: no finding.\n- NOT MEASURED locally: PostgreSQL, MySQL and the other repository gates. CI runs them.\n\n</details>\n\n## Acceptance notes\n\n- **One answer changes, for a table that was never registered with the driver.** Its builder carries no object, so a filter with such a text is no longer refused there, on a read or on a write by filter (`updateMany`, `deleteMany`). A write by id already did not check it. The check came with #43238, which is in no release yet. The changeset names the read only and says writes did not check it, which holds for a write by id alone. The L1 review found this and measured `updateMany` on SQLite. The sentence is to be corrected before 19.1.0 by the next pull request on this file, so that this head does not move.\n- The owner of the file, repo:objectstack@os-yushun, agreed to this patch going first (comment 7974320695 on #42676). PR #43604 touches the same file and merges main after this one.\n\n## Verification\n\nRead the one changed condition, and the new case beside \"once per table\".\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CaaV3bFQ3uorXZGbqK\n\n<!-- signed: repo:objectstack@os-bill · os-bill · session_01Utp6CaaV3bFQ3uorXZGbqK -->\n"
+}

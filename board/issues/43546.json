@@ -1,0 +1,33 @@
+{
+  "number": 43546,
+  "kind": "pull_request",
+  "title": "fix(console): sign-in pages go on only to a path inside the app, and a password change signs out the other devices",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "security",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T23:04:44Z",
+  "updated_at": "2026-12-23T01:35:27Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43546",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjsJVANBo6a2VLAMoeun5k3Rj)_\n\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## 维护者速读\n\n- **用户能看到什么变化**：修改密码的三处表单多了一个「退出其他设备」勾选框，默认勾选，不想退出可以取消；登录、注册、设置密码之后只会前往本应用内的页面，其他地址一律回到首页。\n- **为什么做**：改密码通常是想让别处的登录失效，登录后也应当留在本应用里，两条规则现在在所有相关页面一致生效。\n- **出错会怎样**：最多是其他设备需要重新登录；当前设备保持登录，也留在原来的组织里；可直接撤回。\n- **要你做什么**：无。\n\n## What changes\n\n- **One rule for where a sign-in page goes on to.** `isInAppPath` (`@object-ui/auth`, now exported) answers whether an address is a path inside this app. The Console's sign-in, sign-up and set-password pages, and the callbacks they hand to single sign-on and email verification, all ask it. Their own copies of the check are gone. Any other address goes to the Console home.\n- **A password change signs out the other devices by default.** The profile page, the forced change at sign-in and the full-screen change (expired password, administrator reset) show a \"Sign out other devices\" box, ticked to start with, as the `change_my_password` action already declares it. Clearing it keeps the other sessions for that change.\n- **The person stays where they are.** After such a change `AuthProvider.changePassword` sets the organization in use active again and reads the new session. The page is not mounted again, so its confirmation stays.\n- Labels in 11 locales and a paragraph in `authentication.mdx`.\n\nRead first: `ui/packages/auth/src/signOutRoundTrip.ts`, then `changePassword` in `ui/packages/auth/src/AuthProvider.tsx`.\n\n## Tests\n\n- `authExitBasename.test.tsx`: the three sign-in pages go on only to a path inside the app; an inside path is kept whole, a long one too. `ssoCallbackRedirect-36754` and `verificationCallback-10893` hold the callbacks to the same rule.\n- `ProfilePage.passwordRefusal-37973`, `RemediationOverlay.forcedResetNewPassword` and `forcedPasswordChangeStep-40898`: a change ends the other sessions unless the person keeps them.\n- `serverMovedActiveOrg-40210`: the organization in use is kept, also when a step after the change is refused.\n- With the source at `main` and the tests kept, 25 of 123 tests in 7 files failed; restored after.\n- After merging `main` with #43384: `packages/auth`, `packages/i18n`, app-shell's auth and remediation suites, and the console's auth and profile pages: 261 files, 3420 passed. Type checks pass for `auth`, `app-shell` and `console`. eslint on the changed files: 0 errors.\n\n## Screenshots\n\nA real `objectstack dev` on the showcase app, console from `ui/`, light theme, English, signed in as the seeded administrator. Files are in `/mnt/project-files/security-low/console-auth/`.\n\n| Page | 1440 | 390 |\n|---|---|---|\n| Profile, change password | `profile-1440.png` | `profile-390.png` |\n| Forced change at sign-in | `forced-step-1440.png` | `forced-step-390.png` |\n| Full-screen change | `overlay-1440.png` | `overlay-390.png` |\n\nQuality lines: ① to ⑥ pass or do not apply. The box sits between the last field and the button it acts on; its text is `text-sm`, and at 390 its row is a 44 px touch target.\n\n## Acceptance notes\n\n- Default and wording follow the declared `change_my_password` action, so no new product choice is made here.\n- Setting a first password shows no box: that call has no such option.\n- On the real server: a change with the box ticked signed the other browser out, one with it cleared kept it, and the organization in use stayed the same (measured before the merge of `main`).\n- Clause-②: the widened face is the `isInAppPath` export and the optional `LoginFormLabels.forcedPasswordChangeSignOutOthersLabel`. Nothing declared is removed or refused.\n\n## Verification\n\nTwo-minute check: `cd ui && pnpm exec vitest run apps/console/src/pages/auth/__tests__/authExitBasename.test.tsx packages/auth/src/__tests__/serverMovedActiveOrg-40210.test.tsx`\n\nDerived gates: 76, run before the merge of `main`. 74 exit 0. `check-empty-changeset --correction-only` exits 1 because it does not apply: this PR adds a changeset. `check:skill-examples` NOT MEASURED locally, it needs packages not built here; CI runs it.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [ ] 3. No formatter ran; `pnpm lint` passes. (No formatter ran; the full lint is left to CI.)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request. (No issue: work assigned directly.)\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: not touched.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English, but for the maintainer summary.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcTa4aGEWwE3B8LVatU\n\n<!-- signed: security@sunhaolin · sunhaolin · session_017xRBcTa4aGEWwE3B8LVatU -->\n"
+}

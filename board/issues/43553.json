@@ -1,0 +1,33 @@
+{
+  "number": 43553,
+  "kind": "pull_request",
+  "title": "fix(metadata-protocol): a refused save of an installed app's object names the extension that is accepted",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-jerry-ai"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T23:46:02Z",
+  "updated_at": "2026-12-23T00:01:29Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43553",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"zhuangjianguo\"} -->\n_Requested by **Jerry** · [project thread](https://claude.ai/code/project/chan_01TDs6FKQBEu7hXLqvQLaLep?thread=cmsg_01TDs6FKQBEu7hXLqvQLaLep5aBZ78RxwTp1rqPc8mj4Aw)_\n\nFixes #43449\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:管理员(或助手)直接改已安装应用自带的对象时,拒绝提示从\"改源码再发布\"变成\"在这个应用的定制包里加一个对象扩展,可加字段、校验规则或改名称\"。\n- 为什么做:原提示让管理员做他做不到的事,实测 16 次里 16 次都没能加上字段。\n- 出错会怎样:只改了一句提示,哪些保存被拒绝、错误码都没变;可直接撤回。\n- 要你做什么:无\n\n## What changes\n\nSaving an installed app's `object` while naming the app's own package answers `ITEM_LOCKED` (403). The sentence now reads:\n\n> Cannot overlay 'object' in package 'com.acme.crm': that package is read-only, and its packaged base is locked against in-place edits. To add fields or validation rules (named `…__c`) to an installed app's object, or relabel it, save an `object_extension` under its name in the app's paired `.custom` package (PUT /api/v1/meta/object_extension/:name, {extend, fields}). Kernel objects take none. OS_METADATA_WRITABLE does not open a managed item.\n\n- **Where it lives:** `packaged-base-regime.ts`, beside the regime table and not as a row of it. ADR-0126 §3 puts `object` in Regime E (extend), and a row's sentence is spoken on a removal too, where an extension is no remedy. `packagedBaseRegimePrescription` is the only reader, and `sys-metadata-repository.ts` is untouched.\n- **What stays:** the code, the status, `lockSource`, `packageId`, `docs`, which writes are refused, and the clause that the `OS_METADATA_WRITABLE` hatch does not open a managed item.\n- **Kernel objects:** the extension door refuses them, and this refusal is told the package and not its scope, so the sentence says it.\n\n## Tests\n\n<details><summary>Readings</summary>\n\n- At 29eab8d2: the three test files that read this module's sentences, 169 passed; `typecheck` exit 0.\n- At 8df16b91, the whole `metadata-protocol` suite: 24938 passed, 1 failed. The failure was this PR's own length pin (507 characters against 500); the sentence was shortened and the pin passes at 29eab8d2. The whole suite was not run again after that edit.\n- With `packaged-base-regime.ts` put back to the base commit, the sentence pin and the \"following the sentence\" test fail and the other 100 pass.\n\n</details>\n\n- The sentence is pinned whole at the save door, for a draft and for a publish.\n- Following it literally through the protocol saves an `object_extension` draft in the paired `.custom` package, with one field, one rule and a label. The same item without the `__c` ending, or saved into the app itself, is refused.\n- It fits the REST door's 500-character bound for a 60-character package id.\n- CONTROL: the package-less write and the removal of a packaged `object` read as before.\n\n## Acceptance notes\n\n- NOT MEASURED: a live assistant run that ends in a saved draft. The protocol test above covers the route only.\n- **Still without the route, for `object`:** a save that names no package, or names the `.custom` package itself, answers `NOT_OVERRIDABLE` with \"it cannot be written here. GET /api/v1/meta/object lists the names in use.\" That sentence is pinned word for word for `object` in `protocol.sealed-remedy-kind.test.ts`, outside this card's file surface.\n- **`position`:** the same `ITEM_LOCKED` refusal still says to edit the source and redeploy. The accepted way is the adjustment in Setup (`PUT /api/v1/security/positions/:name/adjustment`, ADR-0168 D3.2); the generic doors refuse a `position_extension`. `content/docs/concepts/metadata-lifecycle.mdx` describes today's sentence, so both move together.\n- **`permission`:** the refusal names \"Save as new\" and not the in-place adjustment in Setup (ADR-0168 D3.3). True, but incomplete; pinned word for word in `sys-metadata-repository.package-writability.test.ts`.\n- **`picklist`:** refused earlier as a code-only type (`NOT_OVERRIDABLE`, \"Declare it in source\"), although a `picklist_extension` in the `.custom` package is accepted. That sentence is in `protocol-write-gates.ts`.\n- **`page`, `app`, `dataset`, `doc`, `book`, `mapping`:** at the `ITEM_LOCKED` door they also read \"Edit the source artifact and redeploy\". For `page`, the package-less refusal already names the declared override.\n\n## Verification\n\nRead first: `PACKAGED_BASE_EXTENSION` in `packages/metadata-protocol/src/packaged-base-regime.ts`, then the \"extended type\" block in `protocol.packaged-base-refusal.test.ts`.\n\nAfter building the package's dependencies, run `pnpm --filter @objectstack/metadata-protocol exec vitest run --maxWorkers=2 src/protocol.packaged-base-refusal.test.ts` and expect 102 passing tests.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01TsNV8FLwJ6DXqsuG4p1TNM)_\n"
+}

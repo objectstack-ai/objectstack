@@ -1,0 +1,36 @@
+{
+  "number": 43435,
+  "kind": "pull_request",
+  "title": "fix(app-shell): the Studio menu reads a package's customization pair only when it is installed",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T19:28:49Z",
+  "updated_at": "2026-12-22T22:25:18Z",
+  "closed_at": "2026-12-22T22:25:16Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T22:25:16Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43435",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9K5ZWz92ZNnLWRVrt96w2JW)_\n\nPart of #43260\n\n## 维护者速读\n\n- 用户能看到什么变化：打开一个没人定制过的应用包时，Studio 不再每次多发一个注定失败的请求，浏览器控制台里的报错也没有了。界面不变。\n- 为什么做：这个请求让服务器把所有类型查一遍再拒绝，测试环境上约 2.4 秒，全是白费。\n- 出错会怎样：最坏情况是左侧菜单的数量少算定制过的条目，菜单和数据本身不受影响。\n- 要你做什么：不用做什么。服务器那一半（让这种拒绝变快）放在下一个改动里。\n\n## What changes\n\nStudio's left menu (`useStudioMenuTypes`) read `GET /api/v1/meta/diagnostics?severity=error&package=<pkg>.custom` on every open of a package, whether or not that customization pair existed. It now asks the package list first and reads the pair, and the package's customizations, only when the list names the pair.\n\n- The list is the request the package switcher already sends. The two share it in flight (`packages-io.ts`), so an open adds no request.\n- While the list loads, nothing is sent for the pair, and the menu draws with the base package's own counts. If the list cannot be read, the pair is not asked for either, and the base counts stand.\n- A pair made while Studio is open is picked up: the list is asked again on `objectui:packages-changed` (this tab made the pair) and on the metadata refresh (something else did).\n\nThis is the first of two pull requests. The server half of the card, refusing a sweep of an absent package without reading every type, is not here: it needs an edit in a file other claims hold, and comes together with #43263.\n\n## Why\n\nA package nobody customized has no pair. The server read all 38 metadata types for it and then answered 400, once per open, and the browser logged the failure each time.\n\n## Verification\n\nShowcase app, production console build, `/_console/studio/com.example.showcase`, a new page per run, after one warm-up open:\n\n| | API requests per open (3 runs) | pair sweeps per open | failed requests in the console |\n|---|---|---|---|\n| Before (`0cb15ae82`) | 23, 23, 23 | 1, 1, 1 (each 400) | 1, 1, 1 |\n| After | 21, 21, 21 | 0, 0, 0 | 0, 0, 0 |\n\nThe second request saved is the menu's own read of the package's customizations, which only served the pair's counts.\n\nWith a pair, on the same server: the pair was made and one dashboard saved into it. The Studio tab that was already open, once the package change was announced, sent the pair's sweep (200) and its dashboard count went from 3 to 4. The announcement was dispatched by the test script, as the console's own create does. A new open sent the sweep as well and showed 4.\n\nTime of the refused sweep, which this pull request does not change. Local server with 25 ms added to every SQL statement, a new made-up package id per run: 2.15, 2.11 and 2.10 s, nearly all of it one metadata read after another. With nothing added: 0.09, 0.07 and 0.09 s.\n\nTests:\n\n- New `studioMenuData.pairListed-43260.test.tsx`, 6 cases: no listed pair, a listed pair (control), list still loading, list unreadable, and a pair made later through each of the two announcements. Against the code before this change 5 fail and the control passes. With it all 6 pass.\n- Four test files that render the menu gain a stand-in for the package list. No assertion in them changed.\n- The menu, palette and design-surface suites under `studio-design/` pass, and `@object-ui/app-shell` type-checks (sources and tests).\n\n## Acceptance notes\n\n- Nothing drawn changes, so there are no screenshots.\n- A pair made in another browser, with no refresh in this tab, shows in the counts on the next open. That is how it was before.\n\nClause-②: no\nMetadata-protocol: none\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic. (Not touched.)\n- [x] 2. Every name I added uses the casing for its kind.\n- [ ] 3. No formatter ran; `pnpm lint` passes. (No formatter ran. The full lint is left to CI.)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request. (The zone split this card in two.)\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (Not touched.)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01ADHkmQi8ZVDELHa8tAGuBX)_\n"
+}

@@ -1,0 +1,36 @@
+{
+  "number": 43304,
+  "kind": "issue",
+  "title": "The avatar component accepts shape and size but always draws a 40 px circle",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:ui",
+    "finding",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T15:02:46Z",
+  "updated_at": "2026-12-22T22:54:37Z",
+  "closed_at": "2026-12-22T22:40:15Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43304",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmP1osixURZLyoyKFfT\n\nFiling gate: ① product defect (an accepted key does nothing) · Source: fleet · dev report 7955155548 on card #41497\nSuggested-grade: priority:p3 · Area: area:ux · Domain: domain:ui\nIf-never-done: customer-visible — an author writes `shape: 'square'` or `size: 'xl'` on an `avatar`, it passes validation, and the page still draws a 40 px circle.\nWho benefits: people who place an `avatar` on a page.\nReader: the seat that takes `area:ux`; first step: `ui/packages/components/src/renderers/data-display/avatar.tsx`.\nDedupe: searched `avatar shape size renderer` (is:issue, open and closed). #41497 is the hero block's own picture, another renderer.\n\n## What happens\n`reach:` a page node of type `avatar`. `AvatarSchema` (`ui/packages/types/src/zod/data-display.zod.ts`) declares `shape: circle | square` and `size: sm | default | lg | xl`. The renderer reads `src`, `alt` and `fallback` only. Measured in a test: a node with `shape: 'square'` and `size: 'xl'` passes the strict component schema and draws `h-10 w-10 rounded-full`.\n\n## Done when\n- The renderer draws the declared shapes and sizes, and the defaults look as today.\n- A test pins one square and one non-default size."
+}

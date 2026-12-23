@@ -1,0 +1,33 @@
+{
+  "number": 43536,
+  "kind": "pull_request",
+  "title": "fix(metadata-protocol): MariaDB refuses a second userless setting or notification preference row",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T22:48:50Z",
+  "updated_at": "2026-12-23T01:40:42Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43536",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\n\nFixes #43181\n\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：使用 MariaDB 的客户，同一项组织级设置、同一项全员通知默认值，以后只能存一份，不会再出现两份互相矛盾的配置。\n- 为什么做：MariaDB 上原来的唯一约束管不到\"没有指定用户\"的记录，两份并存时系统用哪一份是不确定的。\n- 出错会怎样：升级不会删除或改动任何记录。已经有重复的客户，新约束先不生效，日志会写明有几份重复、怎么查出来，由管理员删掉多余的再重跑升级。\n- 要你做什么：不需要裁决，按正常流程审核即可。\n\n## What changes\n\nMariaDB has no functional key parts, so the NULL-safe identity keys of `sys_setting` and `sys_notification_preference` were never built there, and two rows with an empty `user_id` could hold one key.\n\n- On MariaDB 10.3 and later each table gets a second UNIQUE key beside the declared one, over the rows where `user_id` is NULL: `uniq_sys_setting_userless` and `uniq_sys_notification_preference_userless`. The key sits on an INVISIBLE generated column, the shape the three package-less guards already use on MariaDB.\n- The declared key is not replaced. Measured on 10.11.14: replacing it makes the drift report offer a destructive `recreate_index`.\n- The catalog is read first, so a boot over a standing key sends no DDL. Colliding rows are counted before the build. If there are any, nothing is built, no row is touched, and one log line gives the count and a listing query that runs on MariaDB.\n- `os migrate plan` and `os migrate apply` list the key that is really built, with its own name and `WHERE user_id IS NULL`, and no longer say this server cannot build it.\n- MariaDB before 10.3 and MySQL before 8.0.13 can build neither form and still say so. MySQL 8.0.13+, PostgreSQL and SQLite take the same path as before.\n- `metadata-protocol` exports one new function, `readRuntimeIndexForm`, for the CLI plan. `drivers.mdx` and `cli.mdx` describe the new behaviour.\n\n## Why\n\nWhich of two contradictory organization-wide settings applied was unspecified on MariaDB, and nothing refused the second one.\n\n## Tests\n\n- `mariadb-empty-key-guard.test.ts` (new, 23 tests): the statement, standing key, column left without its key, colliding rows, a concurrent build, a refused build, version gates, and what the CLI reads.\n- `schema-sync-indexes.integration.test.ts`: MariaDB 10.3+ lists the two new keys and is in sync once they stand; the \"cannot build\" case now uses MariaDB 10.2.\n- `raw-exec-operator-detail-16657.test.ts`: no bound value reaches the new refusal's detail or log line; the caller list in `packages/types` counts the new site.\n- Ablation: with the MariaDB arm switched off, 17 of the 23 new tests fail; restored, all pass.\n\n## Verification\n\nLive, by hand, MariaDB 10.11.14 with the `app-todo` example and the built CLI:\n\n| Step | Result |\n| :--- | :--- |\n| `os migrate plan`, empty database | lists both new keys on the tables it creates |\n| `os migrate apply --yes` | builds both; a second run answers `in_sync` |\n| second row with an empty `user_id`, each table | refused, ER_DUP_ENTRY on the new key |\n| new key removed, duplicate row present, then `apply` | refused with \"1 key value(s) are held by 2 row(s)\", both rows kept |\n| `os migrate duplicates` | lists the colliding key |\n| duplicate deleted, then `apply` | builds the key; `plan` answers in sync with no drift |\n\n## Acceptance notes\n\n- No CI job runs a MariaDB, so the enforcement itself is proven by the run above and not by CI.\n- NOT MEASURED: two concurrent saves through the settings service. The database now refuses the second row, as on the other databases.\n- `os migrate duplicates` lists the right rows on MariaDB but prints them under the declared index's name, not the new key's. `runtime-index-preflight.ts` is outside this card's files. carrier: this PR's review.\n- A row whose `user_id` is an empty string is not covered by the new key; the declared key covers such rows among themselves. No producer of one was found or looked for beyond the two modules.\n- `check-empty-changeset.mjs --correction-only` exits 1 here by design: this PR corrects no earlier changeset.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [ ] 3. No formatter ran; `pnpm lint` passes. (No formatter ran; lint is left to CI.)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (Not touched.)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English. (Except the maintainer summary.)\n- [ ] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01MonzH7yjxQYioXkJyAJxmt\n\n<!-- signed: repo:objectstack@os-yushun · os-yushun · session_01MonzH7yjxQYioXkJyAJxmt -->\n"
+}

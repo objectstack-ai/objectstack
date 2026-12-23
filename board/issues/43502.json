@@ -1,0 +1,34 @@
+{
+  "number": 43502,
+  "kind": "issue",
+  "title": "CI: the merge queue stops running Test Core and Test UI, and every push to main runs both (one-week trial)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "domain:devx",
+    "pm:dispatched",
+    "priority:p1",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-22T22:00:03Z",
+  "updated_at": "2026-12-22T23:46:12Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43502",
+  "body": "triage@hotlong · hotlong · session_01Q4EjjMnyLqJdzuktEmRPXH\n\nIf-never-done: nothing — kept: maintainer-directed — 「用fable 分析后立卡」\n\nFiling gate: ③ a direct order of the maintainer, 2026-12-22 · Source: maintainer\n\n## 维护者速读\n- 是什么：合并队列不再跑核心测试和界面测试。PR 上照跑，合入后 `main` 必须补跑。先试一周。\n- 为什么要改代码，只改 GitHub 设置不够：现在这两项已经不是必需检查，PR 自己的测试红着也能入队、合入，没有东西拦。改了代码以后，两项可以重新设为必需检查，PR 阶段恢复把关，队列里又不用等。\n- 好处：主要是安全和省机器。每组大约再快 3 到 5 分钟（推算），省下队列约一半的机器时间。\n- 风险：真错误会在合入后才在 `main` 上发现。所以 `main` 一红必须自动建卡，并且定了退回条件。\n- 要你做什么：合并时需要你批准；合入后请把 `Test Core` 和 `Test UI` 加回必需检查。\n\n## What we know\n- At 2026-12-22 21:37Z the maintainer took `Test Core` and `Test UI` out of the required checks, as a temporary step. It ended the ejections by false reds. It also leaves nothing that stops a pull request whose own two checks are red.\n- Of the week's merge-queue reds (2026-12-15 to 12-22), 83 were in these two jobs, and about 10 of them were real.\n- Measured on 58 groups of 2026-12-22: the checks still required are green after 25.4 min at the median; `Test Core` ends at 27.7 and `Test UI` at 26.1 (p90: 28.0, 40.3 and 35.6). The two are 55 % of the machine minutes of a group.\n- The wait for a machine grows with the load: 2.1 min at the median when few jobs run, 4.3 when many do. The 3 to 5 minutes a group would gain are an estimate from that.\n\n## Wanted\nRead in `.github/workflows/ci.yml` on 2026-12-22; check each before you edit.\n1. **Queue.** `test-plan`, `test`, `test-ui-plan` and `test-ui` are skipped on `merge_group`. All four: a skipped plan alone makes the matrix fall back to every shard.\n2. **The two aggregates still report success on the queue,** so that they can be required again. `Test UI` fails today when its shards are skipped for a reason it does not know: give it this one. `Test Core` appears to need no change.\n3. **`main` never borrows these two from the queue.** A push whose queue run was green skips them today (`queue-verdict`, `borrowed-verdict`; run 51178689064 is an example). After part 1 that would mean that nobody ran them. Take both out of the borrowing, and pin that in `scripts/ci/scheduled-full-run.mjs` (`MAIN_ONLY_JOBS`).\n4. **A red `Test Core` or `Test UI` on a push to `main` files a card.** `scheduled-full-run-card.yml` does this for the scheduled run only. Run the failed jobs once more first; a second red files the card, with the pull requests of that push and the failing file. Without this part, parts 1 to 3 do not merge.\n5. The comments at the head of `ci.yml` say the new rule.\n\n## Done when\n- A queue run has no `Test Core (k/14)` and no `Test UI (k/16)` job, and both aggregates are green.\n- A push to `main` whose queue run was green still runs the tests of both, for the packages it touches.\n- A forced red on a push files one card, and a red that passes the second time files none.\n- `check:shard-attestation`, `check:required-contexts`, `check:aggregator-roster` and the self-test of `scheduled-full-run.mjs` pass.\n- After the merge, a note here asks the maintainer to make the two checks required again.\n\n## The trial\nSeven days from the day both checks are required again. Only a red that fails twice counts.\n- **Keep it:** at most 2 real reds of `main` in the week, each fixed or reverted within 2 hours.\n- **Go back:** more than 2 real reds in one day, or one open for more than 2 hours.\n- A comment here at the end gives the count and the decision to take.\n\n⚠️ A flaky red on `main` holds back a release until it is run again: the release gate reads the newest finished run. #43497 and #43323 lower that rate.\n\nSize M. Tier H (`.github/workflows/**`). Related: #43374 (cancels dead groups), #43323, #36646.\n\n## Triage\nFiled and first touched by triage, 2026-12-22: `area:build` · `domain:devx` · Task · p1.\n"
+}

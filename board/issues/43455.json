@@ -1,0 +1,33 @@
+{
+  "number": 43455,
+  "kind": "issue",
+  "title": "Queue flake: install-local-purge-keeps-added-records.dogfood.test.ts reseeds, reinstalls and purges inside the default 5 s limit",
+  "state": "closed",
+  "state_reason": "not_planned",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "finding",
+    "lean-close"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T20:17:57Z",
+  "updated_at": "2026-12-22T20:28:44Z",
+  "closed_at": "2026-12-22T20:28:44Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43455",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmPnRFi5oVTJMNYfks1\n\nFiling gate: ① defect (a test that ejects unrelated pull requests from the merge queue) · Source: fleet · zone ost-UX4, landing PR #43305\nSuggested-grade: priority:p2 · Area: area:data · Domain: domain:server · size XS\nIf-never-done: contributor-visible — on a busy runner this test times out, and an unrelated pull request leaves the merge queue.\nWho benefits: everyone who lands a pull request through the queue.\nReader: the seat that takes server test flakes; first step: line 136 of `packages/qa/dogfood/test/install-local-purge-keeps-added-records.dogfood.test.ts`.\nDedupe: searched `install-local-purge-keeps-added-records` (issues and pull requests, open and closed). #43364 is about the product's count, not about the test's time. No card names this fault.\n\n## What happens\n`reach:` merge queue build 51153932015, Dogfood Regression Gate (4/4), 2026-12-22. \"the number offered for deletion is the number the clear deletes, and the added record stays\" failed with `Test timed out in 5000ms` after 5521 ms: 1 failed, 1230 passed. PR #43305, which was ejected by it, changes only list and grid files of the Console.\n\n## Cause (read in source)\nThe one case reseeds the sample data, adds a row, uninstalls, installs again and purges, through the real doors, with no timeout of its own. So it has the default 5 seconds for five slow calls. The file came with #43220, which merged on 2026-12-22.\n\n## Done when\n- The case has a limit that fits what it does on a loaded runner, or the slow setup moves to a hook with its own limit. No expectation is weakened.\n- The time of the case on a CI runner is read from a log and stated, so the limit is not a guess."
+}

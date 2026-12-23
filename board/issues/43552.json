@@ -1,0 +1,33 @@
+{
+  "number": 43552,
+  "kind": "pull_request",
+  "title": "fix(plugin-auth): Create User and Set Password explain a refused password in the administrator's language",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T23:44:26Z",
+  "updated_at": "2026-12-23T00:34:50Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43552",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9PrVmYUaTLqx5uGM4rHjau4)_\n\nFixes #43446\n\nClause-②: yes\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户看到什么：管理员在“用户”里创建用户或设置密码，密码被拒时，对话框用管理员自己的语言说明原因和怎么改；以前不管什么语言都是英文。\n- 为什么改：替在中文等界面下管理账号的管理员解决看不懂英文提示、不知道该换什么密码的问题。\n- 万一出错：只影响这两个对话框里的一句提示，不影响密码规则和账号数据，可以直接撤回。\n- 需要维护者做什么：无\n\n## What changes\n\n`POST /api/v1/auth/admin/create-user` and `POST /api/v1/auth/admin/set-user-password` add a `userMessage` in the request's language when they refuse the typed password. The Console already shows `userMessage` in place of `message`, so it needs no change.\n\n- Four refusals are worded, in the 11 languages the Console ships: the development default password, too few kinds of character, too short, and too long. The last two name the limit.\n- The card names the first and asks to check the second. The two length refusals sit in the same function and showed English in the same dialogs, so they are worded here too.\n- The default-password sentences are the ones the Console's password pages already show (`auth.login.errors.defaultPasswordChoice`).\n- `code`, `message`, `status` and `details` do not change.\n- The sentences live in a new file, `password-refusal-words.ts`, because `admin-user-endpoints.ts` is over 1,000 lines.\n\nThe language is the first one in `Accept-Language`. A request that names none, or one that is not written, is answered in English.\n\n## Why\n\nThe refusal asks the administrator to choose another password. In a Chinese console it was the one English sentence in the dialog, and it was the sentence that says what to do.\n\n## Tests\n\n- `password-refusal-words.test.ts`: on both doors, each of the four refusals in zh-CN with the rest of the answer pinned, in every shipped language (each has its own sentence and names the limit), and in English when no language or an unwritten one is named. Nothing is written in any case. An error that is not the policy's own keeps its message alone.\n- The complexity case throws better-auth's own `APIError`. The live run showed that its code sits on `body`; a first version that read `error.code` left that sentence out.\n- `plugin-auth`: the full suite passes in two shards (351 files, 7,414 passed, 10 skipped); `typecheck` exit 0.\n\n## Screenshots\n\nLight theme, showcase app started in production mode (`NODE_ENV=production`), Console from `ui/`, 1280 px and 390 px, zh-CN and en. Files are in the project folder `/mnt/project-files/card-43446/shots/`, named `LANGUAGE-WIDTH-CASE.png`.\n\n- Create User, default password: `*-create-default.png` (both widths)\n- Set Password, default password: `*-set-default.png` (both widths)\n- Create User, too short: `*-1280-create-short.png`\n- Set Password, too simple, with the complexity rule on: `*-1280-set-simple.png`\n\nOnly the sentence changes. It wraps inside the panel and the toast at both widths.\n\n## Acceptance notes\n\n- On a phone, the error toast of Create User covers the dialog's Confirm button until it closes. That is how the dialog and the toast are placed today, and this change does not touch it.\n- The complexity sentence asks for all four kinds of character, whatever number the deployment requires: the number is only in the English `message`, and a password that mixes all four always passes.\n- \"`password` is required\" stays English: both dialogs always send `generatePassword: true`, so an empty field generates a password and never meets it.\n- The import of users does not go through this function.\n\n## Verification\n\nFirst read `password-refusal-words.ts`, then `resolvePassword` in `admin-user-endpoints.ts`.\n\nTwo-minute check: start a server with `NODE_ENV=production`, switch the Console to 简体中文, open Setup → 用户 → 创建用户 and type the password `admin123`. The dialog says 「这是仅供开发使用的默认密码，本系统不接受。请设置其他密码。」.\n\n<details><summary>Local runs on head `21b1e06d`</summary>\n\n- `dispatch-gates --commands`: 80 derived, 75 exit 0.\n- `check-empty-changeset --correction-only` exits 1 because this PR corrects no existing changeset; the plain form exits 0.\n- NOT MEASURED locally, left to CI: `check:changeset-gate-self-tests`, `check:query-options-erasure` and `check-adr-0087-registration --self-test` (stopped at 500 s), `check:dual-build-cjs-loads` (needs a full build).\n- The full `plugin-auth` suite ran on `b7731f92`; the two commits after it change only the new test file and the changeset. The two affected test files (146 tests), `typecheck`, eslint on the changed files and the changeset gates were run again after them.\n\n</details>\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [ ] 3. No formatter ran; `pnpm lint` passes. (No formatter ran; eslint passes on the changed files, the full run is left to CI.)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (Not touched.)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English. (The four-line maintainer summary is in Chinese, as the fleet asks.)\n- [ ] The *Before Submitting* list in CONTRIBUTING.md is done. (The full runs are left to CI.)\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01ADHkmQqEwjSocvwoA1CdUB)_\n"
+}

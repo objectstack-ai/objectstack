@@ -1,0 +1,33 @@
+{
+  "number": 43610,
+  "kind": "pull_request",
+  "title": "docs(adr): ADR-0150 D3 notes what a closed write answers over a disabled package that hides a customization",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "pm:awaiting-merge",
+    "size/s",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-wangyibo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T00:36:48Z",
+  "updated_at": "2026-12-23T01:24:48Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43610",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-support-ai\"} -->\n_Requested by **Yibo Wang** · [project thread](https://claude.ai/code/project/chan_01BVUyyPie8gHwoPM18iABwB?thread=cmsg_01BVUyyPie8gHwoPM18iABwBFfkK6RocCg6Lo3nMdHaG4f)_\n\nFixes #42036\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n软件包停用后，如果它带的仪表盘、报表或邮件模板上还留着一份早先的旧式定制，系统现在会提示「先启用该软件包」。这个改动已在 #43381 合并，本 PR 只把它写进架构记录和两页文档。\n- 没有新决定：做法出自您 2026-11-26 在 #37499 上已经定过的规则，这里只回答当时留下的一个问题。\n- 只加文字，架构记录里原有的句子一句没改，不动代码；可以直接撤回。\n- 需要您做的：`docs/adr/` 由人来合并，请审核后合并。\n\n## What changes\n\nProse only, three files.\n\n- **ADR-0150 D3**: one note dated 2026-12-22, after the last one. The 2026-11-26 note left a question open: over a disabled base, should the ADR-0146 D11 refusal name the paired `.custom` package? Where a row or draft is stored for the name under no package, it should not, and since #43381 it does not. The note gives the answer, why the pair was wrong there, what does not move, and the scope. No existing line of the ADR changes.\n- **`metadata-api.mdx`**, `PATCH /packages/:id/disable`: the same for a caller, and what happens after the enable (the request is still refused, and the message then names the pair). The next sentence now says \"The `409` does not cover every type\", because \"the refusal\" had become ambiguous.\n- **`metadata-lifecycle.mdx`**, the ADR-0146 D11 paragraph: one clause for the same exception.\n\nScope in all three: `dashboard`, `report` and `email_template`. A `view` and a `translation` keep the old sentence until #42953 lands, and the ADR note says so.\n\n## Why\n\n#43381 changed the sentence. The ADR still called the question open, and both pages described the old answer without the exception.\n\n## Verification\n\n- `packages/objectql/src/disabled-holder-packageless-row-doors.test.ts`, which pins the behaviour described: 51 passed on `50ae1ce6`.\n- The claim that the write into the pair is unseen and then served in place of the hidden row was measured again on `50ae1ce6`, after #43381, with a throwaway in-process probe for an `email_template`. No pin holds it, and the note says so.\n- The 50 gates derived for these paths: all exit 0 on `7eaadb9c`. After the merge of `main` and the one-word docs edit, the seven link, anchor and authoring checks ran again: all exit 0.\n- Read in the code, not run: the kernel package's own sentence over a disabled package.\n\nNo changeset: nothing here is published (`skip-changeset`).\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01WGufzhuNRZRpXzNdc87inw\n\n<!-- signed: repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzhuNRZRpXzNdc87inw -->\n"
+}

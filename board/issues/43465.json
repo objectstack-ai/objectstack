@@ -1,0 +1,35 @@
+{
+  "number": 43465,
+  "kind": "issue",
+  "title": "Filter panel: the second bound of a date-time range runs past the panel at 1280 and is cut off at 390",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:ui",
+    "finding",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T20:40:39Z",
+  "updated_at": "2026-12-23T00:56:16Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43465",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmP1osixURZLyoyKFfT\n\nFiling gate: ① product defect (an input is cut off) · Source: fleet · dev report on card #43017, confirmed by L1 in comment 7966734192 on PR #43448\nSuggested-grade: priority:p2 · Area: area:ux · Domain: domain:ui\nIf-never-done: customer-visible — a person who filters a date-time column by a custom range sees the second bound run past the panel on a desktop, and cannot see all of it on a phone.\nWho benefits: people who filter lists by time.\nReader: the seat that takes `area:ux`; first step: `DateValues` in `ui/packages/plugin-list/src/conditions/FilterValuePanel.tsx`.\nDedupe: searched `FilterValuePanel datetime range` (is:issue, open and closed): no card on this. It is the same on main before PR #43448.\n\n## What happens\n`reach:` a list, the filter panel of a datetime field, a custom range. The two `datetime-local` inputs sit in one row. At 1280 the second one runs past the panel's edge, and at 390 it is cut off.\n\n## Done when\n- Both bounds can be read and edited in full at 1280 and at 390.\n- A date-only field's range looks as it does today.\n- Screenshots at both widths."
+}

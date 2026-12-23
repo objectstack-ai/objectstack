@@ -1,0 +1,37 @@
+{
+  "number": 43466,
+  "kind": "pull_request",
+  "title": "fix(platform-objects): the user page shows the fields a package adds to sys_user",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-wangyibo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T20:47:22Z",
+  "updated_at": "2026-12-23T01:43:14Z",
+  "closed_at": "2026-12-23T01:43:11Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T01:43:11Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43466",
+  "body": "Fixes #42792\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：软件包给「用户」加的字段，现在会显示在用户页的「详情」标签里，排在原有四个区后面的「其他」区，可以直接在页面上修改；没有软件包加字段时，用户页和今天一样。\n- 为什么做：属于「扩展用户和组织」专题的开发人员定制部分，按您选的「保留两页，只补上新字段」做；组织页已在上一个改动里做完，这是最后一个。\n- 出错会怎样：最多是管理员在用户页上多看到或少看到几个字段，不影响数据和权限；可以直接撤回。\n- 要你做什么：无\n\n## What changes\n\n- The Details tab of the user page gets `{ group: '*' }` (#43131) as the last section of its `record:details` block, after the four authored ones. An added field stands there under \"Other\".\n- `hideFields` now names every field `sys_user` has of its own that the four sections do not draw (20 today, 6 before). It is read off the object and off the sections, not listed by hand. A field the object gains later stays off the page until someone adds it to a section.\n- Both pages use one helper, `detailsWithAddedFields` in `packages/platform-objects/src/pages/own-fields.ts`. The organization page's metadata is unchanged.\n- Two comments are corrected: `recordPageSurface.ts` said the user page is kept until something else lands, and ruling 7954957871 keeps it for good; the organization page's header said it is drawn at every width, while a phone and the side preview draw the standard page.\n\n`sys_user` still declares no `fieldGroups`, and its edit form is untouched.\n\n## Why\n\nThe page names what it draws, so a field a package adds was in the database and in the edit form, but not on the page. Ruling 7954957871 keeps the page hand-written and adds the new fields to it.\n\n## Tests\n\n- New `sys-user-added-fields.test.ts`, 6 cases; `sys-user-details-tab.test.ts` updated. Checked that they can fail: with `hideFields` put back to its old hand list, 8 cases of the two pages go red; with the drawn fields left in `hideFields`, 4 go red.\n- `@objectstack/platform-objects`: 159 files, 3393 tests passed; `typecheck` exit 0.\n\n## Screenshots\n\nMeasured in a running app (`examples/app-starter`, 1440 x 1100, scale 2) with a package that adds four fields to `sys_user`: two without a placement, two placed in a group of the package's own. Every value was saved through the data API or on the page. Files are in the project's folder `/mnt/project-files/osw-platform-42792-user/`.\n\n| Case | Read on the page | File |\n|---|---|---|\n| Admin on another person's page, English and Chinese | the four added fields under Other / 其他, after Audit | `with-extension--admin-views-mia--en.png`, `--zh-CN.png` |\n| Admin on their own page | the same | `with-extension--admin-views-admin--en.png` |\n| Member on their own page, English and Chinese | the same | `with-extension--mia-views-mia--en.png`, `--zh-CN.png` |\n| Reader whose permission hides Badge number | the other three; the API answer has no `badge_no` either | `with-extension--ned-views-ned--en.png` |\n| Desk edited in place, by an admin and by the member | PATCH 200; the new value is there after a reload | `--editing.png`, `--saved.png` |\n| 390 px window, English and Chinese | the four fields under Other | `--phone.png`, `--phone-end.png` |\n| Side preview from the Users list, English and Chinese | the four fields under Other | `--preview.png` |\n| A user with no values in the added fields | no Other section; the closing line reads \"Reporting Line · Other · 2 empty sections · Expand\", and Expand shows the fields | `with-extension--admin-views-eve--en.png`, `--expanded.png` |\n| No package, new page against today's page | identical, pixel for pixel, in 8 pairs: admin on others and on their own page, member on their own, English and Chinese, 390 px | `no-extension--*.png`, `today-no-extension--*.png` |\n\n## Verification\n\nInstall a package that extends `sys_user` with one field and save a value for a person through the data API (PATCH on `/api/v1/data/sys_user/ID`). Open Setup, then Users, then that person: the field stands under Other in the Details tab. Double-click it to change it, and save. Remove the package and the page is as before.\n\n## Acceptance notes\n\n- **A group of the package's own does not apply on `sys_user`.** The object declares no field groups, so the registry leaves such a placement out and logs it at startup: the fields show under Other with the rest. Writing `fieldGroups` in the extension is refused at build time. The organization page does draw such a group.\n- **Fields other platform packages add.** None exists today. The served object on two running apps (the starter, 43 plugins, and the showcase, 58 plugins) has 31 fields: the 30 the page draws or hides, and `__search`, the search column the registry adds with `hidden: true`, which the renderer never draws. Only two platform packages extend an object at all, and neither extends `sys_user`. If one does later, that field would show on every deployment; the helper's comment says so.\n- Not measured here: `check:dts-closure` and `check:dual-build-cjs-loads` (they need every package built with its declarations), `check:type-check-debt`, the `ui` script suite and the checkers' own self-tests. They are left to CI.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic. (not touched)\n- [x] 2. Every name I added uses the casing for its kind.\n- [ ] 3. No formatter ran; `pnpm lint` passes. (eslint run on the changed files only)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (not touched)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English, except the maintainer summary.\n- [ ] The *Before Submitting* list in CONTRIBUTING.md is done. (full suites are left to CI)\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01WGufzgYToFfWhJko5d9J8R\n\n<!-- signed: repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzgYToFfWhJko5d9J8R -->\n"
+}

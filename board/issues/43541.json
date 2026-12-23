@@ -1,0 +1,34 @@
+{
+  "number": 43541,
+  "kind": "pull_request",
+  "title": "fix(auth): organization rules are judged on the whole organization; a directory deactivation ends every API key",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "security",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T22:57:18Z",
+  "updated_at": "2026-12-23T01:36:03Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43541",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjsPASW1hK9rMscULmz22n6bm)_\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- **用户能看到什么变化**：组织再大，负责人退出或卸任、待处理邀请上限、团队相关规则都按全部成员、邀请和团队来判断；公司目录停用一个人时，这个人的 API 密钥全部作废。\n- **为什么做**：账号和组织的规则对任何规模的组织都应当一致生效。\n- **出错会怎样**：影响的是组织成员管理和目录停用这两处；没有数据结构变化，可以直接撤回。\n- **要你做什么**：无。\n\n## What changes\n\n- **Organization rules read the whole organization.** The owner rules (an owner may leave or step down while another owner remains, the only owner may not), the pending-invitation limit and the team rules are judged on all of the organization's rows. The rule the adapter already held for sign-in providers now covers the organization plugin's own models. Each is one read, and no model outside that list changes.\n- **A directory deactivation ends every API key the user holds.** The revocation walks the user's keys by id, a page at a time, with the walk the forced password reset already uses. What it writes on each key, and which keys keep the reason they carry, are unchanged.\n\n## Tests\n\nEach new case was red without the change and is green with it, except the control.\n\n- `invitation-limit.test.ts`: a larger limit is held at the invitation door.\n- `remove-member-permission-guard.test.ts`: in a large organization an owner may leave or step down while another owner remains. Control: the only owner may do neither, before and after.\n- `scim-deactivation-reconcile-user.test.ts`: `active: false` over SCIM revokes every key the user holds.\n- `objectql-adapter.test.ts`: the organization models are read whole in one read, and an explicit limit is still honoured. The sign-in provider case now pins the one-read limit.\n\n## Acceptance notes\n\n- `/organization/list` keeps its pinned number of database rounds (`auth-prelude-query-count.pin.test.ts`).\n- The invitation, team and team-member lists now answer every row, because they go through the same read.\n- The internal option `maxRowScan` of the key revocation became `pageSize`; it is not exported from the package and nothing passed it.\n\n## Verification\n\nRead first: `readWholeSetWhenUnbounded` in `packages/plugins/plugin-auth/src/objectql-adapter.ts`, then `revokeDirectoryDeactivatedApiKeys` in `scim-deactivation-key-revocation.ts`.\n\nTwo-minute check, expected all green: `pnpm --filter @objectstack/plugin-auth exec vitest run src/invitation-limit.test.ts src/remove-member-permission-guard.test.ts`\n\n- `@objectstack/plugin-auth`: the whole suite passed (349 files, 7,390 tests, 10 skipped) at 7f1c39a0; after a test-only import and the merge of `main`, the seven related files passed again (377 tests), and `typecheck`.\n- Derived gates: 79. 74 exit 0. `check-empty-changeset --correction-only` exits 1 because it does not apply: this PR adds a changeset. NOT MEASURED locally, CI runs them: `check:dual-build-cjs-loads` (needs every package built), `check-plugin-teardown-shape --self-test` (needs a commit this clone lacks), `check:type-check-debt` and `check:changeset-gate-self-tests` (over the local time limit).\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [ ] 3. No formatter ran; `pnpm lint` passes. (No formatter ran; the full lint is left to CI.)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request. (No issue: work assigned directly.)\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: not touched.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English, but for the maintainer summary.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcRkX4kHuCoZXeHYpfy\n\n<!-- signed: security@sunhaolin · sunhaolin · session_017xRBcRkX4kHuCoZXeHYpfy -->\n"
+}

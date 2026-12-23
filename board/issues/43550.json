@@ -1,0 +1,33 @@
+{
+  "number": 43550,
+  "kind": "issue",
+  "title": "Pin a non-object pair draft on the three draft doors, and say which holders ADR-0048 means",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "domain:server",
+    "pm:dispatched",
+    "priority:p3"
+  ],
+  "assignees": [
+    "zhuangjianguo"
+  ],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-22T23:21:31Z",
+  "updated_at": "2026-12-23T01:51:13Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43550",
+  "body": "repo:objectstack@zhuangjianguo · zhuangjianguo · session_01Lft5DmyD4KpaTzSTGLtK5U\n\nFiling gate: ② QA finding with a named location · Source: contract review records on PR #43357 (#43149): the record at `fc271d8a` (S1, N1, N2) and the delta at `6ffeabc9` (N3) · Parent: objectstack-ai/cloud#5023\nDedupe: searched open issues for `pair draft non-object withheldByDisable`, `ADR-0048 holder`: none. #43328 and #43184 are about the write doors; this card is about the read doors' pins and the ADR text.\nIf-never-done: the ADR-0048 rule for a pair's lone draft of a non-`object` type is held only by reading. A change to `withheldByDisable`'s pair arm could serve that draft and no test would turn red.\n\n## Reach\nreach: by the #43149 reviews and the authoring subagent's scratch probes on origin/main `1ed43a22` (not committed).\n- `packages/metadata-protocol/src/protocol-meta-item-face.ts#withheldByDisable`, the `isHoldersPairRow` / `disabledOnlyHolderOf` arm. For a type outside `PACKAGE_SCOPED_READ_TYPES` other than `object` and `package`, a draft in the enabled `.custom` pair of a disabled base, where every registry holder of the name is disabled, answers: strict read `404 NO_DRAFT`, the preview serves no draft, the layer returns `null`. Probed on `view`, `doc`, `job` (real registry) and `action`, `position`, `translation` (protocol double).\n- The pins today: `protocol.packageless-save-address.test.ts` and `packages/rest/src/meta-disabled-package-doors.test.ts` pin the pair only for `object`.\n- `docs/adr/0048-cross-package-metadata-collision.md`, status line, #42670 amendment:\n  - N3: \"every holder of the name\" means the registry's holders, a package that ships the name or has published it (`packageScopedHoldersOf`). Read as draft holders, it mispredicts one state: a base that holds only a draft of the name, where the pair's draft is served.\n  - N1: the amendment does not state that a package-unbound draft of a name that only disabled packages hold is also withheld, except for `object`. ADR-0150's disable note already covers this.\n  - N2: the general clause names no type class.\n\n## What\n1. Pin the non-`object` pair cells on the three draft doors over the real registry in `packages/rest/src/meta-disabled-package-doors.test.ts`, for `view` and one more type:\n   - the pair's lone draft where every holder is disabled: `NO_DRAFT`;\n   - beside an enabled package's draft: `409` naming both;\n   - where two enabled packages also ship the name: served.\n2. Tighten the ADR-0048 wording for N1–N3 in the same status-line note. Under dispatch-gates, docs/adr text is authored at tier.\n\n## Done when\nThe pins are green on all three doors, and the ADR sentence names the registry's holders. The ADR checks pass."
+}

@@ -1,0 +1,36 @@
+{
+  "number": 43506,
+  "kind": "pull_request",
+  "title": "fix(plugin-sharing,knowledge-turso)!: a share link's password is a non-empty string, and the knowledge store's URL holds an address alone",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "needs:dogfood-battery",
+    "pm:awaiting-merge",
+    "security",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T22:05:26Z",
+  "updated_at": "2026-12-23T00:52:56Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43506",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjsHKnXH9udC4apN7NA45A7WE)_\n\nClause-②: no (narrowing)\nMetadata-protocol: none\nSkills-docs: updated here\n\n## 维护者速读\n\n- 用户能看到什么变化:创建分享链接时,如果带了密码,密码必须是非空文字,否则创建失败并说明原因;知识库设置里的“连接 URL”只填地址,令牌填在旁边的“Auth Token”里,写在 URL 里会保存失败并提示该填哪里。\n- 为什么做:守住两条规则,要了密码就一定有密码,凭据只放在专门的字段里;属于安全席的低危加固。\n- 出错会怎样:控制台的分享窗口不受影响;以前保存过的连接 URL 照常可用,启动时提示一次重新保存;用环境变量写了带令牌的 URL 时,知识库会停用并说明原因;可以直接撤回。\n- 要你做什么:契约复审通过后,请在 GitHub 上批准这个 PR,由席位合并。\n\n## What changes\n\n- **Share links** (`share-link-service.ts`). A `password` sent to the create door is a non-empty string. Anything else is refused `400 VALIDATION_FAILED` before the record is read, and no link is stored. Absent or `null` still asks for a link without one. The rule is in the service, so both HTTP doors and in-process callers share it.\n- **The knowledge store's URL** (`knowledge-turso`). `turso_url` declares a `pattern`: an address with no userinfo, no fragment, and no query parameter but `tls` and `cache`. libSQL refuses a fragment and every other parameter itself, apart from the token, which has a field of its own. \"Test connection\" judges the same rule before it repeats a URL. The field's help says so in the eleven locales.\n- **An `OS_KNOWLEDGE_TURSO_URL` override** outside the rule is not in force, as for any setting with a `pattern`. The store then answers `SERVICE_UNAVAILABLE` and says why, instead of opening the default file.\n- **A URL saved earlier** still opens, with one warning at boot that asks for both fields to be saved again.\n- **Settings service**. The log line for an override that does not match its `pattern` gives the value's length, as the format rule's line already does, and not the value.\n\nRead first: `TURSO_URL_PATTERN` in `packages/plugins/knowledge-turso/src/settings-contribution.ts`, then `readStoreSettings` in its `plugin.ts`. The risk is a working address the pattern refuses; one test lists the accepted forms.\n\n## Tests\n\n- `share-link-password.test.ts`: 3 new cases on a real engine, at the route and at the service. 2 were red before the change; the third holds the accepted values.\n- `settings-contribution.test.ts`: 4 new cases on a real kernel, over the settings routes: a save, the accepted addresses, \"Test connection\", and the override. 3 were red before the change.\n- `plugin.test.ts`: 1 new case for a URL saved earlier.\n- `settings-env-pattern.test.ts`: one existing assertion follows the log line.\n- Whole suites: `@objectstack/plugin-sharing` 2,060 passed, `@objectstack/knowledge-turso` 358 passed, `@objectstack/service-settings` 1,770 passed. The three typechecks and eslint on the changed files exit 0.\n\n## Acceptance notes\n\n- Both rules refuse input that was accepted before, so this is declared a narrowing and the dogfood battery is owed on the landing head.\n- A share link's password made only of spaces is still accepted: it is a non-empty string, and it protects the link.\n\n## Verification\n\n`pnpm --filter @objectstack/knowledge-turso exec vitest run src/__tests__/settings-contribution.test.ts` should print every case passed.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [ ] 3. No formatter ran; `pnpm lint` passes. (No formatter ran; the full lint is left to CI.)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request. (No issue: work assigned directly.)\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (Not touched.)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English. (The maintainer summary is in Chinese, as this repository asks.)\n- [ ] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcVaFJTKjok9MyKTikX\n\n<!-- signed: security@sunhaolin · sunhaolin · session_017xRBcVaFJTKjok9MyKTikX -->\n"
+}

@@ -1,0 +1,32 @@
+{
+  "number": 43577,
+  "kind": "issue",
+  "title": "A dataset created from inside a dashboard card is not bound to that card",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "bug",
+    "domain:ui",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T00:11:29Z",
+  "updated_at": "2026-12-23T01:19:19Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43577",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nFiling gate: ① (named landing: `ui/packages/app-shell/src/views/metadata-admin/inspectors/DashboardWidgetInspector.tsx` and its host `ui/packages/app-shell/src/views/DashboardInPageEditor.tsx`; reach: Studio, measured by hand) · Source: fleet\nGrade (proposed): area:build · Bug → priority:p2\nIf-never-done: annoyance — a repeated manual step on every inline create\n\n_Measured in the browser on 2026-12-22, local build of `main` 95d9711108, Chinese interface, a package made for the test. A landing that states a mechanism was read in the code (`origin/main` 0302694258); one that does not is where the claimer starts reading._\n\n## What happens\n\n- Dashboard design mode, add a card, Data source, \"New dataset\", fill the form, create. The dataset is created.\n- The card still has no data source, and the selection falls back to the dashboard overview, so the author has to find the card and pick the new dataset by hand.\n\n## Expected\n\nThe new dataset is bound to the card it was created from, and the card stays selected.\n\n## Fix direction\n\nReturn the created name to the picker that opened the dialog and keep the selection across the metadata refresh.\n\n## Re-check\n\nCreate a dataset from a card: the card shows its data at once.\n\nSize: S.\nBusiness reason: the first chart is where a new author meets this.\nReader: the seat that takes area:build cards (first act: the Re-check on current `main`).\nDedupe: searched (REST search, is:issue, open and closed) `dashboard widget inline create dataset not bound selection lost`: 33 hits, first five titles read, none covers this. The full Studio walk-through was also searched as a set on 2026-12-22.\n\n**Dedupe words:** inline new dataset not selected, dashboard card selection lost after create"
+}

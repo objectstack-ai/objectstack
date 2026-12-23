@@ -1,0 +1,32 @@
+{
+  "number": 43589,
+  "kind": "issue",
+  "title": "\"Revert to last publish\" promises to undo every change, but keeps the ones that were saved live",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "bug",
+    "domain:ui",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T00:16:04Z",
+  "updated_at": "2026-12-23T01:21:48Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43589",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nFiling gate: ① (named landing: `ui/packages/app-shell` package publish page dialog text for `packageActions.tsx#revertPackage` (`POST /packages/:id/revert` drops the drafts); reach: Studio, measured by hand) · Source: fleet\nGrade (proposed): area:package · Bug → priority:p2\nIf-never-done: wrong-data — the dialog reports an undo that did not happen\n\n_Measured in the browser on 2026-12-22, local build of `main` 95d9711108, Chinese interface, a package made for the test. A landing that states a mechanism was read in the code (`origin/main` 0302694258); one that does not is where the claimer starts reading._\n\n## What happens\n\n- The dialog says all changes since the last publish are discarded and the package returns to the version last published.\n- Objects, flows, views, pages and docs save live at once. After the revert those changes are all still there; only unpublished drafts are gone.\n- The publish history on the same page has the same gap: it calls itself every publish of the package and lists only \"Publish all\" batches, so after live edits it reads \"no change since the last publish\".\n\n## Expected\n\nThe dialog says what happens: how many drafts are discarded, and that content already live stays.\n\n## Fix direction\n\nCorrect both texts from what the endpoint does. A real return to a published version is a separate Feature.\n\n## Re-check\n\nChange a doc (live) and leave a draft, open the dialog: it names the draft and says the live change stays.\n\nSize: S.\nBusiness reason: an administrator believes a bad change was undone while users still see it.\nReader: the seat that takes area:package cards (first act: the Re-check on current `main`).\nDedupe: searched (REST search, is:issue, open and closed) `package revert last published live changes kept dialog`: 61 hits, first five titles read, none covers this. The full Studio walk-through was also searched as a set on 2026-12-22.\n\n**Dedupe words:** revert to last publish dialog, package revert drafts only, publish history live saves"
+}

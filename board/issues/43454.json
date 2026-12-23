@@ -1,0 +1,33 @@
+{
+  "number": 43454,
+  "kind": "pull_request",
+  "title": "fix(runtime): the start-up log names a stored form that cannot be read",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-wangyibo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T20:12:34Z",
+  "updated_at": "2026-12-22T23:07:55Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43454",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-support-ai\"} -->\n_Requested by **Yibo Wang** · [project thread](https://claude.ai/code/project/chan_01BVUyyPie8gHwoPM18iABwB?thread=cmsg_01BVUyyPie8gHwoPM18iABwB1iGZL42559FWomXrK65dPo)_\n\nPart of #42852\n\nRow 1 only. The card stays open for its other rows.\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:运维人员启动服务时,如果数据库里有一份读不出来的旧表单,启动日志会直接说明是哪一份、哪个公开链接被关、怎么修;以前要等有人打开公开表单才会出现这条提示。\n- 为什么做:架构决定里写明启动时要说一次,升级验收发现实际没有说,运维人员不知道有链接被关了。\n- 出错会怎样:最坏是启动日志多一行或少一行;不影响启动,也不改数据,可以直接撤回。\n- 要你做什么:无\n\n## What changes\n\nADR-0159 D6 rule 7: \"every public link it names is treated as withdrawn, and the boot says so once at `error`, naming the row and the ceremony of D7.\" The line existed, but its only caller was the public form door, so nothing was said until somebody opened a public form.\n\n`FormTypeSwitchBootGuardPlugin` (`packages/runtime/src/form-type-switch-boot-guard.ts`) now calls the same reader, `protocol.getUnreadableFormBodies()`, at `kernel:bootstrapped`.\n\n- **No second copy of the text.** The reader writes its own line, at error level, once per row and process. A later form request does not repeat it.\n- **Why `kernel:bootstrapped`.** The line names the way out by whether the row's package accepts saves. Packages can still register in a `kernel:ready` handler (a locally installed package's rehydrate does), so the answer is final only after those. The server opens its port later, at `kernel:listening`.\n- **Why inside the guard plugin.** `os serve`, and so `os start` and `os dev`, already mount it, and no other command does. A host that composes its own kernel changes nothing. A kernel with no `protocol` service, or whose protocol does not offer the reader, says nothing.\n- **It decides nothing.** The refusal still reads only the switch record. A read that fails is one warning, and the server starts.\n\nRiskiest hunk: `reportUnreadableForms` in that file.\n\n## Why\n\nAn operator whose database holds such a row has a closed public link and, until now, no message about it at start-up.\n\n## Tests\n\nNew file `form-type-switch-boot-unreadable-42852.test.ts`, 5 cases on a real kernel over SQLite: said once with the row, the link and the command, after the last `kernel:ready` handler and before `kernel:listening`, and not repeated by a form request; nothing with no stored form or a readable one; nothing on a new database; a failing read is one warning and the server starts; a protocol without the reader starts.\n\n| Change taken out | Result |\n|---|---|\n| the new hook | 2 failed, 3 passed |\n| the hook at `kernel:ready` instead | 3 failed, 2 passed |\n| the failing read no longer caught | 1 failed, 4 passed |\n| the check that the protocol offers the reader | 1 failed, 4 passed |\n\n`packages/runtime`: the boot guard, app plugin and standalone stack files, 695 tests in 51 files, pass. `typecheck` exits 0.\n\nReal server on the showcase, with the row of QA record #42819, counting the line in the log:\n\n| Run | Before | After |\n|---|---|---|\n| `os start`, no request made | 0 | 1 |\n| `os start`, after form requests | 1 | 1 |\n| `os dev`, no request made | not run | 1 |\n| `os start`, new database, first and second start | not run | 0 and 0 |\n\n## Acceptance notes\n\n- QA record #42819 also says that 19.0.0's line named steps for an 18.x server. On `main` it no longer does. I followed the printed steps on this branch's server: the save answers 200, the delete answers 200, and the public link opens again.\n- One gap in that text, not changed here because it lives in `packages/metadata-protocol`: where the installed app itself ships a form of the row's name (the QA row does this), the save into any other package answers 403 `NOT_OVERRIDABLE`, which names the app's `.custom` package. Nothing is lost, since the text says to delete only after the save is accepted.\n- The QA item `cli.stored-forms-census-and-precheck` already describes this start-up line, so it needs no edit. No docs page says when the line appears.\n- The whole `packages/runtime` suite is left to CI.\n\n## Verification\n\nStart the showcase once on a new SQLite file and stop it. Insert the `sys_metadata` row of #42819 (section \"cli.stored-forms-census-and-precheck · a2\"), then run `os start` again. Expected: before \"Server is ready\", one line that names `showcase_inquiry.feedback`, `/forms/qa-fb` and `os migrate stored-forms`.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; eslint passes on the touched files, and the full `pnpm lint` is left to CI.\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` is not touched.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English, except the maintainer summary the repository asks for.\n- [ ] The *Before Submitting* list in CONTRIBUTING.md is done. Open: the full `pnpm lint` and the full test run are CI's.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01WGufzf4RJNY3FszGBKdJSZ\n"
+}

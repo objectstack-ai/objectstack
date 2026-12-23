@@ -1,0 +1,33 @@
+{
+  "number": 43444,
+  "kind": "issue",
+  "title": "Queue flake: expressionUser.activeOrganization-42330.test.tsx reads the signed-in user before its own effect has stored it",
+  "state": "closed",
+  "state_reason": "not_planned",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "finding",
+    "lean-close"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T19:58:46Z",
+  "updated_at": "2026-12-22T21:44:04Z",
+  "closed_at": "2026-12-22T21:44:04Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43444",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmPnRFi5oVTJMNYfks1\n\nFiling gate: ① defect (a test that ejects unrelated pull requests from the merge queue) · Source: fleet · zone ost-UX4, landing PR #43254\nSuggested-grade: priority:p2 · Area: area:ux · Domain: domain:ui · size XS\nIf-never-done: contributor-visible — an unrelated pull request leaves the merge queue, and every pull request behind it is built again.\nWho benefits: everyone who lands a pull request through the queue.\nReader: the seat that takes `area:ux`; first step: the case \"answers as the server does for the active organization, and follows a switch\" in `ui/packages/app-shell/src/providers/expressionUser.activeOrganization-42330.test.tsx`.\nDedupe: searched `expressionUser.activeOrganization-42330` (issues and pull requests, open and closed). No card names this fault.\n\n## What happens\n`reach:` merge queue build 51149378212, Test UI (6/16), 2026-12-22. PR #43254 was ejected. One case of 3567 failed, on the `DocsPortalShell` mount: `expected { id: 'u1', name: 'Ada', … } to be null`, at line 252. PR #43254 changes neither this test, nor the auth provider, nor the documentation portal.\n\n## Cause (read in source, not reproduced)\nThe case takes `const person = auth.user` right after the probe shows the first organization's answers. `auth` is filled by a `React.useEffect` in the test's `AuthHandle`, which can run after the commit that the probe's text comes from. The wait then ends one step too early and `person` is still the `null` of the signed-out render. The later comparison with the real user fails. The probe cannot show those answers without a signed-in user, so the product had the user and only the test's copy was old.\n\nThe next case in the file already waits for `auth.user?.id` before it goes on.\n\n## Done when\n- The case waits until the test's own copy holds the signed-in user before it takes `person`. The check that a switch keeps the same user object stays as strict as it is.\n- The fix is shown to matter by delaying that effect: the old case fails, the new one passes."
+}

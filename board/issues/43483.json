@@ -1,0 +1,33 @@
+{
+  "number": 43483,
+  "kind": "pull_request",
+  "title": "fix(service-settings): a stored row of a platform-managed key is no longer in force on a hosted environment",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "zhuangjianguo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T21:43:34Z",
+  "updated_at": "2026-12-22T22:09:07Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43483",
+  "body": "Fixes #41149\n\n## 维护者速读\n\n- 托管环境里,管理员在平台接管之前存下的 AI 和文件存储设置不再生效,一律用平台的值。旧数据不删除。\n- 仍在用自己 AI 服务的环境,升级后会改用平台的模型和 AI 额度。有多少这样的环境没有统计过。\n- 私有部署不受影响。改动可以直接撤回,撤回后旧设置恢复生效。\n- 无\n\n## What changes\n\nOn a cloud-managed process (`OS_CLOUD_MANAGED=1`), settings resolution leaves out a stored row that names a key in `CLOUD_MANAGED_HIDDEN_SETTINGS`: all of `storage`, and the provider, model, credential, generation and embedder keys of `ai`. Such a key answers from its `OS_*` variable, else its default.\n\n- `cloud-managed-settings.ts`: new `rowsInForce(namespace, rows)`, on the same table every hosted door reads.\n- `settings-service.ts`: `loadRowSets` applies it over both stores. `get`, `getWithRow`, `getMany` and `getNamespace` all load through it.\n- Two doc pages (`settings-service.mdx`, `config-resolution.mdx`) say so.\n\nNothing is deleted. A self-hosted process is unchanged, and a hosted environment keeps its stored values of the `ai` keys it still serves. `sys_audit_log` is not touched.\n\n## Why\n\nThe maintainer chose 「在代码里忽略旧设置」 on a decision card, 2026-12-22. The reading behind it is comment 7965210918 on the card: a row saved before the platform managed the key still outranked the platform's value, and no administrator could see or clear it.\n\n## Verification\n\n- New `cloud-managed-stored-rows.pin.test.ts`: every resolution entry, over the engine and the in-memory store, hosted and self-hosted.\n- `@objectstack/service-settings`: 1,780 tests pass, `tsc --noEmit` and eslint on the touched files are clean. With the filter switched off, 8 hosted cases fail and the self-hosted controls pass.\n- On a hosted tenant kernel (cloud `af20f96d` at pin `c2033b35`, this branch's `service-settings` build loaded in place of the pinned one), the probe behind the reading was run again. With an own OpenAI provider stored, the adapter is the platform's gateway model and the stored address gets no request. A stored gateway model, the three stored storage limits, the path style and a stored endpoint are no longer in force. The rows are still in the table.\n- 83 path-matched repo gates pass locally. Not judged locally: four that ran past 150 s, `check:skill-examples` (needs a build this tree lacks) and the CI-only ones; CI is their reference.\n\nClause-②: no\nMetadata-protocol: none\n\n## Acceptance notes\n\n- **An in-process reset of `ai` changed.** It clears only keys whose stored row is in force. On a hosted process with an old hidden row it used to be refused; it now clears the served keys and leaves the hidden row. A write or clear that names a hidden key is still refused, and the HTTP reset is still refused. Three cases in `cloud-managed-write-entry.pin.test.ts` pinned the old answer and were updated.\n- The claim names the two source files; this PR also edits the two doc pages above, whose text the change would have made false.\n- NOT MEASURED: how many hosted environments hold such a row. The card has a read-only query for an operator, best run before the production deploy that carries this.\n- cloud gets this with its next objectstack pin move; no cloud code changes.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Lft5DinV3wHc5TkJ37vtAD\n\n<!-- signed: repo:cloud@zhuangjianguo · zhuangjianguo · session_01Lft5DinV3wHc5TkJ37vtAD -->\n"
+}

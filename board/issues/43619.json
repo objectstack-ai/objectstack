@@ -1,0 +1,33 @@
+{
+  "number": 43619,
+  "kind": "pull_request",
+  "title": "fix(plugin-form): saving only the lines of a record leaves its header as stored",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T01:10:43Z",
+  "updated_at": "2026-12-23T01:37:56Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43619",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi91Ku5ATykQqPL5iU3mKpSr8)_\n\nFixes #43205\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：在发票这类「带明细」的编辑页里只改一行明细再保存，别人刚改好的税率等主表内容不会再被改回旧值，也不会再弹出多余的「保存冲突」。\n- 为什么做：以前只改明细，保存时也会把打开页面那一刻的整张主表一起写回去，别人的修改被悄悄盖掉，属于数据写错。\n- 出错会怎样：真的改了主表、而别人也改过时，仍然会弹「保存冲突」让用户选择；即使这次改动有问题，影响也只在带明细的编辑页的保存。\n- 要你做什么：不需要做决定，审核通过后按正常流程合并。\n\n## What changes\n\nAn edit save of a record with lines already compared the header with the record it read. When nothing differed, that comparison returned the whole payload, and the batch wrote it.\n\n- The header operation carries only the fields the user changed, plus a `totalField` total when it differs from the stored one. With neither, the batch has no header operation.\n- A save with nothing to write sends no request and closes as a successful save.\n- When only lines were written, the header's readers are told to refresh, because the server may have moved a roll-up.\n- The saved record handed to `onSuccess` is the header. Where a closing header write goes last in the batch, it used to be the first line's result.\n- A header that did change still carries the version the form read (#42975), so a stale one still opens the Save conflict dialog. Overwrite then writes the changed fields alone.\n\n`buildMasterDetailEditBatch` accepts `null` header data for \"no header operation\". Its other callers pass an object and behave as before. The single-record form keeps its behaviour. No export of the package index changed.\n\n## Why\n\nSee the card: a person who saves one line puts back the header another person had just corrected.\n\n## Tests\n\n- `MasterDetailForm.editBaselineAdvance.test.tsx`, new block: the tax rate stays 9 after a line-only save; a stale header change opens the dialog; a moved roll-up writes the total and nothing else; an unchanged roll-up writes no header; header readers are notified.\n- New `masterDetailHeader.test.ts`, and one case in `masterDetailTx.test.ts`.\n- Seven existing test files counted on the header operation that a line-only save no longer sends, and were adapted to its absence.\n\n## Verification\n\n- With the three changed source files put back to `main`, 8 of the 15 tests in `MasterDetailForm.editBaselineAdvance.test.tsx` fail, the tax-rate sequence among them. With the fix they pass.\n- Real app (showcase, invoice INV-1004): session A opens Edit, session B sets the tax rate from 5 to 9, A changes one quantity and saves.\n  - On `main`, 2 of 2 runs: the batch carries the whole header with tax rate 5, answers 409, and after Overwrite the stored tax rate is 5.\n  - With this change, 5 of 5 completed runs (one more run gave no result right after a dev-server restart): the batch carries the line alone, answers 200, no dialog, the stored tax rate is 9 and the server roll-up follows the line.\n  - Header control, 2 runs with this change: B sets the tax rate to 9, A changes only the name. The save answers 409 and opens the dialog; Overwrite sends the name alone, and the tax rate stays 9.\n- Related plugin-form tests (69 files) and the package type check (sources and tests) pass locally. The rest of the package's tests run in CI.\n- Gates: 40 derived from the diff, 36 run here. 35 exit 0. `check-empty-changeset --correction-only` exits 1, which is its \"this is not a correction-only change\" answer; the workflow reads it as a condition, and the plain form of the same check passes. Four slow ones are left to CI: `check-comment-mask-corpus`, `check:changeset-gate-self-tests`, `check:query-options-erasure` and the self-test of `check-adr-0087-registration`.\n- Screenshots: none owed. No component draws anything differently; the change is in what the save sends.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic. (`packages/spec` is not touched.)\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; ESLint on the changed files reports 0 errors. The whole-repository `pnpm lint` is left to CI.\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: not touched.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English. (The four lines for the maintainer are in Chinese, as the fleet's rules ask.)\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01ADHkmNpsJoQd3BFDyyRh7d)_\n"
+}

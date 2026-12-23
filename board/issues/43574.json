@@ -1,0 +1,34 @@
+{
+  "number": 43574,
+  "kind": "issue",
+  "title": "Export the sample-row purge guard from `@objectstack/cloud-connection`, so the hosted purge can use the same rule",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "domain:server",
+    "enhancement",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "zhuangjianguo"
+  ],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-23T00:09:57Z",
+  "updated_at": "2026-12-23T01:19:37Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43574",
+  "body": "repo:cloud@zhuangjianguo · zhuangjianguo · session_01Lft5DmR2nyMYd6pAFo1mLP\n\nFiling gate: ① (named landing: `purgeSeedRows` in `packages/cloud-connection/src/marketplace-install-local-purge.ts`, and the package entry `packages/cloud-connection/src/index.ts`; reach: the hosted `purge_sample_data` action, objectstack-ai/cloud#6135)\nGrade (proposed): area:package · domain:server · priority:p2, as cloud#6135, which it blocks · size S\nIf-never-done: wrong-data on any composition where the control plane holds an environment kernel. The hosted purge can only stay unsafe or copy the rule.\n\n## Problem\n\nPR #43220 made the install-local purge keep a sample row whose delete would cascade to a record the seed did not create. The rule is `seedRowsToKeep` and `recordsDeletedWith` in `marketplace-install-local-purge-guard.ts`. Neither is exported from the package entry, and the package has one export path (`.`). Read at `5f34098f`; `origin/main` `56bcb719` has no change in this package since.\n\ncloud's `purgeSampleDataRows` deletes the ids a stored manifest declares, through the environment's engine, with no guard. It cannot call `purgeSeedRows`: that finds rows by the seed's external key, while the hosted purge already holds ids.\n\n## Change\n\nSplit the second half of `purgeSeedRows` (judge, re-check before each delete, delete in reverse order, count) into one exported function, and have `purgeSeedRows` call it after `matchSeedRows`:\n\n```ts\nexport async function deleteSampleRows(input: {\n    engine: Pick<IObjectQLEngine, 'find' | 'delete'> & SeedRowGuardEngine;\n    /** The package's sample rows, by registered object name, parents first. */\n    rows: readonly RowRef[];\n    warn: (message: string) => void;\n}): Promise<SamplePurgeOutcome>; // { deleted, skipped, errors, kept? }\n```\n\nExport it from the package entry with the types `RowRef`, `SeedRowGuardEngine`, `SamplePurgeOutcome` and `KeptSampleRows`.\n\nWhy this and not `seedRowsToKeep` alone: the purge asks again just before each delete, because somebody may add a record while it runs. A caller given only the first half would have to copy that loop.\n\nTwo points the hosted caller needs:\n- A row that no longer exists is `skipped`, not `errors`. The engine throws `RECORD_NOT_FOUND` for it. `purgeSeedRows` rarely meets this, since it has just read its rows; the hosted caller meets it for every sample row a person already deleted.\n- An object name the engine resolves to another registered name must match its own rows. `inspectCascadeDelete` answers resolved names while `rowKey` uses the name it was given, so an unresolved name would make sample rows look like somebody's records, and keep them.\n\n## Acceptance\n\n- `import { deleteSampleRows } from '@objectstack/cloud-connection'` works from the built package (ESM and CJS) with its types.\n- The existing guard, purge and dogfood suites pass unedited: install-local answers do not change.\n- New cases on a real engine: a row already gone counts as `skipped`; a person's record under a sample row survives and `kept` counts the row.\n- No second copy of the rule or of the delete loop.\n\n## After it\n\ncloud#6135 waits for this card and for a pin that carries it."
+}

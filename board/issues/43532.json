@@ -1,0 +1,36 @@
+{
+  "number": 43532,
+  "kind": "pull_request",
+  "title": "fix(rest,core,types,observability)!: an unknown docs audience is judged, error text is redacted in logs, a failed location check counts as a mask",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "needs:dogfood-battery",
+    "pm:awaiting-merge",
+    "security",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T22:39:23Z",
+  "updated_at": "2026-12-23T01:57:27Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 7,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43532",
+  "body": "<!-- signed: security@sunhaolin · sunhaolin · session_017xRBcTuFEoMrmVbsHAUSXj -->\n\nNo issue: a no-card order of the security seat. Three small hardening rules, one commit each.\n\nClause-②: no (narrowing)\nMetadata-protocol: none\nSkills-docs: none — no skill under `skills/` teaches how the docs gate reads a book's `audience`, and `content/docs/ui/doc-pages.mdx` already lists the four forms and says the gate fails closed\n\n## 维护者速读\n\n- 用户能看到什么变化：文档手册如果写了平台不认识的读者范围，这本手册和只属于它的页面不再对任何人开放；其余用户无感。服务器日志里的错误文字会遮住连接地址里的账号密码和各类密钥。\n- 为什么做：平台收紧三条默认规则，遇到不认识或读不到的情况时按最严的处理。\n- 出错会怎样：管理员可能发现某本旧手册打不开，把读者范围改成四种写法之一再保存即可；不改动任何数据，可以直接撤回。\n- 要你做什么：无。\n\n## What changes\n\n| Rule | Where |\n| --- | --- |\n| A location readability check that throws counts as a mask: the walk gives no `location`. | `packages/core/src/caller-identity.ts` |\n| A book audience shape the docs gate does not know is judged, not skipped. The gate skips the per-page verdict only when every book's audience is absent, `'org'` or `'public'`, and it asks `audienceAllows` itself rather than a list of gated shapes. | `packages/rest/src/meta-item-read-gate.ts` (`resolveDocsAudience`), which every docs door reads, the MCP docs tools included |\n| An error's message and stack are redacted as text before a log line carries them: URL userinfo, and the value of a `key=value` / `key: value` pair whose key matches a redact word. | `ObjectLogger` (`packages/core/src/logger.ts`), the 5xx fault line (`packages/types/src/server-fault-log.ts`), `ConsoleLogger` and `JsonLogger` (`packages/observability/src/loggers.ts`) |\n\nRead first: `resolveDocsAudience`, then `redactErrorText` in `packages/core/src/logger.ts`. The riskiest hunk is `redactErrorText`: it decides what stays readable in an error line.\n\n## Why\n\nA door or a log line that meets something it cannot read or does not know takes the strict answer.\n\n- **Location.** The ruling on the location order (record 7486249942) says silence is safer than a wrong answer, and does not speak of a check that fails. The same reading is applied there. A company address read that throws gives no location either, which its existing test pins.\n- **Docs.** The audience rule already denies a shape it does not know (ADR-0046 §6.7). The gate now asks that one rule, so a second list of shapes cannot fall behind it.\n- **Logs.** The three renderers already withhold a field by its name. The text rule asks the same name rule, so text and fields withhold the same names, and `ObjectLogger` keeps applying the words its host configured.\n\n`redactErrorText` is one function in three copies. The cause renderer beside it is already copied for a recorded reason: `@objectstack/core/logger` is the browser-safe entry the client bundles and must not import `@objectstack/types`, `@objectstack/observability` depends on `@objectstack/spec` alone, and `packages/spec` holds no runtime logic. The existing parity tests now run the text fixtures through all three and fail on any drift. No export is added.\n\nWhat stands word for word: ordinary words (`keyword`, `monkey`, a bare `keys`), file positions in a stack (`token.js:12:5`), Zod's `Unrecognized key: \"x\"`, comparison and arrow operators in quoted code, and line breaks. The scan is one pass over the text.\n\n## Tests\n\nEach rule's test was run against the previous source first, then against this one.\n\n| Surface | Test file | Previous source | This head |\n| --- | --- | --- | --- |\n| Location | `packages/core/src/caller-identity-location-40165.test.ts` | 1 failed, 16 passed | 17 passed |\n| Docs gate, REST doors | `packages/rest/src/meta-doc-system-permission-audience.test.ts` | 1 failed, 15 passed | 16 passed |\n| Docs gate, MCP tools | `packages/runtime/src/domains/mcp-package-docs.test.ts` | 1 failed, 50 passed | 51 passed |\n| `ObjectLogger` | `packages/core/src/logger-error-cause.test.ts` | 3 failed, 28 passed | 31 passed |\n| 5xx fault line | `packages/types/src/server-fault-log-cause.test.ts` | 2 failed, 20 passed | 22 passed |\n| `ConsoleLogger`, `JsonLogger` | `packages/observability/src/__tests__/loggers.test.ts` | 4 failed, 58 passed | 62 passed |\n\nThe location test's case for \"no answer or a throw\" is now two cases, one each.\n\nWhole suites on `56a819c6d` (the head after it, `0c88c00a`, only drops a test comment): core 4312, types 1035, observability 138, rest 10500 passed (432 skipped); the runtime's MCP, docs-gate parity, dispatcher and fault-log files, 1115 passed. Typecheck of core, types, observability, rest and runtime, and eslint on the changed files: clean.\n\n## Acceptance notes\n\n- `LoggerConfig.redact` replaces the default word list, for fields and now for text alike. That is unchanged here and worth a sentence in the logging docs.\n- `check:dual-build-cjs-loads`, `check:query-options-erasure`, `check:changeset-gate-self-tests`, the ADR-0087 self-test and the plugin-teardown self-test were not measured here (they need every package built, a deeper clone, or more time than the local budget); CI runs them.\n\n## Verification\n\nTwo minutes: `pnpm --filter @objectstack/core exec vitest run --project local src/logger-error-cause.test.ts` prints 31 passed.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `pnpm lint` passes on the changed files.\n- [x] 4. One order, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` is not touched.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcTuFEoMrmVbsHAUSXj"
+}

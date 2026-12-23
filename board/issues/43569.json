@@ -1,0 +1,32 @@
+{
+  "number": 43569,
+  "kind": "issue",
+  "title": "The dataset preview draws wrong bars when a group is empty: values shift and the last group disappears",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "bug",
+    "domain:ui",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T00:07:28Z",
+  "updated_at": "2026-12-23T00:53:03Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43569",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nFiling gate: ① (named landing: `ui/packages/app-shell/src/views/metadata-admin/previews/DatasetPreview.tsx` (passes `displayRows` straight to `ChartRenderer` instead of going through `buildChartSeries`); reach: Studio, measured by hand) · Source: fleet\nGrade (proposed): area:build · Bug → priority:p2\nIf-never-done: wrong-data — the preview shows a value under the wrong group\n\n_Measured in the browser on 2026-12-22, local build of `main` 95d9711108, Chinese interface, a package made for the test. A landing that states a mechanism was read in the code (`origin/main` 0302694258); one that does not is where the claimer starts reading._\n\n## What happens\n\n- Dataset grouped by a user field where some records have none. The table reads: empty = 1, Dev Admin = 2.\n- The chart draws one bar under \"Dev Admin\" with height 1. Its tooltip says 2. The empty group is not drawn, and with more groups the last one is missing.\n- A dashboard card over the same dataset is right and labels the group \"(not set)\".\n\n## Expected\n\nThe preview chart shows the same groups and values as its table, with the empty group labelled as the dashboard labels it.\n\n## Fix direction\n\nBuild the preview's series with the shared `buildChartSeries` of `@object-ui/core`.\n\n## Re-check\n\nPreview a dataset with one empty group: one bar per table row, heights equal to the table.\n\nSize: S.\nBusiness reason: the author checks the numbers here before publishing them, and the picture is wrong.\nReader: the seat that takes area:build cards (first act: the Re-check on current `main`).\nDedupe: searched (REST search, is:issue, open and closed) `DatasetPreview chart null group`: 0 hits, first five titles read, none covers this. The full Studio walk-through was also searched as a set on 2026-12-22.\n\n**Dedupe words:** dataset preview null dimension, chart bar shifted, buildChartSeries"
+}

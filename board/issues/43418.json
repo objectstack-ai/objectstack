@@ -1,0 +1,36 @@
+{
+  "number": 43418,
+  "kind": "pull_request",
+  "title": "fix(objectql)!: an object extension keeps what protects an owner's field",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "needs:dogfood-battery",
+    "pm:awaiting-merge",
+    "security",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T18:54:30Z",
+  "updated_at": "2026-12-23T01:57:34Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 9,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43418",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjs6Haap9Mq4R8TDo8XbRabme)_\n\nClause-②: no (narrowing)\nMetadata-protocol: semantic\nSkills-docs: updated here\n\n## 维护者速读\n\n- **用户能看到什么变化**：扩展包重新声明别人对象上的字段时，字段主人设的保护（不对外提供、隐藏、只读、所需权限、脱敏规则、密码类类型）一律保留；其余设置仍以扩展包写的为准。\n- **为什么做**：字段受什么保护，应当由拥有这个字段的一方决定，这条规则现在对所有对象一致生效。\n- **出错会怎样**：如果有扩展包有意放开这类保护，升级后放开不再生效；已在平台、示例应用里排查，没有这样的包，启动日志会写明保留了哪些设置。\n- **要你做什么**：无。\n\n## What changes\n\nWhen an object extension's `fields` declares one of the owner's fields again, the served field keeps what protects it, on every object:\n\n- `internal`, `hidden`, `readonly`: `true` on the owner's field stays `true`.\n- `readonlyWhen`: the owner's condition stays. `readonly: true` of the extension's own is served beside it.\n- `type`: the owner's `secret` or `password` type stays.\n- `requiredPermissions` and `maskingRule` are read together as one gate. The owner's stand. Capabilities the extension names are added to the owner's, and a caller needs them all. An extension adds no mask to a field its owner gates by capability alone, and no capability to a field its owner only masks, because either would open a second way to the value.\n\nAn extension may still add any of these to a field whose owner declares none. The table under \"What stays the owner's when you replace a field\" in `object-extensions.mdx` is the complete list of the kept keys; every key outside it is served as the extension declares it, and nothing is refused. The boot log line that names a redeclared field now also names the keys kept from the owner.\n\nThe rule is in `packages/objectql/src/registry-owner-field-protection.ts`, applied once, in the registry's fold.\n\n## Why\n\nADR-0146 D10: the owner decides what protects its field. The rule now holds in the registry, so every reader of a served object gets the same answer.\n\n## Tests\n\n- `packages/objectql/src/registry-owner-field-protection.test.ts`: each key, both registration orders, opposite values, two extensions, what an extension may still decide, and the log line.\n- `packages/qa/dogfood/test/extension-keeps-owner-field-protection.dogfood.test.ts`: over HTTP, for an administrator and a member, on an app object and a platform object: read by id, list, select, filter, sort and group answer the same with and without the extension. An unprotected field is the control.\n- `packages/plugins/plugin-auth/src/package-added-fields.test.ts` and `packages/qa/dogfood/test/package-added-identity-fields.dogfood.test.ts` follow the rule: an owner's read-only column that an extension declares again stays read-only, and the identity write guard answers for every owner column.\n\n## Acceptance notes\n\n- Declared as a narrowing: it refuses nothing and serves less than before to an app whose extension left one of these keys out.\n- PR #43099 is not changed here, and the two agree: it judges such a declaration on the sign-in objects at validate, build and install; this one is about what the registry serves, for every object. Both edit `object-extensions.mdx`, in different sections.\n- ADR-0087: `not-required`. No key is added, removed or re-shaped, and no extension has to be rewritten.\n- Listing done before the change: no extension in this repository's packages or example apps declares an owner's field again.\n\n## Verification\n\nRead first: `packages/objectql/src/registry-owner-field-protection.ts`, then the `foldExtendersOntoDefinition` hunk in `packages/objectql/src/registry-object-registration.ts`.\n\nTwo-minute check: `pnpm --filter @objectstack/objectql exec vitest run --project local src/registry-owner-field-protection.test.ts`\n\n- `@objectstack/objectql`: the whole local suite passed (681 files, 15,556 tests), and `typecheck`.\n- Dogfood: the eight files that extend an object passed (72 tests). The whole suite runs only in CI's opt-in battery.\n- Derived gates: 107. 105 exit 0. `check-empty-changeset --correction-only` exits 1 because it does not apply: this PR adds a changeset. `check:dual-build-cjs-loads` NOT MEASURED locally, it needs every package built; CI runs it.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [ ] 3. No formatter ran; `pnpm lint` passes. (No formatter ran; the full lint is left to CI.)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request. (No issue: work assigned directly.)\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: not touched.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English, but for the maintainer summary.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcUinEPSkF8YPAsrFej\n\n<!-- signed: security@sunhaolin · sunhaolin · session_017xRBcUinEPSkF8YPAsrFej -->"
+}

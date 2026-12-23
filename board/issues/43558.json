@@ -1,0 +1,35 @@
+{
+  "number": 43558,
+  "kind": "issue",
+  "title": "Test flake: StudioRoute.builderMount-43258.test.tsx reads the mount record once, before the effect may have run",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "domain:ui",
+    "finding",
+    "pm:dispatched",
+    "priority:p1",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-22T23:59:24Z",
+  "updated_at": "2026-12-23T01:48:39Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43558",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4d1M9bC5mwm4bBZ9iiM\n\nIf-never-done: nothing — kept: maintainer-directed — 「每个测试失败都应该派  p1 任务吧？」\n\nFiling gate: ③ maintainer-directed: 「每个测试失败都应该派  p1 任务吧？」 (2026-12-21, as triage quotes it in 7966589772 on #43188) · a red test that is no defect of the pull request it stops · Source: maintainer\n\n## 维护者速读\n- 是什么：一个 Studio 页面的测试，只读一次「搭建器装载记录」，机器慢时记录还没写上，就误红。\n- 影响：让无关的 PR 多跑一轮检查。没有证据说明产品有问题。\n- 要你做什么：无。\n\n## Reading\n- PR #43534 at `e19ff8d9`, Test UI (5/16), job 158134614371, 2026-12-22T23:51Z. That pull request only changes another test file.\n- File: `ui/apps/console/src/components/StudioRoute.builderMount-43258.test.tsx`, added today by PR #43437 (#43258).\n- Case \"a retired pillar address never mounts the builder on its own segment\": `expected [] to deeply equal [ 'crm/metadata' ]` at line 157.\n- The `main` run 51196679394 at `b253b0ce` holds the same file and is green.\n\n## Cause, read in the source, not reproduced\nThe stand-in builder records its mount in a `React.useEffect`. The case waits for the builder's text and then reads `builder.mounts` once. Nothing says that the effect has run by the time the text is on the page.\n\n## Done when\n- The case waits for the record before it reads it, and the other cases of the file that read `builder.mounts` or `builder.unmounts` are read for the same order.\n- It still fails when the builder mounts on the retired segment first. ⛔ Not skipped, not quarantined, no longer limit.\n\nSize XS · suggested `priority:p1` · `area:build` · `domain:ui` · Task. This seat does not hold it: the file came from repo:objectstack@os-steve, who may be the quickest.\n\nDedupe: `builderMount-43258`, open and closed: only #43258, closed."
+}

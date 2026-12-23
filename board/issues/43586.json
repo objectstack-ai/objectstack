@@ -1,0 +1,32 @@
+{
+  "number": 43586,
+  "kind": "pull_request",
+  "title": "fix(plugin-detail): checkbox, switch and Upload share the inputs' middle line in a record's edit state",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T00:14:35Z",
+  "updated_at": "2026-12-23T00:56:41Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43586",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9T5KV3WkYgf4ZFUsV1iXsiB)_\n\nFixes #43162\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：记录页进入编辑状态后，勾选框、开关和「上传」按钮与旁边的输入框对齐在同一条中线上；顶部要点栏里空的文件字段只显示一个上传按钮，不再铺开整块拖放区。\n- 为什么做：编辑时控件高低不齐，看起来像页面坏了。\n- 出错会怎样：只影响排版，可直接撤回。\n- 要你做什么：无。\n\n## What changes\n- `ui/packages/plugin-detail/src/InlineFieldInput.tsx`: the boolean editor (checkbox or switch) and the compact FileField (the one Upload button) are drawn inside a new exported box, `INLINE_ROW_LINE_CLASS` (`flex min-h-10 items-center …`, marked `data-inline-row-line`). It is as tall as the `h-10` input, so the control sits on the input's middle line. The full dropzone (non-compact) is unchanged.\n- `ui/packages/plugin-detail/src/HeaderHighlight.tsx`: passes `compact` to `InlineFieldInput`, as `DetailSection` already does, so an empty file field in the highlights strip draws the one Upload button (claim amendment 7972788466).\n- Changeset: `@object-ui/plugin-detail` patch.\n\n## Tests\n- New `InlineFieldInput.rowLine-43162.test.tsx` (4 cases): checkbox, switch and compact Upload each sit in the row-line box; the full dropzone stays outside it. Against main's source: 3 of 4 fail (the dropzone negative passes by design).\n- New `HeaderHighlight.compactFile-43162.test.tsx`: an empty file highlight in edit state draws one compact button in the row-line box. Red before the edit, with the full drop area in the DOM.\n- 76 inline-edit, DetailSection and HeaderHighlight files: 634 passed; plugin-detail type-check exit 0. The full package suite timed out locally and is left to CI.\n- dispatch-gates --commands (first round): 39 derived, 32 run with exit 0, 7 whole-tree checks timed out locally (NOT MEASURED, CI runs them).\n\n## Screenshots\nProject files `objectstack-seat-os-steve/card-43162/`:\n- `before-1280.png` / `after-1280.png`: a 3-column record in edit state. Measured midlines (CSS px): before, Name input 123, checkbox 111, Upload 121; after, 123/123/123. The email input and its switch went from 203/195 to 203/203.\n- `before-390.png` / `after-390.png`: one column, so no two controls share a row; identical by design.\n- `after-highlights-1280.png`: the highlights strip in edit state, with one compact Upload button and midlines 64/64/64.\n- Method: a throwaway console preview (not committed) rendering the real `DetailSection` / `HeaderHighlight` with the console's CSS; \"before\" used main's source.\n\n## Acceptance notes\n- A field of type `toggle`, `checkboxes` or `radio` goes through the `FieldEditWidget` delegation, not the boolean branch, so it is not drawn in the row line. Read, not measured.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmRs1djSg59eH4MHV8Z\n"
+}

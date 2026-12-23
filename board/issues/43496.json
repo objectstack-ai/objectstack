@@ -1,0 +1,33 @@
+{
+  "number": 43496,
+  "kind": "pull_request",
+  "title": "fix(approvals): recalling a sent-back request inside a subflow also ends the flows that wait on it",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T21:54:52Z",
+  "updated_at": "2026-12-22T22:39:42Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43496",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wgMjbduonJNonCkMKh1LP9r1)_\n\nFixes #43056\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：审批放在被别的流程调用的子流程里时，审批被退回后提交人撤回申请，以前外层流程一直停在原处；现在外层流程也一起结束，运行记录里写明是因为撤回。\n- 为什么做：把审批做成子流程来复用的客户，以前每次这样撤回都会留下一个永远停住的流程，没有任何提示。\n- 出错会怎样：最坏是外层流程仍然停住，撤回本身照常生效，提示里会点名是哪几个运行；撤回本次改动即恢复原样，不涉及数据迁移。\n- 要你做什么：无\n\n## What changes\n\nA recall of a request in its revise window cancelled only the request's own run. A run parked on it at a `subflow` node was never touched, so it stayed paused for good.\n\nThe recall now ends the same runs that a recall with no `reject` branch ends, through the same walk (`cancelRunsOfVoidedRequest`): the request's own run and every `subflow` run above it on the same record, deepest first. No parent is resumed, because a resumed `subflow` parent whose child is gone reads as the subflow having completed. A `map` batch above the topmost of them still goes on to its next item, once.\n\n- **Reason.** Each run ends `cancelled` with `approval request ID recalled during revision`, the text the request's own run already carried.\n- **A cancel that fails.** The recall stands, and `resumeError` names each run that may stay parked.\n- **One arm in `recall`.** The two cases that cancel instead of resuming now share it, so there is no second copy of the batch wake.\n- **Docs.** One sentence in `approvals.mdx` says that the `subflow` runs end too.\n\nFirst read: `cancelRunsOfVoidedRequest` in `approval-runs.ts`, then the arm for `inReviseWindow || noBranch` in `recall`.\n\n## Tests\n\nSeven cases in `batch-item-recall-resumes-batch.test.ts`, on the real automation engine and run store. The data engine is that file's in-memory stand-in.\n\n| Case | Before | After |\n|---|---|---|\n| no `subflow` above the approval | the run is cancelled | the same |\n| one `subflow` level | the outer run stays paused | both runs `cancelled`, with the recall as the reason; none resumed |\n| two levels | both outer runs stay paused | all three `cancelled`, deepest first |\n| a `map` item that runs its approval in a `subflow` | the item's outer run and the batch stay paused | the item's two runs end, and the batch is resumed once and opens the next item |\n| the cancel of the middle of three runs fails | that run is never reached and nothing is said | recall recorded; `resumeError` and the error log name the two runs left |\n| a request with no record run on its row | its own run is cancelled | the same |\n\nBefore the change four of them fail and the rest of the file passes. The existing case of a plain `map` item recalled from the revise window is unchanged and green.\n\n## Acceptance notes\n\n**Two small changes for a run with nothing above it.**\n\n- When its cancel throws, `resumeError` used to be the bare error text. It is now the sentence that names the run, as after a recall with no `reject` branch. The error text is in the log.\n- The log line for it now reads `cancelRun after a recall failed`, the one that recall already writes.\n\nA cancel that answers `false` (no such suspension) is still not reported from the revise window, as before.\n\n**Requests with no `record_run_id`.** Rows from before requests recorded that column end their own run alone, in this case as in the two that already use the walk.\n\n**Runs already left paused** by an earlier recall are not ended by this change. The changeset says how to end one.\n\n## Verification\n\n- Whole package `@objectstack/plugin-approvals`: 97 files passed. The other 85 could not load because packages they need were not built here; after building those, 84 passed, and one case in `approval-closed-states-37766.integration.test.ts` hit its 5 s limit on the busy box. That file passes alone, 6 of 6. No code changed in between.\n- `typecheck` of the package and `eslint` on the changed files: exit 0.\n- 94 of the 108 derived gate commands: exit 0. NOT MEASURED here, left to CI: eight that ran past 100 s (`check-adr-0087-registration --self-test`, `check-comment-mask-corpus`, `check:changeset-gate-self-tests`, `check:engine-double-contract`, `check:query-options-erasure`, `check:registry-log-declared`, `check:slot-lookup`, `check:type-check-debt`), five that need a full build or full history, and `check-empty-changeset --correction-only`, which reads this body.\n- `git merge-tree` against #43386, #43153 and #43190, which edit the same files: no conflict.\n- Two-minute check: `pnpm --filter @objectstack/plugin-approvals exec vitest run src/batch-item-recall-resumes-batch.test.ts`. Expect 23 of 23.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CYiCKrNVuNhoPPQ9Vp\n\n<!-- signed: repo:objectstack@os-bill · os-bill · session_01Utp6CYiCKrNVuNhoPPQ9Vp -->\n"
+}

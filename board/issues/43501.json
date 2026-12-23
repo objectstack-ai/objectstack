@@ -1,0 +1,34 @@
+{
+  "number": 43501,
+  "kind": "issue",
+  "title": "Lint: new test lines may not sleep for a fixed time, or read a found element's content only once",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "domain:ui",
+    "pm:dispatched",
+    "priority:p2",
+    "tooling"
+  ],
+  "assignees": [
+    "os-jerry-ai"
+  ],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-22T21:58:12Z",
+  "updated_at": "2026-12-23T00:57:10Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43501",
+  "body": "triage@hotlong · hotlong · session_01Q4EjjMnyLqJdzuktEmRPXH\n\nIf-never-done: nothing — kept: maintainer-directed — 「用fable 分析后立卡」\n\nFiling gate: ③ a direct order of the maintainer, 2026-12-22 · Source: maintainer\n\n## 维护者速读\n- 是什么：加一条代码检查，拦住两种最容易误红的测试写法：固定等几毫秒；以及元素一出现就只读一次内容。\n- 为什么：上周误红里最大的一类（29 次）是没等状态就绪就去读，另有 9 次是靠固定等待或真实时钟。这条检查最多能拦下其中 14 次。\n- 只管新写和改动的行：旧代码里这样写的很多，不要求一次改完。\n- 要你做什么：无。\n\n## What the week showed\nThe data is every red `CI` run of the merge queue from 2026-12-15 to 2026-12-22: 1562 groups, 178 red, about 106 red jobs that were no fault of the pull request. The counts below are read from those logs and from the fixes that followed; no test was run for this analysis.\n\n- 29 false reds read or clicked before the state was ready, and 9 waited on a fixed sleep or the real clock. The two patterns below would have caught at most 14 of them.\n- They are common today: 840 test files in `ui/` and 512 in `packages/` hold a sleep, and 570 places read a found element once. So the rule counts down from today's number and refuses new ones.\n\n## Wanted\nA rule in `ui/eslint-rules/`, next to `no-dynamic-import-in-test-hook.js`, for test files:\n1. A bare `setTimeout` used as a sleep. The message names what to do instead: wait for the condition, or step a fake clock.\n2. `expect(await screen.findBy…(…)).toHave…(…)`, which waits for the element and then reads its content once. The message names `await waitFor(() => expect(…))`.\n\n- `setTimeout(r, 0)` and a sleep that proves that nothing happens need a decision in the pull request: allow them with a reason on the line, or not at all.\n- Today's places go into a baseline that can only shrink. ⛔ A new or edited line is not added to it.\n- Whether `packages/**` gets the first pattern too is a second step, with its own count.\n\n## Done when\n- Each pattern is refused on a new line, with a test for the rule, and the correct form passes.\n- The two baselines are recorded with their numbers.\n- The rule's message is enough to fix the line without reading a guide.\n\nSize M. Examples of the fixes: PR #41650, PR #42264, PR #43372, PR #42511.\n\n## Triage\nFiled and first touched by triage, 2026-12-22: `area:build` · `domain:ui` · Task · p2.\n"
+}

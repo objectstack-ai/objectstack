@@ -1,0 +1,32 @@
+{
+  "number": 43608,
+  "kind": "issue",
+  "title": "A stack whose own email template shares a name with another app's is refused at install, though the two are in different namespaces",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "bug",
+    "domain:server",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T00:34:58Z",
+  "updated_at": "2026-12-23T01:25:48Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43608",
+  "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzhkDkUU3h86g5eKGHz\n\nFiling gate: ① product defect with a reproduction. Source: fleet. `reach:` the `manifest` service's `register`, which every install door ends in, measured once with the wrong result.\nGrade: area:package · Bug · priority:p3 (proposed) · needs a stack of several packages that keeps an email template on its top level, under a name another installed app also uses\nRelated: #40984\nIf-never-done: customer-visible — an administrator cannot install such a stack on a running server, and the message blames two apps that are allowed to share the name\n\n## Problem\n\nA stack of several packages can keep items on its top level that none of its packages declares. They belong to the stack's own id. When one of them is an email template whose name another installed app also ships, installing the stack on a running server is refused, while a server that boots with both starts and serves both.\n\nMeasured on `main` 03026942, on a real kernel with the `ObjectQLPlugin`. App `com.acme.alpha` (namespace `alpha`) and stack `com.acme.suite` (namespace `suite`) both ship the email template `welcome`:\n\n| | the stack's id names none of its packages | the stack's id names one of its packages |\n|:--|:--|:--|\n| installed after the boot | refused, `NAMESPACE_CONFLICT` | installed |\n| registered during the boot | registered | registered |\n\n## Which side is right\n\nThe install refusal is the wrong half. ADR-0150 D2 allows one holder of a name per namespace, and `email_template` has narrowed to that rule. The refusal's own text says so: \"a package of another namespace may ship the same name\". Here the two namespaces differ.\n\nThe boot is not proof by itself: during a boot the doors judge nothing, and the cold-boot check only warns.\n\n## Cause (read in the code)\n\n`bareNameHolderNamespace` (`packages/objectql/src/registry-bare-names.ts`) reads a holder's namespace from its package record. A stack's own id has no package record, so it reads as a holder with no namespace, and such a holder may share a name with nobody. The stack's namespace is known: `residualNamespacePackageOf` reads it, and `recordResidualNamespaceHolder` records it, but only after the items have registered and only for the co-owner rule.\n\nThe cold-boot check reads the same function, so it should also warn of a conflict that is none. That warning was not measured.\n\n## Expected\n\n1. A stack's own item is judged in the stack's declared namespace, at the install and at the cold-boot check, for every type whose rule has narrowed to the namespace.\n2. A stack in the same namespace as the other holder, or with no namespace, is refused as today.\n\nRe-check: `git grep -n \"bareNameHolderNamespace\" -- packages/objectql/src`\nResponsibility: platform code in objectstack (objectql registry) · an administrator who installs a stack on a running server · rename the item, or restart with both, until fixed\nDedupe: searched issues, open and closed, for `residual email template NAMESPACE_CONFLICT`, `residual bare name conflict install`, `residual namespace install refused boot`: none on this. #31720 (closed) gave the co-owner rule the stack's namespace, not this one."
+}

@@ -1,0 +1,33 @@
+{
+  "number": 43527,
+  "kind": "pull_request",
+  "title": "feat(ui): a row-table row action shows the sentence its answer carries with resultMessage",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T22:33:27Z",
+  "updated_at": "2026-12-22T23:54:23Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43527",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi983EgqE9LCXk38J7j4gx2qV)_\nFixes #41478\n\nClause-②: yes (widening)\nMetadata-protocol: added\nSkills-docs: none — `skills/objectstack-ui/rules/pages.md` teaches no `rowActions` key, so no sentence there lists what this widens; the new key is taught in `content/docs/ui/pages.mdx`, `content/docs/frontend/data-source.mdx` and the app-shell README, all updated here\n\n## 维护者速读\n\n- 用户能看到什么变化：在行表格里点一个操作后，提示可以直接显示服务器返回的那句话，例如「张伟已改为成员。在 2 个系统里他仍保留管理权限」。没有返回时，还是原来的「已完成」。\n- 为什么做：云端把管理员改为成员时，服务器会说明哪些权限暂时保留；现在页面只说「已完成」，用户看不到这句话。\n- 出错会怎样：只影响写了这个新配置的页面；取不到那句话就显示原来的提示；可以直接撤回。\n- 要你做什么：无\n\n## What changes\n\nAn `api` row action of `row-table` takes `resultMessage`: a dotted path into the answer. The string found there is the success toast.\n\n```json\n{ \"type\": \"api\", \"target\": \"/api/v1/x\", \"values\": { \"memberId\": \"id\" }, \"resultMessage\": \"adminAccessNote\" }\n```\n\n- **Path root**: the same as `{{ }}` in `successMessage`, that is, the payload after the console strips a `{ success, data }` envelope. The card spells `data.adminAccessNote`; the comment on the card explains the shorter path.\n- **Fallback**: a missing, blank or non-string value shows `successMessage`, then the default sentence.\n- **As sent**: the text is not filled as a template, so a `{{ }}` or `${ }` in a server's sentence is shown and never evaluated. It is plain text.\n- **Refused**: on a `url` action, and when the path is not a row-path spelling. Schema and block reader agree.\n\nIn the runner this is `ActionDef.toast.answerPath`, read at the top of `composeSuccessMessage`, so there is one place that decides the words of a success toast.\n\nNew optional members on exported types, additive: `RowTableRowAction.resultMessage`, `ActionDef.toast.answerPath`.\n\nRead first: `ui/packages/core/src/actions/answerMessage.ts`, then `composeSuccessMessage`.\n\n## Tests\n\n- `ActionRunner.answerMessage-41478.test.ts`: the string wins over `successMessage`; missing, blank and non-string values fall back; no token in it is filled.\n- `rowTableActions.consoleRuntime-40180.test.tsx`: through the console's real action runtime, for an enveloped and a bare answer.\n- `product-block-arms-12197.test.ts`, `rowTableActions-40180.test.tsx`: the refusals.\n\nWith the line that returns the answer's string removed: 4 failed, 23 passed.\n\n## Screenshots\n\nReal browser, the real `row-table`, the console's own action runtime and toaster; the server's answers and the rows are stubbed. Taken after pressing \"Make member\" on one row. Files are in the project folder `objectstack-seat-os-steve/card-41478/`:\n\n| File | Width | What it shows |\n|---|---|---|\n| `after-1280.png` | 1280, Chinese | the server's sentence in the success toast |\n| `after-1280-en.png` | 1280, English | the same in English, wrapping to four lines |\n| `after-390.png` | 390, Chinese | the same on a phone, inside the screen |\n| `no-note-1280.png`, `no-note-390.png` | 1280 and 390 | an answer without the sentence: the toast reads as before |\n\nNo sideways scrolling at either width.\n\nQuality line: ① the content is the one sentence the person needs; ② the action is on its row; ③ the list is unchanged; ④ the status chip is unchanged; ⑤ the page layout is unchanged; ⑥ no new text size or colour, the toast is the existing one.\n\n## Acceptance notes\n\n- The toast stays up as long as any other success toast. A long sentence gets no extra time; `resultMessage` declares no duration.\n- A 2xx answer's sentence is shown in the success colour, also when it is a caution. The card asks for the toast's text only.\n\n## Verification\n\nTwo-minute check: `pnpm --dir ui exec vitest run packages/core/src/actions/__tests__/ActionRunner.answerMessage-41478.test.ts packages/app-shell/src/console/blocks/__tests__/rowTableActions.consoleRuntime-40180.test.tsx`, expect all to pass.\n\nLocal, at the head 5024038f (a merge of main with no conflict; this PR's own diff is unchanged): the same core action, `console/blocks`, `types` arm and mirror-parity tests (1541 passed).\n\nLocal, before that merge, at 3138ba67: the core action, `console/blocks`, `types` arm and mirror-parity tests (1541 passed); the `ui/scripts` tests (5261 passed, 2 skipped); type-check of `@object-ui/types`, `@object-ui/core` and `@object-ui/app-shell` exit 0; eslint on the changed files exit 0. Of the 75 gates derived for this diff, 73 ran: 72 exit 0, and `check-empty-changeset --correction-only` exits 1, which only says that this PR adds a changeset instead of correcting one.\n\nNOT MEASURED locally, left to CI: `check:query-options-erasure` and `check:type-check-debt`.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01ADHkmNnL1i28fZPCwamVXG)_\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmNnL1i28fZPCwamVXG -->"
+}

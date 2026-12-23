@@ -1,0 +1,33 @@
+{
+  "number": 43609,
+  "kind": "pull_request",
+  "title": "fix(driver-sql): a decimal compared with a rating returns rows on PostgreSQL, not a 500",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T00:35:54Z",
+  "updated_at": "2026-12-23T01:43:16Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43609",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\n\nFixes #43005\n\nClause-②: no\nMetadata-protocol: none\nSkills-docs: none — no key, value or schema an author writes changes, and no skill says a decimal cannot be compared with a rating\n\n## 维护者速读\n\n- 用户会看到什么变化：在 PostgreSQL 上，用小数筛选评分字段（例如\"评分大于 3.5\"），以前报 500，现在返回正确的行。外部表里用整数列存的数字字段也一样。\n- 为什么改：SQLite 和 MySQL 一直能返回结果，只有 PostgreSQL 会把 3.5 当成整数去读，然后拒绝整条查询。\n- 出问题会怎样：只影响 PostgreSQL 上\"小数比整数列\"这一种筛选，它以前全部报错。这种筛选用不上该列的索引，大表会慢一些。整数条件的语句和索引都不变。撤回这个 PR 就恢复原样，没有数据或表结构改动。\n- 需要你做什么：不需要做决定，按常规审查即可。\n\n## What changes\n\nOn PostgreSQL, a number with a fraction that is compared with an integer column is bound as `CAST(? AS numeric)`. PostgreSQL then compares the column as a `numeric`, which is exact for every integer.\n\n- `sql-driver-integer-column-comparand.ts` (new): the rule. It is called where a comparand is bound, at the three places in `sql-driver-filter-helpers.ts`.\n- The column's type comes from the PostgreSQL catalog, through the reading every door already awaits (`primeFixedReadLeafKeyTypes`). A filter that holds a fraction now asks for that reading too: once per table, on the caller's own connection inside a transaction. A filter with no fraction reads nothing more.\n- If the catalog gave no reading of the column, the declared type decides: this driver stores `rating` and `integer` as integers.\n- The cast is not put on every number field. Beside a `numeric`, PostgreSQL compares a `real` column as a double, and `3.3` would stop matching the 3.3 it stores.\n- `scripts/check-tenant-chokepoint.mjs`: one line that puts the new module on the watch list.\n\n## Why\n\nPostgreSQL gives a bound parameter the type of the column it meets, reads `'3.5'` as an integer and refuses the statement (`22P02`). That left as `500 DATABASE_ERROR`.\n\nEvery number type this driver stores, each filtered with `> 3.5` on a live PostgreSQL 16:\n\n| Field type | Column | Before | Now |\n|---|---|---|---|\n| `rating`, and the `integer` / `int` aliases | integer | 500 | rows |\n| `number`, `currency`, `percent`, `slider`, `progress` | not an integer | rows | the same rows, same statement |\n| external `smallint`, `integer`, `bigint` | as named | 500 | rows |\n| external `real`, `double precision`, `numeric` | as named | rows | the same rows, same statement |\n\n## Verification\n\n- `sql-driver-43005-integer-column-comparand.test.ts`, on SQLite, live MySQL 8.0 and live PostgreSQL 16, with the same expected rows for all three:\n  - `$gt $gte $lt $lte $eq $ne $in $nin $between` and a bare value, over every type in the table except `real`;\n  - nested `$or`, `$and` and `$not`;\n  - `findOne`, `count`, `distinct`, `explain`, window functions, an aggregate, a measure's own filter, `updateMany` and `deleteMany`;\n  - inside a caller's transaction, on a connection that has read nothing yet.\n- On PostgreSQL also: an external `real` still finds 3.3; a whole number sends one statement with no cast, and its plan uses an index on the column; a failed catalog read falls back to the declared type; `1e12` and `1e40` on a rating stay a 400.\n- **Ablation:** with the rule switched off, 8 PostgreSQL tests fail. With the cast on every number column, the `real` test and the list test fail.\n- The whole `driver-sql` suite with live MySQL and PostgreSQL at +08:00 and the process at America/New_York: 7953 passed, 37 skipped, 0 failed, at `029d08fa1`.\n- `tsc --noEmit` in `driver-sql` and `eslint` on the changed files: clean.\n\nThe locally run gates are listed in the `os-dev-report` comment on #43005.\n\n## Acceptance notes\n\n- A filter with a fraction on an integer column cannot use an index on it. Measured on 1M rows: 45 ms, where the indexed whole-number filter took 13 ms. It was an error before.\n- `1e12 + 0.5` on a rating answered 400 and now answers rows, as on SQLite and MySQL. Whole numbers past the column's range still answer 400.\n- A number compared with a `boolean` column still fails on PostgreSQL. That is a different mistake and is not changed here.\n- Analytics compiles its own SQL for some reports, and a decimal on a rating fails there in the same way. It is not covered here.\n- #43363 changes the list path of `sql-driver-filter-helpers.ts` too. The second of the two to land merges `main`.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic. (No schema touched.)\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `pnpm lint` passes. (Run on the changed files.)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (Not touched.)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English. (The four-line summary for the maintainer is in Chinese.)\n- [ ] The *Before Submitting* list in CONTRIBUTING.md is done. (The full build and lint are left to CI.)\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01MonzH8ehkAW11YNPFLxfo2\n\n<!-- signed: repo:objectstack@os-yushun · os-yushun · session_01MonzH8ehkAW11YNPFLxfo2 -->\n"
+}

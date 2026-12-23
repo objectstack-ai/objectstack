@@ -1,0 +1,38 @@
+{
+  "number": 43377,
+  "kind": "issue",
+  "title": "ci: the stall guard cannot see the test processes under turbo, so a hung test is never named and a busy silent one is not spared",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "bug",
+    "domain:devx",
+    "priority:p2",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T16:58:12Z",
+  "updated_at": "2026-12-22T23:11:30Z",
+  "closed_at": "2026-12-22T22:40:45Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43377",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4czANAqvLAFrAuh2RDg\n\nFiling gate: ② a check that cannot do what it says, reproduced · Source: fleet (dev report 7959610021 on #43306, PR #43369)\nSuggested-grade: priority:p2 · Area: area:fleet · Type: Bug\nreach: named producer: every `Test Core` test step runs its suites through turbo under `scripts/run-with-stall-guard.mjs`.\n\nIf-never-done: `ci` — when a test really hangs in CI, the red does not say which one, and a healthy suite that is silent for 10 minutes can be killed as hung.\n\n## 维护者速读\n- 是什么：CI 有个守护脚本，测试卡住 10 分钟就结束它，并说明卡在哪里。但它看不到真正在跑测试的进程，所以只能说「卡住了」，说不出是谁。\n- 影响：真卡住时要靠人去猜；另外，长时间不输出、其实还在干活的测试可能被误杀。\n- 要你做什么：无。\n\n## Problem\nThe guard has three checks that look inside the wrapped command: the write probe (`pollWriteProgress`), the stall forensics (`sampleGroup`) and the SIGUSR2 stack harvest. All three pick processes by the process group of the command it started. turbo 2.11.10 puts every task in a process group of its own, so they see pnpm and turbo and no test process.\n\nMeasured by the dev of #43306 on a local turbo run: a task wrote to a file every 100 ms and printed nothing. The verdict still said \"no byte written by ANY process in the group\", and the forensics listed turbo only.\n\n- The kill at `--stall-minutes` works, so a hang still ends. Only the explanation is empty.\n- The deferral that should protect a silent but busy suite (#11855) never applies under turbo. No CI run killed that way is known; this part is read from the code and the local run.\n\n## Change\nSelect by descent from the wrapped command, not by group alone. PR #43369 adds such a reader for its machine readings (`inTree`, by parent process); reuse it, no second one.\n\n## Done when\n- The self-test has a case with a child in a process group of its own, as under turbo: its writes defer the kill, the forensics name it, and its stack report is collected. Each case fails with the group-only selection put back.\n- One run through the real turbo shows the same.\n- No change to `--stall-minutes`, the cap, or any workflow timeout.\n\nReader: zone em-ai2 or em-fleet of `repo:objectstack@os-elon-musk`, after PR #43369 merges.\nDedupe: `stall guard process group`, `stall guard turbo`, `SIGUSR2 stall`, `liveness probe wchar` (is:issue, open and closed), read 2026-12-22: none on this. Nearest #11855 and #11808, both closed, which built the probe.\nBlocked-by: #43369"
+}

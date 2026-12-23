@@ -1,0 +1,37 @@
+{
+  "number": 43384,
+  "kind": "pull_request",
+  "title": "fix(plugin-auth, console): show the refusal of a default password in the reader's language",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T17:10:37Z",
+  "updated_at": "2026-12-22T22:23:08Z",
+  "closed_at": "2026-12-22T22:23:06Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T22:23:06Z",
+  "comments": 6,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43384",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\n\nFixes #43177\n\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户在登录、注册、重置或修改密码等页面用了开发环境的默认密码时，提示会按控制台的语言显示（11 种语言），以前一律是英文。\n- 为非英文界面的用户解决：提示要求换一个密码，看不懂就没法继续。\n- 出错时最多退回原来的英文提示；拒绝规则、状态码和错误码都没变，可直接撤回。\n- 无。\n\n## What changes\n\n- **Server (`plugin-auth`).** Both refusals of the development seed password carry `details: { \"cause\": \"dev_seed_password\" }`: the sign-in one (`403 PERMISSION_DENIED`) and the one for choosing it (`400 PASSWORD_POLICY_VIOLATION`, from the better-auth hook, `set-initial-password` and the admin create-user / set-user-password doors). Status, code and message are unchanged.\n- **One mapping (`app-shell`).** `defaultPasswordChoiceMessages` holds the sentence under `CODE:cause`. The sign-in, sign-up and password-door maps spread it, and the full-screen change and the invitation page read it directly. The bare `PASSWORD_POLICY_VIOLATION` stays unmapped, because the password-class rule shares it and its server text names the classes.\n- **One lookup (`@object-ui/auth`).** `refusalText` already read `CODE:cause` for the login form. It is now exported, with `refusalSentence` for callers whose fallback is not the server's message, and the four console pages and `RegisterForm` use it instead of their own code-only lookups.\n- **The auth client kept no `details` on three calls** (phone sign-in, phone reset, one-step invitation), so the cause was lost there. They now build the error with `toAuthError`, like the others.\n- **Forced change after sign-in** gets `LoginForm`'s `errorMessages`, read only for `PASSWORD_POLICY_VIOLATION`; the map's other sentences are about the sign-in itself.\n- Two sentences in 11 locales, and a paragraph in `self-hosting.mdx`.\n\nRead first: `ui/packages/auth/src/refusal-text.ts`, `ui/packages/app-shell/src/console/auth/signInRefusalMessages.ts`, `ui/packages/auth/src/createAuthClient.ts`.\n\n## Tests\n\n- `plugin-auth`: the 4 affected files, 158 passed; they assert the cause on every door, and over HTTP on a production-mode boot.\n- `ui/`: `packages/auth`, app-shell's auth, organizations and remediation suites, and the console's auth and profile pages: 168 files, 1574 passed. `packages/i18n`: 2023 passed and 1 failed (the generated zh-Hant file was stale); regenerated, and that file passes. `ui/scripts`: 5259 passed.\n- Controls: the same code without a cause keeps the server's text on sign-up, reset, setup and profile.\n- Ablation: without the server's `details`, 4 tests fail; without the console's mapping entry, 8 fail.\n- Type checks pass for `plugin-auth`, `auth`, `app-shell`, `i18n` and `console`. eslint on the changed files: 0 errors.\n- The derived local gates ran on b71a9f1f, before the one-line zh-Hant regeneration, with no finding. NOT MEASURED locally: `check:skill-examples` and `check:dual-build-cjs-loads` (packages not built here), `check-plugin-teardown-shape --self-test` (shallow clone).\n\n## Screenshots\n\nA real `objectstack start` in production mode on the showcase app, console from `ui/`, light theme, password `admin123`. Every refusal shown is the server's own answer. Three things were stubbed in the browser to reach a form: the sign-up page's served posture (`open`), the phone reset's feature flag and code request, and the invitation preview.\n\nFiles are in `/mnt/project-files/objectstack-seat-os-yushun/card-43177/`.\n\n| Page | 1280 | 390 |\n|---|---|---|\n| Sign-in | `signin-zh-CN-1280.png` · `signin-en-1280.png` | `signin-zh-CN-390.png` · `signin-en-390.png` |\n| Forced change after sign-in | `forced-zh-CN-1280.png` · `forced-en-1280.png` | `forced-zh-CN-390.png` · `forced-en-390.png` |\n| Sign-up | `register-zh-CN-1280.png` · `register-en-1280.png` | `register-zh-CN-390.png` · `register-en-390.png` |\n| Forgot password, phone reset | `forgot-zh-CN-1280.png` · `forgot-en-1280.png` | `forgot-zh-CN-390.png` · `forgot-en-390.png` |\n| Reset password | `reset-zh-CN-1280.png` · `reset-en-1280.png` | `reset-zh-CN-390.png` · `reset-en-390.png` |\n| Set password | `set-zh-CN-1280.png` · `set-en-1280.png` | `set-zh-CN-390.png` · `set-en-390.png` |\n| First-run setup | `setup-zh-CN-1280.png` · `setup-en-1280.png` | `setup-zh-CN-390.png` · `setup-en-390.png` |\n| Full-screen password change | `overlay-zh-CN-1280.png` · `overlay-en-1280.png` | `overlay-zh-CN-390.png` · `overlay-en-390.png` |\n| Profile | `profile-zh-CN-1280.png` · `profile-en-1280.png` | `profile-zh-CN-390.png` · `profile-en-390.png` |\n| Invitation, one-step | `invite-zh-CN-1280.png` · `invite-en-1280.png` | `invite-zh-CN-390.png` · `invite-en-390.png` |\n\nQuality lines: ① to ⑥ pass or do not apply. Only the text inside each page's existing error element changes; no layout, size or colour is added, and nothing is cut at 390.\n\n## Acceptance notes\n\n- \"A client that reads only the error code sees no change\": code, status and message are asserted unchanged.\n- Beyond the card's list: the one-step invitation page and the full-screen password change meet the same refusal, so they are covered.\n- Not covered: the admin's create-user and set-password dialogs. Their server doors carry the cause, but the dialogs still show the English message.\n- The first-run setup page now also reads the shared sentences for the server's length refusals and `RESOURCE_CONFLICT`, as the reset and set-password pages do.\n- `signInRefusalMessages.ts` and the locale files are also edited by the open #43201; whichever lands second merges `main` and keeps both.\n\n## Verification\n\nStart a server with `NODE_ENV=production`, switch the console to 简体中文 and sign in with the password `admin123`: the banner reads 「这是仅供开发使用的默认密码，不能用于登录本系统。……」.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [ ] 3. No formatter ran; `pnpm lint` passes. (No formatter ran; the full `pnpm lint` is CI's run.)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [ ] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (Not touched.)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01MonzHCFA1pAbaBVzNggK49\n"
+}

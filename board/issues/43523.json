@@ -1,0 +1,32 @@
+{
+  "number": 43523,
+  "kind": "issue",
+  "title": "Several reads of a name that one package ships and another stores still answer by the order in which the packages registered",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "bug",
+    "domain:server",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T22:28:05Z",
+  "updated_at": "2026-12-22T23:57:17Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43523",
+  "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzgNWzzMmEA7H9vufBb\n\nFiling gate: ① (named landing: the layered read, the page read, the publish-mode save and the draft read by name in `packages/metadata-protocol`; reach: `GET /api/v1/meta/:type/:name` and its layered and preview forms) · Source: fleet (os-dev report 7967923407 on #43283; review 7968826924 on PR #43471, finding S2)\nGrade (proposed): area:package · Bug · two packages with one item name, one shipping it and the other storing its own, plus a customization by the environment · rare → priority:p3\nRelated: #43283, #43367, #42826\nIf-never-done: customer-visible — the same customized page or dashboard opens on one server and answers 409 on another, by the order in which two apps were installed\n\n## What happens\n\n`crm` ships an item in code, `hr` stores its own item of that name, and the environment stores a customization bound to no package. PR #43471 makes the plain read, the draft read and the delete give one answer in both orders. These still differ, measured in process on its base and on its head:\n\n| Read or save | `crm` registered first | `crm` registered last |\n|---|---|---|\n| Layered read naming no package, both enabled | `200` | `409` |\n| Layered read naming `hr` | absent or `hr`'s own stored item, by order | the other one of the two |\n| Read of a page naming no package, only the environment's row stored | the shipped page | the environment's row |\n| Publish-mode save naming no package, `hr` disabled | edits the environment's row | creates a row bound to `crm` |\n| Active read naming no package, `hr` disabled: its `version` | the version of `hr`'s row, beside the environment's content | `null` |\n\nOne more answer is the same in both orders and still not the wanted end state. The draft read naming `hr`, where `hr` stores no draft of its own, serves the environment's draft, which customizes `crm`'s item; the preview naming `hr` does so even where `hr` has an active item of its own. ADR-0146 D8 item 2 gives `hr`'s address to `hr`'s own item.\n\n## Expected\n\n1. Each row of the table gives one answer in both orders, by ADR-0146 D8 items 1 and 2.\n2. A read never returns one row's version beside another row's content.\n3. The draft read and the preview naming `hr` serve `hr`'s own item or none. This takes away an answer given today, so it is declared as such, or left as it is with the reason written down.\n4. Text beside it: the module text and the printed advice of `os migrate stored-references` still speak of every row whose name two packages hold (`packages/cli/src/utils/stored-package-references.ts`, `packages/cli/src/commands/migrate/stored-references/index.ts`), and `GetMetaItemResponseSchema.version` says that after a `null` the next save creates a row, which is refused `409` in the new `null` case.\n\n## Re-check first\n\nOn `main` after PR #43471, run `packages/runtime/src/meta-read-holder-order-43283.integration.test.ts` and add these cells in both orders.\n\nSize: M.\nBusiness reason: what a person sees must not depend on which of two apps was installed first.\nReader: seat repo:objectstack@os-wangyibo.\nDedupe: searched (REST search, is:issue, open and closed) `registration order read holder`, `layered read 409 registration order`; #43283 is the parent reading, #43367 speaks of a delete receipt and the read naming the shipper. No open card carries these cells.\n\n**Dedupe words:** registration order, layered read ambiguous-in-environment, layered code layer hydrated row, page sealed read, publish mode save package-less disabled holder, draft read naming hr"
+}

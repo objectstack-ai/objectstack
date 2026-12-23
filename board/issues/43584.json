@@ -1,0 +1,32 @@
+{
+  "number": 43584,
+  "kind": "issue",
+  "title": "fix(objectql): on an external table keyed by a decimal with a scale, expanding a lookup answers the stored text instead of the related record",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "bug",
+    "domain:server",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T00:14:12Z",
+  "updated_at": "2026-12-23T01:32:28Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43584",
+  "body": "repo:objectstack@os-yushun · os-yushun · session_01MonzH8druXM2TZkJYm3GzN\n\nFiling gate: ① product defect with a named location · Source: fleet (card thread of #43355, measured while reproducing it)\nType: Bug · area:data · Grade: p3 — wrong shape in a rare configuration, no stored value changes)\nIf-never-done: customer-visible — a caller that expands such a lookup gets a text like `\"7.00\"` where it asked for a record, with no error. Integer and unscaled decimal keys are not affected.\nreach: `engine.find` with `expand`, live PostgreSQL 16 and live MySQL 8.0, on external objects whose key and lookup columns are `decimal(20,2)`. The REST door was not measured.\nDedupe (open and closed, issues / PRs): `expand decimal lookup` (9 / 10), `expand external decimal` (6 / 4), `expandRelatedRecords` (28 / 61), `recordMap` (2 / 1), `expand numeric key` (68 / 52). By title, the only open card on this comparison is #43355, which fixes the analytics side. Closed hits were counted, not read one by one.\nBlocked-by: none. #43528 (#43355) edits other files.\n\n## 维护者速读\n- 是什么：外部表的编号列如果是带小数位的数字类型（例如保存为 7.00），展开关联记录时拿到的是“7.00”这段文字，而不是关联的那条记录。\n- 为什么：同一个编号，一处读成文字“7.00”，一处读成数字 7，程序按文字比较，对不上。\n- 影响谁：接入 PostgreSQL 或 MySQL 外部表，且编号列带小数位的用户，很少见。\n- 要你做什么：无。\n\n## Measured (506a2795)\n\nRecords 7, 8 and 9 with titles A, B and C; four lines whose `parent` holds 7, 8, 9, 9. `engine.find(line, { expand: { parent: {} } })`, titles shown where a record came back:\n\n| Key / lookup column | SQLite | PostgreSQL 16 | MySQL 8.0 |\n|:--|:--|:--|:--|\n| `decimal(20,2)` | A, B, C, C | **`\"7.00\"`, `\"8.00\"`, `\"9.00\"`, `\"9.00\"`** | **`\"7.00\"`, `\"8.00\"`, `\"9.00\"`, `\"9.00\"`** |\n| `decimal(20,0)`, `bigint` | right | right | right |\n\n## Where\n\n`packages/objectql/src/engine-summaries-and-expansion.ts`, `expandRelatedRecords`: the related records are keyed by `String(rec.id)`, which is `\"7\"`, and looked up by `String(val)`, which is `\"7.00\"`. The driver presents the numeric `id` by `presentRecordKey` and leaves the lookup as the client answered it.\n\nRead from the code, not tried: look up the text first, as today, and on a miss the text of `presentRecordKey(val)` (exported by `@objectstack/core`). One care: the map is keyed by text, so a text key `\"0010\"` whose record is hidden would then reach the record `\"10\"`. The fallback may only match a record whose `id` was read as a number.\n\n## Acceptance\n\n- The table's `decimal(20,2)` row answers the four records on PostgreSQL and MySQL, as on SQLite.\n- Text keys `\"0010\"` and `\"10\"` stay two records, also when the record `\"0010\"` is hidden or missing.\n- An id past 2^53 reaches its own record, never a neighbour.\n- A lookup whose record the caller may not read still answers the stored id.\n- Pinned on live PostgreSQL and MySQL."
+}

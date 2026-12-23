@@ -1,0 +1,33 @@
+{
+  "number": 43451,
+  "kind": "issue",
+  "title": "describe_object_access answers permission sets and positions by machine name only, and an unknown object name gets no hint",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "bug",
+    "domain:server",
+    "finding",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T20:11:04Z",
+  "updated_at": "2026-12-22T20:31:00Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43451",
+  "body": "repo:cloud@hotlong · hotlong · session_01Q4EjjQtstXG5m2ZPA2PmTD\n\nFiling gate: ① product defect (an access answer cannot use the names the administrator's screens show) · Source: fleet · measured by the zone of cloud#5959 on a running Enterprise stack; shape read in the code by this seat\nSuggested-grade: priority:p3 · Area: area:ai · Domain: domain:server · Type: Bug\nIf-never-done: customer-visible — \"who can delete accounts?\" is answered with names the assistant made up from `aw_contract_desk_access`, which the administrator cannot find in Setup.\nWho benefits: administrators who ask the assistant, or an MCP client, who may see or delete something.\nReader: the seat that takes `area:ai`; first step: `ObjectAccessPermissionSet` and `ObjectAccessPosition` in `packages/spec/src/contracts/security-service.ts`.\nDedupe: searched `describe_object_access`, `describe_object_access label`, `permission set label access` (is:issue, open and closed). Nearest: #41790 (closed), which names the tool in the skill text.\n\n## What happens\n`reach:` `describe_object_access`, measured on framework `c2033b354c37`, 36 runs of six access questions.\n1. A row carries `permissionSet` or `position`, a machine name, and no label. Each reply words the set its own way, in Chinese especially.\n2. The assistant often asks first with a guessed name (`contract`). The answer says `registered: false` with empty rows and nothing about what to do next. In 1 of 36 replies it then told the person there is no contract object.\n\nIn the same runs, 15 of 36 replies left out one granting permission set that the read had returned, nearly always the one a member holds directly. The missing label may be part of the cause. That is a guess, not measured.\n\n## Done when\n- Each set row and each position row also carries its label, as Setup shows it to the asker.\n- For an object that is not registered the answer says so in a sentence, and says to look the name up in the object list, without revealing objects the caller may not read.\n- After cloud's pin carries it, cloud reruns its six access cards (`packages/service-ai-studio/src/evals/answer-wording/`) and reports how many replies name every granting set, against 21 of 36 now."
+}
