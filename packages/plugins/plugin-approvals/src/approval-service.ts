@@ -3447,10 +3447,13 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       // only way out and every downstream feature needed a rescue arm.
       //
       // The administrators go through the SAME resolver as `approvers` (as
-      // `user` entries, one shared group), so OOO delegation and the fan-out
-      // apply to them unchanged. The abandoned slate and the reason are kept
-      // in `__resolvedFrom` beside the primary resolution inputs, namespaced
-      // as the `fallback` branch namespaces its own.
+      // `user` entries, one shared group), so the fan-out applies to them
+      // unchanged. The slate is addressed to a role, so it keeps its whole
+      // membership, as a group-routed approver does: no administrator's
+      // personal out-of-office delegation moves a slot of it. The abandoned
+      // slate and the reason are kept in `__resolvedFrom` beside the primary
+      // resolution inputs, namespaced as the `fallback` branch namespaces its
+      // own.
       //
       // Re-tested rather than assumed: a `fallback` that landed people above
       // has already turned this into a normal request.
@@ -3461,17 +3464,15 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         // [#25573] Expanded into collectors of its own, and adopted only when
         // the slate still names someone once the submitter is off it: an
         // organization whose only administrator submitted the request has no
-        // one here, and its out-of-office hops must not be told about a slate
-        // the request does not open on.
+        // one here.
         const administratorGroups: Record<string, string[]> = {};
-        const administratorSubstitutions: OooSubstitution[] = [];
         const administratorSlate = administrators.length
           ? withoutSubmitter(await this.resolver.expandApprovers(
             {
               approvers: administrators.map((value) => ({ type: 'user', value, group: ADMIN_RESCUE_GROUP })),
             },
             liveRecord, requestOrg, {
-              now: nowDate.getTime(), substitutions: administratorSubstitutions, groups: administratorGroups, exprCtx,
+              now: nowDate.getTime(), groups: administratorGroups, exprCtx, slotsFollowDelegation: false,
             },
           ), 'administrators', administratorGroups)
           : [];
@@ -3481,7 +3482,6 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           // fallback's): the tally reads the administrators' one group only.
           for (const slot of Object.keys(groups)) delete groups[slot];
           Object.assign(groups, administratorGroups);
-          substitutions.push(...administratorSubstitutions);
           resolvedFrom['admin_rescue:abandoned'] = [...approvers];
           resolvedFrom['admin_rescue:reason'] = reason;
           this.logger?.warn?.(
