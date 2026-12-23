@@ -1793,7 +1793,9 @@ node switches the restore off, its own changes stay and the others' still go
 back. A change made in a revise window during which another approval was approved
 stays, unless the request was submitted again. A returned request that is closed writes its mirror
 field, as above, only where no newer approval mirrors onto the same field; a
-pending one always writes its own.
+pending one always writes its own. An outcome that lands late
+follows the same rules: it does not change a record that a newer approval has
+closed.
 
 Where the platform cannot tell whether the approval wrote the closed value the
 field holds, because the abandoned request, or one opened on the record since the

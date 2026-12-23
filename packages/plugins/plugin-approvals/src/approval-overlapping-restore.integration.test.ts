@@ -216,6 +216,8 @@ interface Running {
   restores: boolean;
   /** The moves at which its requests opened. */
   opened: number[];
+  /** What the record held as its last request opened. */
+  openedOn?: Values;
   /** What the record held as its open revise window began, or as another approval was approved in it. */
   window?: { values: Values; since: number };
   /** Another approval was approved in its open revise window. */
@@ -279,7 +281,7 @@ class Sequence {
       add(last ? 0 : 4, 'sendBack', pending);
       return out;
     }
-    for (const a of open) if (a.state === 'waiting') add(2, 'continue', a);
+    for (const a of open) if (a.state === 'waiting') { add(2, 'continue', a); add(1, 'abandon', a); }
     if (last) return out;
     add(this.approvals.length < 3 ? 5 : 0, 'open');
     for (const a of returned) { add(1, 'resubmit', a); add(2, 'editAndResubmit', a); }
@@ -338,8 +340,11 @@ class Sequence {
     const opened = async (one: Running) => {
       Object.assign(one, { request: (await pendingRequest()).id, state: 'pending' });
       one.opened.push(this.at);
+      one.openedOn = await this.held();
     };
     let ended = false;
+    /** Abandoned with no request open: a field that moved since its last one opened stays (ADR-0019 R4). */
+    let moved: string[] = [];
     if (what === 'open') {
       const [twoSteps, keep] = [this.pick(2) === 1, this.pick(4) === 0];
       const values = this.values();
@@ -349,6 +354,7 @@ class Sequence {
         restores: !keep && this.at >= this.recordedFrom, opened: [this.at],
       };
       this.changed(before, { ...before, ...values }, one);
+      one.openedOn = await this.held();
       this.approvals.push(one);
       a = one;
     } else if (what === 'edit') {
@@ -364,6 +370,13 @@ class Sequence {
     } else if (what === 'continue') {
       await automation.resume(a!.run, {} as any);
       await opened(a!);
+    } else if (what === 'abandon') {
+      expect(await svc.abandonAtRefusedStep({
+        runId: a!.run, nodeId: 'second', object: 'crm_memo', recordId: this.id, runStatus: 'failed',
+      })).toBe('abandoned');
+      a!.state = 'ended';
+      ended = true;
+      moved = Object.keys(before).filter((field) => before[field] !== a!.openedOn![field]);
     } else {
       const first = (await requestsOn(this.id)).find((r) => r.id === a!.request).flow_node_id === 'first';
       await act(a!.request, what as Ends);
@@ -386,7 +399,9 @@ class Sequence {
     if (!ended) return;
 
     const open = this.approvals.filter((one) => one.state !== 'ended');
-    if (open.length === 0) expect(after, this.log.join(' | ')).toEqual(this.afterTheLast(a!, before));
+    if (open.length === 0) expect(after, this.log.join(' | ')).toEqual({
+      ...this.afterTheLast(a!, before), ...Object.fromEntries(moved.map((field) => [field, before[field]])),
+    });
     else if (open.some((one) => one.state === 'pending')) expect(after, this.log.join(' | ')).toEqual(before);
     // It put back what it could, or left its changes to one that opened since and is still open.
     const waits = (one: Running) => open.some((o) => o.opened.some((at) => at > one.opened[0]));
