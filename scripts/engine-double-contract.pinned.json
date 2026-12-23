@@ -3572,6 +3572,11 @@
       "pinned": 1
     },
     {
+      "file": "packages/objectql/src/manifest-service-residual-package-less-row-heal.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
       "file": "packages/objectql/src/meta-object-primary-designation-roundtrip.test.ts",
       "verb": "delete",
       "pinned": 1
