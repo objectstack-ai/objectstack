@@ -172,7 +172,7 @@ describe('objectstack#39419 — the share list marks a recipient denied at the o
     await waitFor(() => expect(cell(0).querySelector(MARK)).not.toBeNull());
     // The label is a second read (the object list), independent of the door's
     // answer: until it lands the mark names the api name, so wait for it.
-    await waitFor(() => expect(cell(0).querySelector(MARK)?.textContent).toBe('无法打开Repair Order'));
+    await waitFor(() => expect(cell(0).querySelector(MARK)?.textContent).toBe('无法打开 Repair Order'));
     expect(cell(0).querySelector(MARK)?.getAttribute('title')).toContain('权限集');
   });
 

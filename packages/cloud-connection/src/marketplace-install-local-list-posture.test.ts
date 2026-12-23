@@ -263,12 +263,19 @@ describe('#9011 — anonymous is refused 401 and learns nothing', () => {
     it('is refused BEFORE the ledger is read', async () => {
         // A 401 issued after `readAll()` is still a probe: timing and storage
         // errors both leak whether anything is installed.
-        const { list, ledgerReads } = await mount('anonymous', dir);
+        const { list, ledgerReads, ctx } = await mount('anonymous', dir);
+        // Nor are the addresses the packages open looked up.
+        const matchEndpoint = vi.fn(async () => undefined);
+        ctx.getService('metadata').matchEndpoint = matchEndpoint;
+        ctx.getService('objectql').registry = {
+            getAllPackages: () => [{ manifest: { id: INSTALLED.manifestId, apis: [{ name: 'crm_open', method: 'GET', path: '/api/v1/apps/crm/open' }] } }],
+        };
 
         const res = await list(makeC());
 
         expect(res.status).toBe(401);
         expect(ledgerReads.count).toBe(0);
+        expect(matchEndpoint).not.toHaveBeenCalled();
     });
 });
 

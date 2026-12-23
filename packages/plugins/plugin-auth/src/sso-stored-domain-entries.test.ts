@@ -4,11 +4,13 @@
  * The boot report of stored SSO providers whose `domain` list holds an entry
  * that names no domain — `sso-stored-domain-entries.ts` states it. Pinned on
  * the module (the stored rows, the warnings, the reads it makes) and through
- * `AuthPlugin.start()`'s `kernel:ready` hook (the wiring).
+ * `AuthPlugin.start()` and the after-boot queue (the wiring).
  */
 
 import { describe, expect, it, vi } from 'vitest';
-import type { PluginContext } from '@objectstack/core';
+// Side effect: the source loads this lazily; loaded here, outside a test's clock.
+import '@objectstack/core/egress';
+import { afterBootSettled, type PluginContext } from '@objectstack/core';
 import { AuthPlugin } from './auth-plugin.js';
 import { ssoDomainEntryNotBare } from './sso-account-at-proven-domain.js';
 import { SSO_PROVIDER_OBJECT } from './sso-client-secret.js';
@@ -160,7 +162,7 @@ describe('reportSsoProvidersWithNonBareDomainEntries — one warning per stored 
   });
 });
 
-describe('AuthPlugin.start() — the report runs on kernel:ready', () => {
+describe('AuthPlugin.start() — the report runs after the boot', () => {
   const bootWith = async (services: Record<string, unknown>) => {
     const handlers = new Map<string, Array<() => Promise<void>>>();
     const log = logger();
@@ -190,9 +192,12 @@ describe('AuthPlugin.start() — the report runs on kernel:ready', () => {
     await plugin.start(ctx);
     // Each handler on its own: a sibling hook that cannot run against this
     // double must not hide whether the report ran.
-    for (const handler of handlers.get('kernel:ready') ?? []) {
-      try { await handler(); } catch { /* a sibling's failure, not the report's */ }
+    for (const phase of ['kernel:ready', 'kernel:listening']) {
+      for (const handler of handlers.get(phase) ?? []) {
+        try { await handler(); } catch { /* a sibling's failure, not the report's */ }
+      }
     }
+    await afterBootSettled(ctx);
     return log.warn.mock.calls.filter(([message]) => String(message).startsWith(REPORT_PREFIX));
   };
 

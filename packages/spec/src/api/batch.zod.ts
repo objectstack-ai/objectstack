@@ -42,6 +42,20 @@ export type BatchOperationType = z.input<typeof BatchOperationType>;
 // Batch Request Schemas
 // ==========================================
 
+// [#43693] The single-record door's optimistic lock, per row: the same key,
+// token and comparison as `UpdateDataRequestSchema.expectedVersion`. Without it
+// the two per-object doors dropped the key and wrote the row, answering
+// success to a caller who had asked for the write to be guarded.
+const ROW_VERSION_DESCRIPTION =
+  'The optimistic concurrency token of this row\'s record (typically the `updated_at` value the client read), '
+  + 'the same token `expectedVersion` / `If-Match` carries on the single-record door, compared the same way and '
+  + 'in the write itself. It is judged when the row is reached, so it also conflicts with a write an earlier row '
+  + 'of the same request made to that record. A token that does not match fails the row with `errors[0].code` '
+  + 'CONCURRENT_UPDATE (`httpStatus` 409, the version it met in `details.currentVersion` where it is known) and '
+  + 'the record is not written; the other rows follow `options.atomic` and `options.continueOnError` as for any '
+  + 'failed row. An empty or blank token, or a value that is not a string (a JSON null included), is refused 400 before '
+  + 'any row runs. ';
+
 /**
  * Batch Record Schema
  * Individual record in a batch operation
@@ -64,6 +78,10 @@ export const BatchRecordSchema = lazySchema(() => z.object({
     + '[\'erp_ref\']` beside `operation: \'upsert\'`, with each row carrying that field\'s value in its '
     + '`data`.',
   ),
+  expectedVersion: z.string().optional().describe(
+    ROW_VERSION_DESCRIPTION
+    + 'On an upsert it is compared when the row matches a record; a row that matches none is created, with '
+    + 'nothing to compare. A create ignores the token, an empty one included, but a value that is not a string is refused there too. Optional: omit to write without the check.'),
 }));
 
 export type BatchRecord = z.input<typeof BatchRecordSchema>;
@@ -267,6 +285,8 @@ export type BatchUpdateRequestParsed = z.infer<typeof BatchUpdateRequestSchema>;
 export const UpdateManyRecordSchema = lazySchema(() => z.object({
   id: z.string().describe('Record ID'),
   data: RecordDataSchema.describe('Fields to update'),
+  expectedVersion: z.string().optional().describe(
+    ROW_VERSION_DESCRIPTION + 'Optional: omit to write without the check.'),
 }));
 
 export type UpdateManyRecord = z.input<typeof UpdateManyRecordSchema>;

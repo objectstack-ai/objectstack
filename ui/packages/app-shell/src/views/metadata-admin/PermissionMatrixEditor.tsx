@@ -171,6 +171,13 @@ import {
   type PermissionSetDraft,
   permissionObjectScopePackages,
 } from './permission-slice.js';
+import {
+  carrySuperUserUndo,
+  isSuperUserBit,
+  keepAsOwnGrant,
+  rememberSuperUserTick,
+  undoSuperUserTick,
+} from './superUserBitUndo.js';
 import type { ObjectAccessScope } from '@objectstack/spec/security';
 
 /**
@@ -1559,7 +1566,12 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
   function updateObjectPerm(objectName: string, action: ObjectPermFlag, value: boolean) {
     setDraft((prev) => {
       const cur = objectEditSeed(prev, objectName);
-      const nextObj: ObjectPerm = { ...cur, [action]: value };
+      let nextObj: ObjectPerm = { ...cur, [action]: value };
+      // objectstack#43643 — unticking View All or Modify All puts back what its
+      // tick changed; a grant the admin ticks meanwhile stays, with its Read.
+      carrySuperUserUndo(prev.objects?.[objectName], nextObj);
+      if (value) keepAsOwnGrant(nextObj, action);
+      else if (isSuperUserBit(action)) nextObj = undoSuperUserTick(nextObj, action);
       // Cascade: viewAllRecords implies allowRead.
       if (action === 'viewAllRecords' && value) nextObj.allowRead = true;
       // An object permission that edits or deletes a record also reads it —
@@ -1568,7 +1580,10 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
       // All, Modify All) clears Edit and Delete once no bit that reads is left.
       // While one still is, the entry stays valid as it is (and clearing
       // Delete beside Modify All would author the refused #25575 pair).
-      if ((action === 'allowEdit' || action === 'allowDelete') && value) nextObj.allowRead = true;
+      if ((action === 'allowEdit' || action === 'allowDelete') && value) {
+        nextObj.allowRead = true;
+        keepAsOwnGrant(nextObj, 'allowRead');
+      }
       const unticksARead = !value && (action === 'allowRead' || action === 'viewAllRecords' || action === 'modifyAllRecords');
       if (unticksARead && !nextObj.allowRead && !nextObj.viewAllRecords && !nextObj.modifyAllRecords) {
         if (nextObj.allowEdit) nextObj.allowEdit = false;
@@ -1581,8 +1596,9 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
       // objectstack#26187 — granting a super-user bit drops the scope it
       // already overrides (the #16870 pairs), so the row never holds a pair
       // the BASE schema refuses.
-      if (value && (action === 'viewAllRecords' || action === 'modifyAllRecords')) {
+      if (value && isSuperUserBit(action)) {
         dropScopesBypassedBySuperUserBits(nextObj);
+        rememberSuperUserTick(nextObj, cur, action);
       }
       return {
         ...prev,
@@ -1605,6 +1621,7 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
       const next: ObjectPerm = objectEditSeed(prev, objectName);
       if (value === undefined) delete next[axis];
       else next[axis] = value;
+      carrySuperUserUndo(prev.objects?.[objectName], next);
       return { ...prev, objects: { ...prev.objects, [objectName]: next } };
     });
   }
