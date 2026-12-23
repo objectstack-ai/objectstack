@@ -281,7 +281,12 @@ describe('[#43761, #43917] an action of the environment beside an installed pack
                 await expectDisabled(rig, 'disabled');
                 await restart();
                 await expectDisabled(rig, 'restarted while disabled');
+                // A name switched off while only the environment's action was served: off for both, and it comes on again.
+                const [shared] = APART;
+                expect((await flip(rig, shared.env, shared.name, false)).status).toBe(200);
                 await toggle('enable');
+                expect([await run(rig, shared.env, shared.name), await run(rig, shared.pkg, shared.name)]).toEqual([409, 409]);
+                expect((await flip(rig, shared.env, shared.name, true)).status).toBe(200);
                 await expectEnabled(rig, 'enabled');
                 await restart();
                 await expectEnabled(rig, 'restarted after the enable');
