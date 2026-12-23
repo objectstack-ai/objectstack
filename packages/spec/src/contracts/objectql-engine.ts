@@ -785,21 +785,29 @@ export interface IObjectQLEngine extends IDataEngine, QueryEvaluationGate {
      * - a read of one, by a hook, a permission check or the caller: a read
      *   that filters, sorts, groups or aggregates by it, or that returns it
      *   (a read whose `fields` name neither a roll-up nor a computed field
-     *   does not count), a raw `execute`, and a read of the record shares
-     *   when a hook registered in code for that object may grant them from it;
+     *   does not count), and a raw `execute`;
+     * - a read of the record shares, or one a sharing scope narrows (the
+     *   caller's own, or that of a `controlled_by_parent` detail's master),
+     *   when a hook registered in code for the roll-up's object may grant
+     *   them from it. An object with a sharing rule has such a hook, so its
+     *   children written by a caller the scope applies to recompute per row;
      * - a write whose declared `after*` hook could read one, or whose row has
      *   a formula reading one through a reference.
      *
-     * Each of them reads what one-by-one writes would have it read. An
-     * `after*` hook registered in code reads a total that holds its own row.
+     * Each of them reads what one-by-one writes would have it read. A child
+     * a hook writes is not recorded: what is pending runs, and its own
+     * recompute follows at once. One reader can tell the difference: an
+     * `after*` hook registered in code, reading a total while earlier rows
+     * are pending, finds its own row in it.
      * Several children written in a row with none of these between them still
      * recompute once. What an early recompute could not do is reported when
      * the scope ends, in the same refusal. The outermost call's option is the
      * scope's.
      *
-     * In every scope, deleting a row that holds roll-ups first runs what is
-     * recorded, and the rows its cascade deletes recompute at once: at the
-     * end of the scope their parent would be gone.
+     * In every scope, deleting a row that holds roll-ups, permanently too,
+     * first runs what is recorded, and the rows its cascade deletes recompute
+     * at once: at the end of the scope their parent would be gone. A hook
+     * that runs later in the scope then reads the roll-ups as of that delete.
      *
      * OPTIONAL by ruling: a caller probes
      * `typeof engine.deferSummaryRecompute === 'function'`, and without it

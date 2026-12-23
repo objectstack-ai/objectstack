@@ -23,7 +23,9 @@
  *   field. An `expand` reads the row it expands through the same seam;
  * - it reads the record shares while an object that holds a pending roll-up
  *   has a code hook of its own on update: a sharing rule whose criteria name
- *   the total grants and revokes from that hook, when the roll-up is written;
+ *   the total grants and revokes from that hook, when the roll-up is written.
+ *   A read a sharing scope narrows reads them too, through the
+ *   `SharedRecordIds` leaf in its filter;
  * - it writes a row whose `after*` chain runs an app-declared hook. That hook
  *   runs when the row is stored and before the row's own recompute, so today
  *   it reads the total WITHOUT its own row. Recomputed inside the hook, the
@@ -32,6 +34,16 @@
  * - it writes a row whose formula reads one through a reference
  *   (`record.order.total`): the row the caller is answered with is computed
  *   after the row is stored and before its own recompute, so the same holds.
+ *
+ * A read is asked twice: at that seam, and again on the filter the driver is
+ * handed ({@link SummaryBatchScope.beforeDriverRead}). A `beforeFind` hook
+ * and the read scope of a master (`ReadableIds`, a `controlled_by_parent`
+ * detail) are added to the filter after the seam.
+ *
+ * A child row written by a hook is not deferred at all: its recompute runs at
+ * once, after what is pending ({@link insideHookBody}). The operation the hook
+ * belongs to was asked before that write, so nothing would run it in time for
+ * the rest of the operation: its other hooks, and the row it answers with.
  *
  * A raw `execute` runs what is pending first, whatever it reads: the engine
  * cannot tell.
@@ -44,12 +56,14 @@
  *
  * What the engine cannot see: a hook that reads through a driver it holds
  * itself, and an `after*` hook registered in code rather than declared in
- * metadata, whose read of the total includes its own row (the plugins listen
- * to every object, so one counted here would undo the batch).
+ * metadata. When earlier rows are pending, its read of the total runs them
+ * over the stored rows, so the total holds the hook's own row too (the plugins
+ * listen to every object, so one counted here would undo the batch).
  */
 
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { analyzeRelationshipTraversals } from '@objectstack/formula';
+import { isFixedReadLeaf } from '@objectstack/spec/data';
 import type { SummaryDescriptor } from './summary-aggregate.js';
 import { hookMatchesObject, type HookEntry, type OperationContext } from './engine-top-level.js';
 
@@ -58,10 +72,14 @@ const AFTER_EVENT_OF: Partial<Record<OperationContext['operation'], string>> = {
   insert: 'afterInsert',
   update: 'afterUpdate',
   delete: 'afterDelete',
+  purge: 'afterDelete',
 };
 
 /** `true` while a write does its own work, `false` again inside a hook it dispatches: what tells the engine's read from everyone else's. */
 const ENGINE_WORK = new AsyncLocalStorage<boolean>();
+
+/** `true` inside a hook body a scope's operation dispatched, and in everything that body does, at any depth. */
+const HOOK_BODY = new AsyncLocalStorage<boolean>();
 
 /** The table the record shares are stored in; every sharing verdict that a grant decides reads it. */
 const RECORD_SHARES = 'sys_record_share';
@@ -82,7 +100,17 @@ export function runAsEngineWork<T>(work: () => Promise<T>): Promise<T> {
 
 /** Run one hook handler, marked as not the engine's own work while a `readsCurrent` scope is open anywhere. */
 export async function runAsHookBody(handler: () => unknown): Promise<void> {
-  await (openScopes === 0 ? handler() : ENGINE_WORK.run(false, handler));
+  await (openScopes === 0 ? handler() : HOOK_BODY.run(true, () => ENGINE_WORK.run(false, handler)));
+}
+
+/** Run a `readsCurrent` scope's callback: a scope opened from inside a hook is not itself a hook's write. */
+export function runOutsideHookBody<T>(callback: () => Promise<T>): Promise<T> {
+  return HOOK_BODY.run(false, callback);
+}
+
+/** Is this write made by a hook of an operation in the open `readsCurrent` scope? */
+export function insideHookBody(): boolean {
+  return HOOK_BODY.getStore() === true;
 }
 
 /** What {@link needsPendingRollUps} reads of the engine. */
@@ -128,6 +156,14 @@ function namesOneOf(node: unknown, names: ReadonlySet<string>): boolean {
   return Object.entries(node).some(([key, value]) => namesOneOf(key, names) || namesOneOf(value, names));
 }
 
+/** Does `node` hold a leaf the driver answers from the record shares (`SharedRecordIds`), in the read scope of a master too? */
+function readsRecordShares(node: unknown): boolean {
+  if (isFixedReadLeaf(node)) return true;
+  if (Array.isArray(node)) return node.some(readsRecordShares);
+  if (!node || typeof node !== 'object' || node instanceof Date) return false;
+  return Object.values(node).some(readsRecordShares);
+}
+
 /** Does a computed field of `fields` read one of `names` through a reference (`record.order.total`)? */
 function computesFrom(fields: ReturnType<RollUpReads['fieldsOf']>, names: ReadonlySet<string>): boolean {
   return Object.values(fields ?? {}).some((def) => {
@@ -145,12 +181,15 @@ function hooksItsOwn(entry: HookEntry, object: string): boolean {
 }
 
 /** Must the recomputes recorded for `childObjects` run before `op` does its own work? See the module header. */
-export function needsPendingRollUps(op: OperationContext, childObjects: Iterable<string>, reads: RollUpReads): boolean {
+export function needsPendingRollUps(op: Pick<OperationContext, 'object' | 'operation' | 'ast'>, childObjects: Iterable<string>, reads: RollUpReads): boolean {
   const afterEvent = AFTER_EVENT_OF[op.operation];
   if (afterEvent && reads.hooksOn(afterEvent).some((entry) => entry.meta && hookMatchesObject(entry, op.object))) return true;
 
   const pending = pendingRollUps(childObjects, reads);
-  if (op.object === RECORD_SHARES) return [...pending.keys()].some((holder) => reads.hooksOn('afterUpdate').some((entry) => !entry.meta && hooksItsOwn(entry, holder)));
+  const { fields: projection, object: _object, ...predicate } = (op.ast ?? {}) as unknown as Record<string, unknown>;
+  if ((op.object === RECORD_SHARES || readsRecordShares(predicate))
+    && [...pending.keys()].some((holder) => reads.hooksOn('afterUpdate').some((entry) => !entry.meta && hooksItsOwn(entry, holder)))) return true;
+  if (op.object === RECORD_SHARES) return false;
   const held = pending.get(op.object);
   if (op.operation === 'update' && held) return true;
 
@@ -161,7 +200,6 @@ export function needsPendingRollUps(op: OperationContext, childObjects: Iterable
     for (const field of fields) names.add(field);
     for (const [field, def] of Object.entries(reads.fieldsOf(object) ?? {})) if (def?.expression !== undefined) names.add(field);
   }
-  const { fields: projection, object: _object, ...predicate } = (op.ast ?? {}) as unknown as Record<string, unknown>;
   if (namesOneOf(predicate, names)) return true;
   if (afterEvent && computesFrom(reads.fieldsOf(op.object), names)) return true;
   if (!held || afterEvent || op.operation === 'count' || ENGINE_WORK.getStore() === true) return false;

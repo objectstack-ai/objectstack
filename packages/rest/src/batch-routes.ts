@@ -666,9 +666,9 @@ export function registerBatchEndpoints(this: BatchRouteHost, basePath: string): 
                 // [#44239] One roll-up batch: a header saved with ten lines
                 // recomputes its totals once, before the commit, where each
                 // line used to pay a recompute. `readsCurrent` keeps every
-                // answer what it was: an op, a hook or a filter that reads a
-                // total in the middle finds it current (the engine contract
-                // says when it recomputes early). A recompute that fails at
+                // answer what it was: an op, a hook, a filter or a sharing
+                // check that reads a total in the middle finds it current
+                // (the engine contract says when it recomputes early). A recompute that fails at
                 // the end leaves the transaction as an op's throw does, so
                 // the batch rolls back and the answer names no operation.
                 // Optional on the contract: an engine without the member

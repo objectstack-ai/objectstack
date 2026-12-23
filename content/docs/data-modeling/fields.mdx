@@ -558,7 +558,9 @@ it as stored before the batch, on create and update alike.
 A `POST /api/v1/batch` request, which can write a parent and its children
 together, is different: a hook in it reads the summary the earlier operations
 leave, and each parent is still recomputed once for a run of children that
-nothing reads in between.
+nothing reads in between. Deleting a parent inside a bulk update recomputes what
+is waiting first, so a hook that runs after the delete reads the summary as of
+that moment.
 **Concurrent writes are not guaranteed (并发不保证):** two writes in flight at
 the same time each read the summary they started from, so a guard like the one
 above can still admit one row from each.

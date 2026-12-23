@@ -152,6 +152,18 @@ describe('[#44239] POST /batch: everything else answers as with a recompute per 
     });
   });
 
+  it('a line that a hook saves before the line itself is in the total the line answers with', async () => {
+    const seen = { type: 'formula', returnType: 'number', expression: 'record.order.total' };
+    await sameEitherWay([100, 201], async (r) => {
+      r.engine.registerHook('beforeInsert', async (ctx: any) => {
+        const { order, note } = ctx.input.data;
+        if (note !== 'fee') await ctx.api.object('b_line').insert({ order, amount: 100, note: 'fee' });
+      }, { object: 'b_line' });
+      const { body } = await r.batch([header, line(1), line(2)]);
+      return body.results.slice(1).map((row: any) => row.seen);
+    }, [ORDER, { ...LINE, fields: { ...LINE.fields, seen } }]);
+  });
+
   it('a header written after its lines answers the new total, and its hooks get it as the previous one', async () => {
     await sameEitherWay({ status: 200, answered: [3, 2, 'u1'], previous: [3] }, async (r) => {
       const { id } = await r.engine.insert('b_order', { name: 'o' }, SYSTEM);

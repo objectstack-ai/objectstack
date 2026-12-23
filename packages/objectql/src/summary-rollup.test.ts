@@ -2500,6 +2500,123 @@ describe('[#44239] deferSummaryRecompute({ readsCurrent }): what reads a roll-up
     expect(storeFor('inv').get(inv).line_total).toBe(3);
   });
 
+  it('deleting the parent for good, after its lines, leaves nothing to recompute', async () => {
+    let writes = 0;
+    await engine.transaction(() => engine.deferSummaryRecompute(async () => {
+      await line(1);
+      await line(2);
+      await engine.delete('inv', { where: { id: inv }, permanent: true });
+      writes = parentWrites.length;
+    }));
+    expect(parentWrites).toHaveLength(writes);
+    expect([storeFor('inv').size, storeFor('inv_line').size]).toEqual([0, 0]);
+  });
+
+  describe('a child that a hook writes', () => {
+    /** Each answer below, with the lines saved one by one and in one batch. */
+    const bothWays = async (run: () => Promise<unknown>) => {
+      const id = inv;
+      const alone = await engine.transaction(run);
+      inv = (await engine.insert('inv', { name: 'B' }) as any).id;
+      const batched = await engine.transaction(() => current(run));
+      expect(storeFor('inv').get(inv).line_total).toBe(storeFor('inv').get(id).line_total);
+      return { alone, batched };
+    };
+    /** Before a line is stored, its hook adds a fee line of 100. */
+    const addFee = () => engine.registerHook('beforeInsert', async (ctx: any) => {
+      if (ctx.input.data.amount < 100) await ctx.api.object('inv_line').insert({ inv: ctx.input.data.inv, amount: 100 });
+    }, { object: 'inv_line' });
+
+    it('is in the total that the row it was written for answers with', async () => {
+      engine.registry.registerObject({
+        name: 'inv_line',
+        fields: { ...LINE_FIELDS, seen: { type: 'formula', returnType: 'number', expression: 'record.inv.line_total' } },
+      } as any);
+      addFee();
+      const answers = await bothWays(async () => [(await line(1) as any).seen, (await line(2) as any).seen]);
+      expect(answers).toEqual({ alone: [100, 201], batched: [100, 201] });
+    });
+
+    it('is in the total that a declared `after*` hook of the same line reads, and the line itself is not', async () => {
+      addFee();
+      const seen: unknown[] = [];
+      engine.registerHook('afterInsert', async (ctx: any) => {
+        if (ctx.result.amount < 100) seen.push((await ctx.api.object('inv').findOne({ where: { id: ctx.result.inv } }))?.line_total);
+      }, { object: 'inv_line', meta: { name: 'after_line' } as any });
+      const answers = await bothWays(async () => { await line(1); await line(2); return seen.splice(0); });
+      expect(answers).toEqual({ alone: [100, 201], batched: [100, 201] });
+    });
+
+    it('is in the total that an update of the parent answers with', async () => {
+      engine.registerHook('beforeUpdate', async (ctx: any) => {
+        if (ctx.input.data.name) await ctx.api.object('inv_line').insert({ inv: ctx.input.id, amount: 100 });
+      }, { object: 'inv' });
+      const answers = await bothWays(async () => {
+        await line(1);
+        return (await engine.update('inv', { id: inv, name: 'renamed' }) as any).line_total;
+      });
+      expect(answers).toEqual({ alone: 101, batched: 101 });
+    });
+  });
+
+  it('an `after*` hook registered in code reads its own row in the total only when earlier rows were pending', async () => {
+    const seen: unknown[] = [];
+    engine.registerHook('afterInsert', async (ctx: any) => {
+      seen.push((await ctx.api.object('inv').findOne({ where: { id: ctx.result.inv } }))?.line_total);
+    }, { object: 'inv_line' });
+    await engine.transaction(() => current(async () => { for (const amount of [1, 2, 3]) await line(amount); }));
+    expect(seen).toEqual([0, 3, 6]);
+  });
+
+  it.each([
+    ['a plain call inside a `readsCurrent` one reads current', true, false, 3],
+    ['a `readsCurrent` call inside a plain one reads the value from before the batch', false, true, 0],
+  ])('%s', async (_name, outer, inner, expected) => {
+    const read = await engine.deferSummaryRecompute(() => engine.deferSummaryRecompute(async () => {
+      await line(1);
+      await line(2);
+      return (await engine.findOne('inv', { where: { id: inv } }) as any).line_total;
+    }, { readsCurrent: inner }), { readsCurrent: outer });
+    expect(read).toBe(expected);
+    expect(storeFor('inv').get(inv).line_total).toBe(3);
+  });
+
+  it('an operation under another transaction reads what is pending, and its own line recomputes at once', async () => {
+    const answer = await current(async () => {
+      await line(1);
+      return await engine.transaction(async () => {
+        const before = (await engine.findOne('inv', { where: { id: inv } }) as any).line_total;
+        await line(2);
+        return [before, storeFor('inv').get(inv).line_total];
+      });
+    });
+    expect(answer).toEqual([1, 3]);
+    expect(parentWrites).toHaveLength(2);
+  });
+
+  it('a recompute that throws does not drop the ones recorded with it, and runs again at the end', async () => {
+    const other = (await engine.insert('inv', { name: 'B' }) as any).id;
+    engine.registry.registerObject({ name: 'tally', fields: { n: { type: 'summary', summaryOperations: { object: 'tick', field: 'n', function: 'sum' } } } } as any);
+    engine.registry.registerObject({ name: 'tick', fields: { n: { type: 'number' }, tally: { type: 'master_detail', reference: 'tally' } } } as any);
+    const tally = (await engine.insert('tally', {}) as any).id;
+    // What the recompute reads of the metadata cannot be read, once.
+    const descriptors = engine.getSummaryDescriptors;
+    let broken = false;
+    (engine as any).getSummaryDescriptors = (object: string) => {
+      if (broken && object === 'inv_line') { broken = false; throw new Error('registry unreadable'); }
+      return descriptors.call(engine, object);
+    };
+    await current(async () => {
+      await line(1);
+      await engine.insert('inv_line', { inv: other, amount: 5 });
+      await engine.insert('tick', { tally, n: 7 });
+      broken = true;
+      await expect(engine.execute('select 1')).rejects.toThrow('registry unreadable');
+      expect([storeFor('tally').get(tally).n, storeFor('inv').get(inv).line_total]).toEqual([7, 0]);
+    });
+    expect([storeFor('inv').get(inv).line_total, storeFor('inv').get(other).line_total]).toEqual([1, 5]);
+  });
+
   it('control: without the option the same read gets the value from before the batch', async () => {
     const answer = await engine.deferSummaryRecompute(async () => {
       await line(1);

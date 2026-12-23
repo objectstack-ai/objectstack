@@ -47,7 +47,7 @@ import { SummaryRecomputeError, type SummaryRecomputeFailure } from './summary-e
 import { aggregateSummaryValue, aggregateSummaryValues, summaryEmptySetValue } from './summary-aggregate.js';
 import { ruleReadKey, summaryFieldsReadByRules } from './summary-rule-reads.js';
 import type { SummaryDescriptor } from './summary-aggregate.js';
-import { countReadsCurrentScope, needsPendingRollUps, runAsEngineWork, type RollUpReads } from './summary-batch-current-reads.js';
+import { countReadsCurrentScope, insideHookBody, needsPendingRollUps, runAsEngineWork, runOutsideHookBody, type RollUpReads } from './summary-batch-current-reads.js';
 import { ENGINE_WIRE_ONLY_SLOTS, WIRE_ONLY_CANONICAL_SHAPES, type OperationContext } from './engine-top-level.js';
 import { ObjectQLStatics as ObjectQL } from './engine.js';
 import type { ObjectQL as ObjectQLClass } from './engine.js';
@@ -101,6 +101,8 @@ export interface SummaryBatchScope {
   readsCurrent: boolean;
   /** [#44239] Runs one operation's own work inside this scope ({@link SummariesAndExpansionFacet.runInSummaryBatch}). */
   around: (op: OperationContext, executor: () => Promise<any>) => Promise<any>;
+  /** [#44239] Runs what is pending when a read's final filter, as the driver is handed it, could tell the difference: `around` saw it before the `beforeFind` hooks and the masters' read scopes. */
+  beforeDriverRead: (op: Pick<OperationContext, 'object' | 'operation' | 'ast'>) => Promise<void>;
   /** [#44239] Runs what is pending in a `readsCurrent` scope, for a raw `execute` (the engine cannot tell what it reads). */
   settle: () => Promise<void>;
   /** [#44239] The early run in progress: a second reader waits for it, never reads beside it. */
@@ -211,16 +213,40 @@ export interface SummariesAndExpansionHost {
   update: ObjectQLClass['update'];
 }
 
-/** Run every recompute `scope` recorded, take them off it, and add what failed to {@link SummaryBatchScope.failures}. */
+/**
+ * Run every recompute `scope` recorded, take them off it, and add what failed
+ * to {@link SummaryBatchScope.failures}. One that throws, where a parent that
+ * cannot be written is a failure, stays recorded for the next run and is
+ * thrown once the others have run.
+ */
 async function runRecorded(
   host: Pick<SummariesAndExpansionHost, '_registry' | 'facade' | 'getSummaryDescriptors' | 'isClosedUnitHandle' | 'logger' | 'summaryBatchStore' | 'summaryIndex' | 'summaryRetryOptions' | 'txStore' | 'update'>,
   scope: SummaryBatchScope,
 ): Promise<void> {
-  const recorded = [...scope.entries.values()];
+  const recorded = [...scope.entries];
   scope.entries.clear();
-  for (const { childObject, execCtx, records, previous } of recorded) {
-    scope.failures.push(...await SummariesAndExpansionFacet.recomputeSummaries.call(host, childObject, records, previous, execCtx));
+  let thrown: { error: unknown } | undefined;
+  for (const [key, entry] of recorded) {
+    try {
+      scope.failures.push(...await SummariesAndExpansionFacet.recomputeSummaries.call(host, entry.childObject, entry.records, entry.previous, entry.execCtx));
+    } catch (error) {
+      thrown ??= { error };
+      const since = scope.entries.get(key);
+      scope.entries.set(key, since ? { ...entry, records: [...entry.records, ...since.records], previous: [...entry.previous, ...since.previous] } : entry);
+    }
   }
+  if (thrown) throw thrown.error;
+}
+
+/** [#44239] In a `readsCurrent` scope, could `op` tell what is pending from what is stored ({@link needsPendingRollUps})? */
+function readsPending(host: Pick<SummariesAndExpansionHost, '_registry' | 'facade' | 'getSummaryDescriptors'>, scope: SummaryBatchScope, op: Pick<OperationContext, 'object' | 'operation' | 'ast'>): boolean {
+  if (!scope.readsCurrent) return false;
+  const reads: RollUpReads = {
+    descriptorsOf: (object) => host.getSummaryDescriptors(object),
+    fieldsOf: (object) => host._registry.getObject(object)?.fields as ReturnType<RollUpReads['fieldsOf']>,
+    hooksOn: (event) => host.facade['hooks'].get(event) ?? [],
+  };
+  return needsPendingRollUps(op, [...scope.entries.values()].map((entry) => entry.childObject), reads);
 }
 
 /** [#44239] Run what `scope` recorded before its end, outside it, while `needed()` says so; asked again after each wait, since a write beside this one may have recorded more. */
@@ -637,6 +663,12 @@ export class SummariesAndExpansionFacet {
     // would.
     const scope = this.summaryBatchStore.getStore();
     if (scope && !scope.closed && writeTransactionOf(this, execCtx) === scope.transaction && !rollUpReadByARule(this, descriptors)) {
+      // [#44239] A child a hook wrote recomputes at once, after what is
+      // pending: the rest of the operation the hook belongs to reads the total.
+      if (scope.readsCurrent && insideHookBody()) {
+        await scope.settle();
+        return await this.summaryBatchStore.run(undefined as never, () => SummariesAndExpansionFacet.recomputeSummaries.call(this, childObject, records, previous, execCtx));
+      }
       const fkFields = [...new Set(descriptors.map((d) => d.fkField))];
       const keysOf = (r: unknown): Record<string, unknown> => {
         const keys: Record<string, unknown> = {};
@@ -850,6 +882,7 @@ export class SummariesAndExpansionFacet {
       readsCurrent: options?.readsCurrent === true, failures: [],
       settle: () => settleEarly(this, scope, () => scope.readsCurrent),
       around: (op, executor) => SummariesAndExpansionFacet.runInSummaryBatch.call(this, scope, op, executor),
+      beforeDriverRead: (op) => settleEarly(this, scope, () => readsPending(this, scope, op)),
     };
     // The recorded recomputes, run once the callback has settled — outside
     // the scope, so each parent write recomputes ITS parents at once, in
@@ -865,7 +898,7 @@ export class SummariesAndExpansionFacet {
     const release = scope.readsCurrent ? countReadsCurrentScope() : undefined;
     let result: T;
     try {
-      result = await this.summaryBatchStore.run(scope, callback);
+      result = await this.summaryBatchStore.run(scope, () => (scope.readsCurrent ? runOutsideHookBody(callback) : callback()));
     } catch (err) {
       // Every way out recomputes: rows written before the throw keep their
       // writes, so their parents are recomputed; each failure is already
@@ -891,7 +924,7 @@ export class SummariesAndExpansionFacet {
    * roll-up batch scope in mind (`executeWithMiddleware` calls it, through
    * {@link SummaryBatchScope.around}, for every operation while a scope is open):
    *
-   * - A delete of a row that holds roll-ups runs what is pending first, and
+   * - A delete of a row that holds roll-ups, a permanent one too, runs what is pending first, and
    *   then runs OUTSIDE the scope. Its cascade deletes the child rows before
    *   the row itself, and each child's recompute must land while the parent
    *   is still there: recorded for the end, it found no parent and refused
@@ -905,16 +938,11 @@ export class SummariesAndExpansionFacet {
    * lose it.
    */
   static async runInSummaryBatch(this: Pick<SummariesAndExpansionHost, '_registry' | 'facade' | 'getOwnedSummaryDescriptors' | 'getSummaryDescriptors' | 'isClosedUnitHandle' | 'logger' | 'summaryBatchStore' | 'summaryIndex' | 'summaryRetryOptions' | 'txStore' | 'update'>, scope: SummaryBatchScope, op: OperationContext, executor: () => Promise<any>): Promise<any> {
-    const reads: RollUpReads = {
-      descriptorsOf: (object) => this.getSummaryDescriptors(object),
-      fieldsOf: (object) => this._registry.getObject(object)?.fields as ReturnType<RollUpReads['fieldsOf']>,
-      hooksOn: (event) => this.facade['hooks'].get(event) ?? [],
-    };
-    const deletesParent = op.operation === 'delete' && this.getOwnedSummaryDescriptors(op.object).length > 0;
-    const pending = () => [...scope.entries.values()].map((entry) => entry.childObject);
-    await settleEarly(this, scope, () => deletesParent || (scope.readsCurrent && needsPendingRollUps(op, pending(), reads)));
+    const deletes = op.operation === 'delete' || op.operation === 'purge';
+    const deletesParent = deletes && this.getOwnedSummaryDescriptors(op.object).length > 0;
+    await settleEarly(this, scope, () => deletesParent || readsPending(this, scope, op));
     if (deletesParent) return await this.summaryBatchStore.run(undefined as never, executor);
-    const writes = op.operation === 'insert' || op.operation === 'update' || op.operation === 'delete';
+    const writes = deletes || op.operation === 'insert' || op.operation === 'update';
     return await (scope.readsCurrent && writes ? runAsEngineWork(executor) : executor());
   }
 
