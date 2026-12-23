@@ -490,7 +490,7 @@ describe('[#42127] the list port table is a closed record', () => {
     it('classifies exactly the build host\'s members, the memo host\'s and the list answer ports', () => {
         expect(Object.keys(LIST_MEMO_PORTS).sort()).toEqual([
             'getObjectItem', 'isItemOfDisabledPackage', 'listMetaItems', 'metaListAnswerSources', 'metaTypeSingular',
-            'navPruneLogged', 'notifyMissingEndpointMatcher', 'objectQLProvider', 'packagelessLayeredReadRefusal',
+            'navDatasetReads', 'navPruneLogged', 'notifyMissingEndpointMatcher', 'objectQLProvider', 'packagelessLayeredReadRefusal',
             'refuseUnknownMetaListType', 'requestLocale', 'resolveAudienceSystemPermissions', 'resolveCaller',
             'resolveEndpointMatcher', 'resolveExecCtx', 'resolveI18nService', 'resolveMessageTranslator',
             'resolveObjectMasker', 'resolveProtocol', 'resolveRequestEnvironmentId', 'resolveSecurityService',

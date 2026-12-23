@@ -22,10 +22,17 @@ import { readOpenRefusedRows, type OpenRefusedRows, type RefusedRow } from './re
 
 export const SYNC_RUN_OBJECT = 'sys_sync_run';
 
+/**
+ * What `mapping` carries on the run row of a purge of the rows that name no
+ * mapping: the field is required and names the row. No mapping can be called
+ * this (a name is a snake_case identifier), so no read by mapping name finds it.
+ */
+export const NO_SOURCE_MAPPING = '(no source)';
+
 /** The reason a run a stopped server left `running` is closed with. */
 export const SYNC_RUN_INTERRUPTED = 'interrupted';
 
-const SYSTEM_CONTEXT = { isSystem: true, positions: [], permissions: [] } as const;
+export const SYSTEM_CONTEXT = { isSystem: true, positions: [], permissions: [] } as const;
 
 /** How a run ended. */
 export type SyncRunStatus = 'completed' | 'degraded' | 'failed';
@@ -128,6 +135,13 @@ export interface SyncRunOpened {
 /** The run record's store. {@link ObjectStoreSyncRunLedger} is the one implementation. */
 export interface SyncRunLedger {
     /**
+     * [ADR-0153 D4] The id of a purge now removing rows of `scope`'s mapping
+     * from `targetObject`, if one runs. Asked after the pull opened its own
+     * row, so of a pull and a purge starting together at least one sees the
+     * other. Optional: a ledger that records no purge has none to answer.
+     */
+    runningPurge?(scope: SyncRunScope, targetObject: string): Promise<string | undefined>;
+    /**
      * Write a `running` row, with the job run that drove it when one did;
      * answer its id and the organization it was stored with.
      */
@@ -177,20 +191,20 @@ export interface SyncRunLedgerEngine {
     update(object: string, data: any, options?: any): Promise<any>;
 }
 
-function rowsOf(found: unknown): Array<Record<string, unknown>> {
+export function rowsOf(found: unknown): Array<Record<string, unknown>> {
     if (Array.isArray(found)) return found as Array<Record<string, unknown>>;
     const records = (found as { records?: unknown } | null)?.records;
     return Array.isArray(records) ? records as Array<Record<string, unknown>> : [];
 }
 
 /** How many rows a predicate update reports it changed; anything but a count reads as none. */
-function affectedRows(result: unknown): number {
+export function affectedRows(result: unknown): number {
     const count = typeof result === 'number' ? result : Number((result as { count?: unknown } | null)?.count);
     return Number.isFinite(count) ? count : 0;
 }
 
 /** A run id, as the automation engine's run ids are spelled. */
-function nextSyncRunId(): string {
+export function nextSyncRunId(): string {
     const g = globalThis as { crypto?: { randomUUID?: () => string } };
     const rand = g.crypto?.randomUUID
         ? g.crypto.randomUUID()
@@ -199,7 +213,7 @@ function nextSyncRunId(): string {
 }
 
 /** The organization half of a run's `where`: the organization, or none. */
-function organizationWhere(organizationId: string | undefined): Record<string, unknown> {
+export function organizationWhere(organizationId: string | undefined): Record<string, unknown> {
     return organizationId ? { organization_id: organizationId } : { organization_id: { $null: true } };
 }
 
@@ -260,9 +274,25 @@ export class ObjectStoreSyncRunLedger implements SyncRunLedger {
         }, { where: { id: runId }, context: SYSTEM_CONTEXT });
     }
 
+    async runningPurge(scope: SyncRunScope, targetObject: string): Promise<string | undefined> {
+        const open = rowsOf(await this.engine.find(SYNC_RUN_OBJECT, {
+            where: {
+                target_object: targetObject, status: 'running',
+                operation: { $in: ['purge', 'purge_without_package', 'purge_without_source'] }, ...organizationWhere(scope.organizationId),
+            },
+            fields: ['id', 'operation', 'mapping', 'mapping_package'],
+            context: SYSTEM_CONTEXT,
+        }));
+        const mine = open.find((row) => row.operation === 'purge_without_source' || (row.mapping === scope.mapping
+            && (row.operation === 'purge_without_package' || text(row.mapping_package) === scope.mappingPackage)));
+        return mine ? String(mine.id) : undefined;
+    }
+
     async lastCommitted(scope: SyncRunScope): Promise<SyncRunPosition | undefined> {
         const found = await this.engine.find(SYNC_RUN_OBJECT, {
-            where: { ...scopeWhere(scope), watermark_committed: { $null: false } },
+            // `holds_position` is true on the run committed last until a purge of
+            // the mapping's rows takes the position away (`./sync-purge.ts`).
+            where: { ...scopeWhere(scope), watermark_committed: { $null: false }, holds_position: true },
             orderBy: [{ field: 'committed_at', order: 'desc' }],
             limit: 1,
             fields: ['id', 'source', 'watermark_field', 'target_object', 'watermark_committed', 'open_refused_rows'],
@@ -373,13 +403,14 @@ export async function closeInterruptedSyncRuns(engine: SyncRunLedgerEngine, logg
     const result = await engine.update(SYNC_RUN_OBJECT, {
         status: 'failed',
         failure_reason: SYNC_RUN_INTERRUPTED,
-        failure: 'The server stopped while this pull was running. Rows it wrote stay written, and the next pull '
-            + 'starts from the last position a pull of the mapping stored.',
+        failure: 'The server stopped while this run was open. A pull: rows it wrote stay written, and the next pull '
+            + 'starts from the last position a pull of the mapping stored. A purge: rows it removed stay removed; run it '
+            + 'again to remove the rest.',
         ended_at: new Date().toISOString(),
     }, { where: { status: 'running' }, multi: true, context: SYSTEM_CONTEXT });
     const closed = affectedRows(result);
     if (closed > 0) {
-        logger.info(`[Automation] ${closed} pull run(s) a stopped server left running were closed failed (interrupted) in ${SYNC_RUN_OBJECT}`);
+        logger.info(`[Automation] ${closed} run(s) a stopped server left running were closed failed (interrupted) in ${SYNC_RUN_OBJECT}`);
     }
     return closed;
 }
