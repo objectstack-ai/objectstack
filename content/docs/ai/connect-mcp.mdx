@@ -810,6 +810,10 @@ drive this MCP server. Same word, different layer.
   each row with a Revoke, is on the Connect page and under **Account →
   Security → Authorized AI Assistants**, which stays when
   `OS_MCP_SERVER_ENABLED=false` takes the Connect page away.
+- **Leaving an organization ends the assistants authorized in it.** When a
+  person is removed from an organization or leaves it, each assistant they
+  authorized there is withdrawn the same way: its next call is refused `401`,
+  and it must be authorized again if the person is added back.
 - **A platform administrator can pause an assistant for everyone.** Disabling
   its client (the Disable action on the OAuth applications list, or
   `POST /api/v1/auth/admin/oauth2/toggle-disabled` with
