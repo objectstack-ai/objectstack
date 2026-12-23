@@ -43,9 +43,19 @@ const ENDPOINT = '/api/v1/auth/me/localization';
 
 /** The signed-in user, swapped per test; `null` = signed out (the default). */
 let authUser: { id: string } | null = null;
+/** The active organization, swapped per test; `null` = none known (the default). */
+let authOrganization: { id: string } | null = null;
+/** The session, and whether the membership has been read, swapped per test. */
+let authSession: { activeOrganizationId?: string | null } | null = null;
+let membershipResolved = false;
 vi.mock('@object-ui/auth', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  useAuth: () => ({ user: authUser }),
+  useAuth: () => ({
+    user: authUser,
+    session: authSession,
+    activeOrganization: authOrganization,
+    isMembershipResolved: membershipResolved,
+  }),
 }));
 
 const ok = (body: unknown) => ({
@@ -275,6 +285,60 @@ describe('LocalizationFetchProvider', () => {
       );
       await new Promise((r) => setTimeout(r, 20));
       expect(screen.getByTestId('zone')).toHaveTextContent('∅|Sep 2, 2026, 03:00 AM');
+    });
+
+    describe('is the active organization’s (objectstack#43356)', () => {
+      afterEach(() => {
+        authOrganization = null;
+        authSession = null;
+        membershipResolved = false;
+      });
+
+      const fetchMock = () => globalThis.fetch as never as ReturnType<typeof vi.fn>;
+      const page = () => (
+        <LocalizationFetchProvider endpoint={ENDPOINT}>
+          <ZoneProbe />
+        </LocalizationFetchProvider>
+      );
+      /** The first read answers UTC, every later one Shanghai. */
+      async function open() {
+        fetchMock()
+          .mockResolvedValueOnce(ok({ authenticated: true, currency: null, locale: 'en-US', timezone: 'UTC' }))
+          .mockResolvedValue(ok({ authenticated: true, currency: null, locale: 'en-US', timezone: 'Asia/Shanghai' }));
+        const view = render(page());
+        await waitFor(() => expect(screen.getByTestId('zone')).toHaveTextContent('UTC|Sep 2, 2026, 03:00 AM'));
+        return async (organizationId: string, reads: number) => {
+          authOrganization = { id: organizationId };
+          view.rerender(page());
+          await new Promise((r) => setTimeout(r, 20));
+          expect(fetchMock()).toHaveBeenCalledTimes(reads);
+        };
+      }
+
+      it('is read once for the organization the session names, and again when another becomes active', async () => {
+        authSession = { activeOrganizationId: 'org_a' };
+        const activate = await open();
+        await activate('org_a', 1);
+        await activate('org_b', 2);
+        await waitFor(() => expect(screen.getByTestId('zone')).toHaveTextContent('Asia/Shanghai|Sep 2, 2026, 11:00 AM'));
+      });
+
+      it.each([
+        { why: 'the session names none', session: { activeOrganizationId: null }, resolved: false },
+        { why: 'the session is a sign-in response and the membership holds none', session: {}, resolved: true },
+      ])('is read again for the first organization a page makes active: $why', async ({ session, resolved }) => {
+        authSession = session;
+        membershipResolved = resolved;
+        const activate = await open();
+        await activate('org_a', 2);
+        await waitFor(() => expect(screen.getByTestId('zone')).toHaveTextContent('Asia/Shanghai|Sep 2, 2026, 11:00 AM'));
+      });
+
+      it('is read once after a sign-in whose membership lands later', async () => {
+        authSession = {};
+        const activate = await open();
+        await activate('org_a', 1);
+      });
     });
   });
 

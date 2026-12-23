@@ -107,7 +107,7 @@ import { isSlotKeySpelling, qualifiedFlowKey } from './flow-slots.js';
 import { isTimeTriggeredKind, type ConnectorInstanceResolution } from './engine-registration.js';
 import { describeThrownForLog } from './thrown-cause-diagnostics.js';
 import type { FlowSlotsModule } from './engine-flow-slots.js';
-import { startRecordChangeRun } from './record-change-chain.js';
+import { recordChangeWriteRefusal, startRecordChangeRun } from './record-change-chain.js';
 
 /** Depth bound for the alias → canonical hop in {@link ExtensionsModule.resolveCanonicalDescriptor}. */
 const MAX_ALIAS_HOPS = 4;
@@ -1034,7 +1034,10 @@ export class ExtensionsModule {
             //     carries `status: 'failed'` — the verdict that exit also wrote
             //     to the run history.
             const run = this.triggerRun(flowName, resolved.triggerType);
-            trigger.start(resolved.binding, (ctx: AutomationContext) =>
+            const binding = resolved.triggerType === 'record_change'
+                ? { ...resolved.binding, refuseWrite: this.writeRefusal(flowName, resolved.binding.object) }
+                : resolved.binding;
+            trigger.start(binding, (ctx: AutomationContext) =>
                 run(ctx).then((result) => {
                     if (result === undefined) return;
                     if (result.success) return;
@@ -1149,6 +1152,18 @@ export class ExtensionsModule {
             const at = key;
             return start(() => this.executeKey(at, named, Date.now()));
         };
+    }
+
+    /**
+     * What the trigger armed under `armedKey` asks ahead of a write
+     * ({@link FlowTriggerBinding.refuseWrite}). A slot {@link triggerRun} would
+     * not dispatch, because its package is disabled, refuses no write.
+     */
+    private writeRefusal(armedKey: string, object: string | undefined): () => string | undefined {
+        const slot = this.flowSlots().slot(armedKey);
+        return () => slot && slot.packageId !== null && this.isDisabledHolderSlot(slot.name, slot.packageId)
+            ? undefined
+            : recordChangeWriteRefusal(slot?.name ?? armedKey, object, this.collaborators.maxRecordChangeChainDepth);
     }
 
     /** Unbind a flow from its trigger, if bound. */

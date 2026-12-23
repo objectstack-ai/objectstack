@@ -42,8 +42,12 @@ const body = (type: string, label: string, extra: Record<string, unknown> = {}) 
 
 type Row = Record<string, unknown>;
 
-/** One process: an engine, its protocol over the stored `rows`, and its install verb. */
-function boot(rows: Row[]) {
+/**
+ * One process: an engine, its protocol over the stored `rows`, and its install
+ * verb. With an `environmentId`, no list read hydrates the registry: the boot's
+ * own load (`loadMetaFromDb`) does.
+ */
+function boot(rows: Row[], environmentId?: string) {
   const ql = new ObjectQL();
   const registry = ql.registry;
   const matches = (row: Row, where: Record<string, unknown> | undefined) =>
@@ -79,7 +83,7 @@ function boot(rows: Row[]) {
     count: vi.fn().mockResolvedValue(0),
     aggregate: vi.fn().mockResolvedValue([]),
   };
-  const protocol = new ObjectStackProtocolImplementation(engine as never);
+  const protocol = new ObjectStackProtocolImplementation(engine as never, undefined, environmentId);
   // [S4, record 7635185023] An app manifest's `translations` is no registry
   // collection (`METADATA_ARRAY_KEYS`), so a package's translation artifact
   // is laid in under the package by the registry verb itself.
@@ -91,9 +95,11 @@ function boot(rows: Row[]) {
       ...(KEY_OF[type] ? { [KEY_OF[type]!]: [body(type, `${id.split('.').pop()} own`)] } : {}),
     } as never);
   };
-  const hydrate = (type: string) => protocol.getMetaItems({ type } as never);
+  const hydrate = (type: string): Promise<unknown> => (environmentId === undefined
+    ? protocol.getMetaItems({ type } as never)
+    : protocol.loadMetaFromDb());
   const bare = (type: string) => registry.getItem(type, 'welcome', undefined, MEMBER_OF[type]) as Row | undefined;
-  return { ql, registry, protocol, install, hydrate, bare };
+  return { ql, registry, engine, protocol, install, hydrate, bare };
 }
 
 const storedRow = (type: string, label: string, packageId: string | null, extra: Record<string, unknown> = {}): Row => ({
@@ -151,8 +157,8 @@ describe('[#37500] an uninstall hands the row its package lent an envelope back 
       p.install(A, type);
       p.install(B, type);
       await p.hydrate(type);
-      p.registry.uninstallPackage(A);
       const restarted = await restart(rows, type, [B]);
+      p.registry.uninstallPackage(A);
       expect(p.bare(type)).toEqual(restarted);
       // A translation is no type whose borrowed envelope the hydrator declines:
       // the restart registers the row itself, and the equality above is the pin.
@@ -181,8 +187,8 @@ describe('[#37500] an uninstall hands the row its package lent an envelope back 
       await p.hydrate(type);
       p.registry.uninstallPackage(A);
       await p.hydrate(type);
-      p.registry.uninstallPackage(B);
       const restarted = await restart(rows, type, []);
+      p.registry.uninstallPackage(B);
       expect(p.bare(type)).toEqual(restarted);
       expect(restarted).toMatchObject({ label: 'bound row', _packageId: A, _provenance: 'org' });
       // …and the by-name door answers the row, as a restart's does (no 404).
@@ -221,8 +227,8 @@ describe('[#37500] an uninstall hands the row its package lent an envelope back 
       p.registry.uninstallPackage(A);
       await p.protocol.deleteMetaItem({ type, name: 'welcome', package: A } as never);
       expect(rows, 'the row is gone from the store').toEqual([]);
-      p.registry.uninstallPackage(B);
       const restarted = await restart(rows, type, []);
+      p.registry.uninstallPackage(B);
       expect(restarted).toBeUndefined();
       expect(p.bare(type)).toEqual(restarted);
     });
@@ -283,8 +289,8 @@ describe('[#37500] an uninstall hands the row its package lent an envelope back 
       id: 'view_env', type: 'view', name: 'account', state: 'active', package_id: packageId, bundle_member: null,
       metadata: JSON.stringify({ name: 'account', ...container('env', { admin_added: grid('env admin') }) }),
     }];
-    const bootC = (rows: Row[]) => {
-      const b = boot(rows);
+    const bootC = (rows: Row[], environmentId?: string) => {
+      const b = boot(rows, environmentId);
       const installA = () => b.ql.registerApp({ id: A, name: A, version: '1.0.0', type: 'app', namespace: 'alpha', views: [container('alpha own')] } as never);
       const entry = (n: string) => b.registry.getItem('view', n) as Row | undefined;
       return { ...b, installA, entry };
@@ -305,8 +311,8 @@ describe('[#37500] an uninstall hands the row its package lent an envelope back 
         p.installA();
         await p.hydrate('view');
         for (const n of SHIPPED) expect(p.entry(n), `PREMISE ${n}`).toMatchObject({ _packageId: A, _provenance: 'package' });
-        p.registry.uninstallPackage(A);
         const restarted = await restartC(rows, false);
+        p.registry.uninstallPackage(A);
         for (const n of NAMES) {
           expect(p.entry(n), `${n}, in the uninstall's own turn`).toEqual(restarted.entry(n));
         }
@@ -345,8 +351,8 @@ describe('[#37500] an uninstall hands the row its package lent an envelope back 
         p.installA();
         await p.hydrate('view');
         expect(p.entry('account.all_accounts'), 'PREMISE: A\'s envelope').toMatchObject({ label: holder, _packageId: A, _provenance: 'package' });
-        p.registry.uninstallPackage(A);
         const restarted = await restartC(rows, false);
+        p.registry.uninstallPackage(A);
         expect(restarted.entry('account.all_accounts')).toMatchObject({ label: holder, _provenance: 'org' });
         for (const n of NAMES) expect(p.entry(n), `${n}, in the uninstall's own turn`).toEqual(restarted.entry(n));
         await settle();
@@ -361,10 +367,10 @@ describe('[#37500] an uninstall hands the row its package lent an envelope back 
     // a list read lays the container's member there under A's envelope. At
     // A's uninstall the declined record holds no entry of its own row, so the
     // container's hand-back states the name. FROM: A's envelope until the
-    // next restart, in either store order. Item stored first: the restart's
-    // entry at once. Container stored first: no app's envelope at once, and
-    // the restart's entry (the item, bound to B) at the next list read, which
-    // hydrates the rows in store order.
+    // next restart, in either store order. TO: no app's envelope at once.
+    // Item stored first, that is the restart's entry. Container stored first,
+    // [#42183] the restart's entry (the item, bound to B) is laid once the
+    // uninstall's own read of the store returns, with no list read.
     for (const order of ['item first', 'container first'] as const) {
       it(`a stored view item named account.all_accounts bound to B, B then A uninstalled, ${order}: the name sheds A's envelope at A's uninstall (S3)`, async () => {
         const item: Row = {
@@ -383,15 +389,15 @@ describe('[#37500] an uninstall hands the row its package lent an envelope back 
         p.registry.uninstallPackage(B);
         await p.hydrate('view');
         expect(p.entry('account.all_accounts'), 'PREMISE: the container\'s member, A\'s envelope').toMatchObject({ label: 'env all', _packageId: A, _provenance: 'package' });
-        p.registry.uninstallPackage(A);
         const restarted = await restartC(rows, false);
+        p.registry.uninstallPackage(A);
         const all = 'account.all_accounts';
-        if (order === 'item first') expect(p.entry(all), 'in the uninstall\'s own turn').toEqual(restarted.entry(all));
-        await settle();
-        for (const n of NAMES) if (n !== all || order === 'item first') expect(p.entry(n), n).toEqual(restarted.entry(n));
-        expect(p.entry(all)).toMatchObject({ label: 'env all', _provenance: 'org' });
+        expect(p.entry(all), 'in the uninstall\'s own turn').toMatchObject({ label: 'env all', _provenance: 'org' });
         expect(p.entry(all)?._packageId).toBeUndefined();
         expect(p.entry(all)?._packageVersion).toBeUndefined();
+        if (order === 'item first') expect(p.entry(all), 'in the uninstall\'s own turn').toEqual(restarted.entry(all));
+        await settle();
+        for (const n of NAMES) expect(p.entry(n), n).toEqual(restarted.entry(n));
         await p.hydrate('view');
         for (const n of NAMES) expect(p.entry(n), `${n}, after the next list read`).toEqual(restarted.entry(n));
         expect(restarted.entry(all)).toMatchObject(order === 'item first'
@@ -417,8 +423,8 @@ describe('[#37500] an uninstall hands the row its package lent an envelope back 
     const installC = (q: ObjectQL) => q.registerApp({ id: C, name: C, version: '1.0.0', type: 'app', namespace: 'gamma' } as never);
     const BOUND_NAMES = [...NAMES, 'account.b_only'];
     /** A restart over `rows` with the apps installed in the order given. */
-    const restartWith = async (rows: Row[], apps: ReadonlyArray<'A' | 'B' | 'C'>) => {
-      const fresh = bootC(rows);
+    const restartWith = async (rows: Row[], apps: ReadonlyArray<'A' | 'B' | 'C'>, environmentId?: string) => {
+      const fresh = bootC(rows, environmentId);
       for (const app of apps) {
         if (app === 'A') fresh.installA();
         else if (app === 'B') installB(fresh.ql);
@@ -440,8 +446,8 @@ describe('[#37500] an uninstall hands the row its package lent an envelope back 
         await p.hydrate('view');
         if (order === 'B installed after it') installB(p.ql);
         for (const n of SHIPPED) expect(p.entry(n), `PREMISE ${n}`).toMatchObject({ _packageId: A, _provenance: 'package' });
-        p.registry.uninstallPackage(A);
         const restarted = await restartWith(rows, ['B']);
+        p.registry.uninstallPackage(A);
         for (const n of BOUND_NAMES) expect(p.entry(n), `${n}, in the uninstall's own turn`).toEqual(restarted.entry(n));
         await settle();
         for (const n of BOUND_NAMES) expect(p.entry(n), n).toEqual(restarted.entry(n));
@@ -466,10 +472,11 @@ describe('[#37500] an uninstall hands the row its package lent an envelope back 
     // artifact, so the hydrator's record names B, and B's uninstall lays the
     // kept row at once (`main` laid it at the next list read). B installed
     // after A: the record names A's artifact, B's uninstall hands nothing back,
-    // and the row is laid at the next list read, as on `main`. Either way the
-    // next list read answers the restart with A.
+    // and [#42183] the row is laid once the uninstall's own read of the store
+    // returns (FROM: at the next list read). Either way each name then answers
+    // the restart with A.
     for (const order of ['B installed ahead of A', 'B installed after A'] as const) {
-      it(`N2: a container row bound to A under a container name B also ships, ${order}: B uninstalled, ${order === 'B installed ahead of A' ? 'at once' : 'at the next list read'} each name equals a restart with A`, async () => {
+      it(`N2: a container row bound to A under a container name B also ships, ${order}: B uninstalled, ${order === 'B installed ahead of A' ? 'at once' : 'once the uninstall\'s own reads return'} each name equals a restart with A`, async () => {
         const rows = rowsOf(A);
         const p = bootC(rows);
         if (order === 'B installed ahead of A') installB(p.ql);
@@ -477,15 +484,16 @@ describe('[#37500] an uninstall hands the row its package lent an envelope back 
         if (order === 'B installed after A') installB(p.ql);
         await p.hydrate('view');
         expect((p.entry('account') as { list?: { label?: unknown } } | undefined)?.list?.label, 'PREMISE: the kept row is not laid in the bare slot (#22057)').not.toBe('env list');
-        p.registry.uninstallPackage(B);
         const withA = await restartWith(rows, ['A']);
+        p.registry.uninstallPackage(B);
         expect(withA.entry('account'), 'PREMISE: a restart with A lays the kept row').toMatchObject({ list: { label: 'env list' }, _packageId: A, _provenance: 'package' });
         if (order === 'B installed ahead of A') {
           for (const n of BOUND_NAMES) expect(p.entry(n), `${n}, in the uninstall's own turn`).toEqual(withA.entry(n));
         } else {
-          expect(p.entry('account'), 'in the uninstall\'s own turn, as on main: not yet laid').not.toEqual(withA.entry('account'));
+          expect(p.entry('account'), 'in the uninstall\'s own turn: not yet laid').not.toEqual(withA.entry('account'));
         }
         await settle();
+        for (const n of BOUND_NAMES) expect(p.entry(n), n).toEqual(withA.entry(n));
         await p.hydrate('view');
         for (const n of BOUND_NAMES) expect(p.entry(n), `${n}, after the next list read`).toEqual(withA.entry(n));
       });
@@ -493,28 +501,33 @@ describe('[#37500] an uninstall hands the row its package lent an envelope back 
 
     // [#42032, contract review 7866670986 N3] …and a list name the kept view
     // and B both carry (`account.all_accounts`), B installed after the first
-    // list read. The name stays B's: the reconcile's walk leaves it to B's
-    // artifact once its reads return, as a restart with B answers it. Every
-    // name only A shipped answers the restart in the uninstall's own turn.
+    // list read. [#42191] B's install takes the kept view's list off that name
+    // in its own turn (FROM: it stayed, under A's envelope, until the
+    // reconcile's walk after A's uninstall), as a restart with A and B leaves
+    // it to the packages. The name stays B's when A leaves, and every name
+    // answers the restart in the uninstall's own turn.
     it('N3: a container row bound to A under a container name B also ships, with a list name both carry, B installed after the first list read: after A\'s uninstall each name equals a restart with B', async () => {
       const installBShared = (q: ObjectQL) => q.registerApp({
         id: B, name: B, version: '1.0.0', type: 'app', namespace: 'beta',
         views: [{ name: 'account', listViews: { b_only: grid('beta only'), all_accounts: grid('beta all') } }],
       } as never);
       const rows = rowsOf(A);
-      const p = bootC(rows);
-      p.installA();
-      await p.hydrate('view');
-      installBShared(p.ql);
-      expect(p.entry('account.all_accounts'), 'PREMISE: the kept view\'s list, A\'s envelope').toMatchObject({ label: 'env all', _packageId: A, _provenance: 'package' });
-      p.registry.uninstallPackage(A);
       const fresh = bootC(rows);
       installBShared(fresh.ql);
       await fresh.hydrate('view');
       expect(fresh.entry('account.all_accounts'), 'PREMISE: a restart answers B\'s list').toMatchObject({ label: 'beta all', _packageId: B, _provenance: 'package' });
-      for (const n of BOUND_NAMES) {
-        if (n !== 'account.all_accounts') expect(p.entry(n), `${n}, in the uninstall's own turn`).toEqual(fresh.entry(n));
-      }
+      const both = bootC(rows);
+      both.installA();
+      installBShared(both.ql);
+      await both.hydrate('view');
+      const p = bootC(rows);
+      p.installA();
+      await p.hydrate('view');
+      expect(p.entry('account.all_accounts'), 'PREMISE: the kept view\'s list, A\'s envelope').toMatchObject({ label: 'env all', _packageId: A, _provenance: 'package' });
+      installBShared(p.ql);
+      expect(p.entry('account.all_accounts'), 'in the install\'s own turn').toEqual(both.entry('account.all_accounts'));
+      p.registry.uninstallPackage(A);
+      for (const n of BOUND_NAMES) expect(p.entry(n), `${n}, in the uninstall's own turn`).toEqual(fresh.entry(n));
       await settle();
       for (const n of BOUND_NAMES) expect(p.entry(n), n).toEqual(fresh.entry(n));
       await p.hydrate('view');
@@ -555,8 +568,8 @@ describe('[#37500] an uninstall hands the row its package lent an envelope back 
         if (order === 'B installed before the first list read') installB(p.ql);
         await p.hydrate('view');
         if (order === 'B installed after it') installB(p.ql);
-        p.registry.uninstallPackage(A);
         const restarted = await restartWith(rows, ['B']);
+        p.registry.uninstallPackage(A);
         const read = await doors(p.protocol, BOUND_NAMES);
         expect(read).toEqual(await doors(restarted.protocol, BOUND_NAMES));
         // A literal, so a change that moves both readings together is red: the by-name door serves no provenance.
@@ -599,20 +612,20 @@ describe('[#37500] an uninstall hands the row its package lent an envelope back 
             await p.hydrate('view');
             if (order === 'B installed after it') installBOwner(p.ql, withContainer);
             for (const n of SHIPPED) expect(p.entry(n), `PREMISE ${n}`).toMatchObject({ _packageId: A, _provenance: 'package' });
-            p.registry.uninstallPackage(A);
-            for (const n of SHIPPED) {
-              const sitting = p.entry(n);
-              expect(sitting?._provenance === 'package' && sitting._packageId === A, `${n}, in the uninstall's own turn: no envelope of A's`).toBe(false);
-            }
             const fresh = bootC(rows);
             installBOwner(fresh.ql, withContainer);
             await fresh.hydrate('view');
             expect(fresh.entry('account.account'), 'PREMISE: a restart expands the row under its own name').toMatchObject({ label: 'env list', _provenance: 'org' });
             for (const n of SHIPPED) expect(fresh.entry(n), `PREMISE: a restart answers nothing at ${n}`).toBeUndefined();
+            p.registry.uninstallPackage(A);
+            for (const n of SHIPPED) {
+              const sitting = p.entry(n);
+              expect(sitting?._provenance === 'package' && sitting._packageId === A, `${n}, in the uninstall's own turn: no envelope of A's`).toBe(false);
+            }
             // The names the row expands to now answer at once; the old names
             // are retired by the reconcile's walk once its reads return.
             for (const n of viewNames(p.registry, fresh.registry)) {
-              if (!SHIPPED.includes(n)) expect(p.entry(n), `${n}, in the uninstall's own turn`).toEqual(fresh.entry(n));
+              if (n === 'account' || !NAMES.includes(n)) expect(p.entry(n), `${n}, in the uninstall's own turn`).toEqual(fresh.entry(n));
             }
             await settle();
             for (const n of viewNames(p.registry, fresh.registry)) expect(p.entry(n), n).toEqual(fresh.entry(n));
@@ -645,20 +658,19 @@ describe('[#37500] an uninstall hands the row its package lent an envelope back 
         if (order === 'B installed before the first list read') installBOwner(p.ql, true);
         await p.hydrate('view');
         if (order === 'B installed after it') installBOwner(p.ql, true);
-        p.registry.uninstallPackage(A);
         const fresh = bootC(rows);
         installBOwner(fresh.ql, true);
         await fresh.hydrate('view');
         expect(fresh.entry('account.all_accounts'), 'PREMISE: a restart answers the kept list under the name A shipped, as B\'s customization').toMatchObject({ label: 'env all', _packageId: B, _provenance: 'org' });
         expect(fresh.entry('account.account'), 'PREMISE: and nothing under the row\'s own name').toBeUndefined();
-        // B installed ahead of A: the row overlaid B's container from the
-        // first read, so the names only A shipped wait for the next list read
-        // of views (the 41033 note's "Not moved" line; card #42191).
-        if (order !== 'B installed ahead of A') {
-          for (const n of viewNames(p.registry, fresh.registry)) expect(p.entry(n), `${n}, in the uninstall's own turn`).toEqual(fresh.entry(n));
-          await settle();
-          for (const n of viewNames(p.registry, fresh.registry)) expect(p.entry(n), n).toEqual(fresh.entry(n));
-        }
+        p.registry.uninstallPackage(A);
+        // [#42191] B installed ahead of A included: the row overlaid B's
+        // container from the first read, so A's uninstall hands no record
+        // back. FROM: the names only A shipped waited for the next list read
+        // of views (the 41033 note's "Not moved" line).
+        for (const n of viewNames(p.registry, fresh.registry)) expect(p.entry(n), `${n}, in the uninstall's own turn`).toEqual(fresh.entry(n));
+        await settle();
+        for (const n of viewNames(p.registry, fresh.registry)) expect(p.entry(n), n).toEqual(fresh.entry(n));
         await p.hydrate('view');
         for (const n of viewNames(p.registry, fresh.registry)) expect(p.entry(n), `${n}, after the next list read`).toEqual(fresh.entry(n));
       });
@@ -685,8 +697,8 @@ describe('[#37500] an uninstall hands the row its package lent an envelope back 
         await p.hydrate('view');
         p.registry.uninstallPackage(A);
         await settle();
-        p.installA();
         const withA = await restartWith(rows, ['A']);
+        p.installA();
         for (const n of NAMES) expect(p.entry(n), `${n}, in the install's own turn`).toEqual(withA.entry(n));
         await settle();
         for (const n of NAMES) expect(p.entry(n), n).toEqual(withA.entry(n));
@@ -696,8 +708,8 @@ describe('[#37500] an uninstall hands the row its package lent an envelope back 
         const p = bootC(rows);
         p.installA();
         await p.hydrate('view');
-        installC(p.ql);
         const withAC = await restartWith(rows, ['A', 'C']);
+        installC(p.ql);
         expect(withAC.entry('account.all_accounts'), 'PREMISE: a restart answers the container\'s list').toMatchObject({ label: 'env all', _packageId: A, _provenance: 'package' });
         for (const n of NAMES) expect(p.entry(n), `${n}, in the install's own turn`).toEqual(withAC.entry(n));
         await settle();
@@ -709,8 +721,8 @@ describe('[#37500] an uninstall hands the row its package lent an envelope back 
         installC(p.ql);
         p.installA();
         await p.hydrate('view');
-        p.registry.uninstallPackage(C);
         const withA = await restartWith(rows, ['A']);
+        p.registry.uninstallPackage(C);
         expect(withA.entry('account.all_accounts'), 'PREMISE: a restart answers the container\'s list').toMatchObject({ label: 'env all', _packageId: A, _provenance: 'package' });
         for (const n of NAMES) expect(p.entry(n), `${n}, in the uninstall's own turn`).toEqual(withA.entry(n));
         await settle();
@@ -737,8 +749,8 @@ describe('[#37500] an uninstall hands the row its package lent an envelope back 
         p.installA();
         await p.hydrate('view');
         expect(p.entry('account.all_accounts'), 'PREMISE: the package-less item, A\'s envelope').toMatchObject({ label: 'env item', _packageId: A, _provenance: 'package' });
-        p.registry.uninstallPackage(A);
         const restarted = await restartWith(rows, []);
+        p.registry.uninstallPackage(A);
         const all = 'account.all_accounts';
         expect(p.entry(all), 'in the uninstall\'s own turn').toEqual(restarted.entry(all));
         await settle();
@@ -760,8 +772,8 @@ describe('[#37500] an uninstall hands the row its package lent an envelope back 
         await p.hydrate('view');
         p.registry.uninstallPackage(A);
         await settle();
-        p.installA();
         const withA = await restartWith(rows, ['A']);
+        p.installA();
         const all = 'account.all_accounts';
         expect(withA.entry(all), 'PREMISE: a restart with A answers the package-less item, A\'s envelope').toMatchObject({ label: 'env item', _packageId: A, _provenance: 'package' });
         expect(p.entry(all), 'in the install\'s own turn').toEqual(withA.entry(all));
@@ -805,8 +817,8 @@ describe('[#37500] an uninstall hands the row its package lent an envelope back 
         p.installA();
         installB(p.ql);
         await p.hydrate('view');
-        p.registry.uninstallPackage(A);
         const restarted = await restartWith(rows, ['B']);
+        p.registry.uninstallPackage(A);
         for (const n of BOUND_NAMES) expect(p.entry(n), `${n}, in the uninstall's own turn`).toEqual(restarted.entry(n));
         await settle();
         for (const n of BOUND_NAMES) expect(p.entry(n), n).toEqual(restarted.entry(n));
@@ -835,8 +847,8 @@ describe('[#37500] an uninstall hands the row its package lent an envelope back 
           await p.hydrate('view');
           p.registry.uninstallPackage(A);
           await settle();
-          p.installA();
           const withA = await restartWith(rows, ['A']);
+          p.installA();
           // The row hydrated last holds the name, in a restart as in this process.
           expect(withA.entry('account.all_accounts')).toMatchObject({ label: order === 'container first' ? 'env item' : 'env all', _packageId: A, _provenance: 'package' });
           for (const n of NAMES) expect(p.entry(n), `${n}, in the install's own turn`).toEqual(withA.entry(n));
@@ -869,8 +881,8 @@ describe('[#37500] an uninstall hands the row its package lent an envelope back 
           p.installA();
           await p.hydrate('view');
           expect(p.entry('account.all_accounts'), 'PREMISE: the container\'s member, A\'s envelope').toMatchObject({ label: 'env all', _packageId: A, _provenance: 'package' });
-          p.registry.uninstallPackage(A);
           const restarted = await restartWith(rows, cInstalled ? ['C'] : []);
+          p.registry.uninstallPackage(A);
           expect(restarted.entry('account.all_accounts')).toMatchObject(order === 'container first'
             ? { label: 'env item c', _packageId: C, _provenance: 'org' }
             : { label: 'env all', _provenance: 'org' });
@@ -933,6 +945,236 @@ describe('[#37500] an uninstall hands the row its package lent an envelope back 
       }
       await settle();
     });
+
+    // [#42191] B, installed first, ships a container of the row's name too, so
+    // the package-less row overlays B's container and its record names B: A's
+    // uninstall and A's install hand nothing back. FROM: after A's uninstall
+    // the names only A shipped answered nothing, and after A's install the
+    // row's own lists stood over A's, until the next list read of views, or,
+    // on a kernel with an environment (its list read hydrates nothing), until
+    // the next restart. TO: each name answers a restart once the event's own
+    // reads return, with no list read; the container alone, in its own turn.
+    const viewItem = (name: string, packageId: string | null, label: string): Row => ({
+      id: `view_item_${name}`, type: 'view', name, state: 'active', package_id: packageId, bundle_member: null,
+      metadata: JSON.stringify({ name, object: 'account', viewKind: 'list', ...grid(label) }),
+    });
+    const all = 'account.all_accounts';
+    const KERNELS = [['a kernel whose list read hydrates', undefined], ['a kernel with an environment', 'env_1']] as const;
+    for (const [kernel, environmentId] of KERNELS) {
+      const beside: ReadonlyArray<readonly [string, () => Row[]]> = [
+        ['alone', () => rowsOf(null)],
+        [`before a stored item named ${all}`, () => [...rowsOf(null), viewItem(all, null, 'env item')]],
+        [`after a stored item named ${all}`, () => [viewItem(all, null, 'env item'), ...rowsOf(null)]],
+        [`before a stored item named ${all} bound to C`, () => [...rowsOf(null), viewItem(all, C, 'env item c')]],
+        [`after a stored item named ${all} bound to C`, () => [viewItem(all, C, 'env item c'), ...rowsOf(null)]],
+      ];
+      for (const [stored, rowsFor] of beside) {
+        for (const door of ['uninstalled', 'installed'] as const) {
+          it(`[#42191] ${kernel}, B installed first, a package-less container row stored ${stored}: A ${door}, each name equals a restart with no list read`, async () => {
+            const rows = rowsFor();
+            const restarted = await restartWith(rows, door === 'uninstalled' ? ['B'] : ['B', 'A'], environmentId);
+            const p = bootC(rows, environmentId);
+            installB(p.ql);
+            if (door === 'uninstalled') p.installA();
+            await p.hydrate('view');
+            await settle();
+            expect(p.entry(all), 'PREMISE: not yet the restart\'s').not.toEqual(restarted.entry(all));
+            if (door === 'uninstalled') p.registry.uninstallPackage(A);
+            else p.installA();
+            if (stored === 'alone') for (const n of BOUND_NAMES) expect(p.entry(n), `${n}, in the event's own turn`).toEqual(restarted.entry(n));
+            await settle();
+            for (const n of BOUND_NAMES) expect(p.entry(n), n).toEqual(restarted.entry(n));
+            // Literals, so a change that moves both readings together is red.
+            if (stored === 'alone') {
+              expect(p.entry(all)).toMatchObject(door === 'uninstalled'
+                ? { label: 'env all', _packageId: B, _provenance: 'org' }
+                : { label: 'alpha own all', _packageId: A, _provenance: 'package' });
+            }
+            expect(p.entry('account.b_only'), 'a name B ships stays B\'s').toMatchObject({ _packageId: B, _provenance: 'package' });
+          });
+        }
+      }
+
+      // [#42183] A name two stored rows contest answers the row the store
+      // returns last. FROM: the hand-back laid the rows it had on record, in
+      // the order this process first read them, so another of them could hold
+      // the name until the next list read (or restart, as above). TO: the
+      // restart's row once the uninstall's own read of the store returns.
+      it(`[#42183] ${kernel}, a stored item named account.admin_added, a name no app ships, after the container: A uninstalled, each name equals a restart with no list read`, async () => {
+        const rows = [...rowsOf(null), viewItem('account.admin_added', null, 'env item')];
+        const restarted = await restartWith(rows, [], environmentId);
+        const p = bootC(rows, environmentId);
+        p.installA();
+        await p.hydrate('view');
+        p.registry.uninstallPackage(A);
+        await settle();
+        for (const n of NAMES) expect(p.entry(n), n).toEqual(restarted.entry(n));
+        expect(p.entry('account.admin_added')).toMatchObject({ label: 'env item', _provenance: 'org' });
+      });
+      it(`[#42183] ${kernel}, the store returns the rows in another order than this process first read them: A uninstalled, each name equals a restart with no list read`, async () => {
+        const rows = [...rowsOf(null), viewItem(all, null, 'env item')];
+        const p = bootC(rows, environmentId);
+        p.installA();
+        await p.hydrate('view');
+        expect(p.entry(all), 'PREMISE').toMatchObject({ label: 'env item' });
+        rows.reverse();
+        const restarted = await restartWith(rows, [], environmentId);
+        p.registry.uninstallPackage(A);
+        await settle();
+        for (const n of NAMES) expect(p.entry(n), n).toEqual(restarted.entry(n));
+        expect(p.entry(all)).toMatchObject({ label: 'env all', _provenance: 'org' });
+      });
+    }
+
+    // [#42183, contract review 7955252927 S1] No query of the store is
+    // ordered. Measured on the SQL driver over SQLite: a read by type runs
+    // along the overlay index, so by name, and the boot's read of every active
+    // row does not. A kernel with an environment is laid by its boot alone, so
+    // the relay lays the views in the order of the boot's read there.
+    for (const [kernel, environmentId] of KERNELS) {
+      it(`[#42183] ${kernel}, a store that returns a read by type by name and the boot's read as stored: A uninstalled, each name equals a restart with no list read`, async () => {
+        const rows = [viewItem(all, null, 'env item'), ...rowsOf(null)];
+        const byIndex = (b: ReturnType<typeof bootC>) => {
+          const plain = b.engine.find.getMockImplementation()!;
+          b.engine.find.mockImplementation(async (object, opts) => {
+            const hits = await plain(object, opts);
+            return opts?.where?.type === undefined ? hits : [...hits].sort((x, y) => (String(x.name) < String(y.name) ? -1 : 1));
+          });
+          return b;
+        };
+        const fresh = byIndex(bootC(rows, environmentId));
+        await fresh.hydrate('view');
+        expect(fresh.entry(all), 'PREMISE: the row this kernel lays last').toMatchObject({ label: environmentId === undefined ? 'env item' : 'env all' });
+        const p = byIndex(bootC(rows, environmentId));
+        p.installA();
+        await p.hydrate('view');
+        p.registry.uninstallPackage(A);
+        await settle();
+        for (const n of NAMES) expect(p.entry(n), n).toEqual(fresh.entry(n));
+      });
+    }
+
+    // [contract review 7955252927 N1] On a kernel with an environment no later
+    // read would take a wrongly laid row out again.
+    it('[#42183] a view deleted while the relay reads the store does not stand again', async () => {
+      const gone = viewItem('account.gone', null, 'env gone');
+      const rows = [...rowsOf(null), gone];
+      const p = bootC(rows, 'env_1');
+      type Middleware = (ctx: { object: string; operation: string }, next: () => Promise<void>) => Promise<void>;
+      const middleware: Middleware[] = [];
+      Object.assign(p.engine, {
+        writeEpoch: { current: 0, bump: () => 0, subscribe: () => () => {} },
+        registerMiddleware: (fn: Middleware) => { middleware.push(fn); },
+      });
+      p.installA();
+      await p.hydrate('view');
+      expect(p.entry('account.gone'), 'PREMISE').toMatchObject({ label: 'env gone' });
+      const plain = p.engine.find.getMockImplementation()!;
+      let deleted = 0;
+      p.engine.find.mockImplementation(async (object, opts) => {
+        const hits = await plain(object, opts);
+        if (object === 'sys_metadata' && opts?.where?.type === undefined && deleted++ === 0) {
+          for (const fn of middleware) await fn({ object: 'sys_metadata', operation: 'delete' }, async () => { rows.splice(rows.indexOf(gone), 1); });
+          p.registry.unregisterItem('view', 'account.gone');
+        }
+        return hits;
+      });
+      p.registry.uninstallPackage(A);
+      await settle();
+      expect(deleted, 'the relay read again after the write').toBe(2);
+      expect(p.entry('account.gone')).toBeUndefined();
+      const restarted = await restartWith(rows, [], 'env_1');
+      for (const n of NAMES) expect(p.entry(n), n).toEqual(restarted.entry(n));
+    });
+
+    /** Reads of the type's stored rows, the relay's own read. */
+    const viewReads = (p: ReturnType<typeof boot>) => p.engine.find.mock.calls.filter(([object, opts]) => (
+      object === 'sys_metadata' && opts?.where?.type === 'view' && opts.where.state === 'active' && opts.where.name === undefined)).length;
+
+    it('[#42183] the stored views are read once for the events of one turn, and not at all where no view is on record', async () => {
+      const p = bootC(rowsOf(null));
+      p.installA();
+      await p.hydrate('view');
+      await settle();
+      const before = viewReads(p);
+      p.registry.uninstallPackage(A);
+      installB(p.ql);
+      installC(p.ql);
+      await settle();
+      expect(viewReads(p) - before).toBe(1);
+
+      const none = boot([storedRow('dashboard', 'env row', null)]);
+      none.install(A, 'dashboard');
+      await none.hydrate('dashboard');
+      none.registry.uninstallPackage(A);
+      await settle();
+      expect(viewReads(none)).toBe(0);
+    });
+
+    it('[#42183] a failed read leaves what the event\'s own turn laid and is said once, until a read succeeds', async () => {
+      const p = bootC(rowsOf(null));
+      installB(p.ql);
+      p.installA();
+      await p.hydrate('view');
+      await settle();
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const said = () => error.mock.calls.filter((call) => String(call[0]).includes('the stored views could not be read')).length;
+      const working = p.engine.find.getMockImplementation()!;
+      const down = async (object: string, opts?: { where?: Record<string, unknown>; limit?: number }) => {
+        if (object === 'sys_metadata') throw new Error('store down');
+        return working(object, opts);
+      };
+      try {
+        p.engine.find.mockImplementation(down);
+        p.registry.uninstallPackage(A);
+        const inTurn = BOUND_NAMES.map((n) => [n, p.entry(n)]);
+        expect(p.entry(all)).toMatchObject({ label: 'env all', _packageId: B, _provenance: 'org' });
+        await settle();
+        expect(BOUND_NAMES.map((n) => [n, p.entry(n)])).toEqual(inTurn);
+        expect(said()).toBe(1);
+        expect(String(error.mock.calls[0]![0])).toContain('store down');
+        installC(p.ql);
+        await settle();
+        expect(said(), 'a second failure is not said again').toBe(1);
+        p.engine.find.mockImplementation(working);
+        p.registry.uninstallPackage(C);
+        await settle();
+        p.engine.find.mockImplementation(down);
+        installC(p.ql);
+        await settle();
+        expect(said(), 'after a read that succeeded, it is').toBe(2);
+      } finally {
+        error.mockRestore();
+      }
+    });
+
+    it('[#42183] a stored view that cannot be read does not keep the others from the restart\'s order', async () => {
+      const rows = [...rowsOf(null), viewItem('account.admin_added', null, 'env item')];
+      const restarted = await restartWith(rows, []);
+      const p = bootC(rows);
+      p.installA();
+      await p.hydrate('view');
+      rows.unshift({ ...viewItem('account.broken', null, 'broken'), metadata: '{' });
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        p.registry.uninstallPackage(A);
+        await settle();
+        for (const n of NAMES) expect(p.entry(n), n).toEqual(restarted.entry(n));
+        const said = (what: string) => error.mock.calls.filter((call) => String(call[0]).includes(what)).length;
+        expect(said("the stored view 'account.broken' could not be laid")).toBe(1);
+        expect(said('Repair or delete that stored view')).toBe(1);
+        installC(p.ql);
+        await settle();
+        expect(said("the stored view 'account.broken' could not be laid"), 'the same failure is not said again').toBe(1);
+        // [contract review 7955252927 N2] It does not hide another failure.
+        p.engine.find.mockImplementation(async () => { throw new Error('store down'); });
+        p.registry.uninstallPackage(C);
+        await settle();
+        expect(said('the stored views could not be read')).toBe(1);
+      } finally {
+        error.mockRestore();
+      }
+    });
   });
 
   // [#41033, scope note 7640279529 (S9)] A package-less row the hydrator laid
@@ -964,8 +1206,8 @@ describe('[#37500] an uninstall hands the row its package lent an envelope back 
       p.registry.disablePackage(A);
       await p.hydrate(type);
       p.install(B, type);
-      p.registry.uninstallPackage(A);
       const restarted = await restart(rows, type, [B]);
+      p.registry.uninstallPackage(A);
       expect(p.bare(type)).toEqual(restarted);
       expect(restarted).toMatchObject({ label: 'env row', _packageId: B, _provenance: 'package' });
     });
@@ -998,8 +1240,8 @@ describe('[#37500] an uninstall hands the row its package lent an envelope back 
       p.install(B, type);
       await p.hydrate(type);
       expect(p.bare(type)?._packageId, 'PREMISE: two holders, no envelope').toBeUndefined();
-      p.registry.uninstallPackage(A);
       const restarted = await restart(rows, type, [B]);
+      p.registry.uninstallPackage(A);
       expect(p.bare(type)).toEqual(restarted);
       expect(restarted).toMatchObject({ label: 'env row', _packageId: B, _provenance: 'package' });
     });
@@ -1043,8 +1285,8 @@ describe('[#37500] an uninstall hands the row its package lent an envelope back 
     expect(p.bare(type), 'PREMISE: B installed takes A\'s envelope off').toEqual(await restart(rows, type, [A, B]));
     await p.protocol.deleteMetaItem({ type, name: 'welcome', packageId: A } as never);
     expect(rows.map((r) => r.package_id), 'the A-bound row alone is gone').toEqual([null]);
-    p.registry.uninstallPackage(B);
     const restarted = await restart(rows, type, [A]);
+    p.registry.uninstallPackage(B);
     expect(p.bare(type)).toEqual(restarted);
     expect(restarted).toMatchObject({ label: 'env row', _packageId: A, _provenance: 'package' });
   });

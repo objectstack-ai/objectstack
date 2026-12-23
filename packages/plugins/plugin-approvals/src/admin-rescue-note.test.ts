@@ -38,7 +38,7 @@ describe('[#25576] the admin_rescue note', () => {
     const note = { abandoned: ['position:sales_manager', 'team:ops'], fallback: 'resolved_to_no_one' as const };
     expect(adminRescueNoteText(note, renderIn('zh-CN'))).toBe(
       '审批人名单未指向任何人，因此已转交本组织管理员处理：岗位「sales_manager」无人任职；'
-      + 'team「ops」未解析到任何人；本步骤的备用审批人也未解析到任何人。',
+      + '团队「ops」未解析到任何人；本步骤的备用审批人也未解析到任何人。',
     );
     expect(adminRescueNoteText(note, renderIn('ja-JP'))).toContain('役職「sales_manager」に就いている人がいません');
   });
@@ -56,7 +56,7 @@ describe('[#25576] the admin_rescue note', () => {
     const label = (name: string) => (name === 'crm_sales_manager' ? '销售经理' : undefined);
     expect(adminRescueNoteText(note, renderIn('zh-CN'), label)).toBe(
       '审批人名单未指向任何人，因此已转交本组织管理员处理：岗位「销售经理」无人任职；'
-      + '岗位「crm_sales_director」无人任职；team「crm_sales_manager」未解析到任何人。',
+      + '岗位「crm_sales_director」无人任职；团队「crm_sales_manager」未解析到任何人。',
     );
     // A clause the pack lacks falls back to its English, labelled the same way.
     expect(adminRescueNoteText({ abandoned: ['position:crm_sales_manager'] }, renderIn('zh-CN', ['approvalAdminRescuePositionUnheld']), label))
@@ -65,6 +65,26 @@ describe('[#25576] the admin_rescue note', () => {
     expect(adminRescueNoteText(note)).toContain("position 'crm_sales_manager' has no holder");
     expect(adminRescuePositions({ abandoned: ['position:a', 'team:b', 'position:a', 'position:', 'u_1', 'position:c'] }))
       .toEqual(['a', 'c']);
+  });
+
+  it('names every approver type by its word in every shipped pack, and stores its token', () => {
+    const note = { abandoned: ['position:p_1', 'team:t_1', 'department:d_1', 'org_membership_level:o_1'] };
+    const locales = Object.keys(approvalMessages) as Array<keyof typeof approvalMessages>;
+    expect(locales.length).toBeGreaterThan(1);
+    for (const locale of locales) {
+      const text = adminRescueNoteText(note, renderIn(locale));
+      for (const value of ['p_1', 't_1', 'd_1', 'o_1']) expect(text, locale).toContain(value);
+      // `position`, `team` and `department` are the English words too; the fourth token is no language's word.
+      expect(text, locale).not.toMatch(locale === 'en' ? /org_membership_level/ : /position|team|department|org_membership_level/);
+    }
+    expect(adminRescueNoteText(note, renderIn('en'))).toContain("organization membership level 'o_1' resolved to no one");
+    expect(adminRescueNoteText(note)).toContain("org_membership_level 'o_1' resolved to no one");
+  });
+
+  it('a type with no word is named by its token; a word the pack lacks leaves the whole clause in English', () => {
+    expect(adminRescueNoteText({ abandoned: ['role:admin'] }, renderIn('zh-CN'))).toContain('：role「admin」未解析到任何人。');
+    expect(adminRescueNoteText({ abandoned: ['team:ops'] }, renderIn('zh-CN', ['approvalApproverTypeTeam'])))
+      .toContain("：team 'ops' resolved to no one。");
   });
 
   it('reads only the shape it writes', () => {

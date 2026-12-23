@@ -75,6 +75,7 @@ describe('[#36308] the no-approver sentence', () => {
     expect(noApproverNoteText({ slots: ['position:legal'] })).toBe(ENGLISH_LEGAL);
     expect(noApproverWho(['position:legal', 'team:ops', 'u_1', 'platform_admin:*', 'bu:west']))
       .toBe("position 'legal', team 'ops', bu 'west'");
+    expect(noApproverWho(['org_membership_level:admin'])).toBe("org_membership_level 'admin'");
     expect(noApproverNoteText({})).toBe(enMessages.approvalNoApprover);
   });
 
@@ -84,8 +85,9 @@ describe('[#36308] the no-approver sentence', () => {
     expect(zh).toBe('目前还没有其他人能审批此请求。组织管理员需要添加一名担任'
       + '岗位「legal」、团队「ops」、部门「west」、组织成员级别「admin」的成员，之后由该成员决定。');
     expect(zh).not.toMatch(/position|team|department|org_membership_level/);
-    // Every shipped pack names each type in its own word: none but `en` spells the token.
+    // Every shipped pack names each type in its own word; `en`'s own words are three of the tokens, never the fourth.
     for (const locale of Object.keys(approvalMessages) as Locale[]) {
+      expect(noApproverNoteText({ slots: slate }, renderIn(locale)), locale).not.toContain('org_membership_level');
       if (locale === 'en') continue;
       const text = noApproverNoteText({ slots: slate }, renderIn(locale));
       expect(text, locale).not.toMatch(/position|team|department|org_membership_level/);

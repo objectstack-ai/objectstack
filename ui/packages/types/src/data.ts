@@ -250,6 +250,17 @@ export interface BatchTransactionOperation {
    * `{ $ref: <earlier op index> }` placeholder (see {@link BatchRef}).
    */
   data?: Record<string, any>;
+  /**
+   * `update` / `delete` only: the version token of the record as the caller
+   * read it (its `updated_at`), the batch's form of `update(..., { ifMatch })`.
+   * On a server batch, a stale token refuses the WHOLE batch with
+   * `409 CONCURRENT_UPDATE` and nothing is written; under the client-side
+   * per-record emulation, updates and deletes before the refused one have
+   * already been written. The refusal names the operation
+   * (`details.failedOperation.index`) and the record's `currentVersion`. Omit
+   * for an unguarded write. The server refuses it on a `create`.
+   */
+  expectedVersion?: string;
 }
 
 /**
@@ -845,6 +856,24 @@ export interface DataSource<T = any> {
    * @throws on transport, permission or envelope failure — do NOT resolve `[]`
    */
   listMetadataItems?(type: string): Promise<Array<{ name: string; label?: string; packageId?: string }>>;
+
+  /**
+   * Who carries one capability: the permission sets that grant it, and the
+   * positions that grant one of those sets, as they are in force (the
+   * organization's adjustment of an app's set included). `position-ref` and
+   * `permission-ref` ask it to say, before a save, that the picked name gives
+   * administrator-level access.
+   *
+   * `packageId` is the holder of the set, as {@link listMetadataItems} serves it.
+   *
+   * Optional and informational: an adapter that cannot answer omits it, and a
+   * failure rejects. The widget then shows no notice; the pick and the save
+   * are unaffected either way.
+   */
+  listCapabilityCarriers?(capability: string): Promise<{
+    permissionSets: Array<{ name: string; packageId?: string }>;
+    positions: string[];
+  }>;
 
   /**
    * Get a view definition for an object.
