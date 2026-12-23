@@ -19,12 +19,13 @@ Threading the selector makes that first read a precise qualifier read, so where
 the named package holds no item of the name while another holder does — a
 package that stored then deleted the name while another ships it in code, or a
 `view` addressed with `?package=` (a type gated per caller but not stored per
-package) — it refuses `not-held-by-qualifier`. That one refusal is now treated
-as "no current document" and the door falls through to its `?package=` versions
-read, which decides the answer: the holder's own log for a `dashboard`, `app`,
-`book` or `doc`, and the `400` ("drop the `package` selector") a `view` answers
-— the status each gave before the selector reached the first read. Every other
-refusal of that read, the ambiguous bare-name `409` included, is unchanged.
+package) — it refuses `not-held-by-qualifier`. The name IS held, so that first
+read is retried by name alone and the door carries on with what the by-name read
+answers — exactly as it did before the selector reached the first read: the
+holder's own log for a `dashboard`, `app`, `book` or `doc`, and the `400` ("drop
+the `package` selector") a `view` answers. The by-name read's own refusals
+stand, and a read naming no package of a two-holder name still refuses the
+ambiguous `409`.
 
 Clause-②: no
 Metadata-protocol: none
