@@ -520,7 +520,7 @@ describe('install-local — a pair item whose write fails after a clean check an
         ['credential_removed', 'A stored credential of flow \'showcase_notify\' was removed and cannot be put back: it has to be entered again.'],
         ['credential_replaced', 'was replaced by the one in the file, and the earlier one cannot be put back: it has to be entered again.'],
         ['credential_unknown', 'may not be the one it had before this install: it has to be entered again.'],
-        ['holders', 'People who held position \'showcase_seller\' and \'showcase_agent\' before this install now hold \'showcase_notify\''],
+        ['holders', 'Not everyone who held position \'showcase_seller\' and \'showcase_agent\' before this install was moved back from \'showcase_notify\''],
         ['table', 'The database table of the new object \'showcase_notify\' stays'],
         ['columns', 'the database table of object \'showcase_notify\' stays there: columns and indexes'],
     ] as const)('[#44074] what an item left behind (%s) is named in the message and in the details, and logged', async (what, said) => {

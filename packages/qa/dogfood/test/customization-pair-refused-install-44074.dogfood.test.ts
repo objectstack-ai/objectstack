@@ -628,18 +628,66 @@ describe('[#44074] a refused install of an app\'s customization package changes 
       expect([await holdersOf(OLD_NAME), await holdersOf(NEW_NAME)]).toEqual([['first', 'second'], []]);
       expect(await stored()).toEqual(before);
       expect(res.body.error.details.undone).toMatchObject({ removed: [{ type: 'position', name: NEW_NAME }], notUndone: [], leftBehind: [] });
-
-      // One of them is changed after the save: it is left as it is, the position stays for it, and both are named.
-      const changed = await failAtTheEnd({ positions: [renamed] }, async () => {
-        const row = (await rows('sys_user_position')).find((held) => held.position === NEW_NAME && held.reason === 'second')!;
-        await ql.update('sys_user_position', { id: row.id, reason: 'renewed' }, { context: SYSTEM });
-      });
-      expect(await holdersOf(NEW_NAME)).toContain('renewed');
-      expect(Object.keys(await stored())).toContain(`active position/${NEW_NAME} `);
-      expect(changed.body.error.details.undone.notUndone).toMatchObject([{ type: 'position', name: NEW_NAME, reason: 'in_use' }]);
-      expect(changed.body.error.details.undone.leftBehind).toMatchObject([{ type: 'position', name: NEW_NAME, what: 'holders', from: [OLD_NAME] }]);
-      expect(changed.body.error.message).toContain(`People who held position '${OLD_NAME}' before this install now hold '${NEW_NAME}'`);
     }, CASE);
+
+    describe('the new position stays, because something beside its moved holders names it', () => {
+      /** Two people hold an old name; the install that renames it fails, with `meanwhile` run while the new position is live. */
+      const renameFails = async (tag: string, meanwhile: (to: string) => Promise<unknown>) => {
+        const [from, to] = [`showcase_custom_${tag}_old`, `showcase_custom_${tag}_new`];
+        const [admin] = await rows('sys_user');
+        const other = await ql.insert('sys_user', { name: tag, email: `${tag}-44074@example.com` }, { context: SYSTEM });
+        for (const [user, reason] of [[admin, 'first'], [other, 'second']] as const) {
+          await ql.insert('sys_user_position', { user_id: user!.id, position: from, reason }, { context: SYSTEM });
+        }
+        const moved: string[][] = [];
+        const res = await failAtTheEnd({ positions: [{ name: to, label: 'Renamed', renamedFrom: [from] }] }, async () => {
+          moved.push(await holdersOf(from), await holdersOf(to));
+          await meanwhile(to);
+        });
+        expect(moved, 'the save moved them').toEqual([[], ['first', 'second']]);
+        expect(Object.keys(await stored())).toContain(`active position/${to} `);
+        expect(res.body.error.details.undone.notUndone).toMatchObject([{ type: 'position', name: to, reason: 'in_use' }]);
+        const held = [await holdersOf(from), await holdersOf(to)];
+        // The next restart, install or publish that names the position: whoever went back stays back.
+        await (stack.kernel as any).context.trigger('metadata:reloaded', { changed: [`app/${PAIR}`, `position/${to}`] });
+        return { from, to, held, afterReload: [await holdersOf(from), await holdersOf(to)], left: res.body.error.details.undone.leftBehind, message: res.body.error.message };
+      };
+
+      it('one of them was changed: it stays, and the other goes back', async () => {
+        const { from, to, held, afterReload, left, message } = await renameFails('changed', async (name) => {
+          const row = (await rows('sys_user_position')).find((one) => one.position === name && one.reason === 'second')!;
+          await ql.update('sys_user_position', { id: row.id, reason: 'renewed' }, { context: SYSTEM });
+        });
+        expect(held).toEqual([['first'], ['renewed']]);
+        expect(afterReload).toEqual(held);
+        expect(left).toMatchObject([{ type: 'position', name: to, what: 'holders', from: [from] }]);
+        expect(message).toContain(`Not everyone who held position '${from}' before this install was moved back from '${to}'`);
+      }, CASE);
+
+      it('somebody else was assigned to it: that one stays, and both go back', async () => {
+        const { from, held, afterReload, left, message } = await renameFails('assigned', async (name) => {
+          const user = await ql.insert('sys_user', { name: 'Third', email: 'third-44074@example.com' }, { context: SYSTEM });
+          await ql.insert('sys_user_position', { user_id: user.id, position: name, reason: 'theirs' }, { context: SYSTEM });
+        });
+        expect(held).toEqual([['first', 'second'], ['theirs']]);
+        expect(afterReload).toEqual(held);
+        expect(left).toEqual([]);
+        expect(message).toContain(`Only its earlier name '${from}' was taken off it, so that the holders moved back there stay there.`);
+      }, CASE);
+
+      it('an invitation names it: both go back', async () => {
+        const { held, afterReload, left } = await renameFails('invited', async (name) => {
+          const [admin] = await rows('sys_user');
+          await ql.insert('sys_invitation', {
+            email: 'invited-44074@example.com', organization_id: 'org_44074', inviter_id: admin!.id, status: 'pending', role: 'member',
+            expires_at: new Date(Date.now() + 86_400_000).toISOString(), business_unit_id: 'bu_44074', positions: [name],
+          }, { context: SYSTEM });
+        });
+        expect(held).toEqual([['first', 'second'], []]);
+        expect(afterReload).toEqual(held);
+        expect(left).toEqual([]);
+      }, CASE);
+    });
 
     it('the table of a new object, and a new column of one that was here, stay and are named', async () => {
       const shed = (fields: Item = {}) => ({

@@ -23,7 +23,9 @@
  * without a form.
  * A position that declares earlier names (`renamedFrom`) takes the holders of
  * those names over: the undo also moves the holders back, each one nobody
- * changed since.
+ * changed since. Also when the position itself stays because something else
+ * names it by now: it then loses its claim on those names first, or the next
+ * boot would move the same holders to it again.
  *
  * ## What is not, and is told instead
  *
@@ -95,6 +97,8 @@ export interface NotUndoneItem {
     readonly reason: NotUndoneReason;
     /** A version of it stood here before the save, and is in its history. */
     readonly existedBefore: boolean;
+    /** A position that stays `in_use`: the earlier names it no longer claims, because their holders were moved back. */
+    readonly releasedNames?: readonly string[];
     /** What the step threw, for the server log. */
     readonly error?: unknown;
 }
@@ -240,8 +244,13 @@ export function undoableMetaItemSaves(protocol: ObjectStackProtocolImplementatio
         const credentials = channel && await credentialsBefore(channel, { name: request.name, packageId }, row.before?.body ?? null, item);
         const recorder = type === 'position' ? positionHolderMoveRecorderOf(host.engine)?.(request.name) : undefined;
         const moved = async () => {
-            const holders = await recorder?.stop();
-            return holders && holders.count > 0 ? holders : undefined;
+            try {
+                const holders = await recorder?.stop();
+                return holders && holders.count > 0 ? holders : undefined;
+            } catch {
+                // Against its contract, and it recorded nothing: the item is saved, and is undone like the others.
+                return undefined;
+            }
         };
         const beside = { row, formRows, item, credentials };
         try {
@@ -263,7 +272,7 @@ export function undoableMetaItemSaves(protocol: ObjectStackProtocolImplementatio
             for (const formRow of refused ? [] : formRows) formRow.after = (await stored(formRow).catch(() => formRow.before))?.hash ?? null;
             const rowUntouched = now !== undefined && row.after === (row.before?.hash ?? null);
             if (!rowUntouched || holders || (credentials && (!refused || lostTheRow(error)))) {
-                saved.push({ ...beside, credentialsStored: rowUntouched ? undefined : true, holders, overwritten: false, rowUntouched, ...(refused && lostTheRow(error) ? { lost: true as const } : {}) });
+                saved.push({ ...beside, credentialsStored: rowUntouched || now === undefined ? undefined : true, holders, overwritten: false, rowUntouched, ...(refused && lostTheRow(error) ? { lost: true as const } : {}) });
             }
             throw error;
         }
@@ -287,8 +296,23 @@ export function undoableMetaItemSaves(protocol: ObjectStackProtocolImplementatio
             && (now.positions ?? []).every((position) => going?.has(position)) ? undefined : held;
     };
 
+    /**
+     * A new position stays because something else names it: take the earlier
+     * names its save moved holders from off its `renamedFrom`. Answers those
+     * names, `undefined` when the served position may still claim them.
+     */
+    const releaseNames = async ({ row, holders }: SavedItem, trail: { actor?: string; message: string }): Promise<readonly string[] | undefined> => {
+        const now = await stored(row);
+        if (!holders || !isRecord(now?.body)) return undefined;
+        const { renamedFrom, ...rest } = now.body;
+        const kept = (Array.isArray(renamedFrom) ? renamedFrom : []).filter((name) => !holders.from.includes(name));
+        const body = kept.length > 0 ? { ...rest, renamedFrom: kept } : rest;
+        const unserved = await putBack(host, packageId, { ...row, before: { hash: '', body } }, trail);
+        return unserved === undefined ? holders.from : undefined;
+    };
+
     /** The rest of an item's undo, once its row is back (`rowIsBack`) or left: its credentials, its holders. */
-    const settleBeside = async (item: SavedItem, rowIsBack: boolean): Promise<LeftBehind[]> => {
+    const settleBeside = async (item: SavedItem, rowIsBack: boolean, holdersGoBack = rowIsBack): Promise<LeftBehind[]> => {
         const told = shown(item.row);
         const left: LeftBehind[] = [];
         const channel = host.credentialChannelFor(item.row.type);
@@ -298,7 +322,7 @@ export function undoableMetaItemSaves(protocol: ObjectStackProtocolImplementatio
             }
         }
         if (item.holders) {
-            const { stayed, error } = rowIsBack ? await item.holders.moveBack() : { stayed: item.holders.count, error: undefined };
+            const { stayed, error } = holdersGoBack ? await item.holders.moveBack() : { stayed: item.holders.count, error: undefined };
             if (stayed > 0) left.push({ ...told, what: 'holders', from: item.holders.from, ...(error !== undefined ? { error } : {}) });
         }
         return left;
@@ -352,21 +376,24 @@ export function undoableMetaItemSaves(protocol: ObjectStackProtocolImplementatio
                 const told = shown(item.row);
                 const existedBefore = item.row.before !== null;
                 let rowIsBack = item.rowUntouched && !item.lost;
+                let rowWritten = !item.rowUntouched;
+                let releasedNames: readonly string[] | undefined;
                 const leave = (reason: NotUndoneReason, error?: unknown) => {
-                    notUndone.push({ ...told, reason, existedBefore, ...(error !== undefined ? { error } : {}) });
+                    notUndone.push({ ...told, reason, existedBefore, ...(releasedNames ? { releasedNames } : {}), ...(error !== undefined ? { error } : {}) });
                 };
                 try {
                     if (item.row.after === undefined) {
                         // Read again: the same row as before the save is one nothing was written to.
                         const now = await stored(item.row).catch(() => undefined);
                         if (now === undefined || (now?.hash ?? null) !== (item.row.before?.hash ?? null)) leave('unknown');
-                        else rowIsBack = true;
+                        else [rowIsBack, rowWritten] = [true, false];
                     } else if (await isChanged(item)) {
                         leave('changed_since');
                     } else if (!item.rowUntouched) {
                         const held = await heldByOthers(item, trail.actor);
                         if (held && !last) { again.push(item); return; }
                         if (held) {
+                            if (item.holders && (await item.holders.unchanged()) > 0) releasedNames = await releaseNames(item, trail);
                             leave('in_use', held);
                         } else {
                             let unserved: unknown;
@@ -380,8 +407,8 @@ export function undoableMetaItemSaves(protocol: ObjectStackProtocolImplementatio
                     if (error instanceof ChangedSince) leave('changed_since');
                     else leave('failed', error);
                 }
-                leftBehind.push(...await settleBeside(item, rowIsBack));
-                const storage = rowIsBack && !item.rowUntouched ? storageLeft(host, item) : undefined;
+                leftBehind.push(...await settleBeside(item, rowIsBack, rowIsBack || releasedNames !== undefined));
+                const storage = rowIsBack && rowWritten ? storageLeft(host, item) : undefined;
                 if (storage) leftBehind.push({ ...told, what: storage });
             };
             for (const item of [...saved].reverse()) await settle(item, false);

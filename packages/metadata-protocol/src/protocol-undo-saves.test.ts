@@ -51,6 +51,8 @@ function setup() {
     const movedBack: string[] = [];
     /** Thrown by the next write of the `sys_metadata` row of this name. */
     const brokenRow: { name?: string } = {};
+    /** The next `stop` of the recorder throws, against its contract. */
+    const brokenStop: { next?: boolean } = {};
     const registerItem = vi.fn();
     let ids = 0;
     const select = (t: string, q?: { where?: Record<string, unknown>; orderBy?: Array<{ field: string; order: string }> }) => {
@@ -114,6 +116,7 @@ function setup() {
         position: holders('sys_user_position'), permission: holders('sys_user_permission_set'),
         recordPositionMoves: (position) => ({
             stop: async () => {
+                if (brokenStop.next) { brokenStop.next = false; throw new Error('recorder is broken'); }
                 const move = moves.get(position) ?? { count: 0, from: [], back: 0 };
                 if (move.count > 0) held.add(position);
                 return {
@@ -130,7 +133,7 @@ function setup() {
         .map((r): [string, unknown] => [`${r.type}/${r.name}`, typeof r.metadata === 'string' ? JSON.parse(r.metadata) : r.metadata])
         .sort(([a], [b]) => a.localeCompare(b)));
     const history = (name: string) => table('sys_metadata_history').filter((r) => r.name === name).map((r) => r.operation_type);
-    return { protocol, engine, table, stored, history, held, named, moves, movedBack, brokenRow, registerItem };
+    return { protocol, engine, table, stored, history, held, named, moves, movedBack, brokenRow, brokenStop, registerItem };
 }
 
 const request = (type: string, name: string, item: Row) =>
@@ -381,6 +384,55 @@ describe('undoableMetaItemSaves tells what a save changed beside its item', () =
         });
     });
 
+    it('a new position that stays in use gives back the holders nobody changed, and no longer claims their earlier name', async () => {
+        const { protocol, moves, movedBack, stored } = setup();
+        moves.set('shop_rep', { count: 3, from: ['shop_seller'], back: 1 });
+        const saves = undoableMetaItemSaves(protocol, APP);
+        await saves.save(request('position', 'shop_rep', { renamedFrom: ['shop_seller'] }));
+        expect(await saves.undo(TRAIL)).toMatchObject({
+            removed: [], notUndone: [{ type: 'position', name: 'shop_rep', reason: 'in_use', existedBefore: false }],
+            leftBehind: [{ type: 'position', name: 'shop_rep', what: 'holders', from: ['shop_seller'] }],
+        });
+        expect(movedBack).toEqual(['shop_rep']);
+        // With the claim still stored, the next boot would move the holders here again.
+        expect(stored()).toEqual({ 'position/shop_rep': expect.not.objectContaining({ renamedFrom: expect.anything() }) });
+    });
+
+    it('a new position in use whose claim cannot be taken off keeps the holders: the next boot would move them again', async () => {
+        const { protocol, moves, movedBack, brokenRow } = setup();
+        moves.set('shop_rep', { count: 3, from: ['shop_seller'], back: 1 });
+        const saves = undoableMetaItemSaves(protocol, APP);
+        await saves.save(request('position', 'shop_rep', { renamedFrom: ['shop_seller'] }));
+        brokenRow.name = 'shop_rep';
+        expect(await saves.undo(TRAIL)).toMatchObject({
+            removed: [], notUndone: [{ type: 'position', name: 'shop_rep', reason: 'failed', existedBefore: false }],
+            leftBehind: [{ type: 'position', name: 'shop_rep', what: 'holders', from: ['shop_seller'] }],
+        });
+        expect(movedBack).toEqual([]);
+    });
+
+    it('a recorder that throws once the save is done fails nothing: the item is saved, and undone with the others', async () => {
+        const { protocol, brokenStop, stored } = setup();
+        const saves = undoableMetaItemSaves(protocol, APP);
+        brokenStop.next = true;
+        await expect(saves.save(request('position', 'shop_rep', { renamedFrom: ['shop_seller'] }))).resolves.toMatchObject({ success: true });
+        expect(await saves.undo(TRAIL)).toMatchObject({ removed: [{ type: 'position', name: 'shop_rep' }], notUndone: [], leftBehind: [] });
+        expect(stored()).toEqual({});
+    });
+
+    it('the table of a new object whose write failed, and whose row cannot be read until the undo, is not named: there is none', async () => {
+        const { protocol, engine } = setup();
+        const saves = undoableMetaItemSaves(protocol, APP);
+        const findOne = engine.findOne;
+        vi.spyOn(protocol, 'saveMetaItem').mockImplementationOnce(async () => {
+            engine.findOne = async () => { throw new Error('connection lost'); };
+            throw new Error('connection lost');
+        });
+        await expect(saves.save(shed())).rejects.toThrow('connection lost');
+        engine.findOne = findOne;
+        expect(await saves.undo(TRAIL)).toEqual({ restored: [], removed: [], notUndone: [], leftBehind: [] });
+    });
+
     it('a new permission set that only a new position of the same saves names goes with it', async () => {
         const { protocol, held, named, stored, engine } = setup();
         const saves = undoableMetaItemSaves(protocol, APP);
@@ -471,6 +523,20 @@ describe('undoableMetaItemSaves tells what a save changed beside its item', () =
             const carrying = undoableMetaItemSaves(protocol, APP);
             await carrying.save(flow('From the file', FILES));
             expect(await carrying.undo(TRAIL)).toEqual({ restored: [FLOW], removed: [], notUndone: [], leftBehind: [{ ...FLOW, what: 'credential_replaced' }] });
+        });
+
+        it('is not told as replaced when the write failed and its row could not be read: nobody can say it was', async () => {
+            const { protocol, engine } = withChannel();
+            await protocol.saveMetaItem(flow('Ours', OURS));
+            const saves = undoableMetaItemSaves(protocol, APP);
+            const findOne = engine.findOne;
+            vi.spyOn(protocol, 'saveMetaItem').mockImplementationOnce(async () => {
+                engine.findOne = async () => { throw new Error('connection lost'); };
+                throw new Error('connection lost');
+            });
+            await expect(saves.save(flow('From the file', FILES))).rejects.toThrow('connection lost');
+            engine.findOne = findOne;
+            expect(await saves.undo(TRAIL)).toEqual({ restored: [], removed: [], notUndone: [], leftBehind: [{ ...FLOW, what: 'credential_unknown' }] });
         });
 
         it('the save added where there was none is cleared again, and nothing is named', async () => {

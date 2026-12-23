@@ -77,7 +77,13 @@ export interface MovedPositionHolders {
   moveBack(): Promise<{ readonly stayed: number; readonly error?: unknown }>;
 }
 
-/** Starts to record the holders moved to `position`. `stop()` once the save has answered: what it answers is only what was moved in between. */
+/**
+ * Starts to record the holders moved to `position`. `stop()` once the save has
+ * answered: what it answers is only what was moved in between. It never throws,
+ * because the save is done by then: a holder it cannot read again counts as
+ * changed. A caller takes a `stop` that throws for one that recorded nothing,
+ * and undoes the item all the same.
+ */
 export type PositionHolderMoveRecorder = (position: string) => { stop(): Promise<MovedPositionHolders> };
 
 /** One reader per catalog type that assignments name. */

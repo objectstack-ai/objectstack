@@ -10,7 +10,9 @@
  * (`positionHolderMoveRecorderOf`, `@objectstack/core`); with none running a
  * move is not kept. When it stops, each moved row is read once, and it goes
  * back only while it still reads the same: a row somebody changed since is
- * theirs. Only the `position` column is written, as the carry does.
+ * theirs. Only the `position` column is written, as the carry does, and only
+ * while the row still names the new position (`expect`), so one re-pointed or
+ * removed after that read is not overwritten either.
  *
  * Kept in memory for the length of one request. A process that ends in
  * between has moved the holders and nothing moves them back, as nothing puts
@@ -31,6 +33,9 @@ interface HolderMovesEngine {
 }
 
 interface HolderMove { readonly id: string; readonly from: string; readonly to: string }
+
+/** What a write answers for a row that no longer has the new name, or is gone. */
+const CHANGED_SINCE: ReadonlySet<unknown> = new Set(['CONCURRENT_UPDATE', 'RECORD_NOT_FOUND']);
 
 type NoteMove = (move: HolderMove) => void;
 
@@ -83,13 +88,13 @@ export function positionHolderMoveRecorder(engine: HolderMovesEngine): PositionH
             let back = 0;
             let error: unknown;
             try {
-              for (const { id, from } of await intact()) {
+              for (const { id, from, to } of await intact()) {
                 try {
                   // Spelled as a literal (`POSITION_ASSIGNMENT_OBJECT`), so the tenant-audit census reads the object this writes.
-                  await engine.update('sys_user_position', { id, [POSITION_FIELD]: from }, { context: SYSTEM_CTX });
+                  await engine.update('sys_user_position', { id, [POSITION_FIELD]: from }, { context: SYSTEM_CTX, expect: { [POSITION_FIELD]: to } });
                   back += 1;
                 } catch (thrown) {
-                  error ??= thrown;
+                  if (!CHANGED_SINCE.has((thrown as { code?: unknown } | null | undefined)?.code)) error ??= thrown;
                 }
               }
             } catch (thrown) {

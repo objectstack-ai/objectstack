@@ -255,8 +255,10 @@ function notUndoneSentence(item: NotUndoneItem): string {
             return `${named(item)} was changed by somebody after this install wrote it, so it was left as it is now.`
                 + (item.existedBefore ? ` ${earlier}.` : '');
         case 'in_use':
-            return `${named(item)} is new from this file and people hold it already, so it was left in place, with the file's content live. `
-                + 'Take it away from them and delete it if it should not stay.';
+            return `${named(item)} is new from this file, and people hold it already, or an invitation or a position names it, so it was left in place, with the file's content live. `
+                + (item.releasedNames?.length ? `Only its earlier name${item.releasedNames.length > 1 ? 's' : ''} ${quoted(item.releasedNames)} `
+                    + `${item.releasedNames.length > 1 ? 'were' : 'was'} taken off it, so that the holders moved back there stay there. ` : '')
+                + 'Take it away there and delete it if it should not stay.';
         case 'still_served':
             return `${named(item)} is stored as it was, but this server may still show the file's content for it. Restart the server.`;
         case 'failed':
@@ -281,8 +283,8 @@ function leftBehindSentence(left: LeftBehind): string {
         case 'credential_unknown':
             return `A stored credential of ${named(left)} may not be the one it had before this install: it has to be entered again.`;
         case 'holders':
-            return `People who held position ${quoted(left.from ?? [])} before this install now hold '${left.name}': the undo also moves the holders `
-                + 'back, but not all of them could be. Look at the assignments of both names.';
+            return `Not everyone who held position ${quoted(left.from ?? [])} before this install was moved back from '${left.name}': somebody changed `
+                + 'that position or their assignment in the meantime, or a write failed. Look at the assignments of both names.';
         case 'table':
             return `The database table of the new object '${left.name}' stays, with what was written to it.`;
         case 'columns':

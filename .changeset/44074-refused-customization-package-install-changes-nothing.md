@@ -18,16 +18,16 @@ Installing an app's customization package from a file (`<app>.custom`, by `os pa
 - **One answer names every item that has to be corrected**, in the message and in `error.details.refused`: its type, name, place in the file, code, message and findings. `error.details.failed` is still the first of them, and the status and code are still that item's own.
 - **Items of one file may need each other**, as before: an item is checked with the file's earlier items counted as there. A file that installed before still installs.
 - **If a write still fails after the check**, for example because two items of the file conflict with each other or the database fails, everything this install had written is put back. `error.details.undone` lists what was restored, what was removed and what was not put back.
-- **People who held a position under an earlier name keep it.** When the file renames a position and the install fails later, the undo also moves the holders back.
+- **People who held a position under an earlier name keep it.** When the file renames a position and the install fails later, the undo also moves the holders back, also when the new position has to stay because it is in use. It then no longer lists the earlier name, so that they stay there after the next restart.
 - **What cannot be put back is named, never passed over**, with the reason and what to do. An item somebody else changed in the meantime is left as they left it and named.
-- A customization package that did not exist before the install is removed again in both cases. It stays when somebody changed one of its items or added one in the meantime, or when people already hold a new position or permission set of it. It also stays when its content cannot be read at that moment. Then only what was theirs stays in it, and the answer names it (`error.details.addedMeanwhile` lists the added items).
+- A customization package that did not exist before the install is removed again in both cases. It stays when somebody changed one of its items or added one in the meantime, or when people already hold a new position or permission set of it. It also stays when its content cannot be read at that moment. Then what somebody changed or added stays as they left it, and a new position or permission set that people already hold stays with the file's content, live. The answer names each of them (`error.details.addedMeanwhile` lists the added items).
 
 **What an undo does not take back**
 
 After a late failure, `error.details.undone.leftBehind` lists these, and the message names each one with its item:
 
 - **A stored credential of a flow** that the file's version removed or replaced. It cannot be put back, also when the flow itself was the item that failed: enter it again. A credential the file added to a flow that had none is cleared.
-- **Holders of a renamed position** whose assignment somebody changed in the meantime. They stay as they are now.
+- **Holders of a renamed position** whose assignment, or whose new position, somebody changed in the meantime. They stay as they are now. Everyone else moves back.
 - **The table of a new object, and the columns and indexes the file added to or changed in a table.** The object or field itself is gone. A package that is removed whole takes the tables of its own objects along.
 
 The file's content was also live for a short time, so a flow or a hook may have run on it.

@@ -79,6 +79,24 @@ describe('the holders a save moved', () => {
     expect(await positions(engine)).toEqual({ a: OLD, b: NEW, c: 'auditor' });
   });
 
+  it('that somebody re-points right before its write is left where they put it, and counted', async () => {
+    const engine = await boot(['a', OLD], ['b', OLD], ['c', OLD]);
+    const recorder = positionHolderMoveRecorder(engine as any)(NEW);
+    await carry(engine);
+    const moved = await recorder.stop();
+    const update = engine.update.bind(engine);
+    // All rows are compared before the first is written: both of these change after that.
+    engine.update = (async (object: string, data: any, options: any) => {
+      engine.update = update;
+      await update(object, { id: 'b', position: 'auditor' }, { context: SYSTEM_CTX } as any);
+      await engine.delete(object, { where: { id: 'c' }, context: SYSTEM_CTX } as any);
+      return update(object, data, options);
+    }) as typeof engine.update;
+    // Changed since, as if the comparison had seen it: no fault to report.
+    expect(await moved.moveBack()).toEqual({ stayed: 2 });
+    expect(await positions(engine)).toEqual({ a: OLD, b: 'auditor' });
+  });
+
   it('that cannot be written back are counted with the cause, and the others still go', async () => {
     const engine = await boot(['a', OLD], ['b', OLD]);
     const recorder = positionHolderMoveRecorder(engine as any)(NEW);
