@@ -107,11 +107,12 @@ import { withRefusalAudit } from './protocol-refusal-audit.js';
 import type { ProtocolHost } from './protocol-host.js';
 import { heldNameDeleteRefusal } from './protocol-held-name.js';
 import type { ImportUnmanagedPackageAnswer, InstallPackageStoredRowHook, StoredPackageRow } from './protocol-package-install.js';
-import { refuseAmbiguousExtensionRollback } from './protocol-extension-rollback-refusal.js';
+import { EXTENSION_WRITER_RECORDED_TYPES, deletedExtensionRollbackRefusal, refuseAmbiguousExtensionRollback } from './protocol-extension-rollback-refusal.js';
 import { claimUnmanagedImportBase } from './unmanaged-import-base-claim.js';
 import { objectDefaultVisibilityAppDefault, objectDefaultVisibilityChange, objectDefaultVisibilityChangeRefusal } from './protocol-object-default-visibility-judge.js';
 import { permissionSetAdjustmentChanges, permissionSetAdjustmentDoorRefusalError } from './protocol-permission-set-adjustment-judge.js';
 import { positionAdjustmentChanges, positionAdjustmentDoorRefusalError } from './protocol-position-adjustment-judge.js';
+import { historyRowAttribution } from '@objectstack/metadata';
 
 /**
  * [#30319] The grant keys of a stored permission set's `objects` map: what a
@@ -2240,7 +2241,7 @@ export class ProtocolPackageCommitsFacet {
     }
 
     /** [#28355] The body of {@link rollbackMetaItem} before its refusal audit; that method's docblock is the contract. */
-    static async rollbackMetaItemUnaudited(host: Pick<ProtocolHost, 'applyRegistryWriteThrough' | 'assertLockAllowsWrite' | 'declinesStoredRow' | 'emitMetadataMutation' | 'engine' | 'ensureObjectStorage' | 'ensureOverlayIndex' | 'findServedOverlayRow' | 'getOverlayRepo' | 'isArtifactBacked' | 'isOverlayAllowed' | 'isRuntimeCreateAllowed' | 'metadataConflictRefusal' | 'namedBaseOverlayWriteRefusal' | 'packagelessAddress' | 'packagelessOverlayWriteRefusal' | 'packagelessReadAddress' | 'readItemActiveRows' | 'receiptVersion' | 'recordMetadataAudit' | 'recordOptimisticConflictAudit' | 'refuseOrganizationScopedWrite' | 'resolveOverlayPackageBinding' | 'restoreWriteFor' | 'rethrowUnlessMetadataStoreUnprovisioned' | 'runMutationProjector' | 'shippedArtifactsOf' | 'uninstalledNamedBaseRefusal'>, request: RollbackMetaItemRequest): Promise<{
+    static async rollbackMetaItemUnaudited(host: Pick<ProtocolHost, 'applyRegistryWriteThrough' | 'assertLockAllowsWrite' | 'declinesStoredRow' | 'emitMetadataMutation' | 'engine' | 'ensureObjectStorage' | 'ensureOverlayIndex' | 'findServedOverlayRow' | 'getOverlayRepo' | 'isArtifactBacked' | 'isOverlayAllowed' | 'isRuntimeCreateAllowed' | 'isWritablePackage' | 'metadataConflictRefusal' | 'namedBaseOverlayWriteRefusal' | 'packagelessAddress' | 'packagelessOverlayWriteRefusal' | 'packagelessReadAddress' | 'readItemActiveRows' | 'receiptVersion' | 'recordMetadataAudit' | 'recordOptimisticConflictAudit' | 'refuseOrganizationScopedWrite' | 'resolveOverlayPackageBinding' | 'restoreWriteFor' | 'rethrowUnlessMetadataStoreUnprovisioned' | 'runMutationProjector' | 'shippedArtifactsOf' | 'uninstalledNamedBaseRefusal'>, request: RollbackMetaItemRequest): Promise<{
             success: boolean;
             version: string;
             seq: number;
@@ -2480,6 +2481,7 @@ export class ProtocolPackageCommitsFacet {
         // save of the item is refused: it is asked the judgment's first state
         // ({@link disabledHoldersOnlyRefusal}, the `?package=` remedy, which
         // the rollback naming that package reaches).
+        let recordedPackageId: string | null = null;
         if (request.packageId === undefined) {
             const active = await host.packagelessAddress(singularType, request.name, member, 'active');
             const holderRefusal = packagelessHolderRefusal(
@@ -2491,6 +2493,34 @@ export class ProtocolPackageCommitsFacet {
                 'disabled-holders',
             );
             if (holderRefusal) throw holderRefusal;
+            // [#43600, ADR-0070 D1] No row of the name is stored: the item was
+            // deleted, so no row says whose it is, but the version records the
+            // package it was written for. It goes back there, as the rollback
+            // naming that package restores it, while the package can take it:
+            // installed, enabled, writable and open to the type. Any other
+            // version is restored into no package, as before.
+            if (rollbackPackageId === null && active.candidates.length === 0 && !active.unbound) {
+                const version = await host.engine.findOne('sys_metadata_history', {
+                    where: { type: singularType, name: request.name, version: request.toVersion },
+                    context: { isSystem: true },
+                }) as Record<string, unknown> | null;
+                const recorded = version && version.metadata != null ? historyRowAttribution(version) : undefined;
+                const target = { type: singularType, name: request.name, packageId: recorded };
+                // [#43919] An extension is always a package's item: there is
+                // no restore into no package to fall back to, so its recorded
+                // package is the binding, or the rollback is refused saying
+                // why that package cannot take it.
+                if (recorded && EXTENSION_WRITER_RECORDED_TYPES.has(singularType)) {
+                    const refused = deletedExtensionRollbackRefusal(host, singularType, request.name, request.toVersion, recorded);
+                    if (refused) throw refused;
+                    rollbackPackageId = recorded;
+                } else if (recorded && host.isWritablePackage(recorded)
+                    && !host.uninstalledNamedBaseRefusal(target, { verb: 'rollback' })
+                    && !organizationCustomizationTypeRefusal(host.engine, target, 'rollback')
+                    && host.engine.registry?.isPackageDisabled?.(recorded) !== true) {
+                    recordedPackageId = recorded;
+                }
+            }
         }
         // [ADR-0146 D2] A rollback of the base's paired `.custom` row is the
         // pair's declared override, as its save is: it edits no managed item,
@@ -2505,7 +2535,7 @@ export class ProtocolPackageCommitsFacet {
             singularType, request.name, rollbackPackageId, artifactBacked, 'protocol.rollbackMetaItem', request.actor,
         );
         try {
-            const result = await repo.restoreVersion(ref, request.toVersion, {
+            const restoreInto = (packageId: string | null, derive: typeof deriveRestoredBody) => repo.restoreVersion(ref, request.toVersion, {
                 // #4556 — NULL, not 'system', for an actor-less rollback.
                 actor: request.actor ?? null,
                 source: 'protocol.rollbackMetaItem',
@@ -2518,12 +2548,12 @@ export class ProtocolPackageCommitsFacet {
                 // credential move keeps the write-only channel's current
                 // credential and stores none. See {@link restoredBodyWriter}.
                 // [ADR-0146 D2] …and, for the pair's row, the override write gate.
-                deriveRestoredBody,
+                deriveRestoredBody: derive,
                 // [#22877] The member whose lineage `toVersion` is taken from.
                 ...memberOption(member),
                 // [#29848, #29414] The row the binding above names, and no other
                 // package's row of the name: its parent hash, and the write.
-                packageId: rollbackPackageId,
+                packageId,
                 // [#32905] …and only a version of that row's slot: named by
                 // the request, or, named bare, the name's one remaining slot
                 // ({@link historySlotOf}'s sole owner), so a version recorded
@@ -2540,6 +2570,36 @@ export class ProtocolPackageCommitsFacet {
                 // as the metadata service's `rollback` refuses it, nothing written.
                 refusePlatformRecord: true,
             });
+            // [#43600] Into the recorded package first. No answer moves but the
+            // package: the body passes what a restore into no package asks,
+            // then what one into that package asks, and a body only the second
+            // refuses (the package dropped a dependency since) is restored
+            // into no package, as before.
+            let result: Awaited<ReturnType<typeof restoreInto>> | undefined;
+            let refusedByRecorded: unknown;
+            if (recordedPackageId !== null) {
+                const own = host.restoreWriteFor(
+                    singularType, request.name, recordedPackageId, artifactBacked, 'protocol.rollbackMetaItem', request.actor,
+                );
+                try {
+                    result = await restoreInto(recordedPackageId, async (historyBody) => {
+                        await deriveRestoredBody(historyBody);
+                        return own.deriveRestoredBody(historyBody);
+                    });
+                    rollbackPackageId = recordedPackageId;
+                } catch (error) {
+                    if (error instanceof ConflictError || !declaresClientRefusal(error)) throw error;
+                    refusedByRecorded = error;
+                }
+            }
+            result ??= await restoreInto(rollbackPackageId, deriveRestoredBody);
+            if (refusedByRecorded !== undefined) {
+                console.warn(
+                    `[protocol.rollbackMetaItem] ${request.type}/${request.name} version ${request.toVersion} was written for package `
+                    + `'${recordedPackageId}', which refuses it now, so it is restored into no package: `
+                    + `${(refusedByRecorded as Error).message}`,
+                );
+            }
             // #4521 — a rollback is a live write like any other: the restored
             // body must be the one the runtime dispatches on immediately, not
             // after someone lists the type.

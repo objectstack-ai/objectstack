@@ -75,7 +75,7 @@ import {
   AlertDialogTitle,
   WithheldFieldsNotice,
 } from '@object-ui/components';
-import { captureUpdateUndoData, resolveConditionalFormatting, declaredNameField, collectPredicateFieldRefs, buildExportFileName, resolveAffordance, resolveAffordanceGrant, resolveFieldAffordance, resolveOwnRowDelete, ownsOwnRowDoorRow, isObjectExportOffered, type SchemaLike, isExpandableFieldType, isUnmaterializedFieldType, readObjectSortability, isPlatformSortableField, filterPlatformSortableSort, filterRefusalSubject, FilterOperatorError, resolveRecordSourceConfig, resolveRecordSourceObjectName, partitionRowsByPredicate, csvBlob, readActionPayload, readWithheldFieldNames, withoutWithheldFilterFields, withoutWithheldSort, withheldNamesLeftOut, NO_WITHHELD_NAMES_LEFT_OUT, type AffordanceVerdict } from '@object-ui/core';
+import { captureUpdateUndoData, resolveConditionalFormatting, declaredNameField, collectPredicateFieldRefs, buildExportFileName, resolveAffordance, resolveAffordanceGrant, resolveFieldAffordance, resolveOwnRowDelete, ownsOwnRowDoorRow, isObjectExportOffered, type SchemaLike, isExpandableFieldType, isUnmaterializedFieldType, columnRequestFields, parseRelatedColumn, readObjectSortability, isPlatformSortableField, filterPlatformSortableSort, filterRefusalSubject, FilterOperatorError, resolveRecordSourceConfig, resolveRecordSourceObjectName, partitionRowsByPredicate, csvBlob, readActionPayload, readWithheldFieldNames, withoutWithheldFilterFields, withoutWithheldSort, withheldNamesLeftOut, NO_WITHHELD_NAMES_LEFT_OUT, type AffordanceVerdict } from '@object-ui/core';
 import { usePermissions } from '@object-ui/permissions';
 import {
   RECORD_OVERLAY_DEFAULT_WIDTH,
@@ -2241,7 +2241,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   const {
     bulkFanoutParams, resolvedTotalMatching, summaries, hasSummary, summaryTypes,
   } = useObjectGridSummaries({
-    schema, dataSource, objectName, objectSchema, objectFields, objectTypesPending, data: savedData, hasInlineData,
+    schema, dataSource, objectName, objectFields, objectTypesPending, data: savedData, hasInlineData,
     externalManualPagination, hostCountIsWindow, hostFindParams, hostRowCount, lastFindParamsRef, totalMatching, refreshKey, serverPage,
     fetchWindow, serverGroupedFetch, isGrouped, summaryPicks,
   });
@@ -2393,7 +2393,9 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
 
     if (serverEligible) {
       const cols = generateColumns().filter((c) => c.accessorKey !== '_actions');
-      const fields = cols.map((c) => c.accessorKey).filter(Boolean);
+      // The export door serves no field of a related record, and one such
+      // name fails the whole file, so the file carries the lookup in its place.
+      const fields = columnRequestFields(cols.map((c) => c.accessorKey), objectSchema?.fields);
 
       // Same lowered value the fetch above sends, which is what keeps the
       // downloaded file agreeing with the screen: both read `schemaFilter`
@@ -2840,6 +2842,9 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     // questions; folding this one into the signal would hand every relational
     // header its sort click back.
     if (isExpandableFieldType(fieldDef)) return { ...col, sortable: false };
+    // A field of the RELATED record: no server sort reaches through a lookup,
+    // whether or not the platform signal below was served.
+    if (parseRelatedColumn(col.accessorKey, (objectSchema as any)?.fields)) return { ...col, sortable: false };
     // PLATFORM — the served projection is authoritative when it was served.
     // `isPlatformSortableField` is the contract: an entry must EXIST and say
     // `sortable: true`. Absence is a refusal (an unknown name, a dotted path,

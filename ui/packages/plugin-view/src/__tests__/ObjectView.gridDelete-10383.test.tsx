@@ -84,7 +84,7 @@ vi.mock('@object-ui/permissions', async (importOriginal) => {
 });
 
 import { toast } from '@object-ui/components';
-import { I18nProvider } from '@object-ui/i18n';
+import { I18nProvider, interpolateNames } from '@object-ui/i18n';
 import { builtInLocales } from '@object-ui/i18n/locales';
 import { ActionProvider, SchemaRendererProvider } from '@object-ui/react';
 import type { DataSource, ObjectViewSchema } from '@object-ui/types';
@@ -393,9 +393,10 @@ describe('objectui#11695 — the row Delete names the row in zh', () => {
     await userEvent.click(deleteItem!);
 
     const dialog = await confirmDialog();
-    const title = ZH.objectActions.deleteConfirmTitle
-      .replace('{{label}}', 'Test object')
-      .replace('{{name}}', 'Alice');
+    const title = interpolateNames(ZH.objectActions.deleteConfirmTitle, {
+      label: 'Test object',
+      name: 'Alice',
+    });
     await waitFor(() => expect(within(dialog).getByRole('heading')).toHaveTextContent(title));
     const confirm = within(dialog).getByRole('button', { name: ZH.objectActions.deleteConfirmButton });
     expect(confirm.className).toContain('bg-destructive');

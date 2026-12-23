@@ -4,8 +4,9 @@
  * [#24447] The upgrade impact report as `SecurityPlugin` wires it: a REAL
  * `ObjectQL` engine over the SQL driver, two code packages registered through
  * the engine's own manifest path (so every artifact carries the stamps a boot
- * gives it), the real plugin started on it, and the `kernel:bootstrapped`
- * handler the plugin registered fired by the test. The ledger rows, the stored
+ * gives it), the real plugin started on it, and the boot
+ * handlers the plugin registered fired by the test, through the after-boot
+ * queue the report waits in. The ledger rows, the stored
  * metadata rows, the webhook row and the setting row are real rows; the
  * registry is the engine's; `messaging` and `settings` are the services the
  * plugin looks up by name.
@@ -20,13 +21,13 @@
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ObjectQL } from '@objectstack/objectql';
+import { isObjectLessActionKey, ObjectQL, standaloneActionOwnerKey } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
 import {
   SysMetadataObject, SysMetadataHistoryObject, SysMetadataCommitObject, SysMetadataAuditObject,
 } from '@objectstack/metadata-core';
-import { createLogger, resetPlatformAdminEmailMemo } from '@objectstack/core';
+import { afterBootSettled, createLogger, resetPlatformAdminEmailMemo } from '@objectstack/core';
 import { SysMember, SysOrganization, SysUser } from '@objectstack/platform-objects/identity';
 import { SysMetadataActivation, SysPlatformSetting, SysSetting } from '@objectstack/platform-objects/system';
 
@@ -35,7 +36,7 @@ import { SysUserPermissionSet } from './objects/sys-user-permission-set.object.j
 import { interpolate, NotificationTextRenderer } from '@objectstack/service-messaging';
 import { FileI18nAdapter } from '@objectstack/service-i18n';
 import { SecurityTranslations } from './translations/index.js';
-import { UPGRADE_IMPACT_TOPIC } from './upgrade-impact-report.js';
+import { UPGRADE_IMPACT_TOPIC, collectUpgradeImpactFindings } from './upgrade-impact-report.js';
 import { UPGRADE_REPORT_NOTIFICATION_TOPICS } from './upgrade-report-notification-topics.js';
 import { expectDeclaredVariablesRender } from './upgrade-report-topic-variables.testkit.js';
 
@@ -225,6 +226,9 @@ async function boot(posture: 'single' | 'isolated', upgraded: boolean, setup: Ap
   }, { context: { isSystem: true, tenantId: DEFAULT_ORG } } as any);
 
   for (const handler of hooks.get('kernel:bootstrapped') ?? []) await handler();
+  // The reports are handed to the after-boot queue, which opens here.
+  for (const handler of hooks.get('kernel:listening') ?? []) await handler();
+  await afterBootSettled(ctx);
   const upgradeInput = (emit.mock.calls as any[]).map(([input]) => input).find((input) => input.topic === UPGRADE_IMPACT_TOPIC);
   return { emit, logger, upgradeInput, engine };
 }
@@ -244,7 +248,7 @@ function written(logger: { error: { mock: { calls: any[] } } }): string[] {
   return out;
 }
 
-describe('[#24447] the upgrade impact report, wired at kernel:bootstrapped', () => {
+describe('[#24447] the upgrade impact report, wired after the boot', () => {
   it('single: the upgrade\'s every non-access impact reaches the administrator, under its own topic', async () => {
     const { upgradeInput, logger } = await boot('single', true);
     expect(upgradeInput).toBeDefined();
@@ -405,5 +409,77 @@ describe('[#43361] a relocated navigation entry is reported once, for the app it
     const r = await boot('single', false, { own: OWN, disabled: [VENDOR] });
     expect(listedApps(r.engine)).toEqual([CUSTOMER]);
     expect(relocated(r)).toEqual({ rows: [], count: 0 });
+  });
+});
+
+// [#43760] The one ledger row of a name stops every action of the name, one
+// that belongs to no object included. Read through the engine's own registry,
+// which lists a standalone action that names an object inside that object.
+describe('[#43760] a switched-off name that an action on no object uses too', () => {
+  const EXTRA = 'com.acme.u3extra';
+  const extra = (...actions: Array<Record<string, unknown>>) => ({
+    id: EXTRA, name: 'u3_extra', namespace: 'u3extra', version: '1.0.0', type: 'app', scope: 'system', actions,
+  });
+  /** Before its upgrade the vendor has the name on `u3_lead` alone. */
+  const found = async (upgraded: boolean, setup: AppSetup) => {
+    const { upgradeInput, engine } = await boot('single', upgraded, setup);
+    return { rows: upgradeInput?.payload.findings.sharedActionSwitches ?? [], upgradeInput, engine };
+  };
+  const ROW = { name: 'u3_convert', packageId: VENDOR, objects: ['u3_lead'], onNoObject: true };
+
+  it('one object and no object: the administrator is told, in each language, with no internal word', async () => {
+    const { rows, upgradeInput } = await found(false, { morePackages: [extra(action('u3_convert'))] });
+    expect(rows).toEqual([ROW]);
+    const i18n = new FileI18nAdapter({ defaultLocale: 'en' });
+    for (const [locale, data] of Object.entries(SecurityTranslations)) i18n.loadTranslations(locale, data as Record<string, unknown>);
+    const renderer = new NotificationTextRenderer({ getData: () => undefined, getI18n: () => i18n as never });
+    const literal = { title: upgradeInput.payload.title, body: upgradeInput.payload.body };
+    const read = (locale: string) => renderer.render(upgradeInput.keyedText, literal, locale).body.split('\n').find((l: string) => l.includes('u3_convert'))!;
+    expect(read('en')).toBe("• Action 'u3_convert': you switched it off, and the name is now used on u3_lead and also by an action that belongs to no "
+      + 'object, so the one switch turns all of them off. If only one was meant, switch it back on and ask the package publishers for '
+      + 'distinct action names. Until the names differ, one of them cannot be switched off alone.');
+    for (const locale of Object.keys(SecurityTranslations)) {
+      expect(read(locale), locale).toContain('u3_lead');
+      expect(read(locale), locale).not.toMatch(/\{\{|global|standalone/i);
+      if (locale !== 'en') expect(read(locale), locale).not.toBe(read('en'));
+    }
+  });
+
+  it('two objects and no object: all are named', async () => {
+    expect((await found(true, { morePackages: [extra(action('u3_convert'))] })).rows).toEqual([{ ...ROW, objects: ['u3_contact', 'u3_lead'] }]);
+  });
+
+  it('a standalone action that names an object is counted as that object, once', async () => {
+    expect((await found(false, { morePackages: [extra({ ...action('u3_convert'), objectName: 'u3_contact' })] })).rows)
+      .toEqual([{ name: 'u3_convert', packageId: VENDOR, objects: ['u3_contact', 'u3_lead'] }]);
+    expect((await found(false, { morePackages: [extra({ ...action('u3_convert'), objectName: 'u3_lead' })] })).rows).toEqual([]);
+  });
+
+  it('CONTROL: one object alone, and a disabled package\'s action on no object, or on its own object, raise nothing', async () => {
+    expect((await found(false, {})).rows).toEqual([]);
+    expect((await found(false, { morePackages: [extra(action('u3_convert'))], disabled: [EXTRA] })).rows).toEqual([]);
+    const own = { ...extra(), objects: [{ name: 'u3extra_x', label: 'X', fields: { title: text('Title') }, actions: [action('u3_convert')] }] };
+    expect((await found(false, { morePackages: [own] })).rows).toEqual([{ name: 'u3_convert', packageId: VENDOR, objects: ['u3_lead', 'u3extra_x'] }]);
+    expect((await found(false, { morePackages: [own], disabled: [EXTRA] })).rows).toEqual([]);
+  });
+
+  it('an action on no object that launches into a disabled package is not served, so it does not count', async () => {
+    const GONE = 'com.acme.u3gone';
+    const gone = { ...extra(), id: GONE, name: 'u3_gone', namespace: 'u3gone', objects: [{ name: 'u3gone_x', label: 'X', fields: { title: text('Title') } }] };
+    const launching = extra({ ...action('u3_convert'), params: [{ name: 'p', label: 'P', objectOverride: 'u3gone_x', field: 'title' }] });
+    expect((await found(false, { morePackages: [gone, launching] })).rows).toEqual([ROW]);
+    expect((await found(false, { morePackages: [gone, launching], disabled: [GONE] })).rows).toEqual([]);
+  });
+
+  it('"no object" is the engine\'s own reading of an action\'s object', async () => {
+    const cases = [{}, { objectName: '' }, { objectName: 'global' }, { objectName: '*' }, { object: 'global' }, { objectName: '', object: 'u3_note' },
+      { objectName: 'u3_note' }, { object: 'u3_note' }, { objectName: 'global', object: 'u3_note' }];
+    for (const bound of cases) {
+      const { engine } = await boot('single', false, {});
+      const item = { ...action('u3_convert'), ...bound };
+      (engine as any).registry.registerItem('action', item, 'name');
+      const report = await collectUpgradeImpactFindings(engine as never);
+      expect(report.sharedActionSwitches, JSON.stringify(bound)).toEqual(isObjectLessActionKey(standaloneActionOwnerKey(item)) ? [ROW] : []);
+    }
   });
 });

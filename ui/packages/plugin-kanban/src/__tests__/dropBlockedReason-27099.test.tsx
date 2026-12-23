@@ -27,7 +27,7 @@ import '@testing-library/jest-dom/vitest'
 import * as React from 'react'
 import { afterEach, describe, expect, it } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { I18nProvider } from '@object-ui/i18n'
+import { I18nProvider, interpolateNames } from '@object-ui/i18n'
 import { en, zh } from '@object-ui/i18n/locales'
 import KanbanBoard, { type KanbanBoardProps } from '../KanbanImpl'
 import type { KanbanColumn } from '../types'
@@ -45,7 +45,7 @@ const canDropCard: KanbanBoardProps['canDropCard'] = (from, to) => !(from === 't
 
 /** Fill `{{name}}` holes the way the packs spell them. */
 const fill = (template: string, values: Record<string, string>) =>
-  template.replace(/\{\{(\w+)\}\}/g, (_, k: string) => values[k] ?? '')
+  interpolateNames(template, values)
 
 function renderBoard(lang: 'en' | 'zh', props: Partial<KanbanBoardProps> = {}) {
   render(

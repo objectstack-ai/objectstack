@@ -538,7 +538,7 @@ describe('aiSettingsManifest — no provider is presented until one is configure
     expect((await svc.get('ai', 'provider')).value).toBeNull();
   });
 
-  it('an empty provider in a save is accepted: null clears to unset, an empty string reads as not configured', async () => {
+  it('null clears a saved provider to unset; an empty string is refused and leaves the saved one in effect', async () => {
     const svc = aiSvc();
     await svc.setMany('ai', { provider: 'openai', openai_api_key: 'sk-test' });
     // `null` is a clear: the key falls back to the default rung, which is unset.
@@ -546,14 +546,14 @@ describe('aiSettingsManifest — no provider is presented until one is configure
     const cleared = await svc.get('ai', 'provider');
     expect(cleared.value).toBeNull();
     expect(cleared.source).toBe('default');
-    // `''` is stored as given (no option check judges an empty value), and the
-    // Test connection stub reads it as not configured.
-    await expect(svc.setMany('ai', { provider: '' })).resolves.toBeDefined();
-    const blank = await svc.get('ai', 'provider');
-    expect(blank.value).toBe('');
-    const r = await runTest({ provider: blank.value });
-    expect(r.ok).toBe(false);
-    expect(r.severity).toBe('warning');
+    // `''` is a value the option table does not offer, so it is refused as any
+    // other one is, and the message names the clear.
+    await svc.setMany('ai', { provider: 'openai', openai_api_key: 'sk-test' });
+    await expect(svc.setMany('ai', { provider: '' })).rejects.toMatchObject({
+      code: 'SETTINGS_VALIDATION',
+      fields: [{ field: 'provider', code: 'invalid_option', message: expect.stringContaining('send null to clear') }],
+    });
+    expect((await svc.get('ai', 'provider')).value).toBe('openai');
   });
 
   it('with no provider the generation fields show, so their declared windows bind on a save', async () => {

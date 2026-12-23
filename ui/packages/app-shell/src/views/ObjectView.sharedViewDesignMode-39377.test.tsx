@@ -27,6 +27,10 @@
  * the shared view. No i18n provider is mounted, so copy reads as its key.
  */
 
+// First loads of the source's dynamic imports, paid here at collection (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
 import * as React from 'react';
 import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -354,6 +358,9 @@ describe('objectstack#39377 — inside the design mode, an ad-hoc filter does no
 
     await act(async () => {
       fireEvent.click(screen.getByTestId('design-mode-cancel'));
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('discard-question-discard'));
     });
     await settle();
     expect(screen.queryByTestId('design-mode-bar')).toBeNull();

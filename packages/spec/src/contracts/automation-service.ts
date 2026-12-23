@@ -413,8 +413,11 @@ export interface ScreenFieldSpec {
     name: string;
     label?: string;
     /**
-     * Widget hint (text/select/boolean/number/date/file/…); the client maps it
-     * to a field widget.
+     * The field's type; the client maps it to a field widget. The authored
+     * config closes it to `SCREEN_FIELD_TYPES` (`ScreenFieldConfigSchema`). It
+     * stays a string here because a run paused before that set was closed
+     * serves the screen it paused with; a client draws a type it does not know
+     * as a text input.
      *
      * Nine members are value domains the server re-checks on resume
      * (`validateScreenInputs`): the three numeric kinds `'number'`,
@@ -990,6 +993,17 @@ export interface ResumeSignal {
      */
     variables?: Record<string, unknown>;
     /**
+     * The pause this signal answers, by the `correlation` the paused node gave
+     * it: an approval step's is its request's id, a `map` step's is
+     * `map:<itemRunId>`. A signal that names a pause takes only that one: when
+     * the run is paused at another, or at one with no `correlation`, the
+     * resume is refused `'RESUME_IN_PROGRESS'`, nothing is applied and the run
+     * stays suspended. The empty string names a pause that has no
+     * `correlation`. A signal without this member is judged as every other
+     * member says.
+     */
+    correlation?: string;
+    /**
      * The user whose decision this resume is the tail of — the decider of an
      * approval (approve or reject). On a `runAs: 'user'` run the nodes after
      * the decision run as this user, with the identity and permissions the
@@ -1428,6 +1442,14 @@ export interface ConnectorSourcePullResultBase {
     /** Records the source answered: every page's, or every window's. */
     pulled: number;
     summary: ConnectorSourcePullSummary;
+    /**
+     * [ADR-0153 D2] Rows an EARLIER pull of the mapping refused that no pull
+     * has written since: the source is not asked for them again until they
+     * change or a full pull runs, so the run is `degraded` whatever `summary`
+     * says. `atLeast` when `rows` is a floor. Absent when none are left, and
+     * from an implementation that does not keep them.
+     */
+    openRefused?: { rows: number; atLeast: boolean };
 }
 
 /** A pull of a `connectorSource`: one declared `rest` / `openapi` connector action. */

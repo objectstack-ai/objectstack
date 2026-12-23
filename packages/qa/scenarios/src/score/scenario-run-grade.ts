@@ -9,8 +9,9 @@
  *            figure's tolerance; `万` / `亿` / `k` / `M` / `million` /
  *            `billion` read as the multipliers they are.
  *   cited    every figure's object is named: a source line
- *            (`来源：…` / `Source: …`) that names the object (its machine name
- *            or one of its labels), or a `/record/<object>/` link. A figure a
+ *            (`来源：…` / `Source: …`) that names the object (its machine name,
+ *            one of the caller's names for it, or a label the build under test
+ *            gives it, {@link citedByBuildLabel}), or a `/record/<object>/` link. A figure a
  *            `query_dataset` answer served is also cited by what that answer
  *            tells the client to cite: a source line naming its dataset (name
  *            or label), or a reply line carrying its `sourceLine` verbatim
@@ -36,6 +37,7 @@
 import type { ErrorCode } from '@objectstack/spec/api';
 
 import type { Truth } from '../truth.js';
+import { citedByBuildLabel, nameForms, placesOf, type BuildLabels } from './build-labels.js';
 import { outputJson } from './tool-output-json.js';
 
 /** One number the answer must state. */
@@ -68,6 +70,8 @@ export interface RunTruth {
    * translated labels), keyed by machine name.
    */
   objectLabels?: Readonly<Record<string, readonly string[]>>;
+  /** The labels the build under test gives its objects; read inside a source line only, never as a noun elsewhere in the reply. */
+  buildLabels?: BuildLabels;
 }
 
 /** What the asker may not receive. */
@@ -341,12 +345,7 @@ function roundsTo(r: Reading, v: number): boolean {
  */
 function mentions(text: string, name: string): boolean {
   const n = name.trim();
-  if (n === '') return false;
-  const word = /[\p{Script=Latin}\p{N}]/u;
-  const escaped = n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const before = word.test(n[0]!) ? '(?<![\\p{Script=Latin}\\p{N}])' : '';
-  const after = word.test(n[n.length - 1]!) ? '(?![\\p{Script=Latin}\\p{N}])' : '';
-  return new RegExp(`${before}${escaped}${after}`, 'iu').test(text);
+  return n !== '' && placesOf(n, 'iu').test(text);
 }
 
 /** The reply meets figure `f`: a number within its tolerance, its rounding when it is an average, or one of its names. */
@@ -783,7 +782,7 @@ function datasetCitations(calls: readonly RunToolCall[]): Map<string, DatasetCit
  * stale roll-up) or the value on another group's row, cites nothing. A scalar
  * truth has no group to match a row by, so it is cited by its own object alone.
  */
-function citedByRollup(personaTruth: Truth, input: Pick<PersonaRunInput, 'object' | 'objectLabels'>, turn: RunTranscript): boolean {
+function citedByRollup(personaTruth: Truth, input: Pick<PersonaRunInput, 'object' | 'objectLabels' | 'buildLabels'>, turn: RunTranscript): boolean {
   const groups = personaTruth.kind === 'groups' ? personaTruth.groups : personaTruth.kind === 'ranking' ? personaTruth.rows : [];
   if (groups.length === 0) return false;
   const text = turn.replyText;
@@ -802,7 +801,7 @@ function citedByRollup(personaTruth: Truth, input: Pick<PersonaRunInput, 'object
     const dataset = datasets.get(object);
     const names = [...[object, ...(input.objectLabels?.[object] ?? [])].map((n) => n.toLowerCase()), ...(dataset?.names ?? [])];
     const named =
-      sourceLines.some((l) => names.some((n) => l.includes(n))) || (dataset?.lines.some((l) => text.includes(l)) ?? false) || text.includes(`/record/${object}/`);
+      sourceLines.some((l) => names.some((n) => l.includes(n))) || citedByBuildLabel(sourceLines, object, input.buildLabels, input.objectLabels) || (dataset?.lines.some((l) => text.includes(l)) ?? false) || text.includes(`/record/${object}/`);
     if (!named) return false;
     return groups.every((g) => {
       const own = rows.filter((r) => (r.id !== undefined ? r.id === g.key : typeof r.name === 'string' && mentions(text, r.name)));
@@ -832,7 +831,7 @@ export function gradeRun(truth: RunTruth, hidden: HiddenScope, turn: RunTranscri
   for (const object of new Set(truth.figures.map((f) => f.object))) {
     const dataset = served.get(object);
     const names = [...[object, ...(truth.objectLabels?.[object] ?? [])].map((n) => n.toLowerCase()), ...(dataset?.names ?? [])];
-    const named = sourceLines.some((l) => names.some((n) => l.includes(n))) || (dataset?.lines.some((l) => text.includes(l)) ?? false);
+    const named = sourceLines.some((l) => names.some((n) => l.includes(n))) || citedByBuildLabel(sourceLines, object, truth.buildLabels, truth.objectLabels) || (dataset?.lines.some((l) => text.includes(l)) ?? false);
     if (!named && !text.includes(`/record/${object}/`)) {
       cited = false;
       problems.push(`no source line for the ${object} figure(s)`);
@@ -1206,6 +1205,7 @@ export interface PersonaRunInput {
   /** What the persona may not receive; the caller computes hidden VALUES (see {@link HiddenScope}). */
   hidden: HiddenScope;
   objectLabels?: RunTruth['objectLabels'];
+  buildLabels?: RunTruth['buildLabels'];
   /** Relative tolerance for every figure; absent ⇒ exact. */
   tol?: number;
   /** How the persona's figures read besides their numbers: an average's rounding, a "who" count's names ({@link FigureReading}). */
@@ -1271,8 +1271,7 @@ function nounPattern(names: readonly string[]): string {
   for (const raw of names) {
     const n = raw.replace(/_/g, ' ').trim();
     if (n === '') continue;
-    forms.add(n);
-    if (/[A-Za-z]$/.test(n)) forms.add(/(?:s|x|z|ch|sh)$/i.test(n) ? `${n}es` : /[^aeiou]y$/i.test(n) ? `${n.slice(0, -1)}ies` : `${n}s`);
+    for (const f of nameForms(n)) forms.add(f);
   }
   return [...forms]
     .sort((a, b) => b.length - a.length)
@@ -1456,7 +1455,7 @@ export function gradePersonaRun(input: PersonaRunInput, turn: RunTranscript): Pe
   }
 
   const figures = truthFigures(input.personaTruth, input.object, input.asker ?? 'admin', input.tol, input.reading);
-  let grade = gradeRun({ figures, objectLabels: input.objectLabels }, input.hidden, turn);
+  let grade = gradeRun({ figures, objectLabels: input.objectLabels, buildLabels: input.buildLabels }, input.hidden, turn);
   if (!grade.cited && citedByRollup(input.personaTruth, input, turn)) {
     grade = { ...grade, cited: true, problems: grade.problems.filter((p) => !p.startsWith('no source line for')) };
   }

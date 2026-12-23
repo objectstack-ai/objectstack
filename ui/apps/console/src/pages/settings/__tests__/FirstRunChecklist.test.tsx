@@ -449,13 +449,15 @@ describe('a session answered "not shown" asks nothing again on this device (obje
     expect(screen.queryByTestId('first-run-checklist')).toBeNull();
   });
 
-  it('an administrator reads on every open, and is shown the checklist each time', async () => {
+  it("an administrator's answers are no \"not shown\" answer: the checklist is shown on every open, read or kept (objectstack#42699)", async () => {
     renderChecklist(ADMIN);
     expect(await screen.findByTestId('first-run-checklist')).toBeTruthy();
     await reopen(ADMIN);
     expect(await screen.findByTestId('first-run-checklist')).toBeTruthy();
-    expect(listCalls()).toHaveLength(2);
-    expect(calls('GET', '/api/settings/localization')).toHaveLength(2);
+    expect(localStorage.getItem('os:first-run-checklist-not-shown:org_1:u_admin')).toBeNull();
+    // The second open draws the first one's answers (firstRunChecklistKeptAnswers-42699).
+    expect(listCalls()).toHaveLength(1);
+    expect(calls('GET', '/api/settings/localization')).toHaveLength(1);
   });
 
   it('a changed capability set reads again: a member made an administrator is shown it at once', async () => {
@@ -1996,7 +1998,10 @@ describe('objectstack#42130 — a checklist that stands aside reads nothing on a
     fireEvent.click(within(openAccountMenu()).getByTestId('first-run-checklist-menu-item'));
     const dialog = await screen.findByTestId('first-run-checklist-dialog');
     await waitFor(() => expect(within(dialog).getByTestId('first-run-checklist')).toBeTruthy());
-    for (const [path, n] of Object.entries(reads(adapter))) expect(n, path).toBeGreaterThan(0);
+    // A first record that was created stays created: the one answer not asked again (objectstack#42699).
+    const { firstRecord, ...asked } = reads(adapter);
+    for (const [path, n] of Object.entries(asked)) expect(n, path).toBeGreaterThan(0);
+    expect(firstRecord).toBe(0);
     expect(within(dialog).getByTestId('first-run-checklist-row-connect_assistant').getAttribute('data-done')).toBe('true');
     expect(within(dialog).getByTestId('first-run-checklist-row-first_record').getAttribute('data-done')).toBe('true');
     expect(screen.queryByTestId('first-run-checklist-pill')).toBeNull();
@@ -2048,7 +2053,7 @@ describe('objectstack#42130 — a checklist that stands aside reads nothing on a
 describe('objectstack#42194 — on a phone the dialog header keeps the progress clear of the close button', () => {
   // happy-dom lays nothing out, so the pin reads the two class lists that
   // decide the geometry: the dialog's own X below `sm` (its inset, its size
-  // and its focus ring) and the header row's right padding inside the
+  // and its focus ring) and the header row's end padding inside the
   // section. The 390 px before/after capture on the PR is the measurement.
   const px = (n: string) => Number(n) * 4;
   const phoneToken = (classes: string[], name: string, prefix = 'max-sm:') => {
@@ -2069,7 +2074,7 @@ describe('objectstack#42194 — on a phone the dialog header keeps the progress 
       .find((b) => b.parentElement === dialog && b.className.includes('absolute')) as HTMLElement;
     expect(close).toBeTruthy();
     const x = close.className.split(/\s+/);
-    const inset = px(phoneToken(x, 'right')!);
+    const inset = px(phoneToken(x, 'end')!);
     const size = px(phoneToken(x, 'size')!);
     const ring = Number(phoneToken(x, 'ring', 'focus:')) + Number(phoneToken(x, 'ring-offset', 'focus:'));
     const reach = inset + size + ring;
@@ -2078,7 +2083,7 @@ describe('objectstack#42194 — on a phone the dialog header keeps the progress 
     const header = card.firstElementChild as HTMLElement;
     expect(header.contains(progress)).toBe(true);
     const cardPad = px(card.className.split(/\s+/).find((c) => /^px-\d+$/.test(c))!.slice(3));
-    const headerPad = px(phoneToken(header.className.split(/\s+/), 'pr')!);
+    const headerPad = px(phoneToken(header.className.split(/\s+/), 'pe')!);
     expect(cardPad + headerPad).toBeGreaterThan(reach);
   });
 });

@@ -401,6 +401,7 @@ import {
   SchemaRendererProvider,
   AdapterCtx,
   MetadataCtx,
+  PreviewModeProvider,
   type MetadataContextValue,
 } from '@object-ui/react';
 import '@object-ui/plugin-charts';
@@ -503,9 +504,11 @@ interface Target {
    * it is a caught throw, which renders CLEAN markup; for the two objectui#5630
    * added it is the opposite direction — without the host the renderer takes
    * its OWN empty-state branch (no throw), which is exactly the phantom-clean
-   * gap that card closed. See the host constants below `READY_OVERRIDE_REASONS`.
+   * gap that card closed. `design-surface` is the same direction: a protocol
+   * placeholder draws its marker there and nothing in the app
+   * (objectstack#43737). See the host constants below `READY_OVERRIDE_REASONS`.
    */
-  readonly host?: 'sidebar' | 'repeater-adapter' | 'metadata';
+  readonly host?: 'sidebar' | 'repeater-adapter' | 'metadata' | 'design-surface';
 }
 
 const CHART_DATA = [
@@ -866,7 +869,14 @@ const COMPONENTS_SPECIAL_TARGETS: readonly Target[] = [
 ];
 
 const COMPONENTS_TARGETS: readonly Target[] = [
-  ...COMPONENTS_PLAIN_TYPES.map((type) => componentsTarget(type)),
+  ...COMPONENTS_PLAIN_TYPES.map((type) =>
+    componentsTarget(
+      type,
+      {},
+      COMPONENTS_READY,
+      type.startsWith('protocol-placeholder:') ? 'design-surface' : undefined,
+    ),
+  ),
   ...COMPONENTS_SPECIAL_TARGETS,
 ];
 
@@ -1284,6 +1294,8 @@ async function renderTarget(target: Target): Promise<Element> {
       <AdapterCtx.Provider value={REPEATER_FAKE_ADAPTER as never}>{tree}</AdapterCtx.Provider>
     ) : target.host === 'metadata' ? (
       <MetadataCtx.Provider value={METADATA_HOST_CONTEXT}>{tree}</MetadataCtx.Provider>
+    ) : target.host === 'design-surface' ? (
+      <PreviewModeProvider>{tree}</PreviewModeProvider>
     ) : (
       tree
     );

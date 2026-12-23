@@ -23,6 +23,7 @@ import { authorNotMeasured } from '../../src/runner/orchestrate.js';
 import { cardScorecard, renderScorecard } from '../../src/runner/scorecard.js';
 import type { ParsedTurn } from '../../src/runner/transcript.js';
 import { runCrm, tempDir, writeRecord } from '../export/fixture.js';
+import { noShots } from '../export/screens-double.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const FAKE = resolve(HERE, 'fixtures/fake-external-driver.mjs');
@@ -400,7 +401,7 @@ describe('the persona keys, end to end over the external driver — the record, 
     writeFileSync(join(runs, 'recording.json'), JSON.stringify(fx.recording, null, 2));
     writeFileSync(join(runs, 'scorecard.md'), renderScorecard(cardScorecard(fx.cardRun)));
     const out = tempDir('ext-gallery');
-    const summary = await exportGallery({ runsDir: runs, outDir: out, cards: [fx.scenario], recordings: [fx.recording], guard: () => ({ eligible: true, reasons: [] }), screenshots: false });
+    const summary = await exportGallery({ runsDir: runs, outDir: out, cards: [fx.scenario], recordings: [fx.recording], guard: () => ({ eligible: true, reasons: [] }), screenshots: noShots });
     expect(summary.refused).toEqual([]);
     expect(summary.exported.map((e) => e.id)).toEqual([fx.scenario.card.id]);
 
@@ -422,7 +423,7 @@ describe('the persona keys, end to end over the external driver — the record, 
     rmSync(runs, { recursive: true, force: true });
     const runs2 = tempDir('ext-runs');
     writeRecord(runs2, replayed);
-    await exportGallery({ runsDir: runs2, outDir: out, cards: [fx.scenario], recordings: [fx.recording], guard: () => ({ eligible: true, reasons: [] }), screenshots: false });
+    await exportGallery({ runsDir: runs2, outDir: out, cards: [fx.scenario], recordings: [fx.recording], guard: () => ({ eligible: true, reasons: [] }), screenshots: noShots });
     const page = readFileSync(join(out, 'apps', fx.scenario.card.id, 'README.md'), 'utf8');
     expect(page).toContain('- Driver: external:fake-agent 1.2.3 (re-graded from a recording of that run)\n');
     expect(page).not.toContain(runs);
@@ -463,7 +464,7 @@ describe('the usage a command reports, end to end over the external driver — t
     const runs = tempDir('ext-runs');
     writeRecord(runs, fx.record);
     const out = tempDir('ext-gallery');
-    const summary = await exportGallery({ runsDir: runs, outDir: out, cards: [fx.scenario], recordings: [fx.recording], guard: () => ({ eligible: true, reasons: [] }), screenshots: false });
+    const summary = await exportGallery({ runsDir: runs, outDir: out, cards: [fx.scenario], recordings: [fx.recording], guard: () => ({ eligible: true, reasons: [] }), screenshots: noShots });
     expect(summary.refused).toEqual([]);
     const app = join(out, 'apps', fx.scenario.card.id);
     expect(readFileSync(join(app, 'README.md'), 'utf8')).toContain('- Author cost (as the driver reported it): $0.75 over 3 author turns\n');

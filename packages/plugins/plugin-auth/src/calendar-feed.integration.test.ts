@@ -50,6 +50,7 @@ import {
   type CalendarFeedRoutesDeps,
 } from './calendar-feed-routes.js';
 import type { CalendarFeedMetadata, CalendarFeedServedRead } from './calendar-feed-source.js';
+import { CALENDAR_FEED_OPEN_LABELS } from './calendar-feed-words.js';
 import { InProcessCounterStore, type CounterStore } from './rate-limit-storage.js';
 // The SSO discovery egress guard the auth manager loads with a dynamic import,
 // paid here, during collection (check-test-source-alias, "The source reach").
@@ -148,6 +149,8 @@ describe('the calendar feed reads a view as its owner, judged on every read', ()
   let sessionUser: { id: string; org: string; impersonatedBy?: string } | undefined;
   const routes = new Map<string, Handler>();
   let publicOrigin: string | undefined = 'https://os.example';
+  /** The app's declared default language, as the `i18n` service answers it; none by default. */
+  let appLocale: string | undefined;
   /** The object arm of the metadata service, replaced where a test fails it. */
   const objectArm = { getObject: async (name: string): Promise<unknown> => ql.getSchema(name) };
   let metadataObjectArm: Partial<CalendarFeedMetadata> = objectArm;
@@ -170,9 +173,11 @@ describe('the calendar feed reads a view as its owner, judged on every read', ()
     getSettings: () => ({
       get: async (namespace: string, key: string, options?: { tenantId?: string }) => {
         const value = settings.get(`${options?.tenantId}:${namespace}.${key}`);
+        if (value instanceof Error) throw value;
         return value === undefined ? { value: true } : { value };
       },
     }),
+    getI18n: () => ({ getDefaultLocale: () => appLocale }),
     getPublicOrigin: () => publicOrigin,
     getAuth: () => ({
       api: {
@@ -315,6 +320,59 @@ describe('the calendar feed reads a view as its owner, judged on every read', ()
       viewConfig = CALENDAR_VIEW;
     }
     expect((await feed(raw))!.body).toContain('SUMMARY:Standup');
+  });
+
+  describe('the line in front of the record link is in the language of the link\'s owner', () => {
+    const LOCALE_SETTING = `${ORG}:localization.locale`;
+    const setLocale = (userId: string, locale: string | null) => ql.update('sys_user', { id: userId, locale }, SYS as never);
+    /** The words in front of the address, from the feed as a calendar app unfolds it. */
+    const lineOf = async (raw: string) => {
+      const body = (await feed(raw))!.body.replace(/\r\n /g, '');
+      return /^DESCRIPTION:(.*) https:\/\/os\.example\/apps\/crm\/cfi_event\/record\/[^\r\n]+\r?$/m.exec(body)?.[1];
+    };
+
+    afterEach(async () => {
+      await setLocale(ALICE, null);
+      settings.delete(LOCALE_SETTING);
+      appLocale = undefined;
+    });
+
+    it.each(Object.entries(CALENDAR_FEED_OPEN_LABELS))('%s', async (locale, words) => {
+      const { raw } = await link(ALICE);
+      await setLocale(ALICE, locale);
+      expect(await lineOf(raw)).toBe(words);
+    });
+
+    it('two owners of links to one view each read their own', async () => {
+      await setLocale(ALICE, 'zh-CN');
+      const alices = await link(ALICE);
+      const bobs = await link(BOB);
+      expect(await lineOf(alices.raw)).toBe(CALENDAR_FEED_OPEN_LABELS['zh-Hans']);
+      expect(await lineOf(bobs.raw)).toBe(CALENDAR_FEED_OPEN_LABELS.en);
+    });
+
+    it('an owner with no language of their own reads the organization\'s, then the app\'s default, then English', async () => {
+      const { raw } = await link(ALICE);
+      expect(await lineOf(raw)).toBe(CALENDAR_FEED_OPEN_LABELS.en);
+      appLocale = 'ja-JP';
+      expect(await lineOf(raw)).toBe(CALENDAR_FEED_OPEN_LABELS.ja);
+      settings.set(LOCALE_SETTING, 'fr');
+      expect(await lineOf(raw)).toBe(CALENDAR_FEED_OPEN_LABELS.fr);
+      await setLocale(ALICE, 'de');
+      expect(await lineOf(raw)).toBe(CALENDAR_FEED_OPEN_LABELS.de);
+    });
+
+    it('a language setting that cannot be read leaves the calendar served, in English', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      try {
+        const { raw } = await link(ALICE);
+        settings.set(LOCALE_SETTING, new Error('settings store down'));
+        expect(await lineOf(raw)).toBe(CALENDAR_FEED_OPEN_LABELS.en);
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining('settings store down'));
+      } finally {
+        warn.mockRestore();
+      }
+    });
   });
 
   it('a made-up or malformed token does not serve', async () => {

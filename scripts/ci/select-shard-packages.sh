@@ -27,9 +27,10 @@
 #                 The queue builds each entry as merged onto the current main
 #                 (or onto the entry ahead of it) and NAMES that base, so there
 #                 is no merge-base to compute and no frozen sha to drift from.
-#   push          affected set against `github.event.before` -- the commit main
-#                 was on before this merge landed -- with the same union
-#                 (#16467). A push to main gates nobody and re-tests a tree the
+#   push          affected set against the push base -- the last commit a push
+#                 run tested, which is the previous push only when that push
+#                 had a run of its own (scripts/ci/scheduled-full-run.mjs
+#                 HALF 5) -- with the same union (#16467). A push to main gates nobody and re-tests a tree the
 #                 merge group has just verified, so re-running the FULL list on
 #                 every merge bought coverage nobody read: measured over 60 push
 #                 runs, 36 were cancelled by the next merge before they finished.
@@ -44,10 +45,23 @@
 #   anything      the FULL list, by falling through every guard below. There is
 #     else        no "skip" default in this file.
 #
+# ## Cut down to one package (#43502)
+#
+# The merge queue runs the tests of ONE package. ci.yml's `test-plan` and `test`
+# jobs hand its name over in `OS_SHARD_ONLY` on merge_group, and the set decided
+# above is cut down to that package, or to nothing when the set does not hold
+# it. The cut comes LAST, so every fallback to the FULL list still holds the
+# package: a selection that cannot be read runs its tests, never skips them.
+#
+# ⛔ An explicit input, never `if merge_group` in here: lint.yml's workspace type
+# check runs this script on merge_group too, and it needs the whole set. ⛔ And
+# never on another event: `OS_SHARD_ONLY` set there is a usage error, because a
+# pull_request or push run cut down like this would be green over packages nobody
+# tested.
+#
 # An EMPTY affected set on merge_group is legitimate -- a docs-only group has
-# nothing to test -- and flows into ci.yml's existing "No packages on this
-# shard -- nothing to test" path, where every shard still attests and the
-# `Test Core` gate counts six credentials over zero packages: an honest green.
+# nothing to test -- and the plan is then `[]`: no shard starts and the
+# `Test Core` gate expects zero credentials, an honest green.
 # It is NOT the #10057 case; that guard is pull_request-only, and the comment
 # beside it below says why the two cannot be told apart anywhere else.
 #
@@ -71,9 +85,16 @@
 #                                   payload's FROZEN base, printed for the drift
 #                                   reading and never diffed from (#6195)
 #   OS_SHARD_MERGE_GROUP_BASE_SHA   `github.event.merge_group.base_sha`
-#   OS_SHARD_PUSH_BEFORE_SHA        `github.event.before` -- the commit the
-#                                   pushed-to branch was on beforehand, or 40
-#                                   zeroes when there was none (#16467)
+#   OS_SHARD_PUSH_BEFORE_SHA        the push base ci.yml's `filter` job resolved
+#                                   (`--push-base`): the nearest ancestor whose
+#                                   push run reached a verdict. Empty when none
+#                                   was resolved, which is the FULL list. ⛔ Not
+#                                   `github.event.before`: push runs on main
+#                                   run one at a time, and the previous push
+#                                   may be one no run tested
+#   OS_SHARD_ONLY                   merge_group only: the one package name to cut
+#                                   the set down to (#43502, above). Empty, the
+#                                   default, cuts nothing
 #   RUNNER_TEMP                     the runner's temp dir; the outputs land here
 #
 # Variables absent from the event are empty strings, which is what the runner
@@ -95,6 +116,11 @@ BASE_REF="${OS_SHARD_PR_BASE_REF:-}"
 PINNED_BASE_SHA="${OS_SHARD_PR_PINNED_BASE_SHA:-}"
 MERGE_GROUP_BASE_SHA="${OS_SHARD_MERGE_GROUP_BASE_SHA:-}"
 PUSH_BEFORE_SHA="${OS_SHARD_PUSH_BEFORE_SHA:-}"
+ONLY_PACKAGE="${OS_SHARD_ONLY:-}"
+if [ -n "$ONLY_PACKAGE" ] && [ "$EVENT_NAME" != "merge_group" ]; then
+  echo "::error::OS_SHARD_ONLY='$ONLY_PACKAGE' on a '$EVENT_NAME' event: only the merge queue may cut the package set down to one package. Every other run would be green over packages nobody tested (#43502)." >&2
+  exit 2
+fi
 # The sha GitHub sends for "there was no previous commit". Spelled once, matched
 # exactly: a PREFIX test would also swallow a real commit whose id starts with
 # zeroes, and this value decides whether a run tests the workspace or a diff.
@@ -193,10 +219,10 @@ if [ "$EVENT_NAME" = "merge_group" ]; then
     fi
   fi
 fi
-# push (#16467): the payload names the previous tip of the branch outright, so
-# like merge_group there is no merge-base to compute. `github.event.before` is
-# the commit `main` was on before this merge landed, it is an ancestor of HEAD,
-# and `git diff before HEAD` is exactly what this push added. Every failure
+# push (#16467): the workflow names the base outright, so like merge_group
+# there is no merge-base to compute. It is the last commit a push run tested
+# (see OS_SHARD_PUSH_BEFORE_SHA above), it is an ancestor of HEAD, and
+# `git diff base HEAD` is every merge since that run. Every failure
 # shape mirrors the two branches above -- an absent field, the zero sha, a sha
 # the checkout cannot resolve even after a fetch -- and every one of them falls
 # back to the FULL list with a `::warning::` naming the reason, never to a
@@ -209,7 +235,7 @@ fi
 # and a force-push are not faults; they are events with no previous commit.
 if [ "$EVENT_NAME" = "push" ]; then
   if [ -z "$PUSH_BEFORE_SHA" ]; then
-    echo "::warning::This push event carries no before sha, so the affected-set diff base cannot be computed."
+    echo "::warning::This push run was handed no push base (ci.yml's push-base step resolved none), so the affected-set diff base cannot be computed."
   elif [ "$PUSH_BEFORE_SHA" = "$ZERO_SHA" ]; then
     echo "::warning::This push event's before sha is all zeroes -- the branch's first push, or a force-push that rewrote history -- so there is no previous commit to diff from."
   else
@@ -324,4 +350,23 @@ else
     echo "::warning::Could not resolve this push's previous commit '$PUSH_BEFORE_SHA' in this checkout; falling back to the full package list for this shard rather than selecting nothing (#16467)."
   fi
   pnpm exec turbo ls --output=json > "$RUNNER_TEMP/turbo-ls.json"
+fi
+
+# The queue's cut (#43502): the header says why it is last and why it is an
+# input. An unparseable list throws, so the step reds instead of selecting nothing.
+if [ -n "$ONLY_PACKAGE" ]; then
+  node -e '
+    const { readFileSync, writeFileSync } = require("node:fs");
+    const [file, only] = process.argv.slice(1);
+    const doc = JSON.parse(readFileSync(file, "utf8"));
+    const before = doc.packages.items.length;
+    doc.packages.items = doc.packages.items.filter((item) => item.name === only);
+    doc.packages.count = doc.packages.items.length;
+    writeFileSync(file, JSON.stringify(doc));
+    console.log(
+      doc.packages.count > 0
+        ? `The merge queue tests one package: ${only}, one of the ${before} selected (#43502).`
+        : `The merge queue tests one package, ${only}, and it is not among the ${before} selected: nothing to test here (#43502).`,
+    );
+  ' "$RUNNER_TEMP/turbo-ls.json" "$ONLY_PACKAGE"
 fi

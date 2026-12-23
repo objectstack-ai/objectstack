@@ -52,6 +52,8 @@ let data: SetupPermissionSetsData;
 vi.mock('./useSetupPermissionSets.js', () => ({ useSetupPermissionSets: () => data }));
 
 import { SetupPermissionSetsPage } from './SetupPermissionSetsPage';
+import { RestoreAllDialog, SaveAdjustmentDialog } from './permissionSetAdjustmentUi.js';
+import { PermissionSetsContext } from './permissionSetsUi.js';
 
 const OWN = 'com.example.crm.custom';
 const BASE = '/apps/com.objectstack.setup/component/security/access-directory/permission';
@@ -65,7 +67,7 @@ const NOT_READ = { _usedByPositions: [], _holderCount: null, _directHolderCount:
 const several: Config = async () => ({ features: { multiOrgEnabled: true } });
 const one: Config = async () => ({ features: { multiOrgEnabled: false } });
 
-async function open(usage: Partial<ServedPermissionSetUsage>, tab = 'objects') {
+function serve(usage: Partial<ServedPermissionSetUsage>) {
   const set = { name: 'partner_export', label: 'Partner export', _packageId: OWN, objects: {}, ...usage } as ServedPermissionSetUsage;
   data = {
     loading: false,
@@ -78,6 +80,10 @@ async function open(usage: Partial<ServedPermissionSetUsage>, tab = 'objects') {
     declaredCapabilities: [],
     refresh: async () => {},
   };
+}
+
+async function open(usage: Partial<ServedPermissionSetUsage>, tab = 'objects') {
+  serve(usage);
   render(
     <MemoryRouter initialEntries={[`${BASE}/partner_export/${tab}`]}>
       <Routes>
@@ -171,5 +177,82 @@ describe('[#43413] an environment with one organization reads as before', () => 
     await open(USED, 'usage');
     expect(intro()).toBe('Used by 1 position, 3 people');
     expect(screen.queryByTestId('permission-set-usage-scope')).toBeNull();
+  });
+});
+
+describe('[#43764] the list and the dialogs of an adjusted app set', () => {
+  const EXTERNAL = {
+    widened: [],
+    holders: {
+      anchors: [],
+      guestDoorRequested: false,
+      externalMembers: { held: true, positions: [{ position: 'region_mgr', people: 2 }] },
+      delegatedAdmins: { assignable: false, scopes: [] },
+    },
+  };
+  const never = async () => null;
+
+  /** The three places, as one administrator reads them. */
+  async function read() {
+    serve(USED);
+    render(
+      <MemoryRouter initialEntries={[BASE]}>
+        <Routes>
+          <Route path={`${BASE}/*`} element={<SetupPermissionSetsPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await act(async () => {});
+    const list = screen.queryByTestId('setup-permission-sets-scope')?.textContent ?? null;
+    expect(screen.getAllByTestId('permission-set-people')[0]).toHaveTextContent('3');
+    cleanup();
+    const inContext = async (dialog: React.ReactElement) => {
+      render(
+        <MemoryRouter>
+          <PermissionSetsContext.Provider value={{ data, canWrite: true } as unknown as React.ContextType<typeof PermissionSetsContext>}>{dialog}</PermissionSetsContext.Provider>
+        </MemoryRouter>,
+      );
+      await act(async () => {});
+      const text = screen.getByTestId('position-confirm-body').textContent ?? '';
+      cleanup();
+      return text;
+    };
+    const save = await inContext(
+      <SaveAdjustmentDialog label="Partner export" changes={[]} check={EXTERNAL} usedBy={['region_mgr']} people={3} onSave={never} onClose={() => {}} />,
+    );
+    const restore = await inContext(<RestoreAllDialog label="Partner export" adjustment={null} people={3} onConfirm={never} onClose={() => {}} />);
+    return { list, save, restore };
+  }
+
+  it.each([
+    ['several', several],
+    ['not known', async () => { throw new Error('offline'); }],
+  ] as Array<[string, Config]>)('%s: each says its people are this organization\'s', async (_name, config) => {
+    held.getAuthConfig = config;
+    const en = await read();
+    expect(en.list).toBe('People are counted in this organization only; permission sets are shared by the whole environment.');
+    expect(en.save).toContain('used by 1 position: Regional manager, 3 people in this organization. The change reaches all of them at once, and anyone who holds it in another.');
+    expect(en.save).toContain('position “Regional manager”, 2 people in this organization');
+    expect(en.restore).toContain('The 3 people in this organization who use it, and anyone who holds it in another, get the app default at once');
+    held.locale = 'zh-CN';
+    const zh = await read();
+    expect(zh.list).toBe('人数只算本组织；权限集由整个环境共用。');
+    expect(zh.save).toContain('本组织共 3 人。改动对他们立即生效，其他组织里如果有人持有，也一样。');
+    expect(zh.save).toContain('岗位「Regional manager」，本组织 2 人');
+    expect(zh.restore).toContain('本组织使用它的 3 人立即按应用默认生效，其他组织里如果有人持有，也一样；以后随应用升级更新。');
+  });
+
+  it('one organization: they read as before', async () => {
+    held.getAuthConfig = one;
+    const en = await read();
+    expect(en.list).toBeNull();
+    expect(en.save).toContain('used by 1 position: Regional manager, 3 people in all. The change reaches all of them at once.');
+    expect(en.save).toContain('position “Regional manager”, 2 people)');
+    expect(en.restore).toContain('The 3 people who use it get the app default at once, and from then on it follows app updates.');
+    held.locale = 'zh-CN';
+    const zh = await read();
+    expect(zh.save).toContain('共 3 人。改动对他们立即生效。');
+    expect(zh.save).toContain('岗位「Regional manager」，2 人');
+    expect(zh.restore).toContain('使用它的 3 人立即按应用默认生效，以后随应用升级更新。');
   });
 });

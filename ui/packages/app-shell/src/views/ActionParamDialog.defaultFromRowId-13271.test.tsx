@@ -139,3 +139,40 @@ describe('objectui#13271 — what Remove from Team submits', () => {
     expect(resolve.mock.calls[0][0]).toEqual({ userId: 'u1' });
   });
 });
+
+/**
+ * objectstack#42936 — the owner the row holds is a record this user may not
+ * read (a person who left the organization). The required picker looked empty,
+ * so its check passed on a value nobody saw and Confirm sent it.
+ */
+describe('objectstack#42936 — a required picker seeded with a record the user cannot read', () => {
+  afterEach(() => cleanup());
+
+  it('says it holds a restricted record; once cleared, the required check refuses Confirm', async () => {
+    const resolve = vi.fn();
+    render(
+      <SchemaRendererProvider
+        dataSource={{
+          find: async () => ({ data: [], total: 0, hasMore: false, pageSize: 50 }),
+          findOne: async () => null,
+          getObjectSchema: async (name: string) => ({ name, fields: { id: { type: 'text' }, name: { type: 'text' } } }),
+        } as never}
+      >
+        <ActionParamDialog
+          state={{ open: true, params: resolveWith([USER_ID]), title: 'Set Accountable Owner', resolve }}
+          onOpenChange={() => {}}
+        />
+      </SchemaRendererProvider>,
+    );
+
+    const trigger = await screen.findByTestId('lookup-trigger-userId');
+    await waitFor(() => expect(trigger).toHaveTextContent('Restricted record'));
+
+    fireEvent.click(screen.getByTestId('lookup-clear'));
+    await waitFor(() => expect(trigger).toHaveTextContent('Select…'));
+    fireEvent.click(screen.getByRole('button', { name: /confirm/i }));
+
+    await waitFor(() => expect(trigger).toHaveAttribute('aria-invalid', 'true'));
+    expect(resolve).not.toHaveBeenCalled();
+  });
+});

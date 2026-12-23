@@ -18,7 +18,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
-import { I18nProvider } from '@object-ui/i18n';
+import { I18nProvider, interpolateNames } from '@object-ui/i18n';
 import { builtInLocales } from '@object-ui/i18n/locales';
 import { ShareDialog } from '../share/ShareDialog';
 
@@ -66,7 +66,7 @@ describe('ShareDialog under zh (objectui#13460)', () => {
   it('draws its chrome from the zh pack', async () => {
     dialog('zh');
     expect(await screen.findByText(zhShare.noLinks)).toBeTruthy();
-    expect(screen.getByRole('heading', { name: zhShare.title.replace('{{label}}', zhShare.thisRecord) })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: interpolateNames(zhShare.title, { label: zhShare.thisRecord }) })).toBeTruthy();
     expect(screen.getByText(zhShare.description)).toBeTruthy();
     expect(screen.getByTestId('share-audience').textContent).toContain(zhShare.audienceLinkOnly);
     expect(screen.getByTestId('share-expiry').textContent).toBe(zhShare.expiry7d);
@@ -81,7 +81,7 @@ describe('ShareDialog under zh (objectui#13460)', () => {
 
   it("puts the caller's record label in the zh title's hole", async () => {
     dialog('zh', 'Q3 plan');
-    expect(await screen.findByRole('heading', { name: zhShare.title.replace('{{label}}', 'Q3 plan') })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: interpolateNames(zhShare.title, { label: 'Q3 plan' }) })).toBeTruthy();
   });
 });
 

@@ -42,7 +42,13 @@
  * source scan per formula and nothing else.
  */
 
-import { translateObject, type ObjectFieldLike, type TranslationBundle } from '@objectstack/spec/system';
+import {
+  itemOwnerPackageId,
+  itemTranslateOptions,
+  translateObject,
+  type ObjectFieldLike,
+  type TranslationBundle,
+} from '@objectstack/spec/system';
 import { declaresOptions, type EvalOptionLabels } from '@objectstack/formula';
 
 /** The slice of `II18nService` the labels are translated through — what the metadata route reads. */
@@ -154,18 +160,7 @@ export function readerOptionLabels(
   try {
     const bundle = bundleOf(i18n);
     if (!bundle) return labelMap(fields);
-    const fallback = typeof i18n.getFallbackLocale === 'function' ? i18n.getFallbackLocale() : undefined;
-    // [#33634] The authored language: the declared `sourceLocale`, else the
-    // users' `defaultLocale` (the metadata route's `metaTranslateOptions` rule).
-    const source = typeof i18n.getSourceLocale === 'function' ? i18n.getSourceLocale() : undefined;
-    const defaultLocale = typeof source === 'string' && source.length > 0
-      ? source
-      : typeof i18n.getDefaultLocale === 'function' ? i18n.getDefaultLocale() : undefined;
-    const translated = translateObject({ name, fields }, bundle, {
-      locale,
-      ...(typeof fallback === 'string' && fallback.length > 0 ? { fallbackChain: [fallback] } : {}),
-      ...(typeof defaultLocale === 'string' && defaultLocale.length > 0 ? { defaultLocale } : {}),
-    });
+    const translated = translateObject({ name, fields }, bundle, itemTranslateOptions(i18n, locale, itemOwnerPackageId(schema)));
     return labelMap(translated.fields);
   } catch {
     return labelMap(fields);

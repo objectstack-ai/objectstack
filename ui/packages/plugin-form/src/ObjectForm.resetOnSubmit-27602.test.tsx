@@ -14,7 +14,8 @@
  *
  *   - `submitBehavior: { kind: 'continue' }` clears after a save;
  *   - `resetOnSuccess: true` on a create form clears after a save;
- *   - neither key declared: the saved values stay.
+ *   - `resetOnSuccess: false`: the saved values stay. (Neither key declared is
+ *     `ObjectForm.createdLine-43805.test.tsx`.)
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, waitFor, fireEvent } from '@testing-library/react';
@@ -90,8 +91,8 @@ describe.each(PATHS)('ObjectForm — clear after save, $path form (objectstack#2
     expect(await saveAndRead({ ...shape, resetOnSuccess: true })).toBe('');
   });
 
-  it('neither key declared: the saved values stay', async () => {
-    expect(await saveAndRead({ ...shape })).toBe('Alpha');
+  it('resetOnSuccess: false keeps the saved values', async () => {
+    expect(await saveAndRead({ ...shape, resetOnSuccess: false })).toBe('Alpha');
     expect(toastSuccess).toHaveBeenCalled();
   });
 });

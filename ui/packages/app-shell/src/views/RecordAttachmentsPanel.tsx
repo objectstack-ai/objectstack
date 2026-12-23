@@ -1042,7 +1042,7 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
                 <TypeIcon className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
                 <button
                   type="button"
-                  className="min-w-0 flex-1 truncate text-left hover:underline focus-visible:underline focus-visible:outline-none"
+                  className="min-w-0 flex-1 truncate text-start hover:underline focus-visible:underline focus-visible:outline-none"
                   title={name}
                   onClick={() => setPreviewIndex(index)}
                   data-attachment-preview=""
