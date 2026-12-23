@@ -27,8 +27,6 @@
  * package cannot import from it. The two keep the same neighbour rule.
  */
 
-const DIALOG_SELECTOR = '[role="dialog"], [role="alertdialog"]';
-
 /** What Tab stops at. The inactive members of a roving group (`tabindex="-1"`) are not stops. */
 const CONTROL_SELECTOR = ['a[href]', 'button', 'input', 'select', 'textarea', '[tabindex]:not([data-radix-focus-guard])']
   .map((selector) => `${selector}:not([tabindex="-1"])`)
@@ -93,21 +91,15 @@ function rememberOpener(content: HTMLElement | null): void {
 }
 
 function returnFocus(event: Event): void {
-  let opening = openings.get(event.target as Element);
+  const opening = openings.get(event.target as Element);
   // No opener: the overlay opened by itself, and Radix's default stays.
   if (!opening) return;
-  // The opener stood in an overlay that closed too: go back to that one's opener.
-  while (!opening.opener.isConnected) {
-    const around = opening.opener.closest(DIALOG_SELECTOR);
-    const outer = around ? openings.get(around) : undefined;
-    if (!outer) break;
-    opening = outer;
-  }
   event.preventDefault();
   const doc = opening.opener.ownerDocument;
   const active = doc.activeElement;
   // Someone put focus somewhere else meanwhile (a click outside a non-modal
-  // overlay, an overlay that opened after this one): it stays there.
+  // overlay, an overlay that opened after this one, the overlay around this one
+  // closing with it): it stays there.
   if (active && active !== doc.body && active !== doc.documentElement) return;
   if (!opening.opener.isConnected || !takeFocus(opening.opener)) focusNeighbour(opening);
 }
