@@ -1730,7 +1730,7 @@ export function AutomationsPillar({
               data-testid="auto-config-drawer"
               className="flex w-full flex-col gap-0 p-0 sm:max-w-sm"
             >
-              <SheetHeader className="shrink-0 border-b px-3 py-2 pr-10">
+              <SheetHeader className="shrink-0 border-b px-3 py-2 pe-10">
                 <SheetTitle className="flex items-center gap-2 text-[13px] font-medium">
                   <SlidersHorizontal className="h-3.5 w-3.5" />
                   {t('engine.studio.auto.config', locale)}

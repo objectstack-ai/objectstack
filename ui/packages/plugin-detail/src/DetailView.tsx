@@ -48,7 +48,7 @@ import { RecordMetaFooter } from './RecordMetaFooter';
 import { useRecordFieldList } from './recordFieldList';
 import { RecordPageProvenanceContext } from './recordPageProvenance';
 import { SchemaRenderer, SchemaErrorBoundary, toRenderableSchema, useSafeFieldLabel, useDataInvalidation, useInlineEdit, useRowPredicate, resolveApprovalLock, usePrintPage, useRecordContext, usePredicateScope } from '@object-ui/react';
-import { buildExpandFields, declaredNameField, getRecordDisplayName, formatTitleTemplate, recordDelete, recordDisplayValueAt, resolveAffordance, toDisplayDate, userActionPredicates, withoutDeniedFields } from '@object-ui/core';
+import { buildExpandFields, declaredNameField, getRecordDisplayName, formatTitleTemplate, keepCurrencySymbolOrder, recordDelete, recordDisplayValueAt, resolveAffordance, toDisplayDate, userActionPredicates, withoutDeniedFields } from '@object-ui/core';
 import { usePermissions } from '@object-ui/permissions';
 import { useLocalization, useDisplayLocale, resolveFieldCurrency, recordCurrencyPath } from '@object-ui/i18n';
 import type { DetailViewSchema, DataSource, ActionSchema, SchemaNode } from '@object-ui/types';
@@ -1368,11 +1368,13 @@ export const DetailView: React.FC<DetailViewProps> = ({
                         // A `record`-mode amount (ADR-0144 D2) reads this record's code field.
                         const cur = resolveFieldCurrency({ ...(objField as any), ...(sectionField as any) }, tenantCurrency, data);
                         display = cur
-                          ? new Intl.NumberFormat(displayLocale, {
-                              style: 'currency',
-                              currency: cur,
-                              maximumFractionDigits: 0,
-                            }).format(num)
+                          ? keepCurrencySymbolOrder(
+                              new Intl.NumberFormat(displayLocale, {
+                                style: 'currency',
+                                currency: cur,
+                                maximumFractionDigits: 0,
+                              }).format(num),
+                            )
                           : new Intl.NumberFormat(displayLocale, {
                               maximumFractionDigits: 0,
                             }).format(num);

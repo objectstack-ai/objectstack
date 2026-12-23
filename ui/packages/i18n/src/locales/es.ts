@@ -221,6 +221,8 @@ const es = {
     noPermissionToEdit: "No tienes permiso para editar registros de {{object}}. Los campos son de solo lectura.",
     noPermissionToEditRecord: "No tienes permiso para editar este registro. Los campos son de solo lectura.",
     submitFailed: "No se pudo guardar. Inténtalo de nuevo.",
+    environmentStarting: "El entorno se está iniciando, por lo que no se envió este guardado. Todo lo que escribiste sigue aquí. Haz clic de nuevo en «{{button}}» en un momento.",
+    environmentStartingNoButton: "El entorno se está iniciando, por lo que no se envió este guardado. Lo que escribiste sigue aquí. Inténtalo de nuevo en un momento.",
     noPermissionToOpenRecord: "No tienes acceso a este registro.",
     recordNotFoundOrHidden: "Este registro no existe o no tienes acceso a él.",
     openRecordFailed: "No se pudo abrir este registro. Inténtalo de nuevo.",
@@ -921,6 +923,7 @@ const es = {
     loadErrorUnknownFieldMessage: "La consulta de esta vista nombra el campo «{{field}}», que {{object}} no tiene. Borrar los filtros suele resolverlo; si la vista está guardada así, un administrador debe corregirla.",
     loadErrorApiDisabledTitle: "Este objeto no está disponible a través de la API",
     loadErrorApiDisabledMessage: "Esta página no puede cargar sus registros porque el objeto no está expuesto a través de la API. Es un ajuste del propio objeto, no un permiso: un administrador debe habilitar el acceso por API para que esta página funcione.",
+    refreshFailed: 'No se pudieron actualizar estos registros. Es posible que no estén al día.',
     retry: "Reintentar",
     managedBy: {
       system: {
@@ -4771,6 +4774,7 @@ const es = {
     redirectPending: "Redirigiendo…",
     loading: "Cargando formulario…",
     requiredFields: "Campos obligatorios: {{fields}}",
+    unavailable: "Este formulario no existe o ya no admite respuestas.",
   },
   effectiveAccess: {
     title: 'Conjuntos de permisos efectivos',

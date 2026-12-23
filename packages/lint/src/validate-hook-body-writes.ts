@@ -308,17 +308,17 @@ const HOOK_APPLICABLE_IDS: ReadonlySet<string> = new Set(HOOK_BODY_WRITE_PATTERN
  * Mirrors what a BODY's `ctx.api` actually installs — not the host
  * `ObjectRepository` class, which is a superset of it.
  *
- * Two absences, each measured, so the next reader can tell "excluded" from
+ * Three absences, each measured, so the next reader can tell "excluded" from
  * "overlooked":
  *
- *   `upsert`  exists only on the last-resort engine facade actions may fall
- *             back to, never on the hook path.
+ *   `upsert`, `updateMany`  no body can run either: the sandbox refuses the
+ *             call, and `validate-body-unrunnable-writes.ts` refuses the body,
+ *             so there is no payload to grade.
  *   `create`  [#16249] WITHDRAWN. The host `ObjectRepository` does alias
  *             `create(data)` to `insert(data)`, but this map grades L2
  *             (`language:'js'`) BODIES, which run in QuickJS, and `installCtx`
- *             (runtime/src/sandbox/quickjs-runner.ts) installs exactly
- *             `insert / update / updateById / delete / updateMany / deleteMany /
- *             upsert` as the `ctx.api.object()` write leaves. The spec contract agrees and
+ *             (runtime/src/sandbox/quickjs-runner.ts) installs no `create`
+ *             among the `ctx.api.object()` write leaves. The spec contract agrees and
  *             is the authority: `IScopedObjectRepository`
  *             (packages/spec/src/contracts/scoped-context.ts) declares `insert`
  *             and names `create` as measured-and-excluded. So a body's

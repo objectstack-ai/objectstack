@@ -1763,7 +1763,7 @@ const VIEW_SHARING_TYPE_RETIRED =
   + 'described every view, so the key only ever drew a badge. Delete the key; `sharing.lockedBy` is unchanged. '
   + 'A view is visible to everyone who can read its object; personal named views are a user-owned record, '
   + 'not view metadata (ADR-0017). '
-  + 'Run `os migrate meta --from 17` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.';
+  + 'Coming from 17.x, start from 17 instead of 18.2. Run `os migrate meta --from 18.2` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.';
 
 // [#29037] The default the retired `sharing.type` emitted, captured as a
 // literal at retirement (`acceptRetiredDefaultResidue`, the #12840 rule for a
@@ -2069,7 +2069,7 @@ const ADD_RECORD_ENABLED_REQUIRED =
   + '`addRecord` block that omits it draws no Add button, so the '
   + 'block must say whether the entry point is on. Write `enabled: true` to show the Add button '
   + '(`position` places it: `top`, the default, `bottom` or `both`), or `enabled: false` to declare '
-  + 'it off. Run `os migrate meta --from 17` to list the mechanical edits for existing sources; '
+  + 'it off. Coming from 17.x, start from 17 instead of 18.0. Run `os migrate meta --from 18.0` to list the mechanical edits for existing sources; '
   + '`--write` applies the ones it can prove, and you apply the rest by hand.';
 
 /**
@@ -2085,7 +2085,7 @@ const ADD_RECORD_MODE_RETIRED =
   '`addRecord.mode` was removed in @objectstack/spec 18.1.0 (ADR-0049 enforce-or-remove) — no '
   + 'renderer ever read it: the Add button always opens the create form, never an inline row or a '
   + 'mode of its own choosing. Delete the key; the create form opens the way the object list\'s New '
-  + 'opens it. Run `os migrate meta --from 17` to list the mechanical edits for existing sources; '
+  + 'opens it. Coming from 17.x, start from 17 instead of 18.0. Run `os migrate meta --from 18.0` to list the mechanical edits for existing sources; '
   + '`--write` applies the ones it can prove, and you apply the rest by hand.';
 
 const ADD_RECORD_FORM_VIEW_RETIRED =
@@ -2093,7 +2093,7 @@ const ADD_RECORD_FORM_VIEW_RETIRED =
   + 'renderer ever read it: the Add button opens the object\'s create form, never a named form. '
   + 'Delete the key. The create form lays out by the object\'s `fieldGroups`; to leave a field out of '
   + 'it, set `showOnCreate: false` on that field. '
-  + 'Run `os migrate meta --from 17` to list the mechanical edits for existing sources; `--write` '
+  + 'Coming from 17.x, start from 17 instead of 18.0. Run `os migrate meta --from 18.0` to list the mechanical edits for existing sources; `--write` '
   + 'applies the ones it can prove, and you apply the rest by hand.';
 
 /**
@@ -2962,7 +2962,7 @@ const NAVIGATION_MODE_RETIRED_FIX =
   'Delete the value — an object\'s list opens a record one way for every reader: the record name '
   + 'opens the full page, and the icon beside it while the row is hovered opens the side panel; '
   + '`navigation.mode` itself is deprecated, so omit the key. '
-  + 'Run `os migrate meta --from 17` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.';
+  + 'Coming from 17.x, start from 17 instead of 18.2. Run `os migrate meta --from 18.2` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.';
 
 const NAVIGATION_MODE_RETIRED = {
   modal:
@@ -4186,7 +4186,7 @@ const FORM_SECTION_PANE_RETIRED =
   + 'in one pane of a `type: \'split\'` form, and `split` left the form view `type` in the same release, so '
   + 'no form view draws panes. Delete the key: a `tabbed` form gives each section its own tab, and a '
   + '`simple` form stacks them. '
-  + 'Run `os migrate meta --from 17` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.';
+  + 'Coming from 17.x, start from 17 instead of 18.2. Run `os migrate meta --from 18.2` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.';
 
 const FormFieldBaseSchema = lazySchema(() => {
   const shape = {
@@ -5231,7 +5231,7 @@ function refineFormFieldFeaturesRoot(
 // retired member — the form lands on the `simple` default — and strips the
 // split-only keys beside it. Declared with `//` on purpose, as below.
 const FORM_VIEW_TYPE_RETIRED_FIX =
-  'Run `os migrate meta --from 17` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.';
+  'Coming from 17.x, start from 17 instead of 18.2. Run `os migrate meta --from 18.2` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.';
 
 const FORM_VIEW_TYPE_RETIRED = {
   split:
@@ -6178,7 +6178,7 @@ const VIEW_SCOPE_RETIRED = {
     + 'object, so a view marked personal was listed for every user who can read the object. Delete the value; '
     + 'a view item without `scope` from source is a `package` item, and a runtime-authored one is `shared`. '
     + 'Personal named views are a user-owned record, not a view item (ADR-0017). '
-    + 'Run `os migrate meta --from 17` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.',
+    + 'Coming from 17.x, start from 17 instead of 18.2. Run `os migrate meta --from 18.2` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.',
 } as const;
 
 /**
@@ -7365,7 +7365,7 @@ const LIST_OVERLAY_OPTIONS_REFUSED =
   + '`KIND` (for example `options.kanban` to `kanban`), keeping the top-level value where both set the '
   + 'same key, or remove `options`. A grid has no per-kind block: its settings (`columns`, `sort`, '
   + '`filter`, …) are top-level keys of the view. Stored views are folded on read. '
-  + 'Run `os migrate meta --from 17` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.';
+  + 'Coming from 17.x, start from 17 instead of 18.2. Run `os migrate meta --from 18.2` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.';
 
 /** [#20186] The list type a flattened list overlay that names none parses to. */
 const LIST_OVERLAY_DEFAULT_TYPE = 'grid';

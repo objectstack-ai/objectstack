@@ -214,6 +214,8 @@ const ko = {
     noPermissionToEdit: "{{object}} 편집 권한이 없습니다. 필드는 읽기 전용입니다.",
     noPermissionToEditRecord: "이 레코드를 편집할 권한이 없습니다. 필드는 읽기 전용입니다.",
     submitFailed: "저장하지 못했습니다. 다시 시도해 주세요.",
+    environmentStarting: "환경을 시작하는 중이어서 이번 저장은 제출되지 않았습니다. 입력한 내용은 모두 그대로 있습니다. 잠시 후 '{{button}}' 버튼을 다시 클릭해 주세요.",
+    environmentStartingNoButton: "환경을 시작하는 중이어서 이번 저장은 제출되지 않았습니다. 입력한 내용은 그대로 있습니다. 잠시 후 다시 시도해 주세요.",
     noPermissionToOpenRecord: "이 레코드에 접근할 권한이 없습니다.",
     recordNotFoundOrHidden: "이 레코드가 존재하지 않거나 접근할 권한이 없습니다.",
     openRecordFailed: "이 레코드를 열지 못했습니다. 다시 시도해 주세요.",
@@ -902,6 +904,7 @@ const ko = {
     loadErrorUnknownFieldMessage: "이 뷰의 쿼리가 필드 '{{field}}'을(를) 지정하지만 {{object}}에는 이 필드가 없습니다. 필터를 지우면 대부분 해결됩니다. 뷰가 이 상태로 저장되어 있다면 관리자가 수정해야 합니다.",
     loadErrorApiDisabledTitle: "이 객체는 API로 제공되지 않습니다",
     loadErrorApiDisabledMessage: "객체가 API에 공개되어 있지 않아 이 페이지는 레코드를 불러올 수 없습니다. 이는 권한이 아니라 객체 자체의 설정입니다. 관리자가 API 액세스를 활성화해야 이 페이지가 동작합니다.",
+    refreshFailed: '이 레코드를 새로 고치지 못했습니다. 최신 정보가 아닐 수 있습니다.',
     retry: "다시 시도",
     managedBy: {
       system: {
@@ -4678,6 +4681,7 @@ const ko = {
     redirectPending: "리디렉션 중…",
     loading: "양식 로딩 중…",
     requiredFields: "필수 항목: {{fields}}",
+    unavailable: "이 양식은 존재하지 않거나 더 이상 응답을 받지 않습니다.",
   },
   effectiveAccess: {
     title: '유효한 권한 세트',

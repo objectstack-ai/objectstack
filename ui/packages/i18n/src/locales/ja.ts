@@ -214,6 +214,8 @@ const ja = {
     noPermissionToEdit: "{{object}}を編集する権限がありません。フィールドは読み取り専用です。",
     noPermissionToEditRecord: "このレコードを編集する権限がありません。フィールドは読み取り専用です。",
     submitFailed: "保存できませんでした。もう一度お試しください。",
+    environmentStarting: "環境を起動しているため、この保存は送信されませんでした。入力した内容はすべて残っています。しばらくしてから、もう一度「{{button}}」をクリックしてください。",
+    environmentStartingNoButton: "環境を起動しているため、この保存は送信されませんでした。入力した内容は残っています。しばらくしてから、もう一度お試しください。",
     noPermissionToOpenRecord: "このレコードにアクセスする権限がありません。",
     recordNotFoundOrHidden: "このレコードは存在しないか、アクセスする権限がありません。",
     openRecordFailed: "このレコードを開けませんでした。もう一度お試しください。",
@@ -902,6 +904,7 @@ const ja = {
     loadErrorUnknownFieldMessage: "このビューのクエリはフィールド「{{field}}」を指定していますが、{{object}} にこのフィールドはありません。フィルターを解除すると解消することがほとんどです。ビューがこの状態で保存されている場合は、管理者による修正が必要です。",
     loadErrorApiDisabledTitle: "このオブジェクトは API から利用できません",
     loadErrorApiDisabledMessage: "このオブジェクトが API に公開されていないため、このページはレコードを読み込めません。これは権限ではなくオブジェクト自体の設定です。管理者が API アクセスを有効にするまで、このページは動作しません。",
+    refreshFailed: 'これらのレコードを更新できませんでした。最新の情報ではない可能性があります。',
     retry: "再試行",
     managedBy: {
       system: {
@@ -4681,6 +4684,7 @@ const ja = {
     redirectPending: "リダイレクトしています…",
     loading: "フォームを読み込み中…",
     requiredFields: "必須項目: {{fields}}",
+    unavailable: "このフォームは存在しないか、受付を終了しています。",
   },
   effectiveAccess: {
     title: '有効な権限セット',

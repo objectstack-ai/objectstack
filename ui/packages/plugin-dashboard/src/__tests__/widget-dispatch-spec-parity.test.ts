@@ -46,9 +46,19 @@ describe('widget dispatch covers the spec chart vocabulary', () => {
   });
 
   it('the single-value families route to the metric card, not a chart', () => {
-    for (const name of ['gauge', 'solid-gauge', 'kpi', 'bullet', 'metric']) {
+    for (const name of ['kpi', 'metric']) {
       expect(classifyWidgetType(name).family, `'${name}' must render as a metric`).toBe('metric');
     }
+  });
+
+  // Stored widgets of these types keep drawing their number, but Studio does not
+  // offer the types, because the number does not look like the name
+  // (objectstack#43810). One that gets a drawing of its own fails here.
+  it.each(['gauge', 'solid-gauge', 'bullet'])('a stored `%s` still draws as a metric, and Studio does not offer it', (name) => {
+    expect(
+      classifyWidgetType(name).family,
+      `'${name}' has its own drawing now: remove \`offered: false\` from its row in app-shell's previews/widget-types.ts`,
+    ).toBe('metric');
   });
 
   it('the tabular families route to a table', () => {
