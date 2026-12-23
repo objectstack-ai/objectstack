@@ -5666,6 +5666,10 @@ const en = {
     // (objectui#11071). `{{fields}}` is the empty rows' labels joined with a
     // comma; the colon, its spacing and the order are the pack's.
     requiredFields: 'Required: {{fields}}',
+    // The whole of what a visitor reads when a public form is missing or
+    // switched off, on opening it and on a submit it no longer takes. One
+    // sentence for both: the server does not tell them apart.
+    unavailable: 'This form does not exist or no longer accepts responses.',
   },
   effectiveAccess: {
     title: 'Effective permission sets',

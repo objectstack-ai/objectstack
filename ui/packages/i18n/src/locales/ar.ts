@@ -5047,6 +5047,7 @@ const ar = {
     redirectPending: "جارٍ إعادة التوجيه…",
     loading: "جارٍ تحميل النموذج…",
     requiredFields: "الحقول المطلوبة: {{fields}}",
+    unavailable: "هذا النموذج غير موجود أو لم يعد يستقبل الردود.",
   },
   effectiveAccess: {
     title: 'مجموعات الأذونات الفعلية',

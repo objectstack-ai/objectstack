@@ -1830,8 +1830,8 @@ export function resolveInternalForm(
  * nothing here by that name.
  *
  * A type of its own, not a message to match, so {@link FormPage} can tell it
- * from every other load failure and draw the console's shared localized
- * not-found state for it instead of English text. The message is kept for
+ * from every other load failure and draw a localized not-found state for it
+ * instead of English text. The message is kept for
  * anyone who logs the error; the page never renders it.
  */
 class FormNotFoundError extends Error {
@@ -2133,9 +2133,13 @@ class WriteRefusal extends Error {
  *    have access to this record";
  *  - anything else as the localized generic line.
  *
- * What the banner and the toast say for a refused write — the record dialog's
- * reading (`@object-ui/components`' form renderer), so a refusal reads the same
- * on both surfaces:
+ * A public submit (`verb` `'Submit'`) answered `404` says the page's own
+ * not-found sentence: the form was switched off, or removed, after the visitor
+ * opened it. The visitor's answers stay on the page.
+ *
+ * What the banner and the toast say for any other refused write — the record
+ * dialog's reading (`@object-ui/components`' form renderer), so a refusal reads
+ * the same on both surfaces:
  *
  *  1. the sentence the producer MARKED for the end user (`userMessage`), or a
  *     delegated administrator's scope refusal, which names only their own scope;
@@ -2161,6 +2165,8 @@ function refusalText(
     if (isPermissionError(err)) return t('form.noPermissionToOpenRecord');
     return t('form.openRecordFailed');
   }
+  // Asked first: the anonymous visitor never reads the server's text here.
+  if (err.verb === 'Submit' && err.status === 404) return t('publicForm.unavailable');
   const marked = declaredUserMessage(err) ?? delegationScopeMessage(err);
   if (marked) return marked;
   if (isExternalWriteRefusal(err)) return t('form.readOnlyExternalSource');
@@ -3271,25 +3277,35 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
       </div>
     );
   }
+  if (notFound && !loaded && mode === 'public') {
+    // The visitor is an anonymous guest who scanned a code or followed a
+    // shared link: the console's not-found state ("does not match any view in
+    // this app") means nothing to them, and no console page is behind this one
+    // to go back to. They read one sentence, in the panel the thank-you
+    // confirmation uses: the same for a form that never existed and one that
+    // is switched off, which the resolver does not tell apart.
+    return (
+      <div className="mx-auto max-w-2xl p-6">
+        <div className="rounded-md border bg-card p-6 text-center" data-testid="form-not-found">
+          <h2 className="text-balance text-base font-semibold">{t('publicForm.unavailable')}</h2>
+        </div>
+      </div>
+    );
+  }
   if (notFound && !loaded) {
     // The console's shared not-found state, the one its catch-all route
     // (`RouteNotFound` in app-shell's `AppContent`) draws, with the same pack
     // keys: a form is a view, and a missing one is a URL that matches none.
-    // The public route draws no "Go back": its visitor is an anonymous guest
-    // who arrived from a shared link, with no console page behind it to
-    // return to (objectstack-ai/objectstack#27756).
     return (
       <div className="flex min-h-[60vh] w-full items-center justify-center p-8" data-testid="form-not-found">
         <Empty>
           <EmptyTitle>{t('console.notFound.title')}</EmptyTitle>
           <EmptyDescription>{t('console.notFound.description')}</EmptyDescription>
-          {mode !== 'public' && (
-            <div className="mt-4">
-              <Button variant="outline" onClick={() => navigate(-1)}>
-                {t('console.notFound.back')}
-              </Button>
-            </div>
-          )}
+          <div className="mt-4">
+            <Button variant="outline" onClick={() => navigate(-1)}>
+              {t('console.notFound.back')}
+            </Button>
+          </div>
         </Empty>
       </div>
     );

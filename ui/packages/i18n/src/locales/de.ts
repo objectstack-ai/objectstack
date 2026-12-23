@@ -4681,6 +4681,7 @@ const de = {
     redirectPending: "Weiterleitung…",
     loading: "Formular wird geladen…",
     requiredFields: "Pflichtfelder: {{fields}}",
+    unavailable: "Dieses Formular existiert nicht oder nimmt keine Antworten mehr entgegen.",
   },
   effectiveAccess: {
     title: 'Wirksame Berechtigungssätze',
