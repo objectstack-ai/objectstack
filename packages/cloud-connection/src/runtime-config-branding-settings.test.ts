@@ -446,6 +446,7 @@ describe('RuntimeConfigPlugin — the host names each request\'s Branding servic
     it.each<[string, Resolver]>([
         ['throws', () => { throw new Error('no such environment'); }],
         ['rejects', async () => { throw new Error('no such environment'); }],
+        ['answers an object that throws when read', () => ({ get settings(): never { throw new Error('no such environment'); } })],
     ])('a resolver that %s does the same, and warns once', async (_name, resolver) => {
         const { serve, host, warnings } = await withServices(resolver);
         expect(await serve(at('acme.test'))).toMatchObject(DEPLOYMENT);

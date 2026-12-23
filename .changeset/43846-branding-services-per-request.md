@@ -12,6 +12,6 @@ Metadata-protocol: none
 
 With the option given, the mounting kernel's own Branding settings are never read. `undefined`, an answer without `settings`, or a throw means nothing is saved for that request, and the deployment's branding is served. A throw and a failed settings read are each logged once per process. The order of sources does not change: the saved value, then `resolveDefaultLogoUrl` for the logo, then the plugin option, then the environment variable.
 
-`@objectstack/service-settings` now exports `brandingLogoDoorOptions`, so such a host can mount `registerBrandingLogoDoor` for each environment without its own copy of which saved row and which file the door may serve. It needs only the kernel's `getService`; a `logger` is used when there is one.
+`@objectstack/service-settings` now exports `brandingLogoDoorOptions`, so a host can mount `registerBrandingLogoDoor` for an environment whose kernel has no HTTP server of its own, without its own copy of which saved row and which file the door may serve. The door does not look at the hostname: each mount needs a server, or a routed app, that only that environment's hostname reaches. `brandingLogoDoorOptions` needs only the kernel's `getService`; a `logger` is used when there is one.
 
 A host that passes no `resolveBrandingServices` serves what it served before.

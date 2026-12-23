@@ -78,10 +78,15 @@ export class RequestBrandingServices {
 
     constructor(private readonly resolver: BrandingServicesResolver) {}
 
-    /** This request's services; empty when the host names none or its resolver throws. */
+    /**
+     * This request's services; empty when the host names none or its resolver
+     * throws. Both are read off the answer inside the `try`, so an answer that
+     * throws when read is a resolver that threw, not a failed request.
+     */
     async resolve(c: DefaultLogoRequest, logger?: { warn?(message: string): void }): Promise<BrandingServices> {
         try {
-            return (await this.resolver(c)) ?? {};
+            const { settings, logoDoor } = (await this.resolver(c)) ?? {};
+            return { settings, logoDoor };
         } catch (err: any) {
             this.report('resolver', `resolveBrandingServices failed (${err?.message ?? err})`, logger);
             return {};
