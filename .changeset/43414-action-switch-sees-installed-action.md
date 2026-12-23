@@ -16,7 +16,7 @@ The switch stores one row per action name, so it refuses a name that would stop 
 **What is refused now.** FROM `200`, after which both actions answered `409 ACTION_DISABLED`; TO `409 RESOURCE_CONFLICT` naming the objects, with nothing written, when an action of the same name belongs to another owner:
 
 - a package installed on the running server that binds it to another package's object, or to no object;
-- a package that a plugin registers during the boot, the platform's own packages included;
+- a package that a plugin registers during the boot, or the platform, whose packages are registered that way;
 - the environment itself, for an action authored there and not shipped by a package.
 
 To switch one of them alone, give the actions distinct names.
