@@ -3,6 +3,9 @@
 import { P } from '@objectstack/spec/shared';
 import type { Page } from '@objectstack/spec/ui';
 
+import { SysUser } from '../identity/sys-user.object.js';
+import { detailsWithAddedFields } from './own-fields.js';
+
 /**
  * The gate on every node that shows 2FA state or 2FA controls (#25287).
  *
@@ -56,7 +59,9 @@ const TWO_FACTOR_OFFERED = P`has(features.twoFactor) && features.twoFactor == tr
  *    does not draw it anywhere.
  *  - The FIRST tab is the details grid: a `record:details` that
  *    re-groups remaining fields into sections (locale on Identity, the ban
- *    state and reason in Account Status) and hides admin-internal columns.
+ *    state and reason in Account Status), then draws the fields an installed
+ *    package adds to `sys_user` (#42792). Every other field of the object
+ *    itself stays off the page (see {@link detailsWithAddedFields}).
  *  - The other tabs are **explicitly curated** to the related lists
  *    that matter on a user profile (Positions / Permission Sets / Business
  *    Units / Sessions / Linked Accounts / Organizations / OAuth Apps / API
@@ -214,62 +219,52 @@ export const SysUserDetailPage: Page = {
             items: [
               {
                 // ── Body / details grid ───────────────────────────────
-                // Re-groups the remaining fields into sections and hides
-                // admin-internal columns. The renderer draws only the
-                // authored sections, so a field none of them names is not on
-                // the page: `locale` rides Identity, and the ban state has its
-                // own section, so a banned user does not read as active.
+                // Re-groups the remaining fields into sections, and draws the
+                // fields an installed package adds after them (#42792). A field
+                // of the object itself that no section names is NOT on the page
+                // (`role`, the last login IP, …): `detailsWithAddedFields`
+                // hides it. So `locale` rides Identity, and the ban state has
+                // its own section, so a banned user does not read as active.
                 label: { en: 'Details', 'zh-CN': '详情', 'ja-JP': '詳細', 'es-ES': 'Detalles', 'zh-Hant': '詳細資料', ar: 'التفاصيل', fr: 'Détails', 'pt-BR': 'Detalhes', ru: 'Сведения', de: 'Details', ko: '세부 정보' },
                 icon: 'file-text',
                 children: [
                   {
                     type: 'record:details',
-                    properties: {
-                      hideFields: [
-                        'id',
-                        // already promoted to highlights:
-                        'email',
-                        'phone_number',
-                        'email_verified',
-                        'two_factor_enabled', // not a highlight: drawn in the Security tab, behind the 2FA gate
-                        'role', // not a highlight either: the legacy better-auth scalar, not the platform role (#28105)
-                      ],
-                      sections: [
-                        {
-                          label: { en: 'Identity', 'zh-CN': '身份', 'ja-JP': 'アイデンティティ', 'es-ES': 'Identidad', 'zh-Hant': '身分', ar: 'الهوية', fr: 'Identité', 'pt-BR': 'Identidade', ru: 'Идентификация', de: 'Identität', ko: 'ID 정보' },
-                          fields: ['name', 'image', 'locale'],
-                        },
-                        {
-                          // Who this person reports to (`manager_id`, readonly
-                          // on the object: ADR-0092 D4). Shown here, not edited:
-                          // Set Manager / Remove Manager in the header write it
-                          // through the admin endpoint. Decision batch #127
-                          // item 1: the manager is this explicit link only, never
-                          // derived from a business unit's head. Not named
-                          // "Organization": the Organizations tab is membership,
-                          // not the reporting line. `primary_business_unit_id`
-                          // (same field group) stays off: it is plugin-sharing's
-                          // projection of the Business Units tab, which shows
-                          // the source rows and their primary flag.
-                          label: { en: 'Reporting Line', 'zh-CN': '汇报关系', 'ja-JP': 'レポートライン', 'es-ES': 'Línea de reporte', 'zh-Hant': '匯報關係', ar: 'التسلسل الإداري', fr: 'Ligne hiérarchique', 'pt-BR': 'Linha de reporte', ru: 'Подчинённость', de: 'Berichtslinie', ko: '보고 라인' },
-                          fields: ['manager_id'],
-                          // Drawn when no manager is set too (#39801): approvals
-                          // that route to the manager need one, and a hidden
-                          // section gave the admin no hint that it is missing.
-                          hideEmpty: false,
-                        },
-                        {
-                          label: { en: 'Account Status', 'zh-CN': '账号状态', 'ja-JP': 'アカウントの状態', 'es-ES': 'Estado de la cuenta', 'zh-Hant': '帳號狀態', ar: 'حالة الحساب', fr: 'État du compte', 'pt-BR': 'Status da conta', ru: 'Статус учётной записи', de: 'Kontostatus', ko: '계정 상태' },
-                          // `ban_cause` (#42235): why the platform placed the ban, in the
-                          // reader's language; `ban_reason` beside it keeps the words typed.
-                          fields: ['banned', 'ban_cause', 'ban_reason', 'ban_expires'],
-                        },
-                        {
-                          label: { en: 'Audit', 'zh-CN': '审计', 'ja-JP': '監査', 'es-ES': 'Auditoría', 'zh-Hant': '稽核', ar: 'التدقيق', fr: 'Audit', 'pt-BR': 'Auditoria', ru: 'Аудит', de: 'Audit', ko: '감사' },
-                          fields: ['created_at', 'updated_at'],
-                        },
-                      ],
-                    },
+                    properties: detailsWithAddedFields(SysUser, [
+                      {
+                        label: { en: 'Identity', 'zh-CN': '身份', 'ja-JP': 'アイデンティティ', 'es-ES': 'Identidad', 'zh-Hant': '身分', ar: 'الهوية', fr: 'Identité', 'pt-BR': 'Identidade', ru: 'Идентификация', de: 'Identität', ko: 'ID 정보' },
+                        fields: ['name', 'image', 'locale'],
+                      },
+                      {
+                        // Who this person reports to (`manager_id`, readonly
+                        // on the object: ADR-0092 D4). Shown here, not edited:
+                        // Set Manager / Remove Manager in the header write it
+                        // through the admin endpoint. Decision batch #127
+                        // item 1: the manager is this explicit link only, never
+                        // derived from a business unit's head. Not named
+                        // "Organization": the Organizations tab is membership,
+                        // not the reporting line. `primary_business_unit_id`
+                        // (same field group) stays off: it is plugin-sharing's
+                        // projection of the Business Units tab, which shows
+                        // the source rows and their primary flag.
+                        label: { en: 'Reporting Line', 'zh-CN': '汇报关系', 'ja-JP': 'レポートライン', 'es-ES': 'Línea de reporte', 'zh-Hant': '匯報關係', ar: 'التسلسل الإداري', fr: 'Ligne hiérarchique', 'pt-BR': 'Linha de reporte', ru: 'Подчинённость', de: 'Berichtslinie', ko: '보고 라인' },
+                        fields: ['manager_id'],
+                        // Drawn when no manager is set too (#39801): approvals
+                        // that route to the manager need one, and a hidden
+                        // section gave the admin no hint that it is missing.
+                        hideEmpty: false,
+                      },
+                      {
+                        label: { en: 'Account Status', 'zh-CN': '账号状态', 'ja-JP': 'アカウントの状態', 'es-ES': 'Estado de la cuenta', 'zh-Hant': '帳號狀態', ar: 'حالة الحساب', fr: 'État du compte', 'pt-BR': 'Status da conta', ru: 'Статус учётной записи', de: 'Kontostatus', ko: '계정 상태' },
+                        // `ban_cause` (#42235): why the platform placed the ban, in the
+                        // reader's language; `ban_reason` beside it keeps the words typed.
+                        fields: ['banned', 'ban_cause', 'ban_reason', 'ban_expires'],
+                      },
+                      {
+                        label: { en: 'Audit', 'zh-CN': '审计', 'ja-JP': '監査', 'es-ES': 'Auditoría', 'zh-Hant': '稽核', ar: 'التدقيق', fr: 'Audit', 'pt-BR': 'Auditoria', ru: 'Аудит', de: 'Audit', ko: '감사' },
+                        fields: ['created_at', 'updated_at'],
+                      },
+                    ]),
                   },
                   {
                     // The other half of the reporting line: the people whose

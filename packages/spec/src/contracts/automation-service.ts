@@ -642,8 +642,10 @@ export interface AutomationResult {
      *    flow engine reserves for itself (a `$…` name, or one carrying a `.$`
      *    segment: `$runId`, `<nodeId>.$mapItemDone`, …), or named a key in
      *    `output` or `variables` whose name, or any dot-separated part of it,
-     *    is `__proto__`, `constructor` or `prototype`. Nothing is applied and
-     *    the run stays suspended. A transport maps it to **400**.
+     *    is `__proto__`, `constructor` or `prototype`; or it names a
+     *    {@link ResumeSignal.branchLabel} the suspended node does not have.
+     *    Nothing is applied and the run stays suspended. A transport maps it
+     *    to **400**.
      *  - `'RUN_NOT_FOUND'` — no suspension exists for the run id, in the hot
      *    cache or the durable store. The run is unresumable *for good*: it
      *    already resumed, was cancelled, or paused in a process whose state was
@@ -679,9 +681,9 @@ export interface AutomationResult {
      *    the submitted bag violates that screen's declared field contract: a
      *    `required` field the caller WAS asked for is missing, or a key the
      *    screen never declared was sent (#4477). A transport maps it to
-     *    **400**. Distinct from `'INVALID_SIGNAL'`, which is about the
-     *    engine's own `$` variable namespace rather than the author's field
-     *    declarations. `visibleWhen` is evaluated against the submitted values
+     *    **400**. Distinct from `'INVALID_SIGNAL'`, which is about the names
+     *    the signal uses (a variable key, a branch) rather than the author's
+     *    field declarations. `visibleWhen` is evaluated against the submitted values
      *    first, so a HIDDEN field's `required` never fires — enforcing it would
      *    dead-end the run at a field the user was never shown (#3528).
      *
@@ -972,6 +974,12 @@ export interface ResumeSignal {
      * Optional edge label to select which out-edge of the suspended node to
      * follow (e.g. `'approve'` / `'reject'`). When omitted, traversal falls
      * back to the node's conditional/unconditional edges.
+     *
+     * It names a branch the node has: when the node's out-edges carry labels
+     * and none of them is this one, the resume is refused `'INVALID_SIGNAL'`,
+     * nothing is applied and the run stays suspended. `'default'` also names
+     * the edge marked `isDefault`. A node whose out-edges carry no label, or
+     * that has none, declares no branches, and the resume goes on.
      */
     branchLabel?: string;
     /**

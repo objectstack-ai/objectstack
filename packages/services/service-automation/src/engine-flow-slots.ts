@@ -457,7 +457,7 @@ export class FlowSlotsModule {
      * (ADR-0150 D3). The body's stamp only names which package to ask about;
      * the registry's holders of the name answer, a disabled package's included.
      */
-    private storedFlowPackage(key: string): string | null {
+    storedFlowPackage(key: string): string | null {
         const armed = this.flows.get(key);
         const arm = armed && this.flowArms.get(armed);
         const packageId = arm?.source === 'runtime' ? arm.holder ?? arm.packageId : undefined;
@@ -647,8 +647,9 @@ export class FlowSlotsModule {
         const keys = this.flowSlots.keysOf(flowName).filter((key) => {
             const slot = this.flowSlots.slot(key)!;
             if (environment) return slot.packageId === null;
-            return slot.packageId !== null && address.namespaceOwners.includes(slot.packageId)
-                && this.packagedFlowOwner(key) === slot.packageId;
+            // The package that ships the slot's flow, or the one that stores it.
+            const holder = this.packagedFlowOwner(key) ?? this.storedFlowPackage(key);
+            return holder !== null && address.namespaceOwners.includes(holder) && (slot.packageId ?? holder) === holder;
         });
         if (keys.length !== 1) return { status: 'unadmitted' };
         const packageId = this.flowSlotPackage(keys[0]);

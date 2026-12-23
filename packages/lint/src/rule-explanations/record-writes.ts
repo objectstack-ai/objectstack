@@ -296,6 +296,31 @@ export const HOOK_BODY_CAPABILITY_UNDECLARED_EXPLANATION: RuleExplanation = {
   ],
 };
 
+export const BODY_UPDATE_FIELDS_AS_OPTIONS_EXPLANATION: RuleExplanation = {
+  rule: 'body-update-fields-as-options',
+  covers: 'which argument of update holds the fields',
+  paragraphs: [
+    '`ctx.api.object(NAME).update` takes `(data, options)`. One record is updated by naming its id among the ' +
+      'fields, `update({ id, status: \'won\' })`; the second argument is the options bag (`where`, `multi` and ' +
+      'the rest). A body that writes `update(id, { status: \'won\' })` hands the engine a bare id as the data and ' +
+      'the fields as options. The engine refuses an option it does not execute, so the call throws and nothing is ' +
+      'written: an action fails on every use, and a hook, under its default `onError: \'abort\'`, fails the write ' +
+      'that ran it.',
+    'A call is reported when it can never write, which is why the finding is an error. The engine lets an ' +
+      'unknown option pass when its value is null, so a call is reported when one of the misplaced keys holds a ' +
+      'value that cannot be null (a literal, an object, a list, `new Date().toISOString()`), or when the first ' +
+      'argument is a record id and the second has neither `where` nor `multi`, because a bare id is refused as ' +
+      'data too. A path is taken for a record id when its last name says so (`ctx.recordId`, `row.id`). A plain ' +
+      'name (`id`, `leave_id`) is too, unless the body binds it to an object or to anything else that does not ' +
+      'read as an id. A second argument that is a variable, or that holds a spread, a computed key or a method, ' +
+      'is not judged.',
+    BODY_GATES_READING,
+    'To fix it, move the id and the fields into the first argument, `update({ id, status: \'won\' })`, or call ' +
+      '`updateById(id, { status: \'won\' })`. To write every row a filter matches, call ' +
+      '`update({ status: \'won\' }, { where: { … }, multi: true })`.',
+  ],
+};
+
 export const SEED_RECORD_UNKNOWN_FIELD_EXPLANATION: RuleExplanation = {
   rule: 'seed-record-unknown-field',
   covers: 'which keys a seed record may carry',
