@@ -101,11 +101,10 @@ vi.mock('../metadata-admin/useMetadata', async (importOriginal) => {
   return { ...mod, useMetadataClient: () => client, useMetadataTypes: () => ({ entries: [] }) };
 });
 
-vi.mock('./packageSummaryRead', () => ({ fetchPackageSummaries: vi.fn(async () => []) }));
-vi.mock('./packages-io', async (importOriginal) => {
-  const mod = await importOriginal<typeof import('./packages-io')>();
-  return { ...mod, fetchPackages: vi.fn(async () => []) };
-});
+vi.mock('./packageSummaryRead', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  fetchPackageSummaries: vi.fn(async () => []),
+}));
 
 // The Advanced views live in a Radix DropdownMenu; rendered as passthroughs,
 // as in DataPillar.inspectorBelongsToView-11781.test.tsx.

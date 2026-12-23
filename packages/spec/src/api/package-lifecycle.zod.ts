@@ -48,6 +48,7 @@
 import { z } from 'zod';
 import { lazySchema } from '../shared/lazy-schema';
 import { MetadataLockSchema } from '../kernel/metadata-protection.zod';
+import { I18nLabelSchema } from '../ui/i18n.zod';
 import { ManifestSchema } from '../kernel/manifest.zod';
 import { RuntimeAuthoringIssueSchema } from './protocol.zod';
 import { CUSTOM_ARRANGEMENT_KEYS } from '../data/field-customization';
@@ -512,6 +513,23 @@ export const DuplicatePackageResponseSchema = lazySchema(() => z.object({
     name: z.string().describe('Name of the failing item.'),
     error: z.string().describe('Why copying it failed.'),
   })).describe('Every item the clone could not copy.'),
+  notes: z.array(z.object({
+    type: z.string().describe('Metadata type of the copied item.'),
+    name: z.string().describe('Name of the copied item, as `copied` lists it.'),
+    label: I18nLabelSchema.optional().describe(
+      'The item\'s own title as authored, to show in place of its name. Absent when it has none.',
+    ),
+    code: z.enum(['form_public_link_removed']).describe(
+      'What the copy does not carry over. `form_public_link_removed`: the source form names a public address, '
+      + 'which one form of a deployment holds, so the copied form has none and is open to no visitor until its '
+      + 'author gives it one. The source form keeps its address.',
+    ),
+    publicLink: z.string().optional().describe('For `form_public_link_removed`: the link the source form keeps.'),
+  })).optional().describe(
+    'What the copy changed in an item it did copy, one entry per item and change, in the order the items were '
+    + 'written. Every item named here is in `copied`, and a note never makes `success` false. Absent when there '
+    + 'is nothing to say.',
+  ),
 }));
 
 /**

@@ -8,7 +8,7 @@
  * type's list in the area, and the area's pages mark their type current.
  *
  * The surface and the area are real here, and so is the one package-list read
- * both make (`GET /api/v1/packages`). The metadata-admin pages are stubs that
+ * both make (`GET /api/v1/packages/summary`). The metadata-admin pages are stubs that
  * print which page they are and the host the area handed them: what the pages
  * do with the host is pinned beside them (`metadataAreaHost.*-28561.test.tsx`).
  */
@@ -235,7 +235,7 @@ describe('Studio: the "All metadata" area in the builder (objectstack#28561)', (
     expect(menu().getByTestId('studio-menu-group-data')).toBeInTheDocument();
     expect(screen.queryByTestId('studio-pillar-not-found')).toBeNull();
     // The surface and the area share the one package-list read.
-    expect(fetchMock.mock.calls.filter(([input]) => String(input) === '/api/v1/packages')).toHaveLength(1);
+    expect(fetchMock.mock.calls.filter(([input]) => String(input) === '/api/v1/packages/summary')).toHaveLength(1);
   });
 
   it('the pages below the area\'s root are the area\'s too', async () => {

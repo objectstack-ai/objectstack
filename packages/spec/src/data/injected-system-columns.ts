@@ -66,7 +66,7 @@
  */
 
 import { AUDIT_PROVENANCE_FIELDS } from './field-group-layout';
-import { isTenancyDisabled } from './object.zod';
+import { isTenancyDisabled } from './tenancy-disabled';
 
 type AnyRec = Record<string, unknown>;
 
@@ -88,7 +88,7 @@ const QUEUE_COLUMN = 'queue';
 const TENANT_SCOPE_COLUMN = 'organization_id';
 
 /**
- * [ADR-0153 D4] The five sync-in provenance columns, planned on a
+ * [ADR-0153 D4] The six sync-in provenance columns, planned on a
  * `managedBy: 'synced'` object only. Every name carries the `_sync_` prefix
  * `ObjectSchema` reserves for them (`AuthorFieldNameKeySchema`), so no author
  * field can take one and an object holding one is always the plan's.
@@ -98,9 +98,12 @@ const TENANT_SCOPE_COLUMN = 'organization_id';
  * - `_sync_pulled_at`: when a pull last wrote the row;
  * - `_sync_run_id`: the `sys_sync_run` row of that pull (text, not a lookup);
  * - `_sync_deleted_at`: D3's mark, stamped when a pull finds the row deleted
- *   at the source and cleared when a later pull reads it again (ADR-0153 D3).
+ *   at the source and cleared when a later pull reads it again (ADR-0153 D3);
+ * - `_sync_source_package`: the package that holds that mapping, or `_env` for
+ *   a mapping no package holds. A column beside the name, never a prefix on it
+ *   (ADR-0150 D8). Empty only on a row last written before the column existed.
  *
- * The pull is the only writer of all five: any other write that names one is
+ * The pull is the only writer of all six: any other write that names one is
  * refused by the engine, whatever its context (ADR-0153 D4).
  */
 export const SYNC_PROVENANCE_COLUMNS = [
@@ -109,6 +112,7 @@ export const SYNC_PROVENANCE_COLUMNS = [
   '_sync_pulled_at',
   '_sync_run_id',
   '_sync_deleted_at',
+  '_sync_source_package',
 ] as const;
 
 /** One of {@link SYNC_PROVENANCE_COLUMNS}. */
@@ -210,7 +214,7 @@ export interface InjectedSystemColumnPlan {
  * | `ownership: 'org' \| 'none'`           | no ownership anchors (either tier)          |
  * | `ownership: 'business_unit'`           | `owning_business_unit_id` but NOT `owner_id` or `queue` |
  * | `ownership: 'user'` / omitted          | both ownership anchors, and `queue`         |
- * | `managedBy: 'synced'`                  | the five `_sync_` provenance columns (ADR-0153 D4) |
+ * | `managedBy: 'synced'`                  | the six `_sync_` provenance columns (ADR-0153 D4) |
  *
  * The ownership rows are a POSITIVE list, not a deny-list, for the reason
  * ADR-0117 D1 / #5677 record at the injection site: under a deny-list a NEW

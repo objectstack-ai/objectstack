@@ -85,7 +85,7 @@ export const SysScimProjectionGrant = ObjectSchema.create({
       label: 'Title',
       returnType: 'text',
       expression: F`record.role + ' → ' + (isBlank(trim(record.user_id.name)) ? record.user_id.email : record.user_id.name)`,
-      description: 'Record title: the projected role and the user it is granted to (computed on read)',
+      description: 'Record title: the permission set and the user it is granted to (computed on read)',
       group: 'Grant',
     }),
 
@@ -141,11 +141,15 @@ export const SysScimProjectionGrant = ObjectSchema.create({
       group: 'Grant',
     }),
 
+    // The vendor's opaque role slug. The projection answers it with the NAME of
+    // the permission set the group's mapping gives (plugin-auth
+    // `scim-group-projection.ts`), never the mapping's id (#43518): a name needs
+    // no read of the mapping, and outlives it.
     role: Field.text({
-      label: 'Role',
+      label: 'Permission Set',
       required: true,
       maxLength: 255,
-      description: 'The role/entitlement projected onto the user',
+      description: 'The permission set the group mapping grants the user, by name',
       group: 'Grant',
     }),
 

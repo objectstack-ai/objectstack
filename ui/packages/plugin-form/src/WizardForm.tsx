@@ -1146,7 +1146,7 @@ export const WizardForm: React.FC<WizardFormProps> = ({
               // ABSOLUTE url the contract refuses at the authoring door, and
               // dropped everything else in SILENCE after a successful write
               // (objectui#4989 defects 2, 3 and 5).
-              const verdict = resolveSubmitRedirect(
+              const verdict = await resolveSubmitRedirect(
                 behavior.url,
                 submitRedirectScope(mergedData, result),
               );
@@ -1528,62 +1528,68 @@ export const WizardForm: React.FC<WizardFormProps> = ({
         )}
       </div>
 
+      {/* On a phone the step counter takes a line of its own above the buttons, and
+          Back and Next move together to the line under Cancel when a language or
+          the author's own texts make the three longer than the form
+          (objectstack#43658). */}
       {/* Navigation Buttons */}
-      <div className="flex items-center justify-between mt-6 pt-4 border-t">
+      <div className="flex items-center justify-between max-sm:flex-wrap max-sm:gap-2 mt-6 pt-4 border-t">
         <div>
           {schema.showCancel !== false && (
             <Button
               variant="ghost"
               onClick={handleCancel}
-              className="min-h-[44px] sm:min-h-0"
+              className="min-h-[44px] sm:min-h-0 max-sm:h-auto max-sm:whitespace-normal"
             >
               {schema.cancelText || t('common.cancel')}
             </Button>
           )}
         </div>
         
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 max-sm:contents">
           {/* Step counter */}
-          <span className="text-sm text-muted-foreground mr-2">
+          <span className="text-sm text-muted-foreground mr-2 max-sm:order-first max-sm:mr-0 max-sm:basis-full">
             {t('form.stepOf', { current: currentStep + 1, total: totalSteps })}
           </span>
           
-          {!isFirstStep && (
-            <Button
-              variant="outline"
-              onClick={handlePrev}
-              className="min-h-[44px] sm:min-h-0"
-            >
-              <ChevronLeft className="h-4 w-4 mr-1" />
-              {schema.prevText || t('wizard.back')}
-            </Button>
-          )}
-          
-          {isLastStep ? (
-            <Button
-              type="submit"
-              form={stepFormId}
-              disabled={submitting || schema.mode === 'view' || uploadGate.uploading || !!closedAffordance}
-              className="min-h-[44px] sm:min-h-0"
-            >
-              {submitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden />}
-              {uploadGate.uploading
-                ? uploadGate.busyLabel
-                : submitting
-                  ? t('wizard.submitting')
-                  : (schema.submitText || (schema.mode === 'create' ? t('form.create') : t('form.update')))}
-            </Button>
-          ) : (
-            <Button
-              type="submit"
-              form={stepFormId}
-              disabled={!!closedAffordance}
-              className="min-h-[44px] sm:min-h-0"
-            >
-              {schema.nextText || t('common.next')}
-              <ChevronRight className="h-4 w-4 ml-1" />
-            </Button>
-          )}
+          <div className="flex items-center gap-2 max-sm:ms-auto max-sm:flex-wrap max-sm:justify-end">
+            {!isFirstStep && (
+              <Button
+                variant="outline"
+                onClick={handlePrev}
+                className="min-h-[44px] sm:min-h-0 max-sm:h-auto max-sm:whitespace-normal"
+              >
+                <ChevronLeft className="h-4 w-4 mr-1" />
+                {schema.prevText || t('wizard.back')}
+              </Button>
+            )}
+
+            {isLastStep ? (
+              <Button
+                type="submit"
+                form={stepFormId}
+                disabled={submitting || schema.mode === 'view' || uploadGate.uploading || !!closedAffordance}
+                className="min-h-[44px] sm:min-h-0 max-sm:h-auto max-sm:whitespace-normal"
+              >
+                {submitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden />}
+                {uploadGate.uploading
+                  ? uploadGate.busyLabel
+                  : submitting
+                    ? t('wizard.submitting')
+                    : (schema.submitText || (schema.mode === 'create' ? t('form.create') : t('form.update')))}
+              </Button>
+            ) : (
+              <Button
+                type="submit"
+                form={stepFormId}
+                disabled={!!closedAffordance}
+                className="min-h-[44px] sm:min-h-0 max-sm:h-auto max-sm:whitespace-normal"
+              >
+                {schema.nextText || t('common.next')}
+                <ChevronRight className="h-4 w-4 ml-1" />
+              </Button>
+            )}
+          </div>
         </div>
       </div>
       <UploadInFlightNotice gate={uploadGate} />

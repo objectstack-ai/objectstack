@@ -435,7 +435,7 @@ interface FlowVariable {
   isOutput?: boolean;
 }
 
-export function FlowPreview({ draft, editing, selection, onSelectionChange, onPatch, locale, diagnostics }: MetadataPreviewProps) {
+export function FlowPreview({ packageId, draft, editing, selection, onSelectionChange, onPatch, locale, diagnostics }: MetadataPreviewProps) {
   const d = draft as Record<string, unknown>;
   // Memoized so hook deps (validation memo, handleAddNode) get a stable array
   // reference across renders instead of a fresh `[]`/cast each time.
@@ -712,7 +712,7 @@ export function FlowPreview({ draft, editing, selection, onSelectionChange, onPa
             <div className="min-h-0 overflow-hidden">
               <div className="mx-auto h-full max-w-3xl px-3 py-2">
                 {/* The engine keys runs by the flow's name; the host offers this section only with one. */}
-                {flowName && <FlowRunsPanel flowName={flowName} nodes={nodes} locale={locale} published={chrome.published} />}
+                {flowName && <FlowRunsPanel flowName={flowName} packageId={packageId} nodes={nodes} locale={locale} published={chrome.published} />}
               </div>
             </div>
           )}
@@ -847,7 +847,7 @@ export function FlowPreview({ draft, editing, selection, onSelectionChange, onPa
             </div>
           ) : showRuns && flowName ? (
             <div className="border-l bg-muted/20">
-              <FlowRunsPanel flowName={flowName} nodes={nodes} locale={locale} />
+              <FlowRunsPanel flowName={flowName} packageId={packageId} nodes={nodes} locale={locale} />
             </div>
           ) : showVars ? (
             <div className="border-l bg-muted/20 p-3 text-xs space-y-2">

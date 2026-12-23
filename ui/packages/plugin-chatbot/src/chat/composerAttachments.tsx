@@ -117,10 +117,16 @@ export function useAttachmentRefusalNotice({
           defaultValue: 'Too large to attach (limit {{limit}}): {{files}}',
         });
       } else if (e.code === 'accept' && e.files?.length) {
+        // The any-picture wildcard is an internal pattern, so it reads as the
+        // word the picture and file fields use; every other token is shown as
+        // declared.
         const allowed = acceptedFileTypes
           .split(',')
           .map((s) => s.trim())
           .filter(Boolean)
+          .map((token) =>
+            token.toLowerCase() === 'image/*' ? t('fields.file.acceptImages', { defaultValue: 'images' }) : token,
+          )
           .join(', ');
         sentence = t('fields.file.typeNotAccepted', {
           name: e.files.map((f) => f.name).join(', '),

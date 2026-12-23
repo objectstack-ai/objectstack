@@ -29,6 +29,10 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 // first load is paid here, at collection (`check:test-source-alias`).
 import '@objectstack/lint';
 import '@objectstack/spec/identity';
+// First loads of the source's dynamic imports, paid here at collection (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
 
 const PKG = 'app.alpha';
 const TYPE = 'flow';
@@ -64,9 +68,9 @@ vi.mock('./i18n', async (importOriginal) => ({
 vi.mock('../../hooks/useCanAuthorMetadata', () => ({ useCanAuthorMetadata: () => canAuthor }));
 /** The package list the page reads; a case may make the read fail. */
 let packagesRead: () => Promise<unknown[]> = async () => [];
-vi.mock('../studio-design/packages-io', async (importOriginal) => ({
+vi.mock('../studio-design/packageSummaryRead', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  fetchPackages: () => packagesRead(),
+  fetchPackageSummaries: () => packagesRead(),
 }));
 vi.mock('sonner', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
