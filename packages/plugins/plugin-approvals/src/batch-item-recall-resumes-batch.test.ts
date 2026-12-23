@@ -38,7 +38,8 @@
  *
  * The record-delete void (#37763) cancels a run for the same want of a
  * decision and wakes its batch through the same call, so its pins share this
- * harness: the last `describe` below.
+ * harness, and so do those of a revise-window recall inside a `subflow`, which
+ * ends the runs above the request's own.
  */
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
@@ -741,5 +742,135 @@ describe('a record delete cancels the run its voided request gated (#37763)', ()
     expect(parked()).toHaveLength(2);
     expect(runLogs().map(l => l.level)).toEqual(['error', 'warn']);
     expect(runLogs()[1].meta.runs).toEqual([req.flow_run_id, outer.runId]);
+  });
+});
+
+describe('a recall from the revise window ends the runs that wait on the request', () => {
+  let automation: AutomationEngine;
+  let service: ApprovalService;
+  let fake: ReturnType<typeof makeFakeEngine>;
+  let peeks: Array<{ results: unknown; count: unknown }>;
+  let logged: Array<{ level: string; msg: string; meta: any }>;
+
+  beforeEach(() => {
+    peeks = [];
+    logged = [];
+    fake = makeFakeEngine();
+    const capture = (level: string) => (msg: any, meta?: any) => { logged.push({ level, msg: String(msg), meta }); };
+    const serviceLogger = { info() {}, debug() {}, warn: capture('warn'), error: capture('error'), child() { return serviceLogger; } };
+    ({ automation, service } = wireReplica(fake, new InMemorySuspendedRunStore(), tickingClock(), (s) => { peeks.push(s); }, serviceLogger));
+    automation.registerFlow('wrapped_signoff', WRAPPED_SIGNOFF as never);
+    automation.registerFlow('doubly_wrapped_signoff', DOUBLY_WRAPPED_SIGNOFF as never);
+    automation.registerFlow('batch_of_wrapped', BATCH_OF_WRAPPED as never);
+  });
+
+  const pendingFor = async (recordId: string) =>
+    (await fake.find('sys_approval_request', { where: { record_id: recordId, status: 'pending' } }))[0];
+  const parked = () => automation.listSuspendedRuns().map((r) => r.runId);
+  const reasonFor = (requestId: string) => `approval request ${requestId} recalled during revision`;
+  /** Send the record's open request back: its run stands in the revise window. */
+  const sentBack = async (recordId: string) => {
+    const req = await pendingFor(recordId);
+    await service.sendBack(req.id, { actorId: 'u1' }, asUser('u1'));
+    logged.length = 0;
+    return req;
+  };
+  const recall = (requestId: string) => service.recall(requestId, { actorId: 'submitter' }, asUser('submitter'));
+  const runLogs = () => logged.filter((l) => /run/i.test(l.msg) && !l.msg.includes('not found at node entry'));
+
+  for (const { flow, levels } of [
+    { flow: 'task_signoff', levels: 0 },
+    { flow: 'wrapped_signoff', levels: 1 },
+    { flow: 'doubly_wrapped_signoff', levels: 2 },
+  ]) {
+    it(`with ${levels} subflow level(s) above it, every run ends cancelled with the recall as the reason, and none is resumed`, async () => {
+      await automation.execute(flow, { object: 'rel_task', record: { id: 'r1' }, userId: 'submitter' } as never);
+      const req = await sentBack('r1');
+      const runs = parked();
+      expect(runs).toHaveLength(levels + 1);
+      const cancelRun = vi.spyOn(automation, 'cancelRun');
+      const resume = vi.spyOn(automation, 'resume');
+
+      const out = await recall(req.id);
+
+      expect(out).toMatchObject({ request: { status: 'recalled' }, resumed: false });
+      expect(out.resumeError).toBeUndefined();
+      expect(parked()).toEqual([]);
+      // Deepest first: a run is cancelled only after the one it waits on.
+      expect(cancelRun.mock.calls[0]).toEqual([req.flow_run_id, reasonFor(req.id)]);
+      expect(cancelRun).toHaveBeenCalledTimes(levels + 1);
+      for (const id of runs) {
+        expect(await automation.getRun(id)).toMatchObject({ status: 'cancelled', error: reasonFor(req.id) });
+      }
+      // ⛔ A resume of a subflow parent would read as the subflow completing.
+      expect(resume).not.toHaveBeenCalled();
+      expect(peeks).toEqual([]);
+      expect(runLogs()).toEqual([]);
+    });
+  }
+
+  it('on a batch item that runs its sign-off in a subflow, the item\'s runs end and the batch goes on to its next item, once', async () => {
+    const batch = await automation.execute('batch_of_wrapped', {
+      userId: 'submitter', params: { items: [{ id: 'k1' }, { id: 'k2' }] },
+    } as never);
+    const req = await sentBack('k1');
+    const itemRuns = parked().filter((id) => id !== batch.runId);
+    expect(itemRuns).toHaveLength(2);
+    const resume = vi.spyOn(automation, 'resume');
+
+    const out = await recall(req.id);
+
+    expect(out.resumeError).toBeUndefined();
+    for (const id of itemRuns) {
+      expect(await automation.getRun(id)).toMatchObject({ status: 'cancelled', error: reasonFor(req.id) });
+    }
+    expect(resume.mock.calls.map(([id]) => id)).toEqual([batch.runId]);
+    const next = await pendingFor('k2');
+    expect(next, 'the batch opened the next item').toBeDefined();
+    await service.decide(next.id, { decision: 'approve', actorId: 'u1' }, SYSTEM_CTX);
+
+    const topOfItem = itemRuns.find((id) => id !== req.flow_run_id);
+    expect(peeks.filter((p) => p.count !== undefined)).toEqual([
+      { results: [{ $status: 'cancelled', $itemRunId: topOfItem }, {}], count: 1 },
+    ]);
+    expect((await automation.getRun(batch.runId!))?.status).toBe('completed');
+    expect(parked()).toEqual([]);
+  });
+
+  it('a cancel that fails above the request\'s run leaves the recall recorded and names the runs left', async () => {
+    const outer = await automation.execute('doubly_wrapped_signoff', {
+      object: 'rel_task', record: { id: 'r1' }, userId: 'submitter',
+    } as never);
+    const req = await sentBack('r1');
+    const middle = parked().find((id) => id !== req.flow_run_id && id !== outer.runId)!;
+    const cancel = automation.cancelRun.bind(automation);
+    vi.spyOn(automation, 'cancelRun').mockImplementation(async (id, reason) => {
+      if (id === middle) throw new Error('store unavailable');
+      return cancel(id, reason);
+    });
+
+    const out = await recall(req.id);
+
+    expect(out).toMatchObject({ request: { status: 'recalled' }, resumed: false });
+    for (const id of [middle, outer.runId]) expect(out.resumeError).toContain(`'${id}'`);
+    expect(out.resumeError).not.toContain(`'${req.flow_run_id}'`);
+    expect(parked().sort()).toEqual([middle, outer.runId].sort());
+    expect(runLogs().filter((l) => l.level === 'error')).toEqual([
+      expect.objectContaining({ meta: expect.objectContaining({ run: middle, notCancelled: [middle, outer.runId] }) }),
+    ]);
+  });
+
+  it('a request that names no record run ends its own run alone', async () => {
+    const outer = await automation.execute('wrapped_signoff', {
+      object: 'rel_task', record: { id: 'old' }, userId: 'submitter',
+    } as never);
+    const req = await sentBack('old');
+    // A request opened before requests recorded the column.
+    await fake.update('sys_approval_request', { id: req.id, record_run_id: null });
+
+    const out = await recall(req.id);
+
+    expect(out.resumeError).toBeUndefined();
+    expect(parked()).toEqual([outer.runId]);
   });
 });

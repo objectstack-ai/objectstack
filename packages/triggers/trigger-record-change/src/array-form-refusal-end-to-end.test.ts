@@ -146,6 +146,7 @@ describe('[#14328] array-form triggerType still draws the record-change triggerâ
         automation.registerFlow('ok_flow', flow as never);
 
         expect(warn, 'no refusal for a supported single token').not.toHaveBeenCalled();
-        expect(hooks.map((h) => h.event)).toEqual(['afterUpdate']);
+        // The flow's own hook, and the chain-limit check ahead of the same write.
+        expect(hooks.map((h) => h.event)).toEqual(['beforeUpdate', 'afterUpdate']);
     });
 });
