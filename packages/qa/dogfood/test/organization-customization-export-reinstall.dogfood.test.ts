@@ -256,12 +256,12 @@ describe('dogfood: the organization customization package\'s export installs int
     expect(JSON.stringify(wrongType.body)).toContain('takes positions and permission sets only');
   });
 
-  it('source: the export carries the package\'s id and namespace, no type, and both items', () => {
+  it('source: the export carries the package\'s id and namespace, its type, and both items', () => {
     expect(exported.status, JSON.stringify(exported.body)).toBe(200);
     const manifest = exported.body?.data;
     expect(manifest?.id).toBe(ORG);
     expect(manifest?.namespace).toBe('org_customization');
-    expect(manifest?.type).toBeUndefined();
+    expect(manifest?.type).toBe('module');
     expect((manifest?.permissions ?? []).map((p: any) => p.name)).toContain(SET);
     expect((manifest?.positions ?? []).map((p: any) => p.name)).toContain(POSITION);
   });
