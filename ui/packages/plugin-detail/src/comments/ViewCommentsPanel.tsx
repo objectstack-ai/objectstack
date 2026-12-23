@@ -7,7 +7,7 @@
  */
 
 import * as React from 'react';
-import { Button, cn } from '@object-ui/components';
+import { Button, cn, PAGE_BAR_HEIGHT } from '@object-ui/components';
 import { useDisplayLocale } from '@object-ui/i18n';
 import { Check, Loader2, MessageSquare, X } from 'lucide-react';
 import type { FeedItem } from '@object-ui/types';
@@ -226,7 +226,7 @@ export const ViewCommentsPanel: React.FC<ViewCommentsPanelProps> = ({
       data-view-comments-state={state}
       data-owns-escape=""
     >
-      <header className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-border px-4">
+      <header className={cn('flex h-11 shrink-0 items-center justify-between gap-2 border-b border-border px-4', PAGE_BAR_HEIGHT)}>
         <h2 className="text-sm font-medium text-foreground">{title}</h2>
         <div className="flex items-center gap-0.5">
           {state !== 'denied' && state !== 'unscoped' && state !== 'unavailable' && (
