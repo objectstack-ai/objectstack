@@ -38,6 +38,7 @@ import {
 import { toast } from "sonner"
 import { isRealCalendarDate, toDateInputValue, toDisplayDate, toDisplayEndDate, toInclusiveEndDay } from "@object-ui/core"
 import { useDisplayLocale } from "@object-ui/i18n"
+import { datedExtent, isUndated, ownsDate, withoutPlaceholders } from "./undated"
 import { computeCriticalPath, computeProjectRescheduleDetailed, wouldCreateDependencyCycle, type WorkingCalendar, type RescheduleChange, type RescheduleOptions } from "./scheduling"
 import { shiftDayStart, type NormShiftSegments } from "./shifts"
 import { makeTzShift, shiftTasks } from "./tzShift"
@@ -320,11 +321,15 @@ export interface GanttTask {
    */
   fields?: Array<{ label: string; value: string }>
   /**
-   * Whether `start`/`end` came from real record data (true / undefined) or are
-   * placeholders fabricated for date-less records (false). Only consulted by
-   * `summaryExtent: 'self'`, which falls back to child rollup when false.
+   * Whether `start` and `end` both came from the record (true / undefined).
+   * `false` marks a record that lacks at least one of them: the row is listed
+   * without a bar, and the missing date, a placeholder here, is never drawn,
+   * measured or written back (see `./undated`). A summary with `false` spans
+   * its children.
    */
   hasOwnDates?: boolean
+  /** With `hasOwnDates: false`, the one date the record does carry, if any. */
+  ownDate?: 'start' | 'end'
 }
 
 /** Timeline granularity — one column per day, week, month, quarter, or year. */
@@ -458,8 +463,23 @@ function endDayOf(start: Date, end: Date): Date {
  * date-only end of that day is read as; a zero-length one commits the typed
  * day's local midnight (`toDisplayDate`), as every end did before.
  */
-function endOfTypedDay(typed: string, task: Pick<GanttTask, 'start' | 'end'>): Date {
+function endOfTypedDay(typed: string, task: Pick<GanttTask, 'start' | 'end' | 'hasOwnDates' | 'ownDate'>): Date {
+  // An undated task has no span of its own to follow: the typed day is its last.
+  if (isUndated(task)) return toDisplayEndDate(typed);
   return task.end.getTime() > task.start.getTime() ? toDisplayEndDate(typed) : toDisplayDate(typed);
+}
+
+/**
+ * What the inline editor's two date inputs open on: the task's first and last
+ * day, and an empty input for a date the record does not have.
+ */
+function dateInputSeeds(task: GanttTask): { start: string; end: string } {
+  // The end is the day the bar runs through (objectui#11141).
+  const lastDay = isUndated(task) ? toInclusiveEndDay(task.end) : endDayOf(task.start, task.end);
+  return {
+    start: ownsDate(task, 'start') ? toDateInputValue(task.start) : '',
+    end: ownsDate(task, 'end') ? toDateInputValue(lastDay) : '',
+  };
 }
 
 /**
@@ -1113,9 +1133,10 @@ export function GanttView({
   const fitColumnWidth = React.useMemo(() => {
     // Only stretch when the right edge is auto-derived; a caller-pinned endDate
     // means a deliberate window, so respect the fixed per-unit width and scroll.
-    if (columnWidthOverride != null || endDate || tasks.length === 0) return null;
-    let start = startDate ? new Date(startDate) : new Date(Math.min(...tasks.map((t) => t.start.getTime())));
-    const end = new Date(Math.max(...tasks.map((t) => t.end.getTime())));
+    const extent = datedExtent(tasks, tzShift.now());
+    if (columnWidthOverride != null || endDate || !extent) return null;
+    let start = startDate ? new Date(startDate) : extent.start;
+    const end = extent.end;
     if (!startDate) start.setDate(start.getDate() - 7);
     end.setDate(end.getDate() + 14);
     start = startOfUnit(start, viewMode);
@@ -1130,7 +1151,7 @@ export function GanttView({
     // project then fills most of the area with a small honest gap, not 1 slab.
     const capped = Math.min(fit, avail * 0.6);
     return capped > BASE_COLUMN_W ? capped : null;
-  }, [columnWidthOverride, tasks, startDate, endDate, viewMode, effectiveWidth, taskListWidth]);
+  }, [columnWidthOverride, tasks, startDate, endDate, viewMode, effectiveWidth, taskListWidth, tzShift]);
   const columnWidth = columnWidthOverride ?? fitColumnWidth ?? BASE_COLUMN_W;
   // One column = one unit of the active granularity; bars/markers map time
   // linearly at pxPerDay so they stay aligned with the calendar-width columns.
@@ -1180,6 +1201,7 @@ export function GanttView({
         end: first.end,
         progress: 0,
         type: 'summary',
+        hasOwnDates: false,
         parent: null,
         data: { __group: true },
       });
@@ -1368,7 +1390,12 @@ export function GanttView({
             if (!same) dirty = true;
           }
           onTaskUpdate(task, changes);
-          if (dirty) batch.push({ taskId: String(task.id), before, after });
+          // Undo never restores a placeholder: a record given its first dates
+          // keeps them, and an edit that gave only those is not undoable.
+          const restorable = withoutPlaceholders(task, before);
+          if (dirty && Object.keys(restorable).length > 0) {
+            batch.push({ taskId: String(task.id), before: restorable, after });
+          }
         }
         if (batch.length) {
           undoStackRef.current.push(batch);
@@ -1530,13 +1557,16 @@ export function GanttView({
             // a single undoable batch. Locked (view-only) descendants stay put:
             // they must never be mutated, by drag or by group shift.
             const move = groupMover(cur.originStart, start, segActive);
-            const shifted = [task, ...collectDescendants(task.id).filter((t) => !t.locked)].map((t) => ({
-              task: t,
-              changes: {
-                start: move(t.start),
-                end: move(t.end),
-              },
-            }));
+            // Only dates the records carry move: an undated one gets none.
+            const shifted = [task, ...collectDescendants(task.id).filter((t) => !t.locked)]
+              .map((t) => ({
+                task: t,
+                changes: withoutPlaceholders<{ start?: Date; end?: Date }>(t, {
+                  start: move(t.start),
+                  end: move(t.end),
+                }),
+              }))
+              .filter((u) => Object.keys(u.changes).length > 0);
             commitTaskUpdates(shifted);
             maybeFlagConflict(shifted);
           } else {
@@ -1857,6 +1887,8 @@ export function GanttView({
     hasChildren: boolean;
     isSummary: boolean;
     isMilestone: boolean;
+    /** No bar: the task lacks a date, and no dated child gives it a span. */
+    undated: boolean;
     /** Effective dates/progress — children rollup for summary rows. */
     start: Date;
     end: Date;
@@ -1930,15 +1962,24 @@ export function GanttView({
 
     // Post-order rollup: a summary spans its children and averages their
     // progress weighted by duration. `path` guards against parent cycles.
-    const rollupCache = new Map<string, { start: Date; end: Date; progress: number }>();
-    const rollup = (t: GanttTask, path: Set<string>): { start: Date; end: Date; progress: number } => {
+    // Undated children widen no span; with no dated child the summary keeps
+    // its own dates, if it has them.
+    type Rollup = { start: Date; end: Date; progress: number; undated: boolean };
+    const own = (t: GanttTask): Rollup => ({
+      start: t.start,
+      end: t.end,
+      progress: t.progress,
+      undated: isUndated(t),
+    });
+    const rollupCache = new Map<string, Rollup>();
+    const rollup = (t: GanttTask, path: Set<string>): Rollup => {
       const key = String(t.id);
       const cached = rollupCache.get(key);
       if (cached) return cached;
       const children = byParent.get(key) ?? [];
-      let result: { start: Date; end: Date; progress: number };
+      let result: Rollup;
       if (!children.length || path.has(key)) {
-        result = { start: t.start, end: t.end, progress: t.progress };
+        result = own(t);
       } else {
         path.add(key);
         let start: Date | null = null;
@@ -1947,14 +1988,17 @@ export function GanttView({
         let total = 0;
         for (const c of children) {
           const r = rollup(c, path);
-          if (!start || r.start < start) start = r.start;
-          if (!end || r.end > end) end = r.end;
-          const dur = Math.max(r.end.getTime() - r.start.getTime(), MS_PER_DAY);
+          if (!r.undated) {
+            if (!start || r.start < start) start = r.start;
+            if (!end || r.end > end) end = r.end;
+          }
+          const dur = r.undated ? MS_PER_DAY : Math.max(r.end.getTime() - r.start.getTime(), MS_PER_DAY);
           weighted += dur * r.progress;
           total += dur;
         }
         path.delete(key);
-        result = { start: start!, end: end!, progress: total ? weighted / total : 0 };
+        const progress = total ? weighted / total : 0;
+        result = start && end ? { start, end, progress, undated: false } : { ...own(t), progress };
       }
       rollupCache.set(key, result);
       return result;
@@ -1985,9 +2029,9 @@ export function GanttView({
         hasChildren && summaryExtent === 'self' && t.hasOwnDates !== false;
       const eff = hasChildren && !usesSelfExtent
         ? rollup(t, new Set())
-        : { start: t.start, end: t.end, progress: t.progress };
+        : own(t);
       const isMilestone =
-        !isSummary && (t.type === 'milestone' || t.end.getTime() <= t.start.getTime());
+        !isSummary && !eff.undated && (t.type === 'milestone' || t.end.getTime() <= t.start.getTime());
       out.push({ task: t, depth, hasChildren, isSummary, isMilestone, ...eff });
       if (hasChildren) {
         if (collapsedIds.has(key)) {
@@ -2063,16 +2107,17 @@ export function GanttView({
     let start = startDate ? new Date(startDate) : tzShift.now();
     let end = endDate ? new Date(endDate) : tzShift.now();
     
-    if (!startDate && tasks.length > 0) {
+    const extent = datedExtent(tasks, tzShift.now());
+    if (!startDate && extent) {
       // Find min start date
-      start = new Date(Math.min(...tasks.map(t => t.start.getTime())));
+      start = extent.start;
       // Add padding
       start.setDate(start.getDate() - 7);
     }
     
-    if (!endDate && tasks.length > 0) {
+    if (!endDate && extent) {
       // Find max end date
-      end = new Date(Math.max(...tasks.map(t => t.end.getTime())));
+      end = extent.end;
       // Add padding
       end.setDate(end.getDate() + 14);
     }
@@ -2675,14 +2720,14 @@ export function GanttView({
       if (!el || el.clientWidth === 0) return; // layout not ready yet — retry next render
       let targetX = todayLeftPx;
       if (targetX == null) {
-        const earliest = new Date(Math.min(...tasks.map((t) => t.start.getTime())));
-        targetX = Math.round(dateToX(earliest));
+        const extent = datedExtent(tasks, tzShift.now());
+        targetX = extent ? Math.round(dateToX(extent.start)) : 0;
       }
       el.scrollLeft = Math.max(0, targetX - el.clientWidth / 2);
       didInitialScrollRef.current = true;
     });
     return () => window.cancelAnimationFrame(raf);
-  }, [tasks, todayLeftPx, dateToX]);
+  }, [tasks, todayLeftPx, dateToX, tzShift]);
 
   // Navigation: scroll the timeline so a given date sits near the left edge. Returns
   // false (no-op) when the date is outside the rendered range.
@@ -2981,6 +3026,15 @@ export function GanttView({
     setScrollPos((prev) => (prev.top === listEl.scrollTop ? prev : { ...prev, top: listEl.scrollTop }));
   };
 
+  /** A list cell's day: the row's own or rolled-up date, a dash where the record has none. */
+  const listedDay = (row: GanttRow, edge: 'start' | 'end'): React.ReactNode => {
+    if (row.undated && !ownsDate(row.task, edge)) {
+      return <span title={t('timeline.bucket.noDate')}>—</span>;
+    }
+    if (edge === 'start') return formatTaskDay(row.start, 'numeric');
+    return formatTaskDay(row.undated ? toInclusiveEndDay(row.end) : endDayOf(row.start, row.end), 'numeric');
+  };
+
   const styleFor = (start: Date, end: Date) => {
     // Route both edges through dateToX so bars compress with the axis when
     // non-working time folds out. For non-folded axes this is identical to the
@@ -3062,7 +3116,7 @@ export function GanttView({
         let maxEnd: Date | null = null;
         for (const d of collectDescendants(row.task.id)) {
           const isLeaf = (childrenByParent.get(String(d.id)) ?? []).length === 0;
-          if (!isLeaf) continue;
+          if (!isLeaf || isUndated(d)) continue;
           const s = String(d.id) === draggedId ? previewed.start : d.start;
           const e = String(d.id) === draggedId ? previewed.end : d.end;
           if (!minStart || s < minStart) minStart = s;
@@ -3091,9 +3145,11 @@ export function GanttView({
     // Indexes are VISIBLE row positions — links into a collapsed subtree
     // simply disappear with their rows.
     const indexById = new Map<string, number>();
-    rows.forEach((row, i) => indexById.set(String(row.task.id), i));
+    // An undated row has no bar for an arrow to leave or reach.
+    rows.forEach((row, i) => { if (!row.undated) indexById.set(String(row.task.id), i); });
     const out: ResolvedLink[] = [];
-    rows.forEach(({ task }, targetIndex) => {
+    rows.forEach(({ task, undated }, targetIndex) => {
+      if (undated) return;
       for (const dep of task.dependencies ?? []) {
         const isObj = typeof dep === 'object' && dep !== null;
         const depId = isObj ? (dep as GanttDependencyObject).id : dep;
@@ -3335,6 +3391,7 @@ export function GanttView({
         const bl = styleFor(row.task.baselineStart, row.task.baselineEnd);
         parts.push(`<rect x="${bl.left.toFixed(1)}" y="${(y + baselineTop).toFixed(1)}" width="${Math.max(2, bl.width).toFixed(1)}" height="${baselineHeight}" rx="1" fill="${BASELINE_FILL}" stroke="${BASELINE_BORDER}"/>`);
       }
+      if (row.undated) return;
       if (row.isMilestone) {
         const cx = left;
         const cy = y + rowHeight / 2;
@@ -3947,7 +4004,7 @@ export function GanttView({
                   // the context menu's "View details" (`gantt.menu.view`) and
                   // keyboard Enter.
                   setSelectedTaskId(task.id);
-                  if (!isEditing) scrollToTask(row.start, row.end, task.id);
+                  if (!isEditing && !row.undated) scrollToTask(row.start, row.end, task.id);
                 }}
                 onDoubleClick={() => {
                   if (isEditing) return;
@@ -3955,9 +4012,7 @@ export function GanttView({
                     setEditingTask(task.id);
                     setEditValues({
                       title: task.title,
-                      start: task.start.toLocaleDateString('en-CA'),
-                      // The day the bar runs through (objectui#11141).
-                      end: toDateInputValue(endDayOf(task.start, task.end)),
+                      ...dateInputSeeds(task),
                       progress: String(task.progress),
                     });
                   } else {
@@ -4007,8 +4062,9 @@ export function GanttView({
                               // UTC midnight and moved an untouched bar to the
                               // day before west of UTC (objectui#10866). The
                               // end is the typed day's end (objectui#11141).
-                              start: toDisplayDate(editValues.start),
-                              end: endOfTypedDay(editValues.end, task),
+                              // An empty input writes no date.
+                              ...(editValues.start ? { start: toDisplayDate(editValues.start) } : {}),
+                              ...(editValues.end ? { end: endOfTypedDay(editValues.end, task) } : {}),
                               progress: Number(editValues.progress) || 0,
                             },
                           }]);
@@ -4034,7 +4090,9 @@ export function GanttView({
                           className="text-[10px] text-muted-foreground"
                           data-testid={`gantt-row-dates-${task.id}`}
                         >
-                          {formatTaskDay(row.start, 'numeric')} → {formatTaskDay(endDayOf(row.start, row.end), 'numeric')}
+                          {row.undated && !task.ownDate
+                            ? t('timeline.bucket.noDate')
+                            : <>{listedDay(row, 'start')} → {listedDay(row, 'end')}</>}
                         </span>
                       )}
                     </span>
@@ -4056,7 +4114,7 @@ export function GanttView({
                       onClick={(e) => e.stopPropagation()}
                     />
                   ) : (
-                    formatTaskDay(row.start, 'numeric')
+                    listedDay(row, 'start')
                   )}
                 </div>
                 <div className="w-16 gantt-sm-w20 text-right text-xs text-muted-foreground" data-testid={`gantt-row-end-${task.id}`}>
@@ -4069,7 +4127,7 @@ export function GanttView({
                       onClick={(e) => e.stopPropagation()}
                     />
                   ) : (
-                    formatTaskDay(endDayOf(row.start, row.end), 'numeric')
+                    listedDay(row, 'end')
                   )}
                 </div>
                   </>
@@ -4388,6 +4446,22 @@ export function GanttView({
                          onPointerMove={clearLinkTarget}
                        >
                          {tooltip}
+                       </div>
+                     );
+                   }
+
+                   if (row.undated) {
+                     // No bar to draw: the list names the dates the record has.
+                     return (
+                       <div
+                         key={task.id}
+                         className="relative border-b hover:bg-accent/50"
+                         style={{ height: rowHeight }}
+                         data-testid={`gantt-undated-row-${task.id}`}
+                         onPointerMove={clearLinkTarget}
+                         onContextMenu={(e) => openContextMenu(task, e)}
+                       >
+                         {baselineEl}
                        </div>
                      );
                    }
@@ -5188,9 +5262,7 @@ export function GanttView({
                   setEditingTask(task.id);
                   setEditValues({
                     title: task.title,
-                    start: task.start.toLocaleDateString('en-CA'),
-                    // The day the bar runs through (objectui#11141).
-                    end: toDateInputValue(endDayOf(task.start, task.end)),
+                    ...dateInputSeeds(task),
                     progress: String(task.progress),
                   });
                 }}

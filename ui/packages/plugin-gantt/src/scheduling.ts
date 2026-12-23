@@ -21,6 +21,8 @@
  * using their current rolled-up dates.
  */
 
+import { isUndated } from './undated';
+
 const MS_PER_DAY = 1000 * 60 * 60 * 24;
 
 export type SchedLinkType = 'fs' | 'ss' | 'ff' | 'sf';
@@ -142,8 +144,8 @@ export interface SchedulableTask {
   locked?: boolean;
   /**
    * Whether the task's own start/end are real data (mirrors
-   * GanttTask.hasOwnDates). Only consulted for summaries under
-   * `summaryExtent: 'self'` — a date-less grouping level still never moves.
+   * GanttTask.hasOwnDates). A task with `false` lacks a date: it never moves,
+   * and a link to or from it constrains nothing.
    */
   hasOwnDates?: boolean;
 }
@@ -162,12 +164,14 @@ function normType(raw: unknown): SchedLinkType {
 
 /**
  * Collect the predecessor edges present in the task list, dropping any that
- * reference ids not in the set (filtered/cross-object refs) and self-loops.
+ * reference ids not in the set (filtered/cross-object refs) and self-loops,
+ * and any with an undated end: a placeholder date constrains nothing.
  */
 function buildEdges(tasks: SchedulableTask[]): Edge[] {
-  const ids = new Set(tasks.map((t) => key(t.id)));
+  const ids = new Set(tasks.filter((t) => !isUndated(t)).map((t) => key(t.id)));
   const edges: Edge[] = [];
   for (const t of tasks) {
+    if (isUndated(t)) continue;
     const succ = key(t.id);
     for (const dep of t.dependencies ?? []) {
       const isObj = typeof dep === 'object' && dep !== null;
@@ -252,7 +256,7 @@ export function computeCriticalPath(tasks: SchedulableTask[], cal?: WorkingCalen
 
   const dur = new Map<string, number>();
   for (const t of tasks) {
-    const d = cal
+    const d = isUndated(t) ? 0 : cal
       ? workingDaysSpan(t.start.getTime(), t.end.getTime(), cal)
       : (t.end.getTime() - t.start.getTime()) / MS_PER_DAY;
     dur.set(key(t.id), Number.isFinite(d) && d > 0 ? d : 0);
@@ -407,7 +411,7 @@ export function computeProjectRescheduleDetailed(
 
   const selfExtent = opts?.summaryExtent === 'self';
   const movableSummary = (t: SchedulableTask) =>
-    selfExtent && t.hasOwnDates !== false && !t.locked;
+    selfExtent && !isUndated(t) && !t.locked;
 
   const preds = new Map<string, Edge[]>();
   for (const id of allIds) preds.set(id, []);
@@ -425,7 +429,7 @@ export function computeProjectRescheduleDetailed(
 
   for (const id of order) {
     const t = byId.get(id);
-    if (!t) continue;
+    if (!t || isUndated(t)) continue;
     // Calendar mode measures spans in working days; otherwise raw ms.
     const duration = cal
       ? workingDaysSpan(startMs.get(id)!, endMs.get(id)!, cal)
@@ -493,7 +497,7 @@ export function computeProjectRescheduleDetailed(
         const d = stack.pop()!;
         const did = key(d.id);
         stack.push(...(byParent.get(did) ?? []));
-        if (d.locked) continue;
+        if (d.locked || isUndated(d)) continue;
         const candStart = d.start.getTime() + delta;
         if (candStart > startMs.get(did)!) {
           const dur = endMs.get(did)! - startMs.get(did)!;

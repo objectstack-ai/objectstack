@@ -108,9 +108,13 @@ describe('objectstack#39872 — the landing and the Home are one answer', () => 
     { label: 'Setup and Studio only — a fresh environment for an administrator', apps: [SETUP, STUDIO] },
     { label: 'a fresh environment with the workbench', apps: [SETUP, STUDIO, WORKBENCH] },
     { label: 'a hidden workbench record', apps: [{ ...WORKBENCH, hidden: true }, SETUP, { name: 'sales' }] },
+    { label: 'two packages with an app of one name (objectstack#43614)', apps: [{ name: 'crm', _packageId: 'com.vendor.a' }, { name: 'crm', _packageId: 'com.vendor.b' }, WORKBENCH] },
+    { label: 'the same, the first of them hidden', apps: [{ name: 'crm', _packageId: 'com.vendor.a', hidden: true }, { name: 'crm', _packageId: 'com.vendor.b' }, WORKBENCH] },
+    { label: 'a packaged and a package-less app of one name', apps: [{ name: 'crm', _packageId: 'com.vendor.a' }, { name: 'crm' }, WORKBENCH] },
+    { label: 'a package whose second app shares a name', apps: [{ name: 'ops', _packageId: 'com.vendor.a' }, { name: 'crm', _packageId: 'com.vendor.b' }, { name: 'crm', _packageId: 'com.vendor.a' }] },
     { label: 'built-ins listed first, then products', apps: [SETUP, STUDIO, { name: 'hidden_app', hidden: true }, { name: 'off', active: false }, { name: 'sales' }] },
   ];
-  const RECORDS = [null, undefined, 'crm', 'ops', 'setup', 'workbench', 'cloud_control', 'removed', 'hidden_app', 'off'];
+  const RECORDS = [null, undefined, 'crm', 'ops', 'setup', 'workbench', 'cloud_control', 'removed', 'hidden_app', 'off', 'com.vendor.a', 'com.vendor.b'];
   const TABS: Array<Record<string, string> | null | undefined> = [undefined, null, {}, { ops: 'default_on' }, { crm: 'default_on', ops: 'visible' }, { hidden_app: 'default_on' }, { sales: 'default_off' }];
 
   // objectstack#39887 — the person's landing choice is part of the order both
@@ -132,6 +136,15 @@ describe('objectstack#39872 — the landing and the Home are one answer', () => 
           expect(resolveHomePath(apps, lastApp, tabs, landing)).toBe(resolveLandingPath(apps, lastApp, tabs, landing));
         }
       }
+    }
+  });
+
+  it('objectstack#43614: a last-app record names one of two same-named apps to both readers', () => {
+    const apps = [{ name: 'crm', _packageId: 'com.vendor.a' }, { name: 'crm', _packageId: 'com.vendor.b' }, WORKBENCH];
+    for (const read of [resolveHomePath, resolveLandingPath]) {
+      expect(read(apps, 'com.vendor.b')).toBe('/apps/com.vendor.b');
+      expect(read(apps, 'com.vendor.a')).toBe('/apps/com.vendor.a');
+      expect(read(apps, 'crm')).toBe('/apps/com.vendor.a');
     }
   });
 
