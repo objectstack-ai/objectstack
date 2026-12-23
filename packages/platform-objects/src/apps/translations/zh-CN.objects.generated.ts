@@ -1305,6 +1305,30 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         label: "所在地",
         help: "该单元所在的省和市，例如：浙江省绍兴市。AI 助手据此回答因地点而异的制度，例如省内、省外不同的差旅补贴。留空则使用上级单元的所在地。每次对话开始时读取一次，修改后从下一次对话起生效。"
       },
+      legal_name: {
+        label: "公司全称",
+        help: "公司的登记全称，合同和发票上按此打印。"
+      },
+      tax_id: {
+        label: "税号",
+        help: "公司的税号，发票上按此打印。"
+      },
+      registered_address: {
+        label: "注册地址",
+        help: "公司的注册地址，按打印时的样子填写。"
+      },
+      bank_name: {
+        label: "开户银行",
+        help: "公司收款账户的开户银行和支行。"
+      },
+      bank_account: {
+        label: "银行账号",
+        help: "客户付款的收款账号。组织内所有人都能看到，只有管理员能修改。"
+      },
+      logo: {
+        label: "Logo",
+        help: "打印在公司单据上的 Logo。"
+      },
       parent_business_unit_id: {
         label: "上级业务单元",
         help: "该单元的上级单元。留空表示顶级单元。不能选该单元自己或其下级单元作为上级。仍有下级单元的业务单元无法删除，须先将下级单元改挂到其他上级或删除。"

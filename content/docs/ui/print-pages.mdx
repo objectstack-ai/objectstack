@@ -48,6 +48,51 @@ page that is not a record page of the object (`type: 'record'` with that
 `object`), or that declares no `print`, is refused rather than printed as some
 other page.
 
+## Print the company that issues the document
+
+A contract or an invoice names its seller. In an organization with several
+companies that is not one fixed name, so do not write it into the page. Each
+company is a business unit of kind **Company** (**Setup → Business Units**,
+`sys_business_unit`), and its profile is on that unit:
+
+| Field | What it holds |
+|:---|:---|
+| `legal_name` | Registered full name |
+| `tax_id` | Tax or VAT number |
+| `registered_address` | Registered address, as it should print |
+| `bank_name`, `bank_account` | The bank and the account customers pay into |
+| `logo` | Logo image |
+
+Every member of the organization can read a profile, the bank account included;
+only administrators can change one. An external member reads no business unit, so
+these values are blank when an external member opens or prints the document.
+
+Give the document a lookup to the company, read the profile through it with
+formula fields, and print those fields:
+
+```ts
+import { cel } from '@objectstack/spec';
+import { Field } from '@objectstack/spec/data';
+
+const sellerFields = {
+  seller_company: Field.lookup('sys_business_unit', {
+    label: 'Seller Company',
+    lookupFilters: [{ field: 'kind', operator: 'eq', value: 'company' }],
+  }),
+  seller_legal_name: Field.formula({
+    label: 'Seller',
+    returnType: 'text',
+    expression: cel`record.seller_company.?legal_name.orValue(null)`,
+  }),
+};
+```
+
+`seller_legal_name` is then a field of the invoice, and a `record:details` section
+prints it like any other. The values are read live: when a company is renamed, an
+old document prints the new name. A document that must keep the seller it was
+signed with has to store its own copy. The showcase example's invoice
+(`showcase_invoice_document`) is a complete page of this kind.
+
 ## Print in the browser
 
 A user can print a print page without the service. When the record page bound to a

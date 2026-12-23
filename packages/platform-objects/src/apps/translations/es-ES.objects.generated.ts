@@ -1305,6 +1305,30 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         label: "Ubicación",
         help: "Provincia y ciudad donde se encuentra esta unidad, por ejemplo 浙江省绍兴市. El asistente de IA la usa para responder normas que varían según el lugar, como dietas de viaje distintas dentro y fuera de la provincia. Déjelo vacío para usar la de la unidad superior. Se lee una vez por conversación, así que un cambio se aplica a partir de la siguiente conversación."
       },
+      legal_name: {
+        label: "Razón social",
+        help: "Nombre completo registrado de la empresa, tal como se imprime en contratos y facturas."
+      },
+      tax_id: {
+        label: "Número fiscal",
+        help: "Número fiscal o de IVA de la empresa, tal como se imprime en las facturas."
+      },
+      registered_address: {
+        label: "Domicilio social",
+        help: "Domicilio registrado de la empresa, escrito tal como debe imprimirse."
+      },
+      bank_name: {
+        label: "Banco",
+        help: "Banco y sucursal donde está la cuenta de cobro de la empresa."
+      },
+      bank_account: {
+        label: "Cuenta bancaria",
+        help: "Cuenta en la que pagan los clientes. Toda la organización puede verla; solo los administradores pueden cambiarla."
+      },
+      logo: {
+        label: "Logotipo",
+        help: "Logotipo que se imprime en los documentos de la empresa."
+      },
       parent_business_unit_id: {
         label: "Unidad de negocio principal",
         help: "Autorreferencia para el árbol organizativo. Null = raíz del tenant. No puede ser la propia unidad ni una unidad situada por debajo de ella. Una unidad que aún tiene unidades hijas no se puede eliminar hasta que se reasignen a otro padre o se eliminen."

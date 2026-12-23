@@ -246,6 +246,7 @@ export const frGeneratedSourceHashes: Readonly<Record<string, string>> = {
   "objects.sys_business_unit.fields.active.label": "eee107cf4e466779",
   "objects.sys_business_unit.fields.code.label": "083180bdf83435b3",
   "objects.sys_business_unit.fields.kind.options.division": "fc8aef76b6a50eec",
+  "objects.sys_business_unit.fields.logo.label": "0ec59ac84fe9aecc",
   "objects.sys_calendar_feed.description": "9bacd1dcc23c11c1",
   "objects.sys_calendar_feed.fields.label.help": "fd65f4ce0739b597",
   "objects.sys_calendar_feed.fields.last_used_at.help": "d4d9aaf66d7a4f3a",

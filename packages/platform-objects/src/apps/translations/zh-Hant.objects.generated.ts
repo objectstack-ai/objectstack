@@ -1305,6 +1305,30 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         label: "所在地",
         help: "該單元所在的省和市，例如：浙江省紹興市。AI 助理據此回答因地點而異的制度，例如省內、省外不同的差旅補貼。留空則使用上級單元的所在地。每次對話開始時讀取一次，修改後從下一次對話起生效。"
       },
+      legal_name: {
+        label: "公司全名",
+        help: "公司的登記全名，合約和發票上依此列印。"
+      },
+      tax_id: {
+        label: "稅號",
+        help: "公司的稅號，發票上依此列印。"
+      },
+      registered_address: {
+        label: "註冊地址",
+        help: "公司的註冊地址，依列印時的樣子填寫。"
+      },
+      bank_name: {
+        label: "開戶銀行",
+        help: "公司收款帳戶的開戶銀行和分行。"
+      },
+      bank_account: {
+        label: "銀行帳號",
+        help: "客戶付款的收款帳號。組織內所有人都能看到，只有管理員能修改。"
+      },
+      logo: {
+        label: "標誌",
+        help: "列印在公司單據上的標誌。"
+      },
       parent_business_unit_id: {
         label: "上級業務單位",
         help: "該單位的上級單位。留空表示頂級單位。仍有下級單位的業務單位無法刪除，須先將下級單位改掛到其他上級或刪除。"

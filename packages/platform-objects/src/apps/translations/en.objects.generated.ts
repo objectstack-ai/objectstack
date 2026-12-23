@@ -1305,6 +1305,30 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
         label: "Location",
         help: "Province and city where this unit is, such as 浙江省绍兴市. The AI assistant uses it to answer policies that differ by place, such as in-province and out-of-province travel allowances. Leave it empty to use the parent unit's. It is read once per conversation, so a change applies from the next conversation."
       },
+      legal_name: {
+        label: "Legal Name",
+        help: "Registered full name of the company, as printed on contracts and invoices."
+      },
+      tax_id: {
+        label: "Tax Number",
+        help: "Tax or VAT number of the company, as printed on invoices."
+      },
+      registered_address: {
+        label: "Registered Address",
+        help: "Registered address of the company, written as it should print."
+      },
+      bank_name: {
+        label: "Bank",
+        help: "Bank and branch that hold the company's receiving account."
+      },
+      bank_account: {
+        label: "Bank Account",
+        help: "Account customers pay into. Everyone in the organization can see it; only administrators can change it."
+      },
+      logo: {
+        label: "Logo",
+        help: "Logo printed on the company's documents."
+      },
       parent_business_unit_id: {
         label: "Parent Business Unit",
         help: "The unit this one sits under. Leave empty for a top-level unit. It cannot be the unit itself or a unit below it. A unit that still has units under it cannot be deleted until they are moved under another unit or deleted."

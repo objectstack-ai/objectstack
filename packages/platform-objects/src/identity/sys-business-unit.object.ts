@@ -1,5 +1,6 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
+import { P } from '@objectstack/spec';
 import { ObjectSchema, Field } from '@objectstack/spec/data';
 
 /**
@@ -171,6 +172,80 @@ export const SysBusinessUnit = ObjectSchema.create({
       description:
         'Province and city where this unit is, such as 浙江省绍兴市. The AI assistant uses it to answer policies that differ by place, such as in-province and out-of-province travel allowances. Leave it empty to use the parent unit\'s. It is read once per conversation, so a change applies from the next conversation.',
       group: 'Identity',
+    }),
+
+    // ── Company profile ──────────────────────────────────────────
+    // [#44078] What a document prints about the company that issues it. Filled
+    // on a unit of kind `company` only: the form and the record page show these
+    // six there and nowhere else. `visibleWhen` is a display rule, so a unit
+    // whose kind changes keeps what was stored. All optional: a company with no
+    // tax number yet is still a unit.
+    //
+    // `legal_name` and `tax_id` are the names the `company` settings already
+    // use. Those settings describe the organization as ONE legal entity, and
+    // reading them takes `setup.access`; an organization with several companies
+    // has one profile per company here, read by every internal member.
+    //
+    // Who reads and who edits, the bank account included: the object's own
+    // answer, ruled for the bank account on #44078 (「公司内部人都能看,只有
+    // 管理员能改」): every internal member reads, organization administrators
+    // edit, an external member reads no unit. ⛔ No `maskingRule` on the
+    // account: a formula reads a masked column as nothing for a caller without
+    // the capability, so a member's printed invoice would carry no account.
+    //
+    // The values are read live. A document that must keep the seller it was
+    // signed with stores its own copy.
+    legal_name: Field.text({
+      label: 'Legal Name',
+      required: false,
+      maxLength: 200,
+      visibleWhen: P`record.kind == 'company'`,
+      description: 'Registered full name of the company, as printed on contracts and invoices.',
+      group: 'Company Profile',
+    }),
+
+    tax_id: Field.text({
+      label: 'Tax Number',
+      required: false,
+      maxLength: 80,
+      visibleWhen: P`record.kind == 'company'`,
+      description: 'Tax or VAT number of the company, as printed on invoices.',
+      group: 'Company Profile',
+    }),
+
+    registered_address: Field.textarea({
+      label: 'Registered Address',
+      required: false,
+      maxLength: 500,
+      visibleWhen: P`record.kind == 'company'`,
+      description: 'Registered address of the company, written as it should print.',
+      group: 'Company Profile',
+    }),
+
+    bank_name: Field.text({
+      label: 'Bank',
+      required: false,
+      maxLength: 200,
+      visibleWhen: P`record.kind == 'company'`,
+      description: 'Bank and branch that hold the company\'s receiving account.',
+      group: 'Company Profile',
+    }),
+
+    bank_account: Field.text({
+      label: 'Bank Account',
+      required: false,
+      maxLength: 64,
+      visibleWhen: P`record.kind == 'company'`,
+      description: 'Account customers pay into. Everyone in the organization can see it; only administrators can change it.',
+      group: 'Company Profile',
+    }),
+
+    logo: Field.image({
+      label: 'Logo',
+      required: false,
+      visibleWhen: P`record.kind == 'company'`,
+      description: 'Logo printed on the company\'s documents.',
+      group: 'Company Profile',
     }),
 
     // ── Hierarchy ────────────────────────────────────────────────

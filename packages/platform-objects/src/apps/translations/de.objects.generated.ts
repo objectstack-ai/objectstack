@@ -1305,6 +1305,30 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         label: "Standort",
         help: "Provinz bzw. Bundesland und Stadt, in der sich diese Einheit befindet, z. B. 浙江省绍兴市. Der KI-Assistent beantwortet damit Richtlinien, die je nach Ort unterschiedlich sind, etwa Reisekostenpauschalen innerhalb und außerhalb der Provinz. Leer lassen, um den Standort der übergeordneten Einheit zu verwenden. Der Wert wird einmal pro Unterhaltung gelesen; eine Änderung gilt ab der nächsten Unterhaltung."
       },
+      legal_name: {
+        label: "Firmenname",
+        help: "Eingetragener vollständiger Name des Unternehmens, wie er auf Verträgen und Rechnungen gedruckt wird."
+      },
+      tax_id: {
+        label: "Steuernummer",
+        help: "Steuer- oder USt-IdNr. des Unternehmens, wie sie auf Rechnungen gedruckt wird."
+      },
+      registered_address: {
+        label: "Eingetragene Adresse",
+        help: "Eingetragene Adresse des Unternehmens, so geschrieben, wie sie gedruckt werden soll."
+      },
+      bank_name: {
+        label: "Bank",
+        help: "Bank und Filiale, bei der das Empfangskonto des Unternehmens geführt wird."
+      },
+      bank_account: {
+        label: "Bankkonto",
+        help: "Konto, auf das Kunden einzahlen. Alle in der Organisation können es sehen; nur Administratoren können es ändern."
+      },
+      logo: {
+        label: "Logo",
+        help: "Logo, das auf den Dokumenten des Unternehmens gedruckt wird."
+      },
       parent_business_unit_id: {
         label: "Übergeordnete Geschäftseinheit",
         help: "Die Einheit, unter der diese liegt. Für eine Einheit der obersten Ebene leer lassen. Eine Einheit, unter der noch Einheiten liegen, kann erst gelöscht werden, wenn diese unter eine andere Einheit verschoben oder gelöscht wurden."

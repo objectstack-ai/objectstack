@@ -1305,6 +1305,30 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         label: "Localização",
         help: "Estado/província e cidade onde esta unidade fica, por exemplo 浙江省绍兴市. O assistente de IA usa esse valor para responder a políticas que variam conforme o local, como diárias de viagem diferentes dentro e fora do estado. Deixe em branco para usar a da unidade superior. O valor é lido uma vez por conversa, então uma alteração vale a partir da próxima conversa."
       },
+      legal_name: {
+        label: "Razão social",
+        help: "Nome completo registrado da empresa, como é impresso em contratos e faturas."
+      },
+      tax_id: {
+        label: "Número fiscal",
+        help: "Número fiscal da empresa, como é impresso nas faturas."
+      },
+      registered_address: {
+        label: "Endereço registrado",
+        help: "Endereço registrado da empresa, escrito como deve ser impresso."
+      },
+      bank_name: {
+        label: "Banco",
+        help: "Banco e agência que mantêm a conta de recebimento da empresa."
+      },
+      bank_account: {
+        label: "Conta bancária",
+        help: "Conta em que os clientes pagam. Todos na organização podem vê-la; somente administradores podem alterá-la."
+      },
+      logo: {
+        label: "Logotipo",
+        help: "Logotipo impresso nos documentos da empresa."
+      },
       parent_business_unit_id: {
         label: "Unidade de negócios pai",
         help: "A unidade sob a qual esta fica. Deixe em branco para uma unidade de nível superior. Uma unidade que ainda tem unidades abaixo dela não pode ser excluída até que elas sejam movidas para outra unidade ou excluídas."
