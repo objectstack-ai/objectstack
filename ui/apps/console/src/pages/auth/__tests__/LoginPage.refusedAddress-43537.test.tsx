@@ -161,7 +161,7 @@ describe('a signed-in person whose sign-in was refused for any other reason (obj
       const query = new URLSearchParams({ error: code, ...(description ? { error_description: description } : {}) });
       renderLogin(`?${query}&redirect=%2Fapps%2Fcrm`, { signedIn: true });
 
-      expect((await screen.findByRole('alert')).textContent).toBe(GENERAL);
+      await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(GENERAL));
       expect(screen.getByRole('heading', { name: 'Sign-in was not completed' })).toBeInTheDocument();
       expect(screen.getByTestId('sso-callback-refusal-detail').textContent).toBe(
         description ? `${code}: ${description}` : code,
