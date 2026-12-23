@@ -376,6 +376,7 @@ import type { OrganizationBoundaryJudge } from './scim-group-projection.js';
 import type { OidcAuthorizeGateAnswer, OidcAuthorizeGateRefusal } from './oauth-authorize-refusal.js';
 import { SignUpOfferResolver, type SignUpOfferOption } from './sign-up-offer.js';
 import { endOpenedAsAtDirectoryDeactivation } from './user-session-sweep-ends-opened-as.js';
+import { runInVendorEndpointScope } from './vendor-endpoint-scope.js';
 
 /**
  * Detect WebContainer (StackBlitz) environment.
@@ -5511,7 +5512,10 @@ export class AuthManager {
           const context = await this.getAuthContext();
           return {
             adapter: context.adapter,
-            deleteUserSessions: (userId: string) => context.internalAdapter.deleteUserSessions(userId),
+            // In the endpoint scope the vendor's own deactivation runs it in; no path, as this is no door of its own.
+            deleteUserSessions: (userId: string) => runInVendorEndpointScope(
+              context, undefined, () => context.internalAdapter.deleteUserSessions(userId),
+            ),
           };
         },
         reconcile: (state, context) => this.reconcileScimUserLifecycle(state, context),
