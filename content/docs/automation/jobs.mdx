@@ -353,7 +353,7 @@ export const OrdersPullJob = defineJob({
     real boolean or a deleted-at value; on a `connectorSource` a misspelt field
     reads as falsy on every record and marks nothing, silently.
   - **Absence**, on a full run whose read was complete: every row of the
-    mapping (its `_sync_source`) the run did not read is marked. A
+    mapping (its `_sync_source` and `_sync_source_package`) the run did not read is marked. A
     `datasourceSource` run with `full: true` is complete when its windows read
     to their end and no source row in the job's organization has a NULL
     watermark (such a row is in no window and would read as absent); it marks
@@ -367,7 +367,8 @@ export const OrdersPullJob = defineJob({
     absence (`deletes: unjudged, rows refused`). A row pulled before the
     provenance columns existed has no `_sync_source`, so no pull marks it.
   - **Two mappings on one target** each mark and clear only the rows whose
-    `_sync_source` is their own; a second mapping is not refused.
+    `_sync_source` and `_sync_source_package` are their own, two packages'
+    mappings of one name included; a second mapping is not refused.
 
   An incremental source (a `connectorSource` with a `watermark`, a
   `datasourceSource` without `full: true`) never sees an absent row, so under
@@ -377,11 +378,12 @@ export const OrdersPullJob = defineJob({
   mark, so its mapping declares `deletePolicy: 'ignore'`; `os validate` does not
   catch this one, only the pull refuses it (`mapping_target_refused`), so a
   stack that validates green still fails each run until it is fixed.
-- **Every row says where it came from.** A `synced` object carries five
+- **Every row says where it came from.** A `synced` object carries six
   hidden, read-only columns the platform adds to it, beside the tenant and audit
   columns, with an index on (`organization_id`, `_sync_source`,
   `_sync_external_id`). Every row a pull writes gets `_sync_source` (the
-  mapping's name), `_sync_external_id` (the row's `upsertKey` value as text; for
+  mapping's name), `_sync_source_package` (the package that holds the mapping,
+  below), `_sync_external_id` (the row's `upsertKey` value as text; for
   a key of several fields, a JSON array of their values in the order `upsertKey`
   lists them, such as `["10","A-1"]`), `_sync_pulled_at` (when it was written)
   and `_sync_run_id` (the pull's `sys_sync_run` row; not written when no run
@@ -397,6 +399,16 @@ export const OrdersPullJob = defineJob({
   source the mapping has, before anything is read. A `synced`
   target that declares `systemFields: false` has none of these columns, and its
   rows are written without them.
+  - **`_sync_source` and `_sync_source_package` go together**: the first is the
+    mapping's name, the second the id of the package that holds it
+    (`com.acme.erp`), or `_env` for a mapping the environment holds. Two packages
+    may each hold a mapping of one name, so a filter for one mapping's rows
+    compares both columns.
+  - **A row pulled before `_sync_source_package` existed** has it empty. The next
+    pull that reads the row fills it. Until then the row belongs to the mapping
+    whose holder ran the pull in its `_sync_run_id`, by that pull's
+    `sys_sync_run` row; once that record is gone it belongs to no mapping, and
+    no pull marks it deleted.
 - **A field the source dropped refuses the whole run.** Every source field
   `fieldMapping` reads is checked before the first write. One that is gone fails
   the run with `source_column_missing`, naming the field: no row is written or
@@ -431,7 +443,8 @@ export const OrdersPullJob = defineJob({
   `inputSchema`, the upstream answered `ok: false` — rejects, so the
   run is `failed` and the `retryPolicy` applies. A pull whose rows the import
   runner refused completes as `degraded`, with the counts as its reason; retrying
-  would refuse the same rows. Otherwise the run is `success`, including a pull
+  would refuse the same rows. So does a pull that refused none while a row an
+  earlier pull refused is still not written (below). Otherwise the run is `success`, including a pull
   that found nothing new. Every pull also leaves one `sys_sync_run` row in the
   job's organization: the mapping, the job run that drove it (`job_run_id`, the
   attempt's `sys_job_run` id, empty under a job service that keeps no run
@@ -446,6 +459,37 @@ export const OrdersPullJob = defineJob({
   A pull still `running` when the server stopped is closed `failed`
   (`interrupted`) at the next start. Rows are kept 30 days, except the one
   holding each mapping's read position.
+- **Which rows were refused, and how to clear them.** A run that reads on from a
+  stored position does not ask the source again for a refused row the position has
+  passed. The run record keeps such rows visible:
+  - `refused_rows`: the first 50 rows the run refused, each with its key in the
+    source, the reason code and the field. A key longer than 255 characters is cut
+    and ends in a short digest. `refused_count` is the total.
+  - `open_refused_rows`: the rows refused by this pull or an earlier one and not
+    written since, up to 200 (`more: true` says there were more), with the run
+    and time that refused each last. Only the run that holds the read position
+    keeps this list, and it is never aged out.
+  - `open_refused_count`: how many were still not written when the run ended.
+    Empty on a run that failed.
+
+  While rows are open, every run of the mapping that does not fail is `degraded`,
+  and its reason says how many. Fix the cause, then either change the row at the
+  source, so the next run reads it, or run a full pull: `full: true` on a
+  `datasourceSource`, or a run with `watermark` taken out of a `connectorSource`. A
+  row leaves the list when a pull writes it, or when a full pull ends without
+  refusing it. A row that the source deleted while it was refused, and a row with no
+  `upsertKey` value, leave only with a full pull. Rows refused before the platform
+  kept this list are not on it; one full pull finds them.
+
+  A full pull of a `connectorSource` clears the rows it did not write only when the
+  source declares `paging` (`style: 'none'` counts). Without it the one answer may be
+  a first page, so the rows it did not hold stay on the list.
+
+  A key is the row's `upsertKey` value, so it can be personal data, such as an
+  email address. The two lists are therefore shown only to users who hold
+  `setup.access`, such as an organization's administrators; other readers of the
+  run see the counts and the status. No other source value is stored: the reason is
+  a code and a field, not the message.
 - **Which mapping a name reads.** The pull reads its mapping from the package
   that declares the job (ADR-0150 D3): that package's own mapping, else the one
   package that holds the name among the packages it depends on, directly or
@@ -513,9 +557,10 @@ A `pull` job is judged at two more places:
 - **Restarting with a package an earlier version installed**: the server starts, the
   job is not scheduled, and one `error` line names it.
 
-`os plugin install` does not judge it: a plugin that carries such a job installs, and
-the next boot is refused. Remove it with `os plugin uninstall <id>`, or install a
-version whose job declares its `organization`.
+`os plugin install` does not judge it: a plugin's jobs are in its code, which the install
+does not run. A plugin that carries such a job installs, and the next boot is refused. The error names the installed plugin and the ways out: install a version
+whose job declares its `organization`, remove the plugin with `os plugin uninstall <id>`,
+or keep it unloaded with `os plugin disable <id>`.
 
 No organization is ever chosen for a job that declares none. Work wanted in
 several organizations is one job per organization.

@@ -51,6 +51,7 @@ import type { useObjectViewIdentity } from './objectViewIdentity.js';
 import type { useObjectViewRecordNavigation } from './objectViewRecordNavigation.js';
 import type { useObjectViewToolbarAffordances } from './objectViewToolbarAffordances.js';
 import type { useObjectViewListUrlState, useObjectViewUrlFilters } from './objectViewListUrlState.js';
+import type { useSavedListState } from './listToolbarFilterFold.js';
 import type { ConsoleObjectViewProps } from './ObjectView.js';
 
 /**
@@ -74,6 +75,20 @@ export function withAddedListColumns(
     const asObjects = declared.some((c) => typeof c !== 'string');
     const appended = addedFields.map((field) => (asObjects ? { field } : field));
     return { columns: [...declared, ...appended] as ListViewSchema['columns'], addedFields };
+}
+
+/**
+ * A view's `addRecord` as the object's own list hands it to `ListView`. On a
+ * phone the page floats a round 「+」 on the same create (`ObjectView`), so the
+ * top button, which the phone draws as a chip, is dropped there. The bottom
+ * button and a switched-off block go through unchanged.
+ */
+function addRecordBesideOwnCreate(
+    addRecord: ListViewSchema['addRecord'],
+    phone: boolean,
+): ListViewSchema['addRecord'] {
+    if (!phone || addRecord?.enabled !== true || addRecord.position === 'bottom') return addRecord;
+    return addRecord.position === 'both' ? { ...addRecord, position: 'bottom' } : undefined;
 }
 
 export function useObjectViewListRenderer({
@@ -112,6 +127,7 @@ export function useObjectViewListRenderer({
     viewBarTrailing,
     conditionRowEnd,
     handleListPersonalizationChange,
+    handleToolbarFiltersChange,
     urlFilters,
     initialUfSelections,
     handleUserFilterSelectionsChange,
@@ -178,6 +194,8 @@ export function useObjectViewListRenderer({
     conditionRowEnd: ReactNode;
     /** objectstack#28950 — what of the list differs from the view, keyed by the list identity. */
     handleListPersonalizationChange: ReturnType<typeof useObjectViewListUrlState>['handleListPersonalizationChange'];
+    /** objectstack#43728 — the toolbar's quick filters a save keeps, keyed by the list identity. */
+    handleToolbarFiltersChange: ReturnType<typeof useSavedListState>['handleToolbarFiltersChange'];
     urlFilters: ReturnType<typeof useObjectViewUrlFilters>['urlFilters'];
     initialUfSelections: ReturnType<typeof useObjectViewUrlFilters>['initialUfSelections'];
     handleUserFilterSelectionsChange: ReturnType<typeof useObjectViewUrlFilters>['handleUserFilterSelectionsChange'];
@@ -973,7 +991,11 @@ export function useObjectViewListRenderer({
             // `addRecord.enabled` opens the header New's create (`onAddRecord`
             // below), so it follows the New's verdict: withheld, not drawn
             // dead, for a viewer who may not create or whose create is greyed.
-            addRecord: listAddRecordOpensCreate ? viewDef.addRecord ?? listSchema.addRecord : undefined,
+            // Below `sm` the page floats its own round 「+」 on the same create,
+            // so the top one stays out of the phone's row (objectstack#43732).
+            addRecord: listAddRecordOpensCreate
+                ? addRecordBesideOwnCreate(viewDef.addRecord ?? listSchema.addRecord, !wideViewport)
+                : undefined,
             conditionalFormatting: viewDef.conditionalFormatting ?? listSchema.conditionalFormatting,
             // ADR-0047 (amended, objectui #2338): this is the object default
             // list = "views" mode. `dropdown` (value-chip) userFilters ARE
@@ -1150,6 +1172,7 @@ export function useObjectViewListRenderer({
                 // for Discard and Save (objectstack#35955), which then own the
                 // one reset (the Display control draws none of its own).
                 onPersonalizationChange={(parts) => handleListPersonalizationChange(identityKey, parts)}
+                onToolbarFiltersChange={(report) => handleToolbarFiltersChange(identityKey, report)}
                 // objectstack#35955 — the layout and the row colour the reader
                 // picks are the list's draft; picking the view's own again
                 // drops that part.
@@ -1309,7 +1332,7 @@ export function useObjectViewListRenderer({
                 {drawList}
             </RowCommentDots>
         );
-    }, [hasViewBarTrailing, trailStore, rowEndStore, activeView, activeViewDeclaresColumns, activeViewIsSaved, objectDef, objectName, refreshKey, createRecord, urlFilters, initialUfSelections, handleUserFilterSelectionsChange, writeListUrlState, listPage, user?.id, pageOffersCreate, listAddRecordOpensCreate, listIdentityKey, listLayout.layout, listLayout.patchView, listDraft.draft, listDraft.patch, managedUsers, managedUserMarker, openInPanel, openReferencedRecord, rowOpensRecord, handleListRowsChange, handleListTotalChange, handleListTotalDeclined, hasPhoneTitle, leadStore, wideViewport, handleListPersonalizationChange, workspaceTimeZone, viewPanelFilters, offersRename, offersSave, offersReset, offersSummaryPick, offersBulkChangeOwner, bulkChangeOwnerOffered, reportsEffectiveFilter, previewDrafts, previewDataSource, unpublishedObjects]);
+    }, [hasViewBarTrailing, trailStore, rowEndStore, activeView, activeViewDeclaresColumns, activeViewIsSaved, objectDef, objectName, refreshKey, createRecord, urlFilters, initialUfSelections, handleUserFilterSelectionsChange, writeListUrlState, listPage, user?.id, pageOffersCreate, listAddRecordOpensCreate, listIdentityKey, listLayout.layout, listLayout.patchView, listDraft.draft, listDraft.patch, managedUsers, managedUserMarker, openInPanel, openReferencedRecord, rowOpensRecord, handleListRowsChange, handleListTotalChange, handleListTotalDeclined, hasPhoneTitle, leadStore, wideViewport, handleListPersonalizationChange, handleToolbarFiltersChange, workspaceTimeZone, viewPanelFilters, offersRename, offersSave, offersReset, offersSummaryPick, offersBulkChangeOwner, bulkChangeOwnerOffered, reportsEffectiveFilter, previewDrafts, previewDataSource, unpublishedObjects]);
 
     return { renderListView };
 }

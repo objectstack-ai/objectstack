@@ -488,9 +488,9 @@ the account's registrations:
   a deactivation, the directory connection (`actor` `svc:scim:CONNECTION_ID`,
   no `user_id`).
 - **AI service accounts it is accountable for** stop: a ban suspends each one
-  with the reason `Accountable owner banned by an administrator`, a
-  deactivation with `Accountable owner deactivated by the directory`. One
-  already suspended keeps its own reason; if that suspension has an expiry,
+  with the cause `owner_banned`, a deactivation with `owner_deactivated`
+  ([Why an account is banned](#why-an-account-is-banned)). One already
+  suspended keeps its own cause and reason; if that suspension has an expiry,
   the expiry is removed, so it lasts until the account is resumed. An
   administrator's delete of a person who is still accountable for an AI
   service account is refused (`400 VALIDATION_FAILED`, the account needs an
@@ -502,6 +502,27 @@ administrator enables an application again, a new credential is minted for a
 connection, and an administrator resumes an AI service account once its owner
 is active again or a new owner is named. A timed ban leaves the AI service
 accounts suspended after the ban expires.
+
+##### Why an account is banned
+
+Two fields on the user (`sys_user`) say why. `ban_cause` is a code the platform
+writes when it places the ban itself. `ban_reason` holds only the words a person
+typed, and is empty when nobody typed any. The **Account Status** section of the
+user's record and the **Banned** list show both, the cause as a label in the
+reader's language:
+
+| `ban_cause` | Label in English | Written when |
+| :--- | :--- | :--- |
+| `service_account_suspended` | AI service account suspended | An AI service account is suspended through `suspend`; `ban_reason` holds the words sent with it, if any |
+| `owner_left` | Accountable owner left the organization | An AI service account's accountable owner leaves its organization |
+| `owner_deactivated` | Accountable owner deactivated by the directory | The identity provider deactivates or deletes the accountable owner |
+| `owner_banned` | Accountable owner banned by an administrator | A platform administrator bans the accountable owner |
+| `scim_deactivated` | Deactivated by the directory | The identity provider deactivates or deletes the person |
+
+An administrator's ban has an empty `ban_cause`. An account the platform banned
+before `ban_cause` existed has none either, and keeps the English sentence that
+was stored in `ban_reason` then; the platform still recognises its own ban by
+that sentence.
 
 How each door answers:
 
@@ -1385,12 +1406,13 @@ Removing someone from an organization (**Remove Member**,
 (`POST /api/v1/auth/organization/leave`), ends their access through that
 membership on the next request. It deletes the membership, the person's team
 memberships in the organization, their linked Slack account there, and the
-administrator permission set their `owner` or `admin` tier gave them. What the
-table lists as kept works again if they become a member again:
+administrator permission set their `owner` or `admin` tier gave them. It also
+revokes their API keys of that organization. What the table lists as kept works
+again if they become a member again:
 
 | What the person held | While they are out | When they are a member again |
 |---|---|---|
-| API keys made in that organization | Refused (`401`), but not revoked | The same keys work again |
+| API keys made in that organization | Revoked, for the reason **Organization membership ended**; a call is refused `403 API_KEY_REVOKED` | Still revoked, and nobody can restore them: the person creates new keys |
 | Positions, permission sets granted directly, business-unit memberships | Kept, not applied | Apply again |
 | Records shared with them by name | Share kept, not applied | Shared with them again |
 | Team memberships | Deleted | Not restored: add them to the team again |
@@ -1399,10 +1421,17 @@ table lists as kept works again if they become a member again:
 This happens as soon as the membership exists, whether an administrator adds
 the person with `add-member` or they accept a new invitation, and the response
 does not list what came back. Only the membership tier is new: it is the one
-the request or the invitation names. A key or a grant that has reached its own
-end date stays ended, and so does a key left unused past the inactivity window
-(90 days by default). An API key belongs to one organization, so the person's
-keys for their other organizations keep working throughout.
+the request or the invitation names. A grant that has reached its own end date
+stays ended.
+
+An API key belongs to one organization, so the person's keys for their other
+organizations keep working throughout. A key that names no organization is
+revoked when the person's last membership ends: until then it stays, and it
+reads this organization's data again if they come back. If a key could not be
+revoked, the removal still succeeds and the server logs an error that says what
+to revoke by hand. Someone removed before this rule was in force has keys that
+were never revoked, and those work again if the person is added back: revoke
+them first.
 
 **When someone has left for good**, removing the member is not enough. A
 platform administrator should also:
@@ -1410,20 +1439,16 @@ platform administrator should also:
 1. **Ban the user** (**Ban User**), which refuses their sign-in, API keys and
    OAuth tokens in every organization. Skip this step if the person still
    belongs to another organization of the deployment.
-2. **Revoke their API keys** for this organization, in **Setup → Integrations &
-   Developer → API Keys**. A ban does not revoke them: lifting it makes them
-   work again. A key a platform administrator revokes for someone else can be
-   restored only by a platform administrator.
-3. **Remove their positions, permission sets and business units**, on the
+2. **Remove their positions, permission sets and business units**, on the
    **Positions**, **Permission Sets** and **Business Units** tabs of the
    person's user record, and stop sharing records with them by name.
 
-Steps 2 and 3 can also be done after the person was removed. Before you add back
+Step 2 can also be done after the person was removed. Before you add back
 someone who was a member earlier, check the same places first and end what they
 should no longer have.
 
 Two cases differ. When the identity provider deactivates the person through
-SCIM, their API keys are revoked and nobody can restore them ([When the identity
+SCIM, their API keys are revoked in every organization ([When the identity
 provider deactivates a user](#when-the-identity-provider-deactivates-a-user)).
 An AI service account the person is accountable for is suspended when they leave
 its organization, and their return does not resume it
@@ -1935,10 +1960,11 @@ like any banned account's, with one field added:
 - `scim_deactivated` marks exactly the bans the identity provider lifts when it
   sends `active: true` again. An administrator's ban that a deactivation
   arrived on top of keeps the administrator's reason, and answers as an
-  administrator's ban. A ban whose reason reads `Deactivated via SCIM`, the
-  reason the directory's ban records, is the directory's whoever wrote it: the
-  directory's next active write lifts it and removes the user's local
-  password.
+  administrator's ban. The directory's ban is stored with `ban_cause`
+  `scim_deactivated` and no `ban_reason`. Before `ban_cause` existed it was
+  stored with the reason `Deactivated via SCIM`, so a ban with exactly that
+  reason is still read as the directory's, whoever wrote it: the directory's
+  next active write lifts it and removes the user's local password.
 - A deactivation, or a `DELETE /Users/{id}`, also revokes every API key the
   user owns (`revoked_reason: scim_deactivated`). A re-activation re-arms none
   of them, and no one can restore them: the owner's Restore and a platform
@@ -1949,7 +1975,7 @@ like any banned account's, with one field added:
   user made, in every organization. A re-activation restores none of them: the
   person makes a new link from the view and subscribes with it again.
 - It also suspends every AI service account the user is accountable for, with
-  the reason that the directory deactivated its owner. Nothing is revoked: the
+  the cause `owner_deactivated` and no reason. Nothing is revoked: the
   account's keys are refused while it is suspended. A re-activation does not
   resume it, and `resume` refuses while the owner is still deactivated; once the
   owner is re-activated, or a new owner is named, an administrator resumes it

@@ -1,5 +1,7 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
+// Paid at collection, not inside a clocked case (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
 import { describe, it, expect } from 'vitest';
 import { FlowEdgeSchema, STRUCTURAL_CONDITION_SHAPE_REFUSAL } from '@objectstack/spec/automation';
 import { FlowSimulator } from '../flow-simulator';
@@ -622,5 +624,105 @@ describe('decision guards in the spec expression envelope (#3216)', () => {
       { id: 'e_lo', source: 'd', target: 'lo' },
     ]);
     expect(v.warnings.some((w) => w.nodeId === 'd' && /no default branch/.test(w.message))).toBe(false);
+  });
+});
+
+// objectstack#43579 — the start node's condition decides whether the flow
+// starts at all, before any node runs, as the runtime's `startConditionHolds`
+// does. The Debug run used to pass the start through and read "ok".
+describe('FlowSimulator — the start condition', () => {
+  const flow = (condition: unknown): [SimNode[], SimEdge[]] => [
+    [
+      { id: 's', type: 'start', config: { condition } },
+      { id: 'u', type: 'update_record' },
+      { id: 'e', type: 'end' },
+    ],
+    [{ source: 's', target: 'u' }, { source: 'u', target: 'e' }],
+  ];
+  const run = (condition: unknown, seed: Record<string, unknown>, opts?: { ignoreStartCondition?: boolean }) => {
+    const sim = new FlowSimulator(...flow(condition));
+    sim.reset(seed, {}, opts);
+    sim.runToEnd();
+    return sim;
+  };
+  const visited = (sim: FlowSimulator) => sim.state.steps.map((s) => s.nodeId);
+
+  it.each([
+    ['a bare string', 'amount > 200'],
+    ['an envelope', { dialect: 'cel', source: 'amount > 200' }],
+    ['an envelope with no dialect', { source: 'amount > 200' }],
+  ])('stops at the start and names the condition when it is false (%s)', (_name, condition) => {
+    const sim = run(condition, { amount: 50 });
+    expect(sim.state.status).toBe('notStarted');
+    expect(sim.done).toBe(true);
+    expect(sim.state.stoppedAtStart).toBe(true);
+    expect(visited(sim)).toEqual(['s']);
+    expect(sim.state.traversedEdgeIds).toEqual([]);
+    expect(sim.state.steps[0].status).toBe('skipped');
+    expect(sim.state.steps[0].error).toBeUndefined();
+    expect(sim.state.steps[0].note).toContain('amount > 200');
+    // Stepping on does nothing: the run is over.
+    expect(sim.step()).toBeNull();
+  });
+
+  it.each([
+    ['a bare string', 'amount > 200'],
+    ['an envelope', { dialect: 'cel', source: 'amount > 200' }],
+    ['an envelope with no dialect', { source: 'amount > 200' }],
+  ])('runs the flow when the condition holds, and says it was checked (%s)', (_name, condition) => {
+    const sim = run(condition, { amount: 500 });
+    expect(sim.state.status).toBe('done');
+    expect(visited(sim)).toEqual(['s', 'u', 'e']);
+    expect(sim.state.steps[0].note).toContain('amount > 200');
+  });
+
+  it.each([undefined, null, ''])('starts with no condition authored (%s)', (condition) => {
+    const sim = run(condition, {});
+    expect(sim.state.status).toBe('done');
+    expect(sim.state.steps[0].note).toBeUndefined();
+  });
+
+  it('leaves a flow no record starts, and with no condition, as it was', () => {
+    const sim = new FlowSimulator(
+      [{ id: 's', type: 'start', config: { schedule: { type: 'cron', expression: '0 8 * * *' } } }, { id: 'e', type: 'end' }],
+      [{ source: 's', target: 'e' }],
+    );
+    sim.reset();
+    sim.runToEnd();
+    expect(sim.state.status).toBe('done');
+    expect(visited(sim)).toEqual(['s', 'e']);
+    expect(sim.state.steps[0]).toMatchObject({ status: 'ok' });
+  });
+
+  it('fails the run at the start when the condition cannot be evaluated, never a pass', () => {
+    const sim = run('amount > 200', {});
+    expect(sim.state.status).toBe('error');
+    expect(sim.state.stoppedAtStart).toBe(true);
+    expect(visited(sim)).toEqual(['s']);
+    expect(sim.state.steps[0].error).toContain('amount');
+  });
+
+  it('reads `previous` as null unless the author set it', () => {
+    expect(run('previous == null', {}).state.status).toBe('done');
+    const changed = 'status == "done" && previous.status != "done"';
+    expect(run(changed, { status: 'done', previous: { status: 'open' } }).state.status).toBe('done');
+    expect(run(changed, { status: 'done', previous: { status: 'done' } }).state.status).toBe('notStarted');
+    // Bound for the condition only, not added to the variables the panel lists.
+    expect(run('previous == null', {}).state.variables).toEqual({});
+  });
+
+  it.each([
+    ['false', { amount: 50 }],
+    ['not evaluable', {}],
+  ])('walks on past a condition that is %s only when asked, and says so', (_name, seed) => {
+    const sim = run('amount > 200', seed, { ignoreStartCondition: true });
+    expect(sim.state.status).toBe('done');
+    expect(sim.state.stoppedAtStart).toBeUndefined();
+    expect(visited(sim)).toEqual(['s', 'u', 'e']);
+    expect(sim.state.steps[0].note).toContain('amount > 200');
+    // The next plain run checks the condition again.
+    sim.reset(seed);
+    sim.runToEnd();
+    expect(visited(sim)).toEqual(['s']);
   });
 });

@@ -20,6 +20,8 @@ import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
 import { SidebarProvider } from '@object-ui/components';
 import { NavigationRenderer } from '@object-ui/layout';
 import type { NavigationItem } from '@object-ui/types';
+// First loads of the source's dynamic imports, paid here at collection (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
 
 const session = vi.hoisted(() => ({ language: 'en', defaultLocale: 'en', sourceLocale: undefined as string | undefined }));
 vi.mock('@object-ui/i18n', async (importOriginal) => ({
@@ -138,11 +140,13 @@ vi.mock('../../views/metadata-admin/useMetadata', async (importOriginal) => ({
 }));
 vi.mock('../../views/studio-design/packages-io', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  fetchListedPackageManifests: async () =>
-    new Map([['com.acme.crm', { id: 'com.acme.crm', name: 'CRM', writable: true, manifest: { version: '1.0.0' } }]]),
   ensureCustomizationPackage: async () => {
     throw new Error('not expected');
   },
+}));
+vi.mock('../../views/studio-design/packageSummaryRead', () => ({
+  fetchListedPackageSummaries: async () =>
+    new Map([['com.acme.crm', { id: 'com.acme.crm', name: 'CRM', writable: true, manifest: { version: '1.0.0' } }]]),
 }));
 vi.mock('../../utils/getIcon', () => ({ getIcon: () => () => null }));
 
@@ -1699,5 +1703,57 @@ describe('the menu refuses an app with a pending draft when it is selected (obje
     expect(screen.queryByTestId('design-menu-refused')).toBeNull();
     expect(screen.getByTestId('design-menu-keyboard-hint')).toBeInTheDocument();
     expect(within(entry('leads')).getByRole('button', { name: 'Actions for Leads' })).toBeInTheDocument();
+  });
+});
+
+describe('「Move to group → New Group…」 (objectstack#43573)', () => {
+  const FLAT = [
+    { id: 'leads', type: 'object', objectName: 'crm_lead', label: 'Leads' },
+    { id: 'accounts', type: 'object', objectName: 'crm_account', label: 'Accounts' },
+  ];
+  /** Opens the submenu of the entry `id`. */
+  async function openGroups(id: string) {
+    fireEvent.pointerDown(within(entry(id)).getByTestId('design-menu-actions'), { button: 0, pointerType: 'mouse' });
+    await flush();
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Move to group' }));
+    await flush();
+  }
+
+  it('an app without a group gets one: named, staged with the entry in it, and saved once', async () => {
+    servedNav.current = FLAT;
+    await start();
+    await openGroups('accounts');
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'New Group…' }));
+    await flush();
+    const dialog = await screen.findByTestId('design-menu-new-group');
+    expect(within(dialog).getByTestId('design-menu-new-create')).toBeDisabled();
+    fireEvent.change(within(dialog).getByTestId('design-menu-new-name'), { target: { value: ' Customers ' } });
+    fireEvent.click(within(dialog).getByTestId('design-menu-new-create'));
+    await flush();
+    expect(screen.queryByTestId('design-menu-new-group')).toBeNull();
+    expect(order()).toEqual(['leads', ['nav_group_1', ['accounts']]]);
+    expect(written).toEqual([]);
+
+    fireEvent.click(screen.getByTestId('design-mode-save'));
+    await flush();
+    await flush();
+    expect(written[0].slice(0, 3)).toEqual(['save', 'app', 'crm']);
+    expect((written[0][3] as { navigation: unknown }).navigation).toEqual([
+      FLAT[0],
+      { id: 'nav_group_1', type: 'group', label: 'Customers', children: [FLAT[1]] },
+    ]);
+  });
+
+  it('is offered after the groups too, and 「Cancel」 stages nothing', async () => {
+    await start();
+    await openGroups('leads');
+    const submenu = (await screen.findByRole('menuitem', { name: 'New Group…' })).closest<HTMLElement>('[role="menu"]')!;
+    expect(within(submenu).getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Top level', 'Insights', 'New Group…']);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'New Group…' }));
+    await flush();
+    fireEvent.click(within(await screen.findByTestId('design-menu-new-group')).getByTestId('design-menu-new-cancel'));
+    await flush();
+    expect(screen.queryByTestId('design-menu-new-group')).toBeNull();
+    expect(order()).toEqual(['home', ['sales', ['leads', 'accounts']], ['insights', []]]);
   });
 });

@@ -46,6 +46,9 @@ export {
 export {
   appRouteSegment,
   matchAppBySegment,
+  appAddressSegment,
+  isSameApp,
+  sharesAppName,
   filterActiveApps,
   resolveHostAppSegment,
   appStudioDesignPath,

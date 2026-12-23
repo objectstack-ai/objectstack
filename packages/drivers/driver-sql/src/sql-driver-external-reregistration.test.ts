@@ -8,6 +8,11 @@
  * whose `external.remoteSchema` was removed kept reading the table of the old
  * schema, with no error, until the process restarted; a removed `columnMap`
  * kept renaming columns.
+ *
+ * [#43780] An object registered as managed after it was external keeps nothing
+ * of the old binding. It went on reading, writing and deleting in the old
+ * remote table until the process restarted, also where the datasource refuses
+ * the DDL of the object's own table.
  */
 
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
@@ -102,6 +107,74 @@ describe('registering an external object again', () => {
   });
 });
 
+describe('registering an external object as a managed one', () => {
+  it.each(['pg', 'mysql2', 'mssql'])('%s: compiles the statement of an object that was never external', (client) => {
+    const driver = open({ client, connection: { host: 'nowhere.invalid', server: 'nowhere.invalid' } });
+    driver.registerExternalObject({ name: 'o', fields: FIELDS, external: { remoteName: 'customers', remoteSchema: 'old' } });
+    driver.registerObjectMetadata([{ name: 'o', fields: FIELDS }]);
+    expect(driver.compiled('o')).toBe(driver.compiled('never').replace('never', 'o'));
+  });
+
+  it.each([{ remoteName: 'customers' }, { remoteName: 'customers', columnMap: { full_name: 'name' } }])(
+    'reads, writes and deletes in its own table at once: %j',
+    async (external) => {
+      const driver = sqlite();
+      await driver.getKnex().raw('create table customers (id text primary key, name text, full_name text)');
+      await driver.getKnex().raw("insert into customers values ('r1', 'remote', 'remote')");
+      driver.registerExternalObject({ name: 'o', fields: FIELDS, external });
+      expect(await driver.count('o', {} as never, BYPASS)).toBe(1);
+
+      await driver.syncSchema('o', { name: 'o', fields: FIELDS });
+      expect(await driver.find('o', {} as never, BYPASS)).toEqual([]);
+      await driver.create('o', { id: 'n1', name: 'new' }, BYPASS);
+      await driver.update('o', 'n1', { name: 'changed' }, BYPASS);
+      expect(await driver.delete('o', 'r1', BYPASS)).toBe(false);
+      expect((await driver.find('o', { where: { name: 'changed' } } as never, BYPASS)).map((r: any) => r.id)).toEqual(['n1']);
+      expect(await driver.getKnex()('customers').select()).toEqual([{ id: 'r1', name: 'remote', full_name: 'remote' }]);
+    },
+  );
+
+  it("schemaMode 'external': the refused sync still ends the use of the remote table", async () => {
+    const driver = open({
+      client: 'better-sqlite3',
+      connection: { filename: ':memory:' },
+      useNullAsDefault: true,
+      schemaMode: 'external',
+    });
+    await driver.getKnex().raw('create table customers (id text primary key, name text)');
+    await driver.getKnex().raw("insert into customers values ('r1', 'remote')");
+    driver.registerExternalObject({ name: 'o', fields: FIELDS, external: { remoteName: 'customers' } });
+
+    await expect(driver.syncSchema('o', { name: 'o', fields: FIELDS })).rejects.toMatchObject({
+      code: 'EXTERNAL_SCHEMA_MODE_VIOLATION',
+    });
+    await expect(driver.find('o', {} as never, BYPASS)).rejects.toMatchObject({ code: 'DATABASE_ERROR' });
+    await expect(driver.create('o', { id: 'n1', name: 'new' }, BYPASS)).rejects.toThrow(/no such table: o/);
+    await expect(driver.delete('o', 'r1', BYPASS)).rejects.toThrow(/no such table: o/);
+    expect(await driver.getKnex()('customers').select()).toEqual([{ id: 'r1', name: 'remote' }]);
+  });
+
+  it('gives the old table up, to another object still bound to it if there is one', () => {
+    const driver = sqlite();
+    driver.registerExternalObject({ name: 'stays', fields: FIELDS, external: { remoteName: 'customers' } });
+    driver.registerExternalObject({ name: 'o', fields: FIELDS, external: { remoteName: 'customers' } });
+    driver.registerObjectMetadata([{ name: 'o', fields: FIELDS }]);
+    expect(driver.owner('customers')).toBe('stays');
+    driver.registerObjectMetadata([{ name: 'stays', fields: FIELDS }]);
+    expect(driver.owner('customers')).toBeUndefined();
+  });
+
+  it('forgets what was read from the old table, for that object only', () => {
+    const driver = sqlite();
+    for (const reading of driver.catalogReadings()) {
+      reading.set('o', new Set(['old']));
+      reading.set('other', new Set(['kept']));
+    }
+    driver.registerObjectMetadata([{ name: 'o', fields: FIELDS }]);
+    expect(driver.catalogReadings().map((reading) => [...reading.keys()])).toEqual([['other'], ['other'], ['other']]);
+  });
+});
+
 function declareLiveSuite(cell: DialectCell): void {
   describe(`registering an external object again — ${cell.label}`, () => {
     const OFF_PATH = 'os43047_old';
@@ -131,6 +204,22 @@ function declareLiveSuite(cell: DialectCell): void {
       };
       expect(await read({ remoteSchema: OFF_PATH })).toEqual(['old']);
       expect(await read({})).toEqual(['new']);
+    });
+
+    it('as a managed object, uses its own table and leaves the remote rows alone', async () => {
+      const name = 'os43780_own';
+      await driver.execute(`drop table if exists ${name}`);
+      driver.registerExternalObject({ name, fields: FIELDS, external: { remoteName: 'os43047_t', remoteSchema: OFF_PATH } });
+      expect(await driver.count(name, {} as never, BYPASS)).toBe(1);
+      await driver.syncSchema(name, { name, fields: FIELDS });
+      try {
+        await driver.create(name, { id: '3', name: 'own' }, BYPASS);
+        expect(await driver.delete(name, '2', BYPASS)).toBe(false);
+        expect((await driver.find(name, {} as never, BYPASS)).map((r: any) => r.name)).toEqual(['own']);
+        expect(await driver.getKnex().withSchema(OFF_PATH).from('os43047_t').select()).toEqual([{ id: 2, name: 'old' }]);
+      } finally {
+        await driver.execute(`drop table if exists ${name}`);
+      }
     });
   });
 }

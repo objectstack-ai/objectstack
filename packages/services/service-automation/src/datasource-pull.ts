@@ -126,6 +126,7 @@ import { refuseBlankMatchKeys } from './connector-pull.js';
 import { ConnectorPullError, type ConnectorPullRefusalReason } from './pull-refusal.js';
 import { carriesSyncProvenanceColumns, mappedSyncProvenanceTarget, stampSyncProvenance } from './sync-provenance-stamp.js';
 import { DatasourceDriftJudge, mappedSourceFields, type SyncDriftNote } from './source-drift.js';
+import { syncSourceOf, syncSourceRowsOf } from './sync-source-identity.js';
 import { SyncDeleteMarker, syncDeletePolicyOf, syncDeletePolicyRefusal, type SyncDeletesNote } from './sync-delete-mark.js';
 
 /** [ADR-0153 D3] What one pull did about deletes: the run record's `deletes` and counts. */
@@ -157,6 +158,8 @@ export interface DatasourcePullResult {
     deletes: SyncPullDeletes;
     /** [ADR-0153 D6] Whether the mapped source columns were judged. */
     drift: SyncDriftNote;
+    /** [ADR-0153 D2] Rows an earlier pull refused that are still not written; absent for none. */
+    openRefused?: { rows: number; atLeast: boolean };
     /**
      * The import runner's counters for every batch, summed. `results` holds at
      * most {@link REFUSED_ROW_SAMPLE} refused rows, never one result per row read.
@@ -375,6 +378,7 @@ export async function pullDatasourceSource(
         if (reading.ok) {
             from = Math.max(reading.canon, start);
             resumed = previous.runId;
+            run.refused.resume(previous.runId, previous.openRefused);
         }
     }
     await run.describe({
@@ -420,7 +424,7 @@ export async function pullDatasourceSource(
     // [ADR-0153 D3] Taken before the first write: every row this run writes is stamped at or after it.
     const runStartedAt = new Date().toISOString();
     const marker = new SyncDeleteMarker({
-        protocol, ...(environmentId ? { environmentId } : {}), mapping, targetObject, policy: deletePolicy,
+        protocol, ...(environmentId ? { environmentId } : {}), rows: syncSourceRowsOf(run), targetObject, policy: deletePolicy,
         readContext, writeContext, runStartedAt,
     });
     // Invariant 7 at the write: the number fields that hold the source's key, or that a copy is matched by.
@@ -455,7 +459,7 @@ export async function pullDatasourceSource(
                 + `Its batch was not written. Make '${rounded}' a text field.`);
         }
         const stamped = stampsProvenance
-            ? stampSyncProvenance(applied.rows, matchFields, { mapping, runId: run.id, pulledAt: new Date().toISOString() })
+            ? stampSyncProvenance(applied.rows, matchFields, { source: syncSourceOf(mapping, run.scope.mappingPackage), runId: run.id, pulledAt: new Date().toISOString() })
             : applied.rows;
         const ran = await runImport({
             p: protocol,
@@ -475,6 +479,7 @@ export async function pullDatasourceSource(
         });
         const batch = refuseBlankMatchKeys(ran, mapping, matchFields).summary;
         addBatch(summary, batch);
+        run.refused.add(stamped, matchFields, batch.results);
         const written = rows.map((_, i) => isWritten(batch.results[i]));
         // [D3] `deletedField` marks and clears, row by row.
         await marker.afterBatch(rows, stamped, written);

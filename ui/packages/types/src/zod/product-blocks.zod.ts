@@ -436,7 +436,64 @@ export const RowTableRowActionParamSchema = z
   });
 
 /**
- * One `row-table` row action (objectstack#40180): an entry of the row's
+ * A `row-table` row action that runs an action an object declares
+ * (objectstack#41401). The object's metadata is the declaration, so nothing it
+ * carries (`confirmText`, `params`, `variant`, …) is taken here: a second copy
+ * could only disagree with it. That the object declares the action is a
+ * question about the whole stack, asked by `@objectstack/lint`
+ * (`action-name-undefined`), not by this shape.
+ */
+export const RowTableObjectRowActionSchema = z
+  .strictObject({
+    name: z
+      .string()
+      .regex(ROW_ACTION_NAME_RE, { error: () => 'A row action `name` is a snake_case id, such as `copy_link`.' })
+      .describe('A snake_case id, unique in the block.'),
+    type: z.literal('object_action').describe('Runs an action an object declares.'),
+    object: z
+      .string()
+      .regex(ROW_ACTION_NAME_RE, { error: () => 'A row action `object` is an object\'s name, such as `sys_invitation`.' })
+      .describe('The object that declares the action.'),
+    action: z
+      .string()
+      .regex(ROW_ACTION_NAME_RE, { error: () => 'A row action `action` is a declared action\'s name, such as `copy_invitation_link`.' })
+      .describe(
+        'The declared action\'s `name`. The entry is offered to a caller who holds the action\'s `requiredPermissions`; '
+        + 'its confirmation, inputs, result dialog and success message are the declaration\'s.',
+      ),
+    recordId: z
+      .string()
+      .regex(ROW_PATH_RE, { error: () => 'A row action `recordId` is a dotted path into the row, such as `id` or `invitation.id`.' })
+      .describe(
+        'A dotted path into the row: the id of the `object` record the action runs on. A row with no id there does not '
+        + 'offer the action. The record is read when the action is chosen, and the action\'s own `visible` and '
+        + '`disabled` are judged on it then.',
+      ),
+    label: label('The menu entry\'s text; the declared action\'s own label when omitted.').optional(),
+    visible: ExpressionWireSchema.optional().describe(
+      'A CEL predicate over the row as `record`, e.g. `record.status == \'pending\'`: a row it rejects does not offer the action.',
+    ),
+  })
+  .superRefine((action, ctx) => {
+    if (isBlankCopy(action.label)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['label'],
+        message: 'A row action\'s `label` is blank: write the menu entry\'s text, or drop it for the declared action\'s own.',
+      });
+    }
+    const visible = action.visible;
+    if (visible !== undefined && (typeof visible === 'string' ? visible : visible.source).trim() === '') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['visible'],
+        message: 'A row action\'s `visible` is blank: write a CEL predicate over the row, or drop `visible`.',
+      });
+    }
+  });
+
+/**
+ * A `row-table` row action the page writes out itself (objectstack#40180): an entry of the row's
  * trailing "⋮" menu. `type` / `target` / `confirmText` are the page button's
  * (`action:button`) `url` and `api` vocabulary, run through the same action
  * runner; a `url` target is judged by `@objectstack/spec`'s
@@ -451,7 +508,7 @@ export const RowTableRowActionParamSchema = z
  * block's reader (`readRowTableActions`, `@object-ui/app-shell`) refuses the
  * same keys at render, naming the key.
  */
-export const RowTableRowActionSchema = z
+export const RowTableRequestRowActionSchema = z
   .strictObject({
     name: z
       .string()
@@ -652,6 +709,15 @@ export const RowTableRowActionSchema = z
       }
     }
   });
+
+/**
+ * One `row-table` row action: `url` or `api` written out here, or
+ * `object_action`, an action an object declares.
+ */
+export const RowTableRowActionSchema = z.discriminatedUnion('type', [
+  RowTableRequestRowActionSchema,
+  RowTableObjectRowActionSchema,
+]);
 
 /** `row-table` — the rows a bound list holds, as a table. */
 export const RowTableBlockSchema = BaseSchema.extend({

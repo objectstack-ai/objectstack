@@ -73,6 +73,8 @@ describe('objectstack#36998 — the record drawer\'s bar opens the assistant', (
     // objectstack#37860 (C3's hand-over) — the entry's words, 「Ask AI」.
     const entry = within(drawer).getByRole('button', { name: 'Ask AI' });
     expect(entry).toHaveAttribute('data-testid', 'record-pane-open-assistant');
+    // objectstack#43759 — the assistant's icon, as every entry draws it.
+    expect(entry.querySelector('svg.lucide-sparkles')).not.toBeNull();
     // The bar's own control, beside ⤢ in the bar.
     expect(entry.closest('[data-record-top-bar]')).not.toBeNull();
     fireEvent.click(entry);

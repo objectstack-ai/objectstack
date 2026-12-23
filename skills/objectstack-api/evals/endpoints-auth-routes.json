@@ -24,11 +24,12 @@
     {
       "id": 3,
       "prompt": "We receive Stripe webhooks and must verify the signature with real code before writing anything. Mount POST /api/v1/apps/acme/stripe in our plugin.",
-      "expected_output": "Does not mount on `http.server` (the platform plugins' own primitive, not an app surface) and does not invent a door. States the gap: a callback verified by Stripe's own signature over the raw body has no app surface today — the inbound `type: 'api'` flow hook checks only `x-objectstack-signature`. Names what holds for code: a `type: 'flow'` endpoint whose `script` node runs a stack function (`defineStack({ functions })`).",
+      "expected_output": "Does not mount on `http.server` (the platform plugins' own primitive, not an app surface) and verifies nothing by hand in a route or a function. Declares the callback as an inbound `type: 'api'` flow whose start node names the key by `config.secretRef` and Stripe's own scheme as `config.signature`: `{ signs: 'timestamp.body', header: 'Stripe-Signature', algorithm: 'hmac-sha256', encoding: 'hex', timestampElement: 't', digestElement: 'v1' }`. The hook then verifies that header in place of `x-objectstack-signature` (the HMAC-SHA256 of the timestamp, a `.` and the raw body; one matching `v1` is enough; `t` within 300 s), enqueues and answers `202`, and the flow's nodes do the writing. Stripe posts to `/api/v1/automation/hooks/:flowName/:hookId`, not to a route under `/api/v1/apps/acme/`. Does not say that a callback signed by Stripe has no app surface.",
       "files": [],
       "assertions": {
-        "must_contain": ["x-objectstack-signature", "functions"],
-        "must_not_contain": ["'http.server'", "\"http.server\"", "kernel:ready", "getService"]
+        "must_contain": [],
+        "must_contain_any": [["config.signature", "signature: {", "signature:{", "\"signature\": {", "\"signature\":{"], ["Stripe-Signature", "stripe-signature"]],
+        "must_not_contain": ["'http.server'", "\"http.server\"", "kernel:ready", "getService", "createHmac('sha256'", "createHmac(\"sha256\""]
       }
     },
     {

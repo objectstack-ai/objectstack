@@ -317,7 +317,7 @@ describe('[#20451] GET /meta/:type/:name/diff — the default from side is the n
         // Fixture proof: the publish repeated the draft save's body as the next row.
         expect(await b.historyRows('view', 'lead_all')).toEqual([
             { version: 1, op: 'create', label: 'A' },
-            { version: 2, op: 'create', label: 'B' },
+            { version: 2, op: 'update', label: 'B' },
             { version: 3, op: 'publish', label: 'B' },
         ]);
         expect((await b.storedRow('view', 'lead_all', 'active'))?.version).toBe(3);

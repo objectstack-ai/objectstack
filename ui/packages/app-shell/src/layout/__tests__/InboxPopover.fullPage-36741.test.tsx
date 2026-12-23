@@ -11,6 +11,9 @@
  *  - a phone keeps the panel, and so does a host that does not ask for the page.
  */
 
+// Loaded here so that no case pays a dependency's first load inside its own clock
+// (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
@@ -81,6 +84,23 @@ describe('InboxPopover — the desktop bell opens the full-page inbox (objectsta
     render(bell('/apps/crm/account'));
     expect(screen.getByTestId('inbox-bell-badge').textContent).toBe('3');
     expect(bellButton().getAttribute('aria-label')).toBe('Notifications, 1 unread topic, 2 pending approvals');
+  });
+
+  it('is a bordered 28 px button, and its badge hangs outside the corner (objectstack#43758)', () => {
+    render(bell('/apps/crm/account'));
+    const classes = bellButton().className.split(/\s+/);
+    for (const c of ['size-7', 'border', 'rounded-md']) expect(classes).toContain(c);
+    expect(classes.filter((c) => /^(h|w)-\d/.test(c))).toEqual([]);
+    const badge = screen.getByTestId('inbox-bell-badge').className.split(/\s+/);
+    for (const c of ['-right-1.5', '-top-1.5', 'h-3.5']) expect(badge).toContain(c);
+  });
+
+  it('CONTROL — a phone\'s bell keeps its 44 px target and its badge on the glyph', () => {
+    setViewport(375);
+    render(bell('/apps/crm/account'));
+    expect(bellButton().className.split(/\s+/)).toContain('max-md:size-11');
+    const badge = screen.getByTestId('inbox-bell-badge').className.split(/\s+/);
+    for (const c of ['max-md:top-1', 'max-md:right-1', 'h-4']) expect(badge).toContain(c);
   });
 
   it('is marked as the current page on the inbox, and stays there when pressed', () => {

@@ -802,6 +802,24 @@ describe('[ADR-0153 D7] the read position belongs to one mapping (its package an
         expect(fromOf(viaCaller)).toBe(at(3000));
         const rows = await runRows(h.ql);
         expect(rows.map((r) => r.mapping_package)).toEqual([BETA, BETA]);
+        // [D4] The rows too name the holder, never the caller.
+        const sources = (await h.ql.find('order_copy', { context: SYSTEM as never })).map((r: Rec) => `${r._sync_source} of ${r._sync_source_package}`);
+        expect([...new Set(sources)]).toEqual([`${MAPPING.name} of ${BETA}`]);
+    });
+
+    it('a full pull of a package\'s mapping marks that package\'s rows only, not another package\'s of the same name', async () => {
+        const h = await harness(THREE, { runs: true });
+        const full = { ...MAPPING, datasourceSource: { object: 'erp_order', watermark: { field: 'updated_at', start: '2026-01-01' }, full: true } };
+        packaged(h, { [ALPHA]: full, [BETA]: full });
+        await pullAs(h, BETA);
+        await h.erp.knex.raw("delete from ERP_ORDERS where ORDER_NO = 'A-2'");
+        const alpha = await pullAs(h, ALPHA);
+        expect(alpha.deletes).toMatchObject({ note: 'judged', marked: 0 });
+        // Alpha has read A-1 and A-3 since, so only A-2 is still Beta's.
+        const beta = await pullAs(h, BETA);
+        expect(beta.deletes).toMatchObject({ note: 'judged', marked: 1 });
+        const [gone] = await h.ql.find('order_copy', { where: { external_no: 'A-2' }, context: SYSTEM as never });
+        expect([gone!._sync_source, gone!._sync_source_package, gone!._sync_deleted_at != null]).toEqual([MAPPING.name, BETA, true]);
     });
 
     it('two packages\' mappings of one name read one source into two targets: the second target receives the whole history', async () => {
@@ -895,6 +913,77 @@ function sweepEngine(driver: SqlDriver, objects: LifecycleObjectLike[]): Lifecyc
     };
 }
 
+describe('[ADR-0153 D2] a refused row the position has passed stays listed (./refused-rows.integration.test.ts)', () => {
+    /** An amount over 100 is refused. */
+    const CAPPED = { ...TARGET, fields: { ...TARGET.fields, amount: { ...TARGET.fields.amount, max: 100 } } };
+    const openRows = async (h: Harness) =>
+        (await runRows(h.ql)).filter((r) => r.open_refused_rows != null).map((r) => [Boolean(r.holds_position), ((r.open_refused_rows as Rec).rows as Rec[]).map((o) => o.key)]);
+
+    it('the next run stays degraded until the row is written', async () => {
+        const h = await harness([{ no: 'A-1', at: at(1000), amount: 999 }, { no: 'A-2', at: at(9000) }], { runs: true, target: CAPPED });
+        await pullConnectorSource(h.deps, { mapping: MAPPING.name, context: SYSTEM });
+        const second = await pullConnectorSource(h.deps, { mapping: MAPPING.name, context: SYSTEM });
+        expect([second.pulled, second.summary.errors, second.openRefused]).toEqual([1, 0, { rows: 1, atLeast: false }]);
+        expect(await openRows(h)).toEqual([[true, ['A-1']]]);
+
+        await h.erp.knex.raw('update ERP_ORDERS set AMOUNT = 5, UPDATED_AT = ? where ORDER_NO = ?', [at(10_000), 'A-1']);
+        await pullConnectorSource(h.deps, { mapping: MAPPING.name, context: SYSTEM });
+        expect((await runRows(h.ql)).map((r) => r.status)).toEqual(['degraded', 'degraded', 'completed']);
+        expect(await openRows(h)).toEqual([]);
+    });
+
+    it('a full run that no longer refuses the row clears it, though the source deleted the row', async () => {
+        const h = await harness([{ no: 'A-1', at: at(1000), amount: 999 }, { no: 'A-2', at: at(9000) }], { runs: true, target: CAPPED });
+        await pullConnectorSource(h.deps, { mapping: MAPPING.name, context: SYSTEM });
+        await h.erp.knex.raw('delete from ERP_ORDERS where ORDER_NO = ?', ['A-1']);
+        await pullConnectorSource(h.deps, { mapping: MAPPING.name, context: SYSTEM });
+        h.meta.mapping.set(MAPPING.name, { ...MAPPING, datasourceSource: { ...MAPPING.datasourceSource, full: true } });
+        await pullConnectorSource(h.deps, { mapping: MAPPING.name, context: SYSTEM });
+        expect((await runRows(h.ql)).map((r) => r.status)).toEqual(['degraded', 'degraded', 'completed']);
+        expect(await openRows(h)).toEqual([]);
+    });
+
+    it('a server that stops after a window committed keeps the row that window refused, and the sweep keeps it too', async () => {
+        const h = await harness([
+            { no: 'A-1', at: at(100), amount: 999 }, { no: 'A-2', at: at(300) }, { no: 'A-3', at: at(8000) },
+        ], { runs: true, target: CAPPED });
+        // The stop: nothing after the first commit reaches the record, the close included.
+        const ledger = h.deps.runs!;
+        const commit = ledger.commit.bind(ledger);
+        const close = ledger.close.bind(ledger);
+        ledger.commit = async (...args) => { await commit(...args); throw new Error('stopped'); };
+        ledger.close = async () => {};
+        await pullConnectorSource(h.deps, { mapping: MAPPING.name, context: SYSTEM }).catch(() => {});
+        ledger.commit = commit;
+        ledger.close = close;
+        await closeInterruptedSyncRuns(h.ql as never, { debug() {}, info() {}, warn() {}, error() {} } as never);
+        expect((await runRows(h.ql)).map((r) => [r.status, r.failure_reason, r.watermark_committed])).toEqual([['failed', 'interrupted', at(300)]]);
+        await sweepSyncRuns(h, 31);
+        expect(await openRows(h)).toEqual([[true, ['A-1']]]);
+
+        const next = await pullConnectorSource(h.deps, { mapping: MAPPING.name, context: SYSTEM });
+        expect([next.summary.errors, next.openRefused]).toEqual([0, { rows: 1, atLeast: false }]);
+    });
+});
+
+/** One sweep of the run record, `days` from now. */
+async function sweepSyncRuns(h: Harness, days: number): Promise<void> {
+    const object: LifecycleObjectLike = {
+        name: SysSyncRun.name,
+        lifecycle: (SysSyncRun as any).lifecycle,
+        fields: SysSyncRun.fields as any,
+    };
+    const silent = { info() {}, warn() {}, debug() {}, error() {} };
+    const service = new LifecycleService({
+        getEngine: () => sweepEngine(h.main, [object]),
+        logger: silent,
+        now: () => Date.now() + days * 86_400_000,
+        initialDelayMs: 1,
+        sweepIntervalMs: 10,
+    } as any);
+    await service.sweep();
+}
+
 describe('[ADR-0153 D7] retention never removes the run that holds a mapping\'s read position', () => {
     it('one sweep past the window: the superseded run goes, the position holder and a running run stay', async () => {
         const h = await harness(THREE, { runs: true });
@@ -906,20 +995,7 @@ describe('[ADR-0153 D7] retention never removes the run that holds a mapping\'s 
             ['completed', false], ['completed', true], ['running', false],
         ]);
 
-        const object: LifecycleObjectLike = {
-            name: SysSyncRun.name,
-            lifecycle: (SysSyncRun as any).lifecycle,
-            fields: SysSyncRun.fields as any,
-        };
-        const silent = { info() {}, warn() {}, debug() {}, error() {} };
-        const service = new LifecycleService({
-            getEngine: () => sweepEngine(h.main, [object]),
-            logger: silent,
-            now: () => Date.now() + 31 * 86_400_000,
-            initialDelayMs: 1,
-            sweepIntervalMs: 10,
-        } as any);
-        await service.sweep();
+        await sweepSyncRuns(h, 31);
         expect((await runRows(h.ql)).map((r) => [r.status, r.watermark_committed ?? null, Boolean(r.holds_position)])).toEqual([
             ['completed', at(5000), true], ['running', null, false],
         ]);
@@ -933,6 +1009,7 @@ describe('[ADR-0153 D4] every row a datasource pull writes carries its provenanc
         return rows.map((r: Rec) => ({
             external_no: r.external_no,
             _sync_source: r._sync_source,
+            _sync_source_package: r._sync_source_package,
             _sync_external_id: r._sync_external_id,
             _sync_run_id: r._sync_run_id,
             _sync_deleted_at: r._sync_deleted_at ?? null,
@@ -946,8 +1023,8 @@ describe('[ADR-0153 D4] every row a datasource pull writes carries its provenanc
         expect(result.summary.errors, JSON.stringify(result.summary.results)).toBe(0);
         const [run] = await runRows(h.ql);
         expect(await provenance(h.ql)).toEqual([
-            { external_no: 'A-1', _sync_source: MAPPING.name, _sync_external_id: 'A-1', _sync_run_id: run!.id, _sync_deleted_at: null, pulledAt: true },
-            { external_no: 'A-2', _sync_source: MAPPING.name, _sync_external_id: 'A-2', _sync_run_id: run!.id, _sync_deleted_at: null, pulledAt: true },
+            { external_no: 'A-1', _sync_source: MAPPING.name, _sync_source_package: '_env', _sync_external_id: 'A-1', _sync_run_id: run!.id, _sync_deleted_at: null, pulledAt: true },
+            { external_no: 'A-2', _sync_source: MAPPING.name, _sync_source_package: '_env', _sync_external_id: 'A-2', _sync_run_id: run!.id, _sync_deleted_at: null, pulledAt: true },
         ]);
     });
 
@@ -965,7 +1042,7 @@ describe('[ADR-0153 D4] every row a datasource pull writes carries its provenanc
         const h = await harness(THREE.slice(0, 1));
         await pullConnectorSource(h.deps, { mapping: MAPPING.name, context: SYSTEM });
         expect(await provenance(h.ql)).toEqual([
-            { external_no: 'A-1', _sync_source: MAPPING.name, _sync_external_id: 'A-1', _sync_run_id: null, _sync_deleted_at: null, pulledAt: true },
+            { external_no: 'A-1', _sync_source: MAPPING.name, _sync_source_package: '_env', _sync_external_id: 'A-1', _sync_run_id: null, _sync_deleted_at: null, pulledAt: true },
         ]);
     });
 
@@ -1151,14 +1228,16 @@ describe('[ADR-0153 D3] delete marking on a datasource source', () => {
         expect(await marks(h.ql)).toEqual({ 'A-1': false, 'A-3': false, 'A-2': false });
     });
 
-    it('rows another mapping wrote into the same target are not this mapping\'s to mark', async () => {
+    it('rows another mapping, or another package\'s mapping of the same name, wrote into the target are not this mapping\'s to mark', async () => {
         const h = await harness(THREE, { mapping: FULL });
         await pullConnectorSource(h.deps, { mapping: MAPPING.name, context: SYSTEM });
-        await h.ql.insert('order_copy', { external_no: 'X-1', _sync_source: 'other_mapping', _sync_external_id: 'X-1', _sync_pulled_at: START },
+        await h.ql.insert('order_copy', { external_no: 'X-1', _sync_source: 'other_mapping', _sync_source_package: '_env', _sync_external_id: 'X-1', _sync_pulled_at: START },
+            { context: markSyncPullWrite(SYSTEM) as never });
+        await h.ql.insert('order_copy', { external_no: 'X-2', _sync_source: MAPPING.name, _sync_source_package: 'com.acme.b', _sync_external_id: 'X-2', _sync_pulled_at: START },
             { context: markSyncPullWrite(SYSTEM) as never });
         await h.erp.knex.raw("delete from ERP_ORDERS where ORDER_NO = 'A-2'");
         await pullConnectorSource(h.deps, { mapping: MAPPING.name, context: SYSTEM });
-        expect(await marks(h.ql)).toEqual({ 'A-1': false, 'A-2': true, 'A-3': false, 'X-1': false });
+        expect(await marks(h.ql)).toEqual({ 'A-1': false, 'A-2': true, 'A-3': false, 'X-1': false, 'X-2': false });
     });
 
     it('deletePolicy ignore leaves every row as it is', async () => {

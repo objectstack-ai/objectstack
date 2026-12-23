@@ -64,7 +64,7 @@ import { recentItemObject } from '../console/home/recentItemTypeLabel';
 import { NavigationProvider, useNavigationContext } from '../context/NavigationContext';
 import { RecentItemsProvider, useRecentItems, type RecentItem } from '../context/RecentItemsProvider';
 import { RecordDetailView } from './RecordDetailView';
-import { usePageCommands, type PublishedPageCommand } from '../chrome/paletteCommands';
+import { usePalettePageActions } from '../chrome/palettePageActions';
 import { __resetRecordApprovalsStore } from '../hooks/useRecordApprovals';
 import { __clearRecordEditableCache } from '../../../plugin-detail/src/useRecordEditable';
 
@@ -3194,8 +3194,13 @@ describe('RecordDetailView.recordEditState-35599', () => {
     showcase_task: [{ id: 't1', subject: 'Call', quote: RECORD_ID }],
   };
 
-  /** `i18n`: under the real English provider, so a notice reads as the pack writes it. */
-  function renderPage(objects: ReturnType<typeof objectsWith>, opts: { emptyTables?: boolean; i18n?: boolean } = {}) {
+  /**
+   * `i18n`: under the real English provider, so a notice reads as the pack writes it.
+   * `versions`: the record and every line are served with this `updated_at`, read at each answer.
+   */
+  function renderPage(objects: ReturnType<typeof objectsWith>, opts: { emptyTables?: boolean; i18n?: boolean; versions?: { record: string; line: string } } = {}) {
+    const lineVersion = () => (opts.versions ? { updated_at: opts.versions.line } : {});
+    const recordVersion = () => (opts.versions ? { updated_at: opts.versions.record } : {});
     const metadata = {
       objects, pages: [], loading: false, error: null,
       refresh: async () => {}, invalidate: () => {},
@@ -3203,11 +3208,11 @@ describe('RecordDetailView.recordEditState-35599', () => {
     } as never;
     const dataSource = {
       find: vi.fn(async (o: string) => {
-        const data = opts.emptyTables ? [] : (ROWS[o] ?? []).map((r) => ({ ...r }));
+        const data = opts.emptyTables ? [] : (ROWS[o] ?? []).map((r) => ({ ...r, ...lineVersion() }));
         return { data, total: data.length };
       }),
       create: vi.fn(async (_o: string, row: unknown) => row),
-      findOne: vi.fn(async (_o: string, recordId: string) => ({ id: recordId, name: `Quote ${recordId}`, summary: 'First', status: 'draft' })),
+      findOne: vi.fn(async (_o: string, recordId: string) => ({ id: recordId, name: `Quote ${recordId}`, summary: 'First', status: 'draft', ...recordVersion() })),
       update: vi.fn(async () => ({})),
       delete: vi.fn(async () => ({})),
       getObjectSchema: vi.fn(async (o: string) => objects.find((d) => d.name === o) ?? null),
@@ -3536,8 +3541,169 @@ describe('RecordDetailView.recordEditState-35599', () => {
     fireEvent.change(summaryInput(view.container)!, { target: { value: 'Second' } });
     await act(async () => { fireEvent.click(headerButton('Save')!); });
     await waitFor(() => expect(view.dataSource.update).toHaveBeenCalledTimes(1), { timeout: 5000 });
-    expect(view.dataSource.update.mock.calls[0]).toEqual([PARENT, RECORD_ID, { summary: 'Second' }]);
+    // The record was served without a version, so the update carries none.
+    expect(view.dataSource.update.mock.calls[0]).toEqual([PARENT, RECORD_ID, { summary: 'Second' }, undefined]);
     expect(view.dataSource.batchTransaction).not.toHaveBeenCalled();
+  });
+
+  // objectstack#43692 — the edit state's save carries the versions it read, and
+  // a stale one opens the record form's "Save conflict" dialog (`useOccSave`).
+  describe('a save over a version that moved (objectstack#43692)', () => {
+    const READ = '2026-12-23T08:00:00.000Z';
+    const NEWER = '2026-12-23T08:05:00.000Z';
+    type Op = { object: string; action: string; id?: string; data?: Record<string, unknown>; expectedVersion?: string };
+    /** The client's error for a refused batch: the 409 body, in `details`. */
+    const staleBatch = (index: number) =>
+      Object.assign(new Error('Record was modified by another user'), {
+        code: 'CONCURRENT_UPDATE',
+        status: 409,
+        details: { code: 'CONCURRENT_UPDATE', currentVersion: NEWER, failedOperation: { index } },
+      });
+    const opsOf = (view: ReturnType<typeof renderPage>, call: number) =>
+      view.dataSource.batchTransaction.mock.calls[call][0] as Op[];
+    const versionsOf = (ops: Op[]) => Object.fromEntries(ops.map((o) => [`${o.object}:${o.action}:${o.id ?? 'new'}`, o.expectedVersion]));
+    const conflict = () => screen.findByRole('alertdialog', { name: /Save conflict/ }, { timeout: 5000 });
+    const save = () => act(async () => { fireEvent.click(headerButton('Save')!); });
+    const answer = (dialog: HTMLElement, name: string) =>
+      act(async () => { fireEvent.click(within(dialog).getByRole('button', { name })); });
+
+    it('an unchanged version saves as before: the record and each changed or removed line carry the version read, a new line none', async () => {
+      const view = renderPage(objectsWith(), { versions: { record: READ, line: READ } });
+      await enterEditState(view);
+      editEverything(view.container);
+      await save();
+      await waitFor(() => expect(headerButton('Edit')).not.toBeNull(), { timeout: 5000 });
+      expect(view.dataSource.batchTransaction).toHaveBeenCalledTimes(1);
+      expect(versionsOf(opsOf(view, 0))).toEqual({
+        [`${PARENT}:update:${RECORD_ID}`]: READ,
+        'showcase_line:create:new': undefined,
+        'showcase_line:update:l1': READ,
+        'showcase_line:delete:l2': READ,
+        'showcase_task:update:t1': READ,
+      });
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+    });
+
+    it('a stale record: the dialog opens, Keep editing writes nothing and keeps every edit, and Cancel then reads the record again', async () => {
+      const versions = { record: READ, line: READ };
+      const view = renderPage(objectsWith(), { versions });
+      await enterEditState(view);
+      view.dataSource.batchTransaction.mockRejectedValueOnce(staleBatch(0));
+      editEverything(view.container);
+      await save();
+      await answer(await conflict(), 'Keep editing');
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull(), { timeout: 5000 });
+      expect(view.dataSource.batchTransaction).toHaveBeenCalledTimes(1);
+      expect(view.dataSource.update).not.toHaveBeenCalled();
+      // Still in the edit state, with the edits and no refusal text.
+      expect(headerButton('Save')).not.toBeNull();
+      expect(headerButton('Save')!.disabled).toBe(false);
+      expect(view.container.querySelector('[data-record-edit-error]')).toBeNull();
+      const typed = (scope: string) => (Array.from(view.container.querySelectorAll(`${scope} input`)) as HTMLInputElement[]).map((i) => i.value);
+      expect(typed('[data-record-column="details"]')).toContain('Second');
+      expect(typed('[data-body-table-editor="showcase_line.quote"]')).toEqual(expect.arrayContaining(['5', 'Crate']));
+      expect(typed('[data-body-table-editor="showcase_task.quote"]')).toContain('Visit');
+
+      versions.record = NEWER;
+      const reads = view.dataSource.findOne.mock.calls.length;
+      await act(async () => { fireEvent.click(headerButton('Cancel')!); });
+      await waitFor(() => expect(view.dataSource.findOne.mock.calls.length).toBeGreaterThan(reads), { timeout: 5000 });
+      // The next edit starts from what is stored now, so it meets no conflict.
+      await enterEditState(view);
+      fireEvent.change(summaryInput(view.container)!, { target: { value: 'Third' } });
+      await save();
+      await waitFor(() => expect(view.dataSource.batchTransaction).toHaveBeenCalledTimes(2), { timeout: 5000 });
+      expect(versionsOf(opsOf(view, 1))).toEqual({ [`${PARENT}:update:${RECORD_ID}`]: NEWER });
+    });
+
+    it('a stale line: Overwrite sends the batch again with that line on the version the refusal named', async () => {
+      const view = renderPage(objectsWith(), { versions: { record: READ, line: READ } });
+      await enterEditState(view);
+      editEverything(view.container);
+      view.dataSource.batchTransaction.mockImplementationOnce(async (ops: unknown[]) => {
+        throw staleBatch((ops as Op[]).findIndex((o) => o.id === 'l1'));
+      });
+      await save();
+      const dialog = await conflict();
+      expect(view.dataSource.batchTransaction).toHaveBeenCalledTimes(1);
+      await answer(dialog, 'Overwrite');
+      await waitFor(() => expect(headerButton('Edit')).not.toBeNull(), { timeout: 5000 });
+      expect(view.dataSource.batchTransaction).toHaveBeenCalledTimes(2);
+      expect(versionsOf(opsOf(view, 1))).toEqual({ ...versionsOf(opsOf(view, 0)), 'showcase_line:update:l1': NEWER });
+    });
+
+    it('two stale rows: Overwrite asks about the second in turn, and nothing is stored until a batch is accepted whole', async () => {
+      const view = renderPage(objectsWith(), { versions: { record: READ, line: READ } });
+      await enterEditState(view);
+      editEverything(view.container);
+      // A store that answers as `/api/v1/batch` does: every version is judged
+      // before the first write, so a refused batch stores nothing.
+      const stored: Record<string, string> = { [RECORD_ID]: READ, l1: NEWER, l2: READ, t1: NEWER };
+      const written: Op[] = [];
+      view.dataSource.batchTransaction.mockImplementation(async (sent: unknown[]) => {
+        const ops = sent as Op[];
+        const stale = ops.findIndex((o) => o.expectedVersion !== undefined && stored[o.id!] !== o.expectedVersion);
+        if (stale >= 0) throw staleBatch(stale);
+        written.push(...ops);
+        return { results: ops.map(() => ({})) };
+      });
+      await save();
+      await answer(await conflict(), 'Overwrite');
+      await waitFor(() => expect(view.dataSource.batchTransaction).toHaveBeenCalledTimes(2), { timeout: 5000 });
+      const second = await conflict();
+      expect(written).toEqual([]);
+      await answer(second, 'Overwrite');
+      await waitFor(() => expect(headerButton('Edit')).not.toBeNull(), { timeout: 5000 });
+      expect(view.dataSource.batchTransaction).toHaveBeenCalledTimes(3);
+      // Every edit is written once, by the one accepted batch.
+      expect(written).toHaveLength(5);
+      expect(versionsOf(written)).toMatchObject({
+        [`${PARENT}:update:${RECORD_ID}`]: READ,
+        'showcase_line:update:l1': NEWER,
+        'showcase_line:delete:l2': READ,
+        'showcase_task:update:t1': NEWER,
+      });
+      expect(view.dataSource.update).not.toHaveBeenCalled();
+      expect(view.dataSource.delete).not.toHaveBeenCalled();
+    });
+
+    it('the record alone (its tables cannot be saved with it): the update carries the version read, and a stale one asks', async () => {
+      const view = renderPage(
+        objectsWith({ lineEnable: { apiMethods: ['get', 'list', 'create', 'update', 'delete'] } }),
+        { versions: { record: READ, line: READ } },
+      );
+      await waitFor(() => expect(headerButton('Edit')).not.toBeNull(), { timeout: 5000 });
+      await waitFor(() => expect(view.container.querySelector('[data-record-column="details"]')?.textContent).toContain('Tasks'), { timeout: 5000 });
+      fireEvent.click(headerButton('Edit')!);
+      await waitFor(() => expect(summaryInput(view.container)).not.toBeNull(), { timeout: 5000 });
+      fireEvent.change(summaryInput(view.container)!, { target: { value: 'Second' } });
+      view.dataSource.update.mockRejectedValueOnce(
+        Object.assign(new Error('Record was modified by another user'), { code: 'CONCURRENT_UPDATE', currentVersion: NEWER }),
+      );
+      await save();
+      const dialog = await conflict();
+      expect(view.dataSource.update.mock.calls).toEqual([[PARENT, RECORD_ID, { summary: 'Second' }, { ifMatch: READ }]]);
+      await answer(dialog, 'Overwrite');
+      await waitFor(() => expect(view.dataSource.update).toHaveBeenCalledTimes(2), { timeout: 5000 });
+      expect(view.dataSource.update.mock.calls[1]).toEqual([PARENT, RECORD_ID, { summary: 'Second' }, { ifMatch: NEWER }]);
+      expect(view.dataSource.batchTransaction).not.toHaveBeenCalled();
+    });
+
+    it('the page reading the record again after a field was changed does not move the version the save sends', async () => {
+      const versions = { record: READ, line: READ };
+      const view = renderPage(objectsWith(), { versions });
+      await enterEditState(view);
+      fireEvent.change(summaryInput(view.container)!, { target: { value: 'Second' } });
+      versions.record = NEWER;
+      const reads = view.dataSource.findOne.mock.calls.length;
+      await act(async () => {
+        window.dispatchEvent(new CustomEvent('objectui:record-changed', { detail: { objectName: PARENT, recordId: RECORD_ID } }));
+      });
+      await waitFor(() => expect(view.dataSource.findOne.mock.calls.length).toBeGreaterThan(reads), { timeout: 5000 });
+      await save();
+      await waitFor(() => expect(view.dataSource.batchTransaction).toHaveBeenCalledTimes(1), { timeout: 5000 });
+      expect(versionsOf(opsOf(view, 0))).toEqual({ [`${PARENT}:update:${RECORD_ID}`]: READ });
+    });
   });
 
   it('ruling A client half: a locked record\'s body table draws no New; the same page unlocked does (CONTROL)', async () => {
@@ -3888,12 +4054,12 @@ describe('RecordDetailView.paletteEdit-36286', () => {
     ...extra,
   });
 
-  /** What the ⌘K palette reads: the commands the page publishes. */
-  let published: readonly PublishedPageCommand[] = [];
+  /** What the ⌘K palette reads: the entries the page's header reports (objectstack#43809). */
+  let published: ReturnType<typeof usePalettePageActions> = [];
   function CommandsProbe() {
-    const commands = usePageCommands();
+    const actions = usePalettePageActions(true);
     React.useEffect(() => {
-      published = commands;
+      published = actions;
     });
     return null;
   }
@@ -3948,7 +4114,7 @@ describe('RecordDetailView.paletteEdit-36286', () => {
       { timeout: 5000 },
     );
   }
-  const editCommand = () => published.find((command) => command.id === 'edit-record');
+  const editCommand = () => published.find((action) => action.key === 'sys_edit');
 
   beforeAll(() => {
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 });
@@ -4004,7 +4170,7 @@ describe('RecordDetailView.paletteEdit-36286', () => {
     await waitFor(() => expect(ds.findOne).toHaveBeenCalled());
     await waitFor(() => expect(screen.getAllByText('Wayne deal').length).toBeGreaterThan(0), { timeout: 5000 });
     await act(async () => {});
-    expect(editCommand()).toBeUndefined();
+    expect(published).toEqual([]);
   });
 });
 

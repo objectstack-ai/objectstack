@@ -73,12 +73,12 @@ vi.mock('../../hooks/useCanAuthorMetadata', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   useCanAuthorMetadata: () => true,
 }));
-vi.mock('./packages-io.js', async (importOriginal) => ({
+vi.mock('./packageSummaryRead.js', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  fetchListedPackageManifests: vi.fn(
+  fetchListedPackageSummaries: vi.fn(
     async () => new Map([[PKG, { id: PKG, name: 'Showcase customizations', writable: true, manifest: {} }]]),
   ),
-  fetchPackages: async () => [{ id: PKG, name: 'Showcase customizations', writable: true, namespace: 'showcase' }],
+  fetchPackageSummaries: async () => [{ id: PKG, name: 'Showcase customizations', writable: true, namespace: 'showcase' }],
 }));
 
 import { StudioMetadataArea, areaRouteType } from './StudioMetadataArea';

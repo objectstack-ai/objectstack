@@ -5,7 +5,7 @@
  * `_sync_` column in any write except the pull's is refused by name, whatever
  * the caller's context."
  *
- * The five provenance columns (`SYNC_PROVENANCE_COLUMNS`,
+ * The six provenance columns (`SYNC_PROVENANCE_COLUMNS`,
  * `@objectstack/spec/data`) are injected on a `managedBy: 'synced'` object.
  * A member cannot write such an object at all (the engine write guard refuses
  * every generic write on the bucket), but a system-context write can: a

@@ -32,6 +32,7 @@ import {
   type SetAdjustment,
 } from './permissionSetAdjustment.js';
 import type { AdjustmentChange, AdjustmentHolders } from './permissionSetAdjustmentWrites.js';
+import { useOneOrganization } from './organizationScope.js';
 import type { SetDefinition } from './permissionSetsModel.js';
 import { PermissionSetsContext, positionLabel, useObjectLabels, usePermissionSetsContext } from './permissionSetsUi.js';
 
@@ -335,6 +336,8 @@ export function RestoreAllDialog({
   onClose: () => void;
 }): React.ReactElement {
   const { c } = usePermissionSetsCopy();
+  // The people counted are the active organization's (objectstack#43764).
+  const oneOrganization = useOneOrganization();
   const words = useCellWords();
   const impactLabels = useImpactLabels();
   const cells = adjustedCellsOf(adjustment);
@@ -345,7 +348,7 @@ export function RestoreAllDialog({
       title={c('adj.restoreAll.title', { label })}
       body={
         c('adj.restoreAll.body', { n: cells.length, cells: listed }) +
-        (people === null ? c('adj.restoreAll.peopleNoCount') : c('adj.restoreAll.people', { people }))
+        (people === null ? c('adj.restoreAll.peopleNoCount') : c(oneOrganization ? 'adj.restoreAll.people' : 'adj.restoreAll.peopleHere', { people }))
       }
       confirm={c('adj.restoreAll.confirm')}
       impactChange={impactChange}
@@ -405,6 +408,8 @@ export function SaveAdjustmentDialog({
 }): React.ReactElement {
   const { c } = usePermissionSetsCopy();
   const { data } = usePermissionSetsContext();
+  // The people counted, external members too, are the active organization's (objectstack#43764).
+  const oneOrganization = useOneOrganization();
   const words = useCellWords();
   const [note, setNote] = React.useState('');
   const widens = check.widened.length > 0;
@@ -414,7 +419,7 @@ export function SaveAdjustmentDialog({
       ? c('adj.save.unused')
       : people === null
         ? c('adj.save.usedNoCount', { positions: usedBy.length, names })
-        : c('adj.save.used', { positions: usedBy.length, names, people });
+        : c(oneOrganization ? 'adj.save.used' : 'adj.save.usedHere', { positions: usedBy.length, names, people });
   const external = check.holders?.externalMembers?.held ? check.holders.externalMembers.positions : null;
   const delegated = check.holders?.delegatedAdmins.assignable === true;
   // This save turns on the capability whose holder counts as an administrator.
@@ -474,7 +479,7 @@ export function SaveAdjustmentDialog({
         >
           {c('adj.save.external', {
             positions: external
-              .map((p) => c('adj.save.externalPosition', { position: positionLabel(data.positionsByName, p.position), people: p.people }))
+              .map((p) => c(oneOrganization ? 'adj.save.externalPosition' : 'adj.save.externalPositionHere', { position: positionLabel(data.positionsByName, p.position), people: p.people }))
               .join(c('adj.listSep')),
           })}
         </p>

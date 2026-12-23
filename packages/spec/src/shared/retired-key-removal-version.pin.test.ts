@@ -92,6 +92,7 @@ import {
   GetRecordConfigSchema,
   MapConfigSchema,
 } from '../automation/builtin-node-config.zod';
+import { ScreenFieldConfigSchema } from '../automation/builtin-node-config.zod';
 import { NotifyConfigSchema } from '../automation/io-node-config.zod';
 import { ScriptConfigSchema, SubflowConfigSchema } from '../automation/schemaless-node-config.zod';
 import { AdminScopeSchema, PermissionSetSchema } from '../security/permission.zod';
@@ -431,6 +432,10 @@ const JOIN: Readonly<Record<string, readonly Renderer[]>> = {
       () => FieldSchema.safeParse({ type: 'master_detail', reference: 'order', relatedList: true }),
       'relatedList',
     ),
+  ],
+  // #43580: a screen field's `type` outside the closed set, refused by the enum's own error map.
+  'screen-field-type-outside-set-removed': [
+    refusal("a screen field's type 'rating'", () => ScreenFieldConfigSchema.safeParse({ name: 'score', type: 'rating' }), 'type'),
   ],
   // The two surfaces that save a parent total (`record:line_items`, the master-detail form's
   // detail entry): `totalField` with no `amountField` is refused at `totalField`.

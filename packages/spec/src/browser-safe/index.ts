@@ -78,6 +78,7 @@ export { APPROVER_VALUE_SOURCES } from '../automation/approver-value-sources';
 export { flowDecisionEdgeBranch, isFlowTechnicalNodeType, type FlowDecisionEdgeBranch } from '../automation/flow-altitude';
 export { flowScreenFieldOptionKey } from '../automation/flow-screen-option-key';
 export { recordChangeTriggerHookEvents } from '../automation/record-change-trigger-events';
+export { SCREEN_FIELD_TYPES, SCREEN_FIELD_TYPE_SYNONYMS } from '../automation/screen-field-types';
 export { SCREEN_FIELD_RECORD_LINK_TYPE } from '../automation/screen-field-record-link-type';
 
 // ── data ────────────────────────────────────────────────────────────────────
