@@ -38,6 +38,9 @@ import { render, cleanup, waitFor } from '@testing-library/react';
 import { I18nProvider } from '@object-ui/i18n';
 import { AdapterCtx } from '@object-ui/react';
 
+// The previews load this on demand; loaded here so no case pays for it inside its timeout.
+import '@objectstack/formula/eval-permissions';
+
 import { t, tFormat, translateMetadataType } from '../i18n';
 import { AppPreview } from './AppPreview';
 import { BookPreview } from './BookPreview';
