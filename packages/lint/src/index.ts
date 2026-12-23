@@ -495,6 +495,7 @@ export {
   validateSecurityRoleWord,
   SECURITY_OWD_UNSET,
   SECURITY_OWD_ALIAS,
+  SECURITY_PRIVATE_NO_READABLE_OWNER,
   SECURITY_WILDCARD_VAMA,
   SECURITY_MODIFY_ALL_DELETE_WITHHELD,
   SECURITY_ANCHOR_HIGH_PRIVILEGE,
@@ -1401,6 +1402,8 @@ export {
   FLOW_APPROVAL_RESTORE_CANNOT_ACT,
   FLOW_APPROVAL_RESTORE_REJECT_REAPPROVES,
 } from './lint-flow-approval-restore.js';
+// A screen field whose option values its `type` refuses on resume, reported by `lintFlowPatterns`.
+export { FLOW_SCREEN_OPTION_TYPE_MISMATCH } from './lint-flow-screen-options.js';
 
 // A credential typed as a literal into a served flow position — the advisory,
 // its rule id, and the ONE predicate it asks (the name lists live in that

@@ -19,6 +19,8 @@ RNG = np.random.default_rng(11)
 # One bar each, as MIDI notes: Am9, Fmaj9, Cadd9, Gadd9.
 CHORDS = [(45, 57, 60, 64, 67, 71), (41, 57, 60, 64, 65, 67), (48, 55, 60, 62, 64, 67), (43, 55, 59, 62, 67, 69)]
 
+FLIP = (71, 74, 78, 83)
+
 
 def hz(note):
     return 440.0 * 2 ** ((note - 69) / 12)
@@ -146,10 +148,11 @@ def score(mix, tl):
     scenes = tl['scenes']
     drums_in, drums_out = scenes[1]['start'], scenes[-1]['start']
     lifted = scenes[len(scenes) // 2]['start']  # the second half gets the full arpeggio
+    chords = (tl.get('music') or {}).get('chords', CHORDS)
     k, c, h_short, h_long = kick(), clap(), hat(70), hat(26)
     for b in range(int(np.ceil(tl['total'] / bar))):
         t0 = b * bar
-        root, *notes = CHORDS[b % 4]
+        root, *notes = chords[b % len(chords)]
         for i, n in enumerate(notes):
             mix.add('pad', pad(n, bar), t0, 0.09, (-0.7, 0.6, -0.3, 0.4, 0.0)[i])
         for s in range(16):
@@ -192,6 +195,23 @@ def effects(mix, tl):
             mix.add('fx', click(), s['start'] + c * s['dur'], 0.30)
         for x in s.get('lifts', []):
             mix.add('fx', lift(), s['start'] + x['from'] * s['dur'] + 0.05, 0.055, 0.2)
+        for item in (s, *s.get('panels', [])):
+            for n, (f, name) in enumerate(item.get('states', [])[1:]):
+                t = s['start'] + f * s['dur']
+                if item.get('turn'):  # each turn of the screen is a step higher
+                    mix.add('fx', pluck(FLIP[n % len(FLIP)], 1.2), t, 0.30, -0.2)
+                    mix.add('fx', sweep(0.4, False), t - 0.18, 0.09)
+                elif 'size' in tl['shots'][name]:  # a card prints a line
+                    mix.add('fx', click(), t, 0.10, -0.4)
+        for th in s.get('threads', []):
+            for n in range(5):
+                mix.add('fx', pluck(FLIP[n % len(FLIP)] + 12, 0.3), s['start'] + th['at'] * s['dur'] + 0.09 * n, 0.07, -0.6 + 0.3 * n)
+        if 'mood' in s:
+            mix.add('fx', impact(), s['start'] + s['mood']['at'] * s['dur'], 0.8)
+        for item in s['titles']:
+            if isinstance(item.get('at'), list):  # words that land one by one, each on a note of its own
+                for n, at in enumerate(item['at']):
+                    mix.add('fx', pluck(FLIP[n % len(FLIP)], 1.6) + 0.5 * pluck(FLIP[n % len(FLIP)] - 12, 1.6), s['start'] + at, 0.26)
 
 
 def main():
@@ -224,6 +244,14 @@ def main():
         d = int(n * beat * 0.75)
         echo[n % 2, d:] += arp[:, :-d].mean(0) * g
     music = room(mix.get('pad') * pump + (arp + echo) * (0.4 + 0.6 * pump), 2.4, 0.35) + mix.get('bass') * pump + mix.get('drums')
+
+    # While a scene's mood holds, the band stops and only a low note is left.
+    for s in tl['scenes']:
+        if 'mood' in s:
+            a, b = [s['start'] + s['mood'][k] * s['dur'] for k in ('at', 'until')]
+            t = np.arange(mix.n) / SR
+            held = np.clip((t - a) / 0.03, 0, 1) * np.clip((b - t) / 0.05, 0, 1)
+            music = music * (1 - held) + 0.5 * held * (np.sin(2 * np.pi * hz(40) * t) + 0.4 * np.sin(2 * np.pi * hz(28) * t))
 
     # The score steps back while someone speaks.
     block = SR // 100

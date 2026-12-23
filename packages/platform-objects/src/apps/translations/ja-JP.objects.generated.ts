@@ -3617,6 +3617,92 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       }
     }
   },
+  sys_identity_email: {
+    label: "アカウントメール",
+    pluralLabel: "アカウントメール",
+    description: "送信アカウントメールのログ。組織ではなく個人に関する、確認、パスワードリセット、サインインのメール",
+    fields: {
+      id: {
+        label: "メール ID"
+      },
+      message_id: {
+        label: "Message-ID",
+        help: "トランスポートが割り当てる RFC-5322 Message-ID"
+      },
+      from_address: {
+        label: "送信元"
+      },
+      to_addresses: {
+        label: "宛先",
+        help: "カンマ区切りの受信者アドレス"
+      },
+      cc_addresses: {
+        label: "Cc"
+      },
+      bcc_addresses: {
+        label: "Bcc"
+      },
+      reply_to: {
+        label: "返信先"
+      },
+      subject: {
+        label: "件名"
+      },
+      body_text: {
+        label: "本文（テキスト）"
+      },
+      body_html: {
+        label: "本文（HTML）"
+      },
+      headers_json: {
+        label: "ヘッダー（JSON）",
+        help: "メッセージの送信時に指定されたカスタムヘッダーを、name → value の JSON オブジェクトとして保持します。両方の配信モードで書き込まれます（配信の入力であると同時に監査証跡でもあるため）。この列が存在する前に書き込まれた行には値がなく、「カスタムヘッダーなし」として読み戻されます。"
+      },
+      attachments_json: {
+        label: "添付ファイル（JSON）",
+        help: "添付ファイルの JSON 配列で、要素は { filename, contentType?, size, hash, cid?, contentForm, inline?, storageKey?, contentReclaimedAt? } の形をとります。plugin-email の予算（SYS_EMAIL_ATTACHMENT_LIMIT_BYTES、合計生サイズ 256 KiB —— 最悪でも base64 で約 350 KB）以内の内容は base64 で `inline` に格納され、それを超える内容は file-storage ケイパビリティに置かれて要素は代わりに `storageKey` を持つため、いずれの場合も行のサイズは有界に保たれます。filename/contentType/size/hash は**恒久的な**監査証跡です。行外の内容は配信用の成果物であり、行が終端状態に達してから猶予期間を過ぎると削除され、その時点で `storageKey` は `contentReclaimedAt` に置き換わります。"
+      },
+      status: {
+        label: "ステータス",
+        help: "ライフサイクル状態 — 送信が要求された時点で、最初の配信試行の前にキューに入ります",
+        options: {
+          queued: "キュー済み",
+          sent: "送信済み",
+          logged: "ログのみ（未配信）",
+          failed: "失敗"
+        }
+      },
+      error: {
+        label: "エラー",
+        help: "status=failed 時のトランスポートエラーメッセージ"
+      },
+      attempt_count: {
+        label: "試行回数",
+        help: "サービスが実行した配信試行回数"
+      },
+      sent_at: {
+        label: "送信日時",
+        help: "ステータスが \"sent\" に遷移したときに設定されます"
+      },
+      related_object: {
+        label: "関連オブジェクト",
+        help: "関連レコードのオブジェクト名（例: lead、opportunity）"
+      },
+      related_id: {
+        label: "関連レコード",
+        help: "related_object 内のレコード ID"
+      },
+      sent_by: {
+        label: "送信者"
+      },
+      created_at: {
+        label: "作成日時"
+      },
+      updated_at: {
+        label: "更新日時"
+      }
+    }
+  },
   sys_email_template: {
     label: "メールテンプレート",
     pluralLabel: "メールテンプレート",
@@ -4656,6 +4742,149 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       updated_at: {
         label: "更新日時"
+      }
+    }
+  },
+  sys_migration_journal: {
+    label: "マイグレーションジャーナルのエントリ",
+    pluralLabel: "マイグレーションジャーナル",
+    description: "マイグレーション実行の追記専用の記録。どのチャンクがコミットされ、どれが補償され、中断された実行がどこで止まったかを示します。",
+    fields: {
+      id: {
+        label: "ID"
+      },
+      run_id: {
+        label: "実行 ID",
+        help: "1 つの計画の 1 回の実行を識別します。各行は (run_id, seq) で一意です。"
+      },
+      seq: {
+        label: "連番",
+        help: "実行ごとに 0 から増える連番。順序はこの値で決まります。created_at は時計の精度が粗いと同じ値になることがあり、ずれることもあるため、復旧時の並べ替えには使いません。"
+      },
+      kind: {
+        label: "種類",
+        help: "イベントの種類。@objectstack/spec/system の MIGRATION_JOURNAL_KINDS を参照してください。",
+        options: {
+          run_started: "実行開始",
+          chunk_started: "チャンク開始",
+          chunk_done: "チャンク完了",
+          compensated: "補償済み",
+          run_done: "実行完了",
+          run_failed: "実行失敗"
+        }
+      },
+      migration_id: {
+        label: "マイグレーション ID",
+        help: "この実行が属する名前付きマイグレーション（ある場合）。sys_migration.id に対応します。"
+      },
+      plan_hash: {
+        label: "計画ハッシュ",
+        help: "「実行開始」の場合: 計画の構造のハッシュ。計画ハッシュが異なる再開は拒否されます。変更した計画を古いジャーナルで再開すると、ジャーナルに記録のないチャンク境界が適用されてしまうためです。"
+      },
+      chunk_index: {
+        label: "チャンク番号",
+        help: "「チャンク開始」「チャンク完了」「補償済み」の場合: 実行全体を通したチャンクの番号。"
+      },
+      attempt: {
+        label: "試行回数",
+        help: "このイベントを発生させた試行の回数。1 より大きい場合は、前回の結果が不明で、書き込み直す前に自然キーで再確認するようコールバックに求めたことを示します。"
+      },
+      detail: {
+        label: "詳細（JSON）",
+        help: "JSON の内容。「実行開始」ではチャンク計画、「実行失敗」または補償の失敗ではエラーです。"
+      },
+      created_at: {
+        label: "作成日時",
+        help: "記録を人が読むための実時刻。順序はこの値ではなく seq で決まります。"
+      }
+    },
+    _views: {
+      recent: {
+        label: "最近"
+      }
+    }
+  },
+  sys_metadata_activation: {
+    label: "メタデータの有効化状態",
+    pluralLabel: "メタデータの有効化状態",
+    description: "メタデータ項目の有効化台帳。有効状態を既定から変更した項目ごとに 1 行あります。行がない場合は既定、つまり有効です。パッケージに含まれる項目と、このシステムで作成した役職や権限セットの両方をここに記録します。",
+    fields: {
+      id: {
+        label: "ID"
+      },
+      metadata_type: {
+        label: "メタデータタイプ",
+        help: "項目の登録タイプ（'flow'、'action'、'position'、'permission'、'sharing_rule'、'webhook'、'queue'、'assignment_rule'、'agent'）。"
+      },
+      name: {
+        label: "名前",
+        help: "項目のマシン名。"
+      },
+      package_id: {
+        label: "パッケージ",
+        help: "項目を提供するパッケージ。空の場合は提供するパッケージがなく、このシステムで作成した項目です。"
+      },
+      active: {
+        label: "有効",
+        help: "このスコープで項目が有効かどうか。"
+      }
+    }
+  },
+  sys_trusted_key: {
+    label: "信頼済みキー",
+    pluralLabel: "信頼済みキー",
+    description: "この環境がプラグイン成果物の署名を受け入れる発行者の公開鍵。公開鍵だけを保存し、`os plugin trust` が書き込みます。",
+    fields: {
+      id: {
+        label: "ID"
+      },
+      key_id: {
+        label: "キー ID",
+        help: "署名が示すキー ID（`ed25519:KEYID:SIG`、`os plugin sign --key-id` で設定）。環境内で一意で、失効した行も含めて再利用されません。"
+      },
+      public_key: {
+        label: "公開鍵",
+        help: "Ed25519 公開鍵（SPKI PEM 形式）。秘密鍵が入ることはありません。"
+      },
+      fingerprint: {
+        label: "フィンガープリント",
+        help: "キーの SPKI DER バイト列の sha256。`sha256:` に続く 64 桁の小文字の 16 進数です。"
+      },
+      source: {
+        label: "ソース",
+        help: "キーの取得元。`local` はこのホストで `os plugin trust add` により追加したキーです。`platform` と `cloud` はマーケットプレイスの署名チェーンからキャッシュするキー用の予約値で、まだどこからも書き込まれません。",
+        options: {
+          local: "ローカル",
+          platform: "プラットフォーム",
+          cloud: "クラウド"
+        }
+      },
+      status: {
+        label: "ステータス",
+        help: "有効（`active`）なキーはプラグインの署名を検証します。失効済み（`revoked`）のキーは名指しで拒否され、再び有効になることはありません。",
+        options: {
+          active: "有効",
+          revoked: "失効済み"
+        }
+      },
+      added_by: {
+        label: "追加者",
+        help: "キーを追加した人。`local` キーの場合は、`os plugin trust add` を実行した OS アカウントです。"
+      },
+      added_at: {
+        label: "追加日時",
+        help: "この環境にキーを追加した日時。"
+      },
+      created_at: {
+        label: "作成日時"
+      },
+      updated_at: {
+        label: "更新日時"
+      }
+    },
+    _views: {
+      all: {
+        label: "すべての信頼済みキー"
       }
     }
   },

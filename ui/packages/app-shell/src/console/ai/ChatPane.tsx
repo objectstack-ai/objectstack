@@ -698,11 +698,21 @@ export function ChatPane({
   // replayed once the id lands, so the magic-moment first message reliably
   // reaches `…/chat` instead of being dropped. See useDeferredFirstSend.
   const [heldFirstMessage, setHeldFirstMessage] = useState<PendingFirstMessage | null>(null);
+  // objectstack#44010 — the words of the replayed first message, until another
+  // send of the person's follows it: this pane's composer never saw them.
+  const [replayedText, setReplayedText] = useState<string | undefined>(undefined);
+  const sendFromPane = useCallback(
+    (content: string, files?: File[]) => {
+      setReplayedText(undefined);
+      doSend(content, files);
+    },
+    [doSend],
+  );
   const handleSend = useDeferredFirstSend({
     chatApi,
     conversationId,
     pendingRef: pendingFirstMessageRef,
-    doSend,
+    doSend: sendFromPane,
     pendingSignal,
     // #2450 — this pane's agent surface; a stash targeted at another surface
     // is held, never consumed here.
@@ -710,7 +720,11 @@ export function ChatPane({
     ensureConversation,
     onHeldChange: setHeldFirstMessage,
     createError: conversationCreateError,
+    onReplay: setReplayedText,
   });
+  // A refused first message leaves the thread with no answer in it. Once one
+  // is there, the message was delivered, and a later refusal is not about it.
+  const refusedReplay = runtimeMessages.some((m) => m.role === 'assistant') ? undefined : replayedText;
   // objectstack#33420 — the thread as drawn: a first message waiting on the
   // conversation's create shows at once, as the user's bubble with the
   // assistant's thinking dots under it, the way a sent message looks before
@@ -1048,7 +1062,9 @@ export function ChatPane({
         // held first message: a second send made during the wait joined it, and
         // the composer only knows the part it last submitted. Read in the
         // render the error arrives in, before the held message is dropped.
-        unsentText={conversationCreateError ? heldFirstMessage?.content : undefined}
+        // objectstack#44010 — likewise a first message replayed into this pane
+        // and refused by the chat endpoint, e.g. for the AI limit.
+        unsentText={conversationCreateError ? heldFirstMessage?.content : refusedReplay}
         enableMarkdown
         onToolApprove={hitl.decide}
         toolDecisions={hitl.decisions}

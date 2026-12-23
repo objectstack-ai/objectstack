@@ -237,7 +237,7 @@ org / user / transaction. Methods:
 
 | Method | Capability | Call |
 |:-|:-|:-|
-| `find(opts)` | `api.read` | `find({ where: { … }, fields, sort, limit })` → array |
+| `find(opts)` | `api.read` | `find({ where: { … }, fields, orderBy, limit })` → array |
 | `findOne(opts)` | `api.read` | `findOne({ where: { id } })` → record \| `null` — needs a predicate or an `orderBy`, see below |
 | `count(opts)` | `api.read` | `count({ where: { … } })` → number |
 | `insert(data)` | `api.write` | `insert({ … })` |
@@ -292,7 +292,7 @@ exactly seven:
 | Token | Unlocks |
 |:-|:-|
 | `api.read` | `ctx.api.object(n).find` / `findOne` / `count` / `aggregate`; also `ctx.title('<lookup field>')`. |
-| `api.write` | `ctx.api.object(n).insert` / `update` / `updateById(id, patch)` / `delete` / `updateMany` / `deleteMany` / `upsert` |
+| `api.write` | `ctx.api.object(n).insert` / `update` / `updateById(id, patch)` / `delete`; bulk via `multi: true`, above |
 | `api.transaction` | `ctx.api.transaction(async () => { … })` — runs the callback's `ctx.api` ops in **one transaction on the default datasource**: commit on return, rollback on throw. A write in it to an object on another datasource is refused before it runs (`400 ERR_CROSS_DATASOURCE_TRANSACTION_WRITE`), except an append-only ledger (`lifecycle.class` `audit` / `telemetry` / `event`), written outside the unit and surviving its rollback. Inside a unit already open (the hook's write's, a caller's, or one an action body opened with `ctx.api.transaction`) it **joins** that unit: its return is no commit and its throw no rollback; the outer unit commits or rolls back all of it, so a throw the body catches keeps the callback's writes. Hooks of a write made inside a body's transaction run in that unit, and their `ctx.api` writes and own `ctx.api.transaction` join it. One level per body: a nested call is refused ("nested ctx.api.transaction is not supported"). On PostgreSQL and a MongoDB replica set a failed statement aborts the whole unit, even when caught. A driver with no transactions runs the callback with none and no warning: each write is stored as made, and a throw undoes none. Pair it with `api.write`. |
 | `crypto.uuid` | `ctx.crypto.randomUUID()` |
 | `log` | `ctx.log.debug` / `info` / `warn` / `error(msg, data?)` |
@@ -485,28 +485,25 @@ const orgOf = (ctx: HookContext) => ctx.user?.organizationId ?? ctx.session?.org
 // beforeInsert, afterInsert
 {
   name: 'Acme Corp',
-  industry: 'Technology',
-  ...
 }
 // beforeUpdate, afterUpdate
 {
   id: '123',
   status: 'active',
-  updated_at: '2026-04-13T10:00:00Z',
 }
 // beforeDelete, afterDelete
 {
   id: '123',
 }
-// beforeFind, afterFind
+// beforeFind, afterFind (`handler`; a `body`: `options.where` only)
 {
-  query: {
-    filter: { status: 'active' },
-    sort: [{ field: 'created_at', order: 'desc' }],
+  ast: { // QueryAST
+    object: 'account',
+    where: { status: 'active' },
+    orderBy: [{ field: 'created_at', order: 'desc' }],
     limit: 50,
-    offset: 0,
   },
-  options: { includeCount: true },
+  options: { ... }, // what the caller passed
 }
 ```
 

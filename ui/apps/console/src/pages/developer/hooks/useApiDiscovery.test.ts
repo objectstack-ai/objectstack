@@ -25,7 +25,7 @@
  * `isServiceUsable` (`@object-ui/react`) is NOT stubbed here — it is the
  * contract under test on the "hidden" cases, and a transcription of it would
  * be free to agree with itself. Only `fetch` is stubbed. No adapter provider
- * is mounted, so `useAdapter()` returns `null` by design and the metadata /
+ * is mounted (the example-body block at the end mounts its own), so `useAdapter()` returns `null` by design and the metadata /
  * data / schema endpoint families stay empty — that isolates these assertions
  * to the service-gated path without mocking any module.
  *
@@ -35,8 +35,10 @@
  * quiet.
  */
 
+import { createElement, type ReactNode } from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { renderHook, waitFor } from '@testing-library/react';
+import { AdapterCtx } from '@object-ui/react';
 import { CoreServiceName } from '@objectstack/spec/system';
 
 import {
@@ -236,5 +238,80 @@ describe('SERVICE_ENDPOINT_CATALOG keys are canonical service-slot names', () =>
         + 'and their groups will never render on any host — key them by the canonical slot name, '
         + 'or retire the entry',
     ).toEqual([]);
+  });
+});
+
+/**
+ * objectstack#42846 — the example bodies of an object's create and update
+ * endpoints name the object's own fields. Both used to say `name` for every
+ * object, so on most of them the example was refused as it stood.
+ */
+describe('useApiDiscovery — the example bodies of an object (objectstack#42846)', () => {
+  async function bodiesFor(object: Record<string, unknown>) {
+    stubDiscovery({});
+    const client = { meta: { getTypes: async () => ['object'], getItems: async () => ({ items: [object] }) } };
+    const adapter = { getClient: () => client } as never;
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(AdapterCtx.Provider, { value: adapter }, children);
+    const { result } = renderHook(() => useApiDiscovery(), { wrapper });
+    const path = `/api/v1/data/${String(object.name)}`;
+    await waitFor(() => expect(result.current.groups.some(g => g.key === `Data: ${String(object.name)}`)).toBe(true));
+    const endpoints = result.current.groups.flatMap(g => g.endpoints);
+    return {
+      create: endpoints.find(e => e.method === 'POST' && e.path === path)?.bodyTemplate,
+      update: endpoints.find(e => e.method === 'PATCH' && e.path === `${path}/:id`)?.bodyTemplate,
+    };
+  }
+
+  it('holds the required fields first, then optional ones, each with a value of its type', async () => {
+    expect(
+      await bodiesFor({
+        name: 'task',
+        fields: {
+          notes: { type: 'textarea' },
+          title: { type: 'text', required: true },
+          project: { type: 'lookup', reference: 'project', required: true },
+          status: { type: 'select', required: true, options: [{ value: 'todo', label: 'To Do' }, { value: 'done', label: 'Done' }] },
+        },
+      }),
+    ).toEqual({
+      create: { title: 'example', project: '<id of a project record>', status: 'todo', notes: 'example' },
+      update: { title: 'updated' },
+    });
+  });
+
+  it('leaves out read-only, computed, hidden and system fields, required ones too', async () => {
+    expect(
+      await bodiesFor({
+        name: 'invoice',
+        fields: {
+          number: { type: 'autonumber', required: true },
+          total: { type: 'formula', returnType: 'currency' },
+          paid_total: { type: 'summary' },
+          approved_at: { type: 'datetime', readonly: true, required: true },
+          internal_code: { type: 'text', hidden: true },
+          organization_id: { type: 'text', system: true, required: true },
+          tax_rate: { type: 'number', min: 5, max: 9 },
+        },
+      }),
+    ).toEqual({ create: { tax_rate: 5 }, update: { tax_rate: 5 } });
+  });
+
+  it('an optional field with no ready value stays out; a required one shows a slot to fill', async () => {
+    expect(
+      await bodiesFor({
+        name: 'asset',
+        fields: {
+          owner: { type: 'user' },
+          photo: { type: 'image' },
+          location: { type: 'address', required: true },
+          tags: { type: 'multiselect', options: ['a', 'b'] },
+        },
+      }),
+    ).toEqual({ create: { location: '<location>', tags: ['a'] }, update: { tags: ['a'] } });
+  });
+
+  it('is empty for an object served without its fields', async () => {
+    expect(await bodiesFor({ name: 'bare' })).toEqual({ create: {}, update: {} });
   });
 });
