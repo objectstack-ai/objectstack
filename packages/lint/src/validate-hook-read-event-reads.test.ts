@@ -227,7 +227,7 @@ describe('[#43494] an optional member of the request, read with no guard', () =>
     { ast: { object: 'crm_task' } },
     { ast: { object: 'crm_task' }, options: undefined },
     { ast: { object: 'crm_task' }, options: {} },
-    { ast: { object: 'crm_task', where: { status: 'x' } }, options: { where: { status: 'x' }, search: 'x' } },
+    { ast: { object: 'crm_task', where: { status: 'x' }, offset: 5 }, options: { where: { status: 'x' }, search: 'x' } },
     { ast: { object: 'crm_task', where: {}, limit: 5000, fields: ['id'] }, options: { limit: 5000, search: { query: 'x' } } },
   ];
   /** Does the gate's own CEL engine fault on any of them? */
