@@ -306,8 +306,8 @@ describe('ScreenFieldConfigSchema — the bound pair, help text and lookup targe
     }
   });
 
-  it('requires it on `lookup` ONLY — every other widget hint is untouched', () => {
-    // The requirement reads one member of an open `type` vocabulary. A field
+  it('requires it on `lookup` ONLY — every other type is untouched', () => {
+    // The requirement reads one member of `type`. A field
     // with no `type`, or any other one, still parses with no `reference`.
     for (const type of [undefined, 'text', 'number', 'select']) {
       expect(ScreenFieldConfigSchema.safeParse({ name: 'article', ...(type ? { type } : {}) }).success,
@@ -343,9 +343,8 @@ describe('ScreenFieldConfigSchema — the bound pair, help text and lookup targe
   });
 
   it('refuses a bound that is not a number', () => {
-    // The bound is a closed constraint even though the `type` beside it is an
-    // open widget hint — a string ceiling is the shape that would otherwise
-    // reach the client and compare as text.
+    // A string ceiling is the shape that would otherwise reach the client and
+    // compare as text.
     const r = ScreenFieldConfigSchema.safeParse({ ...BASE, max: '20' });
     expect(r.success).toBe(false);
     expect(r.error?.issues.some((i) => i.code === 'invalid_type')).toBe(true);

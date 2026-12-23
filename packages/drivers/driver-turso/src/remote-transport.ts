@@ -113,7 +113,7 @@ import {
 // path applies (#29888), shared, never copied. This face compiles every hosted
 // environment's reads, and a flat chain of one parent-record gate branch per
 // registered object passed the hosted libSQL server's depth limit of 100.
-import { joinBalancedGroup } from '@objectstack/driver-sql';
+import { joinBalancedGroup, withheldFilterDiagnosticOf } from '@objectstack/driver-sql';
 import { nanoid } from 'nanoid';
 // Server-Timing `db`: every statement this transport sends is one round trip
 // knex never sees, so it is counted here, into the same ambient collector and
@@ -1031,6 +1031,16 @@ export type DeclaredValueShapeResolver = (object: string, field: string) => Valu
 export type JsonColumnResolver = (object: string, field: string) => JsonColumnFieldClass | undefined;
 
 /**
+ * [#43784] Throws when `field` holds a record's key and `value` is a text its
+ * column would round to another key. Injected by TursoDriver and answered by
+ * the local face's own rule (`assertExactKeyText` in `@objectstack/driver-sql`):
+ * the verdict needs the column's type, which the driver reads from the remote
+ * catalog before the filter is compiled. Absent (a transport driven
+ * standalone), every text is compared as it was sent.
+ */
+export type KeyTextAssertion = (object: string, field: string, operator: string, value: unknown, subtree: unknown) => void;
+
+/**
  * [#21226] The caller's tenant scope, as ONE compiled predicate: a SQL
  * fragment and its bind values, which a scoped door ANDs onto its own `WHERE`.
  *
@@ -1148,6 +1158,9 @@ export class RemoteTransport {
    * could say before it was handed the rule.
    */
   private jsonColumn: JsonColumnResolver | null = null;
+
+  /** [#43784] See {@link KeyTextAssertion}. */
+  private keyTextAssertion: KeyTextAssertion | null = null;
 
   /**
    * [#7929] Where the withheld half of a redacted refusal is written.
@@ -1334,6 +1347,22 @@ export class RemoteTransport {
    */
   setJsonColumnResolver(resolver: JsonColumnResolver): void {
     this.jsonColumn = resolver;
+  }
+
+  /** [#43784] Hand this transport the driver's rule for a key text the database would round ({@link KeyTextAssertion}). */
+  setKeyTextAssertion(assertion: KeyTextAssertion): void {
+    this.keyTextAssertion = assertion;
+  }
+
+  /** [#43784] Ask {@link KeyTextAssertion}; the withheld half of its refusal goes to the server log, as every other one does. */
+  private assertKeyText(object: string, field: string, operator: string, value: unknown, subtree: unknown): void {
+    try {
+      this.keyTextAssertion?.(object, field, operator, value, subtree);
+    } catch (err) {
+      const diagnostic = withheldFilterDiagnosticOf(err);
+      if (diagnostic !== null) this.diagnosticSink?.(diagnostic);
+      throw err;
+    }
   }
 
   /**
@@ -3663,6 +3692,8 @@ export class RemoteTransport {
             // local face hands its gate the same map.
             throw this.jsonColumnOperator(key, op, false, jsonClass, value);
           }
+          // [#43784] A key text the column would round is refused, never compared.
+          this.assertKeyText(object, key, op, opValue, refusalNode(opValue, value));
           switch (op) {
             case '$eq':
               // [#6050] `=== null` only. `undefined` used to share this arm and
@@ -3985,6 +4016,8 @@ export class RemoteTransport {
         if (jsonClass !== undefined) {
           throw this.jsonColumnOperator(key, '=', true, jsonClass, refusalNode(value, filters));
         }
+        // [#43784] A key text the column would round is refused, never compared.
+        this.assertKeyText(object, key, '=', value, refusalNode(value, filters));
         clauses.push(`${this.comparisonColumn(object, key, column)} = ?`);
         args.push(bind);
       }

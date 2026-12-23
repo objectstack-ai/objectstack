@@ -253,8 +253,9 @@ describe('ConditionWidget — no `WidgetContext` at all is byte-for-byte unchang
  *    registered resource row, so they reach `conditionScopeForMetadataType`
  *    without ever appearing in `listMetadataResources()`. A type that gains a
  *    registered row leaves this list, and the "every registered metadata
- *    resource has a ruled row" case then holds its verdict (`agent`,
- *    registered for its create form by objectstack#41697).
+ *    resource has a ruled row" case then holds its verdict (`agent`
+ *    and `webhook`, registered for their create forms by objectstack#41697 and
+ *    objectstack#43588).
  */
 const RULED_BEYOND_THE_REGISTRY = [
   'analytics_cube',
@@ -265,7 +266,6 @@ const RULED_BEYOND_THE_REGISTRY = [
   'job',
   'mapping',
   'validation',
-  'webhook',
 ] as const;
 
 describe('the per-type table is exhaustive over the types the editor serves (objectui#8167)', () => {

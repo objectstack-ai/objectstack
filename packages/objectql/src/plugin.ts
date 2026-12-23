@@ -88,6 +88,8 @@ import {
 // cold-boot check (see `refuseEnvironmentHeldSecurityCatalogNames`).
 import { SecurityCatalogNameConflictError, findEnvironmentHeldSecurityCatalogNames } from './registry.js';
 import { StorageFacet } from './registry-storage.js';
+import { BareNamesFacet } from './registry-bare-names.js';
+import { bareNamesHost } from './registry-facet-hosts.js';
 // One name, one package holder for the bare-name types (a picklist, a mapping, a
 // dataset, an API, an object-less action, a function, a flow, a webhook, a
 // connector, an email template, an agent, a skill, a tool) — the cold boot's seal and its one switch
@@ -1141,6 +1143,14 @@ export class ObjectQLPlugin implements Plugin {
         // namespace — judged below, recorded once the artifact has registered.
         const residualHolder = residualNamespacePackageOf(artifact, residualAnswer);
         ql.registry.registeringPicklistArrival(() => ql.registry.restoringOnRefusal(() => {
+          // [ADR-0150 D2, ADR-0130 D4] The stack's own items are judged for a
+          // shared name in the namespace the stack declares: said first, so
+          // every judge of this run reads it, and put back when it is refused.
+          if (residualAnswer?.ownerId !== undefined) {
+            const { namespace } = (artifact as { manifest?: { namespace?: unknown } }).manifest ?? {};
+            BareNamesFacet.recordResidualOwnerNamespace.call(bareNamesHost.of(ql.registry), residualAnswer.ownerId, namespace,
+              (key, capture) => ql.registry.recordRestoreOnRefusal(key, capture));
+          }
           for (const { manifest, source } of entries as Array<{ manifest: any; source?: 'code' | 'marketplace' }>) {
             ql.registerApp(manifest, scope, source ?? options?.source);
             ctx.logger.debug('Manifest registered via manifest service', {
