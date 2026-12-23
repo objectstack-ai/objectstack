@@ -1176,6 +1176,66 @@ describe('#43422 AgentBackgroundPanel — a name two packages hold', () => {
     expect(screen.queryByRole('switch')).toBeNull();
     expect(notice()).toBeNull();
   });
+
+  // #43845 — the bind dialog covers the tab's notice and hides it from a screen reader, so it says it itself.
+  describe('the bind dialog', () => {
+    const ACCOUNTS: AgentAccountOption[] = [{ id: 'usr_ai', name: 'Ticket AI', permissionSetCount: 1, suspended: false }];
+    const inDialog = () => screen.queryByTestId('agent-background-bind-name-shared');
+
+    /** Open the dialog from the unbound tab, and wait for its account list. */
+    async function openDialog(locale?: string) {
+      renderPanel(ready(background({ account: null, switch: { enabled: false }, notRunningReason: 'no_account' })), {
+        listAccounts: async () => ACCOUNTS,
+        locale,
+      });
+      await settled();
+      fireEvent.click(screen.getByTestId('agent-background-bind'));
+      const dialog = await screen.findByTestId('agent-background-bind-dialog');
+      await within(dialog).findAllByRole('radio');
+      return dialog;
+    }
+
+    /** What a screen reader reads as the dialog's description: each id must name an element. */
+    const descriptionOf = (dialog: Element) =>
+      (dialog.getAttribute('aria-describedby') ?? '').split(' ').map((id) => document.getElementById(id)!.textContent);
+
+    const DESCRIPTION = {
+      en: /^In the background, Ticket Summarizer reads/,
+      'zh-CN': /^后台运行时，Ticket Summarizer/,
+    } as const;
+
+    it.each(['en', 'zh-CN'] as const)('%s: says it above the Bind button, and in the dialog’s description', async (locale) => {
+      agentList.list = async () => TWO_HOLDERS;
+      const dialog = await openDialog(locale);
+      const shown = within(dialog).getByTestId('agent-background-bind-name-shared');
+      expect(shown.textContent).toBe(NOTICE[locale]);
+      expect(before(shown, within(dialog).getByTestId('agent-background-bind-confirm'))).toBe(true);
+      expect(descriptionOf(dialog)).toEqual([expect.stringMatching(DESCRIPTION[locale]), NOTICE[locale]]);
+    });
+
+    it.each([
+      ['one package holds the name', async () => ONE_HOLDER],
+      ['the list has not answered', () => new Promise<never>(() => undefined)],
+      ['the list cannot be read', () => Promise.reject(new Error('503'))],
+    ] as Array<[string, () => Promise<unknown[]>]>)('says nothing when %s, and keeps its own description', async (_what, list) => {
+      agentList.list = list;
+      const dialog = await openDialog();
+      expect(inDialog()).toBeNull();
+      expect(descriptionOf(dialog)).toEqual([expect.stringMatching(DESCRIPTION.en)]);
+    });
+
+    it('stays, above the refusal, when the bind is refused', async () => {
+      agentList.list = async () => TWO_HOLDERS;
+      stubPut(422, refusal({ code: 'VALIDATION_ERROR', message: 'suspended', details: { reason: 'account_suspended' } }));
+      const dialog = await openDialog();
+      fireEvent.click(within(dialog).getAllByRole('radio')[0]!);
+      fireEvent.click(within(dialog).getByTestId('agent-background-bind-confirm'));
+      const alert = await within(dialog).findByRole('alert');
+      expect(inDialog()?.textContent).toBe(NOTICE.en);
+      expect(before(inDialog()!, alert)).toBe(true);
+      expect(descriptionOf(dialog)).toContain(NOTICE.en);
+    });
+  });
 });
 
 describe('#43422 useAgentNameShared', () => {
