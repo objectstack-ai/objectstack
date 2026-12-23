@@ -162,8 +162,10 @@ describe('suggestOfferedMappings', () => {
 
   it('reads the field name, and frees the resembling field for the next column', () => {
     const amount = { name: 'amount', label: 'Amount', type: 'currency' };
-    const all = { amount, discount_amount: { label: 'Discount', type: 'currency' } };
-    expect(names(['discount_amount', 'Total'], [amount], all)).toEqual([null, 'amount']);
+    const all = { amount, amount_tax: { label: 'Tax', type: 'currency' } };
+    const headers = ['amount_tax', 'Grand amount value'];
+    expect(names(headers, [amount], {}), 'CONTROL: the locked column takes it by likeness').toEqual(['amount', null]);
+    expect(names(headers, [amount], all)).toEqual([null, 'amount']);
   });
 
   it('an offered field of the same label wins the column', () => {
