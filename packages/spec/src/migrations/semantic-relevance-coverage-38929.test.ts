@@ -204,6 +204,10 @@ const STAYS_LISTED: Readonly<Record<string, { readonly class: StaysListedClass; 
     class: 'deployment',
     why: 'its check covers every permission set the deployment stores, which no conversion rewrites',
   },
+  '19:position-second-definition-refused': {
+    class: 'deployment',
+    why: 'a save judged against installed packages and stored positions',
+  },
   '19:protocol-18-range-refused': {
     class: 'every-stack',
     why: 'the manifest\'s protocol range — every stack has a manifest — and every installed package\'s',

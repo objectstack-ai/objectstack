@@ -332,7 +332,7 @@ export async function defaultRecordPageSaveRefusal(
  * Not caught: the reading is in memory, and a throw from it is a fault to
  * surface, never "nobody holds the name".
  */
-export function registryPackageHoldersOf(registry: unknown, name: string, catalogType: 'permission' | 'capability' = 'permission'): readonly string[] {
+export function registryPackageHoldersOf(registry: unknown, name: string, catalogType: 'permission' | 'capability' | 'position' = 'permission'): readonly string[] {
     const read = (registry as { packageHeldSecurityCatalogNames?: unknown } | null | undefined)
         ?.packageHeldSecurityCatalogNames;
     if (typeof read !== 'function') return [];
@@ -358,6 +358,13 @@ export function registryPackageHoldersOf(registry: unknown, name: string, catalo
  * any read (ADR-0090 D5 revision, boundary 1: the platform floor is
  * absolute), because a declaration under it would re-declare a platform
  * power's `scope`.
+ *
+ * [ADR-0150 D7] …and a `position`: an assignment carries its name alone, so a
+ * position's name has ONE definition per environment. Every holder meets every
+ * other, as for a capability, and the environment's stored row is a holder of
+ * its own beside a package's: it carries its own `permissionSets`, so it is
+ * never read as that package's. Another package's position is changed through
+ * a `position_extension` adjustment, never by a second definition of its name.
  *
  * A `permission` set's name was its identity across the whole deployment (Q4 =
  * A on #15196, record 6050490870). [ADR-0150 D2/D9, #31698] It is now one name
@@ -437,8 +444,11 @@ export async function permissionSetNameCollisionRefusal(
     verb: 'save' | 'publish' | 'restore',
     body?: unknown,
 ): Promise<(Error & { code: 'NAMESPACE_CONFLICT'; status: 422 }) | undefined> {
-    if (singularType !== 'permission' && singularType !== 'capability') return undefined;
+    if (singularType !== 'permission' && singularType !== 'capability' && singularType !== 'position') return undefined;
     const capability = singularType === 'capability';
+    const position = singularType === 'position';
+    // One name per deployment, whatever the namespaces (ADR-0150 D7 for a position).
+    const oneName = capability || position;
     // [#35157] A capability is ONE name per deployment: a grant and a
     // requirement match it by string, whichever package declared it, so no
     // namespace scopes it. And the platform floor is absolute (ADR-0090 D5
@@ -474,7 +484,8 @@ export async function permissionSetNameCollisionRefusal(
         else storedUnbound = true;
     }
     // [#23165] A package-less row beside exactly one package's row is that package's.
-    const residueOf = storedUnbound && storedPackages.size === 1 ? [...storedPackages][0] : undefined;
+    // Not for a position: each stored row is a definition of its own (docblock).
+    const residueOf = !position && storedUnbound && storedPackages.size === 1 ? [...storedPackages][0] : undefined;
 
     const holders = new Set<string | null>(storedPackages);
     for (const packageId of registryPackageHoldersOf(this.engine?.registry, name, singularType)) holders.add(packageId);
@@ -501,12 +512,12 @@ export async function permissionSetNameCollisionRefusal(
         if (callerless !== undefined) return callerless;
         const read = (this.engine?.registry as { callerlessPermissionSetUses?: (name: string) => CallerlessPermissionSetUse[] } | undefined)
             ?.callerlessPermissionSetUses?.(name) ?? [];
-        const own = !capability && !!body && typeof body === 'object' && (body as { isDefault?: unknown }).isDefault === true
+        const own = !oneName && !!body && typeof body === 'object' && (body as { isDefault?: unknown }).isDefault === true
             && !read.some((u) => u.kind === 'default-set' && u.packageId === written);
-        return (callerless = capability ? [] : own ? [{ kind: 'default-set', packageId: written }, ...read] : read);
+        return (callerless = oneName ? [] : own ? [{ kind: 'default-set', packageId: written }, ...read] : read);
     };
     const meets = (holder: string | null): boolean =>
-        holder === null || written === null || capability
+        holder === null || written === null || oneName
         || permissionSetHoldersMeet(namespaceOf(written), namespaceOf(holder), name, callerlessUses().length > 0);
     const foreign = [...holders]
         .filter((holder) => holder !== written && meets(holder))
@@ -521,19 +532,30 @@ export async function permissionSetNameCollisionRefusal(
     // the metadata door); never an edit inside another package. A set a
     // package ships leaves the writer only the rename.
     const deletable = foreign.filter((holder) => holder === null || storedPackages.has(holder));
-    const noun = capability ? 'capability' : 'set';
+    const noun = oneName ? singularType : 'set';
     const releases = deletable
         .map((holder) => (holder === null ? `delete the environment catalog's ${noun}` : `delete the ${noun} package "${holder}" stores`))
         .join(', or ');
-    if (capability) {
-        const remedy = verb === 'restore'
-            ? `Restore it once the name is free${releases === '' ? '' : ` (${releases} first)`}, or save this version's body as a capability of a name no other holder holds.`
-            : `Rename this capability to a name no other holder holds (prefix it with your own module prefix)${releases === '' ? '' : `, or ${releases} first`}.`;
+    if (oneName) {
+        // The writer holds the position too: one definition stays, and deleting
+        // the others is that step. A delete naming no package removes a
+        // package's row before the environment's, so beside one the
+        // environment's definition is the one left, and is edited in place.
+        const doubled = position && written !== null && storedPackages.has(written);
+        const remedy = doubled
+            ? storedUnbound
+                ? `Keep one definition: delete the position ${[...storedPackages].sort().map((id) => `package "${id}"`).join(' and ')} stores, then edit the environment catalog's.`
+                : `Keep one definition: delete the position ${writer} stores${releases === '' ? '' : `, or ${releases}`}.`
+            : verb === 'restore'
+            ? `Restore it once the name is free${releases === '' ? '' : ` (${releases} first)`}, or save this version's body as a ${noun} of a name no other holder holds.`
+            : `Rename this ${noun} to a name no other holder holds (prefix it with your own module prefix)${releases === '' ? '' : `, or ${releases} first`}.`;
         const err = new Error(
-            `Security catalog name conflict: ${writer} cannot ${verb} the capability "${name}" — it is already held by `
+            `Security catalog name conflict: ${writer} cannot ${verb} the ${noun} "${name}" — it is already held by `
             + `${foreign.map(holderPhrase).join(' and ')}. Nothing was ${verb === 'publish' ? 'published' : 'written'}. ${remedy} `
-            + 'A capability holds one name per deployment: a grant and a requirement match it by name, whichever '
-            + 'package declared it.',
+            + (position
+                ? 'A position\'s name has one definition: an assignment carries the name alone.'
+                : 'A capability holds one name per deployment: a grant and a requirement match it by name, whichever '
+                    + 'package declared it.'),
         ) as Error & { code: 'NAMESPACE_CONFLICT'; status: 422 };
         err.code = 'NAMESPACE_CONFLICT';
         err.status = 422;

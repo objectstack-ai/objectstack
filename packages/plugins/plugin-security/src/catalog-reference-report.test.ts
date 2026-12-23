@@ -988,3 +988,96 @@ describe('[ADR-0150 D3] the report names a default permission set two packages a
     expect(logger.error).not.toHaveBeenCalled();
   });
 });
+
+describe('[ADR-0150 D7] the report names each position with more than one definition', () => {
+  const NAME = 's3_region_lead';
+  const seed = (b: Booted, name: string, packageId: string | null, permissionSets?: string[]) =>
+    (b.engine as any).getDriver('sys_metadata').create('sys_metadata', {
+      id: `md_${name}_${packageId ?? 'environment'}`,
+      type: 'position', name, state: 'active', package_id: packageId, version: 1,
+      metadata: JSON.stringify({ name, label: name, ...(permissionSets ? { permissionSets } : {}) }),
+    });
+  const stored = (b: Booted) => b.engine.find('sys_metadata', {
+    where: { type: 'position' }, orderBy: [{ field: 'id', order: 'asc' }], context: SYS,
+  } as any);
+  const lines = (b: Booted) => b.logger.error.mock.calls
+    .filter(([, , meta]: any[]) => Array.isArray(meta?.positions?.items) && meta.positions.items.some((p: any) => p.holders));
+
+  it('lists the name with every holder and what each one grants, on one error line, and changes nothing', async () => {
+    const b = await boot();
+    await seed(b, NAME, 'com.example.crm', [AUDITOR.name]);
+    await seed(b, NAME, 'com.example.hr', ['member_default']);
+    await seed(b, NAME, null);
+    const before = await stored(b);
+
+    const result = await reportCatalogReferences(b.engine as any, { catalog: b.catalog, logger: b.logger });
+
+    expect(result.positionDoubleDefinitions).toEqual([{
+      position: NAME,
+      holders: [
+        { packageId: 'com.example.crm', permissionSets: [AUDITOR.name] },
+        { packageId: 'com.example.hr', permissionSets: ['member_default'] },
+        { packageId: null, permissionSets: [] },
+      ],
+    }]);
+    const [line, ...more] = lines(b);
+    expect(more).toEqual([]);
+    expect(line[2].count).toBe(1);
+    for (const named of [NAME, 'com.example.crm', 'com.example.hr', AUDITOR.name, 'the environment']) expect(line[0]).toContain(named);
+    expect(await stored(b)).toEqual(before);
+  });
+
+  it('names the definition in force, as the catalog serves it', async () => {
+    const b = await boot();
+    await seed(b, NAME, 'com.example.crm', [AUDITOR.name]);
+    await seed(b, NAME, 'com.example.hr', []);
+    const catalog: SecurityCatalogReader = {
+      ...b.catalog,
+      list: (type) => b.catalog.list(type),
+      resolve: async (type, name, scope) => (type === 'position' && name === NAME
+        ? { name, packageId: 'com.example.hr' } as any
+        : b.catalog.resolve(type, name, scope)),
+    };
+    const result = await collectCatalogReferences(b.engine as any, { catalog });
+    expect(result.positionDoubleDefinitions?.[0].inForce).toEqual({ packageId: 'com.example.hr' });
+  });
+
+  it('a definition a package ships beside a stored one is read from the catalog', async () => {
+    const b = await boot();
+    await seed(b, PKG_POSITION, 'com.example.hr', [AUDITOR.name]);
+    const result = await b.report();
+    expect(result.positionDoubleDefinitions).toEqual([expect.objectContaining({
+      position: PKG_POSITION,
+      holders: [{ packageId: 'com.example.hr', permissionSets: [AUDITOR.name] }, { packageId: PKG, permissionSets: [] }],
+    })]);
+  });
+
+  it('CONTROL: one definition per name, and a draft beside it, report nothing', async () => {
+    const b = await boot();
+    await seed(b, NAME, 'com.example.crm', [AUDITOR.name]);
+    await seed(b, 's3_other_lead', 'com.example.hr', []);
+    await (b.engine as any).getDriver('sys_metadata').create('sys_metadata', {
+      id: 'md_draft', type: 'position', name: NAME, state: 'draft', package_id: 'com.example.hr', version: 1,
+      metadata: JSON.stringify({ name: NAME, label: NAME }),
+    });
+    const result = await reportCatalogReferences(b.engine as any, { catalog: b.catalog, logger: b.logger });
+    expect(result.positionDoubleDefinitions).toBeUndefined();
+    expect(lines(b)).toEqual([]);
+  });
+
+  it('an unreadable store stops the report: an unread store is never "one definition"', async () => {
+    const b = await boot();
+    const find = b.engine.find.bind(b.engine);
+    const engine = new Proxy(b.engine as any, {
+      get: (target, key) => (key === 'find'
+        ? async (object: string, options: any) => {
+          if (object === 'sys_metadata') throw new Error('no such table: sys_metadata');
+          return find(object, options);
+        }
+        : typeof target[key] === 'function' ? target[key].bind(target) : target[key]),
+    });
+    const result = await collectCatalogReferences(engine, { catalog: b.catalog });
+    expect(result.stopped).toBe('scan-unreadable');
+    expect(result.positionDoubleDefinitions).toBeUndefined();
+  });
+});

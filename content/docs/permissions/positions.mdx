@@ -82,6 +82,33 @@ admins pass; a delegated admin needs an `adminScope` covering the assignment
 (subtree + allowlisted sets, `granted_by` auto-stamped); anyone else —
 including holders of plain CRUD on the table — is denied.
 
+### A position's name has one definition
+
+An assignment carries the position's name alone, so a name has one definition in
+an environment: one package holds it, or the environment does (ADR-0150 D7).
+Saving, publishing or restoring a position whose name another holder defines is
+refused with `422 NAMESPACE_CONFLICT`, naming that holder, and nothing is
+written. Installing a package that ships such a name is refused too.
+
+- **To add a position of your own**, give it a name nobody holds. Prefix it with
+  your package's namespace (`crm_region_lead`).
+- **To change what a position an installed app ships grants**, adjust it in
+  Setup. An adjustment adds and removes permission sets and defines no second
+  position.
+- **To move a definition**, delete it where it is stored, then save it where it
+  belongs. While people hold it, follow
+  [the rename steps](#deleting-a-position-that-people-hold).
+- **A package duplicate** copies a position whose name carries the source's
+  namespace prefix under the target's, and refuses one without it, with the
+  rename that clears it. The rest of the package is copied.
+
+If a database holds two definitions of one name, the one in force stays in
+force, and each boot logs an error that names every holder, the permission sets
+each one grants and the one in force. Neither can be edited until one is left:
+delete the definition you do not want from the package that stores it. If you
+delete the one in force, the holders of the position are granted the other one's
+sets.
+
 ### A new position starts with no holders
 
 An assignment names its position by name. Creating a position under a name that

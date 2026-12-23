@@ -515,7 +515,8 @@ posture, the platform operator. This has three author-visible consequences:
   one namespace, a package with no namespace, a platform package (`base`,
   `system`, `sys`), the environment and the platform-requested `guest_portal`
   keep one holder.
-  Positions and capabilities keep one name per deployment. Every other set
+  Positions and capabilities keep one name per deployment
+  ([a position's name has one definition](/docs/permissions/positions#a-positions-name-has-one-definition)). Every other set
   (one authored in this system, a clone, or one saved into a writable runtime package) is edited in place: the edit
   lands on its one stored definition.
 - **The API name is immutable after creation.** It is the definition's metadata

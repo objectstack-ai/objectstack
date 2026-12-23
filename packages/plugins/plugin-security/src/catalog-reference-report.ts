@@ -74,6 +74,12 @@
  *    the cold boot judges nothing, so a deployment that held two before the
  *    rule is told here, naming the name, its holders and its uses, until one
  *    holder renames its set or is uninstalled.
+ * 8. **[ADR-0150 D7] Position names with more than one definition** — a
+ *    position's name has one definition per environment, and the metadata and
+ *    install doors refuse a second. A database that stores two is told here,
+ *    naming every holder, the permission sets each one grants and the one in
+ *    force, until one definition is left
+ *    (`position-double-definitions.ts`). What is in force is not changed.
  *
  * It reads no `sys_position` row: positions are read from the catalog. The catalog row objects are retired (C3
  * stage 8), so no composition provisions that table, and a Setup-authored
@@ -126,6 +132,11 @@ import {
   type SecurityCatalogType,
 } from '@objectstack/core';
 import { GRANT_OBJECT, GRANT_SET_NAME_FIELD } from './grant-permission-set-name.js';
+import {
+  describePositionWithSeveralDefinitions,
+  findPositionsWithSeveralDefinitions,
+  type PositionWithSeveralDefinitions,
+} from './position-double-definitions.js';
 import { bindCommandFor, PERMISSION_SET_PACKAGE_COLUMN } from './stored-permission-set-package-backfill.js';
 
 /** The user ↔ position assignment object (ADR-0057 D4). */
@@ -312,6 +323,8 @@ export interface CatalogReferenceReport {
   permissionExtensions?: PermissionSetExtensionFinding[];
   /** [ADR-0150 D3, ruling 2026-12-11] Names resolved with no package that two or more packages hold — absent when none. */
   callerlessDoubleHolders?: CallerlessPermissionSetDoubleHolder[];
+  /** [ADR-0150 D7] Position names with more than one definition — absent when none. */
+  positionDoubleDefinitions?: PositionWithSeveralDefinitions[];
   /** The objects this composition does not provision; their part of the report was not read. */
   absent: string[];
   /** Set when a read did not happen; no finding is reported past it. */
@@ -668,6 +681,13 @@ export async function collectCatalogReferences(
         reason: f.reason ?? '',
       }));
     }
+    let several: PositionWithSeveralDefinitions[];
+    try {
+      several = await findPositionsWithSeveralDefinitions(engine, deps.catalog);
+    } catch (e) {
+      throw new ReportStop('scan-unreadable', 'the stored position definitions', e);
+    }
+    if (several.length > 0) report.positionDoubleDefinitions = several;
   } catch (e) {
     if (!(e instanceof ReportStop)) throw e;
     report.stopped = e.stop;
@@ -906,7 +926,23 @@ function logReport(report: CatalogReferenceReport, logger?: CatalogReferenceRepo
     );
   }
 
+  const several = report.positionDoubleDefinitions ?? [];
+  if (several.length > 0) {
+    logError(
+      logger,
+      `[security] ${several.length} position name(s) have more than one definition (ADR-0150 D7: a position's name ` +
+        'has one definition, because an assignment carries the name alone). Nothing was changed: everybody who holds ' +
+        'the position is granted the permission sets of the definition in force. Fix: decide which definition is ' +
+        'meant and delete the others, each from the package that stores it. Deleting the one in force puts the one left ' +
+        "in force. Where the environment holds one, delete the packages' definitions; the environment's is the one left, " +
+        'and is edited in place (saved naming no package). To keep another one too, save it under a new name first and assign the people meant to it. ' +
+        several.slice(0, LOGGED_LIMIT).map(describePositionWithSeveralDefinitions).join(' '),
+      { count: several.length, positions: listed(several) },
+    );
+  }
+
   const clean = report.organizations.length === 0 && report.positions.length === 0 && doubles.length === 0
+    && several.length === 0
     && extensionFindings.length === 0 && setFindings.length === 0;
   // A composition with neither object has no assignment or grant to report on.
   if (clean && report.absent.length < 2) {
