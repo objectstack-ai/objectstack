@@ -66,6 +66,7 @@ import {
   type ViewConditionChip,
 } from './conditionModel';
 import { quickDateWindowLabel, quickOperatorLabel, useListConditionTranslation } from './conditionTranslations';
+import { FILTER_ADD_STOP, FILTER_STOP, useFocusAfterRemoval } from './useFocusAfterRemoval';
 
 type Translate = ReturnType<typeof useListConditionTranslation>['t'];
 
@@ -468,7 +469,7 @@ export function FilterPanel({
         <button
           type="button"
           onClick={() => setStep({ kind: 'advanced' })}
-          className="flex h-8 w-full items-center gap-2 rounded-sm px-2 text-left text-sm text-muted-foreground hover:bg-accent hover:text-foreground"
+          className="flex h-8 w-full items-center gap-2 rounded-sm px-2 text-left text-sm text-muted-foreground hover:bg-accent hover:text-foreground max-sm:h-11"
           data-testid={`${testId}-open-advanced`}
         >
           <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
@@ -530,7 +531,7 @@ export function SortPanel({
           aria-checked={order === dir}
           onClick={() => setOrder(dir)}
           className={cn(
-            'flex h-7 flex-1 items-center justify-center gap-1 rounded-sm text-sm text-muted-foreground hover:bg-accent',
+            'flex h-7 flex-1 items-center justify-center gap-1 rounded-sm text-sm text-muted-foreground hover:bg-accent max-sm:h-11',
             order === dir && 'bg-accent font-medium text-foreground',
           )}
           data-testid={`${testId}-order-${dir}`}
@@ -554,7 +555,7 @@ export function SortPanel({
               <button
                 type="button"
                 onClick={() => setAdvanced(true)}
-                className="flex h-8 w-full items-center gap-2 rounded-sm px-2 text-left text-sm text-muted-foreground hover:bg-accent hover:text-foreground"
+                className="flex h-8 w-full items-center gap-2 rounded-sm px-2 text-left text-sm text-muted-foreground hover:bg-accent hover:text-foreground max-sm:h-11"
                 data-testid={`${testId}-open-advanced`}
               >
                 <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
@@ -681,7 +682,11 @@ export function ConditionChipRow({
   // field is kept too: a host offers a hidden field only while the group names
   // it, so the field leaves `filterFields` with the row.
   const [edited, setEdited] = React.useState<{ row: FilterBuilderRow; at: number; field?: ConditionField } | null>(null);
+  const rowRef = React.useRef<HTMLDivElement | null>(null);
+  const leaving = useFocusAfterRemoval(rowRef);
   const openPanel = (key: string | null) => {
+    // Closed unfinished, the filter goes, and its chip with it.
+    if (unfinished) leaving(chipRows.indexOf(unfinished.row));
     setOpenChip(key);
     setEdited(null);
   };
@@ -750,6 +755,7 @@ export function ConditionChipRow({
 
   return (
     <div
+      ref={rowRef}
       role="group"
       aria-label={t('listConditions.chips.region')}
       // One line at every width: what does not fit scrolls sideways
@@ -832,7 +838,7 @@ export function ConditionChipRow({
       })}
 
       {independent
-        ? chipRows.map((row) => {
+        ? chipRows.map((row, at) => {
             const field = fieldOf(rowFields, row.field);
             const text = chipText(field, row.field, row.operator, row.value, t, nameOf, locale);
             return (
@@ -843,7 +849,7 @@ export function ConditionChipRow({
               >
                 {filterPopover(
                   row.id,
-                  <button type="button" className="min-w-0 truncate" data-testid={`filter-chip-open-${row.field}`}>
+                  <button type="button" className="min-w-0 truncate" data-testid={`filter-chip-open-${row.field}`} {...FILTER_STOP}>
                     {text}
                   </button>,
                   row.id,
@@ -852,8 +858,12 @@ export function ConditionChipRow({
                   type="button"
                   className="ml-0.5 rounded-full text-muted-foreground hover:text-foreground"
                   onClick={() => {
-                    if (row === unfinished?.row) openPanel(null);
-                    else onFiltersChange(removeCondition(filters, row.id));
+                    if (row === unfinished?.row) {
+                      openPanel(null);
+                      return;
+                    }
+                    leaving(at);
+                    onFiltersChange(removeCondition(filters, row.id));
                   }}
                   aria-label={t('listConditions.chips.remove', { label: text })}
                   data-testid={`filter-chip-remove-${row.field}`}
@@ -867,7 +877,7 @@ export function ConditionChipRow({
             <span className={cn(CHIP_CLASS, 'bg-background text-foreground')} data-testid="filter-chip-advanced">
               {filterPopover(
                 'advanced',
-                <button type="button" className="min-w-0 truncate" data-testid="filter-chip-open-advanced">
+                <button type="button" className="min-w-0 truncate" data-testid="filter-chip-open-advanced" {...FILTER_STOP}>
                   {t('listConditions.filter.advanced')}
                   <span className="ml-1 tabular-nums text-muted-foreground">{appliedRows.length}</span>
                 </button>,
@@ -875,7 +885,10 @@ export function ConditionChipRow({
               <button
                 type="button"
                 className="ml-0.5 rounded-full text-muted-foreground hover:text-foreground"
-                onClick={() => onFiltersChange({ ...filters, conditions: [] })}
+                onClick={() => {
+                  leaving(0);
+                  onFiltersChange({ ...filters, conditions: [] });
+                }}
                 aria-label={t('listConditions.chips.remove', { label: t('listConditions.filter.advanced') })}
                 data-testid="filter-chip-remove-advanced"
               >
@@ -897,6 +910,7 @@ export function ConditionChipRow({
             className={EMPTY_BUTTON_CLASS}
             data-testid="condition-add-filter"
             data-empty="true"
+            {...FILTER_ADD_STOP}
             {...(collapsibleLabels ? { 'aria-label': t('listConditions.chips.filter'), title: t('listConditions.chips.filter') } : {})}
           >
             <ListFilter className="h-3 w-3 shrink-0" aria-hidden="true" />
@@ -909,6 +923,7 @@ export function ConditionChipRow({
             aria-label={t('listConditions.chips.addFilter')}
             title={t('listConditions.chips.addFilter')}
             data-testid="condition-add-filter"
+            {...FILTER_ADD_STOP}
           >
             <Plus className="h-3 w-3" aria-hidden="true" />
           </button>
@@ -916,14 +931,28 @@ export function ConditionChipRow({
       )}
 
       {end ? (
-        <div className="ml-auto flex shrink-0 items-center gap-1 pl-2" data-testid="condition-row-end">{end}</div>
+        <div
+          className="ml-auto flex shrink-0 items-center gap-1 pl-2"
+          // A related list's 「Discard」 takes the filters away and goes with them.
+          onClickCapture={(event) => {
+            const button = (event.target as Element).closest('button');
+            // A dialog the host's button opened is drawn elsewhere, and its clicks come through here too.
+            if (event.currentTarget.contains(button)) leaving(0, button);
+          }}
+          data-testid="condition-row-end"
+        >
+          {end}
+        </div>
       ) : onReset && (
         <Button
           type="button"
           variant="ghost"
           size="sm"
           className="ml-auto h-6 shrink-0 gap-1 px-1.5 text-sm text-muted-foreground"
-          onClick={onReset}
+          onClick={(event) => {
+            leaving(0, event.currentTarget);
+            onReset();
+          }}
           title={t('listConditions.chips.resetHint')}
           data-testid="condition-reset"
         >
