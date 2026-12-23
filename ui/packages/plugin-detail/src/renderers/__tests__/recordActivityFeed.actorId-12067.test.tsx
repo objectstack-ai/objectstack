@@ -154,9 +154,10 @@ describe('activityRowToFeedItem — an AI employee\'s write names the agent and 
     expect(activityRowToFeedItem(chat, '系统', undefined, undefined, ZH)?.actor).toBe('AI 员工 工单摘要员（以 Dev Admin 身份）');
   });
 
-  it('CONTROL: an MCP OAuth client\'s write (performed_by with no agent mark) and the person\'s own write read as before', () => {
+  it('CONTROL: an MCP OAuth client\'s write (performed_by with no agent mark) is no AI employee\'s, and the person\'s own write reads as before', () => {
+    // The connected application's own line is `connectedAppActor-42850.test.tsx`'s.
     const client = agentRow('Dev Admin', { performed_by: 'oauth_client_1', on_behalf_of: 'u-admin' });
-    expect(activityRowToFeedItem(client, '系统', undefined, undefined, ZH)?.actor).toBe('Dev Admin');
+    expect(activityRowToFeedItem(client, '系统', undefined, undefined, ZH)?.actor).not.toContain('AI 员工');
     expect(activityRowToFeedItem(agentRow('Dev Admin', {}), '系统', undefined, undefined, ZH)?.actor).toBe('Dev Admin');
   });
 

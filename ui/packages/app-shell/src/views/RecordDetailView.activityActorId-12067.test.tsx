@@ -217,3 +217,40 @@ describe('the record page feed names the AI employee and the run behind a write 
     expect(runs.sort()).toEqual(['· run run_bg_8', '· run run_try_7']);
   });
 });
+
+describe('the record page feed names an application the person connected over OAuth (objectstack#42850)', () => {
+  const priyaRow = (id: string, timestamp: string, meta: Record<string, unknown>) => ({
+    id,
+    type: 'updated',
+    summary: 'Credit limit raised',
+    timestamp,
+    actor_id: 'u-priya',
+    actor_name: 'Priya Shah',
+    metadata: JSON.stringify({ old: null, new: {}, performed_by: 'cli_0b1c2d3e4f', on_behalf_of: 'u-priya', ...meta }),
+  });
+
+  it('reads the application beside the person, and the generic words on a row written before the name was recorded', async () => {
+    const dataSource = makeDataSource([
+      priyaRow('a-named', '2026-01-02T00:00:00.000Z', { performed_by_client_name: 'Claude' }),
+      priyaRow('a-older', '2026-01-03T00:00:00.000Z', {}),
+    ]);
+    render(
+      <MemoryRouter initialEntries={[`/app/demo/${OBJECT_NAME}/${RECORD_ID}?related=timeline`]}>
+        <MetadataCtx.Provider value={makeMetadata()}>
+          <RecordDetailView
+            dataSource={dataSource}
+            objects={OBJECTS}
+            onEdit={() => {}}
+            objectNameOverride={OBJECT_NAME}
+            recordIdOverride={RECORD_ID}
+            embedded
+          />
+        </MetadataCtx.Provider>
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText('Claude (as Priya Shah)')).toBeTruthy();
+    expect(screen.getByText('Connected app (as Priya Shah)')).toBeTruthy();
+    expect(screen.queryByText('Priya Shah')).toBeNull();
+  });
+});
