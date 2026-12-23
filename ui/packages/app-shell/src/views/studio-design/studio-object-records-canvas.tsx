@@ -18,7 +18,6 @@ import { useAuth } from '@object-ui/auth';
 import { Database, Loader2 } from 'lucide-react';
 import { findByName } from '../../hooks/useNavTargetLabel.js';
 import { t } from '../metadata-admin/i18n.js';
-import { askMembershipOnMultiValueFields } from '../multiValueAddressFilter.js';
 import {
   listViewsOf,
   navEntryListTarget,
@@ -64,7 +63,13 @@ export function StudioObjectRecordsCanvas(props: StudioCanvasPreviewProps) {
   // objectui#12508 — an object with only a draft has no runtime to preview,
   // and while the pillar has not said, the grid waits rather than ask.
   const draftOnly = React.useContext(StudioCanvasDraftOnlyObjectsContext);
-  if (draftOnly?.status === 'pending') return <CanvasPending locale={locale} />;
+  if (draftOnly?.status === 'pending') {
+    return (
+      <div data-testid="studio-canvas-object-pending" className="flex items-center justify-center gap-2 py-16 text-sm text-muted-foreground">
+        <Loader2 className="h-4 w-4 animate-spin" /> {t('engine.studio.loading', locale)}
+      </div>
+    );
+  }
   if (draftOnly?.status === 'known' && draftOnly.names.has(name)) {
     return (
       <div data-testid="studio-canvas-object-unpublished" className="flex flex-col items-center justify-center gap-3 py-16 text-center">
@@ -81,17 +86,8 @@ export function StudioObjectRecordsCanvas(props: StudioCanvasPreviewProps) {
   return <ObjectRecordsGrid {...props} />;
 }
 
-/** The loading line the canvas draws until it knows what to read. */
-function CanvasPending({ locale }: Pick<StudioCanvasPreviewProps, 'locale'>) {
-  return (
-    <div data-testid="studio-canvas-object-pending" className="flex items-center justify-center gap-2 py-16 text-sm text-muted-foreground">
-      <Loader2 className="h-4 w-4 animate-spin" /> {t('engine.studio.loading', locale)}
-    </div>
-  );
-}
-
 /** The runtime records grid {@link StudioObjectRecordsCanvas} renders for a published object. */
-function ObjectRecordsGrid({ name, locale }: StudioCanvasPreviewProps) {
+function ObjectRecordsGrid({ name }: StudioCanvasPreviewProps) {
   const entry = React.useContext(StudioCanvasNavEntryContext);
   const edited = React.useContext(StudioCanvasListViewContext);
   const editedView = edited && edited.objectName === name ? edited : null;
@@ -106,27 +102,21 @@ function ObjectRecordsGrid({ name, locale }: StudioCanvasPreviewProps) {
     const filters = (JSON.parse(filtersKey) as StudioCanvasNavEntry['filters'] | null) ?? undefined;
     return navEntryListTarget(name, { navId, filters, viewName: entryViewName }, { currentUserId, currentOrgId });
   }, [name, navId, filtersKey, entryViewName, currentUserId, currentOrgId]);
-  // Read only for an entry that slices the object or names a view: a plain
-  // entry asks the metadata cache for nothing, as before. The panel's view,
-  // when there is one, is shown instead of the cache's (objectui#11823).
+  // Read only for an entry that names a view: a plain entry asks the metadata
+  // cache for nothing, as before. The panel's view, when there is one, is
+  // shown instead of the cache's (objectui#11823).
   const metadata = useMetadata();
-  const slices = target.filter.length > 0;
-  const def = slices || (!editedView && target.viewName) ? findByName(metadata.objects, name) : undefined;
-  const objectViews = !editedView && target.viewName ? listViewsOf(def) : undefined;
+  const objectViews = !editedView && target.viewName ? listViewsOf(findByName(metadata.objects, name)) : undefined;
   const viewId = editedView
     ? editedView.viewId
     : objectViews && target.viewName
       ? resolveViewId(target.viewName, Object.keys(objectViews), name)
       : undefined;
   const view = editedView ? editedView.view : viewId ? objectViews?.[viewId] : undefined;
-  // objectstack#43869 — a slice is asked as the running app asks it, which the
-  // field's definition decides, so the grid waits for that answer.
-  const objectsStatus = metadata.getTypeStatus?.('object') ?? 'ready';
-  if (slices && !def && (objectsStatus === 'idle' || objectsStatus === 'loading')) return <CanvasPending locale={locale} />;
   const schema = {
     type: 'object-view',
     objectName: name,
-    ...(slices ? { table: { filter: askMembershipOnMultiValueFields(target.filter, def?.fields) } } : {}),
+    ...(target.filter.length > 0 ? { table: { filter: target.filter } } : {}),
     ...(viewId && view ? { listViews: { [viewId]: view }, defaultListView: viewId } : {}),
   };
   // The renderer settles its named view once, at mount, so a different view is
