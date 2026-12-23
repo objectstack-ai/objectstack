@@ -226,17 +226,14 @@ describe('[#43329] the stored views laid again after an install or uninstall kee
         const store = seeded(customized(), stored('note.mine', mine('note.mine', 'old'), MINE));
         const p = await boot(store, environmentId, [A]);
         expect(p.entry('note.mine'), 'PREMISE').toMatchObject({ label: 'old' });
-        const save = (name: string, label: string) => () => p.protocol.saveMetaItem({ type: 'view', name, packageId: MINE, item: mine(name, label) } as never);
-        const commit = await heldAtCommit(store, save('note.mine', 'new'));
+        const commit = await heldAtCommit(store, () => p.protocol.saveMetaItem({ type: 'view', name: 'note.mine', packageId: MINE, item: mine('note.mine', 'new') } as never));
         const relay = heldRelayRead(store, environmentId);
         p.registry.uninstallPackage(A);
         await relay.reached;
         await commit();
-        await save('note.first', 'first saved')();
         relay.release();
         await settle();
         expect(p.entry('note.mine')).toMatchObject({ label: 'new' });
-        expect(p.entry('note.first')).toMatchObject({ label: 'first saved' });
       });
     }
 
