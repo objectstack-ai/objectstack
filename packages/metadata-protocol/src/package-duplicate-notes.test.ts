@@ -134,6 +134,14 @@ describe('duplicatePackage of a package with public forms', () => {
         expect(DuplicatePackageResponseSchema.parse(answer)).toEqual(answer);
     });
 
+    it('notes the link the source form keeps, also where it is spelled with a renamed object\'s name', async () => {
+        const links = ['/forms/desk_ticket', '/forms/desk_ticket-intake'];
+        const forms = links.map((publicLink, i) => form(`f${i}`, { enabled: true, allowAnonymous: true, publicLink }));
+        const { answer, saved } = await duplicate([OBJECT, ...forms.map((body): Stored => ['form', body.name, body])]);
+        expect(answer.notes?.map((n) => n.publicLink)).toEqual(links);
+        for (const body of forms) expect(saved.get(`form/${body.name.replace('desk_', 'desk2_')}`).sharing).toEqual({ enabled: true, allowAnonymous: true });
+    });
+
     it('answers no `notes` when no form had a link', async () => {
         const { answer } = await duplicate([OBJECT, ['form', INNER.name, INNER]]);
         expect(answer.success).toBe(true);
