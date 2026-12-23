@@ -841,6 +841,45 @@ context (`AutomationContext`, the `@objectstack/spec` contract) still declares
 `runAs: 'system'` flow needs no guard on it. A `runAs: 'user'` flow
 re-derives the caller's scope on its own reads as well.
 
+**Asking for a second capability.** `requiredPermissions` gates the whole action.
+When only some calls need more, for example reopening an invoice that is already
+paid, ask inside the body. There `ctx.user` carries the caller's `id`, `name`,
+`email` and `organizationId`, plus what they hold: `positions` (position names),
+`permissions` (permission-set names) and `systemPermissions`, the capability names
+their permission sets grant. That last list is the one `requiredPermissions` is
+checked against, so both give the same answer for the same person:
+
+```typescript
+export const ReopenInvoice = defineAction({
+  name: 'reopen_invoice',
+  label: 'Reopen invoice',
+  objectName: 'crm_invoice',
+  type: 'script',
+  requiredPermissions: ['crm.reopen_invoice'],
+  refusals: {
+    PAID_INVOICE_LOCKED: {
+      message: 'You do not have permission to reopen a paid invoice.',
+      status: 403,
+    },
+  },
+  body: {
+    language: 'js',
+    source:
+      "if (ctx.record.status === 'paid' && !ctx.user.systemPermissions.includes('crm.reopen_paid_invoice')) throw { code: 'PAID_INVOICE_LOCKED' };" +
+      "await ctx.api.object('crm_invoice').update({ id: ctx.recordId, status: 'draft' });" +
+      "return { ok: true };",
+    capabilities: ['api.write'],
+  },
+  locations: ['record'],
+});
+```
+
+`systemPermissions` is always an array, empty for a caller who holds nothing.
+[Define and grant](/docs/permissions/capabilities) the capability as you would for
+`requiredPermissions`. A platform administrator does not hold an app's capability
+until a permission set grants it, so this check refuses them too. A
+[hook body](/docs/automation/hook-bodies)'s `ctx.user` has no such list.
+
 ## Call it over REST
 
 Every action is also an endpoint — the Console button and the API call run

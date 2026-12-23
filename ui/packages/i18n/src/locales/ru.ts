@@ -331,6 +331,9 @@ const ru = {
       copy: 'Копировать значение',
       show: 'Показать QR-код',
       hide: 'Скрыть QR-код',
+      alt: 'QR-код',
+      tooLong: 'Это значение слишком длинное для QR-кода.',
+      failed: 'Не удалось нарисовать QR-код. Скройте его и покажите снова, чтобы повторить попытку.',
     },
     // The scan button text and lookup fields show inside the mobile shell.
     scan: {
@@ -821,6 +824,11 @@ const ru = {
     yes: "Да",
     no: "Нет",
     systemFields: "Система",
+    // A column that shows a field of the related record.
+    relatedColumn: {
+      noAccess: "Нет доступа",
+      sortUnsupported: "Сортировка по полю связанной записи пока не поддерживается",
+    },
     // objectui#10881 — the grouped grid's two refusals: over a data source
     // that cannot answer the group header query, and over rows a host
     // handed in while declaring them one page of more. `queryGroupHeaders`
@@ -1991,6 +1999,34 @@ const ru = {
         last_30_days: "Последние 30 дней",
         last_90_days: "Последние 90 дней",
         next_30_days: "Следующие 30 дней",
+      },
+      bound: {
+        tomorrow: "Завтра",
+        now: "Сейчас",
+        week_start: "Начало этой недели",
+        week_end: "Конец этой недели",
+        month_start: "Начало этого месяца",
+        month_end: "Конец этого месяца",
+        quarter_start: "Начало этого квартала",
+        quarter_end: "Конец этого квартала",
+        year_start: "Начало этого года",
+        year_end: "Конец этого года",
+        last_week_start: "Начало прошлой недели",
+        last_week_end: "Конец прошлой недели",
+        last_month_start: "Начало прошлого месяца",
+        last_month_end: "Конец прошлого месяца",
+        last_quarter_start: "Начало прошлого квартала",
+        last_quarter_end: "Конец прошлого квартала",
+        last_year_start: "Начало прошлого года",
+        last_year_end: "Конец прошлого года",
+        next_week_start: "Начало следующей недели",
+        next_week_end: "Конец следующей недели",
+        next_month_start: "Начало следующего месяца",
+        next_month_end: "Конец следующего месяца",
+        next_quarter_start: "Начало следующего квартала",
+        next_quarter_end: "Конец следующего квартала",
+        next_year_start: "Начало следующего года",
+        next_year_end: "Конец следующего года",
       },
     },
     total: "Итого",
