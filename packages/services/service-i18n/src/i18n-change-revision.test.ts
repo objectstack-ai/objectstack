@@ -35,12 +35,14 @@ type Shared = Pick<
   | 'getLocales'
   | 'getDefaultLocale'
   | 'getSourceLocale'
+  | 'getPackageSourceLocale'
   | 'loadTranslations'
   | 'replacePackageTranslations'
   | 'replaceAuthoredTranslations'
   | 'setSupportedLocales'
   | 'setDefaultLocale'
   | 'setSourceLocale'
+  | 'setPackageSourceLocale'
   | 'revision'
 >;
 
