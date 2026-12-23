@@ -681,7 +681,10 @@ administrator has switched the action off. A caller who is not served the object
 or the action, is not offered it, and the table stays. The record is read when the
 action is chosen, and the action's own `visible` and `disabled` are judged on it
 then: when either says no, a toast says why and nothing runs. `os validate`
-refuses an `action` the named object does not declare (`action-name-undefined`).
+refuses an `action` the named object does not declare (`action-name-undefined`),
+but only for an object the stack itself defines. A platform object, such as
+`sys_invitation` above, is not judged there: saving the page to a running server
+reports the same miss as a warning.
 
 An `api` action may declare `params` (objectstack#41731): inputs the person
 fills in before it runs, drawn by the page's action runner in one dialog that

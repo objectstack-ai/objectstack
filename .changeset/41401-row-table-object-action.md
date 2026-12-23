@@ -17,3 +17,5 @@ The entry is offered to a caller who holds the action's `requiredPermissions`, o
 `os validate`, `os build` and `os lint` refuse an `action` the named object does not declare (`action-name-undefined`). Saving a page over the metadata API reports the same miss as a warning. An object the stack does not define is not judged.
 
 `@object-ui/react` exports `useElementApiReread()`, the page's re-read signal, for a block that runs a write itself.
+
+In `@object-ui/types`, `RowTableRowAction` was an interface and is now a union of `RowTableRequestRowAction`, the shape it had, and `RowTableObjectRowAction`, the new one. TypeScript code that reads `target` from a `RowTableRowAction` checks `type` first, and an interface that extended it extends `RowTableRequestRowAction` instead.
