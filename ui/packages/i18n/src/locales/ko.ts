@@ -1332,6 +1332,8 @@ const ko = {
     readonlyTooltip: "시스템 보기 — 코드에 정의되어 있으며 읽기 전용입니다.",
     malformedFilter: "이 뷰의 필터가 잘못되어 레코드를 표시하지 않습니다: {{subject}} 조건을 적용할 수 없습니다.",
     exportNotPermitted: "이 레코드를 내보낼 권한이 없습니다. 내보내기가 필요하면 관리자에게 문의하세요.",
+    exportColumnsLeftOut: "내보낸 파일에 다음 열이 포함되지 않았습니다: {{columns}}. 이 열이 속한 레코드를 내보낼 권한이 없습니다. 내보내기가 필요하면 관리자에게 문의하세요.",
+    exportColumnsNotPermitted: "파일을 내보내지 않았습니다. 다음 열이 속한 레코드를 내보낼 권한이 없습니다: {{columns}}. 내보내기가 필요하면 관리자에게 문의하세요.",
     noObject: "개체가 지정되지 않았습니다. {{property}} 또는 dataSource.object를 설정하세요.",
   },
   designer: {

@@ -1354,6 +1354,8 @@ const fr = {
     readonlyTooltip: "Vue système — définie dans le code, en lecture seule.",
     malformedFilter: "Le filtre de cette vue est incorrect, aucun enregistrement n’est donc affiché : la condition {{subject}} ne peut pas être appliquée.",
     exportNotPermitted: "Vous n'avez pas la permission d'exporter ces enregistrements. Contactez votre administrateur si vous pensez devoir pouvoir le faire.",
+    exportColumnsLeftOut: "Le fichier exporté ne contient pas ces colonnes : {{columns}}. Vous n'avez pas la permission d'exporter les enregistrements dont elles proviennent. Contactez votre administrateur si vous pensez devoir pouvoir le faire.",
+    exportColumnsNotPermitted: "Aucun fichier n'a été exporté. Vous n'avez pas la permission d'exporter les enregistrements dont proviennent ces colonnes : {{columns}}. Contactez votre administrateur si vous pensez devoir pouvoir le faire.",
     noObject: "Aucun objet indiqué : définissez {{property}} ou dataSource.object.",
   },
   designer: {

@@ -1350,6 +1350,8 @@ const zhHant = {
     readonlyTooltip: '系統檢視 — 由程式碼定義，只讀。',
     malformedFilter: '此檢視的篩選條件有誤，因此不顯示任何記錄：無法應用 {{subject}} 條件。',
     exportNotPermitted: '你沒有匯出這些記錄的權限。如需匯出，請聯絡管理員。',
+    exportColumnsLeftOut: '匯出的檔案不含這些列：{{columns}}。你沒有匯出它們所屬記錄的權限。如需匯出，請聯絡管理員。',
+    exportColumnsNotPermitted: '沒有匯出檔案。你沒有匯出這些列所屬記錄的權限：{{columns}}。如需匯出，請聯絡管理員。',
     noObject: '未指定物件：請設定 {{property}} 或 dataSource.object。',
   },
   designer: {

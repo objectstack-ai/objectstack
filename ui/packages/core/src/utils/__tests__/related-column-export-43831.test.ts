@@ -7,7 +7,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { columnExportFields } from '../related-column';
+import { columnExportFields, columnsNotExportable } from '../related-column';
 import type { FieldContainerLike } from '../predicate-record';
 
 const RECORD = {
@@ -30,5 +30,20 @@ describe.each([['the Record', RECORD], ['the array', ARRAY]])('[#43831] the colu
 
   it('leave out an entry with no name and a dotted one no request can carry', () => {
     expect(columnExportFields([{ label: 'x' }, null, 'owner.name', 'contacts.email', 'customer.owner.name', 'name'], fields)).toEqual(['name']);
+  });
+
+  it('are left out where their object may be read but not exported, and only there', () => {
+    const names = ['name', 'customer', 'customer.industry', 'joined.total'];
+    const leftOut = (account: Record<string, unknown> | undefined, readable = true, key = 'crm_account') => columnsNotExportable(names, fields, {
+      effectiveObjects: account && { [key]: account },
+      checkField: (object, field) => !(object === 'crm_account' && field === 'industry') || readable,
+    });
+    expect(leftOut({ allowRead: true })).toEqual(['customer.industry']);
+    expect(leftOut({ viewAllRecords: true, allowExport: false }), 'a super-user bit is no export permission').toEqual(['customer.industry']);
+    expect(leftOut({ allowRead: true, allowExport: true })).toEqual([]);
+    expect(leftOut({ allowExport: true }), 'not readable').toEqual([]);
+    expect(leftOut({ allowRead: true }, false), 'the field is not readable').toEqual([]);
+    expect(leftOut(undefined), 'no table').toEqual([]);
+    expect(leftOut({ allowRead: true }, true, 'crm_contact'), 'a table that does not name the object').toEqual([]);
   });
 });

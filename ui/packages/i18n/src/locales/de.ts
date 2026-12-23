@@ -1332,6 +1332,8 @@ const de = {
     readonlyTooltip: "Systemansicht — im Code definiert, schreibgeschützt.",
     malformedFilter: "Der Filter dieser Ansicht ist fehlerhaft, daher werden keine Datensätze angezeigt: Die Bedingung {{subject}} kann nicht angewendet werden.",
     exportNotPermitted: "Sie haben keine Berechtigung, diese Datensätze zu exportieren. Wenden Sie sich an Ihren Administrator, wenn Sie sie exportieren müssen.",
+    exportColumnsLeftOut: "Die exportierte Datei enthält diese Spalten nicht: {{columns}}. Sie haben keine Berechtigung, die Datensätze zu exportieren, aus denen diese Spalten stammen. Wenden Sie sich an Ihren Administrator, wenn Sie sie exportieren müssen.",
+    exportColumnsNotPermitted: "Es wurde keine Datei exportiert. Sie haben keine Berechtigung, die Datensätze zu exportieren, aus denen diese Spalten stammen: {{columns}}. Wenden Sie sich an Ihren Administrator, wenn Sie sie exportieren müssen.",
     noObject: "Kein Objekt angegeben: Legen Sie {{property}} oder dataSource.object fest.",
   },
   designer: {

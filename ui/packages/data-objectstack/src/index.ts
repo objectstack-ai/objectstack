@@ -6030,8 +6030,8 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
 
   /**
    * GET `/api/v1/data/:object/export` with the given query and answer the body
-   * as a Blob. A failure throws an `Error` that carries the server's `status`
-   * and its ADR-0112 `code`. The one request path {@link exportDownload} and
+   * as a Blob. A failure throws an `Error` that carries the server's `status`,
+   * its ADR-0112 `code` and the `column` it names. The one request path {@link exportDownload} and
    * {@link downloadImportTemplate} share.
    */
   private async fetchExportBlob(
@@ -6051,6 +6051,8 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
       const err = new Error(envelope.message ?? res.statusText) as any;
       err.status = res.status;
       err.code = envelope.code;
+      // The related column an export was refused for, when it was one.
+      if (typeof errorBody?.column === 'string') err.column = errorBody.column;
       throw err;
     }
     return await res.blob();

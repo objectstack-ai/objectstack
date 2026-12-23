@@ -75,7 +75,7 @@ import {
   AlertDialogTitle,
   WithheldFieldsNotice,
 } from '@object-ui/components';
-import { captureUpdateUndoData, resolveConditionalFormatting, declaredNameField, collectPredicateFieldRefs, buildExportFileName, resolveAffordance, resolveAffordanceGrant, resolveFieldAffordance, resolveOwnRowDelete, ownsOwnRowDoorRow, isObjectExportOffered, type SchemaLike, isExpandableFieldType, isUnmaterializedFieldType, columnExportFields, parseRelatedColumn, readObjectSortability, isPlatformSortableField, filterPlatformSortableSort, filterRefusalSubject, FilterOperatorError, resolveRecordSourceConfig, resolveRecordSourceObjectName, partitionRowsByPredicate, csvBlob, readActionPayload, readWithheldFieldNames, withoutWithheldFilterFields, withoutWithheldSort, withheldNamesLeftOut, NO_WITHHELD_NAMES_LEFT_OUT, type AffordanceVerdict } from '@object-ui/core';
+import { captureUpdateUndoData, resolveConditionalFormatting, declaredNameField, collectPredicateFieldRefs, buildExportFileName, resolveAffordance, resolveAffordanceGrant, resolveFieldAffordance, resolveOwnRowDelete, ownsOwnRowDoorRow, isObjectExportOffered, type SchemaLike, isExpandableFieldType, isUnmaterializedFieldType, columnExportFields, columnsNotExportable, EXPORT_NOTICE_MS, parseRelatedColumn, readObjectSortability, isPlatformSortableField, filterPlatformSortableSort, filterRefusalSubject, FilterOperatorError, resolveRecordSourceConfig, resolveRecordSourceObjectName, partitionRowsByPredicate, csvBlob, readActionPayload, readWithheldFieldNames, withoutWithheldFilterFields, withoutWithheldSort, withheldNamesLeftOut, NO_WITHHELD_NAMES_LEFT_OUT, type AffordanceVerdict } from '@object-ui/core';
 import { usePermissions } from '@object-ui/permissions';
 import {
   RECORD_OVERLAY_DEFAULT_WIDTH,
@@ -2393,7 +2393,16 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
 
     if (serverEligible) {
       const cols = generateColumns().filter((c) => c.accessorKey !== '_actions');
-      const fields = columnExportFields(cols.map((c) => c.accessorKey), objectSchema?.fields);
+      const listed = columnExportFields(cols.map((c) => c.accessorKey), objectSchema?.fields);
+      const leftOut = columnsNotExportable(listed, objectSchema?.fields, perms);
+      const fields = listed.filter((name) => !leftOut.includes(name));
+      const labelsOf = (names: readonly string[]) => names
+        .map((name) => cols.find((c) => c.accessorKey === name)?.header || name)
+        .join(', ');
+      if (leftOut.length > 0 && fields.length === 0) {
+        setExportError(t('view.exportColumnsNotPermitted', { columns: labelsOf(leftOut) }));
+        return;
+      }
 
       // Same lowered value the fetch above sends, which is what keeps the
       // downloaded file agreeing with the screen: both read `schemaFilter`
@@ -2435,13 +2444,19 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
           a.remove();
           URL.revokeObjectURL(url);
           setShowExport(false);
+          // On a toast: the menu that ran the export has closed by now.
+          if (leftOut.length > 0) {
+            toast.warning(t('view.exportColumnsLeftOut', { columns: labelsOf(leftOut) }), { duration: EXPORT_NOTICE_MS });
+          }
         } catch (err) {
           // Surface the failure instead of swallowing it (e.g. permission denied
           // or a server error) — the toolbar shows the message.
           console.error('ObjectGrid export failed:', err);
-          // A refusal says the Console's sentence, never the server's text.
+          // A refusal says the Console's sentence, never the server's text, and
+          // names the related column it is about when there is one.
+          const column = (err as { column?: string } | null)?.column;
           setExportError(isPermissionError(err)
-            ? t('view.exportNotPermitted')
+            ? column ? t('view.exportColumnsNotPermitted', { columns: labelsOf([column]) }) : t('view.exportNotPermitted')
             : err instanceof Error ? err.message : String(err));
         } finally {
           setExportBusy(false);
@@ -2500,7 +2515,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
       downloadFile(new Blob([JSON.stringify(unmasked, null, 2)], { type: 'application/json' }), fileNameFor('json'));
     }
     setShowExport(false);
-  }, [data, exportOptions, schema.operations?.export, objectExportOffered, schema.objectName, objectName, objectSchema, objectFields, objectTypesPending, generateColumns, dataSource, hasInlineData, schemaFilter, schemaSort, t]);
+  }, [data, exportOptions, schema.operations?.export, objectExportOffered, schema.objectName, objectName, objectSchema, objectFields, objectTypesPending, generateColumns, dataSource, hasInlineData, schemaFilter, schemaSort, t, perms]);
 
   // objectstack#40303 — the selection holds only rows the grid holds
   // (`./objectGridSelection`): a selected record deleted through the row

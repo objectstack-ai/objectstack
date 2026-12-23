@@ -1350,6 +1350,8 @@ const zh = {
     readonlyTooltip: '系统视图 — 由代码定义，只读。',
     malformedFilter: '此视图的筛选条件有误，因此不显示任何记录：无法应用 {{subject}} 条件。',
     exportNotPermitted: '你没有导出这些记录的权限。如需导出，请联系管理员。',
+    exportColumnsLeftOut: '导出的文件不含这些列：{{columns}}。你没有导出它们所属记录的权限。如需导出，请联系管理员。',
+    exportColumnsNotPermitted: '没有导出文件。你没有导出这些列所属记录的权限：{{columns}}。如需导出，请联系管理员。',
     noObject: '未指定对象：请设置 {{property}} 或 dataSource.object。',
   },
   designer: {

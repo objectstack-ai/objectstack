@@ -16,17 +16,19 @@
  * reads them through this module, so none of them spells that rule itself.
  */
 
-import { isMultiValueField, referenceTargetOf } from '@objectstack/spec/browser-safe';
+import { isMultiValueField, objectPermissionGrants, referenceTargetOf } from '@objectstack/spec/browser-safe';
 import { columnIdentity } from './column-identity.js';
 import { parentRelationshipFieldDef } from './parent-scope.js';
 import type { FieldContainerLike } from './predicate-record.js';
 
-/** A related column's two halves. */
+/** A related column's two halves, and the object the second one belongs to. */
 export interface RelatedColumn {
   /** The reference field of the listed object. */
   lookup: string;
   /** The field of the record it points at. */
   field: string;
+  /** The object it points at. */
+  target: string;
 }
 
 /**
@@ -76,7 +78,7 @@ export function parseRelatedColumn(column: unknown, fields: FieldContainerLike):
   if (def === undefined || !RELATED_COLUMN_HEAD_TYPES.has(def.type) || isMultiValueField(def)) return null;
   const target = targetOf(def);
   if (target === undefined || target === USER_OBJECT) return null;
-  return { lookup, field: name.slice(dot + 1) };
+  return { lookup, field: name.slice(dot + 1), target };
 }
 
 /**
@@ -119,6 +121,42 @@ export function columnExportFields(columns: readonly unknown[], fields: FieldCon
     if (name && columnRequestField(name, fields) !== undefined) names.push(name);
   }
   return names;
+}
+
+/** How long a list's toast names the columns its export left out. Longer than the default: it is read, not acted on. */
+export const EXPORT_NOTICE_MS = 10_000;
+
+/** What {@link columnsNotExportable} asks: the answers `usePermissions()` holds. */
+export interface RelatedExportPermissions {
+  effectiveObjects?: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
+  checkField: (object: string, field: string, action: 'read') => boolean;
+}
+
+/**
+ * The related columns among `names` whose object this user may read but not
+ * export. The export door refuses a whole file that names one, so a list
+ * leaves them out of it and says so.
+ *
+ * Every other column is sent. That holds for an object the permission table
+ * does not name, which the server judges, and for a value the user may not
+ * read, which the server leaves empty.
+ */
+export function columnsNotExportable(
+  names: readonly string[],
+  fields: FieldContainerLike,
+  permissions: RelatedExportPermissions,
+): string[] {
+  const { effectiveObjects } = permissions;
+  return names.filter((name) => {
+    const related = parseRelatedColumn(name, fields);
+    if (!related) return false;
+    const { target, field } = related;
+    // The server keys its objects lowercase.
+    const held = effectiveObjects?.[target.toLowerCase()] ?? effectiveObjects?.[target];
+    const grants = (verb: 'allowRead' | 'allowExport') =>
+      objectPermissionGrants(held as Parameters<typeof objectPermissionGrants>[0], verb);
+    return grants('allowRead') && permissions.checkField(target, field, 'read') && !grants('allowExport');
+  });
 }
 
 /**

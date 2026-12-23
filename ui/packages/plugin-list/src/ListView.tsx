@@ -7,7 +7,7 @@
  */
 
 import * as React from 'react';
-import { cn, Button, Input, Popover, PopoverContent, PopoverTrigger, FilterBuilder, SortBuilder, NavigationOverlay, GroupingEditor, RefreshIndicator, DataErrorState, resolveIcon, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@object-ui/components';
+import { cn, Button, Input, Popover, PopoverContent, PopoverTrigger, FilterBuilder, SortBuilder, NavigationOverlay, GroupingEditor, RefreshIndicator, DataErrorState, resolveIcon, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, toast } from '@object-ui/components';
 import type { SortItem } from '@object-ui/components';
 import { ListLoadingState, useListFirstLoad } from './ListLoadingState';
 import { ListRefreshFailedNotice } from './ListRefreshFailedNotice';
@@ -70,7 +70,7 @@ import { useDensityMode, resolveInlineAriaProps } from '@object-ui/react';
 import type { DataTableSchema, DependsOnInput, HeldListAsk, ListViewExportOptions, ListViewSchema, ObjectMapConfig } from '@object-ui/types';
 import { AUDIT_FIELD_NAMES, detectStatusField, isSystemManagedField } from '@object-ui/types';
 import { usePullToRefresh } from '@object-ui/mobile';
-import { type ListViewVisualization, resolveConditionalFormatting, buildExpandFields, buildExportFileName, resolveAffordance, resolveOwnRowDelete, ownsOwnRowDoorRow, type AffordanceVerdict, isObjectExportOffered, type SchemaLike, partitionRowsByPredicate, normalizeListViewSchema, isListViewVisualization, rowHeightToDensityMode, mergeFilterNodes, toFilterNode, toFilterNodeSafely, FilterOperatorError, columnIdentity, columnRequestField, columnRequestFields, columnExportFields, collectPredicateFieldRefs, collectGroupingFieldRefs, listViewPredicates, PLATFORM_RECORD_COLUMNS, EXPANDABLE_FIELD_TYPES, UNMATERIALIZED_FIELD_TYPES, readObjectSortability, isPlatformSortableField, leadWithNameField, filterPlatformSortableSort, applyNonGridRowCeiling, type NonGridCeilingResult, resolveNameField, declaredNameField, resolveDependsOnFields, GANTT_CONFIG_SPELLING, kanbanDeclaredLanes, csvBlob, readWithheldFieldNames, refersToWithheldField, omitFilterFieldsNamed, viewBindingFieldRefs, withHeaderSortPick, shownQuantityUnitReads, fieldLockPredicates, type FieldHandLockDef } from '@object-ui/core';
+import { type ListViewVisualization, resolveConditionalFormatting, buildExpandFields, buildExportFileName, resolveAffordance, resolveOwnRowDelete, ownsOwnRowDoorRow, type AffordanceVerdict, isObjectExportOffered, type SchemaLike, partitionRowsByPredicate, normalizeListViewSchema, isListViewVisualization, rowHeightToDensityMode, mergeFilterNodes, toFilterNode, toFilterNodeSafely, FilterOperatorError, columnIdentity, columnRequestField, columnRequestFields, columnExportFields, columnsNotExportable, EXPORT_NOTICE_MS, collectPredicateFieldRefs, collectGroupingFieldRefs, listViewPredicates, PLATFORM_RECORD_COLUMNS, EXPANDABLE_FIELD_TYPES, UNMATERIALIZED_FIELD_TYPES, readObjectSortability, isPlatformSortableField, leadWithNameField, filterPlatformSortableSort, applyNonGridRowCeiling, type NonGridCeilingResult, resolveNameField, declaredNameField, resolveDependsOnFields, GANTT_CONFIG_SPELLING, kanbanDeclaredLanes, csvBlob, readWithheldFieldNames, refersToWithheldField, omitFilterFieldsNamed, viewBindingFieldRefs, withHeaderSortPick, shownQuantityUnitReads, fieldLockPredicates, type FieldHandLockDef } from '@object-ui/core';
 import { useObjectLabel, useSafeFieldLabel, createSafeTranslation, useDisplayLocale, pickLocalized, recordCurrencyField, recordCurrencyReadField } from '@object-ui/i18n';
 // Two resolvers, two vocabularies — the repo spells the distinction into the
 // NAMES (objectui#4167). `resolveInlineI18nLabel` is the spec's own
@@ -1685,6 +1685,8 @@ export const LIST_DEFAULT_TRANSLATIONS: Record<string, string> = {
   // The export doors' refusal sentence, shared with `ObjectGrid` and
   // `RelatedList`. Byte-identical to the `en` pack.
   'view.exportNotPermitted': 'You don’t have permission to export these records. Contact your administrator if you think you should be able to.',
+  'view.exportColumnsLeftOut': 'The exported file leaves out {{columns}}. You don’t have permission to export the records these columns come from. Contact your administrator if you think you should be able to.',
+  'view.exportColumnsNotPermitted': 'No file was exported. You don’t have permission to export the records these columns come from: {{columns}}. Contact your administrator if you think you should be able to.',
   'list.color': 'Color',
   'list.rowColor': 'Row Color',
   'list.colorByField': 'Color by field',
@@ -6773,7 +6775,8 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   }, [viewDefaultSortKey, emitSortChange, onRestoreViewDefaults]);
 
   // Export handler
-  const handleExport = React.useCallback((format: 'csv' | 'xlsx' | 'json' | 'pdf') => {
+  // `columnLabel` names a column as the list draws it.
+  const handleExport = React.useCallback((format: 'csv' | 'xlsx' | 'json' | 'pdf', columnLabel: (name: string) => string) => {
     // Object-level export permission gate. Default-allow.
     if (!exportPermitted) return;
     const exportConfig = resolvedExportOptions;
@@ -6832,11 +6835,13 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
 
     // Surface a failure instead of swallowing it (e.g. permission denied or a
     // server error): the toolbar shows the message. A refusal says the
-    // Console's sentence, never the server's text.
+    // Console's sentence, never the server's text, and names the related
+    // column it is about when there is one.
     const showExportFailure = (err: unknown) => {
       console.error('ListView export failed:', err);
+      const column = (err as { column?: string } | null)?.column;
       setExportError(isPermissionError(err)
-        ? t('view.exportNotPermitted')
+        ? column ? t('view.exportColumnsNotPermitted', { columns: columnLabel(column) }) : t('view.exportNotPermitted')
         : err instanceof Error ? err.message : String(err));
     };
 
@@ -6855,8 +6860,15 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       && exportConfig?.streaming !== false;
     if (serverEligible) {
       // A draft-only column (objectstack#34807) is drawn empty, never asked for.
-      const fields = columnExportFields(effectiveFields, objectDef?.fields)
+      const listed = columnExportFields(effectiveFields, objectDef?.fields)
         .filter((f) => !refersToDraftOnlyField(f, queryDropFields));
+      const leftOut = columnsNotExportable(listed, objectDef?.fields, affordancePerms);
+      const fields = listed.filter((f) => !leftOut.includes(f));
+      const leftOutLabels = leftOut.map(columnLabel).join(', ');
+      if (leftOut.length > 0 && fields.length === 0) {
+        setExportError(t('view.exportColumnsNotPermitted', { columns: leftOutLabels }));
+        return;
+      }
 
       // The rows on screen were asked for with `serverSort`, so the file is too:
       // a refused entry would fail the export the way it failed the list.
@@ -6906,6 +6918,10 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
           a.remove();
           URL.revokeObjectURL(url);
           setShowExport(false);
+          // On a toast: the menu that ran the export has closed by now.
+          if (leftOut.length > 0) {
+            toast.warning(t('view.exportColumnsLeftOut', { columns: leftOutLabels }), { duration: EXPORT_NOTICE_MS });
+          }
         } catch (err) {
           showExportFailure(err);
         } finally {
@@ -6986,7 +7002,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     })();
     // `searchTerm` / `searchableFields` belong here: the export now narrows by
     // the active search, so a stale closure would export the wrong row set.
-  }, [data, gridOwnsGroupedFetch, lastFindParams, effectiveFields, resolvedExportOptions, schema.objectName, authoredFilter, searchFieldsSent, exportPermitted, dataSource, appliedFilters, appliedUserFilterConditions, appliedQueueSittingConditions, serverSort, searchTerm, objectDef, resolveObjectLabel, t, queryDropFields]);
+  }, [data, gridOwnsGroupedFetch, lastFindParams, effectiveFields, resolvedExportOptions, schema.objectName, authoredFilter, searchFieldsSent, exportPermitted, dataSource, appliedFilters, appliedUserFilterConditions, appliedQueueSittingConditions, serverSort, searchTerm, objectDef, resolveObjectLabel, t, queryDropFields, affordancePerms]);
 
   // All available fields for hide/show (with i18n)
   //
@@ -7041,6 +7057,10 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       return [{ name, label: tFieldLabel(name, f.label || definitionLabel(name) || name), ...groupability(name) }];
     });
   }, [schema.columns, tFieldLabel, perms, schema.objectName, objectDef]);
+  const exportAs = (format: string) => handleExport(
+    format as 'csv' | 'xlsx' | 'json' | 'pdf',
+    (name) => allFields.find((field) => field.name === name)?.label ?? name,
+  );
 
   // The order the reader's grid columns are drawn in (the column state the
   // header drag keeps), handed to the View settings menu's Fields level and,
@@ -8109,7 +8129,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       resetDisabled={onResetView ? false : onPersonalizationChange ? true : undefined}
       onSave={onSaveView}
       exportFormats={resolvedExportOptions && exportPermitted && exportableFormats.length > 0 ? exportableFormats : undefined}
-      onExport={(format) => handleExport(format as 'csv' | 'xlsx' | 'json' | 'pdf')}
+      onExport={exportAs}
       exportBusy={exportBusy}
       exportError={exportError}
     />
@@ -8122,7 +8142,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
         // A format outside `formats` (one the server cannot stream, say) is
         // refused here, as the footer never offers it.
         run: (format) => {
-          if (exportableFormats.includes(format)) handleExport(format as 'csv' | 'xlsx' | 'json' | 'pdf');
+          if (exportableFormats.includes(format)) exportAs(format);
         },
         busy: exportBusy,
         error: exportError,
@@ -8680,7 +8700,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
                       size="sm"
                       className="w-full justify-start h-8 text-xs"
                       disabled={exportBusy}
-                      onClick={() => handleExport(format)}
+                      onClick={() => exportAs(format)}
                     >
                       {exportBusy
                         ? <Loader2 className="h-3.5 w-3.5 mr-2 animate-spin" />
