@@ -40,7 +40,9 @@
 import { isTemplateReadableName, toTemplateReadableName } from '@objectstack/formula';
 import { collectFlowGraphs, type FlowNodeParsed } from '@objectstack/spec/automation';
 import { assignmentTargets, VARIABLE_NAME_CONFIG_KEYS } from './flow-variable-scope.js';
+import { flowDisplayLabel, flowNodeLabel } from './flow-walk.js';
 import { recordsOf } from './object-graph.js';
+import type { UserTextParams } from './finding-user-text.js';
 
 export const FLOW_VARIABLE_NAME_UNREADABLE = 'flow-variable-name-unreadable';
 
@@ -54,6 +56,8 @@ export interface FlowVariableNameSite {
   readonly field: string;
   /** The node that binds it; absent for a declared variable. */
   readonly nodeId?: string;
+  /** That node's label, else its id: the name a user sentence shows. */
+  readonly nodeLabel?: string;
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -63,9 +67,9 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 export function flowVariableNameSites(flow: unknown): FlowVariableNameSite[] {
   if (!isRecord(flow)) return [];
   const sites: FlowVariableNameSite[] = [];
-  const add = (name: unknown, role: string, path: readonly (string | number)[], nodeId?: string): void => {
+  const add = (name: unknown, role: string, path: readonly (string | number)[], node?: { nodeId: string; nodeLabel: string }): void => {
     if (typeof name !== 'string' || !name.trim()) return;
-    sites.push({ name, role, field: path.join('.'), ...(nodeId !== undefined ? { nodeId } : {}) });
+    sites.push({ name, role, field: path.join('.'), ...node });
   };
   if (Array.isArray(flow.variables)) {
     flow.variables.forEach((variable: unknown, index) => {
@@ -76,21 +80,21 @@ export function flowVariableNameSites(flow: unknown): FlowVariableNameSite[] {
     graph.nodes.forEach((node, index) => {
       if (!isRecord(node) || !isRecord(node.config)) return;
       const { config } = node;
-      const id = String(node.id);
+      const owner = { nodeId: String(node.id), nodeLabel: flowNodeLabel(node, index) };
       const at = [...graph.path, 'nodes', index, 'config'];
       for (const key of VARIABLE_NAME_CONFIG_KEYS) {
         const value = config[key];
-        add(node.type === 'script' && typeof value === 'string' ? value.trim() : value, key, [...at, key], id);
+        add(node.type === 'script' && typeof value === 'string' ? value.trim() : value, key, [...at, key], owner);
       }
       if (node.type === 'assignment') {
-        for (const target of assignmentTargets(config)) add(target.name, 'assignment target', [...at, ...target.path], id);
+        for (const target of assignmentTargets(config)) add(target.name, 'assignment target', [...at, ...target.path], owner);
       }
       if (node.type === 'screen') {
         const { idVariable, fields } = config;
-        add(typeof idVariable === 'string' ? idVariable.trim() : undefined, 'idVariable', [...at, 'idVariable'], id);
+        add(typeof idVariable === 'string' ? idVariable.trim() : undefined, 'idVariable', [...at, 'idVariable'], owner);
         if (Array.isArray(fields)) {
           fields.forEach((field: unknown, i) => {
-            if (isRecord(field)) add(field.name, 'screen field', [...at, 'fields', i, 'name'], id);
+            if (isRecord(field)) add(field.name, 'screen field', [...at, 'fields', i, 'name'], owner);
           });
         }
       }
@@ -111,6 +115,8 @@ export interface FlowVariableNameFinding {
   path: string;
   message: string;
   hint: string;
+  /** What the rule's user sentence interpolates (`validate-flow-variable-names.user-text.ts`); see `AuthoringFinding.userTextParams`. */
+  userTextParams: UserTextParams;
 }
 
 /** Flag every variable name in the stack's flows that a `{{ }}` hole cannot read. */
@@ -118,11 +124,11 @@ export function validateFlowVariableNames(stack: Record<string, unknown>): FlowV
   const findings: FlowVariableNameFinding[] = [];
   if (!stack || typeof stack !== 'object') return findings;
   const flowList: readonly unknown[] = Array.isArray(stack.flows) ? stack.flows : [];
-  for (const flow of recordsOf(stack.flows)) {
+  for (const [index, flow] of recordsOf(stack.flows).entries()) {
     const flowName = typeof flow.name === 'string' ? flow.name : '(unnamed flow)';
     const flowPath = `flows[${Math.max(flowList.indexOf(flow), 0)}]`;
-    for (const { name, role, field, nodeId } of unreadableFlowVariableNameSites(flow)) {
-      const suggested = toTemplateReadableName(name);
+    for (const { name, role, field, nodeId, nodeLabel } of unreadableFlowVariableNameSites(flow)) {
+      const example = toTemplateReadableName(name) || 'amount';
       findings.push({
         severity: 'error',
         rule: FLOW_VARIABLE_NAME_UNREADABLE,
@@ -132,8 +138,9 @@ export function validateFlowVariableNames(stack: Record<string, unknown>): FlowV
           `The ${role} name ${JSON.stringify(name)} cannot be read in a text: a \`{{ }}\` hole takes letters A to Z, ` +
           'digits, `_` and `.` only, with no space.',
         hint:
-          `Rename it, for example to \`${suggested || 'amount'}\`, read as \`{{ ${suggested || 'amount'} }}\`, and ` +
+          `Rename it, for example to \`${example}\`, read as \`{{ ${example} }}\`, and ` +
           'update every expression, script and caller that uses the old name.',
+        userTextParams: { flow: flowDisplayLabel(flow, index), node: nodeLabel ?? '', name, example },
       });
     }
   }

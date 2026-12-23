@@ -1,12 +1,15 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { describe, expect, it } from 'vitest';
+import { PLATFORM_LOCALE_TAGS } from '@objectstack/spec/system';
 import { runAuthoringRules } from './authoring-rules.js';
+import { FINDING_USER_TEXT_CATALOG, findingUserMessage } from './finding-user-text.js';
 import {
   FLOW_VARIABLE_NAME_UNREADABLE,
   flowVariableNameSites,
   validateFlowVariableNames,
 } from './validate-flow-variable-names.js';
+import { FLOW_VARIABLE_NAMES_USER_TEXT } from './validate-flow-variable-names.user-text.js';
 
 const flowWith = (nodes: unknown[], variables: unknown[] = []) => ({
   name: 'pay', label: 'Pay', type: 'autolaunched', variables,
@@ -79,5 +82,29 @@ describe('validateFlowVariableNames', () => {
     const normalized = { flows: [flowWith([], [{ name: '金额', type: 'number' }])] };
     const findings = runAuthoringRules(command, { normalized });
     expect(findings.filter((f) => f.rule === FLOW_VARIABLE_NAME_UNREADABLE)).toHaveLength(1);
+  });
+});
+
+describe('flow-variable-name-unreadable user text', () => {
+  it('holds a sentence in every platform locale and is merged into the finding catalog', () => {
+    expect(Object.keys(FLOW_VARIABLE_NAMES_USER_TEXT)).toEqual([FLOW_VARIABLE_NAME_UNREADABLE]);
+    const entry = FLOW_VARIABLE_NAMES_USER_TEXT[FLOW_VARIABLE_NAME_UNREADABLE]!;
+    expect(Object.keys(entry).sort()).toEqual([...PLATFORM_LOCALE_TAGS].sort());
+    expect(FINDING_USER_TEXT_CATALOG[FLOW_VARIABLE_NAME_UNREADABLE]).toBe(entry);
+  });
+
+  it.each([
+    ['a declared variable', flowWith([], [{ name: 'a b' }]), { flow: 'Pay', node: '', name: 'a b', example: 'a_b' }],
+    ['a node', flowWith([{ ...node('get_record', { outputVariable: '金额' }), label: 'Fetch' }]), { flow: 'Pay', node: 'Fetch', name: '金额', example: 'amount' }],
+  ])('%s: names what it judged, in every platform locale', (_label, flow, params) => {
+    const finding = judge(flow)[0]!;
+    expect(finding.userTextParams).toEqual(params);
+    const english = findingUserMessage(finding, ['en']);
+    for (const tag of PLATFORM_LOCALE_TAGS) {
+      const text = findingUserMessage(finding, [tag]);
+      for (const shown of Object.values(params)) expect(text, tag).toContain(shown);
+      expect(text, tag).not.toMatch(/undefined|\$\{|\{\{/);
+      if (tag !== 'en') expect(text, tag).not.toBe(english);
+    }
   });
 });
