@@ -18,7 +18,7 @@ import { isViewFilterOrGroup } from '@objectstack/spec/browser-safe';
 import type { ListViewProps } from '@object-ui/plugin-list';
 import { toFilterGroup } from '@object-ui/plugin-view/core';
 import { foldFilterGroupToSpecRules } from './viewFilterFold.js';
-import type { ListStatePatch } from './userFilterUrlState.js';
+import type { ListStatePatch, ListUrlState } from './userFilterUrlState.js';
 
 /** What the list reports of its toolbar's quick filters (`ListView`'s vocabulary). */
 export type ListToolbarFilters = Parameters<NonNullable<ListViewProps['onToolbarFiltersChange']>>[0];
@@ -119,36 +119,51 @@ export function withoutUserFilterDefaults(userFilters: unknown): unknown {
 }
 
 /**
- * The two reports above, held with the list identity each came from, so
- * neither outlives its list. `writeListUrlState` is the page's writer with the
- * grouping noted on its way: the address has no form for a removed grouping
- * (`userFilterUrlState`), so it reads there as one the reader never touched.
+ * What a save reads of the list on screen that the address does not say. The
+ * page stays mounted while the reader moves between views and a view keeps its
+ * identity each time it is opened, so every note here belongs to ONE opening
+ * of a list and is forgotten when another list opens: a view left with its
+ * changes unsaved opens again as it is declared, and is saved as that.
+ *
+ * `writeListUrlState` is the page's writer with two things noted on their way:
+ * a removed grouping, which the address has no form for (`userFilterUrlState`)
+ * and which reads there as one the reader never touched; and that the filter
+ * panel reported, without which the panel's last report is another opening's
+ * and the filters the list opened with (`listSeedRef`) are the ones it shows.
  */
-export function useSavedListState(
-  listIdentityKey: string | undefined,
-  writeUrl: (patch: ListStatePatch) => void,
-) {
-  const keyRef = useRef(listIdentityKey);
-  keyRef.current = listIdentityKey;
-  const filtersRef = useRef<{ key: string; report: ListToolbarFilters } | undefined>(undefined);
-  const groupingRef = useRef<{ key: string | undefined; removed: boolean } | undefined>(undefined);
+export function useSavedListState({ listIdentityKey, listSeedRef, writeUrl, readReportedPanelFilters }: {
+  listIdentityKey: string | undefined;
+  listSeedRef: { readonly current: { key: string; state: ListUrlState } | undefined };
+  writeUrl: (patch: ListStatePatch) => void;
+  readReportedPanelFilters: () => ListUrlState['filters'];
+}) {
+  const openingRef = useRef<{
+    key: string | undefined;
+    toolbarFilters?: ListToolbarFilters;
+    groupingRemoved?: boolean;
+    panelReported?: boolean;
+  }>({ key: listIdentityKey });
+  if (openingRef.current.key !== listIdentityKey) openingRef.current = { key: listIdentityKey };
 
   const handleToolbarFiltersChange = useCallback((key: string, report: ListToolbarFilters) => {
-    filtersRef.current = { key, report };
+    if (openingRef.current.key === key) openingRef.current.toolbarFilters = report;
   }, []);
   const writeListUrlState = useCallback((patch: ListStatePatch) => {
-    if ('grouping' in patch) groupingRef.current = { key: keyRef.current, removed: !patch.grouping };
+    if ('grouping' in patch) openingRef.current.groupingRemoved = !patch.grouping;
+    if ('filters' in patch) openingRef.current.panelReported = true;
     writeUrl(patch);
   }, [writeUrl]);
-  const readToolbarFilters = useCallback(
-    () => (filtersRef.current && filtersRef.current.key === keyRef.current ? filtersRef.current.report : undefined),
-    [],
-  );
+  const readToolbarFilters = useCallback(() => openingRef.current.toolbarFilters, []);
   /** The grouping a save keeps: `null` once the reader removed it, else the one the address carries. */
   const readGrouping = useCallback(
     (carried: GroupingConfig | undefined): GroupingConfig | null | undefined =>
-      groupingRef.current?.key === keyRef.current && groupingRef.current?.removed ? null : carried,
+      openingRef.current.groupingRemoved ? null : carried,
     [],
   );
-  return { handleToolbarFiltersChange, writeListUrlState, readToolbarFilters, readGrouping };
+  const readPanelFilters = useCallback((): ListUrlState['filters'] => {
+    if (openingRef.current.panelReported) return readReportedPanelFilters();
+    const seed = listSeedRef.current;
+    return seed && seed.key === openingRef.current.key ? seed.state.filters : undefined;
+  }, [listSeedRef, readReportedPanelFilters]);
+  return { handleToolbarFiltersChange, writeListUrlState, readToolbarFilters, readGrouping, readPanelFilters };
 }

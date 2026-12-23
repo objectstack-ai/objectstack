@@ -18,9 +18,8 @@ import * as React from 'react';
 import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, cleanup, act, waitFor, screen, fireEvent } from '@testing-library/react';
-import { MemoryRouter, Routes, Route } from 'react-router-dom';
-// `ObjectView` loads these on demand: pay it at
-// collection, never inside a case's clocked window (`check:test-source-alias`).
+import { MemoryRouter, Routes, Route, useNavigate } from 'react-router-dom';
+// `ObjectView` loads these on demand: pay it at collection, never inside a case's clocked window (`check:test-source-alias`).
 import '@objectstack/lint';
 import '@objectstack/formula/eval-permissions';
 import '@objectstack/metadata-core';
@@ -105,6 +104,9 @@ const TEAM = {
   kanban: { groupByField: 'status', columns: ['name'] },
   userFilters: { element: 'dropdown', fields: [{ field: 'status', defaultValues: ['open'] }] },
 };
+
+/** Another view of the object, for a reader who leaves the first and comes back. */
+const PLAIN = { name: `${OBJECT}.plain`, object: OBJECT, label: 'Plain', type: 'grid', columns: ['name', 'status'] };
 
 const FIELDS = {
   name: { type: 'text', label: 'Name' },
@@ -212,6 +214,13 @@ const KINDS: Record<ListPersonalizationPart, Change[] | { never: string }> = {
 const CHANGES = (Object.entries(KINDS) as Array<[ListPersonalizationPart, Change[] | { never: string }]>)
   .flatMap(([part, changes]) => (Array.isArray(changes) ? changes.map((change) => [part, change.what, change] as const) : []));
 
+let navigate: ReturnType<typeof useNavigate>;
+function HandOutNavigate() {
+  navigate = useNavigate();
+  return null;
+}
+const pathOf = (viewId: string) => `/apps/demo/${OBJECT}/view/${encodeURIComponent(viewId)}`;
+
 function mount() {
   const rows: Array<Record<string, any>> = [];
   const dataSource = {
@@ -219,19 +228,20 @@ function mount() {
     findOne: vi.fn(async () => null),
     create: vi.fn(async (_resource: string, data: Record<string, any>) => {
       // The server stores JSON: what does not survive it is not saved.
-      const row = { id: 'pv_new', ...JSON.parse(JSON.stringify(data)) };
+      const row = { id: `pv_${rows.length + 1}`, ...JSON.parse(JSON.stringify(data)) };
       rows.push(row);
       return row;
     }),
     update: vi.fn(async () => ({})),
     delete: vi.fn(async () => ({})),
     getObjectSchema: vi.fn(async () => ({ name: OBJECT, fields: FIELDS })),
-    listViews: vi.fn(async () => [TEAM]),
+    listViews: vi.fn(async () => [TEAM, PLAIN]),
     updateView: vi.fn(async () => ({})),
   };
   render(
     <ExpressionProvider user={{ id: 'u1', name: 'Ada', profile: 'member' }}>
-      <MemoryRouter initialEntries={[`/apps/demo/${OBJECT}/view/${encodeURIComponent(TEAM.name)}`]}>
+      <MemoryRouter initialEntries={[pathOf(TEAM.name)]}>
+        <HandOutNavigate />
         <Routes>
           <Route
             path="/apps/:appName/:objectName/view/:viewId"
@@ -257,6 +267,12 @@ afterEach(() => {
   cleanup();
 });
 
+async function saveAsMyView() {
+  fireEvent.pointerDown(await screen.findByTestId('list-draft-save'), { button: 0, ctrlKey: false, pointerType: 'mouse' });
+  fireEvent.click(await screen.findByTestId('list-draft-save-as'));
+  fireEvent.click(await screen.findByTestId('personal-view-name-submit'));
+}
+
 describe('objectstack#43728 — 「Save as my view」 keeps every change the bar names', () => {
   it.each(CHANGES)('%s: %s', async (part, _what, change) => {
     const dataSource = mount();
@@ -270,13 +286,57 @@ describe('objectstack#43728 — 「Save as my view」 keeps every change the bar
       act(() => { listProps.current!.onPersonalizationChange([part]); });
     }
 
-    fireEvent.pointerDown(await screen.findByTestId('list-draft-save'), { button: 0, ctrlKey: false, pointerType: 'mouse' });
-    fireEvent.click(await screen.findByTestId('list-draft-save-as'));
-    fireEvent.click(await screen.findByTestId('personal-view-name-submit'));
+    await saveAsMyView();
     await waitFor(() => expect(dataSource.create).toHaveBeenCalledTimes(1));
 
     await waitFor(() => expect(shownBy(listProps.current!)).toEqual({ ...AS_DECLARED, ...change.shows }));
     // The new view is the list on screen: nothing is left unsaved over it.
     expect(screen.queryByTestId('list-draft-save')).toBeNull();
   });
+});
+
+/**
+ * The page stays mounted while the reader moves between views, and a view has
+ * the same identity each time it opens. A change left behind on it is gone
+ * from the screen, so it must be gone from the next save too.
+ */
+describe('objectstack#43728 — a view opened again is saved as it is shown, not as it was left', () => {
+  const PANEL = { id: 'root', logic: 'and', conditions: [{ id: 'c', field: 'name', operator: 'contains', value: 'a' }] };
+  const LEFT_BEHIND: Array<[ListPersonalizationPart, string, Change['make']]> = [
+    ['grouping', 'the grouping removed', (l) => l.onGroupingChange(undefined)],
+    ['filters', 'a panel condition', (l) => l.onFilterChange(PANEL)],
+    ['filters', 'a toolbar chip', (l) => l.onToolbarFiltersChange({ conditions: [['status', 'in', ['done']]], chipsChanged: true })],
+  ];
+  const SORTED = [{ field: 'amount', order: 'desc' }];
+  const report = (part: ListPersonalizationPart) => act(() => { listProps.current!.onPersonalizationChange([part]); });
+
+  it.each(LEFT_BEHIND.flatMap(([part, what, make]) =>
+    (['opening another view', 'saving it as my view'] as const).map((leftBy) => ({ part, what, make, leftBy }))))(
+    '$part: $what, left by $leftBy',
+    async ({ part, make, leftBy }) => {
+      const dataSource = mount();
+      await waitFor(() => expect(listProps.current?.schema?.columns).toHaveLength(3));
+      await act(async () => { await make(listProps.current!); });
+      report(part);
+
+      let saves = 0;
+      if (leftBy === 'saving it as my view') {
+        await saveAsMyView();
+        saves = 1;
+        await waitFor(() => expect(dataSource.create).toHaveBeenCalledTimes(1));
+        await waitFor(() => expect(screen.queryByTestId('list-draft-save')).toBeNull());
+      } else {
+        act(() => { navigate(pathOf(PLAIN.name)); });
+        await waitFor(() => expect(listProps.current!.schema.columns).toHaveLength(2));
+      }
+      act(() => { navigate(pathOf(TEAM.name)); });
+      await waitFor(() => expect(shownBy(listProps.current!)).toEqual(AS_DECLARED));
+
+      act(() => { listProps.current!.onSortChange(SORTED); });
+      report('sort');
+      await saveAsMyView();
+      await waitFor(() => expect(dataSource.create).toHaveBeenCalledTimes(saves + 1));
+      await waitFor(() => expect(shownBy(listProps.current!)).toEqual({ ...AS_DECLARED, sort: SORTED }));
+    },
+  );
 });

@@ -872,7 +872,7 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
         listDraftParts,
         handleResetView,
         clearSourceListState,
-        readPanelFilters,
+        readPanelFilters: readReportedPanelFilters,
         listPage,
     } = useObjectViewListUrlState({
         listUrlSchemas,
@@ -887,13 +887,14 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
         setSearchParams,
     });
     // objectstack#43728 — the toolbar's quick filters and a removed grouping,
-    // which the address and the panel do not say.
+    // which the address does not say, and the panel of THIS opening of the list.
     const {
         handleToolbarFiltersChange,
         writeListUrlState,
         readToolbarFilters,
         readGrouping,
-    } = useSavedListState(listIdentityKey, writeUrlState);
+        readPanelFilters,
+    } = useSavedListState({ listIdentityKey, listSeedRef, writeUrl: writeUrlState, readReportedPanelFilters });
     /**
      * The list state every save of this list keeps, read in ONE place: Save to
      * this view, Update view under the design mode, Save as my view and the
