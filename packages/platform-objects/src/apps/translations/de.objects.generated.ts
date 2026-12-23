@@ -1292,7 +1292,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       kind: {
         label: "Art",
-        help: "Nur zur Gruppierung und für Berichte; ändert weder die Stellung der Einheit in der Organisation noch, wen sie umfasst.",
+        help: "Zur Gruppierung und für Berichte. Bei einer Einheit der Art „Unternehmen“ enthält das Formular auch das Unternehmensprofil: Firmenname, Steuernummer, Adresse, Bankkonto und Logo. Die Art ändert weder die Stellung der Einheit in der Organisation noch, wen sie umfasst.",
         options: {
           company: "Unternehmen",
           division: "Sparte",
@@ -1323,7 +1323,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       bank_account: {
         label: "Bankkonto",
-        help: "Konto, auf das Kunden einzahlen. Alle internen Mitglieder können es sehen; nur Administratoren können es ändern."
+        help: "Konto, auf das Kunden einzahlen. Standardmäßig können es alle internen Mitglieder sehen und nur Administratoren ändern."
       },
       logo: {
         label: "Logo",

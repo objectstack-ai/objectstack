@@ -1292,7 +1292,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       kind: {
         label: "Kind",
-        help: "For grouping and reporting only; it does not change where the unit sits in the organization or who it covers.",
+        help: "For grouping and reporting. A unit of kind Company also has a company profile on its form: legal name, tax number, address, bank account and logo. The kind does not change where the unit sits in the organization or who it covers.",
         options: {
           company: "Company",
           division: "Division",
@@ -1323,7 +1323,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       bank_account: {
         label: "Bank Account",
-        help: "Account customers pay into. Every internal member can see it; only administrators can change it."
+        help: "Account customers pay into. By default every internal member can see it and only administrators can change it."
       },
       logo: {
         label: "Logo",

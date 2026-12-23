@@ -1292,7 +1292,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       kind: {
         label: "種別",
-        help: "分類ヒント — グラフのセマンティクスを変更しません。",
+        help: "分類とレポートに使います。種別が「会社」のユニットでは、フォームに会社情報（正式名称、税務番号、登記住所、銀行口座番号、ロゴ）も入力できます。種別を変えても、組織内でのユニットの位置や対象となるメンバーは変わりません。",
         options: {
           company: "会社",
           division: "事業部",
@@ -1323,7 +1323,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       bank_account: {
         label: "銀行口座番号",
-        help: "顧客の振込先口座です。内部メンバー全員が閲覧でき、変更できるのは管理者だけです。"
+        help: "顧客の振込先口座です。既定では、内部メンバー全員が閲覧でき、変更できるのは管理者だけです。"
       },
       logo: {
         label: "ロゴ",

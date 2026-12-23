@@ -1292,7 +1292,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       kind: {
         label: "Tipo",
-        help: "Apenas para agrupamento e relatórios; não muda onde a unidade fica na organização nem quem ela abrange.",
+        help: "Para agrupamento e relatórios. Em uma unidade do tipo “Empresa”, o formulário inclui também o perfil da empresa: razão social, número fiscal, endereço, conta bancária e logotipo. O tipo não muda onde a unidade fica na organização nem quem ela abrange.",
         options: {
           company: "Empresa",
           division: "Divisão",
@@ -1323,7 +1323,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       bank_account: {
         label: "Conta bancária",
-        help: "Conta em que os clientes pagam. Todos os membros internos podem vê-la; somente administradores podem alterá-la."
+        help: "Conta em que os clientes pagam. Por padrão, todos os membros internos podem vê-la e somente administradores podem alterá-la."
       },
       logo: {
         label: "Logotipo",

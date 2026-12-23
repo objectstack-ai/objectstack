@@ -1292,7 +1292,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       kind: {
         label: "Nature",
-        help: "Sert uniquement au regroupement et au reporting ; ne modifie ni la place de l’unité dans l’organisation ni les personnes qu’elle couvre.",
+        help: "Sert au regroupement et au reporting. Pour une unité de nature « Entreprise », le formulaire contient aussi le profil de l’entreprise : raison sociale, numéro fiscal, adresse, compte bancaire et logo. La nature ne modifie ni la place de l’unité dans l’organisation ni les personnes qu’elle couvre.",
         options: {
           company: "Entreprise",
           division: "Division",
@@ -1323,7 +1323,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       bank_account: {
         label: "Compte bancaire",
-        help: "Compte sur lequel les clients paient. Tous les membres internes peuvent le voir ; seuls les administrateurs peuvent le modifier."
+        help: "Compte sur lequel les clients paient. Par défaut, tous les membres internes peuvent le voir et seuls les administrateurs peuvent le modifier."
       },
       logo: {
         label: "Logo",

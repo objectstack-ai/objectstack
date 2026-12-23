@@ -10,9 +10,12 @@ import { ObjectSchema, Field } from '@objectstack/spec/data';
  * `sys_team`** (which is the flat better-auth collaboration grouping).
  *
  * A single tenant typically has one `kind='company'` root, then nested
- * `division` / `department` / `office` nodes underneath. The
- * `kind` enum is purely a display/categorisation hint — the recursive
- * structure works identically regardless of value.
+ * `division` / `department` / `office` nodes underneath. The recursive
+ * structure works identically whatever the `kind`: it moves no unit in the
+ * tree and changes nobody's membership. Two things read it beyond grouping
+ * and labels: the form and the record page draw the company profile fields
+ * for a `company` only, and the asker's location walk stops at a `company`
+ * (`resolveCallerIdentity`, `@objectstack/core`).
  *
  * Drives:
  *   - `recipient_type='unit_and_subordinates'` sharing rules (subtree walk);
@@ -139,7 +142,8 @@ export const SysBusinessUnit = ObjectSchema.create({
       label: 'Kind',
       required: true,
       defaultValue: 'department',
-      description: 'For grouping and reporting only; it does not change where the unit sits in the organization or who it covers.',
+      description: 
+        'For grouping and reporting. A unit of kind Company also has a company profile on its form: legal name, tax number, address, bank account and logo. The kind does not change where the unit sits in the organization or who it covers.',
       group: 'Identity',
       options: [
         { value: 'company', label: 'Company' },
@@ -186,10 +190,11 @@ export const SysBusinessUnit = ObjectSchema.create({
     // reading them takes `setup.access`; an organization with several companies
     // has one profile per company here, read by every internal member.
     //
-    // Who reads and who edits, the bank account included: the object's own
-    // answer, ruled for the bank account on #44078 (「公司内部人都能看,只有
-    // 管理员能改」): every internal member reads, organization administrators
-    // edit, an external member reads no unit. ⛔ No `maskingRule` on the
+    // Who reads and who edits, the bank account included: whoever the object's
+    // own grants say. The default permission sets give the answer ruled for the
+    // bank account on #44078 (「公司内部人都能看,只有管理员能改」): every
+    // internal member reads, organization administrators edit, an external
+    // member reads no unit. ⛔ No `maskingRule` on the
     // account: a formula reads a masked column as nothing for a caller without
     // the capability, so a member's printed invoice would carry no account.
     //
@@ -236,7 +241,7 @@ export const SysBusinessUnit = ObjectSchema.create({
       required: false,
       maxLength: 64,
       visibleWhen: P`record.kind == 'company'`,
-      description: 'Account customers pay into. Every internal member can see it; only administrators can change it.',
+      description: 'Account customers pay into. By default every internal member can see it and only administrators can change it.',
       group: 'Company Profile',
     }),
 

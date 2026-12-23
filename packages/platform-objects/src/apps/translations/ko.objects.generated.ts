@@ -1292,7 +1292,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       kind: {
         label: "유형",
-        help: "그룹화와 보고용일 뿐이며, 조직 내 사업부의 위치나 대상 범위를 바꾸지 않습니다.",
+        help: "그룹화와 보고에 사용합니다. 유형이 '회사'인 단위는 양식에서 회사 정보(법인명, 세금 번호, 주소, 은행 계좌번호, 로고)도 입력할 수 있습니다. 유형은 조직 내 단위의 위치나 대상 범위를 바꾸지 않습니다.",
         options: {
           company: "회사",
           division: "본부",
@@ -1323,7 +1323,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       bank_account: {
         label: "은행 계좌번호",
-        help: "고객이 입금하는 계좌입니다. 모든 내부 구성원이 볼 수 있고, 관리자만 변경할 수 있습니다."
+        help: "고객이 입금하는 계좌입니다. 기본적으로 모든 내부 구성원이 볼 수 있고, 관리자만 변경할 수 있습니다."
       },
       logo: {
         label: "로고",

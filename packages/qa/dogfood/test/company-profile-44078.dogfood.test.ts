@@ -99,12 +99,13 @@ describe('[#44078] the company profile over HTTP', () => {
     id.bare = await unit({ name: 'Harbour West', code: 'P-WEST', kind: 'company', parent_business_unit_id: id.hq });
 
     const account = String((await ql.insert('showcase_account', { name: 'Profile Buyer', status: 'active' }, { context: SYS_ORG })).id);
-    const invoice = async (name: string, seller_company?: string) =>
-      String((await ql.insert(INVOICE, { name, account, status: 'draft', owner: `member@${DOMAIN}`, created_by: id.member, ...(seller_company ? { seller_company } : {}) }, { context: SYS_ORG })).id);
+    const invoice = async (name: string, seller_company?: string, owner: 'member' | 'external' = 'member') =>
+      String((await ql.insert(INVOICE, { name, account, status: 'draft', owner: `${owner}@${DOMAIN}`, created_by: id[owner], ...(seller_company ? { seller_company } : {}) }, { context: SYS_ORG })).id);
     id.invHq = await invoice('P-INV-HQ', id.hq);
     id.invSouth = await invoice('P-INV-SOUTH', id.south);
     id.invBare = await invoice('P-INV-WEST', id.bare);
     id.invNone = await invoice('P-INV-NONE');
+    id.invExternal = await invoice('P-INV-EXTERNAL', id.south, 'external');
   }, 180_000);
 
   afterAll(async () => {
@@ -142,7 +143,9 @@ describe('[#44078] the company profile over HTTP', () => {
     // Reading invoices is the showcase's own grant. Granted here and not above,
     // so the bank account cases judge a member who holds the baseline only.
     beforeAll(async () => {
-      await ql.insert('sys_user_permission_set', { user_id: id.member, permission_set: 'showcase_contributor' }, { context: SYS_ORG });
+      for (const who of ['member', 'external']) {
+        await ql.insert('sys_user_permission_set', { user_id: id[who], permission_set: 'showcase_contributor' }, { context: SYS_ORG });
+      }
     });
 
     it('the member who opens the invoice reads the named company, and another invoice reads another', async () => {
@@ -162,6 +165,13 @@ describe('[#44078] the company profile over HTTP', () => {
       const { status, row } = await recordOf('member', INVOICE, id.invNone);
       expect(status).toBe(200);
       for (const field of Object.keys(sellerOf(HQ))) expect(row?.[field] ?? null, field).toBeNull();
+    });
+
+    it('an external member who may read the invoice reads no seller on it', async () => {
+      const { status, row } = await recordOf('external', INVOICE, id.invExternal);
+      expect(status).toBe(200);
+      expect(row?.name).toBe('P-INV-EXTERNAL');
+      for (const field of Object.keys(sellerOf(SOUTH))) expect(row?.[field] ?? null, field).toBeNull();
     });
 
     it('the page prints every one of those fields, and no company name written into it', () => {

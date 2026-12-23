@@ -1292,7 +1292,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       kind: {
         label: "Tipo",
-        help: "Pista de categorización; no cambia la semántica del grafo.",
+        help: "Para agrupar e informar. En una unidad de tipo «Empresa», el formulario incluye también el perfil de la empresa: razón social, número fiscal, dirección, cuenta bancaria y logotipo. El tipo no cambia el lugar de la unidad en la organización ni a quién abarca.",
         options: {
           company: "Empresa",
           division: "División",
@@ -1323,7 +1323,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       bank_account: {
         label: "Cuenta bancaria",
-        help: "Cuenta en la que pagan los clientes. Todos los miembros internos pueden verla; solo los administradores pueden cambiarla."
+        help: "Cuenta en la que pagan los clientes. De forma predeterminada, todos los miembros internos pueden verla y solo los administradores pueden cambiarla."
       },
       logo: {
         label: "Logotipo",

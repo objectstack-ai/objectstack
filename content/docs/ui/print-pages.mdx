@@ -52,8 +52,8 @@ other page.
 
 A contract or an invoice names its seller. In an organization with several
 companies that is not one fixed name, so do not write it into the page. Each
-company is a business unit of kind **Company** (**Setup → Business Units**,
-`sys_business_unit`), and its profile is on that unit:
+company is a business unit of kind **Company** (**Setup → Users & Organization →
+Business Units**, `sys_business_unit`), and its profile is on that unit:
 
 | Field | What it holds |
 |:---|:---|
@@ -63,9 +63,12 @@ company is a business unit of kind **Company** (**Setup → Business Units**,
 | `bank_name`, `bank_account` | The bank and the account customers pay into |
 | `logo` | Logo image |
 
-Every internal member of the organization can read a profile, the bank account included;
-only administrators can change one. An external member reads no business unit, so
-these values are blank when an external member opens or prints the document.
+With the default permissions, every internal member of the organization can read a
+profile, the bank account included, and only administrators can change one. An
+external member reads no business unit with the default permissions, so these values
+are blank when an external member opens or prints the document. A company's bank
+account is for the internal members of the organization that owns the unit: keep it
+so when you change who can read business units.
 
 Give the document a lookup to the company, read the profile through it with
 formula fields, and print those fields:
