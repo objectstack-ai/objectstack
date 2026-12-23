@@ -1401,6 +1401,13 @@ export function ceilingsFrom(env = process.env) {
 /** The UNCONFIRMED sentence a tool prints on either ceiling. */
 export function unconfirmedText(result, tool = 'fleet-write') {
   const where = result.run?.url ? ` Run: ${result.run.url}` : ' No run carrying this request id appeared.';
+  if (result.interrupted === true) {
+    return (
+      `${tool}: UNCONFIRMED, INTERRUPTED — ${result.detail}.${where}\n` +
+      `  Some of its writes may have landed, and it is not run again. Go READ the target; ⛔ do not re-run this command\n` +
+      `  blind — what landed would be written twice. Exit ${EXIT_UNCONFIRMED}.`
+    );
+  }
   const what = result.state === 'no-run' ? `no run named after request ${result.requestId} appeared within ${result.startMs} ms of the dispatch` : `run ${result.run?.id ?? '?'} had not completed ${result.ceilingMs} ms after the dispatch (last status: ${result.run?.status ?? '?'})`;
   // A run read unstarted past the relay's dead-letter point will never write (`dead-letter.mjs`): say so, and that a
   // resend is safe — the one case the "do not re-run" sentence below does not cover.
@@ -2759,7 +2766,7 @@ export async function sendFleetWrite(payload, deps = {}) {
       listFailure = null;
       listFull = found.full;
       const { hit } = found;
-      if (hit) run = { id: hit.id, url: hit.html_url ?? null, status: hit.status ?? null, conclusion: hit.conclusion ?? null };
+      if (hit) run = { id: hit.id, url: hit.html_url ?? null, status: hit.status ?? null, conclusion: hit.conclusion ?? null, title: hit.output?.title ?? null };
     }
     if (run !== null) break;
     // The window closes on the reading's own time, so the last reading of a default window is the never-started one.
@@ -2781,18 +2788,24 @@ export async function sendFleetWrite(payload, deps = {}) {
     progress(run);
     await sleep(pollMs);
     const at = now();
-    const one = await rest(api, route.service ? `/repos/${RELAY_REPO}/check-runs/${run.id}` : `/repos/${RELAY_REPO}/actions/runs/${run.id}`, {}, t);
+    // The service's is read by name each time: should it have made two, the completed one is the answer.
+    const one = await rest(api, route.service ? listPath : `/repos/${RELAY_REPO}/actions/runs/${run.id}`, {}, t);
+    if (route.service) one.json = one.status === 200 ? runIn(one.json).hit : null;
     if (one.status === 200 && one.json) {
-      run = { id: run.id, url: one.json.html_url ?? run.url, status: one.json.status ?? run.status, conclusion: one.json.conclusion ?? null };
+      run = { id: one.json.id ?? run.id, url: one.json.html_url ?? run.url, status: one.json.status ?? run.status, conclusion: one.json.conclusion ?? null, title: one.json.output?.title ?? null };
       // Only an answer that NAMES a status is a reading of it: a status-less 200 keeps the old status, and dating that
       // old status to this later request would let a run read `queued` once count as unstarted at its never-started point (`neverStarted`).
       if (one.json.status != null) readAt = at;
     }
   }
   const ok = run.conclusion === 'success';
-  log(`fleet-write: run ${run.id} completed — conclusion ${run.conclusion}${run.url ? ` ${run.url}` : ''}.`);
+  // The service says why in its check run's title; a workflow run has none.
+  const said = `conclusion ${run.conclusion}${run.title ? ` (${run.title})` : ''}`;
+  log(`fleet-write: run ${run.id} completed — ${said}${run.url ? ` ${run.url}` : ''}.`);
   const done = { ...base, run, status: 204, verdict: 'ok', dispatchedAt };
-  if (!ok) return { ...done, state: 'failure', ok: false, detail: `conclusion ${run.conclusion}` };
+  // Cut off after it had started: it may have written, which is the ceiling's answer and not a failure's.
+  if (route.service && run.conclusion === 'timed_out') return { ...done, state: 'timeout', ok: false, interrupted: true, neverStarted: false, detail: said };
+  if (!ok) return { ...done, state: 'failure', ok: false, detail: said };
 
   // ── the run's annotations — the numbers it created or moved, where a seat CAN read them (header) ─────
   const annotations = await runAnnotationsFor(payload, run, { api, fetch: deps.fetch, token: deps.token, log });

@@ -10,7 +10,8 @@
  *   - `MINUTE_MAX` and `HOUR_MAX` content-creating requests, under its 80 a minute and 500 an hour. The relay's
  *     requests are counted when they arrive, whether or not they then ran: the count can be high, never low;
  *   - a back-off answer (`stopSignalFrom`) stops every write until the time it names, at least `STOP_MS`, doubled each
- *     time the next write is answered the same way.
+ *     time the next write is answered the same way. One on the service's own calls (`github.mjs`) counts too, and holds
+ *     back their retries. Those calls wait for no gap: a stroke makes two of them, around its writes.
  *
  * It fills the four calls `execute.mjs` makes into `write-pace.mjs`. A stop holds back the next stroke, never the one in
  * hand: a refused write already ended that one.
@@ -46,8 +47,20 @@ export function createPace({ sql, meta, now, sleep }) {
     return Math.max(freeAt(MINUTE, MINUTE_MAX), freeAt(HOUR, HOUR_MAX));
   }
 
+  /** Whether this answer asks to back off; if so, everything stops until then. */
+  function noteAnswer({ status, headers, body, verdict }) {
+    const signal = stopSignalFrom({ status, headers, body, verdict, env: NO_PROXY }, now());
+    if (!signal) return false;
+    const resetMs = headers.get('x-ratelimit-remaining') === '0' ? Number(headers.get('x-ratelimit-reset')) * 1000 - now() : 0;
+    const stopMs = Math.min(Number(meta.get('stop_ms') ?? STOP_MS / 2) * 2, STOP_MAX_MS);
+    meta.set('stop_ms', stopMs);
+    meta.set('stopped_until', now() + Math.max(stopMs, signal.retryAfterMs ?? 0, resetMs || 0));
+    return true;
+  }
+
   return {
     contentAt,
+    noteAnswer,
     countContent(count) {
       if (count > 0) sql('INSERT INTO content (at, count) VALUES (?, ?)', now(), count);
     },
@@ -58,14 +71,9 @@ export function createPace({ sql, meta, now, sleep }) {
         const wait = lastWriteAt + GAP_MS - now();
         if (wait > 0) await sleep(wait);
       },
-      noteResponse({ status, headers, body, verdict }) {
+      noteResponse(response) {
         lastWriteAt = now();
-        const signal = stopSignalFrom({ status, headers, body, verdict, env: NO_PROXY }, now());
-        if (!signal) return meta.set('stop_ms', null);
-        const resetMs = headers.get('x-ratelimit-remaining') === '0' ? Number(headers.get('x-ratelimit-reset')) * 1000 - now() : 0;
-        const stopMs = Math.min(Number(meta.get('stop_ms') ?? STOP_MS / 2) * 2, STOP_MAX_MS);
-        meta.set('stop_ms', stopMs);
-        meta.set('stopped_until', now() + Math.max(stopMs, signal.retryAfterMs ?? 0, resetMs || 0));
+        if (!noteAnswer(response)) meta.set('stop_ms', null);
       },
       releaseWriteLease() {
         lastWriteAt = now();

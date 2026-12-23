@@ -11,12 +11,12 @@ import { createHmac, generateKeyPairSync } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 
-import { packRequest, sendFleetWrite, unconfirmedText } from '../fleet-write/dispatch.mjs';
+import { exitForResult, packRequest, sendFleetWrite, unconfirmedText } from '../fleet-write/dispatch.mjs';
 import { RELAY_EVENT_TYPE, RELAY_REPO } from '../fleet-write/ops.mjs';
 import { ANSWER_APP, ANSWER_COMMIT, ROUTE_ENV, SERVICE_EVENT_TYPE, STATUS_EVERY_MS, STATUS_FRESH_MS, STATUS_NAME, answerName, statusId } from '../fleet-write/service-route.mjs';
 import { HOUR_MAX, MINUTE_MAX } from './pace.mjs';
 import { handle } from './receive.mjs';
-import { DELIVERY_FRESH_MS, FleetWriter } from './writer.mjs';
+import { DELIVERY_FRESH_MS, FleetWriter, START_BY_MS } from './writer.mjs';
 
 const SECRET = 'a-test-secret-and-nothing-else';
 const START = Date.parse('2027-01-05T05:00:00.000Z');
@@ -83,10 +83,11 @@ function world({ on, mode = 'write', lose = () => false } = {}) {
     sql: { exec: (query, ...values) => { const rows = store.prepare(query).all(...values).map((row) => ({ ...row })); return { toArray: () => rows }; } },
     getAlarm: async () => alarm,
     setAlarm: async (at) => { alarm = at; },
+    sync: async () => { it.onDisk = it.rows().filter(({ state }) => state === 'started').map(({ request_id: id }) => id); },
   };
   const env = { OS_FLEET_WEBHOOK_SECRET: SECRET, FLEET_WRITE_SERVICE_MODE: mode, OS_FLEET_APP_ID: '123', OS_FLEET_PRIVATE_KEY: KEY };
   env.DB = { prepare: (sql) => ({ bind: (...values) => ({ run: async () => sqlite.prepare(sql).run(...values) }) }) };
-  const it = { clock, env, storage, touched: 0, answers: [] };
+  const it = { clock, env, storage, touched: 0, answers: [], onDisk: [], alarmAt: () => alarm };
   let deliveries = 0;
   const signed = (body) => ({ 'x-hub-signature-256': `sha256=${createHmac('sha256', SECRET).update(body).digest('hex')}` });
   it.deliver = async (delivery, id = `delivery-${(deliveries += 1)}`) => {
@@ -101,7 +102,7 @@ function world({ on, mode = 'write', lose = () => false } = {}) {
   };
   const github = gitHub({ clock, deliver: it.deliver, on });
   it.github = github;
-  it.restart = () => { it.writer = new FleetWriter({ storage }, env, { now, sleep: async (ms) => { clock.ms += ms; }, fetch: github.fetch }); };
+  it.restart = () => { it.writer = new FleetWriter({ storage }, env, { now, sleep: async (ms) => { clock.ms += ms; }, fetch: (...call) => github.fetch(...call) }); };
   it.restart();
   env.WRITER = { idFromName: (name) => name, get: () => ({ fetch: (url, init) => { it.touched += 1; return it.writer.fetch(new Request(url, init)); } }) };
   it.rows = () => store.prepare('SELECT * FROM requests ORDER BY rowid').all().map((row) => ({ ...row }));
@@ -138,11 +139,11 @@ const COMMENT = 'POST /issues/1/comments';
 export const WRITER_BATTERIES = Object.freeze({
   'the route: the service only while it says it is writing, the relay for everything else': 10,
   'one stroke, from the seat to the answer': 8,
-  'never twice, and never after "never started"': 13,
-  'what the service refuses': 7,
-  'the pace: one for the whole App': 8,
-  'the status: said while it writes, and silent by itself': 5,
-  'the drain, and a service that only records': 7,
+  'never twice, and never after "never started"': 22,
+  'what the service refuses': 9,
+  'the pace: one for the whole App': 13,
+  'the status: said while it writes, and silent by itself': 6,
+  'the drain, and a service that only records': 9,
 });
 
 /** `paceFile` is a fresh throttle log for the seat side, which paces its one dispatch as every seat does. */
@@ -279,6 +280,65 @@ export function writerBatteries(paceFile) {
     await next.pass(20_000);
     t('…and holds up no other write', next.github.count(COMMENT), 2);
 
+    let disk = null;
+    const synced = await live({ on: (call) => { if (call === COMMENT) disk = [...synced.onDisk]; } });
+    await synced.write('fw-synced');
+    await synced.pass(1000);
+    t('"started" is confirmed on disk before the first write leaves', disk, ['fw-synced']);
+
+    const poisoned = await live();
+    poisoned.writer.pace.countContent(1);
+    await poisoned.write('fw-poison', [label], { dead_letter_ms: { toString: 1 }, actions: Array.from({ length: 451 }, () => comment('x')) });
+    await poisoned.write('fw-torn');
+    poisoned.storage.sql.exec("UPDATE requests SET payload = '{' WHERE request_id = 'fw-torn'");
+    await poisoned.write('fw-good');
+    await poisoned.pass(10_000);
+    t('⛔ one bad request never holds up those behind it: each is closed, and the good one is written', [poisoned.rows().map(({ state, conclusion, payload }) => [state, conclusion, payload]), poisoned.github.count(COMMENT)], [[['closed', 'failure', null], ['closed', 'failure', null], ['closed', 'success', null]], 1]);
+
+    const failing = await live();
+    const { sync } = failing.storage;
+    failing.storage.sync = async () => { failing.storage.sync = sync; throw new Error('the disk said no'); };
+    await failing.write('fw-throws');
+    await failing.write('fw-next');
+    await failing.pass(10_000);
+    t('⛔ whatever a stroke throws closes that stroke alone', [failing.rows().map(({ state, conclusion }) => [state, conclusion]), failing.github.count(COMMENT)], [[['closed', 'timed_out'], ['closed', 'success']], 1]);
+
+    const silent = await live({ on: (call, body, state) => {
+      if (call !== COMMENT) return undefined;
+      state.comments.push({ id: 1, body: body.body });
+      throw new Error('timed out');
+    } });
+    const maybe = await silent.send('fw-silent', [comment('landed')]);
+    t('a comment that landed without an answer: UNCONFIRMED at the seat, exit 6, and never "resend is safe"', [maybe.state, exitForResult(maybe), maybe.neverStarted, unconfirmedText(maybe).includes('INTERRUPTED'), unconfirmedText(maybe).includes('read the target before any resend'), silent.github.comments.length], ['timeout', 6, false, true, true, 1]);
+    const broken = await live({ on: (call) => (call === COMMENT ? answerWith(502, {}) : undefined) });
+    t('…and so is one GitHub answered with a server error', exitForResult(await broken.send('fw-broken', [comment('x')])), 6);
+    const stale = await live({ on: (call, body) => { if (call === 'POST /check-runs' && body.external_id === 'fw-stale') stale.clock.ms += 121_000; } });
+    const dead = await stale.send('fw-stale', [comment('x')]);
+    t('…while a dead letter is a failure whose words the seat reads', [exitForResult(dead), dead.detail], [5, 'conclusion failure (dead-letter (dead-letter): zero writes, a resend is safe)']);
+
+    let hidden = 0;
+    const doubled = await live({ on: (call, body, state) => {
+      if (call === 'POST /check-runs' && body.external_id === 'fw-doubled' && hidden === 0) {
+        hidden = doubled.clock.ms + 3000;
+        state.checks.unshift({ id: 9001, app: { slug: ANSWER_APP }, ...body });
+        return answerWith(502, {});
+      }
+      return call.startsWith('GET /commits') && doubled.clock.ms < hidden ? answerWith(200, { check_runs: [] }) : undefined;
+    } });
+    await doubled.write('fw-doubled');
+    await doubled.pass(10_000);
+    t('a check run listed late, after its answer was lost: the next try finds it and makes no second', [doubled.github.checks.filter(({ name }) => name === answerName('fw-doubled')).map(({ id, conclusion }) => [id, conclusion]), doubled.github.count(COMMENT)], [[[9001, 'success']], 1]);
+    const twins = await live({ on: (call, body, state) => {
+      if (call === COMMENT) state.checks.push({ id: 9002, app: { slug: ANSWER_APP }, name: answerName('fw-twins'), status: 'in_progress' });
+    } });
+    t('should there be two all the same, the seat reads the completed one', (await twins.send('fw-twins', [comment('x')])).state, 'success');
+
+    const edge = await live();
+    await edge.write('fw-edge', [comment('x')], { dispatched_at: new Date(edge.clock.ms - START_BY_MS - 1).toISOString() });
+    await edge.write('fw-inside', [comment('y')], { dispatched_at: new Date(edge.clock.ms - START_BY_MS + 5000).toISOString() });
+    await edge.pass(3000);
+    t('no stroke starts in the last 20 s of its limit, so that the seat\'s reading 30 s after it is true on a clock 30 s off', [edge.github.comments.map(({ body }) => body), START_BY_MS], [['y'], 100_000]);
+
     const old = await live();
     await old.write('fw-old', [comment('x')], { dispatched_at: new Date(old.clock.ms - 121_000).toISOString() });
     await old.pass(1000);
@@ -294,7 +354,7 @@ export function writerBatteries(paceFile) {
     stranger.github.permission = 'read';
     await stranger.write('fw-stranger');
     await stranger.pass(1000);
-    t("a sender without write on the target: the relay's own gate, zero writes", [stranger.github.count(COMMENT), stranger.github.check('fw-stranger').output.title], [0, 'failed (exit 4)']);
+    t("a sender without write on the target: the relay's own gate, zero writes", [stranger.github.count(COMMENT), stranger.github.check('fw-stranger').output.title], [0, 'failed (exit 4): zero writes']);
     const advisory = await live();
     await advisory.write('fw-advisory', [{ op: 'advisory_report', summary: PLANTED, description: PLANTED }]);
     await advisory.pass(1000);
@@ -305,6 +365,14 @@ export function writerBatteries(paceFile) {
     t('⛔ neither text reaches a check run or stays in storage', [JSON.stringify(advisory.github.checks).includes('PLANTED'), JSON.stringify(advisory.rows()).includes('PLANTED')], [false, false]);
     await advisory.deliver({ action: SERVICE_EVENT_TYPE, client_payload: { ...advisory.payload('fw-x', [label]), request_id: 'not a shape' } });
     t('a request without a readable id has no name to answer under and is not kept', [advisory.answers.at(-1), advisory.rows().length], [[202, 'refused'], 2]);
+    const patient = await live();
+    await patient.write('fw-patient', [label], { dead_letter_ms: 360_000 });
+    await patient.pass(1000);
+    t("a stroke that declares another age limit than the service's is refused", [patient.github.count('POST /issues/1/labels'), patient.github.check('fw-patient').output.title], [0, 'refused: the stroke must declare the service\'s age limit, 120000 ms, zero writes']);
+    const outside = await live({ on: (call, body) => (call.endsWith('/access_tokens') && body.permissions.issues ? answerWith(422, { message: 'no such repository' }) : undefined) });
+    await outside.write('fw-outside');
+    await outside.pass(60_000);
+    t('a target GitHub gives no token for: said at once, not asked again', [outside.github.check('fw-outside').output.title, outside.github.calls.filter(({ call }) => call.endsWith('/access_tokens')).length], ['GitHub gives the service no token for the target (HTTP 422): zero writes', 2]);
     const seen = [];
     const spied = await live();
     const { fetch } = spied.writer;
@@ -332,10 +400,24 @@ export function writerBatteries(paceFile) {
 
     const hour = await live();
     for (let i = 0; i < HOUR_MAX; i += 1) await hour.deliver({ action: RELAY_EVENT_TYPE, client_payload: hour.payload(`fw-r${i}`, [comment('x')]) });
+    const statusOf = (it) => it.github.checks.find(({ name }) => name === STATUS_NAME).external_id.split(':')[0];
+    await hour.pass(0);
+    const full = statusOf(hour);
+    t('a full hour: the service says that it is not writing, and a seat takes the relay', [full, (await sentType(hour, [comment('x')])).types], ['idle', [RELAY_EVENT_TYPE]]);
     hour.clock.ms += 5 * 60_000;
     await hour.write('fw-over');
     await hour.pass(130_000);
     t("the relay's comments fill the hour too: the service's is a dead letter that says so, never a write", [hour.github.count(COMMENT), hour.github.check('fw-over').output.title], [0, 'dead-letter (dead-letter): zero writes, a resend is safe']);
+
+    await hour.pass(56 * 60_000);
+    await hour.deliver({ action: RELAY_EVENT_TYPE, client_payload: hour.payload('fw-again', [label]) });
+    await hour.pass(0);
+    t('…and that it writes again once the hour has room', statusOf(hour), 'writing');
+    const flooded = await live();
+    await flooded.deliver({ action: RELAY_EVENT_TYPE, client_payload: { ...flooded.payload('fw-flood', [label]), actions: Array.from({ length: 3000 }, () => ({ op: 'comment' })) } });
+    await flooded.write('fw-after-flood');
+    await flooded.pass(5000);
+    t('a relay request the relay will refuse creates nothing, so it is not counted', flooded.github.count(COMMENT), 1);
 
     let refusing = true;
     const limited = await live({ on: (call) => (refusing && call === COMMENT ? answerWith(403, { message: 'You have exceeded a secondary rate limit' }, { 'retry-after': '90' }) : undefined) });
@@ -358,6 +440,20 @@ export function writerBatteries(paceFile) {
       await again.pass(stops.at(-1) * 60_000 + 1000);
     }
     t('the same answer again doubles the stop', stops, [1, 2, 4]);
+    const held = await live({ on: (call, body) => (call === 'POST /check-runs' && body.external_id === 'fw-held' ? answerWith(403, { message: 'You have exceeded a secondary rate limit' }) : undefined) });
+    const posts = held.github.count('POST /check-runs');
+    await held.write('fw-held');
+    await held.pass(59_000);
+    t('a back-off answer to the service\'s own call holds its retries too', held.github.count('POST /check-runs') - posts, 1);
+    let answers = 0;
+    const answering = await live({ on: (call, body) => {
+      if (!call.startsWith('PATCH /check-runs/') || body.output?.title !== 'written') return undefined;
+      answers += 1;
+      return answerWith(429, {});
+    } });
+    await answering.write('fw-answer');
+    await answering.pass(59_000);
+    t('…and those of an answer', answers, 1);
     const mixed = await live();
     await mixed.write('fw-mixed', [label, comment('x')]);
     await mixed.pass(5000);
@@ -378,6 +474,12 @@ export function writerBatteries(paceFile) {
     await it.deliver({ action: RELAY_EVENT_TYPE, client_payload: it.payload('fw-back', [label]) });
     await it.pass(0);
     t('the next delivery, the relay\'s included, brings it back', status().external_id.startsWith('writing:'), true);
+    const revoked = await live();
+    let ran = 0;
+    revoked.github.fetch = async () => { ran += 1; return answerWith(401, {}); };
+    revoked.restart();
+    await revoked.pass(24 * 3_600_000);
+    t('its key deleted: it cannot say so, stops within the hour and calls no more', [revoked.alarmAt(), ran < 40], [null, true]);
     it.github.checks.length = 0;
     const { fetch } = it.github;
     it.writer = new FleetWriter({ storage: it.storage }, it.env, { now: () => it.clock.ms, sleep: it.pass, fetch: (url, init) => (init.method === 'PATCH' ? Promise.resolve(answerWith(404, {})) : fetch(url, init)) });
@@ -399,8 +501,19 @@ export function writerBatteries(paceFile) {
     t('a drain ends by itself after two minutes, whatever was asked', it.writer.drainedUntil() <= it.clock.ms, true);
     it.writer.meta.set('drain', JSON.stringify({ until: it.clock.ms + 60_000, digest: 'the build before' }));
     t('a new build does not wait for the old one\'s drain', it.writer.drainedUntil(), 0);
+    const replay = await live();
+    await replay.drain(replay.clock.ms + 60_000);
+    await replay.drain(replay.clock.ms - 60_000);
+    t('an old signed drain sent again ends no drain', replay.writer.drainedUntil(), replay.clock.ms + 60_000);
     const unsigned = await handle(new Request('https://service.test/drain', { method: 'POST', body: '{"until":1}', headers: { 'x-hub-signature-256': 'sha256=00' } }), it.env);
     t('an unsigned drain is refused', unsigned.status, 401);
+
+    const back = await live();
+    await back.write('fw-held');
+    back.env.FLEET_WRITE_SERVICE_MODE = 'record';
+    back.restart();
+    await back.pass(1000);
+    t('switched back to "record": what it holds is closed with zero writes, it says that it is not writing, and it sleeps', [back.github.count(COMMENT), back.github.check('fw-held').output.title, back.github.checks.find(({ name }) => name === STATUS_NAME).external_id.startsWith('idle:'), back.alarmAt()], [0, 'the service no longer writes: zero writes, a resend is safe', true, null]);
 
     const recording = open({ mode: 'record' });
     await recording.write('fw-off');

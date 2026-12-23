@@ -38,7 +38,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'the bundle: the relay sources themselves, stamped': 8,
   'the comparison: missed, doubled, extra, late, sender, verdict': 10,
   'the comparison: coverage, input and the run list': 8,
-  'Cloudflare: the deploy, its order and its silence, and the records read back': 20,
+  'Cloudflare: the deploy, its order and its silence, and the records read back': 21,
   ...WRITER_BATTERIES,
 });
 const SELF_TEST_BATTERY_FLOOR = 16;
@@ -276,6 +276,7 @@ async function cloudflareBattery(t) {
   t('a missing setting is named, and nothing is sent', [bare.code, bare.asked, bare.said.includes('CLOUDFLARE_API_TOKEN, OS_FLEET_WEBHOOK_SECRET')], [3, [], true]);
   const refused = await onCloudflare(['deploy'], { fail: 'deploy' });
   t('⛔ no setting is ever printed, a failed command that quotes them included', [refused.code, [first, stale, bare, refused].some(({ said }) => said.includes('PLANTED'))], [1, false]);
+  t('a deploy replaces the running queue at once: its drain covers no 5 minutes', JSON.parse(first.seen.config).durable_objects.code_update_strategy, { mode: 'immediate' });
   t('the service answers on one address: no preview URL for any other version', JSON.parse(first.seen.config).preview_urls, false);
   t('without a mode the service records, and carries the writer it does not use', [JSON.parse(first.seen.config).vars, JSON.parse(first.seen.config).durable_objects.bindings], [{ FLEET_WRITE_SERVICE_MODE: 'record', OS_FLEET_APP_ID: '' }, [{ name: 'WRITER', class_name: 'FleetWriter' }]]);
   const modes = { FLEET_WRITE_SERVICE_MODE: 'write', OS_FLEET_APP_ID: '123' };

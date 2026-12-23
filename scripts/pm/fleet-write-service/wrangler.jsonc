@@ -15,7 +15,11 @@
     { "binding": "DB", "database_name": "fleet-write-records", "database_id": "SET_BY_THE_DEPLOY" }
   ],
   // The one queue of writes (writer.mjs). Never started while the service records.
-  "durable_objects": { "bindings": [{ "name": "WRITER", "class_name": "FleetWriter" }] },
+  "durable_objects": {
+    "bindings": [{ "name": "WRITER", "class_name": "FleetWriter" }],
+    // By default Cloudflare leaves an active object on its old code for up to 5 minutes, longer than the deploy's drain.
+    "code_update_strategy": { "mode": "immediate" }
+  },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["FleetWriter"] }],
   // cloudflare.mjs fills both in from the deploy's environment. The App key is a secret a person types in Cloudflare.
   "vars": { "FLEET_WRITE_SERVICE_MODE": "record", "OS_FLEET_APP_ID": "" }

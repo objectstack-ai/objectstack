@@ -13,7 +13,8 @@
  * `deploy` builds the bundle, creates the record table's database on the first run, applies `schema.sql`, uploads the
  * Worker together with its webhook secret, and then asks the live service for its source digest: it succeeds only when
  * the answer is this checkout's. A service that is writing is first asked to finish the stroke in hand (`drainLive`):
- * the upload restarts it, and a stroke cut off there is never run again. `FLEET_WRITE_SERVICE_MODE` (`record`, the
+ * the upload restarts it at once (`code_update_strategy` in `wrangler.jsonc`), and a stroke cut off there is never run
+ * again. `FLEET_WRITE_SERVICE_MODE` (`record`, the
  * default, or `write`) and `OS_FLEET_APP_ID` go into its configuration. The App key does not pass through here. `schema.sql` only creates what is missing: a later change to a column needs its own
  * migration. `records` takes the comparison's own window and writes the rows `compare.mjs` reads for it, EDGE_MS wider on
  * both sides. They name target repositories, so the file stays on the machine: ⛔ never an artifact of a public

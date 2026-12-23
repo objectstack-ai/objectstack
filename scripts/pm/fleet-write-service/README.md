@@ -28,7 +28,7 @@ In the mode `write` the queue also holds the payload of a stroke sent to it, unt
 
 ## Writing
 
-A seat's tools choose the route before they send: the service when its status check run is at most 5 minutes old and says `writing`, and the stroke holds only ops it takes. Everything else goes to the relay. The two routes have different event types, so no request can run on both.
+A seat's tools choose the route before they send: the service when its status check run is at most 5 minutes old and says `writing`, and the stroke holds only ops it takes. Everything else goes to the relay. The service says that it is not writing when no delivery arrived for 15 minutes, and while the App's comments for the hour are used up. The two routes have different event types, so no request can run on both.
 
 The answer is a check run named `fleet-write <request id>` on the repository's first commit:
 
@@ -37,8 +37,8 @@ The answer is a check run named `fleet-write <request id>` on the repository's f
 | none, 150 s after the dispatch | nothing was written and nothing will be. A resend is safe |
 | `in_progress` | started; it may have written |
 | completed, `success` | written |
-| completed, `failure` | refused or failed; the summary names what landed |
-| completed, `timed_out` | cut off. Read the target before any resend |
+| completed, `failure` | refused, too old or failed. The title says which, and the summary names what landed |
+| completed, `timed_out` | cut off, or GitHub gave no answer to a write. It may have written: read the target before any resend. The seat's tool exits 6, UNCONFIRMED |
 
 ### Turn writing on
 
@@ -53,9 +53,11 @@ After the maintainer's approval, in this order:
 
 Any one of these is enough. Seats take the relay again by themselves within 5 minutes; a stroke sent to the service until then reads NEVER STARTED, and a resend is safe. For one seat at once: `OS_FLEET_ROUTE=relay`.
 
-- Deploy with the mode `record`.
-- Delete the service's own key on the App's page.
+- Deploy with the mode `record`. What the service still holds is closed with zero writes.
+- Delete the service's own key on the App's page. This one takes up to 10 minutes: a token already issued is used for 4 more.
 - Untick **Active** on the App's webhook. This one takes up to 20 minutes instead of 5.
+
+⛔ Reverting the change that brought the writer is not a way back. It takes away a Durable Object class that Cloudflare still stores, and the deploy is expected to be refused (not tried), which leaves the running version in place. To remove the class, a deploy must declare it deleted; that also deletes the queue.
 
 ## Settings
 

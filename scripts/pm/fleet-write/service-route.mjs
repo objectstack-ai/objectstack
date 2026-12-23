@@ -22,13 +22,16 @@
  *   none                 not started. Read at the payload's never-started point or later (`dead-letter.mjs`), it will
  *                        never write: the service creates the check run BEFORE the first write, and only inside the limit
  *   `in_progress`        started; it may have written
- *   `completed`          `success`, or anything else for refused, failed or interrupted
+ *   `completed`          `success`; `failure`, refused or failed, with its reason in the title; or `timed_out`: some writes
+ *                        may have landed. The seat reports that last one as UNCONFIRMED, like a run it lost
  *
  * ## The status check run
  *
  * While the service writes, it refreshes one more check run (`STATUS_NAME`, always completed and neutral) every
  * `STATUS_EVERY_MS`, whose `external_id` is `writing:<instant>`. A seat takes the service only on a status no older than `STATUS_FRESH_MS`. A
  * service that is off, stopped, not receiving, or never deployed has none, and every stroke takes the relay.
+ *
+ * It also says that it is not writing while a comment would have to wait for GitHub's limits.
  */
 
 import { CLOCK_SKEW_MS, DEAD_LETTER_MS } from './dead-letter.mjs';

@@ -95,8 +95,9 @@ async function receive(request, env, nowMs) {
   } catch {
     return answer(503, 'not stored');
   }
-  // The count alone: a relay request may carry a security report, and the writer has no use for its text.
-  if (writes(env)) await toWriter(env, '/relay', { content: contentOf(delivery.client_payload), origin }).catch(() => {});
+  // The count alone: a relay request may carry a security report, and the writer has no use for its text. One the relay
+  // will refuse or let lapse creates nothing.
+  if (writes(env)) await toWriter(env, '/relay', { content: record.answer === 'accepted' ? contentOf(delivery.client_payload) : 0, origin }).catch(() => {});
   return answer(202, 'recorded');
 }
 
