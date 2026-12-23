@@ -1957,7 +1957,7 @@
       "title": "POST /actions/_activation/:object/:action — the activation door's ordered arms: authority before body and lookup, the exact 400 shapes, 404 undeclared, 409 ambiguity, 501/503 honesty, and the reserved segment surviving the real mount",
       "since": "v17",
       "status": "active",
-      "revision": 11,
+      "revision": 12,
       "priority": "P2",
       "surface": "api",
       "personas": [
@@ -2025,9 +2025,9 @@
           "evidence": "the traces + both row reads, key sets included"
         },
         {
-          "clause": "the ambiguity arm refuses instead of switching off artifacts the caller did not name: a name declared on 2+ objects answers 409 RESOURCE_CONFLICT (standard catalog — no new code minted) naming every owner object, and writes nothing",
+          "clause": "the ambiguity arm refuses instead of switching off artifacts the caller did not name: a name the metadata service holds on 2+ objects, or one another owner's served action shares (another package's, or the environment's; on another object, or on no object, which the refusal names 'global'), answers 409 RESOURCE_CONFLICT (standard catalog — no new code minted) naming those owner objects, and writes nothing. The one exception is the way back: {\"enabled\": true} on a name whose one stored row is OFF answers 200 however many actions share the name, and the row keeps the package it names; with no row, or with the row already on, {\"enabled\": true} on such a name is refused like the switch-off",
           "oracle": "test",
-          "verify": "no stock fixture (knownGaps) — run packages/runtime/src/domains/action-activation-posture-gate.test.ts and cite the ambiguity case (409 RESOURCE_CONFLICT and setActionActive never called; of the owners it asserts only messageOf(res) toContain('crm_account'), the twin, so 'naming every owner object' is unasserted there: read the declaring object's name in the pin's refusal text and record it, or score that half partial); the colliding scratch package now exists (fixtures/activation-ambiguity-fixture.ts) and action-activation-door-live.dogfood.test.ts drives the live probe, naming both owners from either object, so it supersedes the pin on every half",
+          "verify": "no stock fixture (knownGaps) — run packages/runtime/src/domains/action-activation-posture-gate.test.ts and cite the ambiguity case (409 RESOURCE_CONFLICT and setActionActive never called; of the owners it asserts only messageOf(res) toContain('crm_account'), the twin, so 'naming every owner object' is unasserted there: read the declaring object's name in the pin's refusal text and record it, or score that half partial); the colliding scratch package now exists (fixtures/activation-ambiguity-fixture.ts) and action-activation-door-live.dogfood.test.ts drives the live probe, naming both owners from either object, so it supersedes the pin on every half. The other-owner half and the switch back on are pinned through the dispatcher on a real kernel by packages/runtime/src/action-switch-ambiguity-43414.integration.test.ts: run it and cite its 'another owner's declaration refuses the switch, both ways' and 'a name whose stored row is off' cases",
           "evidence": "the pin's output (or the live trace when the scratch fixture exists), with which oracle the verdict rests on recorded"
         },
         {
@@ -2129,6 +2129,12 @@
           "date": "2026-12-22",
           "change": "fixtures.knownGaps[2]: the showcase declares @objectstack/organizations itself, so a walled boot needs no scratch app to provide it. QA record #42723 read the declaration. Not re-run",
           "ref": "#42853"
+        },
+        {
+          "revision": 12,
+          "date": "2026-12-23",
+          "change": "acceptance[6] (clause, verify) says what the door answers since PR #43517: it refuses to switch off a name another owner's served action shares, on no object included, as well as one the metadata service holds on two objects, and it switches on any name whose stored row is off, which the old clause ('a name declared on 2+ objects answers 409') denied. Read from domains/actions.ts (refuseAmbiguousActionActivation, otherOwnersObjects, storedOffSwitch) at base 340ad9c0 and from the cases of action-switch-ambiguity-43414.integration.test.ts",
+          "ref": "#43760"
         }
       ]
     },

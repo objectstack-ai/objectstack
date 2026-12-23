@@ -153,6 +153,7 @@ import {
     type OrderedFormRow,
     type StoredFormPlace,
 } from './protocol-form-reads.js';
+import { shippedFormPairOf } from './protocol-shipped-form-pair.js';
 import { protocolHost, type ProtocolHost } from './protocol-host.js';
 import { storedFormBodyRefusals, type StoredFormBodyRefusal } from './protocol-stored-form-bodies.js';
 import type { ShipsName } from './suite-moved-overlay.js';
@@ -1848,7 +1849,7 @@ export async function listStoredForms(host: StoredFormCensusHost): Promise<Store
             reason: projection.unreadable.reason,
             links: projection.unreadable.links,
             action: `The upgrade writes nothing while this row stands, and it renames no form. ${unreadableFormRemedy(
-                { ...entry, readOnly: acceptsNoSave(host, entry) }, entry.data, serving,
+                { ...entry, readOnly: acceptsNoSave(host, entry), shipped: shippedFormPairOf(host, entry.name) }, entry.data, serving,
             )}`,
         });
     }
@@ -1889,7 +1890,7 @@ export async function listStoredForms(host: StoredFormCensusHost): Promise<Store
         },
     });
     // [ADR-0159 D2] The schema's verdict on every body the run writes or the census keeps.
-    return { ...census, bodyRefusals: storedFormBodyRefusals(census.forms, places, serving, (row) => acceptsNoSave(host, row)) };
+    return { ...census, bodyRefusals: storedFormBodyRefusals(census.forms, places, serving, (row) => acceptsNoSave(host, row), (name) => shippedFormPairOf(host, name)) };
 }
 
 /**

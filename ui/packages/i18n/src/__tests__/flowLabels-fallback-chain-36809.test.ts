@@ -188,6 +188,10 @@ describe('flowsLocaleChain visits the locales the spec resolvers visit (objectst
     ['a two-entry chain', { locale: 'fr', fallbackChain: ['de', 'en'] }, ['en', 'de']],
     ['the authored request', { locale: 'fr', fallbackChain: ['en'], defaultLocale: 'FR' }, ['en']],
     ['a chain naming the request', { locale: 'en', fallbackChain: ['en'] }, ['en']],
+    ['the authored request, another spelling', { locale: 'zh-Hans', fallbackChain: ['zh-HK', 'en'], defaultLocale: 'zh-CN' }, ['en']],
+    ['the authored language in another script (objectstack#43803)', { locale: 'zh-TW', fallbackChain: ['en'], defaultLocale: 'zh-CN' }, ['en']],
+    ['the authored language in another region', { locale: 'fr-CA', fallbackChain: ['en'], defaultLocale: 'fr' }, ['en']],
+    ['the same, with a fallback of that language', { locale: 'pt-PT', fallbackChain: ['en', 'pt-BR'], defaultLocale: 'pt-BR' }, ['en', 'pt-BR']],
   ];
   it.each(cases)('%s', (_label, options, rows) => {
     const bundle = Object.fromEntries(

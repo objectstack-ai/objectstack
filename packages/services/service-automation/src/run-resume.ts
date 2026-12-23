@@ -789,6 +789,9 @@ function refusePauseAuthority(
  * which is the one its claim takes. `null` when it may go on;
  * `{ continueWith }` as the gate answers it.
  *
+ * - A signal that names the pause it answers (`ResumeSignal.correlation`)
+ *   takes only that one, whoever built it; the empty one names a pause that has
+ *   none.
  * - A signal the engine built tells the end of one run, and takes only the
  *   pause that waits for that run.
  * - A caller's signal at a run waiting for a run it called (`subflow:`) is not
@@ -803,6 +806,7 @@ async function refuseTakenPause(
     run: SuspendedRun,
     signal: ResumeSignal,
 ): Promise<AutomationResult | GatedResumeContinuation | null> {
+    if (signal.correlation !== undefined && signal.correlation !== (run.correlation ?? '')) return refuseMovedPause(run);
     const [, link, awaited] = /^(subflow|map):(.+)$/.exec(run.correlation ?? '') ?? [];
     if (!awaited) {
         const refused = refusePauseAuthority.call(this, run.runId, run, signal);
@@ -907,7 +911,7 @@ function refuseMapItemSkip(this: Pick<RunResumeHost, 'logger'>, runId: string, c
     return null;
 }
 
-/** What `signal` says about who resumes, without the values and the branch it carries. */
+/** What `signal` says about who resumes and which pause it answers, without the values and the branch it carries. */
 function whoResumes(signal: ResumeSignal | undefined): ResumeSignal {
     const { output: _output, variables: _variables, branchLabel: _branchLabel, ...who } = signal ?? {};
     return who;
@@ -1870,7 +1874,9 @@ export async function resumeInternal(
             const childRun = await this.loadSuspendedRun(childRunId);
             if (childRun) {
                 delegatedRunId = childRunId;
-                const childRes = await this.resumeInternal(childRunId, signal, true);
+                // The pause the signal names is this run's own, not the called run's.
+                const { correlation: _answered, ...handedDown } = signal;
+                const childRes = await this.resumeInternal(childRunId, handedDown, true);
                 if (childRes.status === 'paused') {
                     // Child paused again (e.g. the next screen of a wizard).
                     // This run stays suspended, and its row is not written:

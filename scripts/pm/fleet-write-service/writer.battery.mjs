@@ -14,7 +14,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { exitForResult, packRequest, sendFleetWrite, unconfirmedText } from '../fleet-write/dispatch.mjs';
 import { RELAY_EVENT_TYPE, RELAY_REPO } from '../fleet-write/ops.mjs';
 import { ANSWER_APP, ANSWER_COMMIT, ROUTE_ENV, SERVICE_EVENT_TYPE, STATUS_EVERY_MS, STATUS_FRESH_MS, STATUS_NAME, answerName, statusId } from '../fleet-write/service-route.mjs';
-import { HOUR_MAX, MINUTE_MAX } from './pace.mjs';
+import { MINUTE_MAX } from './pace.mjs';
 import { handle } from './receive.mjs';
 import { DELIVERY_FRESH_MS, FleetWriter, START_BY_MS } from './writer.mjs';
 
@@ -139,9 +139,9 @@ const COMMENT = 'POST /issues/1/comments';
 export const WRITER_BATTERIES = Object.freeze({
   'the route: the service only while it says it is writing, the relay for everything else': 10,
   'one stroke, from the seat to the answer': 8,
-  'never twice, and never after "never started"': 22,
+  'never twice, and never after "never started"': 23,
   'what the service refuses': 9,
-  'the pace: one for the whole App': 13,
+  'the pace: one for the whole App': 15,
   'the status: said while it writes, and silent by itself': 6,
   'the drain, and a service that only records': 9,
 });
@@ -274,6 +274,10 @@ export function writerBatteries(paceFile) {
     refuseAnswer = false;
     await late.pass(60_000);
     t('an answer GitHub does not take is given again, the write is not', [held, late.github.check('fw-late').conclusion, late.github.count(COMMENT)], ['in_progress', 'success', 1]);
+    const owed = await live({ on: (call, body) => (call.startsWith('PATCH /check-runs/') && body.output?.title === 'written' ? answerWith(401, {}) : undefined) });
+    await owed.write('fw-owed');
+    await owed.pass(24 * 3_600_000);
+    t('an answer GitHub never takes is let go after some hours, and the service sleeps', [owed.rows()[0].state, owed.alarmAt()], ['closed', null]);
     const next = await live({ on: (call, body) => (call.startsWith('PATCH /check-runs/') && body.output?.title === 'written' ? answerWith(502, {}) : undefined) });
     await next.write('fw-a');
     await next.write('fw-b');
@@ -399,20 +403,22 @@ export function writerBatteries(paceFile) {
     t('…until the minute has passed', busy.github.count(COMMENT), 1);
 
     const hour = await live();
-    for (let i = 0; i < HOUR_MAX; i += 1) await hour.deliver({ action: RELAY_EVENT_TYPE, client_payload: hour.payload(`fw-r${i}`, [comment('x')]) });
-    const statusOf = (it) => it.github.checks.find(({ name }) => name === STATUS_NAME).external_id.split(':')[0];
-    await hour.pass(0);
-    const full = statusOf(hour);
-    t('a full hour: the service says that it is not writing, and a seat takes the relay', [full, (await sentType(hour, [comment('x')])).types], ['idle', [RELAY_EVENT_TYPE]]);
-    hour.clock.ms += 5 * 60_000;
-    await hour.write('fw-over');
-    await hour.pass(130_000);
-    t("the relay's comments fill the hour too: the service's is a dead letter that says so, never a write", [hour.github.count(COMMENT), hour.github.check('fw-over').output.title], [0, 'dead-letter (dead-letter): zero writes, a resend is safe']);
-
-    await hour.pass(56 * 60_000);
-    await hour.deliver({ action: RELAY_EVENT_TYPE, client_payload: hour.payload('fw-again', [label]) });
-    await hour.pass(0);
-    t('…and that it writes again once the hour has room', statusOf(hour), 'writing');
+    const statusRun = () => hour.github.checks.find(({ name }) => name === STATUS_NAME);
+    for (let i = 0; i < 1000; i += 1) await hour.deliver({ action: RELAY_EVENT_TYPE, client_payload: hour.payload(`fw-r${i}`, [comment('x')]) });
+    await hour.pass(3 * 60_000);
+    t('a thousand relay comments in the hour: the service still says that it writes, and names the count', [statusRun().external_id.split(':')[0], statusRun().output.summary.includes('in the last hour: 1000.')], ['writing', true]);
+    t('…a seat takes it, and its comment is written', [(await sentType(hour, [comment('x')])).types, hour.github.count(COMMENT)], [[SERVICE_EVENT_TYPE], 1]);
+    await hour.pass(60 * 60_000);
+    t('…and an hour later they are no longer counted', hour.writer.pace.contentInHour(), 0);
+    const told = await live({ on: (call) => (call === COMMENT ? answerWith(429, {}, { 'retry-after': '600' }) : undefined) });
+    const says = () => told.github.checks.find(({ name }) => name === STATUS_NAME).external_id.split(':')[0];
+    await told.write('fw-told');
+    await told.pass(3 * 60_000);
+    const saidThen = says();
+    await told.pass(8 * 60_000);
+    await told.deliver({ action: RELAY_EVENT_TYPE, client_payload: told.payload('fw-r', [label]) });
+    await told.pass(1000);
+    t('a long back-off: the service says that it is not writing, and with the next request after it that it writes', [saidThen, says()], ['idle', 'writing']);
     const flooded = await live();
     await flooded.deliver({ action: RELAY_EVENT_TYPE, client_payload: { ...flooded.payload('fw-flood', [label]), actions: Array.from({ length: 3000 }, () => ({ op: 'comment' })) } });
     await flooded.write('fw-after-flood');
@@ -454,6 +460,11 @@ export function writerBatteries(paceFile) {
     await answering.write('fw-answer');
     await answering.pass(59_000);
     t('…and those of an answer', answers, 1);
+    const crowd = await live({ on: (call, body) => (body?.external_id === 'fw-crowd-0' ? answerWith(429, {}, { 'retry-after': '300' }) : undefined) });
+    const made = crowd.github.count('POST /check-runs');
+    for (let i = 0; i < 5; i += 1) await crowd.write(`fw-crowd-${i}`);
+    await crowd.pass(290_000);
+    t('strokes that grow too old during a back-off make no call each', crowd.github.count('POST /check-runs') - made, 1);
     const mixed = await live();
     await mixed.write('fw-mixed', [label, comment('x')]);
     await mixed.pass(5000);
