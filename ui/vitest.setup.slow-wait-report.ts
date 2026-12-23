@@ -20,7 +20,10 @@ const OLD_ASYNC_UTIL_LIMIT_MS = 1000;
 /** Playwright's own `expect.timeout`, in force before the shared default. */
 const OLD_EXPECT_LIMIT_MS = 5000;
 
-const ROOT = decodeURIComponent(new URL('.', import.meta.url).pathname);
+// Two statements: Vite rewrites `new URL('.', import.meta.url)` as an asset URL in
+// the DOM projects, and the root then reads `/`.
+const SELF = import.meta.url;
+const ROOT = decodeURIComponent(new URL('.', SELF).pathname);
 const fromRoot = (file: string) => (file.startsWith(ROOT) ? file.slice(ROOT.length) : file);
 
 type Print = (line: string) => void;
