@@ -46,6 +46,7 @@ import {
     withItemLockFamily,
 } from './item-lock.js';
 import { type MetadataDiagnostics, computeMetadataDiagnostics, viewLintObjectLookup, withViewLintWarnings } from './metadata-diagnostics.js';
+import { withWebhookCompletenessFindings } from './webhook-completeness-diagnostics.js';
 import { redactMetadataItem } from './metadata-redaction.js';
 import { overlayMemberWhere } from './migrations/overlay-index.js';
 import {
@@ -1010,7 +1011,7 @@ async function getGenericMetaItemLayered(host: LayeredReadHost, request: {
 
     const schemaDiagnostics =
         effective !== null && effective !== undefined
-            ? computeMetadataDiagnostics(request.type, effective)
+            ? withWebhookCompletenessFindings(request.type, effective, computeMetadataDiagnostics(request.type, effective))
             : undefined;
     // [#29435] …plus the form-layout warnings `getMetaItem` serves for the
     // same effective body ({@link withFormLayoutWarnings}: `form-field-unknown`

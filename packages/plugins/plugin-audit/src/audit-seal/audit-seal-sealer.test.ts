@@ -364,6 +364,8 @@ describe('sealing goes on at any rate of writes, on every supported store', () =
   /** `n` rows of one chain in hour `h`, ids in time order. */
   const busy = (n: number, h: number, tenant: string | null = 'org_a', id = (i: number) => `${tenant}-${h}-${String(i).padStart(5, '0')}`) =>
     Array.from({ length: n }, (_, i) => row(id(i), new Date(DAY0 + h * H + i * 100).toISOString(), tenant));
+  /** A 255-character id, two bytes a character and a quote JSON escapes: 129 of them fill a column that holds 978 leaf hashes. */
+  const wideId = (i: number) => `${String(i).padStart(5, '0')}"${'é'.repeat(249)}`;
   /** A row refused for its values, in each form a driver reports one: traced to its field, or the database's own SQLSTATE. */
   const REFUSALS = {
     'the driver names the field': () => validationFailure('refused', [{ field: 'leaf_hashes', code: 'max_length', message: 'refused' }]),
@@ -390,17 +392,18 @@ describe('sealing goes on at any rate of writes, on every supported store', () =
 
   it('seals a busy hour in full: each part within what a column of the store holds, the chain unbroken into the next hour', async () => {
     const s = boundedStore();
-    s.hot.table('ledger_probe').push(...busy(2_000, 8), ...busy(3, 9));
+    // The first part fills its id list, the middle one its list of leaf hashes: a middle part takes 978 rows, not 1,956.
+    s.hot.table('ledger_probe').push(...busy(1_129, 8, 'org_a', (i) => (i < 129 ? wideId(i) : `r${i}`)), ...busy(3, 9));
     expect(await s.sealer.runPass()).toBe(4);
     expect(listed(s)).toEqual([
-      ['org_a', 'window', at(8, 0), 0, 0, false, 978],
+      ['org_a', 'window', at(8, 0), 0, 0, false, 129],
       ['org_a', 'window', at(8, 0), 1, 1, false, 978],
-      ['org_a', 'window', at(8, 0), 2, 2, true, 44],
+      ['org_a', 'window', at(8, 0), 2, 2, true, 22],
       ['org_a', 'window', at(9, 0), 3, 0, true, 3],
     ]);
     expect(errors(s)).toEqual([]);
     const report = await verify(s);
-    expect(report).toMatchObject({ ok: true, faults: [], uncovered: [], totals: { unmodified: 2_003, late: 0, unsealed: 0 } });
+    expect(report).toMatchObject({ ok: true, faults: [], uncovered: [], totals: { unmodified: 1_132, late: 0, unsealed: 0 } });
     expect(await s.sealer.runPass()).toBe(0);
   });
 
@@ -409,7 +412,7 @@ describe('sealing goes on at any rate of writes, on every supported store', () =
     // 255 characters each: ASCII ones, then ones of two bytes a character and a quote JSON escapes.
     s.hot.table('ledger_probe').push(
       ...busy(300, 8, 'org_a', (i) => `${String(i).padStart(5, '0')}${'x'.repeat(250)}`),
-      ...busy(300, 9, 'org_a', (i) => `${String(i).padStart(5, '0')}"${'é'.repeat(249)}`),
+      ...busy(300, 9, 'org_a', wideId),
     );
     await s.sealer.runPass();
     expect(listed(s).map((c) => [c[2], c[4], c[5], c[6]])).toEqual([
@@ -448,21 +451,23 @@ describe('sealing goes on at any rate of writes, on every supported store', () =
 
     // The chain stops at 07:00: no checkpoint row of it is taken, and later hours wait behind it.
     const stopped = refusing(s, () => true);
-    s.hot.table('ledger_probe').push(...busy(1_200, 7), ...busy(4, 8), ...busy(4, 10));
+    // Wide ids split the hour over two checkpoints with few rows: the store double scans every row for each window
+    // of the late horizon, so this case costs what its rows cost.
+    s.hot.table('ledger_probe').push(...busy(150, 7, 'org_a', wideId), ...busy(4, 8), ...busy(4, 10));
     s.clock.now = DAY0 + 12 * H + 30 * 60_000;
     expect(await s.sealer.runPass()).toBe(0);
     expect(caughtUp(s)).toEqual([]);
-    expect((await verify(s)).uncovered).toEqual([{ object: 'ledger_probe', chain: 'org:org_a', rows: 1_208, oldest_window: at(7, 0) }]);
+    expect((await verify(s)).uncovered).toEqual([{ object: 'ledger_probe', chain: 'org:org_a', rows: 158, oldest_window: at(7, 0) }]);
 
     stopped.lift();
     expect(await s.sealer.runPass()).toBe(4);
     expect(listed(s).slice(1)).toEqual([
-      ['org_a', 'window', at(7, 0), 1, 0, false, 978],
-      ['org_a', 'window', at(7, 0), 2, 1, true, 222],
+      ['org_a', 'window', at(7, 0), 1, 0, false, 129],
+      ['org_a', 'window', at(7, 0), 2, 1, true, 21],
       ['org_a', 'window', at(8, 0), 3, 0, true, 4],
       ['org_a', 'window', at(10, 0), 4, 0, true, 4],
     ]);
-    expect(await verify(s)).toMatchObject({ ok: true, faults: [], rows: [], uncovered: [], totals: { unmodified: 1_213 } });
+    expect(await verify(s)).toMatchObject({ ok: true, faults: [], rows: [], uncovered: [], totals: { unmodified: 163 } });
     expect(caughtUp(s)).toEqual([expect.stringContaining(`chain 'org:org_a', 3 window(s) between ${at(7, 0)} and ${at(11, 0)}`)]);
     expect(await s.sealer.runPass()).toBe(0);
     expect(caughtUp(s)).toHaveLength(1);
