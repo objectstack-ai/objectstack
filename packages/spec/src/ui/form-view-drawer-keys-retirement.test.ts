@@ -98,7 +98,7 @@ const FIRST_SENTENCE = {
     + 'drawer, so no form view ever read it, and a pixel width cannot be chosen without knowing the client '
     + 'viewport.',
 } as const;
-const MIGRATE_SENTENCE = 'Run `os migrate meta --from 17` to list the mechanical edits for existing sources;';
+const MIGRATE_SENTENCE = 'Run `os migrate meta --from 18.2` to list the mechanical edits for existing sources;';
 const KEYS = ['drawerSide', 'drawerWidth'] as const;
 const VALUES = { drawerSide: ['left', 'right', 'top', 'bottom'], drawerWidth: ['480px', '50%'] } as const;
 
