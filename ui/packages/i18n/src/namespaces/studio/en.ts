@@ -2427,6 +2427,11 @@ const STUDIO_EN: Record<string, string> = {
   'engine.datasource.nameInvalid': 'Lowercase letters, digits, and underscores; must not start with a digit.',
   'engine.datasource.label': 'Label',
   'engine.datasource.labelPlaceholder': 'Human-friendly name',
+  'engine.datasource.package': 'Owning package',
+  'engine.datasource.packageHint': 'The datasource is saved in this package, and the objects you sync from it are created there too.',
+  'engine.datasource.packageNone': 'A datasource is saved in a package, and there is none that can hold it yet. Create one first; what you have typed here is kept.',
+  'engine.datasource.packagePick': 'Nothing is saved yet. Choose the package to save this datasource in:',
+  'engine.datasource.packageRefused': 'Nothing was saved: a datasource needs a package you can change, and none was found. Create a package or choose another one, then create the datasource again.',
   'engine.datasource.driver': 'Driver',
   'engine.datasource.driverPlaceholder': 'Choose a driver',
   'engine.datasource.schemaMode': 'Schema mode',
@@ -5108,6 +5113,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.flowSim.run': 'Run',
   'engine.flowSim.step': 'Step',
   'engine.flowSim.continue': 'Continue',
+  'engine.flowSim.runAnyway': 'Run anyway',
   'engine.flowSim.reset': 'Reset',
   'engine.flowSim.add': 'Add',
   'engine.flowSim.resumeBranch': 'Resume down the “{branch}” branch',
@@ -5130,6 +5136,8 @@ const STUDIO_EN: Record<string, string> = {
   'engine.flowSim.status.paused': 'paused',
   'engine.flowSim.status.done': 'done',
   'engine.flowSim.status.error': 'error',
+  // objectstack#43579 — the start condition does not hold: the flow would not start.
+  'engine.flowSim.status.notStarted': 'would not start',
   // objectui#10835 — the Debug run's step records (`FlowSimulator`, shown by
   // `FlowSimulatorPanel`): a step's status chip, an out-edge's error result, and
   // every note and error sentence the simulator writes. Node ids, labels, types,
@@ -5143,6 +5151,14 @@ const STUDIO_EN: Record<string, string> = {
   'engine.flowSim.edge.error': 'error',
   'engine.flowSim.note.stepLimit': 'Step limit ({max}) exceeded — the flow may contain an infinite loop.',
   'engine.flowSim.note.nodeNotFound': 'Node "{id}" not found.',
+  // objectstack#43579 — `{condition}` is the start node's CEL source, as written.
+  'engine.flowSim.note.startConditionMet': 'Start condition met: {condition}',
+  'engine.flowSim.note.startConditionNotMet':
+    'The flow would not start with these values. The start condition is false: {condition}',
+  'engine.flowSim.note.startConditionFailed':
+    'The start condition could not be evaluated, so the run fails here. Check how the condition is written, and that Set variables gives each field it reads ("previous" holds the values before the change).',
+  'engine.flowSim.note.startConditionIgnored':
+    'Ran anyway. In real use the flow would not go past its start condition: {condition}',
   'engine.flowSim.note.resumed': 'Resumed.',
   'engine.flowSim.note.decisionTaken': 'Decision: {decision} → {taken}.',
   'engine.flowSim.note.decisionNoneTaken': 'no out-edge taken',

@@ -45,6 +45,13 @@ import { BareNameConflictError, isShareableNamespace } from './registry.js';
 import type { SchemaRegistry } from './registry.js';
 
 /**
+ * The namespace each `packages[]` stack declares, by the id its own top-level
+ * items register under ({@link BareNamesFacet.recordResidualOwnerNamespace}).
+ * Kept beside each registry, keyed by its bare-names host, not on the class.
+ */
+const residualOwnerNamespaces = new WeakMap<object, Map<string, string>>();
+
+/**
  * The `SchemaRegistry` members the bodies of {@link BareNamesFacet} read — every one of
  * them, and no other. Each is typed AS the class member (an indexed access on
  * the class), so a change to a member's signature on the class is a change
@@ -131,12 +138,58 @@ export class BareNamesFacet {
   /**
    * [ADR-0150 D2/D9, child B] The namespace a package holder declares — its
    * installed record's `manifest.namespace` — or `undefined`: no record, or
-   * none declared. What {@link bareNameHoldersMeet} compares for a type whose
-   * rule has narrowed to the namespace.
+   * none declared.
+   *
+   * ⛔ The package record alone. The security catalog's readers ask this one
+   * (`registry-namespaces-and-claims.ts`, `security-catalog-stored-rows.ts`):
+   * a stack's own id has no record, so its own permission set still shares a
+   * name with nobody. The bare-name rule asks
+   * {@link bareNameHolderOrStackNamespace}.
    */
   static bareNameHolderNamespace(this: Pick<BareNamesHost, 'getPackage'>, packageId: string): string | undefined {
     const namespace = this.getPackage(packageId)?.manifest?.namespace;
     return typeof namespace === 'string' && namespace !== '' ? namespace : undefined;
+  }
+
+  /**
+   * [ADR-0150 D2, ADR-0130 D4] The namespace the bare-name rule judges a
+   * holder in, which {@link bareNameHoldersMeet} compares for a type whose
+   * rule has narrowed to the namespace: its package record's
+   * ({@link bareNameHolderNamespace}), and, for an id with no record that a
+   * `packages[]` stack registers its own top-level items under, the namespace
+   * that stack declares ({@link recordResidualOwnerNamespace}). A record
+   * always answers for its id, also with none declared: a stack whose id names
+   * one of its packages is judged as that package.
+   */
+  static bareNameHolderOrStackNamespace(this: Pick<BareNamesHost, 'bareNameHolderNamespace' | 'getPackage'>, packageId: string): string | undefined {
+    return this.getPackage(packageId) === undefined
+      ? residualOwnerNamespaces.get(this)?.get(packageId)
+      : this.bareNameHolderNamespace(packageId);
+  }
+
+  /**
+   * [ADR-0130 D4] Record the namespace a `packages[]` stack declares under the
+   * id its own items register with, for {@link bareNameHolderOrStackNamespace}.
+   * Called by the `manifest` service, inside the stack's registration run and
+   * before anything of it registers: the item seam and the cold boot both read
+   * it, and a refusal later in the run puts back what the id had before
+   * (`restore`, the registry's `recordRestoreOnRefusal`). The stack registering
+   * again replaces it, none declared removes it, and so does the uninstall of
+   * the package the id names ({@link forgetBareNameClaims}).
+   */
+  static recordResidualOwnerNamespace(this: object, ownerId: string, namespace: unknown, restore: SchemaRegistry['recordRestoreOnRefusal']): void {
+    let byOwner = residualOwnerNamespaces.get(this);
+    if (byOwner === undefined) residualOwnerNamespaces.set(this, byOwner = new Map());
+    const held = byOwner;
+    const put = (value: unknown) => {
+      if (typeof value === 'string' && value !== '') held.set(ownerId, value);
+      else held.delete(ownerId);
+    };
+    restore(`residualOwnerNamespace\u0000${ownerId}`, () => {
+      const before = held.get(ownerId);
+      return () => put(before);
+    });
+    put(namespace);
   }
 
   /**
@@ -157,7 +210,7 @@ export class BareNamesFacet {
    * a holder's members are read as if it were registered, so the door judges
    * the state the cold boot's seal would judge (#32408, delta review N1).
    */
-  static bareNameHoldersOtherThan(this: Pick<BareNamesHost, 'bareNameBundleAdditionMeets' | 'bareNameHolderNamespace' | 'bareNameHoldersSealed' | 'bareNamePackageHolders'>, type: BareNameOneHolderType, name: string, incomingPackageId: string, opts: {
+  static bareNameHoldersOtherThan(this: Pick<BareNamesHost, 'bareNameBundleAdditionMeets' | 'bareNameHolderNamespace' | 'bareNameHoldersSealed' | 'bareNamePackageHolders' | 'getPackage'>, type: BareNameOneHolderType, name: string, incomingPackageId: string, opts: {
       builtIns: boolean;
       incomingNamespace: string | undefined;
       incomingHolding?: () => BundleHolding | undefined;
@@ -170,7 +223,7 @@ export class BareNamesFacet {
     if (opts.builtIns && BUILT_IN_BARE_NAMES[type].has(name)) found.set(bareNameHolderKey({ kind: 'built-in' }), { kind: 'built-in' });
     for (const packageId of packages) {
       if (
-        !bareNameHoldersMeet(type, opts.incomingNamespace, this.bareNameHolderNamespace(packageId), name)
+        !bareNameHoldersMeet(type, opts.incomingNamespace, BareNamesFacet.bareNameHolderOrStackNamespace.call(this, packageId), name)
         && !this.bareNameBundleAdditionMeets(type, name, opts.incomingHolding, packageId,
           opts.incomingArrival && { packageId: incomingPackageId, ...opts.incomingArrival })
       ) continue;
@@ -262,8 +315,13 @@ export class BareNamesFacet {
     }
   }
 
-  /** Drop every bare-name claim `packageId` holds. */
+  /**
+   * Drop every bare-name claim `packageId` holds, and the namespace recorded
+   * for a stack that registered its own items under this id: called by
+   * {@link uninstallPackage}, which has just withdrawn those items.
+   */
   static forgetBareNameClaims(this: Pick<BareNamesHost, 'bareNameClaims'>, packageId: string): void {
+    residualOwnerNamespaces.get(this)?.delete(packageId);
     for (const byName of this.bareNameClaims.values()) {
       for (const [name, claimants] of byName) {
         claimants.delete(packageId);
@@ -273,7 +331,7 @@ export class BareNamesFacet {
   }
 
   /** The body of `SchemaRegistry#claimBareNameFunctions`; the method's docblock there is its contract. */
-  static claimBareNameFunctions(this: Pick<BareNamesHost, 'bareNameClaims' | 'bareNameHolderNamespace' | 'bareNameHoldersOtherThan' | 'bareNameHoldersSealed' | 'bareNameRenameFor'>, owner: string | undefined, names: readonly string[]): void {
+  static claimBareNameFunctions(this: Pick<BareNamesHost, 'bareNameClaims' | 'bareNameHolderNamespace' | 'bareNameHoldersOtherThan' | 'bareNameHoldersSealed' | 'bareNameRenameFor' | 'getPackage'>, owner: string | undefined, names: readonly string[]): void {
     if (!owner || names.length === 0) return;
     const packageId = handlerOwnerPackageId(owner);
     const unique = [...new Set(names.filter((n) => typeof n === 'string' && n !== ''))];
@@ -282,7 +340,7 @@ export class BareNamesFacet {
       for (const name of unique) {
         for (const existingHolder of this.bareNameHoldersOtherThan('function', name, packageId, {
           builtIns: true,
-          incomingNamespace: this.bareNameHolderNamespace(packageId),
+          incomingNamespace: BareNamesFacet.bareNameHolderOrStackNamespace.call(this, packageId),
         })) {
           conflicts.push({
             type: 'function', name, incomingPackageId: packageId, existingHolder,
@@ -315,7 +373,7 @@ export class BareNamesFacet {
   }
 
   /** The body of `SchemaRegistry#sealBareNameHolders`; the method's docblock there is its contract. */
-  static sealBareNameHolders(this: Pick<BareNamesHost, 'bareNameBundleAdditionMeets' | 'bareNameClaims' | 'bareNameHolderNamespace' | 'bareNameHoldersSealed' | 'bareNamePackageHolders' | 'bareNameRenameFor' | 'getAllPackages' | 'metadata' | 'registeredBundleHolding'>): BareNameConflict[] {
+  static sealBareNameHolders(this: Pick<BareNamesHost, 'bareNameBundleAdditionMeets' | 'bareNameClaims' | 'bareNameHolderNamespace' | 'bareNameHoldersSealed' | 'bareNamePackageHolders' | 'bareNameRenameFor' | 'getAllPackages' | 'getPackage' | 'metadata' | 'registeredBundleHolding'>): BareNameConflict[] {
     this.bareNameHoldersSealed = true;
     const conflicts: BareNameConflict[] = [];
     for (const type of BARE_NAME_ONE_HOLDER_TYPES) {
@@ -346,11 +404,11 @@ export class BareNamesFacet {
         // first-registered; for one narrowed to the namespace, the first of its
         // own namespace, and none when every earlier holder declares another.
         packages.forEach((packageId, index) => {
-          const namespace = this.bareNameHolderNamespace(packageId);
+          const namespace = BareNamesFacet.bareNameHolderOrStackNamespace.call(this, packageId);
           const first = packages
             .slice(0, index)
             .find((earlier) =>
-              bareNameHoldersMeet(type, namespace, this.bareNameHolderNamespace(earlier), name)
+              bareNameHoldersMeet(type, namespace, BareNamesFacet.bareNameHolderOrStackNamespace.call(this, earlier), name)
               || this.bareNameBundleAdditionMeets(type, name, () => this.registeredBundleHolding(type, name, packageId), earlier));
           if (first === undefined) return;
           conflicts.push({
