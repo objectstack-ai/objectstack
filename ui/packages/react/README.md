@@ -557,13 +557,21 @@ A save sent while the environment is still starting is answered `503` with
 custom save surface does the same before its own error handling:
 
 ```tsx
-try {
-  await dataSource.update('order', id, values);
-} catch (error) {
-  // `button` is the label of the button to press again ("Save" when left out);
-  // `null` for a surface that saves by itself and has no such button.
-  const notice = notExecutedSaveMessage(error, t, { button: 'Create' });
-  setError(notice ?? extractWriteErrorMessage(error));
+import { useObjectTranslation } from '@object-ui/i18n';
+import { extractWriteErrorMessage, notExecutedSaveMessage } from '@object-ui/react';
+
+export function useSaveOrder(save: () => Promise<void>, setError: (message: string) => void) {
+  const { t } = useObjectTranslation();
+  return async () => {
+    try {
+      await save();
+    } catch (error) {
+      // `button` is the label of the button to press again ("Save" when left out);
+      // `null` for a surface that saves by itself and has no such button.
+      const notice = notExecutedSaveMessage(error, t, { button: 'Create' });
+      setError(notice ?? extractWriteErrorMessage(error) ?? 'Save failed');
+    }
+  };
 }
 ```
 
