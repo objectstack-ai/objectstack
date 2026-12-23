@@ -111,6 +111,19 @@ export const STRADDLE_OVERRIDES = Object.freeze([
 ].map((pair) => Object.freeze(pair)));
 
 /**
+ * Menu paths a namespace catalogue quotes, as the platform's hand-written
+ * zh-Hant bundle (`packages/platform-objects/src/apps/translations/zh-Hant.ts`)
+ * labels them: a sentence that sends a person to a menu entry must say what
+ * the menu says. Keyed on the whole SIMPLIFIED path and put in place before
+ * the conversion, so no other string takes these words (objectstack#43954).
+ *
+ * @type {ReadonlyArray<readonly [string, string]>}
+ */
+export const MENU_PATHS = Object.freeze([
+  ['账户 → 日历订阅', '帳戶 → 行事曆訂閱'],
+].map((pair) => Object.freeze(pair)));
+
+/**
  * The locative 里 → 裡, only behind a listed word: a two-character STPhrases
  * entry that pins 里 (a place name, a measure word) can match across the word
  * boundary and take the locative with it. A whitelist by construction, because
@@ -369,13 +382,16 @@ export function generateZhHantPack(zhHansSource) {
 /**
  * A pack-shaped namespace's zh-Hant catalogue (`src/namespaces/<ns>/zh-Hant.ts`),
  * generated from its zh-Hans catalogue the way {@link generateZhHantPack}
- * generates the pack: same keys, same order, converted text.
+ * generates the pack: same keys, same order, converted text, with the
+ * {@link MENU_PATHS} it quotes in the platform's words.
  *
  * @param {string} zhHansSource the text of `src/namespaces/<ns>/zh-Hans.ts`
  * @returns {string} the text of `src/namespaces/<ns>/zh-Hant.ts`
  */
 export function generateZhHantNamespaceCatalogue(zhHansSource) {
-  return convertCatalogue(zhHansSource, NAMESPACE_GENERATED_HEADER, (body) => body);
+  return convertCatalogue(zhHansSource, NAMESPACE_GENERATED_HEADER, (body) =>
+    MENU_PATHS.reduce((text, [simplified, traditional]) => text.replaceAll(simplified, traditional), body),
+  );
 }
 
 /**
@@ -416,6 +432,11 @@ export const ZH_HANT_TARGETS = Object.freeze([
   Object.freeze({
     source: 'src/namespaces/grid-import/zh-Hans.ts',
     target: 'src/namespaces/grid-import/zh-Hant.ts',
+    generate: generateZhHantNamespaceCatalogue,
+  }),
+  Object.freeze({
+    source: 'src/namespaces/settings-pages/zh-Hans.ts',
+    target: 'src/namespaces/settings-pages/zh-Hant.ts',
     generate: generateZhHantNamespaceCatalogue,
   }),
 ]);

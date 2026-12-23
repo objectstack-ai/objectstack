@@ -127,6 +127,10 @@ export const UNMANAGED_INSTALL_KEY_DISPOSITIONS: Readonly<Record<string, Unmanag
   // the key. It describes the exchange, not the package, so the base never
   // carries it.
   withheldMaps: 'door',
+  // [#43792] The export's list of what it left out, set aside by the door in
+  // both modes: it describes the exchange, not the package, so an export that
+  // carries it installs as one that does not.
+  leftOut: 'door',
   // The export's display label. No manifest the base is installed with
   // declares one (`PackageInstallManifestSchema` is closed and has no
   // `label`), so carrying it would refuse the base; the base is named by the

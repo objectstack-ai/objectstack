@@ -748,6 +748,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.inspector.pageBlock.list.remove': '删除',
   'engine.inspector.pageBlock.list.removeItem': '删除项',
   'engine.inspector.pageBlock.objectPlaceholder': 'snake_case 对象名',
+  'engine.inspector.pageBlock.fieldsCleared': '新对象没有这些字段，已从这个区块中移除：{fields}',
   'engine.inspector.pageBlock.fieldPlaceholder': '字段名',
   // 页面区块检查器 —— curated 属性 label(#3913)。
   // 键形状与 en 侧一一对应,由 `previews/__tests__/block-config-i18n.test.ts`
@@ -1609,6 +1610,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.edit.destructiveHint': '该修改会破坏现有引用关系。请检查问题清单后确认强制保存。',
   'engine.edit.forceSave': '强制保存',
   'engine.form.selectEllipsis': '请选择…',
+  'engine.form.enumDefault': '{value}（默认）',
   'engine.form.add': '添加',
   'engine.form.addItem': '添加项',
   'engine.form.addRow': '添加行',
@@ -2735,6 +2737,9 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.publicForms.deleted': '已删除「{name}」。',
   'engine.studio.publicForms.draftChip': '草稿已保存',
   'engine.studio.publicForms.discard': '放弃修改',
+  // objectstack#43645 — 见英文条目。
+  'engine.studio.publicForms.discardDraft': '已保存但还没发布的草稿将会丢失，表单回到已发布的版本。',
+  'engine.studio.publicForms.discardDraftUnpublished': '这个表单从未发布过，将连同已保存的草稿一起删除。',
   'engine.studio.publicForms.saveDraft': '保存草稿',
   'engine.studio.publicForms.publish': '发布',
   'engine.studio.publicForms.publishNeedsSave': '请先保存草稿。',
@@ -3653,6 +3658,8 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.save.cancel': '取消',
   'engine.studio.save.title': '保存本页的改动，保存后立即生效。',
   'engine.studio.save.cancelTitle': '丢掉本页还没保存的改动',
+  // objectstack#43645 — 见英文条目。
+  'engine.studio.save.cancelLoses': '本页还没保存的改动将会丢失。',
   'engine.studio.save.done': '已保存并生效：{items}',
   'engine.studio.save.refused': '未保存：{items}',
   'engine.studio.save.refusedLine': '{item}：{reason}',
@@ -3839,7 +3846,8 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.packageMenu.duplicatePartial': '「{name}」已创建，但有 {count} 项没有复制：',
   'engine.studio.packageMenu.duplicateEmpty': '「{name}」已创建，但里面是空的，没有复制任何内容。',
   'engine.studio.packageMenu.duplicateLinksRemoved': '以下表单已复制，但公开链接仍留在原软件包：{forms}。如需让访客填写，请在副本中为表单设置新地址。',
-  'engine.studio.packageMenu.duplicateFormSeparator': '、',
+  'engine.studio.packageMenu.duplicateWebhooksOff': '以下 Webhook 在副本中保存为关闭状态：{webhooks}。如需从副本发送，请在副本的「{place}」中打开该 Webhook 并启用。',
+  'engine.studio.packageMenu.duplicateListSeparator': '、',
   'engine.studio.packageMenu.duplicateOpen': '打开副本',
   'engine.studio.packageMenu.duplicateClose': '关闭',
   'engine.studio.packageMenu.revertTitle': '将「{name}」还原到上次发布？',

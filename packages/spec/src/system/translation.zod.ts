@@ -3166,7 +3166,8 @@ export const TranslationConfigSchema = lazySchema(() => strictObject({
    * resolver passes it — else `defaultLocale` — as the authored label's
    * language (`ResolveOptions.defaultLocale`), so a request in this locale
    * answers from the inline text and never walks the fallback chain ahead of
-   * it. A request in `defaultLocale` (when the two differ) walks the chain
+   * it; one for the same language in another script or region (`zh-TW` for
+   * `zh-CN`) never gets another language's text ahead of it (#43803). A request in `defaultLocale` (when the two differ) walks the chain
    * like any other translated locale.
    */
   sourceLocale: LocaleSchema.optional().describe(

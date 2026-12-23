@@ -81,6 +81,20 @@ describe('useDataInvalidation', () => {
     expect(result.current).toBe(0);
   });
 
+  it('given several objects it moves on a change to any of them, and a new array of the same names keeps the subscription', () => {
+    const { result, rerender } = renderHook(({ names }) => useDataInvalidation(names), { initialProps: { names: ['deal', 'account'] } });
+    act(() => notifyDataChanged({ objectName: 'account', recordId: 'a1' }));
+    act(() => notifyDataChanged({ objectName: 'deal' }));
+    act(() => notifyDataChanged({ objectName: 'invoice' }));
+    expect(result.current).toBe(2);
+    rerender({ names: ['deal', 'account'] });
+    act(() => notifyDataChanged({ objectName: '*' }));
+    expect(result.current).toBe(3);
+    rerender({ names: ['deal'] });
+    act(() => notifyDataChanged({ objectName: 'account' }));
+    expect(result.current).toBe(3);
+  });
+
   it('unsubscribes on unmount', () => {
     const { result, unmount } = renderHook(() => useDataInvalidation('contact'));
     unmount();
