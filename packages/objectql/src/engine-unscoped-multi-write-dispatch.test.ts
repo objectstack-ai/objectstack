@@ -52,7 +52,7 @@
 import { describe, it, expect } from 'vitest';
 import { ObjectQL } from './engine.js';
 import { HOOK_TARGET_REBIND_ERROR_CODE } from './hook-target-rebind-errors.js';
-import type { HookContext } from '@objectstack/spec/data';
+import type { EngineDeleteOptions, EngineQueryOptions, EngineUpdateOptions, HookContext } from '@objectstack/spec/data';
 
 const FIELDS = {
   id: { name: 'id', label: 'ID', type: 'text' as const, primaryKey: true },
@@ -729,8 +729,8 @@ describe('[#9974] the id slot is not a lever on the update whole-operation conte
  */
 describe('a present but empty condition on a multi write is refused, on both verbs', () => {
   const VERBS = {
-    update: (engine: ObjectQL, options: unknown) => engine.update('att', { status: 'z' }, options as any),
-    delete: (engine: ObjectQL, options: unknown) => engine.delete('att', options as any),
+    update: (engine: ObjectQL, options: unknown) => engine.update('att', { status: 'z' }, options as EngineUpdateOptions),
+    delete: (engine: ObjectQL, options: unknown) => engine.delete('att', options as EngineDeleteOptions),
   } as const;
   const EMPTY: ReadonlyArray<readonly [string, Record<string, unknown>]> = [
     ['where: undefined', { where: undefined }],
@@ -787,13 +787,13 @@ describe('a present but empty condition on a multi write is refused, on both ver
   it('an update addressed by its payload id writes that one row, whatever its empty where says', async () => {
     const { engine, driver } = await boot();
     seed(driver, 'att', ROWS);
-    await engine.update('att', { id: 'a1', status: 'z' }, { where: undefined, multi: true } as any);
+    await engine.update('att', { id: 'a1', status: 'z' }, { where: undefined, multi: true });
     expect(untouched(driver)).toEqual(['a2']);
   });
 
   it('a read keeps reading `where: null` as no filter', async () => {
     const { engine, driver } = await boot();
     seed(driver, 'att', ROWS);
-    await expect(engine.find('att', { where: null } as any)).resolves.toHaveLength(2);
+    await expect(engine.find('att', { where: null } as unknown as EngineQueryOptions)).resolves.toHaveLength(2);
   });
 });

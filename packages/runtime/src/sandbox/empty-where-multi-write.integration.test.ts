@@ -14,6 +14,7 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import type { EngineQueryOptions } from '@objectstack/spec/data';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { QuickJSScriptRunner } from './quickjs-runner.js';
@@ -23,7 +24,7 @@ const OBJECT = {
   name: 'empty_where_deal',
   fields: { stage: { type: 'text', name: 'stage' } },
 };
-const SYSTEM = { context: { isSystem: true } } as const;
+const SYSTEM: EngineQueryOptions = { context: { isSystem: true } };
 const runner = new QuickJSScriptRunner({ actionTimeoutMs: 10_000, hookTimeoutMs: 10_000 });
 
 const ORIGINS: ReadonlyArray<ScriptOrigin> = [
@@ -41,8 +42,8 @@ describe.each(ORIGINS)('a bulk write from a $kind body whose condition is empty'
     engine.registerDriver(driver as any, true);
     await engine.init();
     engine.registry.registerObject(OBJECT as any);
-    await engine.insert(OBJECT.name, { id: 'r1', stage: 'won' }, SYSTEM as any);
-    await engine.insert(OBJECT.name, { id: 'r2', stage: 'lost' }, SYSTEM as any);
+    await engine.insert(OBJECT.name, { id: 'r1', stage: 'won' }, { context: { isSystem: true } });
+    await engine.insert(OBJECT.name, { id: 'r2', stage: 'lost' }, { context: { isSystem: true } });
   });
 
   afterEach(async () => { await engine.destroy(); });
@@ -54,7 +55,7 @@ describe.each(ORIGINS)('a bulk write from a $kind body whose condition is empty'
   )).value;
 
   const stages = async (): Promise<string[]> =>
-    ((await engine.find(OBJECT.name, SYSTEM as any)) as Array<{ id: string; stage: string }>)
+    ((await engine.find(OBJECT.name, SYSTEM)) as Array<{ id: string; stage: string }>)
       .map((r) => `${r.id}:${r.stage}`).sort();
 
   it.each([
