@@ -97,14 +97,14 @@ rejected: compute the value in a flow or a formula field.
    `enabled` defaults to `false`: `windowMs` / `maxRequests` alone meter nothing.
    `server.security.rateLimit` is metered apart.
 2. **An app never mounts on `http.server`**: a code-mounted route gets no caller identity,
-   auth gate or rate limit. Handler code runs in a flow: a `type: 'flow'` endpoint names it
-   in `target`; its `script` node names a stack function (`defineStack({ functions })`;
+   auth gate or rate limit. Handler code runs in a flow: a `type: 'flow'` endpoint's `target`
+   names it; its `script` node names a stack function (`defineStack({ functions })`;
    which one runs: [objectstack-automation](../objectstack-automation/SKILL.md)), or its
    `connector_action` node calls a declared connector. An inbound webhook is a `type: 'api'`
-   flow: it verifies ObjectStack's `x-objectstack-signature`, or a vendor's HMAC-SHA256
-   header its start node declares as `config.signature` (DocuSign Connect, Stripe-style),
-   enqueues, and answers `202`. A signature `config.signature` cannot declare, a streaming
-   response and any other protocol have no app surface: say so, never invent one.
+   flow: it verifies `x-objectstack-signature`, or a vendor HMAC-SHA256 header its start
+   node's `config.signature` declares (Stripe: `signs: 'timestamp.body'`, not `'body'`; forms:
+   that skill's recipes), enqueues and answers `202`. A signature it cannot declare,
+   streaming and any other protocol have no app surface: say so, never invent one.
 3. **`DELETE` is not final.** A by-id delete keeps a business object's rows in the recycle
    bin (`sys_recycle_bin`, 30 days by default; not `multi: true` deletes or platform rows)
    and answers `recycleBinEntryId`.
