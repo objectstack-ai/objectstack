@@ -1383,6 +1383,8 @@ const es = {
     impersonatedActor: "{{admin}} en nombre de {{user}}",
     agentActor: "Empleado de IA {{agent}} (como {{user}})",
     agentRun: "ejecución {{run}}",
+    connectedAppActor: "{{app}} (como {{user}})",
+    connectedApp: "Aplicación conectada",
     unknownUser: "Desconocido",
     back: "Volver",
     edit: "Editar",

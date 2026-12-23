@@ -1378,6 +1378,8 @@ const pt = {
     impersonatedActor: "{{admin}} em nome de {{user}}",
     agentActor: "Funcionário de IA {{agent}} (como {{user}})",
     agentRun: "execução {{run}}",
+    connectedAppActor: "{{app}} (como {{user}})",
+    connectedApp: "Aplicativo conectado",
     unknownUser: "Desconhecido",
     created: "Criado",
     updated: "Atualizado",

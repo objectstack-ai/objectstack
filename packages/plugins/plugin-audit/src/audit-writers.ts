@@ -575,16 +575,19 @@ const PERFORMED_IN_RUN_KEY = 'agent_run_id';
  */
 const PERFORMED_BY_NAME_KEY = 'performed_by_name';
 /**
- * [#42850] The `sys_activity.metadata` key holding the OAuth application's
- * name (`sys_oauth_application.name`) as the writer read it, beside
- * `performed_by` (the application's client id, the fact), so the timeline can
- * name the assistant a person connected over OAuth beside that person. A
+ * [#42850] The `metadata` key holding the OAuth application's name
+ * (`sys_oauth_application.name`) as the writer read it, beside `performed_by`
+ * (the application's client id, the fact), so the timeline can name the
+ * assistant a person connected over OAuth beside that person, and the ledger
+ * row's own page shows which application the id is. A
  * SEPARATE key from {@link PERFORMED_BY_NAME_KEY}, which stays the in-product
  * agent's label (#41776, ruling Q1 A): a reader tells the two performers apart
  * by the key, never by guessing what an id looks like. A snapshot like
  * `impersonated_by_name`: a later rename leaves history as it was. Written on
- * the timeline row only, and only when the OAuth client is the recorded
- * performer; the ledger row keeps the id.
+ * the record write's ledger row and its timeline row, and only when the OAuth
+ * client is the recorded performer. The name is what the application
+ * registered itself as, so it says which application a client id is and
+ * proves nothing about who wrote it.
  */
 const PERFORMED_BY_CLIENT_NAME_KEY = 'performed_by_client_name';
 
@@ -2745,12 +2748,24 @@ export function installAuditWriters(
     // conversation it performed the write in, the pending item the person's
     // approval decided for it, and the agent run it wrote in. Each is present only when the producer stamped it — no
     // confirmation key ⇒ the write needed none.
+    //
+    // `performed_by_client_name` (#42850) rides ONLY beside a `performed_by`
+    // naming an OAuth client whose application the writer could read: that
+    // application's name, so the ledger row's page names it without a lookup.
+    // One memoized read per client id serves this row and the timeline row
+    // below; a name that cannot be read writes nothing.
+    const performedByClientId = attributionMark(provenance?.performedByClientId);
+    const performerClientName: string | undefined =
+      performer && performedByClientId && performer.performed_by === performedByClientId
+        ? await resolveOAuthClientName(api, performedByClientId)
+        : undefined;
     if (performer || impersonatedBy || signInStamp || scimConnectionId) {
       auditRow.metadata = safeStringify({
         // A sign-in stamp names its event the way a `config_change` row does
         // (`metadata.event`); every other CRUD row still carries no event.
         ...(signInStamp ? { event: SIGN_IN_STAMP_EVENT } : {}),
         ...(performer ?? {}),
+        ...(performerClientName ? { [PERFORMED_BY_CLIENT_NAME_KEY]: performerClientName } : {}),
         ...(impersonatedBy ? { [IMPERSONATED_BY_KEY]: impersonatedBy } : {}),
         ...(scimConnectionId ? { [SCIM_CONNECTION_ID_KEY]: scimConnectionId } : {}),
       });
@@ -2957,16 +2972,6 @@ export function installAuditWriters(
         && performer.performed_by === attributionMark(provenance?.performedByAgentId)
         ? agentLabelOf(performer.performed_by)
         : undefined;
-    // [#42850] The OAuth application's name, so the timeline can say
-    // "APP (as Y)" for an assistant a person connected over OAuth. Only when
-    // the client is the recorded performer, and only when a row will be
-    // written; read once per client id (memoized), and a name that cannot be
-    // read writes nothing.
-    const performedByClientId = attributionMark(provenance?.performedByClientId);
-    const performerClientName: string | undefined =
-      mirrorsActivity && performer && performedByClientId && performer.performed_by === performedByClientId
-        ? await resolveOAuthClientName(api, performedByClientId)
-        : undefined;
 
     const activityMetadata = {
       old: activityOld,
@@ -2981,6 +2986,8 @@ export function installAuditWriters(
       // A write with no performer carries none of these keys.
       ...(performer ?? {}),
       ...(performerAgentLabel ? { [PERFORMED_BY_NAME_KEY]: performerAgentLabel } : {}),
+      // [#42850] The application's name, read once above for the ledger row, so
+      // the timeline can say "APP (as Y)" for an assistant connected over OAuth.
       ...(performerClientName ? { [PERFORMED_BY_CLIENT_NAME_KEY]: performerClientName } : {}),
       ...(impersonatedBy
         ? {

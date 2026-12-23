@@ -1356,6 +1356,8 @@ const ja = {
     impersonatedActor: "{{admin}} が {{user}} として操作",
     agentActor: "AI 社員 {{agent}}（{{user}} として）",
     agentRun: "実行 {{run}}",
+    connectedAppActor: "{{app}}（{{user}} として）",
+    connectedApp: "接続済みアプリ",
     unknownUser: "不明",
     back: "戻る",
     edit: "編集",
