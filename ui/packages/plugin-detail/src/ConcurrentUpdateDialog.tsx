@@ -31,7 +31,7 @@ import {
   cn,
 } from '@object-ui/components';
 import { AlertTriangle } from 'lucide-react';
-import { useDisplayLocale } from '@object-ui/i18n';
+import { interpolateNames, useDisplayLocale } from '@object-ui/i18n';
 import { useDetailTranslation } from './useDetailTranslation';
 
 export interface ConcurrentUpdateConflict {
@@ -149,10 +149,14 @@ export const ConcurrentUpdateDialog: React.FC<ConcurrentUpdateDialogProps> = ({
   const racerUpdatedAt = formatTimestamp(racer['updated_at'] ?? conflict?.currentVersion, displayLocale);
 
   // Render the description with the field label bolded. We translate a string
-  // that contains the literal placeholder "{{field}}" and split on it so we can
-  // emit a React <strong> child without dangerouslySetInnerHTML.
+  // that keeps the literal placeholder "{{field}}", fill it, and split around
+  // the label (found from where its hole stood), so we can emit a React
+  // <strong> child without dangerouslySetInnerHTML.
   const descriptionTemplate = t('detail.concurrentUpdateDescription', { field: '{{field}}' });
-  const [beforeField, afterField] = descriptionTemplate.split('{{field}}');
+  const description = interpolateNames(descriptionTemplate, { field: fieldLabel });
+  const labelAt = description.indexOf(fieldLabel, Math.max(0, descriptionTemplate.indexOf('{{field}}')));
+  const beforeField = description.slice(0, labelAt);
+  const afterField = description.slice(labelAt + fieldLabel.length);
 
   return (
     <AlertDialog

@@ -16,10 +16,8 @@
 
 | Event | When It Fires | Use Cases |
 |:-|:-|:-|
-| **Read Operations** | | |
 | `beforeFind` | Before any read — `find` **and** `findOne` | Filter queries by user context, log access |
 | `afterFind` | After any read — `find` **and** `findOne` | Transform results, enrich data |
-| **Write Operations** | | |
 | `beforeInsert` | Before creating a record | Set defaults, validate, normalize |
 | `afterInsert` | After creating a record | Send notifications, create related records |
 | `beforeUpdate` | Before updating a record (single **or** bulk `multi:true`) | Validate changes, check permissions |
@@ -27,9 +25,8 @@
 | `beforeDelete` | Before deleting a record (single **or** bulk `multi:true`) | Check dependencies, prevent deletion |
 | `afterDelete` | After deleting a record (single **or** bulk) | Clean up related data, notify users |
 
-> **Why so few?** The read events fire for `findOne` as well as `find` (the event
-> attaches to record materialization, not the engine method), so one subscription
-> covers every read shape — there is no `beforeFindOne`/`afterFindOne`. Likewise the
+> **Why so few?** The read events fire for `findOne` as well as `find`, so one
+> subscription covers every read shape — there is no `beforeFindOne`/`afterFindOne`. Likewise the
 > write events fire on bulk `multi:true` operations, so there is no `*Many` event. A
 > bulk write hands hooks **no** row-scoping predicate: it lives on the engine-internal
 > `OperationContext.ast`, so the RLS / sharing filters composed onto it bind
@@ -129,8 +126,11 @@ condition: P`previous.done != true && record.done == true`
 
 **`beforeFind` / `afterFind` carry no row:** `record` is the read's request and
 `previous` is unbound. Only `record.ast` (the query) and `record.options` (the
-caller's options) evaluate, and validation accepts them on `object: '*'`, not on a
-named object; any other `record.` or `previous` read is refused. Decide in the
+caller's options) evaluate, on any target if every event is a read event; on a
+hook also listing a write event they are judged as the object's fields. A member
+the read did not set (no limit) faults, under `!= null` too: guard it with
+`has(...)` (`has(record.ast.limit) && record.ast.limit > 1000`).
+Any other `record.` or `previous` read is refused. Decide in the
 hook body (`ctx.input`, `ctx.user`), or split the read event into its own hook.
 
 **`record` here is the RECORD, not this write's payload.** The condition
@@ -146,9 +146,10 @@ total over the object's **declared** fields (`null` for one in neither). So:
 - **`previous` is `null` on insert** (`beforeInsert` / `afterInsert`), so
   `previous == null || …` judges an insert and `previous != null && …` skips
   one; a column read off it there faults, and build and
-  publish refuse it unguarded on a hook with an insert event
-  (`has(previous.done)` and `previous.?done.orValue(false)` are safe;
-  `previous.done != null` is not a guard).
+  publish refuse it unguarded on a hook with an insert event, an operand
+  of an ordering or arithmetic operator included (`previous.n > 5`):
+  `has(previous.done)` and `previous.?done.orValue(false)` are safe,
+  `previous.done != null` is not a guard.
   On a write `previous` is UNBOUND only for one to an existing row whose prior
   state is not in hand, which fails closed rather than reading an update as an
   insert. A predicate (`multi: true`) write is **not** such a case: a transition
@@ -163,7 +164,7 @@ total over the object's **declared** fields (`null` for one in neither). So:
 - **Guard optional values with `!= null`, never with `has(...)`.** A declared
   field holding `null` is *present*, so `has(record.spent)` is uniformly true and
   `has(record.spent) && record.spent > record.budget` still faults on
-  `null > null`: `has()` asks about your spelling, not your data.
+  `null > null`.
 
 ⚠️ **An unevaluable condition ABORTS the operation.** A typo'd key
 (`record.stauts`) or a comparison CEL has no overload for does not skip the
@@ -425,10 +426,10 @@ interface HookContext {
 
   session?: {
     userId?: string;
-    organizationId?: string; // Active org — the single blessed name.
-                             // The former `tenantId` alias was removed in v16.
-                             // Privilege is judged by the security service,
-                             // never by a session claim.
+    // Active org — the single blessed name. The former `tenantId` alias was
+    // removed in v16. Privilege is judged by the security service, never by a
+    // session claim.
+    organizationId?: string;
     accessToken?: string;
     isSystem?: boolean;  // Elevated system context (engine self-writes).
   };
@@ -733,7 +734,7 @@ file, default-exported, then listed in the stack's `hooks` array (method 1).
 
 ✅ **DO** — set `async: true` for non-critical background work; go through
 `ctx.api` for cross-object operations; refuse a business rule by a
-[declared code](#declared-refusals-refusals); test hooks in isolation.
+[declared code](#declared-refusals-refusals).
 
 ❌ **DON'T** — do expensive work in `before*` (it blocks the transaction); write
 business records to another datasource from a `before*` hook through `ctx.api`

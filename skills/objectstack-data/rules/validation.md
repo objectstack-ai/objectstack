@@ -28,15 +28,20 @@ The **complete** set of `type` discriminators accepted by `ValidationRuleSchema`
 
 `condition` / `when` are **CEL predicates**. Author them with the
 `P` tag from `@objectstack/spec`; a plain string is parsed as CEL too. Fields
-read as `record.<field>`; on update the prior row is `previous.<field>`. CEL
+read as `record.<field>`; on update the prior row is `previous.<field>`. On
+insert `previous` is null, so build and publish refuse a `previous.<field>`
+read in a rule that runs on insert (the default): guard it
+(`previous != null && record.stage != previous.stage`; `previous.stage != null`
+is no guard) or run it update-only (`events: ['update']`). CEL
 operator and null-handling rules: see **objectstack-formula**.
 An ordering or arithmetic operator on a field with no `required: true` /
 `defaultValue` is refused at publish unless a `!= null` test guards it.
-So is a read through a reference that is not `required`
+So is a read through a reference with no `required: true` / `defaultValue`
 (`record.invoice.amount`, `record.owner_id.name`), and a `!= null` test in
 the same predicate does not guard it: make the rule the `then` of a
 [`conditional`](#conditional-validation) whose `when` is
-`record.invoice != null`, or make the reference `required: true`.
+`record.invoice != null`, or make a reference you declare `required: true`
+(an injected one such as `owner_id`: the `conditional` only).
 
 **⚠️ CRITICAL:** For `script` **and** `cross_field`, the predicate expresses
 the **failure** condition — validation **fails** when it evaluates to `true`.
@@ -144,24 +149,21 @@ values are option `value`s, never labels:
 ## Format Validation
 
 ```ts
-validations: [
-  {
-    name: 'email_format',
-    type: 'format',
-    field: 'email',
-    format: 'email', // Built-in: email, url, phone, json
-    message: 'Invalid email format',
-  },
-
-  // Custom regex — the key is `regex`, not `pattern`
-  {
-    name: 'sku_format',
-    type: 'format',
-    field: 'sku',
-    regex: '^[A-Z]{3}-\\d{4}$',
-    message: 'SKU must be format: XXX-0000',
-  },
-]
+{
+  name: 'email_format',
+  type: 'format',
+  field: 'email',
+  format: 'email', // Built-in: email, url, phone, json
+  message: 'Invalid email format',
+},
+// Custom regex — the key is `regex`, not `pattern`
+{
+  name: 'sku_format',
+  type: 'format',
+  field: 'sku',
+  regex: '^[A-Z]{3}-\\d{4}$',
+  message: 'SKU must be format: XXX-0000',
+},
 ```
 
 ## Cross-Field Validation
@@ -169,29 +171,25 @@ validations: [
 `fields` names the fields the error targets.
 
 ```ts
-validations: [
-  {
-    name: 'date_range',
-    type: 'cross_field',
-    condition: P`record.start_date != null && record.end_date != null && record.end_date <= record.start_date`,
-    message: 'End date must be after start date',
-    fields: ['start_date', 'end_date'],
-  },
-]
+{
+  name: 'date_range',
+  type: 'cross_field',
+  condition: P`record.start_date != null && record.end_date != null && record.end_date <= record.start_date`,
+  message: 'End date must be after start date',
+  fields: ['start_date', 'end_date'],
+}
 ```
 
 ## JSON Schema Validation
 
 ```ts
-validations: [
-  {
-    name: 'config_schema',
-    type: 'json_schema',
-    field: 'config',
-    schema: { type: 'object', properties: { timeout: { type: 'number', minimum: 0 } }, required: ['timeout'] },
-    message: 'Invalid configuration format',
-  },
-]
+{
+  name: 'config_schema',
+  type: 'json_schema',
+  field: 'config',
+  schema: { type: 'object', properties: { timeout: { type: 'number', minimum: 0 } }, required: ['timeout'] },
+  message: 'Invalid configuration format',
+}
 ```
 
 ## Conditional Validation
@@ -210,14 +208,9 @@ conditionals.
   then: {
     name: 'payment_within_invoice',
     type: 'script',
+    // `invoice.amount` must be `required`: null passes publish and refuses the write
     condition: P`record.amount != null && record.amount > record.invoice.amount`,
     message: 'A payment cannot exceed its invoice',
-  },
-  otherwise: {
-    name: 'payment_method_required',
-    type: 'script',
-    condition: P`isBlank(record.payment_method)`,
-    message: 'Payment method is required',
   },
 }
 ```
@@ -325,14 +318,7 @@ export const Invoice = ObjectSchema.create({
   name: 'invoice',
   sharingModel: 'public_read_write',
   fields: {
-    status: Field.select({
-      options: [
-        { label: 'Draft', value: 'draft' },
-        { label: 'Sent', value: 'sent' },
-        { label: 'Paid', value: 'paid' },
-        { label: 'Void', value: 'void' },
-      ],
-    }),
+    status: Field.select(['draft', 'sent', 'paid', 'void']),
     paid_at: Field.datetime({
       visibleWhen: P`record.status == 'paid'`,
       requiredWhen: P`record.status == 'paid'`,

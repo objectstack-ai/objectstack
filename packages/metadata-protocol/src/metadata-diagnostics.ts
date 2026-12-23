@@ -38,6 +38,7 @@ import { zodIssuesToMetadataIssues } from './protocol.js';
 // landed by #8300). Composed into `decorateMetadataItem` below — see the
 // ordering note there for why it is not applied per read exit.
 import { redactMetadataItem } from './metadata-redaction.js';
+import { webhookFindingsAsDraftWarnings, withWebhookCompletenessFindings } from './webhook-completeness-diagnostics.js';
 import { storedFlowVerdictBody } from './protocol-flow-save-replay.js';
 // [#26707] The snapshot key a write type's findings are spelled under — the
 // runtime gate's own answer, so the publish verdict below is re-spelled
@@ -404,7 +405,9 @@ function parseDiagnostics(schema: z.ZodType, candidate: unknown): MetadataDiagno
  */
 export function decorateMetadataItem<T>(type: string, item: T): T {
     if (!item || typeof item !== 'object') return item;
-    const diagnostics = computeMetadataDiagnostics(type, item);
+    const found = withWebhookCompletenessFindings(type, item, computeMetadataDiagnostics(type, item));
+    // [#43588] A draft previewed in a list or by name is tagged `_draft`.
+    const diagnostics = (item as { _draft?: unknown })._draft === true ? webhookFindingsAsDraftWarnings(found) : found;
     const served = redactMetadataItem(type, item);
     if (!diagnostics) return served;
     return { ...(served as Record<string, unknown>), _diagnostics: diagnostics } as T;
@@ -459,13 +462,17 @@ function itemRelativeIssuePath(type: string, name: string, path: string): string
  * not say it is valid while the publish says it is not. No issues: the schema
  * verdict is returned as it was. A type with no schema verdict (`undefined`)
  * gets one only when there is something to report.
+ *
+ * [#43588] A webhook's `webhook/without-triggers` finding, an error on the
+ * published item, is handed on as a warning: the publish does not refuse it.
  */
 export function withPublishVerdict(
     type: string,
     name: string,
-    diagnostics: MetadataDiagnostics | undefined,
+    itemDiagnostics: MetadataDiagnostics | undefined,
     issues: readonly RuntimeAuthoringIssue[],
 ): MetadataDiagnostics | undefined {
+    const diagnostics = webhookFindingsAsDraftWarnings(itemDiagnostics);
     if (issues.length === 0) return diagnostics;
     const refusals = issues.map((issue) => ({
         path: itemRelativeIssuePath(type, name, issue.path),

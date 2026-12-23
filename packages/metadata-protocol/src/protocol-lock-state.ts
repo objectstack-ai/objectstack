@@ -252,6 +252,13 @@ export function declinesStoredRow(
     return true;
 }
 
+/**
+ * [ADR-0150 D4, ruling 6902014292] Is `row` the environment's OWN action: bound
+ * to no package, on an object where no package ships an action of its name? An
+ * action on no object is its own key. Such a row is an item beside the
+ * package's, not a customization of it, so the reads serve it. On the package's
+ * own object it stays declined, and so does a question asked by name alone.
+ */
 function isEnvironmentActionOnOwnKey(
     host: Pick<LockStateHost, 'shippedArtifactsOf'>,
     type: string, name: string, row: ServedOverrideRow | undefined): boolean {
