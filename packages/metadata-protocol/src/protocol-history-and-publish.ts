@@ -48,7 +48,7 @@ import type { MutationProjectionOutcome } from './protocol-mutation-events.js';
 import { PREFLIGHT_AUDIT_CODE, withPendingAudit } from './protocol-audit-entry.js';
 import type { PublishMetaItemRequest } from './protocol-door-requests.js';
 import { withRefusalAudit } from './protocol-refusal-audit.js';
-import { besideOwnItemHoldersRefusal, disabledRowHoldersRefusal, environmentActionPublishSlotRefusal, packagelessHolderRefusal, packagelessRowHeldBaseAddress } from './protocol-save.js';
+import { besideOwnItemHoldersRefusal, disabledDraftAddressRefusal, disabledRowHoldersRefusal, environmentActionPublishSlotRefusal, packagelessHolderRefusal, packagelessRowHeldBaseAddress } from './protocol-save.js';
 import { soleEnabledRowHolder } from './protocol-enabled-holders.js';
 import { overlayMemberWhere } from './migrations/overlay-index.js';
 import { isMissingTableError } from '@objectstack/metadata/errors';
@@ -226,6 +226,48 @@ async function undoLandedPromotions(host: Pick<ProtocolHost, 'engine' | 'isArtif
         }
     }
     return notUndone;
+}
+
+/**
+ * [#43328, ADR-0150 D3] The refusal of a per-item publish naming no package
+ * whose draft would go live in a DISABLED package (`address.into`), which the
+ * next enable would serve unseen; `undefined` for any other address. The
+ * draft save's judgment of the same address decides it
+ * ({@link disabledDraftAddressRefusal}, a `package` item exempt), so the
+ * doors cannot drift apart; the sentence is the publish's own.
+ *
+ * Three remedies, none naming the package. The package's own draft is
+ * published by naming the package. A package-unbound draft (`address.key`
+ * null), which the publish adopts into that package's published row, is not
+ * reached by a request naming it (`NO_DRAFT`):
+ *
+ *  - its remedy is the enable, after which the same publish promotes it;
+ *  - but where an enabled package holds the name too, the enable leaves two
+ *    holders and the same publish is refused naming both, so the content is
+ *    saved as a draft of the package it is for and published naming it.
+ */
+function disabledPublishAddressRefusal(
+    host: Pick<ProtocolHost, 'engine'>,
+    shownType: string,
+    name: string,
+    address: { readonly key: string | null; readonly into: string | null },
+): (Error & { code: 'RESOURCE_CONFLICT'; status: 409 }) | undefined {
+    const err = disabledDraftAddressRefusal(host, 'save', shownType, name, address.into);
+    if (err === undefined) return undefined;
+    const registry = host.engine?.registry as { packageScopedHoldersOf?(type: string, name: string): readonly string[] | undefined } | undefined;
+    const enabledHolder = (registry?.packageScopedHoldersOf?.(pluralToSingular(shownType), name) ?? []).length > 0;
+    err.message = address.key !== null
+        ? `Name the package this publish is for, then send it again: on the REST door add ?package= with the package id, `
+            + `in process pass packageId. Nothing was published. The draft of ${shownType} '${name}' that a publish naming `
+            + `no package reaches belongs to a disabled package, and no read shows it until that package is enabled.`
+        : enabledHolder ? `Save this content as a draft of the package it is for, then publish it naming that package: on the REST door `
+            + `add ?package= with the package id to both requests, in process pass packageId. Nothing was published. The draft `
+            + `of ${shownType} '${name}' is stored under no package, and publishing it would write a disabled package's row.`
+        : `Enable the package that holds the published ${shownType} '${name}' first, then send this publish again `
+            + `(GET /api/v1/packages shows which packages are disabled; PATCH /api/v1/packages/:id/enable enables one). `
+            + `Nothing was published. The draft is stored under no package, and publishing it would write a disabled `
+            + `package's row. Naming the package (?package=) does not reach that draft.`;
+    return err;
 }
 
 export class ProtocolHistoryAndPublishFacet {
@@ -887,6 +929,8 @@ export class ProtocolHistoryAndPublishFacet {
         // Answered below the `_lock` gate, which judges the item rather than
         // its row, as the save and the delete order their address refusals.
         let addressRefusal: Error | undefined;
+        // [#43328] Thrown only when the draft is an admitted override (below).
+        let disabledOverrideRefusal: Error | undefined;
         if ('packageId' in request) {
             draftKey = request.packageId ?? null;
             promoteInto = draftKey;
@@ -989,6 +1033,23 @@ export class ProtocolHistoryAndPublishFacet {
                             candidates: [...new Set([...active.candidates, ...address.drafts.candidates])],
                             unbound: !ownDraft,
                         }, 'disabled-holders');
+                    }
+                    // [#43328] …and, of every type, a promotion that would
+                    // still write a disabled package's active row, as the
+                    // draft save and discard are refused at that address. The
+                    // store refuses a promotion over an item a managed package
+                    // ships under any request, so that one keeps its
+                    // `403` (`ITEM_LOCKED` where the address is the read-only
+                    // package, else `NOT_OVERRIDABLE`); a declared override, which the store
+                    // admits, is refused below, where the draft is judged one.
+                    if (addressRefusal === undefined) {
+                        const disabled = disabledPublishAddressRefusal(host, request.type, request.name, address);
+                        if (host.isSealedManagedItem(singularType, request.name)
+                            && !isOwnPackageItem(host.engine, singularType, request.name, address.into)) {
+                            disabledOverrideRefusal = disabled;
+                        } else {
+                            addressRefusal = disabled;
+                        }
                     }
                 }
             }
@@ -1442,6 +1503,9 @@ export class ProtocolHistoryAndPublishFacet {
             })
             : { verdict: 'not_concerned' };
         const declaredOverride = overrideVerdict.verdict === 'admit';
+        // [#43328] …and an admitted override of a disabled package never goes
+        // live by a publish naming no package.
+        if (declaredOverride && disabledOverrideRefusal) throw disabledOverrideRefusal;
         // [#23015] …and one default record page per object per deployment: a
         // draft saved while no other page held its object's default can meet
         // one by the time it is published, since the save door judged only the
