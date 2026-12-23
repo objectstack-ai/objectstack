@@ -518,7 +518,7 @@ export function renderSummary({ planned, results, outcomes }) {
     return `${lines.join('\n')}\n`;
   }
   if (broken.length > 0 || (planned.files.length > 0 && !results?.finished)) {
-    lines.push(`**The reporter did not finish.** ${stepsText(broken)}What is below is what it had by then; a file it did not reach is listed as cut.`, '');
+    lines.push(`**The reporter did not finish.** ${stepsText(broken)}What is below is what it had by then; a file it did not reach is named.`, '');
   }
   if (t.ran.length > 0) {
     lines.push(
@@ -541,7 +541,10 @@ export function renderSummary({ planned, results, outcomes }) {
     lines.push('');
   }
   if (t.cut.length > 0) {
-    lines.push(`**Cut: ${t.cut.length} file(s) with fewer than ${results?.runs ?? RUNS} runs.** The runs share ${results?.budgetMinutes ?? BUDGET_MINUTES} minutes.`, '');
+    const why = results?.finished
+      ? `The runs of one pull request share ${results.budgetMinutes} minutes, and that limit cut these.`
+      : 'The job ended before it reached them.';
+    lines.push(`**Fewer than ${results?.runs ?? RUNS} runs: ${t.cut.length} file(s).** ${why}`, '');
     for (const c of t.cut) lines.push(`- ${cell(c.path)}: ${c.runs === 0 ? 'not run' : `${c.runs} run(s)`}`);
     lines.push('');
   }
@@ -738,9 +741,11 @@ async function selfTest() {
   check('the measured slowdown is printed', both.includes('3.0 times slower'));
   const steady = renderSummary({ planned: list('steady.test.ts'), results: results([ran('steady.test.ts', 0)]), outcomes: fine });
   check('a steady file alone is reported clean', steady.includes('All 1 test file(s) that ran passed every run') && !steady.includes('failed at least once'));
-  const cut = renderSummary({ planned: list('a.test.ts', 'b.test.ts'), results: results([{ ...ran('a.test.ts', 0), runs: ran('a.test.ts', 0).runs.slice(0, 2), cut: true }], { finished: false }), outcomes: { run: 'failure' } });
-  check('a cut file is named with its runs, and one never reached is named too', cut.includes('- a.test.ts: 2 run(s)') && cut.includes('- b.test.ts: not run'));
-  check('a run step that died says so', cut.includes('**The reporter did not finish.** Step run: failure.'));
+  const partial = [{ ...ran('a.test.ts', 0), runs: ran('a.test.ts', 0).runs.slice(0, 2), cut: true }];
+  const cut = renderSummary({ planned: list('a.test.ts', 'b.test.ts'), results: results([...partial, { path: 'b.test.ts', runs: [], cut: true }]), outcomes: fine });
+  check('the cost limit names every file it cut', cut.includes('share 12 minutes, and that limit cut these') && cut.includes('- a.test.ts: 2 run(s)') && cut.includes('- b.test.ts: not run'));
+  const died = renderSummary({ planned: list('a.test.ts', 'b.test.ts'), results: results(partial, { finished: false }), outcomes: { run: 'failure' } });
+  check('a run step that died says so, and names the file it never reached', died.includes('**The reporter did not finish.** Step run: failure.') && died.includes('- b.test.ts: not run') && !died.includes('that limit cut'));
   const dead = renderSummary({ planned: null, results: null, outcomes: { plan: 'failure' } });
   check('no list is a failure of the reporter, never an empty result', dead.includes('**The reporter did not work') && !dead.includes('no test file'));
   const unbuilt = renderSummary({ planned: list('a.test.ts'), results: null, outcomes: { build: 'failure', run: 'skipped' } });

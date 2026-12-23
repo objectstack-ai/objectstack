@@ -53,9 +53,7 @@ jobs:
     name: Touched tests under load (report only)
     runs-on: ubuntu-latest
     # Above the sum of the step limits, so a step limit is what ends a slow step.
-    timeout-minutes: 60
-    env:
-      OUT: ${{ github.workspace }}/.touched-tests
+    timeout-minutes: 65
     steps:
       # The merge preview, with its first parent: `HEAD^1` is the base branch, so
       # `HEAD^1..HEAD` is this pull request's diff without any further history.
@@ -72,13 +70,23 @@ jobs:
         id: plan
         continue-on-error: true
         timeout-minutes: 2
-        run: node scripts/ci/touched-tests-under-load.mjs plan --base 'HEAD^1' --out "$OUT"
+        run: node scripts/ci/touched-tests-under-load.mjs plan --base 'HEAD^1' --out "$RUNNER_TEMP/touched-tests"
+
+      # Test Core and Test UI run with the whole history: some tests read it.
+      - name: Fetch this commit's history and the base branch
+        id: history
+        if: steps.plan.outcome == 'success' && steps.plan.outputs.files != '0'
+        continue-on-error: true
+        timeout-minutes: 8
+        env:
+          PR_BASE_REF: ${{ github.event.pull_request.base.ref }}
+        run: bash scripts/ci/fetch-history.sh
 
       - name: Setup workspace
         id: setup
-        if: steps.plan.outcome == 'success' && steps.plan.outputs.files != '0'
+        if: steps.history.outcome == 'success'
         continue-on-error: true
-        timeout-minutes: 10
+        timeout-minutes: 8
         uses: ./.github/actions/setup-workspace
 
       # Restore-only, from the dogfood job's entries on `main`: the widest build
@@ -100,7 +108,7 @@ jobs:
         if: steps.setup.outcome == 'success'
         continue-on-error: true
         timeout-minutes: 20
-        run: node scripts/ci/touched-tests-under-load.mjs build --out "$OUT"
+        run: node scripts/ci/touched-tests-under-load.mjs build --out "$RUNNER_TEMP/touched-tests"
 
       # The script's own limit is 12 minutes; this one is the backstop.
       - name: Run each file five times on a slowed processor
@@ -108,7 +116,7 @@ jobs:
         if: steps.build.outcome == 'success'
         continue-on-error: true
         timeout-minutes: 15
-        run: node scripts/ci/touched-tests-under-load.mjs run --out "$OUT"
+        run: node scripts/ci/touched-tests-under-load.mjs run --out "$RUNNER_TEMP/touched-tests"
 
       # `steps.*.outcome` is one of four words the runner writes. If the report
       # itself fails, the summary still says that, in place of an empty page.
@@ -116,12 +124,14 @@ jobs:
         if: always()
         env:
           PLAN: ${{ steps.plan.outcome }}
+          HISTORY: ${{ steps.history.outcome }}
           SETUP: ${{ steps.setup.outcome }}
           BUILD: ${{ steps.build.outcome }}
           RUN: ${{ steps.run.outcome }}
         run: |
-          node scripts/ci/touched-tests-under-load.mjs report --out "$OUT" \
-            --outcome "plan=$PLAN" --outcome "setup=$SETUP" --outcome "build=$BUILD" --outcome "run=$RUN" || {
+          node scripts/ci/touched-tests-under-load.mjs report --out "$RUNNER_TEMP/touched-tests" \
+            --outcome "plan=$PLAN" --outcome "history=$HISTORY" \
+            --outcome "setup=$SETUP" --outcome "build=$BUILD" --outcome "run=$RUN" || {
             echo '**Touched tests under load: the reporter crashed.** This is not a result; the log of the Report step has the error.' >> "$GITHUB_STEP_SUMMARY"
             echo '::warning::The touched-tests reporter crashed; its job summary is not a result.'
           }
@@ -134,7 +144,6 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: touched-tests-under-load
-          path: .touched-tests/
-          include-hidden-files: true
+          path: ${{ runner.temp }}/touched-tests/
           if-no-files-found: ignore
           retention-days: 10
