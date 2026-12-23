@@ -217,7 +217,10 @@ Three rules keep the declaration honest (#14882, #15711, #43800):
   metadata whose package has an `i18n` block. Without one, nobody said which
   language the labels are written in, so one `en` translation serves `en`
   requests and every other request reads the inline `label:`. Another package's
-  block does not count.
+  block does not count. A stack that ships several packages in one artifact has
+  one block for all of them, unless a package carries its own. Metadata that
+  belongs to no package, such as an object made in the environment itself, reads
+  like a package without a block, even when the stack declares a fallback.
 
 Resolved labels are served straight from the REST metadata endpoints (the
 locale is part of the ETag), so the Console and any SDUI client get translated
