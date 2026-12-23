@@ -46,7 +46,7 @@ import { FlowRunner, type ScreenSpec } from './FlowRunner.js';
 import { useScreenFlowQueue } from '../hooks/useScreenFlowQueue.js';
 import { FlowRefusalNotice, type FlowRefusalState } from './FlowRefusalNotice.js';
 import { RelatedRecordActionsBridge } from './RelatedRecordActionsBridge.js';
-import { PublishRecordEditCommand, type RecordHeaderEditEntry } from './recordPaletteEdit.js';
+import { palettePageActions } from '../chrome/palettePageActions.js';
 import { RecordEditStateController, bodyTablesSaveTogether, isMasterDetailChild, withDetailWritesWithheld, type RecordEditStateControl, type RecordEditStateEntry } from './recordEditState.js';
 import { isRecordPagePushed, useRecordPageScrollMemory } from './recordPagePush.js';
 import { phoneRecordHeader } from './recordPhoneHeader.js';
@@ -4896,11 +4896,6 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
     }
     return items;
   })();
-  // objectstack#36286 — the header's Edit, offered by the ⌘K palette on the
-  // record's own page (not a drawer or a pane over a list).
-  const paletteEdit = embedded
-    ? undefined
-    : (synthSystemActions.find((action) => action.name === 'sys_edit') as RecordHeaderEditEntry | undefined);
   // objectstack#40011 — a row the page cannot edit in place (a credential or a
   // container) offers "Edit in form": the record form the header's Edit opens,
   // at that field. Offered exactly while that Edit is offered and pressable,
@@ -4908,7 +4903,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   // instead: the edit state draws no input for these rows, so the form is
   // their one way in there as well.
   const headerEdit = synthSystemActions.find((action) => action.name === 'sys_edit') as
-    | RecordHeaderEditEntry
+    | { disabled?: boolean }
     | undefined;
   const recordFormOpener: RecordFormOpener | null =
     headerEdit && !headerEdit.disabled && objectName && pureRecordId
@@ -5435,6 +5430,9 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
     // objectstack#35415 — an approval request's page is named by the record
     // it asks a decision on, linked to it; else by the request's own title.
     title: objectName === SYS_APPROVAL_REQUEST_OBJECT ? approvalSubjectTitle(readablePageRecord, isRecordRead) : undefined,
+    // objectstack#43809 — the ⌘K palette lists every entry the header of the
+    // record's own page draws (not of a drawer or a pane over another page).
+    drawnActions: embedded ? undefined : palettePageActions,
   };
   const sharedChrome = (
     <>
@@ -5570,7 +5568,6 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
             defaultValue: 'This record has a pending approval request; editing is locked',
           })}
         >
-        <PublishRecordEditCommand edit={paletteEdit} />
         <RecordFormOpenerContext.Provider value={recordFormOpener}>
         <RecordEditStateController
           active={recordEditState}

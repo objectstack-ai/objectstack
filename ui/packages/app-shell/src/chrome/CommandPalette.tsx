@@ -105,7 +105,12 @@ import {
 } from './paletteCreate.js';
 import { PalettePreviewPane, type PalettePreviewTarget } from './PalettePreviewPane.js';
 import { PaletteEnterHint } from './PaletteEnterHint.js';
-import { PaletteCurrentPageGroup, paletteCurrentPage } from './PaletteCurrentPage.js';
+import {
+  PaletteCurrentPageGroup,
+  paletteCurrentPage,
+  usePaletteCurrentPageRows,
+  type PaletteCurrentPageRow,
+} from './PaletteCurrentPage.js';
 import { useNavDocTargetCheck } from '../hooks/useNavDocTargetCheck.js';
 import { PaletteNavActionGroup, navActionName, usePaletteNavActionRunner } from './PaletteNavActions.js';
 
@@ -191,6 +196,9 @@ const NO_APP: Omit<AppCommandPaletteProps, 'scope'> = {
   dataSource: undefined,
 };
 
+/** The `studio` scope's page entries (see `CommandPaletteBody`). */
+const NO_PAGE_ROWS: readonly PaletteCurrentPageRow[] = [];
+
 /** The keys of an app the record-hit resolution reads: its route keys and navigation trees. */
 type PaletteApp = { navigation?: unknown; areas?: unknown } & Record<string, unknown>;
 
@@ -268,7 +276,7 @@ export function CommandPalette(props: CommandPaletteProps) {
         setOpen(false);
       }}
     >
-      {props.scope === 'studio' ? <CommandPaletteBody {...props} gates={null} /> : <AppCommandPaletteBody {...props} />}
+      {props.scope === 'studio' ? <CommandPaletteBody {...props} gates={null} pageRows={NO_PAGE_ROWS} /> : <AppCommandPaletteBody {...props} />}
     </ErrorBoundary>
   );
 }
@@ -282,15 +290,27 @@ export function CommandPalette(props: CommandPaletteProps) {
  */
 function AppCommandPaletteBody(props: AppCommandPaletteProps) {
   const gates = useNavMemberGates(props.activeApp ?? undefined);
-  return <CommandPaletteBody {...props} gates={gates} />;
+  const { open } = useCommandPalette();
+  const { pathname } = useLocation();
+  // objectstack#36286 — what the page behind the palette offers: its record's
+  // own actions (objectstack#43809), its favorites entry, its list's 「Add
+  // view」. Nothing is asked for while the palette is closed.
+  const servedObject = (name: string) => (props.objects ?? []).find((object) => object?.name === name);
+  const page = open ? paletteCurrentPage(pathname, (name) => servedObject(name) !== undefined) : null;
+  const pageRows = usePaletteCurrentPageRows(page, page ? servedObject(page.objectName) : undefined);
+  return <CommandPaletteBody {...props} gates={gates} pageRows={pageRows} />;
 }
 
 /**
  * `gates`: the member's navigation gates in the app scope, `null` in the
  * `studio` scope, which has no navigation and lists no app report.
+ * `pageRows`: the entries of the page behind the palette, before the query
+ * filters them; none in the `studio` scope.
  */
-function CommandPaletteBody(props: CommandPaletteProps & { gates: NavMemberGatesWithReads | null }) {
-  const { gates } = props;
+function CommandPaletteBody(
+  props: CommandPaletteProps & { gates: NavMemberGatesWithReads | null; pageRows: readonly PaletteCurrentPageRow[] },
+) {
+  const { gates, pageRows } = props;
   const inStudio = props.scope === 'studio';
   const { apps, activeApp, objects, onAppChange, dataSource } = inStudio ? NO_APP : props;
   const { open, setOpen } = useCommandPalette();
@@ -637,9 +657,13 @@ function CommandPaletteBody(props: CommandPaletteProps & { gates: NavMemberGates
     ? { objectName: selectedHit.objectName, recordId: selectedHit.recordId }
     : null;
   const showPreview = recordGroups.length > 0;
+  // The page's own entries stand above everything else, filtered by what is
+  // typed (objectstack#43809).
+  const currentPageRows = pageRows.filter((row) => matches(row.label, row.name));
   // A query's record hits answer after its other entries are drawn, above
-  // them: when a new set of hits lands, the selection moves to the first one,
-  // so the top entry is the one Enter opens and the pane previews.
+  // them but under the page's own. When a new set of hits lands, the selection
+  // moves to the first one, unless a page entry is on top: the top entry is
+  // the one Enter runs, and a hit on top is the one the pane previews.
   const firstHitValue = recordGroups[0]?.hits[0] ? recordHitValue(recordGroups[0].hits[0]) : '';
   // Compared by the hits' text alone (ui/AGENTS.md #10): only a new set of
   // hits moves the selection, and the arrow keys own it after.
@@ -647,16 +671,8 @@ function CommandPaletteBody(props: CommandPaletteProps & { gates: NavMemberGates
   const [seenHitSignature, setSeenHitSignature] = useState('');
   if (hitSignature !== seenHitSignature) {
     setSeenHitSignature(hitSignature);
-    if (firstHitValue !== '') setSelectedValue(firstHitValue);
+    if (firstHitValue !== '' && !currentPageRows.some((row) => !row.disabled)) setSelectedValue(firstHitValue);
   }
-
-  // objectstack#36286 — what the page behind the palette offers (its list's
-  // or its record's favorites entry), above everything else on the empty
-  // palette; nothing once something is typed.
-  const currentPage =
-    open && !inStudio && inputValue.trim() === ''
-      ? paletteCurrentPage(location.pathname, (name) => objectsByName.has(name))
-      : null;
 
   // objectstack#36286 — the app's objects the member may create a record of,
   // the object of the page the palette was opened on first. Only once
@@ -687,9 +703,10 @@ function CommandPaletteBody(props: CommandPaletteProps & { gates: NavMemberGates
     .filter((row) => matches(row.label, row.objectText, row.target.objectName, NEW_RECORD_TERM));
   // "Create 'words' as OBJECT": the typed words seed the title field of the
   // page's own object (objectstack#39038). Not while the query finds an entry
-  // of its own — a navigation entry, a report, an app, a command or a "New"
-  // entry: the words ask for that then, not for a record called that.
+  // of its own — a page action, a navigation entry, a report, an app, a
+  // command or a "New" entry: the words ask for that then, not for a record called that.
   const queryFindsEntry =
+    currentPageRows.length > 0 ||
     newRecordRows.length > 0 ||
     objectItems.length > 0 ||
     dashboardItems.length > 0 ||
@@ -743,13 +760,7 @@ function CommandPaletteBody(props: CommandPaletteProps & { gates: NavMemberGates
           )}
         </CommandEmpty>
 
-        {currentPage && (
-          <PaletteCurrentPageGroup
-            page={currentPage}
-            objectDef={objectsByName.get(currentPage.objectName)}
-            run={runCommand}
-          />
-        )}
+        <PaletteCurrentPageGroup rows={currentPageRows} run={runCommand} />
 
         {/* Recently visited records (cloud-synced via sys_user_preference).
             Only renders when the input is empty so search results don't
@@ -1091,7 +1102,10 @@ function CommandPaletteBody(props: CommandPaletteProps & { gates: NavMemberGates
         )}
       </CommandList>
       {showPreview && <PalettePreviewPane target={previewTarget} dataSource={dataSource} />}
-      <PaletteEnterHint value={selectedValue} />
+      <PaletteEnterHint
+        value={selectedValue}
+        actionLabel={currentPageRows.find((row) => row.value === selectedValue)?.label}
+      />
     </PaletteDialog>
   );
 }
