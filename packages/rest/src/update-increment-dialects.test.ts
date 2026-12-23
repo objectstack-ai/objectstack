@@ -38,6 +38,7 @@ const OBJECTS = [
     name: SHELF, label: 'Shelf',
     fields: {
       name: { name: 'name', type: 'text' as const },
+      visits: { name: 'visits', type: 'number' as const },
       on_hand: { name: 'on_hand', type: 'summary' as const, summaryOperations: { object: ITEM, function: 'sum', field: 'qty' } },
     },
   },
@@ -105,7 +106,7 @@ for (const cell of CELLS) {
       beforeEach(async () => {
         onBefore = onAfter = undefined;
         for (const object of [ITEM, SHELF]) await engine.delete(object, { where: { id: { $ne: '' } }, multi: true } as never);
-        await engine.insert(SHELF, { id: 's1', name: 'A' } as never);
+        await engine.insert(SHELF, { id: 's1', name: 'A', visits: 1 } as never);
         await engine.insert(ITEM, { id: 'i1', name: 'Bolt', shelf: 's1', qty: 10, price: 0.1, old: 20000000, counted: 1 } as never);
       });
 
@@ -144,6 +145,14 @@ for (const cell of CELLS) {
         expect(Number(shelf.on_hand)).toBe(0);
       });
 
+      it('40 buyers of 3 with 50 in stock: sixteen succeed and two are left', async () => {
+        await engine.update(ITEM, { id: 'i1', qty: 50 } as never);
+        const results = codes(await Promise.allSettled(Array.from({ length: 40 }, () => change({ qty: { by: -3, min: 0 } }))));
+        expect(results.filter((c) => c === 'ok')).toHaveLength(16);
+        expect(results.filter((c) => c === 'INCREMENT_OUT_OF_BOUNDS')).toHaveLength(24);
+        expect(Number((await stored()).qty)).toBe(2);
+      });
+
       it('racing buyers never pass a validation rule that reads the number', async () => {
         await engine.update(ITEM, { id: 'i1', reserve: 4 } as never);
         const results = await Promise.allSettled(Array.from({ length: 20 }, () => change({ qty: { by: -1, min: 0 } })));
@@ -170,6 +179,13 @@ for (const cell of CELLS) {
           await ctx.api.object(ITEM).update({ id: 'i1', qty: 50 });
         };
         await expect(change({ qty: { by: -1 } })).rejects.toThrow(/'beforeUpdate' hook changed 'qty'/);
+        expect(Number((await stored()).qty)).toBe(10);
+      });
+
+      it('a hook that moves the write to another transaction refuses it', async () => {
+        onBefore = (ctx) => { ctx.input.options = { ...ctx.input.options, transaction: {} }; };
+        await expect(change({ qty: { by: -1 } })).rejects.toThrow(/moved the write to another transaction/);
+        onBefore = undefined;
         expect(Number((await stored()).qty)).toBe(10);
       });
 
@@ -213,6 +229,22 @@ for (const cell of CELLS) {
         expect(Number((await stored()).qty)).toBe(10);
       });
 
+      it("a driver transaction passed as the call's own option is the one it runs in, and no second one is opened", async () => {
+        const beginTransaction = driver.beginTransaction.bind(driver);
+        const transaction = await beginTransaction();
+        let opened = 0;
+        driver.beginTransaction = (...args) => { opened += 1; return beginTransaction(...args); };
+        try {
+          // The shelf has no parent to roll up to: a roll-up runs on another connection than this option's.
+          await engine.update(SHELF, { id: 's1' }, { increment: { visits: { by: 1 } }, transaction } as never);
+        } finally {
+          driver.beginTransaction = beginTransaction;
+          await driver.rollback(transaction);
+        }
+        expect(opened).toBe(0);
+        expect(Number(((await engine.findOne(SHELF, { where: { id: 's1' } } as never)) as any).visits)).toBe(1);
+      });
+
       it.skipIf(cell.id === 'sqlite')('a 4-byte float column of an old table answers 501 and changes nothing', async () => {
         await expect(change({ old: { by: 1 } }, { name: 'x' })).rejects.toMatchObject({ code: 'NOT_IMPLEMENTED', status: 501 });
         expect(await stored()).toMatchObject({ name: 'Bolt', old: 20000000 });
@@ -236,13 +268,18 @@ for (const cell of CELLS) {
 
       it('holds the row from the read to the end of the write, and sends the bound with the statement', async () => {
         const calls: string[] = [];
+        const handles = new Set<unknown>();
         const findOne = driver.findOne.bind(driver);
         const incrementById = driver.incrementById.bind(driver);
         driver.findOne = (object, query, options) => {
-          if (object === ITEM && options?.lockRows) calls.push(`lock ${options.transaction ? 'in transaction' : 'without'}`);
+          if (object === ITEM && options?.lockRows) {
+            handles.add(options.transaction);
+            calls.push(`lock ${options.transaction ? 'in transaction' : 'without'}`);
+          }
           return findOne(object, query, options);
         };
         driver.incrementById = (object, id, asked, options) => {
+          handles.add(options?.transaction);
           calls.push(`write ${JSON.stringify(asked.increment)} ${options?.transaction ? 'in transaction' : 'without'}`);
           return incrementById(object, id, asked, options);
         };
@@ -253,6 +290,7 @@ for (const cell of CELLS) {
           driver.incrementById = incrementById;
         }
         expect(calls).toEqual(['lock in transaction', 'write {"qty":{"by":-3,"min":0}} in transaction']);
+        expect(handles.size, 'one transaction for both').toBe(1);
       });
     },
   );

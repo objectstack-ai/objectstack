@@ -61,9 +61,9 @@ export class IncrementUnsupportedError extends Error {
         ? `update('${object}') cannot take 'increment': the driver of '${object}'${driverName ? ` (${driverName})` : ''} ` +
           'does not declare supports.atomicIncrement and supports.lockRows. Nothing was written. Keep the object on ' +
           'PostgreSQL, MySQL or SQLite.'
-        : `update('${object}') cannot take 'increment' here: it needs a transaction, the engine opens one on the ` +
-          `default datasource only, and '${object}' is on another one. Nothing was written. Keep the object on the ` +
-          'default datasource, or pass a transaction of its own datasource in the context.',
+        : `update('${object}') cannot take 'increment' here: it needs a transaction, and the engine opens one only on ` +
+          'the default datasource, where its driver has transactions. Nothing was written. Keep the object on such a ' +
+          'datasource, or pass an open transaction of its own datasource.',
     );
     this.name = 'IncrementUnsupportedError';
   }

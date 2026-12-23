@@ -97,6 +97,7 @@ describe('incrementOpensUnit', () => {
     expect(incrementOpensUnit(host(), 'item', { transaction: 'closed' } as never)).toBe(true);
     expect(incrementOpensUnit(host(), 'item', { transaction: 'open' } as never)).toBe(false);
     expect(incrementOpensUnit(host({ txStore: { getStore: () => ({ transaction: 'open' }) } }), 'item', undefined)).toBe(false);
+    expect(incrementOpensUnit(host(), 'item', undefined, 'open'), "the call's own `transaction` option").toBe(false);
   });
 
   it('answers 501 on another datasource, unless its own transaction is passed', () => {

@@ -397,7 +397,7 @@ export class SqlDriver implements IDataDriver {
       // TSDoc in `data/driver.zod.ts` states, measured dialects named there).
       aggregationFilter: true,
       // `find()` honours `DriverOptions.lockRows` inside a transaction
-      // (`lockRowsIfAsked`), and `incrementById()` is one statement: both measured
+      // (`lockRowsIfAsked`), and `incrementById()` is one atomic change: measured
       // on PostgreSQL, MySQL and SQLite only, not on SQL Server or Oracle. A subclass
       // whose transport takes no transaction handle (TursoDriver's remote mode) is
       // never sent the key: the engine sends it only inside a transaction.

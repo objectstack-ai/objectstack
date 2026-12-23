@@ -40,7 +40,7 @@ import { refuseHookSyncProvenanceWrite, refuseSyncProvenanceWrite, snapshotSyncK
 // [ADR-0155 D4] The fixed-read leaf seam reads the engine through the security
 // resolvers' host, built once per engine, which carries every member it reads.
 import { hooksAndFunctionsHost, securityResolversHost } from './engine-facet-hosts.js';
-import { assertIncrementKept, assertRowNotMovedByHook, incrementOpensUnit, judgeCallerIncrement, provisionalAmounts, settleIncrement, writeIncrement } from './update-increment.js';
+import { assertIncrementKept, assertRowNotMovedByHook, assertSameTransaction, incrementOpensUnit, judgeCallerIncrement, provisionalAmounts, settleIncrement, writeIncrement } from './update-increment.js';
 import { atFixedReadLeafDoor, passFixedReadLeaves } from './fixed-read-leaf-seam.js';
 import { retiredSecretSlots, secretFieldsWritten } from './engine-secret-internal-fields.js';
 import type { PendingSecretRow, SecretHandleSlot } from './engine-secret-internal-fields.js';
@@ -300,8 +300,9 @@ export class UpdateFacet {
      // (`update-increment.ts`).
      const increment = judgeCallerIncrement(object, options?.increment, dispatch.kind === 'by-id', data, this._registry.getObject(object), driver);
      if (increment) {
-       ownUnit = incrementOpensUnit(hooksAndFunctionsHost.of(this.facade), object, options?.context) || ownUnit;
-       data = { ...data, ...provisionalAmounts(increment, await this.readUpdatePriorRow(object, id, options?.context)) };
+       const transaction = (options as { transaction?: unknown } | undefined)?.transaction;
+       ownUnit = incrementOpensUnit(hooksAndFunctionsHost.of(this.facade), object, options?.context, transaction) || ownUnit;
+       data = { ...data, ...provisionalAmounts(increment, await this.readUpdatePriorRow(object, id, options?.context, { transaction })) };
      }
 
      const opCtx: OperationContext = {
@@ -621,7 +622,9 @@ export class UpdateFacet {
        // the caller's snapshot, which the read-only strips compare it with.
        let lockedRow: Record<string, unknown> | null = null;
        let settledIncrement: Record<string, unknown> | undefined;
+       let lockedIn: unknown;
        if (increment) {
+         lockedIn = this.buildDriverOptions(object, opCtx.context, opCtx.options, { tenantScopeCheck: opCtx.driverTenantScopeCheck })?.transaction;
          lockedRow = await this.readUpdatePriorRow(object, id, opCtx.context, { ...opCtx.options, lockRows: true }, opCtx.driverTenantScopeCheck);
          if (!lockedRow) throw recordNotFoundError(object, id, opCtx.context);
          settledIncrement = settleIncrement(object, id, increment, lockedRow, updateSchema, this.validationMessageContext(object, opCtx.context));
@@ -1042,6 +1045,7 @@ export class UpdateFacet {
            await dispatchHooksExplainingWithheldReadonly(readonlyHiddenFromHooks, 'beforeUpdate',
              () => this.triggerHooks('beforeUpdate', hookContext));
            if (increment && this.hasHooksFor('beforeUpdate', object)) {
+             assertSameTransaction(object, lockedIn, this.buildDriverOptions(object, opCtx.context, hookContext.input.options as any, { tenantScopeCheck: opCtx.driverTenantScopeCheck })?.transaction);
              assertRowNotMovedByHook(object, increment, lockedRow!, await this.readUpdatePriorRow(object, id, opCtx.context, hookContext.input.options, opCtx.driverTenantScopeCheck));
            }
            // The retired lever, refused. Everything above — `previous`, and

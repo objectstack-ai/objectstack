@@ -98,14 +98,17 @@ export function judgeCallerIncrement(
 
 /**
  * Whether the write must open its own unit to hold the row lock: `false` when
- * a transaction already reaches it. Refused (501) where neither is possible.
- * The same reading of "already open" as `opensAfterAbortUnit`.
+ * a transaction already reaches it: the context's, the ambient one, or the
+ * call's own `transaction` option, which the lock and the statement both ride.
+ * Refused (501) where neither is possible.
  */
 export function incrementOpensUnit(
   host: Pick<HooksAndFunctionsHost, 'defaultDriver' | 'drivers' | 'getDriver' | 'isClosedUnitHandle' | 'txStore'>,
   object: string,
   context: ExecutionContext | undefined,
+  transaction?: unknown,
 ): boolean {
+  if (transaction !== undefined) return false;
   const threaded = context?.transaction;
   if ((threaded !== undefined && !host.isClosedUnitHandle(threaded)) || host.txStore.getStore()?.transaction !== undefined) return false;
   const defaultDriver = host.defaultDriver ? host.drivers.get(host.defaultDriver) : undefined;
@@ -202,6 +205,19 @@ function hookMovedIncrement(object: string, fields: string[]): Error {
 export function assertRowNotMovedByHook(object: string, increment: CallerIncrement, before: Row, now: Row | null): void {
   const moved = Object.keys(increment).filter((field) => storedNumber(before, field) !== storedNumber(now, field));
   if (moved.length > 0) throw hookMovedIncrement(object, moved);
+}
+
+/**
+ * The statement must run in the transaction that holds the lock: in another one
+ * it waits for that lock until the database gives up. A hook can hand the write
+ * another one through `ctx.input.options`.
+ */
+export function assertSameTransaction(object: string, lockedIn: unknown, writesIn: unknown): void {
+  if (lockedIn === writesIn) return;
+  throw new Error(
+    `update('${object}') option 'increment' was refused: a 'beforeUpdate' hook moved the write to another transaction ` +
+      'than the one that holds the row. Nothing was written. Leave `ctx.input.options.transaction` as it is.',
+  );
 }
 
 /** The one statement: the amounts added, the bounds and the precondition in its own WHERE, the rest of the payload set. */

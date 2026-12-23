@@ -11,6 +11,8 @@
  *  - a field the caller cannot edit is refused as in the data;
  *  - a field the caller cannot read is refused 403, with a bound or without
  *    one, before the row is locked: the answer carries the new number;
+ *  - that refusal is the same whatever the row holds, and it holds for a field
+ *    the caller sees masked or lacks the capability for;
  *  - a row the caller cannot see and a row that is not there answer alike,
  *    and neither is locked or read with a lock.
  */
@@ -29,6 +31,8 @@ const MEMBER_DEFAULT = defaultPermissionSets.find((p) => p.name === 'member_defa
 const ITEM = 'qa_increment_item';
 const ME = 'usr_increment_member';
 const CALLER = { userId: ME, permissions: ['qa_increment_set'], posture: 'MEMBER' as const, tenantId: DEFAULT_ORGANIZATION_ID };
+/** The same caller under a write policy that names the field they cannot read. */
+const CHECKED = { ...CALLER, permissions: ['qa_increment_checked_set'] };
 const SYSTEM = { isSystem: true, tenantId: DEFAULT_ORGANIZATION_ID };
 
 interface Rig {
@@ -73,6 +77,8 @@ async function boot(): Promise<Rig> {
           qty: { name: 'qty', type: 'number', label: 'In stock' },
           cost: { name: 'cost', type: 'number', label: 'Cost' },
           reserved: { name: 'reserved', type: 'number', label: 'Reserved' },
+          account: { name: 'account', type: 'number', label: 'Account', maskingRule: 'bank_account' },
+          margin: { name: 'margin', type: 'number', label: 'Margin', requiredPermissions: ['qa_see_margin'] },
         },
       },
     ],
@@ -80,7 +86,8 @@ async function boot(): Promise<Rig> {
   await engine.syncSchemas();
   await installDefaultOrganization(engine as never);
   await engine.insert(ITEM, [
-    { id: 'i1', name: 'Bolt', qty: 5, cost: 40, reserved: 2 },
+    { id: 'i1', name: 'Bolt', qty: 5, cost: 40, reserved: 2, account: 62220001, margin: 7 },
+    { id: 'i2', name: 'Nut', qty: 5, cost: 100, reserved: 2 },
     { id: 'hidden', name: 'Secret bolt', qty: 5, cost: 40, reserved: 2 },
   ], { context: SYSTEM } as never);
 
@@ -95,13 +102,22 @@ async function boot(): Promise<Rig> {
       { name: 'qa_not_hidden', object: ITEM, operation: 'all', using: "record.name != 'Secret bolt'" },
     ],
   });
+  const checked = PermissionSetSchema.parse({
+    name: 'qa_increment_checked_set',
+    objects: { [ITEM]: { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: true } },
+    fields: { [`${ITEM}.cost`]: { readable: false, editable: true } },
+    rowLevelSecurity: [
+      { name: 'qa_cost_ceiling', object: ITEM, operation: 'update', using: "record.name != ''", check: 'record.cost <= 100' },
+    ],
+  });
+  const sets = [MEMBER_DEFAULT, set, checked];
   const services: Record<string, unknown> = {
     manifest: { register: vi.fn() },
     objectql: engine,
     metadata: {
       get: async (type: string, name: string) =>
-        (type === 'permission' ? [MEMBER_DEFAULT, set].find((s: any) => s?.name === name) : engine.getSchema(name)) ?? null,
-      list: async () => [MEMBER_DEFAULT, set],
+        (type === 'permission' ? sets.find((s: any) => s?.name === name) : engine.getSchema(name)) ?? null,
+      list: async () => sets,
     },
   };
   const ctx = {
@@ -169,6 +185,39 @@ describe('[#44246] by-id update `increment`: judged as a write and as a read', (
     // The same field changes for a caller who may read it.
     await expect(r.engine.update(ITEM, { id: 'i1' }, { context: SYSTEM, increment: { cost: { by: 1 } } } as never))
       .resolves.toMatchObject({ cost: 41 });
+  });
+
+  it('a field the caller cannot read gets one answer, whatever the row holds and whatever a write policy says of it', async () => {
+    const r = await boot();
+    // The policy judges `cost`: a caller who may read it is let through on i1 and refused on i2.
+    await expect(r.engine.update(ITEM, { id: 'i1', cost: 41 }, { context: { ...CHECKED } } as never)).resolves.toBeTruthy();
+    await expect(r.engine.update(ITEM, { id: 'i2', cost: 101 }, { context: { ...CHECKED } } as never))
+      .rejects.toMatchObject({ code: 'PERMISSION_DENIED', status: 403 });
+
+    const answer = async (id: string, change: object): Promise<string> => {
+      const e: any = await r.engine.update(ITEM, { id }, { context: { ...CHECKED }, increment: { cost: change } } as never)
+        .then(() => { throw new Error('it was written'); }, (refusal: unknown) => refusal);
+      return JSON.stringify({ name: e.name, message: e.message, ...e });
+    };
+    for (const change of [{ by: 1 }, { by: 1, max: 100 }, { by: -1, min: 0 }]) {
+      const passes = await answer('i1', change);
+      const fails = await answer('i2', change);
+      expect(fails).toBe(passes);
+      expect(passes).toContain("'increment' on");
+      expect(passes).toContain('"status":403');
+    }
+    expect(r.locked).toEqual([]);
+    expect((await r.stored('i2')).cost).toBe(100);
+  });
+
+  it('a field the caller sees masked, or lacks the capability for, is refused 403 as well', async () => {
+    const r = await boot();
+    for (const field of ['account', 'margin']) {
+      await expect(r.engine.update(ITEM, { id: 'i1' }, { context: { ...CALLER }, increment: { [field]: { by: 1 } } } as never), field)
+        .rejects.toMatchObject({ code: 'PERMISSION_DENIED', status: 403 });
+    }
+    expect(r.locked).toEqual([]);
+    expect(await r.stored('i1')).toMatchObject({ account: 62220001, margin: 7 });
   });
 
   it('a row the caller cannot see and a row that is not there answer alike, whatever the bound, and neither is locked', async () => {

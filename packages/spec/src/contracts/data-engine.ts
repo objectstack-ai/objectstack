@@ -404,14 +404,25 @@ export interface UpdatePreconditionOptions {
  * - **With `expect`**, both conditions hold in the one statement. An `expect`
  *   miss is still `409 CONCURRENT_UPDATE`.
  * - **It runs in a transaction**: the caller's own when there is one, else one
- *   the engine opens. The row stays locked until that transaction ends.
- * - **Where it does not work**: a driver that does not declare
- *   `supports.atomicIncrement` and `supports.lockRows`, a field stored in a
- *   4-byte float column (`real`, `FLOAT`), and an object outside the default
- *   datasource when no transaction is open on its own. All three answer
- *   `501 NOT_IMPLEMENTED`; the engine never falls back to reading the number
- *   and writing the sum. An `IDataEngine` implementation that cannot honour
- *   `increment` must refuse a call that carries it, never ignore it.
+ *   the engine opens. The row stays locked until that transaction ends. A
+ *   `beforeUpdate` hook may not move the write to another one.
+ * - **Digits.** Hooks and rules read a JavaScript number, exact up to 15 digits
+ *   (counted at the longer scale of the stored number and the amount) and, for
+ *   whole numbers, up to 2^53. Past that the number the database stores can
+ *   differ from the one they judged in its last digit, and at a bound the call
+ *   can answer `409 CONCURRENT_UPDATE` on every try. A column that keeps fewer
+ *   decimals than the sum (a table the platform did not create) rounds it as it
+ *   rounds any write. The row answered always carries the stored number.
+ * - **Where it does not work.** `501 NOT_IMPLEMENTED`: a driver that does not
+ *   declare `supports.atomicIncrement` and `supports.lockRows`, a field stored
+ *   in a 4-byte float column (`real`, `FLOAT`), and, with no transaction open,
+ *   an object outside the default datasource or a default driver that has no
+ *   transactions. Inside a transaction of ANOTHER datasource the update is
+ *   refused as every write there is, or `428 PRECONDITION_REQUIRED` for a
+ *   system log object, which may be written there but not locked. The engine
+ *   never falls back to reading the number and writing the sum. An
+ *   `IDataEngine` implementation that cannot honour `increment` must refuse a
+ *   call that carries it, never ignore it.
  *
  * In-process only, like `expect`: not settable from a wire body.
  */
