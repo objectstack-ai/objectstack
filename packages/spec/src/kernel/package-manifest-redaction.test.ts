@@ -326,6 +326,12 @@ describe('a part the caller was not served', () => {
     sent.datasources.pg = { driver: 'postgres', config: { host: 'h' } };
     const kept = restoreWithheldPackageValues(sent, body, served) as any;
     expect(kept.datasources).toEqual({ pg: sent.datasources.pg, other: pg });
+
+    // The whole collection left out, and sent all the same.
+    const { datasources: _none, ...without } = served;
+    const whole = restoreWithheldPackageValues({ ...without, datasources: sent.datasources }, body, without) as any;
+    expect(whole.datasources).toEqual(sent.datasources);
+    expect(restoreWithheldPackageValues(structuredClone(without), body, without)).toEqual(body);
   });
 });
 
