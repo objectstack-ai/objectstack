@@ -310,10 +310,34 @@ function normalizeTabPresets(tabs: any[]): Array<{ id: string; label: string; fi
 }
 
 /**
+ * The control styles a stored block can name. The AUTHORING type (ADR-0053)
+ * only admits dropdown/tabs; stored metadata still carries the spec-deprecated
+ * `toggle`, which must keep rendering (ADR-0047 §3.4a).
+ */
+type UserFilterElement = 'dropdown' | 'tabs' | 'toggle';
+
+/**
+ * The style of a block that names none: the default the spec declares on
+ * `UserFiltersSchema.element` and `ObjectUserFiltersSchema.element`. A view
+ * saved in Studio is served as it was stored, without the parse that would
+ * fill it in, so its readers apply it here (objectstack#43571). Written out,
+ * not read off the schema: `@objectstack/spec/ui` would put the schema graph
+ * on the list's first load. `user-filter-arity-spec-parity.test.tsx`
+ * holds it equal to both schemas.
+ */
+export const DEFAULT_USER_FILTER_ELEMENT = 'dropdown' satisfies UserFilterElement;
+
+/** A user-filter block's control style, every reader's one way to ask it. */
+function userFilterElement(config: UserFiltersProps['config']): UserFilterElement {
+  return (config.element as UserFilterElement | undefined) ?? DEFAULT_USER_FILTER_ELEMENT;
+}
+
+/**
  * UserFilters — Airtable Interfaces-style filter bar.
  *
- * Renders one of three modes based on `config.element`:
- * - **dropdown**: field-level dropdown selector badges
+ * Renders one of three modes based on the block's control style
+ * ({@link userFilterElement}):
+ * - **dropdown**: field-level dropdown selector badges, the default
  * - **tabs**: named filter preset tab bar
  * - **toggle**: on/off toggle buttons per field
  */
@@ -330,10 +354,7 @@ export function UserFilters({
   onSelectionsChange,
   ref,
 }: UserFiltersProps) {
-  // The AUTHORING type (ADR-0053) only admits dropdown/tabs; stored metadata
-  // still carries the spec-deprecated `toggle`, which must keep rendering
-  // (ADR-0047 §3.4a) — hence the wider comparand.
-  switch (config.element as 'dropdown' | 'tabs' | 'toggle') {
+  switch (userFilterElement(config)) {
     case 'dropdown':
       return (
         <DropdownFilters
@@ -404,7 +425,7 @@ function countRows(rows: any[] | undefined, field: string): ReadonlyMap<string, 
  * count.
  */
 export function countedFilterFields(config: UserFiltersProps['config'] | undefined, objectDef: any): string[] {
-  if (config?.element !== 'dropdown') return [];
+  if (!config || userFilterElement(config) !== 'dropdown') return [];
   const counted = (config.fields ?? []).filter(f => f.showCount);
   if (counted.length === 0) return [];
   const defs = objectDef?.fields;
@@ -683,18 +704,19 @@ function controlKindsOf(fields: DropdownFiltersProps['fields']) {
  * view's own.
  */
 export function defaultUserFilterConditions(config: UserFiltersProps['config'] | undefined): any[] {
-  switch (config?.element as 'dropdown' | 'tabs' | 'toggle' | undefined) {
+  if (!config) return [];
+  switch (userFilterElement(config)) {
     case 'dropdown': {
-      const kinds = controlKindsOf(config!.fields || []);
-      return dropdownConditions(startingSelections(config!.fields || [], undefined, kinds), kinds);
+      const kinds = controlKindsOf(config.fields || []);
+      return dropdownConditions(startingSelections(config.fields || [], undefined, kinds), kinds);
     }
     case 'toggle': {
-      const fields = config!.fields || [];
+      const fields = config.fields || [];
       return toggleConditions(fields, fields.filter(f => f.defaultValues && f.defaultValues.length > 0).map(f => f.field));
     }
     case 'tabs': {
-      const tabs = normalizeTabPresets(config!.tabs || []);
-      return (tabs.find(t => t.default) ?? (config!.showAllRecords === false ? tabs[0] : undefined))?.filters ?? [];
+      const tabs = normalizeTabPresets(config.tabs || []);
+      return (tabs.find(t => t.default) ?? (config.showAllRecords === false ? tabs[0] : undefined))?.filters ?? [];
     }
     default:
       return [];

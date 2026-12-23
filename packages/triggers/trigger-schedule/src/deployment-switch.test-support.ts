@@ -23,7 +23,7 @@
  */
 
 import { afterEach, beforeEach } from 'vitest';
-import { SCHEDULED_WORK_ENV } from '@objectstack/types';
+import { SCHEDULED_WORK_ENV, type ScheduledWorkPolicy } from '@objectstack/types';
 
 const POSTURE_ENV = 'OS_TENANCY_POSTURE';
 
@@ -31,6 +31,19 @@ function setOrUnset(name: string, value: string | undefined): void {
   if (value === undefined) delete process.env[name];
   else process.env[name] = value;
 }
+
+/**
+ * [#18378] The per-record ownership rule, as a policy a host hands the trigger.
+ *
+ * No environment resolves to it: `OS_TENANCY_POSTURE=group` is refused. The
+ * triggers still carry the rule, so its suites inject the policy instead.
+ */
+export const PER_RECORD_POLICY: ScheduledWorkPolicy = {
+  enabled: true,
+  posture: 'group',
+  requiresActingOrganization: false,
+  runOwnership: 'per-record',
+};
 
 /**
  * Run this file's suites on a deployment that HAS package-authored scheduled
@@ -41,7 +54,7 @@ function setOrUnset(name: string, value: string | undefined): void {
  * about the declaration refusal passes `'isolated'`, because that refusal only
  * exists behind a wall.
  */
-export function withScheduledWorkOn(posture: 'single' | 'group' | 'isolated' = 'single'): void {
+export function withScheduledWorkOn(posture: 'single' | 'isolated' = 'single'): void {
   let priorSwitch: string | undefined;
   let priorPosture: string | undefined;
   beforeEach(() => {
@@ -66,7 +79,7 @@ export function withScheduledWorkOn(posture: 'single' | 'group' | 'isolated' = '
  * makes easiest to miss (the suite would go green for the wrong reason on a box
  * where the switch happened to be off anyway, and red only elsewhere).
  */
-export function withScheduledWorkOff(posture?: 'single' | 'group' | 'isolated'): void {
+export function withScheduledWorkOff(posture?: 'single' | 'isolated'): void {
   let priorSwitch: string | undefined;
   let priorPosture: string | undefined;
   beforeEach(() => {

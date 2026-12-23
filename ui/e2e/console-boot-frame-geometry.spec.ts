@@ -247,10 +247,10 @@ test.describe('Console cold boot frame: the waking line survives React taking ov
   });
 
   const CASES = [
-    { viewport: VIEWPORTS[0], lang: 'en', theme: 'light', text: 'Waking up your environment — the first open can take about half a minute…' },
-    { viewport: VIEWPORTS[0], lang: 'zh-Hans', theme: 'dark', text: '环境正在唤醒，首次打开可能需要半分钟…' },
-    { viewport: VIEWPORTS[2], lang: 'en', theme: 'dark', text: 'Waking up your environment — the first open can take about half a minute…' },
-    { viewport: VIEWPORTS[2], lang: 'zh-Hans', theme: 'light', text: '环境正在唤醒，首次打开可能需要半分钟…' },
+    { viewport: VIEWPORTS[0], lang: 'en', theme: 'light', text: 'Waking up your system — the first open can take about half a minute…' },
+    { viewport: VIEWPORTS[0], lang: 'zh-Hans', theme: 'dark', text: '系统正在唤醒，首次打开可能需要半分钟…' },
+    { viewport: VIEWPORTS[2], lang: 'en', theme: 'dark', text: 'Waking up your system — the first open can take about half a minute…' },
+    { viewport: VIEWPORTS[2], lang: 'zh-Hans', theme: 'light', text: '系统正在唤醒，首次打开可能需要半分钟…' },
   ] as const;
 
   for (const { viewport, lang, theme, text } of CASES) {

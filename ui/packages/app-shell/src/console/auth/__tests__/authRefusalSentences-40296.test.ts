@@ -152,6 +152,19 @@ describe('a default password reads its own sentence, never the bare code (object
   });
 });
 
+describe('a password with too few kinds of character reads its own sentence (objectstack#42983)', () => {
+  const COMPLEXITY = 'PASSWORD_POLICY_VIOLATION:password_complexity';
+
+  it('one sentence in every map a password-setting page reads, apart from the default password’s', () => {
+    for (const [t, pack] of [[zhT, builtInLocales['zh-Hans']], [enT, builtInLocales.en]] as const) {
+      for (const map of [signInRefusalMessages(t), signUpRefusalMessages(t), passwordDoorRefusalMessages(t)]) {
+        expect(map[COMPLEXITY]).toBe(pack.auth.login.errors.passwordTooSimple);
+        expect(map[COMPLEXITY]).not.toBe(map['PASSWORD_POLICY_VIOLATION:dev_seed_password']);
+      }
+    }
+  });
+});
+
 describe('every shipped pack carries the new sentences (objectstack#40296)', () => {
   const LOGIN_KEYS = [
     'invalidOrigin',
@@ -160,6 +173,7 @@ describe('every shipped pack carries the new sentences (objectstack#40296)', () 
     'passwordTooShort',
     'passwordTooLong',
     'defaultPasswordChoice',
+    'passwordTooSimple',
     'defaultPasswordSignIn',
   ] as const;
   const REGISTER_KEYS = ['invalidOrigin', 'invalidOriginNoUrl'] as const;

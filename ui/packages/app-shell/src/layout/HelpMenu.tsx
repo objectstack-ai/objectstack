@@ -132,12 +132,12 @@ export function HelpMenu({ inApp, appPackageId, triggerClassName, triggerTestId 
                 )
               }
             >
-              <BookOpen className="mr-2 h-4 w-4" />
+              <BookOpen className="me-2 h-4 w-4" />
               {t('help.appDocs', { defaultValue: "This app's docs" })}
             </DropdownMenuItem>
           ) : null}
           <DropdownMenuItem className="cursor-pointer" onClick={() => leaveTo('/docs')}>
-            <Layers className="mr-2 h-4 w-4" />
+            <Layers className="me-2 h-4 w-4" />
             {t('help.allDocs', { defaultValue: 'All documentation' })}
           </DropdownMenuItem>
           {inApp ? (
@@ -146,14 +146,14 @@ export function HelpMenu({ inApp, appPackageId, triggerClassName, triggerTestId 
               data-testid="action:keyboard-shortcuts:open"
               onClick={openShortcuts}
             >
-              <Keyboard className="mr-2 h-4 w-4" />
+              <Keyboard className="me-2 h-4 w-4" />
               {t('help.keyboardShortcuts', { defaultValue: 'Keyboard shortcuts' })}
             </DropdownMenuItem>
           ) : null}
           <DropdownMenuSeparator />
           <DropdownMenuItem asChild className="cursor-pointer">
             <a href="https://docs.objectstack.ai" target="_blank" rel="noopener noreferrer">
-              <ExternalLink className="mr-2 h-4 w-4" />
+              <ExternalLink className="me-2 h-4 w-4" />
               {t('help.onlineDocs', { defaultValue: 'Online documentation' })}
             </a>
           </DropdownMenuItem>
@@ -164,7 +164,7 @@ export function HelpMenu({ inApp, appPackageId, triggerClassName, triggerTestId 
             data-testid="action:about:open"
             onClick={() => setAboutOpen(true)}
           >
-            <Info className="mr-2 h-4 w-4" />
+            <Info className="me-2 h-4 w-4" />
             {t('help.about', { defaultValue: 'About' })}
           </DropdownMenuItem>
           {showsStage && (
