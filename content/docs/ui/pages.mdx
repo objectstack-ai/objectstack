@@ -423,7 +423,8 @@ order, list them in the object's `relatedLists` (the built-ins by object name: `
 still hides a list. A page that needs its own strip is `kind: 'full'`, drawn as authored on
 the desktop full record page (a phone and the side preview draw the standard record page, with
 the composed strip). `slots.tabs`, `slots.related` and `slots.relatedLists` are refused by name,
-and `os migrate meta --from 17` drops a stored `slots.tabs`.
+and `os migrate meta --from 18.2` lists the edit that drops a `slots.tabs` from your sources
+(from 17 for an app still on 17.x).
 
 {/* os:check */}
 ```typescript

@@ -1598,7 +1598,7 @@ const ENCRYPTION_KEY_RETIRED_REFUSAL =
   + 'written through a SQLite engine that has no encryption codec, and the driver never handed the key to '
   + 'a remote database, whose storage encryption the server configures. Delete the key. A local file that '
   + 'must be encrypted at rest belongs on an encrypted disk or volume. '
-  + 'Run `os migrate meta --from 17` to list the mechanical edits for the unset and remote-url cases; '
+  + 'Coming from 17.x, start from 17 instead of 18.0. Run `os migrate meta --from 18.0` to list the mechanical edits for the unset and remote-url cases; '
   + '`--write` applies the ones it can prove, and you delete the key from a local or replica datasource by hand.';
 
 /**
