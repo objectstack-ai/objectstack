@@ -1122,16 +1122,24 @@ const MEMBER_ROW_COLUMNS = ['organization_id', 'role', 'valid_from', 'valid_unti
 const MEMBER_HOLDER_ROW_COLUMNS = ['user_id', ...MEMBER_ROW_COLUMNS] as const;
 
 /**
- * [#42697] The columns of a `sys_user_position` row the readers that group an
- * organization's assignments by person decide on ({@link countPositionHolders},
- * {@link describePermissionSetReach}): the person, the position
- * ({@link heldPositionNames}), the organization ({@link grantOrganizationOf})
- * and the validity window (`isGrantActive`). A read naming no columns also
- * computes the assignment's record title, which reads the person through
- * `user_id`: a `sys_user` read and a round trip for a value neither uses. A
- * helper below that learns to read another column of the row adds it here.
+ * [#43392] The columns of a `sys_user_position` row this resolver decides on,
+ * and the only ones its read of a principal's own assignments asks for: the
+ * position ({@link heldPositionNames}), the organization
+ * ({@link grantOrganizationOf}) and the ADR-0091 validity window
+ * (`isGrantActive`, `nextGrantValidityBoundary`). The read runs in every
+ * request's prelude, and a read naming no columns also computes the
+ * assignment's record title, which reads the person through `user_id`: a
+ * `sys_user` read and a round trip for a value nothing here reads. A helper
+ * below that learns to read another column of the row adds it here.
  */
-const POSITION_HOLDER_ROW_COLUMNS = ['user_id', 'position', 'organization_id', 'valid_from', 'valid_until'] as const;
+const POSITION_ROW_COLUMNS = ['position', 'organization_id', 'valid_from', 'valid_until'] as const;
+
+/**
+ * [#42697] {@link POSITION_ROW_COLUMNS} plus the person (`user_id`), for the
+ * readers that group an organization's assignments by person
+ * ({@link countPositionHolders}, {@link describePermissionSetReach}).
+ */
+const POSITION_HOLDER_ROW_COLUMNS = ['user_id', ...POSITION_ROW_COLUMNS] as const;
 
 /**
  * [#29281] The bound of the first leg's `sys_member` read for the active
@@ -2775,7 +2783,7 @@ export async function resolveUserAuthzGrants(
   const [, members, userPositionRows, orgMembersLeg, upsRowsAll, ledgerLeg] = await Promise.all([
     getUserRow(),
     tryFind(ql, 'sys_member', { user_id: userId }, 200, undefined, MEMBER_ROW_COLUMNS),
-    tryFind(ql, 'sys_user_position', { user_id: userId }, 200),
+    tryFind(ql, 'sys_user_position', { user_id: userId }, 200, undefined, POSITION_ROW_COLUMNS),
     tenantId ? tryFind(ql, 'sys_member', { organization_id: tenantId }, ORG_MEMBERS_FIRST_READ_ROWS, undefined, ORG_MEMBER_PAGE_COLUMNS) : Promise.resolve([] as any[]),
     tryFind(ql, 'sys_user_permission_set', { user_id: userId }, 100, undefined, GRANT_ROW_COLUMNS),
     readCatalogLedgerRows(ql).then(

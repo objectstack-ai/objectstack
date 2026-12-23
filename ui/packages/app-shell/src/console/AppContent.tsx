@@ -13,9 +13,9 @@ import { useState, useEffect, useLayoutEffect, useCallback, useRef, lazy, Suspen
 import { useAssistant } from '../assistant/assistantBus.js';
 import { LazyModalForm } from '../views/lazyFormSurfaces.js';
 import { ConsoleFormOwnerLine } from '../views/consoleFormOwnerLine.js';
-import { Empty, EmptyTitle, EmptyDescription, Button, DataErrorState, cn } from '@object-ui/components';
+import { Empty, EmptyTitle, EmptyDescription, Button, cn } from '@object-ui/components';
 import { toast } from 'sonner';
-import { useActionRunner, useGlobalUndo, useMutationInvalidationBridge, notifyDataChanged, FilterScopeProvider, resolveApprovalLock, claimAnswerWarnings, toastRecordSave, type AnswerWarningClaim, type AnsweredLoadFailure, type RecordSaveFeedback } from '@object-ui/react';
+import { useActionRunner, useGlobalUndo, useMutationInvalidationBridge, notifyDataChanged, FilterScopeProvider, resolveApprovalLock, claimAnswerWarnings, toastRecordSave, type AnswerWarningClaim, type RecordSaveFeedback } from '@object-ui/react';
 import { useRecordApprovals, openApprovalOf, recordClosedByLock } from '../hooks/useRecordApprovals.js';
 import { useObjectTranslation, useObjectLabel, recordSaveMessage as buildRecordSaveMessage } from '@object-ui/i18n';
 import type { AppAccessVerdict, ConnectionState } from '@object-ui/data-objectstack';
@@ -70,7 +70,8 @@ import {
 } from '../hooks/useNavMemberGates.js';
 import { resolveSetupAppPath } from './ConsoleShell.js';
 import { useSetupAliasApprovalsTarget } from './setupAliasApprovals.js';
-import { APP_ROUTE_METADATA_READS, collectHostRoutes, hostRouteReadsNoObjects, metadataReadsForAppRoute, recordPageRouteRecord } from './appRouteMetadataReads.js';
+import { APP_ROUTE_METADATA_READS, collectHostRoutes, hostRouteReadsNoObjects, metadataReadsForAppRoute, recordPageRouteRecord, routeReadsOwnObjects } from './appRouteMetadataReads.js';
+import { RouteObjectReadFailed } from './RouteObjectReadFailed.js';
 import { useRecordRouteFirstPaint } from '../views/recordPagePayload.js';
 import { enterAppBundle, objectViewRouteObject, prefetchObjectViewRows, readAppObjectScope } from './appObjectScope.js';
 import { keepEarlyBootAppBundle } from './earlyBootAppBundle.js';
@@ -576,9 +577,10 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
   // related lists read every object that points at the record's
   // (objectstack#36150), so the scope follows the width as the view does.
   const phoneViewport = usePhoneViewport();
-  // objectstack#42692 — on a host route that reads no objects, only the shell
-  // reads some: the scope of the app's root (`''`).
-  const shellReadsOnly = hostRouteReadsNoObjects(appSubPath, hostRoutes);
+  // objectstack#42692 — on a host route that reads no objects, and on the inbox,
+  // whose embedded record reads its own, only the shell reads some here: the
+  // scope of the app's root (`''`).
+  const shellReadsOnly = hostRouteReadsNoObjects(appSubPath, hostRoutes) || routeReadsOwnObjects(appSubPath, hostRoutePaths);
   const {
     candidate: scopeCandidate,
     scope: objectScope,
@@ -1897,8 +1899,8 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
                 <Route path="component/metadata/directory" element={<LegacyMetadataRedirect mode="directory" />} />
                 <Route path="component/metadata/resource/*" element={<LegacyMetadataRedirect mode="resource" />} />
                 <Route path="search" element={<SearchResultsPage />} />
-                <Route path="inbox" element={<InboxPage dataSource={dataSource} objects={allObjects} />} />
-                <Route path="inbox/:inboxTab" element={<InboxPage dataSource={dataSource} objects={allObjects} />} />
+                <Route path="inbox" element={<InboxPage dataSource={dataSource} />} />
+                <Route path="inbox/:inboxTab" element={<InboxPage dataSource={dataSource} />} />
                 <Route path="create-app" element={<CreateAppPage />} />
                 <Route path="edit-app/:editAppName" element={<EditAppPage />} />
                 <Route path="system/marketplace" element={<MarketplacePage />} />
@@ -2449,50 +2451,6 @@ function RouteNotFound() {
         </>
       }
     />
-  );
-}
-
-/**
- * objectui#13052 — the route slot when the by-name read of the object it
- * shows obtained no answer: inside the shell, never the boot splash, with a
- * Retry that asks again once (`invalidate` drops the failed read; the next
- * render asks it). The list's own load-failure copy: this is the same
- * question, a list that could not be loaded.
- *
- * objectstack#29728 — when a server answered the read (a 5xx, a 404 with a
- * code this build does not know), `answer` carries its code and sentence
- * (`answeredLoadFailure`, the rule the list, record and app page share): the
- * sentence replaces the network one, and the code is drawn beneath it, as the
- * app page's failed-read state draws it. The network sentence is only for a
- * read no server answered.
- */
-function RouteObjectReadFailed({ answer, onRetry }: { answer: AnsweredLoadFailure | null; onRetry: () => void }) {
-  const { t } = useObjectTranslation();
-  // #25915 — drawn by the shared `DataErrorState`, so the failure is
-  // `role="alert"` by construction. Retry is passed as `children` (not
-  // `onRetry`) so it keeps its own test id.
-  return (
-    <div className="flex h-full w-full items-center justify-center p-8">
-      <DataErrorState
-        data-testid="route-object-read-failed"
-        title={t('list.loadErrorTitle', { defaultValue: 'Couldn\u2019t load records' })}
-        message={answer?.message ?? t('list.loadErrorMessage', {
-          defaultValue: 'Something went wrong while loading this data. Check your connection and try again.',
-        })}
-      >
-        {answer?.code ? (
-          <code
-            data-testid="route-object-read-failed-code"
-            className="mb-3 rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-muted-foreground"
-          >
-            {answer.code}
-          </code>
-        ) : null}
-        <Button onClick={onRetry} data-testid="route-object-read-failed-retry">
-          {t('common.retry', { defaultValue: 'Retry' })}
-        </Button>
-      </DataErrorState>
-    </div>
   );
 }
 

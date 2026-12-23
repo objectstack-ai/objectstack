@@ -651,13 +651,15 @@
         mark, centred, 40 px, and under it a short progress bar. The mark is the
         deployment's `branding.logoUrl` when the last load's runtime config
         named one (cached under `os:boot:logo-url` by the branding script above,
-        a deployment value, never a person's), else the ObjectOS mark. No text.
+        a deployment value, never a person's), else the ObjectOS mark.
         The bar shows only once the frame has been up 300 ms (the CSS delay runs
         from the frame's first render; `shownAt` hands that clock to React) and
         moves only on real
         boot steps, through the progress slot `LoadingScreen` reads
         (`Symbol.for('objectui.bootProgress')`): here, the session read
-        answering. `LoadingScreen` (`@object-ui/app-shell`) draws the same
+        answering. A frame still at step 0 after 5 s is waiting for a sleeping
+        environment, and one muted line under the bar says so (objectstack#42717).
+        `LoadingScreen` (`@object-ui/app-shell`) draws the same
         pixels from the same slot, so React taking over changes nothing.
       - WARM (an `/apps/APP/...` route): the console chrome's empty frame
         (`ConsoleBootShell`): the sidebar from 768 px up, in the state the
@@ -675,12 +677,19 @@
         `e2e/console-boot-frame-geometry.spec.ts` holds the frame's sidebar, top
         bar and slot boxes equal to React's first frame in the production build.
 
-      NO TEXT in either: the i18n packs live in the bundle this is waiting for,
-      so a string here would be untranslatable. `aria-hidden` for the same
-      reason; `LoadingScreen` brings the accessible copy a moment later.
+      NO OTHER TEXT in either: the i18n packs live in the bundle this is waiting
+      for, so a string here cannot be translated. The waking line is the one
+      exception, spelled below in the two languages it is approved in and drawn
+      only when the last load booted in one of them (`os:boot:lang`): with no
+      language kept, or another one, this frame stays silent, never English by
+      default, and `LoadingScreen` draws the line from its pack.
+      `app-shell/src/console/__tests__/bootFrame-39928.test.tsx` holds the two
+      strings equal to the packs. `aria-hidden`, because `LoadingScreen` brings
+      the accessible copy a moment later.
 
       The colours are the console's own computed tokens (`src/index.css`:
-      `--background`, `--muted`, `--border`, `--sidebar`, `--primary`), inlined
+      `--background`, `--muted`, `--muted-foreground`, `--border`, `--sidebar`,
+      `--primary`), and the waking line's type is its `body` rule's, inlined
       because that stylesheet is also in the bundle.
     -->
     <style>
@@ -752,6 +761,35 @@
       }
       :root[data-boot-theme='dark'] #boot-splash .bs-fill {
         background: hsl(239 84% 67%);
+      }
+      /* The waking line, 16 px under the bar. Its box takes no height, so the
+         mark and the bar stay where they are when it appears. */
+      #boot-splash .bs-waking {
+        height: 0;
+      }
+      #boot-splash .bs-waking p {
+        margin: 16px 0 0;
+        padding: 0 24px;
+        color: hsl(215.4 16.3% 46.9%);
+        font-family: -apple-system, 'SF Pro Text', 'SF Pro Display', BlinkMacSystemFont, 'Segoe UI', system-ui,
+          sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol';
+        font-size: 14px;
+        font-weight: 400;
+        line-height: 20px;
+        letter-spacing: -0.176px; /* inherited there: -0.011em of the body's 16 px */
+        text-align: center;
+        text-wrap: balance;
+        -webkit-font-smoothing: antialiased;
+        -moz-osx-font-smoothing: grayscale;
+        text-rendering: optimizeLegibility;
+        opacity: 0;
+        transition: opacity 300ms cubic-bezier(0, 0, 0.2, 1);
+      }
+      #boot-splash .bs-waking p[data-shown] {
+        opacity: 1;
+      }
+      :root[data-boot-theme='dark'] #boot-splash .bs-waking p {
+        color: hsl(215 20.2% 65.1%);
       }
       @keyframes bs-reveal {
         to {
@@ -1112,7 +1150,8 @@
             }
             mark.setAttribute('class', 'bs-mark');
             var progress = el(null, [el(null, null, 'bs-fill')], 'bs-progress');
-            frame.appendChild(el(null, [mark, progress], 'bs-cold'));
+            var waking = document.createElement('p');
+            frame.appendChild(el(null, [mark, progress, el(null, [waking], 'bs-waking')], 'bs-cold'));
 
             // The progress slot `LoadingScreen` reads (`BOOT_PROGRESS_SLOT`), in
             // the shape it creates when this script has not run.
@@ -1141,6 +1180,15 @@
             // after it, as the CSS delay above does here.
             requestAnimationFrame(function () {
               if (slot.shownAt === undefined) slot.shownAt = performance.now();
+              // Still at step 0 after 5 s (`BOOT_WAKING_LINE_MS`): the environment
+              // is waking. `slot.waking` tells `LoadingScreen` the line is up, so it
+              // draws it at once, whatever step has landed by then.
+              setTimeout(function () {
+                if (slot.step > 0 || !frame.isConnected) return;
+                slot.waking = true;
+                waking.textContent = wakingLine(read('os:boot:lang') || '');
+                waking.setAttribute('data-shown', '');
+              }, 5000 - (performance.now() - slot.shownAt));
             });
             var show = function () { progress.setAttribute('data-step', String(slot.step)); };
             show();
@@ -1154,6 +1202,13 @@
                 function () { slot.mark(1); },
               );
             }
+          }
+
+          /** The waking line in the language the last load booted in, or nothing. */
+          function wakingLine(lang) {
+            if (/^en(-|$)/i.test(lang)) return 'Waking up your environment — the first open can take about half a minute…';
+            if (/^zh(-(hans|cn|sg)\b|$)/i.test(lang)) return '环境正在唤醒，首次打开可能需要半分钟…';
+            return '';
           }
 
           function drawWarm(kind) {
