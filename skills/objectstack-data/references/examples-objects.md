@@ -296,8 +296,9 @@ field shows after the last group, an unnamed tab after the listed ones, and
 refused at those doors: use `place`, or for an action its own `locations` and `order`.
 Studio's **Add field** on a base object writes the same extension, as an
 `object_extension` item of the pair.
-A kernel object takes no `object_extension` item, pair or not. In your code extend only `sys_user`
-and `sys_organization`: optional fields, a user's value shared by every organization.
+Only code extends `sys_user` and `sys_organization`, no other kernel object: optional fields.
+Organizations share a user's value; the user can edit it unless field permissions lock it.
+
 <!-- os:check -->
 ```ts
 import { defineObjectExtension } from '@objectstack/spec';
