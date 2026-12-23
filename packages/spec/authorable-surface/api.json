@@ -809,6 +809,7 @@
     "api/DuplicatePackageResponse:copiedCount",
     "api/DuplicatePackageResponse:failed",
     "api/DuplicatePackageResponse:failedCount",
+    "api/DuplicatePackageResponse:notes",
     "api/DuplicatePackageResponse:success",
     "api/DuplicatePackageResponse:targetPackageId",
     "api/ETag:value",

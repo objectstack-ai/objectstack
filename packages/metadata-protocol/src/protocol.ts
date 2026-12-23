@@ -634,6 +634,7 @@ import { ProtocolHistoryAndPublishFacet } from './protocol-history-and-publish.j
 import type { RegistryQuestion } from './registry-question.js';
 // [#29985 codemod] Package revert, duplicate, import, orphans, commits, revertCommit, rollback: the members below delegate to its facet, `ProtocolPackageCommitsFacet`.
 import { ProtocolPackageCommitsFacet } from './protocol-package-commits.js';
+import type { DuplicatePackageNote } from './package-duplicate-notes.js';
 import { ProtocolPackageMoveInFacet, type MoveIntoPackageRequest } from './protocol-package-move-in.js';
 // [#29985 codemod] Diff, deleteMetaItem, loadMetaFromDb, load reports, findReferencesToMeta: the members below delegate to its facet, `ProtocolDiffDeleteLoadFacet`.
 import { ProtocolDiffDeleteLoadFacet } from './protocol-diff-delete-load.js';
@@ -10521,6 +10522,12 @@ export class ObjectStackProtocolImplementation implements
      * keeps its name. A record entry's `name` that echoes its key (an object's
      * field) follows the key, and free text renames an object's name only as a
      * whole identifier, never inside a longer one (`x_iojn_customer` stays).
+     *
+     * A form's public address belongs to one form of the deployment, so a copied
+     * form carries no `sharing.publicLink`, whether the source form is switched
+     * on or off; it is in `copied[]`, and `notes[]` names it. When the source
+     * holds exactly one app and the caller names the copy, that app takes the
+     * name (`package-duplicate-notes.ts`).
      */
     async duplicatePackage(request: {
         sourcePackageId: string;
@@ -10535,6 +10542,7 @@ export class ObjectStackProtocolImplementation implements
         targetPackageId: string;
         copied: Array<{ type: string; name: string }>;
         failed: Array<{ type: string; name: string; error: string }>;
+        notes?: DuplicatePackageNote[];
     }> {
         // [#29985 codemod] The body moved to `protocol-package-commits.ts`; it reaches this class through `protocol-host.ts`.
         return ProtocolPackageCommitsFacet.duplicatePackage(protocolHost(this), request);
