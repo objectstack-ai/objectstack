@@ -1860,7 +1860,7 @@ const SavedMappingSummary: React.FC<{
                   {r.source}
                   {missing.length > 0 && (
                     <p className="mt-1 flex items-center gap-1 text-xs font-normal text-amber-600" data-testid={`import-source-missing-${i}`}>
-                      <AlertCircle className="h-3 w-3" /> {t('grid.import.savedMappingNotCarried', { fields: missing.join(', ') })}
+                      <AlertCircle className="h-3 w-3 shrink-0" /> {t('grid.import.savedMappingNotCarried', { fields: missing.join(', ') })}
                     </p>
                   )}
                 </TableCell>
