@@ -315,7 +315,8 @@ export function LoginPage() {
   }, [isLoading, user]);
   const [refusalLeft, setRefusalLeft] = useState(false);
   const holdRefusedAddress =
-    isRefusedAddress(callbackError?.code)
+    callbackError !== null
+    && isRefusedAddress(callbackError)
     && !signedOutArrival
     && !refusalLeft
     && !handoff.target
@@ -512,7 +513,7 @@ export function LoginPage() {
     formSignInStep,
   ]);
 
-  if (callbackError && holdRefusedAddress && hasBootstrapped && !signInNeeded) {
+  if (holdRefusedAddress && hasBootstrapped && !signInNeeded) {
     return (
       <AuthLayout formWidth="base">
         <RefusedAddressNotice error={callbackError} onContinue={() => setRefusalLeft(true)} />
@@ -578,7 +579,7 @@ export function LoginPage() {
             <AuthErrorBanner
               message={callbackError.code === SIGNUP_DISABLED
                 ? signupDisabledMessage(t, callbackError.link, authConfig)
-                : ssoCallbackRefusalMessage(t, callbackError.code, callbackError.reason)}
+                : ssoCallbackRefusalMessage(t, callbackError)}
             />
             {refusalExits ? <AccessDeniedActions exits={refusalExits} /> : null}
             <RefusalTechnicalDetails error={callbackError} />

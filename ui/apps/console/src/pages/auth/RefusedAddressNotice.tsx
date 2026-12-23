@@ -59,7 +59,7 @@ export function RefusedAddressNotice({ error, onContinue }: { error: SsoCallback
         title={t('auth.login.errors.ssoAddressRefusedTitle', { defaultValue: 'The system could not be opened' })}
       />
       <div className="flex flex-col gap-1.5">
-        <AuthErrorBanner message={ssoCallbackRefusalMessage(t, error.code)} />
+        <AuthErrorBanner message={ssoCallbackRefusalMessage(t, error)} />
         <RefusalTechnicalDetails error={error} />
       </div>
       <button

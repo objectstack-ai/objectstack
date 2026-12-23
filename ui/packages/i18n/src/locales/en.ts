@@ -3930,8 +3930,8 @@ const en = {
         ssoSwitchAccount: "Switch account",
         ssoBackToConsole: "Back to console",
         ssoSwitchAccountHint: "Switch account opens your sign-in service in a new tab and signs you out there. Then sign in here again with an account that has access.",
-        // objectstack#43537 — `invalid_request`, `invalid_redirect`: the sign-in service refused
-        // the system's address. The title and the button are for a person already signed in.
+        // objectstack#43537 — the sign-in service refused the system's address: `invalid_redirect`, or
+        // `invalid_request` with the description of an address that is not HTTPS. The title and the button are for a person already signed in.
         ssoAddressRefused: "The sign-in service does not accept the address of the system you are signing in to. Trying again will not help. Tell your administrator.",
         ssoAddressRefusedTitle: "The system could not be opened",
         ssoAddressRefusedContinue: "Go to my account",

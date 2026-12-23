@@ -175,7 +175,7 @@ describe('LoginPage — a refused single sign-on names its own cause (objectstac
     // authorize request, before it trusts the callback address.
     {
       code: 'invalid_request',
-      description: 'Redirect URI must use HTTPS',
+      description: 'Redirect URI must use HTTPS (HTTP allowed only for loopback hosts)',
       sentence: ADDRESS_REFUSED_SENTENCE,
     },
     {
@@ -212,6 +212,19 @@ describe('LoginPage — a refused single sign-on names its own cause (objectstac
     expect(screen.getByTestId('sso-callback-refusal-detail').textContent).toBe(
       'invalid_provider: id_token_audience_mismatch',
     );
+  });
+
+  it('CONTROL: `invalid_request` that is not about the address keeps the generic one (objectstack#43537)', async () => {
+    for (const description of ['authorization_code_not_found', 'The redirect_uri parameter is repeated', null]) {
+      const query = new URLSearchParams({ error: 'invalid_request', ...(description ? { error_description: description } : {}) });
+      renderLogin(`?${query}`);
+
+      expect((await screen.findByRole('alert')).textContent).toBe(GENERIC);
+      expect(screen.getByTestId('sso-callback-refusal-detail').textContent).toBe(
+        description ? `invalid_request: ${description}` : 'invalid_request',
+      );
+      cleanup();
+    }
   });
 
   it('CONTROL: a code named like an Object.prototype member keeps the generic one', async () => {

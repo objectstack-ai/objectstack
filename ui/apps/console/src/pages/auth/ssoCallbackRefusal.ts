@@ -113,10 +113,7 @@ const ACCOUNT_DISABLED: RefusalCopy = {
   defaultValue: 'Your account has been disabled, so you cannot sign in. Ask your administrator to enable it again.',
 };
 
-/**
- * True on both pages that show it: the sign-in service's own login page, where
- * the refused system is another one, and that system's.
- */
+/** For a refused address only ({@link isRefusedAddress}), on the sign-in service's own login page. */
 const ADDRESS_REFUSED: RefusalCopy = {
   key: 'auth.login.errors.ssoAddressRefused',
   defaultValue:
@@ -186,14 +183,9 @@ const GENERIC: RefusalCopy = {
  *    sentence names the administrator. The redirect does not say whether an
  *    administrator or the organization's directory disabled the account, and
  *    the sentence is true of both;
- *  - `invalid_request`, `invalid_redirect`: the ObjectStack provider refused
- *    an authorize request before it trusted the callback address (an address
- *    that is not HTTPS, or one not registered for the system), so it answers on
- *    its own login page instead of redirecting there. Every retry is refused
- *    the same way until an administrator corrects the address
- *    ({@link isRefusedAddress}).
  *
- * A code missing here keeps the generic sentence.
+ * A code missing here keeps the generic sentence, unless the arrival is a
+ * refused address, which the code alone does not say ({@link isRefusedAddress}).
  */
 const SSO_CALLBACK_REFUSALS: Readonly<Record<string, RefusalCopy>> = {
   SELF_REGISTRATION_CLOSED: ACCOUNT_NOT_INVITED,
@@ -210,17 +202,35 @@ const SSO_CALLBACK_REFUSALS: Readonly<Record<string, RefusalCopy>> = {
   INVALID_EMAIL: EMAIL_NOT_AN_ADDRESS,
   [SIGNUP_DISABLED]: SIGNUP_DISABLED_COPY,
   BANNED_USER: ACCOUNT_DISABLED,
-  invalid_request: ADDRESS_REFUSED,
-  invalid_redirect: ADDRESS_REFUSED,
 };
 
 /**
- * Whether `code` says the sign-in service refused the address of the system
- * the person was signing in to. A signed-in person is held on the login page
- * for it (`./RefusedAddressNotice`).
+ * How the description of an address refused for its transport begins:
+ * `INSECURE_REDIRECT_URI_MESSAGE` of `@better-auth/core/utils/redirect-uri`,
+ * pinned at the authorize door in plugin-auth
+ * `oauth-insecure-redirect-allowance.test.ts`.
  */
-export function isRefusedAddress(code: string | null | undefined): boolean {
-  return code === 'invalid_request' || code === 'invalid_redirect';
+const INSECURE_ADDRESS_DESCRIPTION = 'Redirect URI must use HTTPS';
+
+/**
+ * Whether the sign-in service refused the address of the system the person was
+ * signing in to. The ObjectStack provider refuses such an authorize request
+ * before it trusts the address, so it answers on its own login page instead of
+ * redirecting there, and every retry is refused the same way until an
+ * administrator corrects the address. A signed-in person is held on the login
+ * page for it (`./RefusedAddressNotice`).
+ *
+ *  - `invalid_redirect`: the address is not registered for the system. The
+ *    provider sends the code for nothing else.
+ *  - `invalid_request`: only with the description of an address that is not
+ *    HTTPS. The code is also OAuth's general one for a malformed request
+ *    (RFC 6749 §4.1.2.1): an identity provider's own is passed on here by the
+ *    callback, and `@better-auth/sso` sends it for a callback without a code
+ *    (`authorization_code_not_found`). A retry can help there.
+ */
+export function isRefusedAddress(error: Pick<SsoCallbackError, 'code' | 'description'>): boolean {
+  return error.code === 'invalid_redirect'
+    || (error.code === 'invalid_request' && error.description?.startsWith(INSECURE_ADDRESS_DESCRIPTION) === true);
 }
 
 /**
@@ -229,12 +239,17 @@ export function isRefusedAddress(code: string | null | undefined): boolean {
  * are written for administrators); the page shows those behind a details
  * toggle instead.
  */
-export function ssoCallbackRefusalMessage(t: TranslateFn, code: string, reason?: string | null): string {
+export function ssoCallbackRefusalMessage(
+  t: TranslateFn,
+  error: SsoCallbackError & { reason?: string | null },
+): string {
+  const { code, reason } = error;
   const byReason =
     code === ACCESS_DENIED_CODE && typeof reason === 'string' && Object.prototype.hasOwnProperty.call(ACCESS_DENIED_BY_REASON, reason)
       ? ACCESS_DENIED_BY_REASON[reason]
       : undefined;
   const copy = byReason
+    ?? (isRefusedAddress(error) ? ADDRESS_REFUSED : undefined)
     ?? (Object.prototype.hasOwnProperty.call(SSO_CALLBACK_REFUSALS, code) ? SSO_CALLBACK_REFUSALS[code] : GENERIC);
   return t(copy.key, { defaultValue: copy.defaultValue });
 }
