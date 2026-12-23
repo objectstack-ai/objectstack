@@ -208,9 +208,14 @@ export function useRelatedFieldChoices({ dataSource, objectName, fields, enabled
  */
 const rowsAwaitingRelated = new WeakMap<object, ReadonlySet<string>>();
 
-/** Mark `row` as holding a just-saved `lookups` id whose record was not read yet. */
-export function awaitRelatedRecords(row: object, lookups: readonly string[]): void {
-  if (lookups.length > 0) rowsAwaitingRelated.set(row, new Set(lookups));
+/**
+ * Mark `row` as holding a just-saved `lookups` id whose record was not read
+ * yet. A second save before that read makes a new row of `before`, so what
+ * `before` still waits for is carried over.
+ */
+export function awaitRelatedRecords(row: object, lookups: readonly string[], before?: object): void {
+  const waiting = new Set([...(before && rowsAwaitingRelated.get(before) || []), ...lookups]);
+  if (waiting.size > 0) rowsAwaitingRelated.set(row, waiting);
 }
 
 /**

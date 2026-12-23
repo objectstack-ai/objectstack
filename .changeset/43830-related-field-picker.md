@@ -16,6 +16,8 @@ In a list's **View settings → Add column**, a lookup's row now opens to the fi
 - The related objects' definitions are read when the reader opens the picker, not with the list.
 - **Color by field** no longer lists a related column: it never coloured a row.
 
+Two cell saves on one row in quick succession, the first of them a new related record, no longer show "No access" in the related columns until the list has read the row again.
+
 The wide toolbar (`compactToolbar: false`) keeps its short tick list and does not offer related fields.
 
 New for hosts: `@object-ui/plugin-grid` exports `useRelatedFieldChoices`.
