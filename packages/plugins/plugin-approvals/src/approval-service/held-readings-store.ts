@@ -79,7 +79,7 @@ const isPlainObject = (v: unknown): v is Record<string, unknown> =>
   v !== null && typeof v === 'object' && !Array.isArray(v);
 
 /** Key-order-blind equality of two stored values (JSON-shaped). */
-function sameValue(a: unknown, b: unknown): boolean {
+export function sameHeldValue(a: unknown, b: unknown): boolean {
   return JSON.stringify(canonical(a ?? null)) === JSON.stringify(canonical(b ?? null));
 }
 
@@ -167,7 +167,7 @@ export function priorValuesOf(
   const out: Record<string, unknown> = {};
   for (const f of kind) {
     if (!(f in record) && !(f in previous)) continue;
-    if (sameValue(record[f], previous[f])) continue;
+    if (sameHeldValue(record[f], previous[f])) continue;
     out[f] = previous[f] === undefined ? null : previous[f];
   }
   return out;
@@ -191,7 +191,7 @@ export function grownPriorValues(
   for (const f of fields) {
     if (f in prior) continue;
     if (!(f in sendBackReading) && !(f in live)) continue;
-    if (sameValue(live[f], sendBackReading[f])) continue;
+    if (sameHeldValue(live[f], sendBackReading[f])) continue;
     grown ??= { ...prior };
     grown[f] = sendBackReading[f] === undefined ? null : sendBackReading[f];
   }
@@ -263,7 +263,7 @@ export function carriedPriorValues(
       // This request READ the value itself where its own send-back reading
       // holds it: the field joined the set here, at the window's close.
       const own = held.send_back_reading;
-      if (Number.isFinite(readAt) && isPlainObject(own) && f in own && sameValue(own[f], v)) {
+      if (Number.isFinite(readAt) && isPlainObject(own) && f in own && sameHeldValue(own[f], v)) {
         candidate.readAt = Math.min(candidate.readAt ?? Infinity, readAt);
       }
     }

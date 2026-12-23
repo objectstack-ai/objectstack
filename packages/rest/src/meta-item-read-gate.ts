@@ -442,9 +442,10 @@ export interface DocsAudience {
     /** The caller as the audience helpers see it (holdings resolved only when a `{ permissionSet }` or `{ systemPermission }` book exists). */
     readonly caller: AudienceCaller;
     /**
-     * The fast path: an authenticated caller and no `{ permissionSet }` or
-     * `{ systemPermission }` book anywhere, so every doc's effective audience (`org` / `public`) admits
-     * them and no doc corpus is needed to say so.
+     * The fast path: an authenticated caller and no gated book anywhere (every
+     * book's audience is absent, `org` or `public`), so every doc's effective
+     * audience admits them and no doc corpus is needed to say so. An audience
+     * shape this gate does not know is gated: judged, never skipped.
      */
     readonly allReadable: boolean;
     /** The book `name` names: a declared book, else the implicit per-package book (§6.4). */
@@ -815,9 +816,13 @@ export async function resolveAudienceCaller(
  * Holdings are resolved only when a `{ permissionSet }` or
  * `{ systemPermission }` book exists, and unresolvable holdings deny those
  * audiences ({@link resolveAudienceCaller}, fail closed per ADR-0049). The
- * fast path is the doc list's own: with no such book, an authenticated caller
- * reads every doc, so `docReader` needs no corpus and `readableTree` filters
- * nothing.
+ * fast path is the doc list's own: when every book's audience admits a
+ * signed-in caller who holds nothing, an authenticated caller reads every doc,
+ * so `docReader` needs no corpus and `readableTree` filters nothing. That
+ * question is asked of `audienceAllows` itself, ⛔ never of a list of the
+ * gated shapes: an audience shape this server does not know turns the fast
+ * path off and is judged, and denied, by the resolver. (A `null` audience is
+ * absent, as the resolver reads it.)
  */
 export async function resolveDocsAudience(
     sources: MetaReadGateAudienceSources,
@@ -828,7 +833,9 @@ export async function resolveDocsAudience(
     } = await import('@objectstack/spec/system');
     const setGated = anyPermissionSetAudience(books);
     const capabilityGated = anySystemPermissionAudience(books);
-    const gated = setGated || capabilityGated;
+    const gated = books.some(
+        (b) => b && typeof b === 'object' && !audienceAllows(b.audience ?? undefined, { authenticated: true }),
+    );
     const caller = await resolveAudienceCaller(sources, {
         needPermissionSets: setGated,
         needSystemPermissions: capabilityGated,
