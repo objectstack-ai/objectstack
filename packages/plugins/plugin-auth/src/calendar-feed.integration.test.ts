@@ -151,6 +151,8 @@ describe('the calendar feed reads a view as its owner, judged on every read', ()
   let publicOrigin: string | undefined = 'https://os.example';
   /** The app's declared default language, as the `i18n` service answers it; none by default. */
   let appLocale: string | undefined;
+  /** The translations the `i18n` service holds, by locale; an error where it cannot be read. */
+  let translations: Record<string, unknown> | Error = {};
   /** The object arm of the metadata service, replaced where a test fails it. */
   const objectArm = { getObject: async (name: string): Promise<unknown> => ql.getSchema(name) };
   let metadataObjectArm: Partial<CalendarFeedMetadata> = objectArm;
@@ -177,7 +179,14 @@ describe('the calendar feed reads a view as its owner, judged on every read', ()
         return value === undefined ? { value: true } : { value };
       },
     }),
-    getI18n: () => ({ getDefaultLocale: () => appLocale }),
+    getI18n: () => ({
+      getDefaultLocale: () => appLocale,
+      getLocales: () => {
+        if (translations instanceof Error) throw translations;
+        return Object.keys(translations);
+      },
+      getTranslations: (locale: string) => (translations as Record<string, unknown>)[locale],
+    }),
     getPublicOrigin: () => publicOrigin,
     getAuth: () => ({
       api: {
@@ -369,6 +378,171 @@ describe('the calendar feed reads a view as its owner, judged on every read', ()
         settings.set(LOCALE_SETTING, new Error('settings store down'));
         expect(await lineOf(raw)).toBe(CALENDAR_FEED_OPEN_LABELS.en);
         expect(warn).toHaveBeenCalledWith(expect.stringContaining('settings store down'));
+      } finally {
+        warn.mockRestore();
+      }
+    });
+  });
+
+  describe('[#44153] the calendar is named as the console names its view, in the language of the link\'s owner', () => {
+    const LOCALE_SETTING = `${ORG}:localization.locale`;
+    const HOUR = 60 * 60 * 1000;
+    const setLocale = (userId: string, locale: string | null) => ql.update('sys_user', { id: userId, locale }, SYS as never);
+    /** The catalog's entry for a view's label, where the console looks it up. */
+    const labelled = (view: string, label: string) => ({ objects: { [EVENT]: { _views: { [view]: { label } } } } });
+    /** The calendar's name, from the feed as a calendar app unfolds it. */
+    const nameOf = async (raw: string) => {
+      const answer = (await feed(raw))!;
+      const [, name] = /^X-WR-CALNAME:([^\r\n]*)/m.exec(answer.body.replace(/\r\n /g, ''))!;
+      expect(answer.label).toBe(name);
+      return name;
+    };
+    /** The name the list of subscriptions shows: the stored one. */
+    const listed = async (id: string) =>
+      (await ql.findOne(CALENDAR_FEED_OBJECT, { where: { id }, ...SYS } as never) as { label: string }).label;
+    /** Make a link through the door; its answer, and the raw token. */
+    const create = async (view = 'calendar') => {
+      const { status, body } = await call('POST', CALENDAR_FEED_CREATE_ROUTE, { body: { object: EVENT, view } });
+      expect(status).toBe(201);
+      return { id: String(body.data.id), label: body.data.label as string, raw: String(body.data.url).split('/').at(-2)! };
+    };
+    const reset = (id: string) => call('POST', CALENDAR_FEED_RESET_ROUTE, { params: { id } });
+    /** Created, read and listed: one name. */
+    const expectNamed = async (name: string, view?: string) => {
+      const made = await create(view);
+      expect([made.label, await listed(made.id), await nameOf(made.raw), await listed(made.id)]).toEqual([name, name, name, name]);
+      return made;
+    };
+
+    beforeEach(async () => {
+      await ql.delete(CALENDAR_FEED_OBJECT, { where: { user_id: ALICE }, multi: true, ...SYS } as never);
+      sessionUser = { id: ALICE, org: ORG };
+      viewConfig = { ...CALENDAR_VIEW, label: 'Team schedule' };
+      translations = { 'zh-CN': labelled('calendar', '团队日程'), 'fr-FR': labelled('calendar', 'Planning') };
+    });
+    afterEach(async () => {
+      await setLocale(ALICE, null);
+      settings.delete(LOCALE_SETTING);
+      sessionUser = undefined;
+      viewConfig = CALENDAR_VIEW;
+      translations = {};
+      servedRead = undefined;
+      clock = NOW;
+    });
+
+    it('a view translated into the owner\'s language', async () => {
+      await setLocale(ALICE, 'zh-CN');
+      await expectNamed('团队日程');
+    });
+
+    it('a view with no translation in the owner\'s language is named as written', async () => {
+      await setLocale(ALICE, 'ja-JP');
+      await expectNamed('Team schedule');
+    });
+
+    it('an owner with no language of their own reads the organization\'s; with none named at all, the name is as written', async () => {
+      const { raw } = await expectNamed('Team schedule');
+      settings.set(LOCALE_SETTING, 'fr-FR');
+      expect(await nameOf(raw)).toBe('Planning');
+      await setLocale(ALICE, 'zh-CN');
+      expect(await nameOf(raw)).toBe('团队日程');
+    });
+
+    it('an owner who changes language: the feed follows at once, the list with the next hourly write, and no read writes more than once', async () => {
+      await setLocale(ALICE, 'zh-CN');
+      const { id, raw } = await expectNamed('团队日程');
+      await setLocale(ALICE, 'fr-FR');
+      const update = vi.spyOn(ql, 'update');
+      const writes = () => update.mock.calls.filter(([object]) => object === CALENDAR_FEED_OBJECT).map(([, data]) => data);
+      try {
+        expect(await nameOf(raw)).toBe('Planning');
+        expect([writes(), await listed(id)]).toEqual([[], '团队日程']);
+        clock = new Date(NOW.getTime() + HOUR);
+        expect(await nameOf(raw)).toBe('Planning');
+        expect(await listed(id)).toBe('Planning');
+        // The next hour's write names nothing: the stored name is the feed's.
+        clock = new Date(NOW.getTime() + 2 * HOUR);
+        await feed(raw);
+        expect(writes()).toEqual([
+          { id, last_used_at: new Date(NOW.getTime() + HOUR).toISOString(), label: 'Planning' },
+          { id, last_used_at: clock.toISOString() },
+        ]);
+      } finally {
+        update.mockRestore();
+      }
+    });
+
+    it('a reset answers and stores the name as it is now; one whose view cannot be read still resets, under the stored name', async () => {
+      const { id } = await expectNamed('Team schedule');
+      await setLocale(ALICE, 'zh-CN');
+      expect((await reset(id)).body.data.label).toBe('团队日程');
+      expect(await listed(id)).toBe('团队日程');
+      await setLocale(ALICE, 'fr-FR');
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      servedRead = { getMetaItem: async () => { throw new Error('metadata store down'); } };
+      try {
+        const answer = await reset(id);
+        expect([answer.status, answer.body.data.label]).toEqual([200, '团队日程']);
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining('metadata store down'));
+        servedRead = undefined;
+        expect(await nameOf(String(answer.body.data.url).split('/').at(-2)!)).toBe('Planning');
+      } finally {
+        warn.mockRestore();
+      }
+    });
+
+    it('a personal view keeps its owner\'s words, in every language', async () => {
+      const { id: view } = await ql.insert('sys_personal_view', {
+        user_id: ALICE, object_name: EVENT, label: 'My week', config: { ...CALENDAR_VIEW, label: 'Team schedule' },
+      }, { context: { isSystem: true, attributedUserId: ALICE, tenantId: ORG } } as never) as { id: string };
+      translations = { 'zh-CN': labelled(view, '团队日程') };
+      await setLocale(ALICE, 'zh-CN');
+      const { raw } = await expectNamed('My week', view);
+      // Renamed, the next read has the new name.
+      await ql.update('sys_personal_view', { id: view, label: 'My month' }, SYS as never);
+      expect(await nameOf(raw)).toBe('My month');
+    });
+
+    it('a label written as a locale map is read in the owner\'s language, and in English when none is named', async () => {
+      translations = {};
+      viewConfig = { ...CALENDAR_VIEW, label: { 'zh-CN': '团队日程', en: 'Team schedule' } };
+      const { raw } = await expectNamed('Team schedule');
+      await setLocale(ALICE, 'zh-CN');
+      expect(await nameOf(raw)).toBe('团队日程');
+    });
+
+    it('a view the object itself lists is translated too', async () => {
+      servedRead = {
+        getMetaItem: async ({ type }) => ({
+          item: type === 'object' ? { name: EVENT, listViews: { calendar: { ...CALENDAR_VIEW, label: 'Team schedule' } } } : undefined,
+        }),
+      };
+      const { raw } = await expectNamed('Team schedule');
+      await setLocale(ALICE, 'zh-CN');
+      expect(await nameOf(raw)).toBe('团队日程');
+    });
+
+    it('a view renamed since its package shipped it has its new name, not the translation of the old one', async () => {
+      let label = 'Team schedule';
+      servedRead = {
+        getMetaItem: async () => ({ item: { name: `${EVENT}.calendar`, object: EVENT, label, config: { ...CALENDAR_VIEW, label } } }),
+        getPackagedViewBase: () => ({ name: `${EVENT}.calendar`, label: 'Team schedule' }),
+      } as CalendarFeedServedRead;
+      await setLocale(ALICE, 'zh-CN');
+      const { raw } = await expectNamed('团队日程');
+      label = 'On call';
+      expect(await nameOf(raw)).toBe('On call');
+    });
+
+    it('translations that cannot be read leave the calendar served, under the name as written', async () => {
+      await setLocale(ALICE, 'zh-CN');
+      const { raw } = await expectNamed('团队日程');
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      translations = new Error('translation store down');
+      try {
+        expect(await nameOf(raw)).toBe('Team schedule');
+        expect((await feed(raw))!.body).toContain('SUMMARY:Standup');
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining('translation store down'));
       } finally {
         warn.mockRestore();
       }
