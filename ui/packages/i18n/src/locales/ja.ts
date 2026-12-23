@@ -792,6 +792,11 @@ const ja = {
     yes: "はい",
     no: "いいえ",
     systemFields: "システム",
+    // A column that shows a field of the related record.
+    relatedColumn: {
+      noAccess: "閲覧権限がありません",
+      sortUnsupported: "関連項目での並べ替えはまだサポートされていません",
+    },
     // objectui#10881 — the grouped grid's two refusals: over a data source
     // that cannot answer the group header query, and over rows a host
     // handed in while declaring them one page of more. `queryGroupHeaders`

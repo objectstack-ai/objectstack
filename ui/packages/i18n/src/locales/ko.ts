@@ -792,6 +792,11 @@ const ko = {
     yes: "예",
     no: "아니요",
     systemFields: "시스템",
+    // A column that shows a field of the related record.
+    relatedColumn: {
+      noAccess: "조회 권한 없음",
+      sortUnsupported: "관련 필드로 정렬하는 기능은 아직 지원되지 않습니다",
+    },
     // objectui#10881 — the grouped grid's two refusals: over a data source
     // that cannot answer the group header query, and over rows a host
     // handed in while declaring them one page of more. `queryGroupHeaders`
