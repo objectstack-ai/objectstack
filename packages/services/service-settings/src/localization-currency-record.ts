@@ -22,13 +22,15 @@
  *    boot ({@link HomeCurrencyChangedError}). No pin: nothing to compare.
  *  - **The lift.** A record is dropped when the change that ends its use is
  *    made: the organization's last exchange rate deleted with nothing else
- *    using the currency, a change of `localization.currency` the lock
- *    (`localization-currency-lock.ts`) admits because nothing uses it, or an
- *    uninstall that withdraws objects declaring a home amount and leaves no
- *    row in their tables, with nothing else using the currency
+ *    using the currency, or an uninstall that withdraws objects declaring a
+ *    home amount and leaves no row in their tables, with nothing else using
+ *    the currency
  *    ({@link HomeCurrencyRecord.afterUninstall}). The record follows the data:
  *    an uninstall that keeps those tables with their rows keeps the record,
  *    and a pin that differs is still refused at the next boot.
+ *  - **No save ends it.** While a record stands, a change of
+ *    `localization.currency` is refused (`localization-currency-lock.ts`),
+ *    used or not (ruling record 7957706910 on objectstack#42881).
  *
  * Each key's record is read once per process and remembered; this process's
  * own writes and drops keep that memory. A record written or dropped by

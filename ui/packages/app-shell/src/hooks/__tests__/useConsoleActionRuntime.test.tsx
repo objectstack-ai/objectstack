@@ -82,6 +82,8 @@ vi.mock('sonner', () => {
 });
 
 import { toast } from 'sonner';
+// The first load of this module is paid here, during collection, and not inside a case's clock.
+import '@objectstack/formula/eval-permissions';
 import { useConsoleActionRuntime, ConsoleActionRuntimeProvider } from '../useConsoleActionRuntime';
 import { modalTargetRefusalMessage } from '../../utils/modalTargetDiagnostics';
 import { useAction, usePageVariables, PageVariablesProvider, PageVariableActionBridge } from '@object-ui/react';
@@ -609,6 +611,27 @@ describe('modalActionHandler — a modal action is CLIENT-SIDE ONLY (objectstack
     expect(String(r.error)).toBe(
       modalTargetRefusalMessage({ actionName: 'log_call', target: 'log_call', serverHandlerHint: true }),
     );
+  });
+
+  it.each([
+    ['an action bound to the object by another package', { name: 'store_doc' }, 'com.acme.store'],
+    ['an action written inside the object', { name: 'base_doc' }, 'com.acme.base'],
+    ['a button of the page the runtime serves', {}, 'com.acme.host'],
+  ])('asks for the target in the package of %s (objectstack#43601)', async (_case, action, packageId) => {
+    const objects = [{
+      name: 'base_task',
+      _packageId: 'com.acme.base',
+      actions: [{ name: 'store_doc', target: 'document', _packageId: 'com.acme.store' }, { name: 'base_doc', target: 'document' }],
+    }];
+    const { result } = renderHook(() =>
+      useConsoleActionRuntime({ dataSource: {}, objects, objectName: 'base_task', hostPackageId: 'com.acme.host' }),
+    );
+
+    await act(async () => {
+      await result.current.modalActionHandler({ type: 'modal', target: 'document', ...action } as any);
+    });
+
+    expect(resolveTargetSpy.mock.calls).toEqual([['document', packageId]]);
   });
 
   it('prefers an inline `modal` descriptor over `target`', async () => {
