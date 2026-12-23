@@ -530,6 +530,11 @@ result: { id: '1', ... }
 
 ## Common Patterns
 
+Masking a value belongs in field-level configuration: `maskingRule` serves the partial value, and the
+full one only to a caller holding all of the field's `requiredPermissions`; `type: 'secret'` is a
+credential; `internal: true` omits the value from every `find` / `findOne` result
+([`rules/security.md` § Sensitive fields](../rules/security.md#sensitive-fields--secret-type--requiredpermissions)).
+
 ### 1. Preventing Deletion (sandboxed `body`)
 
 <!-- os:check -->
@@ -612,36 +617,7 @@ const cascadeAccountUpdate = defineHook({
 });
 ```
 
-### 4. Data Masking on Read (deprecated inline `handler`)
-
-A `body` cannot do this: it writes back only `ctx.input`, and its `ctx.result` is a snapshot.
-
-> Static masking is declarative **field-level metadata** (secret/masked fields), and a value
-> nobody may read belongs there; an `afterFind` hook is only for masking that depends on runtime logic.
-
-<!-- os:check -->
-```ts
-import { defineHook } from '@objectstack/spec/data';
-
-const maskSensitiveData = defineHook({
-  name: 'crm_mask_pii',
-  object: ['contact', 'lead'],
-  events: ['afterFind'],
-  handler: async (ctx) => {
-    // Exempt the engine's own elevated reads (`isSystem`) — internal writes
-    // and self-reads must see the real values.
-    if (ctx.session?.isSystem === true) return;
-    const maskField = (record: Record<string, unknown>) => {
-      if (typeof record.ssn === 'string') record.ssn = '***-**-' + record.ssn.slice(-4);
-      if (typeof record.credit_card === 'string') record.credit_card = '**** **** **** ' + record.credit_card.slice(-4);
-    };
-    if (Array.isArray(ctx.result)) ctx.result.forEach(maskField);
-    else if (ctx.result) maskField(ctx.result);
-  },
-});
-```
-
-### 5. No two of mine overlap (sandboxed `body`)
+### 4. No two of mine overlap (sandboxed `body`)
 
 No declarative key refuses two overlapping leave requests of one person; copy
 this hook, renaming its `name`, `object` and fields (`date` fields: set `DATE_ONLY`).

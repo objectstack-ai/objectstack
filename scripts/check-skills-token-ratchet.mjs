@@ -1723,7 +1723,9 @@ export const CEILINGS = new Map([
   // 10120 -> 10119 (#35605, the all-dropped no-op update): the new paragraph is paid in full by
   // same-file restatement cuts, no raise; re-locked at ceil(40474 / 4).
   // 10119 -> 10117: the two-axes note names one walled posture; re-locked at ceil(40468 / 4).
-  ['skills/objectstack-data/references/data-hooks.md', 10117],
+  // 10117 -> 9928: Common Patterns names the field keys for masking a value in place of the
+  // "Data Masking on Read" pattern; re-locked at ceil(39709 / 4).
+  ['skills/objectstack-data/references/data-hooks.md', 9928],
   // 911 -> 908: the walled-posture bullet names one posture; re-locked at the measurement.
   ['skills/objectstack-data/rules/datasources.md', 908],
   // -552 (was 3584): re-locked at the landed count (#16374) after PR #16187
