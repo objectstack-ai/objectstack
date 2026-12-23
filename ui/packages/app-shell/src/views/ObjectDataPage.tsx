@@ -36,7 +36,7 @@ import * as React from 'react';
 import { Link, useParams, useNavigate, useSearchParams, useLocation } from 'react-router-dom';
 import { ListView, conditionCandidatesOf, conditionOptionsOf, useLookupValueNames } from '@object-ui/plugin-list';
 import { relatedCreateSeedOf } from '@object-ui/plugin-detail/core';
-import { useNavigationOverlay, useRowPredicate, useSpecUiRenderSchemas } from '@object-ui/react';
+import { useNavigationOverlay, useRowPredicate, useSpecUiRenderSchemasWhen } from '@object-ui/react';
 import {
   Button,
   Empty,
@@ -50,7 +50,7 @@ import {
   ObjectIconTile,
   RecordTopBarButton,
 } from '@object-ui/components';
-import { Database, Lock, MessageCircle, MoreHorizontal, Plus, RotateCcw, Save, X } from 'lucide-react';
+import { Database, Lock, MoreHorizontal, Plus, RotateCcw, Save, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { formatMetadataError } from '@object-ui/data-objectstack';
 import { useObjectTranslation, useObjectLabel } from '@object-ui/i18n';
@@ -64,6 +64,7 @@ import {
   parseUserFilterParams,
   applyUserFilterParams,
   parseListStateParams,
+  listUrlNeedsSchemas,
   applyListStateParams,
   LIST_FILTER_PARAM,
   type ListStatePatch,
@@ -85,6 +86,7 @@ import {
   defaultGalleryFromObject,
 } from './InterfaceListPage.js';
 import { RecordDetailView } from './RecordDetailView.js';
+import { AssistantIcon } from '../layout/assistantIcon.js';
 import { useChatDockControl } from '../layout/chatDockControl.js';
 import { OpenInSidePanelButton } from './objectViewOpenAsPage.js';
 import { listOriginOf, listShownRowsOf, type ListShownRows } from './objectViewRecordNavigation.js';
@@ -345,8 +347,9 @@ export function ObjectDataPage({ dataSource, objects }: any) {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   // The spec schemas the list state a URL carries is judged by, loaded on
-  // demand (#40029): a cold first visit suspends until they have loaded.
-  const listUrlSchemas = useSpecUiRenderSchemas();
+  // demand (#40029): only an address that carries a filter, sort or grouping
+  // waits for them (objectstack#42813).
+  const listUrlSchemas = useSpecUiRenderSchemasWhen(listUrlNeedsSchemas(searchParams));
   const perms = usePermissions();
   const { can } = perms;
   const { canRead } = useFieldPermissions(objectName ?? '');
@@ -1266,7 +1269,7 @@ export function ObjectDataPage({ dataSource, objects }: any) {
               onClick={openDrawerRecordWithAssistant}
               data-testid="record-pane-open-assistant"
             >
-              <MessageCircle className="h-3.5 w-3.5" />
+              <AssistantIcon className="h-3.5 w-3.5" />
             </RecordTopBarButton>
           ) : undefined}
           title={servedObjectLabel(objectDef, language, objectLabel)}

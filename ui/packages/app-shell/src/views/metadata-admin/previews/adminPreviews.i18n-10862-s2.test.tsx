@@ -36,6 +36,10 @@ import * as React from 'react';
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, cleanup, waitFor } from '@testing-library/react';
 import { I18nProvider } from '@object-ui/i18n';
+import { AdapterCtx } from '@object-ui/react';
+
+// The previews load this on demand; loaded here so no case pays for it inside its timeout.
+import '@objectstack/formula/eval-permissions';
 
 import { t, tFormat, translateMetadataType } from '../i18n';
 import { AppPreview } from './AppPreview';
@@ -187,8 +191,6 @@ describe('BookPreview reads the designer locale (objectui#10862)', () => {
     it(`${lang}: a book with no groups`, () => {
       inLang(lang, <BookPreview type="book" name="" draft={{ name: 'crm_guide', slug: 'crm-guide' }} locale={LOCALE[lang]} />);
       expectSites(lang, [
-        { key: 'engine.bookPreview.treeTitle', in: 'title' },
-        { key: 'engine.bookPreview.tree' },
         { key: 'engine.bookPreview.audience.org' },
         { key: 'engine.bookPreview.slug', vars: { slug: 'crm-guide' } },
         { key: 'engine.bookPreview.noGroups' },
@@ -203,6 +205,8 @@ describe('BookPreview reads the designer locale (objectui#10862)', () => {
     it(`${lang}: a book whose groups use every membership form`, () => {
       inLang(lang, <BookPreview type="book" name="" draft={BOOK_DRAFT} locale={LOCALE[lang]} />);
       expectSites(lang, [
+        { key: 'engine.bookPreview.tree' },
+        { key: 'engine.bookPreview.unpublished' },
         { key: 'engine.bookPreview.audience.permissionSet', vars: { name: 'docs_readers' } },
         { key: 'engine.bookPreview.orderTitle', in: 'title' },
         { key: 'engine.bookPreview.packageTitle', in: 'title' },
@@ -221,6 +225,39 @@ describe('BookPreview reads the designer locale (objectui#10862)', () => {
         { key: 'engine.bookPreview.noKey' },
       ]);
       expectAsWritten(['CRM Guide', 'Intro', 'intro', '#1', 'crm', 'crm_guide_*', 'faq', 'doc_a', 'Keyless']);
+    });
+
+    // objectstack#43596 — the published book's documents: pending, listed, empty, refused.
+    it(`${lang}: the documents of a published book`, async () => {
+      const BOOK = { name: 'crm_guide', groups: [{ key: 'intro', label: 'Intro', include: 'crm_*' }] };
+      const mount = (getBookTree: () => Promise<unknown>) =>
+        inLang(lang, (
+          <AdapterCtx.Provider value={{ getClient: () => ({ meta: { getBookTree } }) } as never}>
+            <BookPreview type="book" name="crm_guide" draft={BOOK} baseline={BOOK} locale={LOCALE[lang]} />
+          </AdapterCtx.Provider>
+        ));
+      mount(() => new Promise(() => {}));
+      expectSites(lang, [{ key: 'engine.bookPreview.treeTitle' }, { key: 'engine.bookPreview.treeLoading' }]);
+      cleanup();
+      mount(async () => ({ name: 'crm_guide', groups: [{ key: 'intro', label: 'Intro', entries: [] }] }));
+      await waitFor(() => expectSites(lang, [{ key: 'engine.bookPreview.noDocuments' }]));
+      cleanup();
+      window.history.replaceState(null, '', '/?package=com.acme.ops');
+      const FAQ = { key: 'faq', label: 'FAQ', include: 'crm_*', package: 'com.acme.crm' };
+      BOOK.groups.push(FAQ);
+      mount(async () => ({ name: 'crm_guide', groups: BOOK.groups.map((g) => ({ ...g, entries: [] })) }));
+      await waitFor(() =>
+        expectSites(lang, [
+          { key: 'engine.bookPreview.noPackageDocuments' },
+          { key: 'engine.bookPreview.otherPackage', vars: { package: 'com.acme.crm' } },
+        ]),
+      );
+      window.history.replaceState(null, '', '/');
+      cleanup();
+      mount(async () => {
+        throw new Error('offline');
+      });
+      await waitFor(() => expectSites(lang, [{ key: 'engine.bookPreview.treeFailed', vars: { message: 'offline' } }]));
     });
 
     it(`${lang}: a public book`, () => {

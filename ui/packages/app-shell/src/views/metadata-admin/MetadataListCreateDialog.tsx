@@ -35,7 +35,8 @@ import { StudioPicker } from '../studio-design/StudioPicker.js';
 import { OWD_CREATE_MODELS, OWD_DEFAULT, type OwdCreateModel } from '../studio-design/owd-sharing.js';
 import { OWD_OPTION_DESC_KEY, OWD_OPTION_LABEL_KEY } from '../studio-design/DataPillarHelpers.js';
 import { buildFlowSkeleton, buildObjectSkeleton } from '../studio-design/skeletons.js';
-import { ensureCustomizationPackage, fetchPackages, prefixObjectName } from '../studio-design/packages-io.js';
+import { ensureCustomizationPackage, prefixObjectName } from '../studio-design/packages-io.js';
+import { fetchPackageSummaries } from '../studio-design/packageSummaryRead.js';
 import { publishCreated, publishSavedItem } from '../studio-design/studioSaveBar.js';
 import { draftReceiptVersion, isDraftVersionConflict } from './DraftConflictDialog.js';
 import { loadPackageSurfaces } from '../studio-design/packageSurfaces.js';
@@ -88,7 +89,7 @@ export function MetadataListCreateDialog(props: MetadataListCreateDialogProps): 
  */
 async function createTarget(packageId: string, inPair: boolean, namespace: string | null | undefined) {
   if (!inPair) {
-    const ns = namespace !== undefined ? namespace : ((await fetchPackages()).find((p) => p.id === packageId)?.namespace ?? null);
+    const ns = namespace !== undefined ? namespace : ((await fetchPackageSummaries()).find((p) => p.id === packageId)?.namespace ?? null);
     return { packageId, namespace: ns };
   }
   const pair = await ensureCustomizationPackage(packageId);
@@ -116,7 +117,7 @@ function ObjectCreate({ open, onOpenChange, packageId, inPair, locale, onCreated
     setError(null);
     setTaken(null);
     setNamespace(undefined);
-    fetchPackages()
+    fetchPackageSummaries()
       .then((list) => {
         if (!cancelled) setNamespace(list.find((p) => p.id === packageId)?.namespace ?? null);
       })

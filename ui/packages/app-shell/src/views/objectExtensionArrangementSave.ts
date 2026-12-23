@@ -47,11 +47,11 @@ import { stripReadDecorations } from '@objectstack/spec/browser-safe';
 import type { CustomArrangementKey, ObjectActionLayout } from '@objectstack/spec/data';
 import { draftReceiptVersion, isDraftVersionConflict, type DraftPin } from './metadata-admin/draftVersionGuard.js';
 import { OBJECT_EXTENSION_TYPE, objectExtensionBodyOf, type ObjectExtensionBody } from './studio-design/customizeOverride.js';
-import type { EnsuredCustomizationPackage, ListedPackageManifest } from './studio-design/packages-io.js';
+import type { EnsuredCustomizationPackage, ListedPackageSummary } from './studio-design/packages-io.js';
 
 /** The doors the write goes through; the defaults are the console's own (`consoleExtensionArrangementDoors`). */
 export interface ExtensionArrangementDoors {
-  readonly listPackages: () => Promise<ReadonlyMap<string, Pick<ListedPackageManifest, 'writable'>>>;
+  readonly listPackages: () => Promise<ReadonlyMap<string, Pick<ListedPackageSummary, 'writable'>>>;
   readonly ensureCustomization: (basePackageId: string) => Promise<Pick<EnsuredCustomizationPackage, 'packageId' | 'writable'>>;
   readonly client: {
     get: (type: string, name: string, options: { packageId?: string }) => Promise<unknown>;

@@ -4,10 +4,11 @@
  * objectui#13029 — a navigation entry's API `dataSource` is read, and its
  * `visible` sees the selected value as `data`, on every navigation surface.
  *
- * The spec (`BaseNavItemSchema.dataSource`, `ElementApiDataSourceSchema` by
- * reference) lets an entry declare `{ provider: 'api', read: { url }, path? }`;
- * only its `visible` reads the bound value, as `data`. The shell builds ONE
- * evaluator for that, `useNavVisibility`, and each surface takes it from there:
+ * The spec (`BaseNavItemSchema.dataSource`, `NavItemApiDataSourceSchema`: the
+ * page element's API binding without `face`) lets an entry declare
+ * `{ provider: 'api', read: { url }, path? }`; its `visible` reads the bound
+ * value as `data`, and an `object` entry's `recordId` as `{data}` (#41604). The
+ * shell builds ONE evaluator for that, `useNavVisibility`, and each surface takes it from there:
  * the sidebar through `useNavMemberGates` (the host below hands the gates to the
  * real `NavigationRenderer` exactly as `UnifiedSidebar` does), the `nav:menu`
  * block and the command palette directly.

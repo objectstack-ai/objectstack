@@ -108,6 +108,7 @@ import type { RenderTemplateInput, RenderTemplateResult } from '@objectstack/spe
 import { sendError, sendOk, sendServerFault } from '@objectstack/types';
 import { logError } from './log.js';
 import { mayReadPendingDrafts, seamOrUndefined, type RestServer } from './rest-server.js';
+import { answerNotReady } from './not-ready-route-answer.js';
 
 /**
  * The capability `POST {base}/email/send` requires. See the module header,
@@ -261,6 +262,7 @@ export function registerEmailEndpoints(this: EmailRouteHost, basePath: string): 
                     throw err;
                 }
             } catch (error: any) {
+                if (answerNotReady(res, error)) return;
                 logError('[REST] Email send unhandled error:', error);
                 res.status(500).json({
                     code: 'EMAIL_SEND_FAILED',
@@ -434,6 +436,7 @@ function registerEmailRenderEndpoint(this: EmailRouteHost, basePath: string): vo
                     ...(resolved.publishVerdict ? { publishVerdict: resolved.publishVerdict } : {}),
                 });
             } catch (error: any) {
+                if (answerNotReady(res, error)) return;
                 sendServerFault(res, 500, 'INTERNAL_ERROR', 'The email template could not be rendered.', error);
             }
         },

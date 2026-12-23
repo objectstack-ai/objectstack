@@ -3101,7 +3101,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       display_title: {
         label: "標題",
-        help: "記錄標題：投射的角色及被授予該角色的使用者（讀取時計算）"
+        help: "記錄標題：權限集及被授予該權限集的使用者（讀取時計算）"
       },
       connection_id: {
         label: "連線 ID"
@@ -3130,8 +3130,8 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         help: "來源屬性值（當來源類型攜帶該值時）"
       },
       role: {
-        label: "角色",
-        help: "投影到該使用者上的角色 / 權益"
+        label: "權限集",
+        help: "群組對應授予該使用者的權限集，按名稱記錄"
       },
       grant_key: {
         label: "授權鍵",

@@ -143,9 +143,15 @@ export function holdsOnlyThroughStoredRow(
     request: { type: string; name: string },
     holder: string,
 ): boolean {
-    const registry = host.engine?.registry as EnabledHolderRegistry | undefined;
-    const artifact = registry?.getArtifactItem?.(request.type, request.name, holder);
-    return !(isCodeArtifactBody(artifact) && (artifact as { _packageId?: unknown })._packageId === holder);
+    return !shipsInCode(host.engine?.registry as EnabledHolderRegistry | undefined, request.type, request.name, holder);
+}
+
+/** Whether `packageId` ships a code artifact of `(type, name)`, any member of it, as `registry` holds it. */
+export function shipsInCode(
+    registry: Pick<EnabledHolderRegistry, 'getArtifactItem'> | undefined, type: string, name: string, packageId: string,
+): boolean {
+    const artifact = registry?.getArtifactItem?.(type, name, packageId);
+    return isCodeArtifactBody(artifact) && (artifact as { _packageId?: unknown })._packageId === packageId;
 }
 
 /**

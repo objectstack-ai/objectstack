@@ -79,7 +79,7 @@ import { useObjectActions } from '../hooks/useObjectActions.js';
 import { useObjectTranslation, useObjectLabel } from '@object-ui/i18n';
 import { usePermissions } from '@object-ui/permissions';
 import { useAuth, useWorkspaceAdminStatus } from '@object-ui/auth';
-import { ActionProvider, useActionTextLocalizer, RelatedRecordActionsProvider, notifyDataChanged, usePredicateScope, useSpecUiRenderSchemas } from '@object-ui/react';
+import { ActionProvider, useActionTextLocalizer, RelatedRecordActionsProvider, notifyDataChanged, usePredicateScope, useSpecUiRenderSchemasWhen } from '@object-ui/react';
 import { toast } from 'sonner';
 import { useConsoleActionRuntime } from '../hooks/useConsoleActionRuntime.js';
 import {
@@ -128,11 +128,13 @@ import {
     personalViewEntry,
     personalViewPanelFilters,
     usePersonalViews,
+    type PersonalViewListState,
 } from './personalViews.js';
+import { useSavedListState } from './listToolbarFilterFold.js';
 import { PersonalViewNameDialog } from './PersonalViewNameDialog.js';
 import { ChangeOwnerDialog } from './ChangeOwnerDialog.js';
 import { changeOwnerEligibleRows, changeOwnerObjectOffer, useListChangeOwnerOffered } from './changeOwner.js';
-import { parseListStateParams } from './userFilterUrlState.js';
+import { listUrlNeedsSchemas, parseListStateParams } from './userFilterUrlState.js';
 import { FILTER_FOLD_REFUSAL_KEYS } from './viewFilterFold.js';
 import { kanbanDraftToSave } from './objectViewOptions.js';
 import { loadCapabilityAudience } from './capabilityAudience.js';
@@ -855,18 +857,22 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
     // objectstack#25992 slice 8: the list's toolbar state in the URL (seed, write-back,
     // "Reset view") moved to `./objectViewListUrlState.ts`.
     // The spec schemas the list state a URL carries is judged by, loaded on
-    // demand (#40029): a cold first visit suspends until they have loaded.
-    const listUrlSchemas = useSpecUiRenderSchemas();
+    // demand (#40029). Only a list that has a piece to judge waits for them: an
+    // address with a filter, sort or grouping, or a draft that holds a grouping
+    // (objectstack#42813).
+    const listUrlSchemas = useSpecUiRenderSchemasWhen(
+        listUrlNeedsSchemas(searchParams) || listDraft.draft.grouping !== undefined,
+    );
     const {
         listIdentityKey,
         listSeedRef,
         ownListParamsRef,
-        writeListUrlState,
+        writeListUrlState: writeUrlState,
         handleListPersonalizationChange,
         listDraftParts,
         handleResetView,
         clearSourceListState,
-        readPanelFilters,
+        readPanelFilters: readReportedPanelFilters,
         listPage,
     } = useObjectViewListUrlState({
         listUrlSchemas,
@@ -880,6 +886,31 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
         searchParams,
         setSearchParams,
     });
+    // objectstack#43728 — the toolbar's quick filters and a removed grouping,
+    // which the address does not say, and the panel of THIS opening of the list.
+    const {
+        handleToolbarFiltersChange,
+        writeListUrlState,
+        readToolbarFilters,
+        readGrouping,
+        readPanelFilters,
+    } = useSavedListState({ listIdentityKey, listSeedRef, writeUrl: writeUrlState, readReportedPanelFilters });
+    /**
+     * The list state every save of this list keeps, read in ONE place: Save to
+     * this view, Update view under the design mode, Save as my view and the
+     * switcher's create card. Each adds the layout parts that are its own.
+     */
+    const readSavedListState = (): Pick<PersonalViewListState, 'url' | 'toolbarFilters' | 'panelFilters' | 'summaries'> => {
+        const carried = parseListStateParams(searchParams, acceptListField, listUrlSchemas);
+        return {
+            // The panel's group is the one the list shows (an emptied panel
+            // included), not the address's copy of it.
+            url: { ...carried, filters: readPanelFilters(), grouping: readGrouping(carried.grouping) },
+            toolbarFilters: readToolbarFilters(),
+            panelFilters: viewPanelFilters,
+            summaries: listDraft.draft.summaries,
+        };
+    };
     // objectstack#35955 — Discard and Save at the condition row's end (the
     // 「Personalized」 marker of objectstack#28950 before them): drawn only while
     // the reader's list holds a draft, and the one way back to the view.
@@ -896,12 +927,8 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
     const handleSaveToPersonalView = async () => {
         if (!activeView || !activeIsPersonal) return;
         const built = buildPersonalViewConfig(objectDef.name, activeView, {
-            // The panel's group is the one the list shows (an emptied panel
-            // included), not the address's copy of it.
-            url: { ...parseListStateParams(searchParams, acceptListField, listUrlSchemas), filters: readPanelFilters() },
+            ...readSavedListState(),
             preference: draftPreferenceOf(activeView.id),
-            panelFilters: viewPanelFilters,
-            summaries: listDraft.draft.summaries,
             display: draftDisplay,
         });
         if (!built.ok) {
@@ -1020,10 +1047,8 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
         if (!activeView || !sharedViewStaging.stageable) return;
         const pref = draftPreferenceOf(activeView.id);
         const laid = layListStateOverView(activeView, {
-            url: { ...parseListStateParams(searchParams, acceptListField, listUrlSchemas), filters: readPanelFilters() },
+            ...readSavedListState(),
             preference: pref ? { ...pref, rowHeight: undefined } : undefined,
-            panelFilters: viewPanelFilters,
-            summaries: listDraft.draft.summaries,
             display: draftDisplay,
         });
         if (!laid.ok) {
@@ -1132,10 +1157,8 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
             activeView,
             { type: listDraft.draft.viewType ?? String((activeView as any).type ?? 'grid') },
             {
-                url: { ...parseListStateParams(searchParams, acceptListField, listUrlSchemas), filters: readPanelFilters() },
+                ...readSavedListState(),
                 preference: draftPreferenceOf(activeView.id),
-                panelFilters: viewPanelFilters,
-                summaries: listDraft.draft.summaries,
                 ...(Object.keys(saveAsDisplay).length > 0 ? { display: saveAsDisplay } : {}),
             },
         );
@@ -1295,10 +1318,8 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
         create: {
             activeView,
             readListState: () => ({
-                url: { ...parseListStateParams(searchParams, acceptListField, listUrlSchemas), filters: readPanelFilters() },
+                ...readSavedListState(),
                 preference: draftPreferenceOf(activeView?.id),
-                panelFilters: viewPanelFilters,
-                summaries: listDraft.draft.summaries,
             }),
             savePersonal: personalViews.save,
             openPersonal: openPersonalView,
@@ -1447,6 +1468,7 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
             : null,
         conditionRowEnd: draftActions,
         handleListPersonalizationChange,
+        handleToolbarFiltersChange,
         urlFilters,
         initialUfSelections,
         handleUserFilterSelectionsChange,

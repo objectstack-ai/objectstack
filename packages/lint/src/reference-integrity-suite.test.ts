@@ -41,6 +41,10 @@ describe('reference-integrity suite — membership', () => {
       // warnings on the same objects' tabs and groups.
       'validateExtensionPlacement',
       'validateActionNameRefs',
+      // [#41401] The same rule id on a `row-table` row action, resolved against
+      // the object it names. Its own member because it reads objects alone, so
+      // it can also judge a page save.
+      'validateRowTableActionRefs',
       // [#17319] The same action name, one question on: the name-ref member
       // above asks whether the selection bar's name resolves to an action; this
       // one asks whether the wiring it resolves through matches the dispatch

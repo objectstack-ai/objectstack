@@ -313,11 +313,20 @@ export function slotKeyedRunStore(store: SuspendedRunStore, flowSlots: () => Flo
             const slot = flowSlots().slot(key);
             const cut = key.lastIndexOf('/');
             const flowName = slot?.name ?? (cut >= 0 ? key.slice(cut + 1) : key);
-            const packageId = flowPackage || (slot ? slot.packageId ?? undefined : cut >= 0 ? key.slice(0, cut) : undefined);
+            // [#42773] A package's own stored flow is armed in the package-less slot while it is alone. Its run
+            // names that package, as the boot backfill would bind it: else, once a second package saves a flow
+            // of the name, the run names neither after a restart and resumes on no flow.
+            const packageId = flowPackage
+                || (slot ? slot.packageId ?? flowSlots().soleHolder(slot.name) : cut >= 0 ? key.slice(0, cut) : undefined);
             return { flowName, ...(packageId ? { flowPackage: packageId } : {}) };
         },
-        key: (flowName, flowPackage) => {
-            if (!flowPackage) return flowSlots().isShared(flowName) ? unfiledFlowKey(flowName) : flowName;
+        key: (flowName, flowPackage, flowChecksum) => {
+            if (!flowPackage) {
+                if (!flowSlots().isShared(flowName)) return flowName;
+                // [#42773] A run an older version stored with no package. The body it ran says whose it is, when
+                // exactly one of the flows is that body; else it is no flow's, never picked.
+                return (flowChecksum && flowSlots().keyOfBody(flowName, flowChecksum)) || unfiledFlowKey(flowName);
+            }
             const key = flowSlots().keyOf(flowName, flowPackage);
             if (key !== undefined) return key;
             // A row the boot backfill bound to the name's one durable holder

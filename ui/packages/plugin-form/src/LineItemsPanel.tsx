@@ -31,12 +31,13 @@ import type { GridFieldMetadata } from '@object-ui/types';
 import { createSafeTranslation, useLocalization } from '@object-ui/i18n';
 import { useSchemaContext, useRecordContext, useFilterScope, useResolvedFilter, useDataInvalidation, usePrintPage, usePredicateScope, NonGridRowCeilingNote } from '@object-ui/react';
 import { usePermissions } from '@object-ui/permissions';
-import { buildMasterDetailEditBatch, sumRows } from './masterDetailTx';
+import { buildMasterDetailEditBatch, editBatchParentIndex, sumRows } from './masterDetailTx';
+import { masterDetailBaseRecords } from './masterDetailVersions';
+import { useOccSave } from './occSave';
 import { applyColumnPermissions } from './fieldWriteGate';
 import { hydrateColumns, lockColumnsByParentHandLock, parentHandLockHolds } from './deriveMasterDetail';
 import { currencyFieldDefsOf, parentCurrencyFieldsOf, followedColumnCurrencies } from './parentCurrencyColumns';
 import {
-  runBatchTransaction,
   mergeFilterNodes,
   filterRefusalSubject,
   toFilterNodeSafely,
@@ -243,6 +244,11 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
   // here as evidence that they did not; objectui#9333 repaired the declaration
   // and discharged the evidence.
   const parentId = schema.parentId || schema.recordId || record?.recordId;
+  // The record context is this panel's parent: the record page the panel sits on.
+  const recordIsParent = record?.recordId != null
+    && String(record.recordId) === String(parentId)
+    && record.objectName === parentObject;
+  const { saveBatchWithOcc, conflictDialog } = useOccSave();
 
   const [rows, setRows] = useState<Record<string, any>[]>([]);
   const [original, setOriginal] = useState<Record<string, any>[]>([]);
@@ -709,10 +715,12 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
         );
       }
       const canRollup = !!(parentObject && schema.totalField && schema.amountField);
+      // With no parent object / rollup to write, the batch carries no parent
+      // operation at all.
       const parentPatch = canRollup
         ? { [schema.totalField!]: sumRows(rows, schema.amountField!) }
-        : {};
-      let ops = buildMasterDetailEditBatch(parentObject ?? '', parentId, parentPatch, [
+        : null;
+      const ops = buildMasterDetailEditBatch(parentObject ?? '', parentId, parentPatch, [
         {
           childObject: schema.childObject,
           relationshipField: schema.relationshipField,
@@ -722,18 +730,34 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
           childSchema,
         },
       ]);
-      // With no parent object / rollup to write, there is nothing to update on
-      // the parent — drop op 0. Safe: edit-batch children carry the parentId
-      // directly (no $ref), so slicing off the parent op shifts no references.
-      if (!canRollup) ops = ops.slice(1);
-      if (ops.length) await runBatchTransaction(dataSource, ops);
+      if (ops.length) {
+        // objectstack#43203 — every line update and delete carries the version
+        // of the row as this panel read it, or the one its own last save
+        // returned, so a stale save is refused whole (409 CONCURRENT_UPDATE)
+        // and the conflict dialog decides. The parent's total carries the
+        // version of the record the page read; a panel whose parent is not the
+        // page's record has read no parent, and that one write stays unguarded.
+        const outcome = await saveBatchWithOcc({
+          dataSource,
+          operations: ops,
+          baseRecords: masterDetailBaseRecords(
+            ops,
+            canRollup ? editBatchParentIndex(ops, parentObject!, parentId) : -1,
+            recordIsParent ? record?.data : undefined,
+            [{ childObject: schema.childObject, original }],
+          ),
+        });
+        // "Keep editing": nothing was written, so the lines stay as edited and
+        // the reload that would replace them does not run.
+        if (outcome.status === 'cancelled') return;
+      }
       if (parentStillShown()) await latestLoadRef.current.load('save');
     } catch (e: any) {
       if (parentStillShown()) setError(panelError(e, 'save'));
     } finally {
       setSaving(false);
     }
-  }, [dataSource, parentId, heldForAnotherParent, rows, original, schema, parentObject, childSchema]);
+  }, [dataSource, parentId, heldForAnotherParent, rows, original, schema, parentObject, childSchema, recordIsParent, record?.data, saveBatchWithOcc]);
 
   // objectui#12082 — adding and removing a line are rows of the
   // affordance-to-grant map (`resolveAffordance` in `@object-ui/core`), asked
@@ -790,9 +814,6 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
   // `uiReadonlyWhen` / `uiReadonly: true` judges its cell instead. Declared
   // writes are untouched: nothing on the server reads either key.
   const predicateScope = usePredicateScope();
-  const recordIsParent = record?.recordId != null
-    && String(record.recordId) === String(parentId)
-    && record.objectName === parentObject;
   const parentSchema = recordIsParent
     ? (record?.objectSchema as { uiReadonlyWhen?: unknown; fields?: unknown } | undefined)
     : undefined;
@@ -987,6 +1008,7 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
           </>
         )}
       </CardContent>
+      {conflictDialog}
     </Card>
   );
 };

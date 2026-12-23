@@ -9,7 +9,9 @@
  *  - The four editor tabs are Setup's (objectstack#41280, U4): one editor, not
  *    a second implementation. Studio narrows only what it offers: 「添加对象」
  *    lists the package's closure (the publish gate's own rule, through
- *    `usePackageObjectClosure`), and 应用可见 lists the package's own apps.
+ *    `usePackageObjectClosure`) grouped as this package, its dependencies,
+ *    then the platform and other objects, and 应用可见 lists the package's
+ *    own apps.
  *  - 「建议给全体成员」 sits above the object permissions: the set's `isDefault`
  *    (ADR-0090 D5), an install-time suggestion an administrator accepts in
  *    Setup. It cannot be turned on while the set holds a bit the `everyone`
@@ -58,12 +60,15 @@ import { useMetadataType } from '../../../providers/MetadataProvider.js';
 import { useMetadataClient } from '../../metadata-admin/useMetadata.js';
 import type { DraftPin } from '../../metadata-admin/draftVersionGuard.js';
 import { usePackageObjectClosure } from '../../metadata-admin/inspectors/objectPickerClosure.js';
+import { hasPlatformObjectPrefix } from '@objectstack/spec/browser-safe';
+import type { PackageObjectClosure } from '../../metadata-admin/inspectors/objectPickerClosure.js';
 import {
   AppVisibilityTab,
   ObjectPermissionsTab,
   RecordRulesTab,
   SystemFunctionsTab,
   type CapabilityRow,
+  type ObjectPickGroup,
 } from '../../setup/permission-sets/PermissionSetEditorTabs.js';
 import { usePermissionSetsCopy } from '../../setup/permission-sets/permissionSetsCopy.js';
 import { definitionsDiffer, isHighPrivilege, type SetDefinition } from '../../setup/permission-sets/permissionSetsModel.js';
@@ -79,7 +84,7 @@ import {
   studioAccessSetsPath,
   type StudioAccessSetTab,
 } from './studioAccessAddress.js';
-import { useStudioAccessCopy } from './studioAccessCopy.js';
+import { useStudioAccessCopy, type StudioAccessC } from './studioAccessCopy.js';
 import {
   accessDescriptionOf,
   accessLabelOf,
@@ -108,6 +113,64 @@ type Loaded =
   | { kind: 'unreadable' }
   | { kind: 'failed'; reason: string };
 
+/** An object row as the closure reads it: its name, `isSystem` and `_packageId` as served. */
+type ServedObject = { name: string; isSystem: boolean; packageId?: string };
+
+function servedObjectsOf(items: unknown): ServedObject[] {
+  const out: ServedObject[] = [];
+  for (const o of Array.isArray(items) ? items : []) {
+    if (!o || typeof o.name !== 'string') continue;
+    out.push({
+      name: o.name,
+      isSystem: o.isSystem === true,
+      ...(typeof o._packageId === 'string' && o._packageId ? { packageId: o._packageId } : {}),
+    });
+  }
+  return out;
+}
+
+/**
+ * The groups 「添加对象」 lists the closure in (objectstack#42691), in this
+ * order: the package's own objects, its dependencies' (transitively), then the
+ * platform's and every other object the closure admits (system objects and
+ * objects no package owns), which stay pickable. Whether an owner is a
+ * dependency is asked of the closure itself, as a plain object of that owner,
+ * so the dependency walk is not restated here. An owner spelled with a
+ * platform prefix is no package (the registry's overlay rows carry one).
+ */
+function objectGroupsOf(
+  packageId: string,
+  objects: readonly ServedObject[],
+  closure: PackageObjectClosure,
+  c: StudioAccessC,
+): (name: string) => ObjectPickGroup {
+  const own: ObjectPickGroup = { rank: 0, label: c('obj.groupPackage') };
+  const dependency: ObjectPickGroup = { rank: 1, label: c('obj.groupDependencies') };
+  const platform: ObjectPickGroup = { rank: 2, label: c('obj.groupPlatform') };
+  const owners = new Map<string, string>();
+  const system = new Set<string>();
+  for (const o of objects) {
+    if (o.isSystem || hasPlatformObjectPrefix(o.name)) system.add(o.name);
+    if (o.packageId) owners.set(o.name, o.packageId);
+  }
+  const dependsOn = new Map<string, boolean>();
+  const isDependency = (owner: string): boolean => {
+    if (owner === packageId || hasPlatformObjectPrefix(owner)) return false;
+    let known = dependsOn.get(owner);
+    if (known === undefined) {
+      known = closure.admittedNames([{ name: owner, isSystem: false, packageId: owner }]).has(owner);
+      dependsOn.set(owner, known);
+    }
+    return known;
+  };
+  return (name) => {
+    const owner = owners.get(name);
+    if (owner === packageId) return own;
+    if (system.has(name) || !owner) return platform;
+    return isDependency(owner) ? dependency : platform;
+  };
+}
+
 export interface StudioAccessSetPageProps {
   packageId: string;
   name: string;
@@ -133,8 +196,11 @@ export function StudioAccessSetPage({
   const { pathname } = useLocation();
   const [searchParams] = useSearchParams();
   const tab = studioAccessSetTabOf(searchParams);
-  const { label: objectLabel, objects } = useObjectLabels();
+  const { label: objectLabel } = useObjectLabels();
   const { items: appItems } = useMetadataType('app');
+  // The served object rows: `useObjectLabels` keeps only name and label, and the closure reads
+  // `_packageId` / `isSystem` (objectstack#42691: read off the labels, every object was unpackaged).
+  const { items: objectItems } = useMetadataType('object');
   const closure = usePackageObjectClosure(packageId);
 
   const [loaded, setLoaded] = React.useState<Loaded>({ kind: 'loading' });
@@ -248,18 +314,9 @@ export function StudioAccessSetPage({
       .filter((a) => a && typeof a.name === 'string' && a._packageId === packageId)
       .map((a) => a.name as string),
   );
-  const admitted = closure
-    ? closure.admittedNames(
-        objects.map((o) => {
-          const served = o as { name: string; isSystem?: unknown; _packageId?: unknown };
-          return {
-            name: o.name,
-            isSystem: served.isSystem === true,
-            ...(typeof served._packageId === 'string' ? { packageId: served._packageId } : {}),
-          };
-        }),
-      )
-    : null;
+  const servedObjects = servedObjectsOf(objectItems);
+  const admitted = closure ? closure.admittedNames(servedObjects) : null;
+  const groupObject = closure ? objectGroupsOf(packageId, servedObjects, closure, c) : undefined;
 
   const capabilities: CapabilityRow[] = data.capabilities.map((cap) => {
     const owner = typeof cap._packageId === 'string' && cap._packageId ? cap._packageId : null;
@@ -390,7 +447,8 @@ export function StudioAccessSetPage({
               definition={current}
               onChange={onChange}
               offerObject={admitted ? (o) => admitted.has(o) : undefined}
-              addObjectHint={c('obj.addHint')}
+              groupObject={groupObject}
+              addObjectHint={closure ? c('obj.addHint') : undefined}
             />
           </>
         )}

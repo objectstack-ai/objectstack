@@ -100,6 +100,17 @@ export interface EditorTabProps {
 
 const SELECT_CLASS = 'h-8 rounded-md border border-input bg-background px-1.5 text-xs disabled:opacity-70';
 
+/**
+ * The Objects table in a box too narrow for its twelve columns at their full
+ * padding (objectstack#43387): the inner columns move closer and a heading may
+ * wrap between words, so the last column, Fields, is not cut off. It reads the
+ * box and not the window: menus and panels beside the table take room from it.
+ * Only this table's own cells (`>`), not the field list inside an expanded row.
+ * `break-keep`: Chinese wraps between words too, never one character to a line.
+ */
+const NARROW_OBJECTS_TABLE =
+  '@max-7xl:[&>*>tr>*]:px-1.5 @max-7xl:[&>*>tr>*:first-child]:ps-4 @max-7xl:[&>*>tr>*:last-child]:pe-4 @max-7xl:[&>thead>tr>th]:whitespace-normal [&>thead>tr>th]:break-keep';
+
 /** The fields of one object, by name, from the object registry. */
 function useObjectFields(object: string): Array<{ name: string; label: string }> {
   const { items } = useMetadataType('object');
@@ -291,16 +302,44 @@ function FieldRows({
 
 /**
  * objectstack#41283 — what Studio's Access group narrows on the shared editor:
- * the objects 「添加对象」 offers (the package's closure), the apps 应用可见
- * lists (the package's own), and the line under 「添加对象」. Setup passes none.
+ * the objects 「添加对象」 offers (the package's closure) and the groups it
+ * lists them in, the apps 应用可见 lists (the package's own), and the line
+ * under 「添加对象」. Setup passes none.
  */
 export interface EditorTabNarrowing {
   /** Whether 「添加对象」 offers this object; absent: every object. */
   offerObject?: (name: string) => boolean;
   /** Said beside 「添加对象」. */
   addObjectHint?: string;
+  /**
+   * Which group 「添加对象」 lists this object under: groups by ascending
+   * `rank`, each an optgroup titled `label`, objects in served order inside
+   * one. Absent: one flat list, as before.
+   */
+  groupObject?: (name: string) => ObjectPickGroup;
   /** Whether 应用可见 lists this app (one the set already names is always listed); absent: every app. */
   offerApp?: (name: string) => boolean;
+}
+
+/** One optgroup of 「添加对象」: where it sorts, and its title. */
+export interface ObjectPickGroup {
+  rank: number;
+  label: string;
+}
+
+/** `candidates` as optgroups: ascending rank, served order kept inside a group, empty groups absent. */
+function groupedCandidates<T extends { name: string }>(
+  candidates: readonly T[],
+  groupObject: (name: string) => ObjectPickGroup,
+): Array<{ group: ObjectPickGroup; members: T[] }> {
+  const groups = new Map<number, { group: ObjectPickGroup; members: T[] }>();
+  for (const o of candidates) {
+    const group = groupObject(o.name);
+    const entry = groups.get(group.rank) ?? { group, members: [] };
+    entry.members.push(o);
+    groups.set(group.rank, entry);
+  }
+  return [...groups.values()].sort((a, b) => a.group.rank - b.group.rank);
 }
 
 export function ObjectPermissionsTab({
@@ -308,10 +347,11 @@ export function ObjectPermissionsTab({
   onChange,
   offerObject,
   addObjectHint,
+  groupObject,
   adjust,
   enforcedScopesOnly = false,
 }: EditorTabProps &
-  Pick<EditorTabNarrowing, 'offerObject' | 'addObjectHint'> & {
+  Pick<EditorTabNarrowing, 'offerObject' | 'addObjectHint' | 'groupObject'> & {
     /**
      * objectstack#42658 — offer only the record depths this deployment
      * enforces, plus the one a cell already holds. Setup passes it: its save
@@ -361,8 +401,8 @@ export function ObjectPermissionsTab({
       {rows.length === 0 ? (
         <p className="py-2 text-sm text-muted-foreground">{c('obj.empty')}</p>
       ) : (
-        <div className="overflow-x-auto rounded-md border">
-          <Table className="text-xs">
+        <div className="@container overflow-x-auto rounded-md border">
+          <Table className={cn('text-xs', NARROW_OBJECTS_TABLE)}>
             <TableHeader>
               <TableRow>
                 <TableHead className="min-w-[8rem]">{c('obj.object')}</TableHead>
@@ -439,12 +479,12 @@ export function ObjectPermissionsTab({
                         ) : (
                           <button
                             type="button"
-                            className="inline-flex items-center gap-0.5 whitespace-nowrap text-primary hover:underline"
+                            className="inline-flex items-center gap-0.5 break-keep text-start text-primary hover:underline"
                             onClick={() => setOpen(expanded ? null : object)}
                             aria-expanded={expanded}
                             data-testid="permission-set-fields-toggle"
                           >
-                            {expanded ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
+                            {expanded ? <ChevronDown className="h-3 w-3 shrink-0" /> : <ChevronRight className="h-3 w-3 shrink-0" />}
                             {restricted > 0 ? c('obj.fieldsRestricted', { n: restricted }) : c('obj.fieldsAll')}
                           </button>
                         )}
@@ -524,11 +564,21 @@ export function ObjectPermissionsTab({
             data-testid="permission-set-object-pick"
           >
             <option value="">{c('obj.addPick')}</option>
-            {candidates.map((o) => (
-              <option key={o.name} value={o.name}>
-                {o.label}
-              </option>
-            ))}
+            {groupObject
+              ? groupedCandidates(candidates, groupObject).map(({ group, members }) => (
+                  <optgroup key={group.rank} label={group.label} data-testid="permission-set-object-pick-group">
+                    {members.map((o) => (
+                      <option key={o.name} value={o.name}>
+                        {o.label}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))
+              : candidates.map((o) => (
+                  <option key={o.name} value={o.name}>
+                    {o.label}
+                  </option>
+                ))}
           </select>
         ) : (
           <div className="flex flex-wrap items-center gap-2">

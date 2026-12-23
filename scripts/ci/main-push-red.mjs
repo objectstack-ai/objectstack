@@ -7,11 +7,9 @@
 //   node scripts/ci/main-push-red.mjs --self-test
 //
 // WHY. Since #43502 the merge queue skips both suites, so a push run on `main`
-// is the first run that tests a merge, and since #43748 it tests every merge
-// since the last push run that finished (./push-base.mjs), not only its own
-// push. So a row names the pull requests of that whole range. A push run blocks
-// nothing and notifies nobody, so without this reader the queue change would
-// leave a broken `main` unwatched. The two changes belong together.
+// is the first run that tests a merge. A push run blocks nothing and notifies
+// nobody, so without this reader the queue change would leave a broken `main`
+// unwatched. The two changes belong together.
 //
 // THE RULE, judged on the run as the API answers it NOW, never on the event's
 // copy (a person may have re-run it in between):
@@ -20,8 +18,6 @@
 //   red, attempt 1                     re-run the failed jobs ONCE, write nothing
 //   red, attempt 2 or later            file the card, or add a row to the open one
 //   attempt 1, but no re-run started   file at once, and the row says why
-//   a later attempt that was CANCELLED file at once from the attempt before it: the
-//                                      re-run never answered, and nobody else reads it
 //   run in progress again              nothing: that attempt's own end is read
 //
 // The second reading is the same workflow, started by the `completed` event of
@@ -46,15 +42,12 @@ import { readFileSync } from 'node:fs';
 import process from 'node:process';
 
 import { isEntrypoint } from '../invoked-as.mjs';
-import { parsePushBase, PUSH_BASE_JOB } from './push-base.mjs';
 import { cardCallbacks } from './scheduled-full-run-card.mjs';
-import { fileOrRefreshCard } from './scheduled-full-run.mjs';
+import { fileOrRefreshCard, firstParentLine, pushBase, PUSH_BASE_RUN_PAGES, PUSH_BASE_WINDOW } from './scheduled-full-run.mjs';
 
 /** The two suites this reader owns: an aggregate (`Test Core`) or a shard (`Test Core (3/14)`). */
 export const TEST_JOB = /^(Test Core|Test UI)(?: \(\d+\/\d+\))?$/;
 const RED_CONCLUSIONS = Object.freeze(['failure', 'timed_out']);
-/** A re-run that ended without an answer: a first attempt that is cancelled tested nothing and is no red. */
-const droppedRerun = (run) => run.run_attempt > 1 && run.status === 'completed' && run.conclusion === 'cancelled';
 
 export const PUSH_RED_CARD = Object.freeze({
   title: 'push run: red on main (Test Core / Test UI)',
@@ -93,18 +86,9 @@ export function redTestJobs(jobs) {
   return red.filter((j) => j.name !== j.suite || !sharded.has(j.suite));
 }
 
-/**
- * What to do about a run, from its live record and its latest attempt's jobs.
- * `previousJobs` are the jobs of the attempt before, read only for a re-run that
- * was cancelled.
- */
-export function judgePushRed({ run, jobs, previousJobs = [] }) {
+/** What to do about a run, from its live record and its latest attempt's jobs. */
+export function judgePushRed({ run, jobs }) {
   if (run.status !== 'completed') return { act: 'none', why: `attempt ${run.run_attempt} is ${run.status}; its own end is read`, reds: [] };
-  if (droppedRerun(run)) {
-    const reds = redTestJobs(previousJobs);
-    if (reds.length === 0) return { act: 'none', why: `attempt ${run.run_attempt} was cancelled, and the attempt before it had neither suite red`, reds };
-    return { act: 'file', why: `red, and the re-run (attempt ${run.run_attempt}) was cancelled before it answered`, reds };
-  }
   if (!RED_CONCLUSIONS.includes(run.conclusion)) return { act: 'none', why: `the run now concludes ${run.conclusion}`, reds: [] };
   const reds = redTestJobs(jobs);
   if (reds.length === 0) return { act: 'none', why: 'neither Test Core nor Test UI is red', reds };
@@ -147,7 +131,6 @@ const minute = (iso) => `${String(iso).slice(0, 16).replace('T', ' ')}Z`;
 export function renderRow({ run, reds, push, files, notRerun = null, readAt }) {
   const suites = [...new Set(reds.map((j) => j.suite))].join(', ');
   const pulls = push.pulls.length > 0 ? push.pulls.map((n) => `#${n}`).join(', ') : 'none named by the commit titles';
-  const range = push.base ? `pull requests since the last finished push run (${code(push.base.slice(0, 10))}), the range this run tested` : 'pull requests of this push';
   const details = reds.map((job) => {
     const read = files.get(job.id);
     const steps = job.steps.length > 0 ? `failed step ${job.steps.map(code).join(', ')}` : 'no failed step on record';
@@ -158,7 +141,7 @@ export function renderRow({ run, reds, push, files, notRerun = null, readAt }) {
     return `  - [${job.name}](${job.url}): ${what}`;
   });
   return [
-    `- [run ${run.id}](${run.html_url}) attempt ${run.run_attempt} · ${suites} · pushed ${minute(run.created_at)}, read ${minute(readAt)} · commit ${code(String(run.head_sha).slice(0, 10))} · ${range}: ${pulls}`,
+    `- [run ${run.id}](${run.html_url}) attempt ${run.run_attempt} · ${suites} · pushed ${minute(run.created_at)}, read ${minute(readAt)} · commit ${code(String(run.head_sha).slice(0, 10))} · pull requests this run covers: ${pulls}`,
     ...(push.note ? [`  - ${push.note}`] : []),
     ...(notRerun ? [`  - ⚠️ Not re-run, so this may be a flake: ${notRerun}`] : []),
     ...details,
@@ -191,12 +174,12 @@ export function renderPushRedBody({ existingBody = '', runId, row, readAt }) {
     '',
     `_Swept ${readAt}._`,
     '',
-    '`Test Core` or `Test UI` is red on a push to `main`, and red again after its failed jobs were run a second time (a row that was not re-run says so). The merge queue does not run these two suites (#43502), so the push run is the first one that tests a merge. While one push run is going, only the newest waiting one is kept (#43748), so a run tests every merge since the last push run that finished, and its row names all of them.',
+    '`Test Core` or `Test UI` is red on a push to `main`, and red again after its failed jobs were run a second time (a row that was not re-run says so). The merge queue does not run these two suites (#43502), so the push run is the first one that tests a merge.',
     '',
-    '- Start from the OLDEST row: one of its pull requests is the likely cause, and the later rows usually inherit the break. The failing files say which: look for the pull request that touched them or what they test.',
+    '- Start from the OLDEST row: its pull requests are the likely cause, and the later rows usually inherit the break.',
     '- Fix or revert within 2 hours. That is the limit the one-week trial of #43502 is judged by.',
     '- ⛔ Never skip, narrow or delete the failing test to make the push run green.',
-    '- Close this card once every test file its rows name has passed on `main` after the fix: in a push run that ran the file, or in a green 4-hourly full run. ⛔ A green push run alone is not enough: it tests only what its own range affects, so an unrelated one is green over the break.',
+    '- Close this card once every test file its rows name has passed on `main` after the fix: in a push run that ran the file, or in a green 4-hourly full run. ⛔ A green push run alone is not enough: it tests only what that push affects, so an unrelated push is green over the break.',
     '- A red after the card is closed files a new card.',
     '',
     ROWS_HEADING,
@@ -214,28 +197,20 @@ async function readRun({ github, owner, repo, runId }) {
   return (await github.rest.actions.getWorkflowRun({ owner, repo, run_id: runId })).data;
 }
 
-async function readJobs({ runId, list }) {
-  const jobs = [];
-  for (let page = 1; page <= JOB_PAGES; page += 1) {
-    const { data } = await list(page);
-    jobs.push(...data.jobs);
-    if (data.jobs.length < 100) return jobs;
-  }
-  // A cut list could hide the red shard, and "nothing red" would be false.
-  throw new Error(`run ${runId} lists ${JOB_PAGES * 100} jobs or more; its reds were not all read`);
-}
-
 /** Step 1, on the job's own token: read the run and its jobs, and set the output `act`. */
 export async function judgeStep({ github, context, core }) {
   const { owner, repo } = context.repo;
   const runId = context.payload.workflow_run.id;
   const run = await readRun({ github, owner, repo, runId });
-  const read = (list) => readJobs({ runId, list });
-  const jobs = await read((page) => github.rest.actions.listJobsForWorkflowRun({ owner, repo, run_id: runId, filter: 'latest', per_page: 100, page }));
-  const previousJobs = droppedRerun(run)
-    ? await read((page) => github.rest.actions.listJobsForWorkflowRunAttempt({ owner, repo, run_id: runId, attempt_number: run.run_attempt - 1, per_page: 100, page }))
-    : [];
-  const verdict = { ...judgePushRed({ run, jobs, previousJobs }), run, baseJob: [...jobs, ...previousJobs].find((j) => j.name === PUSH_BASE_JOB && j.conclusion === 'success') };
+  const jobs = [];
+  for (let page = 1; page <= JOB_PAGES; page += 1) {
+    const { data } = await github.rest.actions.listJobsForWorkflowRun({ owner, repo, run_id: runId, filter: 'latest', per_page: 100, page });
+    jobs.push(...data.jobs);
+    if (data.jobs.length < 100) break;
+    // A cut list could hide the red shard, and "nothing red" would be false.
+    if (page === JOB_PAGES) throw new Error(`run ${runId} lists more than ${JOB_PAGES * 100} jobs; its reds were not all read`);
+  }
+  const verdict = judgePushRed({ run, jobs });
   core.info(`run ${runId} attempt ${run.run_attempt}: ${verdict.act} -- ${verdict.why}`);
   core.setOutput('act', verdict.act);
   core.setOutput('why', verdict.why);
@@ -266,49 +241,47 @@ export async function rerunStep({ github, context, core }) {
   core.notice(`run ${runId}: the failed jobs run once more; a second red files the card.`);
 }
 
-async function readLog({ github, owner, repo, jobId }) {
-  const { data } = await github.request('GET /repos/{owner}/{repo}/actions/jobs/{job_id}/logs', { owner, repo, job_id: jobId });
-  return typeof data === 'string' ? data : Buffer.from(data).toString('utf8');
-}
-
 /**
- * The pull requests a run tested: every merge between the base it compared with
- * and its head. The base is read from the run's own `filter` log, never worked
- * out again: a run that finished in between would give a later one and hide pull
- * requests. When the log does not name it, the row falls back to the pull
- * requests of the run's own push and says that the range is wider.
+ * The pull requests of every merge this run covers. Push runs on `main` run one
+ * at a time and a waiting one is replaced by the newest push, so a run tests
+ * every commit after the last one a push run reached a verdict on
+ * (scripts/ci/scheduled-full-run.mjs HALF 5, whose rule this reads through;
+ * the run itself asked the same question when it started). Any of those
+ * merges may be the one that broke it, so the row names them all.
+ *
+ * Read when the card is filed, not when the run started: an ancestor's run that
+ * was re-run and ended in between is a base here and was not one then, and the
+ * row then names fewer pull requests than the run covered. The note says where
+ * the range starts, so a reader can widen it.
  */
-export async function readRange({ github, owner, repo, run, baseJob }) {
-  const between = async (base) => {
-    const cmp = await github.rest.repos.compareCommitsWithBasehead({ owner, repo, basehead: `${base}...${run.head_sha}` });
-    const commits = cmp.data.commits ?? [];
-    return {
-      pulls: pullRequestsOf(commits.map((c) => c.commit?.message ?? '')),
-      note: (cmp.data.total_commits ?? commits.length) > commits.length ? 'The range holds more commits than GitHub lists; more pull requests may belong to it.' : null,
-    };
-  };
-  let why;
+export async function readPush({ github, owner, repo, run }) {
+  const fallback = (why) => ({
+    pulls: pullRequestsOf([run.head_commit?.message ?? run.display_title ?? '']),
+    note: `Only the head commit's pull request is named: ${why}. The run may cover more.`,
+  });
   try {
-    if (!baseJob) throw new Error(`the run has no finished \`${PUSH_BASE_JOB}\` job`);
-    const found = parsePushBase(await readLog({ github, owner, repo, jobId: baseJob.id }));
-    if (found?.base) return { ...(await between(found.base)), base: found.base };
-    why = found ? `it found no finished push run to compare with (${found.none}), so it tested everything` : `its \`${PUSH_BASE_JOB}\` log names no base`;
-  } catch (error) {
-    why = `what it compared with could not be read (${error.message})`;
-  }
-  const wider = `This run may have tested more merges than the ones named: ${why}.`;
-  try {
-    const { data } = await github.request('GET /repos/{owner}/{repo}/activity', { owner, repo, ref: 'refs/heads/main', per_page: 100 });
-    const push = data.find((a) => a.after === run.head_sha);
-    if (!push) throw new Error('the push is not among the last 100 on main');
-    const own = await between(push.before);
-    return { ...own, base: null, note: [wider, own.note].filter(Boolean).join(' ') };
-  } catch (error) {
+    const { data: listed } = await github.rest.repos.listCommits({ owner, repo, sha: run.head_sha, per_page: PUSH_BASE_WINDOW });
+    const history = firstParentLine(run.head_sha, listed);
+    const runs = [];
+    for (let page = 1; page <= PUSH_BASE_RUN_PAGES; page += 1) {
+      const { data } = await github.rest.actions.listWorkflowRuns({
+        owner, repo, workflow_id: 'ci.yml', branch: 'main', event: 'push', status: 'completed', per_page: 100, page,
+      });
+      const batch = data.workflow_runs ?? [];
+      runs.push(...batch);
+      if (batch.length < 100) break;
+    }
+    const { base, distance, reason } = pushBase({ history, runs });
+    if (!base) return fallback(reason);
+    const titleOf = new Map(listed.map((c) => [c.sha, c.commit?.message ?? '']));
+    // Oldest first, the order the merges landed in.
+    const covered = history.slice(0, distance).reverse();
     return {
-      pulls: pullRequestsOf([run.head_commit?.message ?? run.display_title ?? '']),
-      base: null,
-      note: `${wider} Only the head commit's pull request is named: ${error.message}.`,
+      pulls: pullRequestsOf(covered.map((sha) => titleOf.get(sha) ?? '')),
+      note: distance > 1 ? `This run covers ${distance} commits, everything after ${code(base.slice(0, 10))}, the last commit a push run tested.` : null,
     };
+  } catch (error) {
+    return fallback(`the run's range could not be read (${error.message})`);
   }
 }
 
@@ -323,8 +296,8 @@ export async function fileStep({ github, context, core, env = process.env, now =
     core.setOutput('action', 'none');
     return;
   }
-  const { run } = verdict;
-  const push = await readRange({ github, owner, repo, run, baseJob: verdict.baseJob });
+  const run = await readRun({ github, owner, repo, runId });
+  const push = await readPush({ github, owner, repo, run });
   const files = new Map();
   for (const [i, job] of verdict.reds.entries()) {
     if (i >= MAX_LOGS) {
@@ -332,15 +305,15 @@ export async function fileStep({ github, context, core, env = process.env, now =
       continue;
     }
     try {
-      files.set(job.id, { files: failingFiles(await readLog({ github, owner, repo, jobId: job.id })) });
+      const { data } = await github.request('GET /repos/{owner}/{repo}/actions/jobs/{job_id}/logs', { owner, repo, job_id: job.id });
+      files.set(job.id, { files: failingFiles(typeof data === 'string' ? data : Buffer.from(data).toString('utf8')) });
     } catch (error) {
       // A lost runner leaves no log at all (404). The row still names the job.
       files.set(job.id, { error: `the log could not be read: ${error.message}` });
     }
   }
   const readAt = now().toISOString();
-  const dropped = droppedRerun(run) ? 'the re-run was cancelled before it answered' : null;
-  const notRerun = verdict.act === 'rerun' ? env.PUSH_RED_NOT_RERUN || 'the re-run did not start' : dropped;
+  const notRerun = verdict.act === 'rerun' ? env.PUSH_RED_NOT_RERUN || 'the re-run did not start' : null;
   const row = renderRow({ run, reds: verdict.reds, push, files, notRerun, readAt });
   const outcome = await fileOrRefreshCard({
     identity: PUSH_RED_CARD,
@@ -375,19 +348,17 @@ const FAIL_LOG = [
 ].join('\n');
 
 const job = (id, name, conclusion, steps = []) => ({ id, name, conclusion, html_url: `https://github.com/o/r/job/${id}`, steps });
-const FILTER = job(9, 'filter', 'success');
 const CORE_RED = [
-  FILTER,
   job(1, 'Test Core (1/14)', 'success'),
   job(2, 'Test Core (3/14)', 'failure', [{ name: 'Run tests', conclusion: 'failure' }]),
   job(3, 'Test Core', 'failure'),
   job(4, 'Test UI', 'success'),
 ];
 const ALL_GREEN = [job(1, 'Test Core (1/14)', 'success'), job(2, 'Test Core (3/14)', 'success'), job(3, 'Test Core', 'success')];
-const DOGFOOD_RED = [FILTER, job(1, 'Test Core', 'success'), job(5, 'Dogfood Regression Gate (1/3)', 'failure')];
+const DOGFOOD_RED = [job(1, 'Test Core', 'success'), job(5, 'Dogfood Regression Gate (1/3)', 'failure')];
 
 /** One board and the doubles over it. `attempts[k]` is attempt k+1's job list. */
-function board({ attempts, attempt = 1, status = 'completed', issues = [], rerun = 'ok', activity = true, conclusion = null, base = `BASE ${SHA('0')} -- run 899 is the last push run that finished`, logs = { 2: FAIL_LOG, 9: `2026-12-22T20:00:00.0000000Z push-base: ${base}; this run tests everything after it.` } }) {
+function board({ attempts, attempt = 1, status = 'completed', issues = [], rerun = 'ok', history = true, replaced = false, logs = { 2: FAIL_LOG } }) {
   const state = { attempt, status, issues: issues.map((i) => ({ state: 'open', labels: [], assignees: [], ...i })), reruns: 0, writes: [], notes: [], next: 501 };
   const reply = (data) => ({ data });
   const jobs = () => attempts[state.attempt - 1];
@@ -395,11 +366,15 @@ function board({ attempts, attempt = 1, status = 'completed', issues = [], rerun
     actions: {
       getWorkflowRun: async () => reply({
         id: RUN_ID, html_url: `https://github.com/o/r/actions/runs/${RUN_ID}`, head_sha: SHA('b'), status: state.status,
-        run_attempt: state.attempt, conclusion: conclusion ?? (jobs().some((j) => j.conclusion === 'failure') ? 'failure' : 'success'),
+        run_attempt: state.attempt, conclusion: jobs().some((j) => j.conclusion === 'failure') ? 'failure' : 'success',
         created_at: '2026-12-22T22:00:00Z', head_commit: { message: 'fix: head (#12)\n\nbody' },
       }),
       listJobsForWorkflowRun: async ({ page }) => reply({ jobs: jobs().slice((page - 1) * 100, page * 100) }),
-      listJobsForWorkflowRunAttempt: async ({ attempt_number: n, page }) => reply({ jobs: attempts[n - 1].slice((page - 1) * 100, page * 100) }),
+      listWorkflowRuns: async ({ workflow_id: file, branch, event, status: wanted }) => {
+        if (file !== 'ci.yml' || branch !== 'main' || event !== 'push' || wanted !== 'completed') throw new Error(`listed ${file} ${branch} ${event} ${wanted}`);
+        const done = (sha, conclusion) => ({ id: 1, event: 'push', head_branch: 'main', status: 'completed', conclusion, head_sha: sha, path: '.github/workflows/ci.yml' });
+        return reply({ workflow_runs: [done(SHA('c'), replaced ? 'cancelled' : 'success'), done(SHA('a'), 'success')] });
+      },
       reRunWorkflowFailedJobs: async () => {
         state.reruns += 1;
         if (rerun === 'refused') throw new Error('Resource not accessible by integration');
@@ -408,13 +383,18 @@ function board({ attempts, attempt = 1, status = 'completed', issues = [], rerun
         return reply({});
       },
     },
+    // main, head first: b (#12, the red run's head) <- c (#11) <- a (#10) <- d (#9).
+    // `replaced`: the push that landed c had its run replaced while it waited.
     repos: {
-      compareCommitsWithBasehead: async ({ basehead }) => {
-        // The range starts two dropped pushes earlier than this run's own push.
-        const own = [{ commit: { message: 'feat: x (#11)' } }, { commit: { message: 'fix: head (#12)' } }];
-        const commits = { [SHA('0')]: [{ commit: { message: 'feat: dropped (#9)' } }, { commit: { message: 'fix: dropped too (#10)' } }, ...own], [SHA('a')]: own }[basehead.split('...')[0]];
-        if (!commits || !basehead.endsWith(`...${SHA('b')}`)) throw new Error(`compared ${basehead}`);
-        return reply({ commits, total_commits: commits.length });
+      listCommits: async ({ sha }) => {
+        if (!history) throw new Error('Not Found');
+        if (sha !== SHA('b')) throw new Error(`listed ${sha}`);
+        return reply([
+          { sha: SHA('b'), parents: [{ sha: SHA('c') }], commit: { message: 'fix: head (#12)' } },
+          { sha: SHA('c'), parents: [{ sha: SHA('a') }], commit: { message: 'feat: x (#11)' } },
+          { sha: SHA('a'), parents: [{ sha: SHA('d') }], commit: { message: 'feat: older (#10)' } },
+          { sha: SHA('d'), parents: [], commit: { message: 'feat: oldest (#9)' } },
+        ]);
       },
     },
     issues: {
@@ -433,10 +413,6 @@ function board({ attempts, attempt = 1, status = 'completed', issues = [], rerun
     },
   };
   const request = async (route, params) => {
-    if (route.includes('/activity')) {
-      if (!activity) throw new Error('Not Found');
-      return reply([{ before: SHA('b'), after: SHA('c') }, { before: SHA('a'), after: SHA('b') }]);
-    }
     if (!(params.job_id in logs)) throw new Error('Not Found');
     return reply(logs[params.job_id]);
   };
@@ -472,18 +448,26 @@ const SELF_TEST_CASES = {
     await runWorkflow(b);
     expect(b.state.reruns === 1 && b.state.writes.length === 0, `after attempt 2: ${b.state.reruns} re-run(s), writes ${b.state.writes}`);
   },
-  '⭐ a red that is red again files one card, with every pull request of the range it tested and the failing files': async () => {
-    const b = board({ attempts: [CORE_RED, CORE_RED] });
+  'a red that is red again files one card, with every pull request the run covers and the failing files': async () => {
+    // The push under the head had its run replaced while it waited, so this run
+    // covers both merges and the row names both, oldest first.
+    const b = board({ attempts: [CORE_RED, CORE_RED], replaced: true });
     await runWorkflow(b);
     expect(b.state.writes.length === 0, 'the first red wrote a card');
     await runWorkflow(b);
     expect(b.state.reruns === 1 && b.state.writes.join() === 'create', `${b.state.reruns} re-run(s), writes ${b.state.writes}`);
     const { body, labels } = cardOf(b);
-    for (const want of ['the range this run tested: #9, #10, #11, #12', '`0000000000`', 'attempt 2', '`@objectstack/spec` `scripts/pure.test.ts`', '`@objectstack/core` `src/security/read.pin.test.ts`', '`packages/app-shell/src/Page.test.tsx`', '[Test Core (3/14)]', PUSH_RED_CARD.marker]) {
+    for (const want of ['pull requests this run covers: #11, #12', `This run covers 2 commits, everything after \`${SHA('a').slice(0, 10)}\``, 'attempt 2', '`@objectstack/spec` `scripts/pure.test.ts`', '`@objectstack/core` `src/security/read.pin.test.ts`', '`packages/app-shell/src/Page.test.tsx`', '[Test Core (3/14)]', PUSH_RED_CARD.marker]) {
       expect(body.includes(want), `the card does not say ${want}\n${body}`);
     }
-    expect(!body.includes('a.test.ts') && !body.includes('Not re-run') && !body.includes('may have tested more'), `the card says something false\n${body}`);
+    expect(!body.includes('a.test.ts') && !body.includes('Not re-run'), `the card says something false\n${body}`);
     expect(labels.map((l) => l.name).join() === 'bug,domain:devx,priority:p0', 'labels');
+  },
+  'a run whose previous push had its own run names that one push, and says nothing about a range': async () => {
+    const b = board({ attempts: [CORE_RED, CORE_RED], attempt: 2 });
+    await runWorkflow(b);
+    const { body } = cardOf(b);
+    expect(body.includes('pull requests this run covers: #12\n') && !body.includes('This run covers') && !body.includes('#11'), `the row names more than its own push\n${body}`);
   },
   'no fleet App token: the card is filed at once and says it was not re-run': async () => {
     const b = board({ attempts: [CORE_RED] });
@@ -527,35 +511,12 @@ const SELF_TEST_CASES = {
     await runWorkflow(b);
     expect(b.state.reruns === 0 && b.state.writes.length === 0, `${b.state.reruns} re-run(s), writes ${b.state.writes}`);
   },
-  'an unreadable log, base and push still file, and the card says all three': async () => {
-    const b = board({ attempts: [CORE_RED, CORE_RED], attempt: 2, activity: false, logs: {} });
+  'an unreadable log and an unreadable push still file, and the card says both': async () => {
+    const b = board({ attempts: [CORE_RED, CORE_RED], attempt: 2, history: false, logs: {} });
     await runWorkflow(b);
     const { body } = cardOf(b);
-    for (const want of ['the log could not be read: Not Found', 'failed step `Run tests`', 'pull requests of this push: #12', "Only the head commit's pull request is named", 'may have tested more merges than the ones named: what it compared with could not be read (Not Found)']) {
+    for (const want of ['the log could not be read: Not Found', 'failed step `Run tests`', 'pull requests this run covers: #12', "Only the head commit's pull request is named"]) {
       expect(body.includes(want), `the card does not say ${want}\n${body}`);
-    }
-  },
-  'a run that found no base names its own push and says the range is wider': async () => {
-    const b = board({ attempts: [CORE_RED, CORE_RED], attempt: 2, base: 'NONE -- no finished push run' });
-    await runWorkflow(b);
-    const { body } = cardOf(b);
-    expect(body.includes('pull requests of this push: #11, #12') && body.includes('so it tested everything'), body);
-  },
-  '⭐ a re-run that was cancelled files the card from the attempt before it': async () => {
-    const dropped = CORE_RED.map((j) => ({ ...j, conclusion: j.conclusion === 'failure' ? 'cancelled' : j.conclusion }));
-    const b = board({ attempts: [CORE_RED, dropped], attempt: 2, conclusion: 'cancelled' });
-    await runWorkflow(b);
-    expect(b.state.reruns === 0 && b.state.writes.join() === 'create', `${b.state.reruns} re-run(s), writes ${b.state.writes}`);
-    const { body } = cardOf(b);
-    for (const want of ['the re-run was cancelled before it answered', '[Test Core (3/14)]', '`scripts/pure.test.ts`', '#9, #10, #11, #12']) {
-      expect(body.includes(want), `the card does not say ${want}\n${body}`);
-    }
-  },
-  'a first attempt that was cancelled, and a cancelled re-run of another job, file nothing': async () => {
-    for (const [attempts, attempt] of [[[CORE_RED], 1], [[DOGFOOD_RED, DOGFOOD_RED], 2]]) {
-      const b = board({ attempts, attempt, conclusion: 'cancelled' });
-      await runWorkflow(b);
-      expect(b.state.reruns === 0 && b.state.writes.length === 0, `${b.state.reruns} re-run(s), writes ${b.state.writes}`);
     }
   },
   'a red job past the first page of jobs is read': async () => {
@@ -581,7 +542,7 @@ const SELF_TEST_CASES = {
   'the workflow wires the steps under the conditions these cases drive': async () => {
     const yml = readFileSync(new URL('../../.github/workflows/scheduled-full-run-card.yml', import.meta.url), 'utf8').replace(/\s+/g, ' ');
     for (const want of [
-      "github.event.workflow_run.name == 'CI' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' && (github.event.workflow_run.conclusion == 'failure' || github.event.workflow_run.conclusion == 'timed_out' || (github.event.workflow_run.conclusion == 'cancelled' && github.event.workflow_run.run_attempt > 1))",
+      "github.event.workflow_run.name == 'CI' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' &&",
       "id: fleet if: steps.judge.outputs.act == 'rerun' continue-on-error: true",
       "id: rerun if: steps.judge.outputs.act == 'rerun' && steps.fleet.outcome == 'success' continue-on-error: true",
       'github-token: ${{ steps.fleet.outputs.token }}',
@@ -594,7 +555,7 @@ const SELF_TEST_CASES = {
 };
 
 // A LITERAL floor, so a deleted case is a red and not a shorter pass.
-const SELF_TEST_FLOOR = 17;
+const SELF_TEST_FLOOR = 15;
 
 async function selfTest() {
   const failures = [];

@@ -821,19 +821,20 @@ function injectedColumnsNotCarried(obj: AnyRec): string[] {
  * `updated_at` are stamped before the rules run on every path, so they stay
  * out, as {@link PLATFORM_STAMPED_COLUMNS} says.
  *
- * [#41005] The five `_sync_` provenance columns of a `managedBy: 'synced'`
+ * [#41005] The six `_sync_` provenance columns of a `managedBy: 'synced'`
  * object (ADR-0153 D4) are judged at every site, measured on the engine's
  * write path for a hook `condition` on each event and for a validation rule:
- * the pull stamps `_sync_source`, `_sync_external_id` and `_sync_pulled_at`
- * on every row it writes, but a system-context write is not the pull and may
+ * the pull stamps `_sync_source`, `_sync_source_package`, `_sync_external_id`
+ * and `_sync_pulled_at` on every row it writes, but a system-context write is not the pull and may
  * create or update a synced row (the bucket's write guard refuses only a
  * member's write; a declared action's body and a flow running as system pass
  * it), and the engine refuses a `_sync_` key in any write but the pull's, so
- * such a row holds `null` in all five, read so by a `beforeInsert` /
+ * such a row holds `null` in all six, read so by a `beforeInsert` /
  * `afterInsert` hook, by the update hooks of that row, and by a validation
  * rule, which then refused the write. `_sync_run_id` is `null` on a pull no
  * ledger keeps the run of, and `_sync_deleted_at` on every row a delete has
- * not marked. None of the five is non-null where a condition reads it.
+ * not marked. `_sync_source_package` is `null` too on a row last written before
+ * the column existed. None of the six is non-null where a condition reads it.
  */
 function buildInjectedNullableIndex(objects: AnyRec[]): Map<string, Set<string>> {
   const idx = new Map<string, Set<string>>();

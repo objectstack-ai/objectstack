@@ -473,12 +473,9 @@ export class SettingsServicePlugin implements Plugin {
             },
             () => (engine as { registry?: unknown }).registry,
           ),
-          // [ADR-0144 D4, ruling record 7878579097] A change the lock admits,
-          // with nothing using the currency, ends that key's record.
-          {
-            onChangeAdmitted: (organizationId) =>
-              this.homeCurrency?.lift(organizationId ?? null, 'its home currency was changed in Settings'),
-          },
+          // [ADR-0144 D4, ruling record 7957706910] A recorded currency is
+          // locked while its record stands, used or not.
+          { recorded: async (organizationId) => this.homeCurrency?.recorded(organizationId) },
         );
         // Each namespace's `readPermission`, applied at the generic data
         // API's read of the settings stores too (see `settings-read-door.ts`).

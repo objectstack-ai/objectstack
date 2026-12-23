@@ -19,7 +19,7 @@
  * takes).
  */
 
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
@@ -329,5 +329,114 @@ describe('[#42729] one 409 shape: a stale batch op answers what the single-recor
     expect(withoutOp(viaBatch.body)).toEqual(viaDelete.body);
     expect(viaDelete.body.code).toBe('CONCURRENT_UPDATE');
     expect(await ctx.read('ev_line', 'line-1')).not.toBeNull();
+  });
+});
+
+/**
+ * What only a second connection can show (one 200, one 409) is in
+ * `cross-object-batch-version-lock.test.ts`. Here: the
+ * reads the version phase sends to the driver, which need no server.
+ */
+describe('[#43202] the version phase locks every versioned row before it compares one', () => {
+  /** Every read the driver runs, in order, with whether it asked for the row locks. */
+  function traceReads(engine: ObjectQL) {
+    const driver: any = engine.getDriverByName(engine.getDefaultDriverName()!);
+    const reads: Array<{ object: string; where: unknown; lock: boolean; transaction: unknown }> = [];
+    for (const verb of ['find', 'findOne'] as const) {
+      const run = driver[verb].bind(driver);
+      vi.spyOn(driver, verb).mockImplementation(async (object: any, query: any, options: any) => {
+        reads.push({ object, where: query?.where, lock: options?.lockRows === true, transaction: options?.transaction });
+        return run(object, query, options);
+      });
+    }
+    return { driver, reads };
+  }
+
+  it('by table and id whatever the op order, in the batch\'s own transaction, and an op with no version is not locked', async () => {
+    const ctx = await boot();
+    await ctx.engine.insert('ev_line', { id: 'line-0', invoice: 'inv-1', quantity: 4 });
+    await ctx.engine.insert('ev_line', { id: 'line-2', invoice: 'inv-1', quantity: 5 });
+    const invoice = await ctx.read('ev_invoice', 'inv-1');
+    const line0 = await ctx.read('ev_line', 'line-0');
+    await tick();
+    const { reads } = traceReads(ctx.engine);
+    const answer = await ctx.batch([
+      { object: 'ev_line', action: 'update', id: 'line-2', data: { quantity: 6 } },
+      { object: 'ev_line', action: 'update', id: 'line-1', data: { quantity: 2 }, expectedVersion: ctx.asRead.line.updated_at },
+      { object: 'ev_line', action: 'delete', id: 'line-0', expectedVersion: line0.updated_at },
+      { object: 'ev_invoice', action: 'update', id: 'inv-1', data: { memo: 'mine' }, expectedVersion: invoice.updated_at },
+    ]);
+    expect(answer.status).toBe(200);
+
+    const inTransaction = reads.filter((r) => r.transaction !== undefined);
+    // The first reads of the transaction, so no comparison fixes a snapshot before the last lock.
+    expect(inTransaction.slice(0, 3).map((r) => [r.object, r.lock])).toEqual([
+      ['ev_invoice', true], ['ev_line', true], [expect.any(String), false],
+    ]);
+    expect(inTransaction[0]!.where).toEqual({ id: { $in: ['inv-1'] } });
+    expect([...(inTransaction[1]!.where as any).id.$in].sort()).toEqual(['line-0', 'line-1']);
+    expect(inTransaction.filter((r) => r.lock)).toHaveLength(2);
+    expect(new Set(inTransaction.map((r) => r.transaction)).size).toBe(1);
+  });
+
+  it('a row outside the caller\'s read scope is not locked, and the row beside it is', async () => {
+    const ctx = await boot();
+    await ctx.engine.insert('ev_invoice', { id: 'inv-2', memo: 'not yours' });
+    const other = await ctx.read('ev_invoice', 'inv-2');
+    // The scope a security layer composes onto the caller's reads.
+    ctx.engine.registerMiddleware(async (op, next) => {
+      if (op.operation === 'find' && op.object === 'ev_invoice' && op.context?.userId === 'test-user' && op.ast) {
+        op.ast.where = { $and: [op.ast.where ?? {}, { memo: { $ne: 'not yours' } }] };
+      }
+      await next();
+    });
+    const { reads } = traceReads(ctx.engine);
+    await ctx.batch([
+      { object: 'ev_invoice', action: 'update', id: 'inv-2', data: { memo: 'mine' }, expectedVersion: other.updated_at },
+      { object: 'ev_invoice', action: 'update', id: 'inv-1', data: { memo: 'mine' }, expectedVersion: ctx.asRead.invoice.updated_at },
+    ]);
+    expect(reads.filter((r) => r.lock).map((r) => r.where)).toEqual([{ id: { $in: ['inv-1'] } }]);
+    // Asked before the transaction, so no plain read precedes a lock inside it.
+    expect(reads[0]!.transaction).toBeUndefined();
+    expect(reads.find((r) => r.transaction !== undefined)!.lock).toBe(true);
+  });
+
+  it('an object the caller is refused the read of is not locked, and the batch answers as it did without the lock', async () => {
+    const ctx = await boot();
+    ctx.engine.registerMiddleware(async (op, next) => {
+      if (op.operation === 'find' && op.object === 'ev_invoice' && op.context?.userId === 'test-user') {
+        throw Object.assign(new Error('read refused'), { code: 'PERMISSION_DENIED', status: 403 });
+      }
+      await next();
+    });
+    const { reads } = traceReads(ctx.engine);
+    const answer = await ctx.batch([
+      { object: 'ev_invoice', action: 'update', id: 'inv-1', data: { memo: 'mine' }, expectedVersion: ctx.asRead.invoice.updated_at },
+      { object: 'ev_line', action: 'update', id: 'line-1', data: { quantity: 2 }, expectedVersion: ctx.asRead.line.updated_at },
+    ]);
+    expect(answer.status).toBe(200);
+    expect(reads.filter((r) => r.lock).map((r) => r.object)).toEqual(['ev_line']);
+  });
+
+  it('a batch with no version sends no lock', async () => {
+    const ctx = await boot();
+    const { reads } = traceReads(ctx.engine);
+    const answer = await ctx.batch([{ object: 'ev_invoice', action: 'update', id: 'inv-1', data: { memo: 'mine' } }]);
+    expect(answer.status).toBe(200);
+    expect(reads.filter((r) => r.lock)).toEqual([]);
+  });
+
+  it('a driver that does not declare supports.lockRows is not asked, and the version is still compared', async () => {
+    const ctx = await boot();
+    await ctx.engine.update('ev_invoice', { id: 'inv-1', memo: 'from A' });
+    const { driver, reads } = traceReads(ctx.engine);
+    const { lockRows: _dropped, ...supports } = driver.supports;
+    vi.spyOn(driver, 'supports', 'get').mockReturnValue(supports);
+    const answer = await ctx.batch([
+      { object: 'ev_invoice', action: 'update', id: 'inv-1', data: { memo: 'from B' }, expectedVersion: ctx.asRead.invoice.updated_at },
+    ]);
+    expect(answer.status).toBe(409);
+    expect(answer.body.code).toBe('CONCURRENT_UPDATE');
+    expect(reads.filter((r) => r.lock)).toEqual([]);
   });
 });

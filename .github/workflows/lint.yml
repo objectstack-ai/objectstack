@@ -108,21 +108,29 @@ on:
 # check-links.yml's own header already refuses it for that reason.
 
 # Same policy as ci.yml: superseded runs on the same PR waste runners and delay
-# feedback; cancel them. Pushes to `main` share one group and none is cancelled
-# once it runs (#43748): while one runs, only the newest waiting one is kept, and
-# it lints and type-checks the whole tree, so the dropped merges are in it. This
-# file reads no push base, because no gate here narrows on a push. A re-run has a
-# group of its own, so it never takes the one waiting place.
+# feedback; cancel them. Push runs on `main` run one at a time: the first
+# attempt of every push run shares the group `lint-...-push-main`,
+# `cancel-in-progress` is false on push so the run in progress finishes, and
+# GitHub replaces the waiting run with the newest push (the maintainer's order
+# of 2026-12-23, which replaced #25373's group per pushed commit; ci.yml's
+# concurrency block carries the numbers). A re-run (`github.run_attempt` past 1)
+# falls through to `github.event.after` and keeps a group of its own.
+#
+# This file needs no diff base for it. On `push` the selector keeps every gate
+# family and the workspace type check takes the whole universe, exactly as on
+# `schedule`, so the run that starts tests the tree at its own head, and that
+# tree holds every merge before it.
 #
 # ⭐ `github.event_name` is in the key for the reason ci.yml's concurrency block
 # states in full (#16467): `schedule` and `workflow_dispatch` both fall through
 # to `refs/heads/main`, so without it an on-demand run cancels the scheduled one.
 # `scripts/ci/scheduled-full-run.mjs --check-concurrency` evaluates THIS
-# block too and reds if two pushes stop sharing a group or cancel a running one,
-# if a push and a schedule run share one, or if two schedule, dispatch or same-PR
-# runs stop sharing one.
+# expression and `cancel-in-progress` too. It reds if two first push attempts
+# land in two groups, if a push re-run or a schedule run shares the pushes'
+# group, if `cancel-in-progress` is not false on push and true elsewhere, or if
+# two schedule, dispatch or same-PR runs stop sharing one.
 concurrency:
-  group: lint-${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.event_name == 'push' && github.run_attempt != '1' && github.run_id || github.ref }}
+  group: lint-${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.event_name == 'push' && github.run_attempt == 1 && 'main' || github.event.after || github.ref }}
   cancel-in-progress: ${{ github.event_name != 'push' }}
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -3395,7 +3403,6 @@ jobs:
           }
           run_self_test node scripts/ci/scheduled-full-run-card.mjs --self-test
           run_self_test node scripts/ci/main-push-red.mjs --self-test
-          run_self_test node scripts/ci/push-base.mjs --self-test
           run_self_test node scripts/ci/nightly-tiers-card.mjs --self-test
           run_self_test node scripts/ci/docker-rolling-tags.mjs --self-test
           run_self_test node scripts/ci/publish-starter-marketplace.mjs --self-test

@@ -102,6 +102,12 @@
  * `resolveDefaultLogoUrl` may, on any posture: that is the host's decision to
  * publish that logo, and the option says the answer is public.
  *
+ * Where the settings are read: the kernel this plugin is mounted on, or, for
+ * a host whose one plugin serves many environments, the services the host
+ * names per request (`resolveBrandingServices`, #43846,
+ * `runtime-config-branding-services.ts`). The rules above hold for whichever
+ * service answers: an environment's own wall withholds its own namespace.
+ *
  * A read that fails is not this door's failure: the deployment's branding is
  * served and one `warn` names the cause, so the sign-in page never 500s over a
  * settings outage.
@@ -304,6 +310,11 @@ import type { IHttpServer } from '@objectstack/spec/contracts';
 import { readConsoleMapStyleUrl } from './console-map-style.js';
 import { isCodeProjectDeployment } from './runtime-config-code-project.js';
 import { DefaultLogo, type DefaultLogoUrlResolver } from './runtime-config-default-logo.js';
+import {
+    RequestBrandingServices,
+    hostBrandingServices,
+    type BrandingServicesResolver,
+} from './runtime-config-branding-services.js';
 
 /**
  * [#27627] Answer `body` under the weak validator of exactly what is served
@@ -392,23 +403,6 @@ type SettingsBrandedField = keyof typeof BRANDING_SETTINGS_KEYS;
 
 /** The served fields a saved Branding setting supplied, each only when one was set. */
 type SavedBranding = Partial<Record<SettingsBrandedField, string>>;
-
-/**
- * The slice of the `settings` service this door reads. Declared structurally,
- * as `plugin-auth` declares its own: this package does not depend on
- * `@objectstack/service-settings`, and a host may register any settings
- * service. `listManifests` is how the door learns whether the namespace is
- * offered at all; a service without it is treated as not offering it, which is
- * the direction that serves no tenant data.
- */
-interface BrandingSettingsSurface {
-    listManifests?(): ReadonlyArray<{ namespace?: unknown; specifiers?: ReadonlyArray<{ key?: unknown }> }>;
-    getMany?(
-        namespace: string,
-        keys: readonly string[],
-        ctx?: Record<string, unknown>,
-    ): Promise<Record<string, { value?: unknown; source?: unknown } | undefined>>;
-}
 
 /**
  * The marketplace HTTP namespace, and the one sub-path inside it that is NOT
@@ -852,6 +846,28 @@ export interface RuntimeConfigPluginConfig {
      * bounds the wait.
      */
     resolveDefaultLogoUrl?: DefaultLogoUrlResolver;
+    /**
+     * The services ONE request's saved Branding is read from, for a host whose
+     * single plugin serves many environments, each saving its Branding on a
+     * kernel of its own (#43846): that environment's `settings` service, and
+     * as `logoDoor` its `settings.branding-logo-door` service. Without
+     * `logoDoor` an uploaded logo is served as saved, a storage path no
+     * signed-out visitor can open.
+     *
+     * Omitted, both come from the kernel this plugin is mounted on.
+     *
+     * Asked once per request. `undefined`, an answer without `settings`, and a
+     * throw all mean "nothing saved for this request": the deployment's
+     * branding is served ({@link resolveDefaultLogoUrl} included). ⛔ The
+     * mounting kernel's own settings are then never read. A throw and a failed
+     * settings read are each logged once per process.
+     *
+     * ⛔ The route is ANONYMOUS: answer only the environment the request's
+     * hostname names. Every console load waits for the answer, so a host that
+     * would have to start an environment to answer returns `undefined` or
+     * bounds the wait.
+     */
+    resolveBrandingServices?: BrandingServicesResolver;
     /** Absolute or relative URL for the favicon. Falls back to OS_FAVICON_URL env var. */
     faviconUrl?: string;
     /**
@@ -969,6 +985,8 @@ export class RuntimeConfigPlugin implements Plugin {
     private readonly logoUrl: string | undefined;
     /** The host's per-request logo, asked between the Branding setting and `logoUrl` (#41467). */
     private readonly defaultLogo: DefaultLogo | undefined;
+    /** The host's per-request Branding services; `undefined` reads the mounting kernel's (#43846). */
+    private readonly brandingServices: RequestBrandingServices | undefined;
     private readonly faviconUrl: string | undefined;
     /** The deployment's brand colour (host option, then `OS_BRAND_COLOR`); a Branding setting outranks it. */
     private readonly brandColor: string | undefined;
@@ -1051,6 +1069,9 @@ export class RuntimeConfigPlugin implements Plugin {
         const envPwaThemeColor = (typeof process !== 'undefined' ? process.env?.OS_PWA_THEME_COLOR : undefined)?.trim();
         this.logoUrl = config.logoUrl ?? envLogoUrl;
         this.defaultLogo = config.resolveDefaultLogoUrl ? new DefaultLogo(config.resolveDefaultLogoUrl) : undefined;
+        this.brandingServices = config.resolveBrandingServices
+            ? new RequestBrandingServices(config.resolveBrandingServices)
+            : undefined;
         this.faviconUrl = config.faviconUrl ?? envFaviconUrl;
         this.brandColor = config.brandColor ?? envBrandColor;
         // The two derived defaults are computed per request (`brandingBlock`),
@@ -1393,6 +1414,9 @@ export class RuntimeConfigPlugin implements Plugin {
     /**
      * The Branding settings somebody set, for this request (#24766).
      *
+     * Read from the mounting kernel's services, or from those the host names
+     * for this request (`resolveBrandingServices`, #43846).
+     *
      * Empty — the deployment's branding is served — when there is no `settings`
      * service, when it does not list the `branding` namespace (it withholds it
      * under a walled posture, so nothing tenant-owned can reach this anonymous
@@ -1406,8 +1430,10 @@ export class RuntimeConfigPlugin implements Plugin {
      * `workspace_name`.
      */
     private async readSavedBranding(ctx: PluginContext, c?: any): Promise<SavedBranding> {
-        let settings: BrandingSettingsSurface | undefined;
-        try { settings = ctx.getService<BrandingSettingsSurface>('settings'); } catch { return {}; }
+        // Asked once, before either service is used: both belong to one environment (#43846).
+        const { settings, logoDoor } = this.brandingServices
+            ? await this.brandingServices.resolve(c, ctx.logger)
+            : hostBrandingServices(ctx);
         if (typeof settings?.listManifests !== 'function' || typeof settings.getMany !== 'function') return {};
         try {
             const manifest = settings.listManifests().find((m) => m?.namespace === BRANDING_SETTINGS_NAMESPACE);
@@ -1437,10 +1463,6 @@ export class RuntimeConfigPlugin implements Plugin {
             // out, so the deployment's own is. No door on this kernel: the
             // value is served as saved.
             if (saved.logoUrl !== undefined && c) {
-                let door: {
-                    publicAddress?(logoUrl: string, origin: string): Promise<string | null | undefined> | string | null | undefined;
-                } | undefined;
-                try { door = ctx.getService('settings.branding-logo-door'); } catch { door = undefined; }
                 let origin: string | undefined;
                 try {
                     const url = new URL(c.req.url);
@@ -1448,9 +1470,9 @@ export class RuntimeConfigPlugin implements Plugin {
                     origin = `${forwarded === 'http' || forwarded === 'https' ? `${forwarded}:` : url.protocol}//${url.host}`;
                 } catch { origin = undefined; }
                 let address: string | null | undefined;
-                if (origin && typeof door?.publicAddress === 'function') {
+                if (origin && typeof logoDoor?.publicAddress === 'function') {
                     // A door that cannot answer hands out no stored logo.
-                    try { address = await door.publicAddress(saved.logoUrl, origin); } catch { address = null; }
+                    try { address = await logoDoor.publicAddress(saved.logoUrl, origin); } catch { address = null; }
                 }
                 if (address === null) delete saved.logoUrl;
                 else if (address !== undefined) saved.logoUrl = address;
@@ -1460,8 +1482,11 @@ export class RuntimeConfigPlugin implements Plugin {
         } catch (err: any) {
             // A functional degradation, so `warn`: the sign-in page shows the
             // deployment's branding, visibly, and nothing claimed-persisted is
-            // lost. Once per run of failures — this door answers every page load.
-            if (!this.reportedBrandingReadFailure) {
+            // lost. Once per run of failures — this door answers every page load
+            // — or once per process where the host names the services.
+            if (this.brandingServices) {
+                this.brandingServices.reportReadFailure(err, ctx.logger);
+            } else if (!this.reportedBrandingReadFailure) {
                 this.reportedBrandingReadFailure = true;
                 ctx.logger?.warn?.(
                     `[RuntimeConfigPlugin] could not read the Branding settings (${err?.message ?? err}) — `
