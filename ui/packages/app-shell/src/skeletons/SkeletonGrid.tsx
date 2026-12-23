@@ -3,9 +3,9 @@
  *
  * Skeleton loading placeholder for grid/table views, drawn in the frame of an
  * object's list page (objectstack#39927) so the list lands into it in place:
- * the page bar (44 px, with its line), the view bar (40 px), the condition row
- * (40 px), then the table — a header row and body rows of the grid's 36 px,
- * each with its line.
+ * the page bar (48 px from 768 px up, 44 px below, with its line), the view bar
+ * (40 px), the condition row (40 px), then the table — a header row and body
+ * rows of the grid's 36 px, each with its line.
  *
  * ⭐ The table part is the twin of the list's own first-load rows
  * (`ListGridSkeletonRows` in `@object-ui/plugin-list`'s `ListLoadingState`):

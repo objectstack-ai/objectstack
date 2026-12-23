@@ -18,7 +18,7 @@
  *
  * Labels read as their i18n keys: this harness mounts no translation bundle.
  *
- * objectstack#35548 — the list's page bar is one 44px line: the object's icon
+ * objectstack#35548 — the list's page bar is one 48px line: the object's icon
  * and name, then the actions, ⋮ (description, Import, favorites) and New last.
  * With the description in the ⋮, the bar folds only when the name itself would
  * be cut, so the narrow cases below are narrower than the 600 px they were.
