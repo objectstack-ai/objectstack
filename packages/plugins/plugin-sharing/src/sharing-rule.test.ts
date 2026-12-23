@@ -1915,7 +1915,7 @@ describe('[ADR-0131 D2] declared sharing rules are read from the registry, never
    * sweep stays inside its organization, as `SqlDriver.applyTenantScope` keeps
    * it — and a `registry` holding the declarations.
    */
-  function harness(declared: any[], records: Row[]) {
+  function harness(declared: any[], records: Row[], keysetPageSize?: number) {
     const engine: any = makeEngine();
     engine._tables.project = records;
     const find = engine.find.bind(engine);
@@ -1930,6 +1930,7 @@ describe('[ADR-0131 D2] declared sharing rules are read from the registry, never
       engine,
       sharing: new SharingService({ engine }),
       declaredRules: createDeclaredSharingRuleSource({ engine }),
+      keysetPageSize,
     });
     const grants = (): Row[] => engine._tables.sys_record_share ?? [];
     return { engine, rules, grants };
@@ -2092,6 +2093,9 @@ describe('[ADR-0131 D2] declared sharing rules are read from the registry, never
 
     it('a row of the declared name answers for its organization however many others hold the name', async () => {
       // One row per organization, org_a's after more than one bounded read returns (#39764).
+      // Wide pages: this engine scans the whole table for each one.
+      h = harness([DECLARED], [], 50_000);
+      h.rules.setDeclaredRuleScopes(['org_a', 'org_b']);
       const held = (i: number, organization_id: string) => ({ id: `srule_${String(i).padStart(6, '0')}`, organization_id, name: DECLARED.name, active: false });
       h.engine._tables.sys_sharing_rule = [...Array.from({ length: 100_000 }, (_, i) => held(i, `org_${i}`)), held(100_000, 'org_a')];
       const served = await h.rules.listEveryRule({ activeOnly: true }, BOOT);
