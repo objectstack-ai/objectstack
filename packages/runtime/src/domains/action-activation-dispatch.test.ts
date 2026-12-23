@@ -35,7 +35,8 @@ import type { HttpProtocolContext } from '../http-dispatcher.js';
 import { invokeBusinessAction, disabledActionRefusal } from '../action-execution.js';
 // [#27842] The engine's own sentence producer, so the doubles below serve the
 // sentence the engine serves rather than a transcribed copy of it.
-import { ActionActivationProjection } from '@objectstack/objectql';
+import { ActionActivationProjection, InMemoryActionActivationStore, ObjectQL } from '@objectstack/objectql';
+import { switchedOffActionMark } from '../action-switched-off-mark.js';
 
 const OBJECT = 'crm_lead';
 /**
@@ -287,6 +288,61 @@ describe('the MCP `list_actions` listing', () => {
             expect(row?.name).toBe(SCRIPT_ACTION.name);
             expect(row).not.toHaveProperty('unavailable');
         }
+    });
+});
+
+// The engine's own members, not a double: its sentence comes with a log line
+// that says the action was refused, which a double leaves out.
+describe('the listing and the refusal log, on the engine itself', () => {
+    const PLATFORM_PACKAGE = 'com.objectstack.plugin-auth';
+    const APP_PACKAGE = 'com.example.crm';
+
+    const engineWith = async (rows: Array<{ name: string; packageId: string }>) => {
+        const info = vi.fn();
+        const engine = new ObjectQL({ logger: { info, warn: vi.fn(), error: vi.fn(), debug: vi.fn() } as any });
+        const manifest = (id: string, scope?: string) =>
+            ({ id, name: id, version: '1.0.0', type: 'plugin', namespace: id.split('.').pop(), ...(scope ? { scope } : {}) }) as any;
+        engine.registry.installPackage(manifest(PLATFORM_PACKAGE, 'system'), 'code');
+        engine.registry.installPackage(manifest(APP_PACKAGE), 'code');
+        const store = new InMemoryActionActivationStore();
+        for (const row of rows) await store.setActive({ ...row, active: false });
+        engine.setActionActivationStore(store);
+        await engine.hydrateActionActivations();
+        const refusals = () => info.mock.calls.filter(([line]) => String(line).includes('ACTION_DISABLED'));
+        return { engine, refusals };
+    };
+
+    it('a listing logs no refusal; a refused run logs one', async () => {
+        const { engine, refusals } = await engineWith([{ name: SCRIPT_ACTION.name, packageId: APP_PACKAGE }]);
+        const h = boot();
+        h.ql.isActionEnabled = (name: string) => engine.isActionEnabled(name);
+        h.ql.describeDisabledAction = (name: string) => engine.describeDisabledAction(name);
+        h.ql.listRegisteredActions = () => [{ objectName: OBJECT, actionName: SCRIPT_ACTION.target }];
+        const bridge = (h.dispatcher as any).buildMcpBridge(CTX());
+
+        for (let i = 0; i < 3; i++) {
+            const row = (await bridge.listActions()).find((r: any) => r.name === SCRIPT_ACTION.name);
+            expect(row?.unavailable?.code).toBe('ACTION_DISABLED');
+        }
+        expect(refusals()).toEqual([]);
+
+        const refused = await bridge.runAction(SCRIPT_ACTION.name, {}).catch((e: any) => e);
+        expect(refused?.code).toBe('ACTION_DISABLED');
+        expect(h.executeAction).not.toHaveBeenCalled();
+        expect(refusals()).toHaveLength(1);
+    });
+
+    it('the mark says what the engine says, for an app action and for a platform one', async () => {
+        const rows = [{ name: 'convert_lead', packageId: APP_PACKAGE }, { name: 'ban_user', packageId: PLATFORM_PACKAGE }];
+        const { engine } = await engineWith(rows);
+
+        const sentences = rows.map((row) => {
+            const mark = switchedOffActionMark(engine, { name: row.name }, row.packageId);
+            expect(mark).toEqual({ code: 'ACTION_DISABLED', message: engine.describeDisabledAction(row.name) });
+            return mark?.message;
+        });
+        expect(new Set(sentences).size).toBe(2);
+        expect(switchedOffActionMark(engine, { name: 'still_on' }, APP_PACKAGE)).toBeUndefined();
     });
 });
 

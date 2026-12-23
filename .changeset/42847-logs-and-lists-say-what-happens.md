@@ -12,7 +12,7 @@ Clause-②: no
 Metadata-protocol: none
 
 - MCP `list_actions` marks a packaged action an administrator turned off with `unavailable: { code: 'ACTION_DISABLED', reason }`, the refusal `run_action` already answered. The action was listed as if it could run.
-- The console's "Saved views for … could not be loaded" warning is taken down when its page goes away, so after a session ends it no longer covers the sign-in card.
+- The console's "Saved views for … could not be loaded" warning is taken down when the signed-in console goes away, so after a session ends it no longer covers the sign-in card.
 - The shared-record page names the hidden fields in words ("Internal Notes"), as it names every other field with no label, and no longer by machine name.
 - A decision refused through an approval link is logged as a warning with the request and the reason. The page says only that nothing was recorded.
 

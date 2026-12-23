@@ -934,8 +934,8 @@ database's own rule, and the databases differ:
 
 | Database | `asc` | `desc` |
 |:---|:---|:---|
-| PostgreSQL | last | first |
-| SQLite, Turso, MySQL, MongoDB | first | last |
+| PostgreSQL, Oracle | last | first |
+| SQLite, Turso, MySQL, MariaDB, SQL Server, MongoDB | first | last |
 | In-memory driver | last | last |
 
 So the first page of a `desc` sort on PostgreSQL can be all empty values, where the

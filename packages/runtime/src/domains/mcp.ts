@@ -43,6 +43,7 @@ import { readEffectiveTenancyPosture } from './activation-gate.js';
 import { buildApiError } from '../error-envelope.js';
 import * as actionExec from '../action-execution.js';
 import { actionDeploymentGateRefusal } from '../action-deployment-gate.js';
+import { switchedOffActionMark } from '../action-switched-off-mark.js';
 import { actionInvocationFailure, recordActionInvocation, withActionSurface } from '../action-invocation-audit.js';
 import type { HttpProtocolContext, HttpDispatcherResult } from '../http-dispatcher.js';
 import type { DomainHandlerDeps, DomainRoute } from '../domain-handler-registry.js';
@@ -1735,9 +1736,10 @@ export function buildMcpBridge(
                 // the AI-door call refuses it in the admission sequence, ahead of
                 // the confirmation gate, so it is the refusal the mark carries.
                 // …then one an administrator switched off for this deployment
-                // (`409 ACTION_DISABLED`), the consult that follows it there.
+                // (`409 ACTION_DISABLED`), the consult that follows it there. The
+                // mark is not a refusal, so it asks without the refusal's log line.
                 const refusal = actionDeploymentGateRefusal(action, objectName)
-                    ?? actionExec.disabledActionRefusal(deps, listingEngine, action)
+                    ?? switchedOffActionMark(listingEngine, action, packageId)
                     ?? confirmation ?? actionExec.apiForwardCredentialRefusal(context, action)
                     ?? membershipReachRefusal(action, actionExec.isObjectLessActionKey(objectName) ? undefined : objectName, ec);
                 // [ADR-0106 D1] Summarised against the object as this caller is
