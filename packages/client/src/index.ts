@@ -1968,6 +1968,14 @@ const DEFAULT_DATA_PREFIX = '/data';
 const DEFAULT_META_PREFIX = '/meta';
 
 /**
+ * The longest query string `data.export` puts in an address. Under the 8 KB a
+ * proxy commonly allows for the whole request line, with room left for the
+ * host's path prefix. The Console's data adapter draws the same line for its
+ * list reads and exports (`@object-ui/data-objectstack`, `find-request.ts`).
+ */
+const MAX_EXPORT_QUERY_LENGTH = 6000;
+
+/**
  * The response header better-auth's `bearer()` plugin puts a freshly installed
  * session token in — the SIGNED `<token>.<sig>` form, emitted on every response
  * that stages a session cookie, and added to `Access-Control-Expose-Headers` by
@@ -9101,6 +9109,10 @@ export class ObjectStackClient {
      * attachment), not a JSON envelope; call `.blob()` / `.text()` yourself.
      * `filter` is JSON-encoded into the query; `orderby` accepts the
      * `field:dir,field2:dir` shorthand or an object. (#3587 gap closure)
+     *
+     * A query longer than {@link MAX_EXPORT_QUERY_LENGTH} characters goes to
+     * `POST /data/:object/export` instead, the same parameters in its body: a
+     * server or a proxy refuses an address that long. (#44103)
      */
     export: async (
         object: string,
@@ -9124,6 +9136,12 @@ export class ObjectStackClient {
         }
         if (opts?.header !== undefined) params.set('header', String(opts.header));
         const qs = params.toString();
+        if (qs.length > MAX_EXPORT_QUERY_LENGTH) {
+            return this.fetch(`${this.baseUrl}${route}/${encodeURIComponent(object)}/export`, {
+                method: 'POST',
+                body: JSON.stringify(Object.fromEntries(params)),
+            });
+        }
         return this.fetch(`${this.baseUrl}${route}/${encodeURIComponent(object)}/export${qs ? `?${qs}` : ''}`);
     }
   };
