@@ -901,11 +901,10 @@ describe('DelegatedAdminGate — describeDelegableScope', () => {
 // `applyTenantScope` and the wrong rows never come back. This half pins the
 // OTHER arm of the same repair: the `ql` below ignores `context` entirely —
 // the shape of a driver with no tenant scoping at all, and of the driver's own
-// deliberate `OR organization_id IS NULL` compatibility arm — so every
-// organization's rows are handed to the gate and the row-level selection is
-// the only thing standing. `sys_business_unit.name` is not unique, so this is
-// not a hypothetical: the gate must pick the caller's own row, not the first
-// one it was given.
+// deliberate `OR organization_id IS NULL` compatibility arm — so what the gate
+// asks in its own `where`, and the check of the rows it is given, are the only
+// things standing. `sys_business_unit.name` is not unique: the gate must
+// resolve the caller's own unit, however many units elsewhere share the name.
 describe('DelegatedAdminGate — the anchor is picked by organization, not by arrival order', () => {
   const ORG_A = 'org_a_acme';
   /** Sorts first, and is listed first — the row an unscoped read answered with. */
@@ -922,9 +921,9 @@ describe('DelegatedAdminGate — the anchor is picked by organization, not by ar
   ] as any[];
 
   /** Ignores `context` on purpose — see the block comment above. */
-  function unscopedQl() {
+  function unscopedQl(units?: any[]) {
     const tables: Record<string, any[]> = {
-      sys_business_unit: [
+      sys_business_unit: units ?? [
         { id: 'bu_0_sales', name: 'sales', parent_business_unit_id: null, organization_id: ORG_B },
         { id: 'bu_0_sales_east', name: 'sales_east', parent_business_unit_id: 'bu_0_sales', organization_id: ORG_B },
         { id: 'bu_a_sales', name: 'sales', parent_business_unit_id: null, organization_id: ORG_A },
@@ -1007,6 +1006,64 @@ describe('DelegatedAdminGate — the anchor is picked by organization, not by ar
     });
     expect(stranger.placeableBusinessUnitIds).toEqual([]);
     expect(stranger.scopes[0].businessUnitIds).toEqual([]);
+  });
+
+  describe('the scope covers units only where its name is one unit of the organization, however many units the store holds', () => {
+    const unit = (id: string, organization_id: string, extra: Record<string, unknown> = {}) =>
+      ({ id, name: 'sales', parent_business_unit_id: null, organization_id, ...extra });
+    /** 60 units of the name in other organizations. */
+    const elsewhere = Array.from({ length: 60 }, (_, i) => unit(`bu_0_${i}`, `org_0_${i % 7}`));
+
+    const answersFor = async (units: any[], ql: any = unscopedQl(units)) => {
+      const gate = new DelegatedAdminGate({ ql, resolveSets: async () => DELEGATE_SETS });
+      const write = await gate.assert({
+        object: 'sys_user_position', operation: 'insert', context: ctxA,
+        data: { user_id: 'usr_x', position: 'sales_rep', business_unit_id: 'bu_a_sales_east' },
+      }).then(() => 'admitted', (e: any) => [e.status, e.code]);
+      const report = await gate.describeDelegableScope(DELEGATE_SETS as any, ctxA);
+      return {
+        write,
+        units: [...report.scopes[0].businessUnitIds].sort(),
+        unitRead: [...await gate.scopedBusinessUnitIds(DELEGATE_SETS as any, ctxA)].sort(),
+        user: await gate.scopesCoverUser(DELEGATE_SETS as any, 'usr_x', ctxA),
+      };
+    };
+    const own = unit('bu_a_sales', ORG_A);
+    const child = { ...unit('bu_a_sales_east', ORG_A), name: 'sales_east', parent_business_unit_id: 'bu_a_sales' };
+    const COVERED = { write: 'admitted', units: ['bu_a_sales', 'bu_a_sales_east'], unitRead: ['bu_a_sales', 'bu_a_sales_east'], user: true };
+    const NOTHING = { write: [403, 'DELEGATION_SCOPE_VIOLATION'], units: [], unitRead: [], user: false };
+
+    it('one unit of the organization beside 60 elsewhere: covered', async () => {
+      expect(await answersFor([...elsewhere, own, child])).toEqual(COVERED);
+    });
+
+    it('two units of the organization with 60 elsewhere between them: nothing is covered', async () => {
+      expect(await answersFor([own, child, ...elsewhere, unit('bu_a_sales_2', ORG_A)])).toEqual(NOTHING);
+    });
+
+    it('two units of the organization, one of them inactive: nothing is covered', async () => {
+      expect(await answersFor([own, child, unit('bu_a_sales_2', ORG_A, { active: false })])).toEqual(NOTHING);
+    });
+
+    it('a read that fails covers nothing', async () => {
+      const ql = unscopedQl([own, child]);
+      const find = ql.find.bind(ql);
+      ql.find = async (object: string, opts: any) => {
+        if (object === 'sys_business_unit' && opts?.where?.name) throw new Error('store unavailable');
+        return find(object, opts);
+      };
+      expect(await answersFor([], ql)).toEqual(NOTHING);
+    });
+
+    it('a returned row that is not a unit of the organization never answers for it', async () => {
+      const ql = unscopedQl([unit('bu_0_sales', ORG_B), child]);
+      const find = ql.find.bind(ql);
+      ql.find = async (object: string, opts: any) => {
+        const { organization_id: _ignored, ...where } = opts?.where ?? {};
+        return find(object, { ...opts, where });
+      };
+      expect(await answersFor([], ql)).toEqual(NOTHING);
+    });
   });
 });
 

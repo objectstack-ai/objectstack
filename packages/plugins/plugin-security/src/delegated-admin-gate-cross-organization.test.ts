@@ -30,8 +30,8 @@
  * the old resolution every assertion below flips, and insertion order makes no
  * difference because the SQL driver's `limit` read is `ORDER BY id ASC`.
  * `delegated-admin-gate.test.ts` pins the complementary half on a fake `ql`
- * that scopes NOTHING — the row-level arm that stands even where a driver has
- * no tenant scoping at all.
+ * that scopes NOTHING — the arm that stands even where a driver has no tenant
+ * scoping at all.
  *
  * Harness lineage: `tenant-layer0-verdict-end-to-end.test.ts` (a real
  * `ObjectQL` over a real `SqlDriver` on in-memory SQLite).
@@ -61,7 +61,7 @@ const object = (name: string, fields: string[]) => ({
 });
 
 const OBJECTS = [
-  object('sys_business_unit', ['name', 'parent_business_unit_id']),
+  object('sys_business_unit', ['name', 'parent_business_unit_id', 'active']),
   object('sys_position', ['name', 'delegatable']),
   object('sys_permission_set', ['name', 'admin_scope']),
   object('sys_position_permission_set', ['position_id', 'permission_set_id']),
@@ -267,9 +267,10 @@ describe('DelegatedAdminGate — a scope anchor never crosses an organization', 
           : [],
     });
 
-    await expect(assignInto(gate, ORG_A, a.salesEast, a.user)).rejects.toThrow(
-      /outside the delegated subtree/,
-    );
+    const refusal: any = await assignInto(gate, ORG_A, a.salesEast, a.user).then(() => null, (e) => e);
+    expect(refusal, 'expected a refusal').not.toBeNull();
+    const r = resolveThrownHttpError(refusal);
+    expect([r.status, r.code], refusal.message).toEqual([403, 'DELEGATION_SCOPE_VIOLATION']);
   });
 
   it('a context that names no organization holds nothing: no scope, no placeable unit, and its write is refused naming the missing active organization', async () => {
@@ -296,5 +297,114 @@ describe('DelegatedAdminGate — a scope anchor never crosses an organization', 
     }
     // CONTROL: the same delegate, naming its organization, keeps its own subtree.
     await expect(assignInto(gate, ORG_A, a.salesEast, a.user)).resolves.toBeUndefined();
+  });
+});
+
+// ── A scope's unit name is ONE unit of the organization ──────────────────────
+describe("DelegatedAdminGate — a delegated scope covers units only where its name is one unit of the organization", () => {
+  /** The wire answer of a refused write; fails when the write is admitted. */
+  const refusalOf = async (run: () => Promise<unknown>) => {
+    const refusal: any = await run().then(() => null, (e) => e);
+    expect(refusal, 'expected a refusal').not.toBeNull();
+    const { status, code } = resolveThrownHttpError(refusal);
+    return { answer: [status, code], message: String(refusal.message) };
+  };
+  const SCOPE_VIOLATION = [403, 'DELEGATION_SCOPE_VIOLATION'];
+
+  /** Org A's slice plus `rows` in org A, its stored assignment, and a gate whose scope sets `includeSubtree`. */
+  async function rig(includeSubtree: boolean, rows: Array<Record<string, unknown>>) {
+    const engine = await bootEngine();
+    const a = await seedOrganization(engine, ORG_A, 'a');
+    const ctx = { context: sysCtx(ORG_A) } as any;
+    if (rows.length) await engine.insert('sys_business_unit', rows, ctx);
+    // The member sits in the root itself, so a scope without its subtree covers it too.
+    await engine.insert('sys_business_unit_member', [{ id: 'mem_a_root', user_id: a.user, business_unit_id: a.sales }], ctx);
+    await engine.insert('sys_user_position', [
+      { id: 'up_a', user_id: a.user, position: 'sales_rep', business_unit_id: a.sales },
+    ], ctx);
+    gateOn(engine); // binds the catalog
+    const sets = [{ ...DELEGATE_SETS[1], adminScope: { ...SALES_SCOPE, includeSubtree } }] as unknown as PermissionSet[];
+    const gate = new DelegatedAdminGate({ ql: engine, resolveSets: async () => sets });
+    const context = delegateCtx(ORG_A);
+    const writes: Array<[string, () => Promise<unknown>]> = [
+      ...[a.sales, ...rows.map((r) => String(r.id))].map((unit): [string, () => Promise<unknown>] =>
+        [`assignment insert at ${unit}`, () => assignInto(gate, ORG_A, unit, a.user)]),
+      ['assignment delete', () => gate.assert({
+        object: 'sys_user_position', operation: 'delete', options: { where: { id: 'up_a' } }, context,
+      })],
+      ['direct grant', () => gate.assert({
+        object: 'sys_user_permission_set', operation: 'insert', data: { user_id: a.user, permission_set: 'sales_user' }, context,
+      })],
+    ];
+    const covered = async () => {
+      const report = await gate.describeDelegableScope(sets, context);
+      expect(report.scopes).toHaveLength(1);
+      return {
+        scope: [...report.scopes[0].businessUnitIds].sort(),
+        placeable: [...report.placeableBusinessUnitIds].sort(),
+        unitRead: [...await gate.scopedBusinessUnitIds(sets, context)].sort(),
+        user: await gate.scopesCoverUser(sets, a.user, context),
+      };
+    };
+    return { engine, a, ctx, writes, covered };
+  }
+  const NOTHING = { scope: [], placeable: [], unitRead: [], user: false };
+
+  for (const includeSubtree of [true, false]) {
+    describe(`includeSubtree: ${includeSubtree}`, () => {
+      for (const [label, second] of [
+        ['an active unit', { active: 'true' }],
+        ['an inactive unit', { active: 'false' }],
+      ] as const) {
+        it(`a name two units of the organization hold covers nothing: every write is refused and no unit or user is covered (the second is ${label})`, async () => {
+          const { writes, covered } = await rig(includeSubtree, [
+            { id: 'bu_a_sales_2', name: 'sales', parent_business_unit_id: null, ...second },
+          ]);
+          for (const [write, run] of writes) expect((await refusalOf(run)).answer, write).toEqual(SCOPE_VIOLATION);
+          expect(await covered()).toEqual(NOTHING);
+        });
+      }
+
+      it('a name one unit of the organization holds covers it, whatever units of other organizations share the name', async () => {
+        const { engine, a, writes, covered } = await rig(includeSubtree, []);
+        await engine.insert('sys_business_unit', [1, 2, 3].map((n) => (
+          { id: `bu_0_sales_${n}`, name: 'sales', parent_business_unit_id: null }
+        )), { context: sysCtx(ORG_B) } as any);
+        for (const [write, run] of writes) await expect(run(), write).resolves.toBeUndefined();
+        const units = includeSubtree ? [a.sales, a.salesEast].sort() : [a.sales];
+        expect(await covered()).toEqual({ scope: units, placeable: units, unitRead: units, user: true });
+      });
+
+      it('giving the two units different names makes the scope cover its unit again', async () => {
+        const { engine, ctx, writes, covered } = await rig(includeSubtree, [
+          { id: 'bu_a_sales_2', name: 'sales', parent_business_unit_id: null },
+        ]);
+        expect(await covered()).toEqual(NOTHING);
+        await engine.update('sys_business_unit', { id: 'bu_a_sales_2', name: 'sales_north' }, ctx);
+        expect((await covered()).user).toBe(true);
+        for (const [write, run] of writes) {
+          if (write.endsWith('bu_a_sales_2')) expect((await refusalOf(run)).answer, write).toEqual(SCOPE_VIOLATION);
+          else await expect(run(), write).resolves.toBeUndefined();
+        }
+      });
+    });
+  }
+
+  it('a scope that covers no unit answers one reason, whether no unit or several hold its name, and it is not the reason of a scope that covers one', async () => {
+    const several = await rig(true, [{ id: 'bu_a_sales_2', name: 'sales', parent_business_unit_id: null }]);
+    const none = await rig(true, []);
+    await none.engine.update('sys_business_unit', { id: none.a.sales, name: 'sales_north' }, none.ctx);
+    const one = await rig(true, []);
+    // The same write in each: an insert at a unit no scope covers.
+    const outside = async (r: Awaited<ReturnType<typeof rig>>) => {
+      await r.engine.insert('sys_business_unit', [{ id: 'bu_a_other', name: 'other', parent_business_unit_id: null }], r.ctx);
+      const gate = new DelegatedAdminGate({ ql: r.engine, resolveSets: async () => DELEGATE_SETS });
+      return refusalOf(() => assignInto(gate, ORG_A, 'bu_a_other', r.a.user));
+    };
+    const [forSeveral, forNone, forOne] = [await outside(several), await outside(none), await outside(one)];
+    for (const r of [forSeveral, forNone, forOne]) expect(r.answer).toEqual(SCOPE_VIOLATION);
+    expect(forSeveral.message).toBe(forNone.message);
+    expect(forSeveral.message).toContain("'sales'");
+    expect(forSeveral.message).not.toBe(forOne.message);
   });
 });

@@ -41,9 +41,15 @@ export const FieldOpsDelegate = definePermissionSet({
 });
 ```
 
-`businessUnit` names the subtree root by `sys_business_unit.name`; a
-misconfigured name resolves to an empty subtree and **approves nothing**
-(fail-closed).
+`businessUnit` names the subtree root by `sys_business_unit.name`. The name must
+belong to exactly one business unit of the active organization, inactive units
+included. When no unit has it, or two or more units have it, the scope covers no
+unit and **approves nothing** (fail-closed): its delegates are refused
+`403 DELEGATION_SCOPE_VIOLATION`, and the message names the business unit to fix.
+Units of the same name in other organizations do not matter.
+
+To repair such a scope, give each unit its own name, then write the name of the
+unit the delegate administers in `businessUnit`.
 
 The scope says *what* a delegate may administer; it does not let them in. Five
 companion grants do that, and the example carries all of them: the
@@ -234,7 +240,7 @@ const scope = await client.security.describeDelegableScope();
 }
 ```
 
-Four properties worth knowing:
+Five properties worth knowing:
 
 - **It narrows; it does not decide.** The lists are computed by the same
   helpers the write gate enforces with, so an option here is one the gate
@@ -251,6 +257,9 @@ Four properties worth knowing:
   admin comes back `isTenantAdmin: true` with every unit of its active
   organization enumerated, so consumers render one uniform picker rather than
   special-casing.
+- **No single unit, no units.** A scope whose `businessUnit` is not the name of
+  exactly one unit of the active organization is listed with an empty
+  `businessUnitIds`.
 - **No active organization, no units.** Business units belong to one
   organization, so a caller whose context names no organization is offered
   no placeable unit — a tenant-level admin included — and a delegated scope

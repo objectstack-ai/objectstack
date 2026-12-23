@@ -817,7 +817,9 @@ export const AdminScopeSchema = lazySchema(() => strictObject(
   {
   /**
    * Root of the delegated subtree — `sys_business_unit.name` (machine name,
-   * portable across environments). Required, and required NON-BLANK.
+   * portable across environments). Required, and required NON-BLANK. The name
+   * must belong to exactly one unit of the organization, otherwise the scope
+   * approves nothing: the delegated-admin gate judges that per request.
    *
    * [#19461] The key is the scope's only required one, and every other key is
    * scoped TO it, so an empty or whitespace-only value satisfied the
@@ -837,8 +839,9 @@ export const AdminScopeSchema = lazySchema(() => strictObject(
   businessUnit: z.string()
     .refine(NON_BLANK_STRING, { message: ADMIN_SCOPE_BUSINESS_UNIT_BLANK })
     .describe(
-      '[ADR-0090 D12] Delegation boundary: sys_business_unit.name of the subtree root. Required and '
-      + 'non-blank: an empty or whitespace-only value names no business unit and is refused.',
+      '[ADR-0090 D12] Delegation boundary: sys_business_unit.name of the subtree root. The name '
+      + 'must belong to exactly one business unit of the organization, otherwise the scope approves nothing. '
+      + 'Required and non-blank: an empty or whitespace-only value names no business unit and is refused.',
     ),
   /** Whether the scope covers the whole subtree under `businessUnit` (default) or that single unit only. */
   includeSubtree: z.boolean().default(true).describe('Cover descendant business units too (default true)'),
