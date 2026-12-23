@@ -95,9 +95,9 @@ function leavesOneRecordOut({ field, operator, value }: LookupFilterEntry): bool
 }
 
 /**
- * One filter column per COLUMN the entries name, less the entries that only
- * leave one record out ({@link leavesOneRecordOut}): the panel holds one value per
- * column, so a from/to range is one control.
+ * One filter column per COLUMN the entries name: the panel holds one value per
+ * column, so a from/to range is one control. A column whose entries all only
+ * leave one record out ({@link leavesOneRecordOut}) gets none.
  *
  * An `in` list decides the control, because its members are the only values
  * that can match. Otherwise the field's type does, and while the metadata is
@@ -112,12 +112,12 @@ export function filterColumnsFromLimit(
 ): RecordPickerFilterColumn[] {
   const byColumn = new Map<string, LookupFilterEntry[]>();
   for (const entry of lookupFilters) {
-    if (leavesOneRecordOut(entry)) continue;
     const held = byColumn.get(entry.field);
     if (held) held.push(entry);
     else byColumn.set(entry.field, [entry]);
   }
-  return [...byColumn].map(([field, entries]) => {
+  const drawn = [...byColumn].filter(([, entries]) => !entries.every(leavesOneRecordOut));
+  return drawn.map(([field, entries]) => {
     const column = { field, label: fieldToLabel(field) };
     const lead = entries.find((entry) => entry.operator === 'in') ?? entries[0];
     const listed = Array.isArray(lead.value) && lead.operator !== 'notIn' ? listedOptions(lead.value) : undefined;

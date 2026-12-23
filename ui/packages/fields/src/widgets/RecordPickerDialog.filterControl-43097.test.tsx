@@ -314,8 +314,8 @@ describe('an entry that only leaves one record out by its id (#43730)', () => {
     expect(columns.map((c) => c.field)).toEqual(['close_date']);
   });
 
-  it('a list of allowed ids still draws its control', async () => {
+  it('beside a list of allowed ids: the control stays, without the record left out', async () => {
     const columns = await columnsFor({ lookupFilters: [{ field: 'id', operator: 'in', value: ['a', 'b'] }, ...NOT_A] });
-    expect(columns.map((c) => [c.field, c.type])).toEqual([['id', 'select']]);
+    expect(columns.map((c) => [c.field, c.type, c.options?.map((o) => o.value)])).toEqual([['id', 'select', ['b']]]);
   });
 });
