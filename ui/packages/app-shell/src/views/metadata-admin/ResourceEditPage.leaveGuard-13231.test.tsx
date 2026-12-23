@@ -28,7 +28,7 @@ import '@testing-library/jest-dom/vitest';
 import '@objectstack/lint';
 import * as React from 'react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Link, MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { CommandItem } from '@object-ui/components';
 import { z } from 'zod';
@@ -314,7 +314,7 @@ describe('a Studio palette pick asks before it drops this page\'s unsaved draft 
 });
 
 describe('Cancel asks before it drops an unsaved edit (objectstack#43645)', () => {
-  const note = () => screen.findByRole('textbox', { name: 'Note' });
+  const note = () => screen.getByRole('textbox', { name: 'Note' });
   const cancel = () => screen.queryByTitle(t('engine.cancel', 'en-US'));
   const pressCancel = () => fireEvent.click(cancel()!);
   // The header draws one, and the read-only form another.
@@ -329,8 +329,8 @@ describe('Cancel asks before it drops an unsaved edit (objectstack#43645)', () =
         </Routes>
       </MemoryRouter>,
     );
-    await note();
-    await settle();
+    // The stored item has loaded into the form.
+    await waitFor(() => expect(note()).toHaveValue('Stored'));
 
     pressEdit();
     pressCancel();
@@ -339,19 +339,20 @@ describe('Cancel asks before it drops an unsaved edit (objectstack#43645)', () =
     expect(cancel()).toBeNull();
 
     pressEdit();
-    fireEvent.change(await note(), { target: { value: 'Edited' } });
-    await settle();
+    fireEvent.change(note(), { target: { value: 'Edited' } });
+    // Save turns on with the same unsaved-edit bit Cancel reads.
+    await waitFor(() => expect(screen.getByTestId('resource-save')).toBeEnabled());
     pressCancel();
     expect(screen.getByTestId('discard-question-lost')).toHaveTextContent(t('engine.studio.save.cancelLoses', 'en-US'));
     fireEvent.click(screen.getByTestId('discard-question-keep'));
-    await settle();
-    expect(await note()).toHaveValue('Edited');
-    expect(cancel()).not.toBeNull();
+    // The question has closed: while it is open the page behind it, Cancel
+    // included, is hidden from the accessibility tree.
+    await screen.findByRole('button', { name: t('engine.cancel', 'en-US') });
+    expect(note()).toHaveValue('Edited');
 
     pressCancel();
     fireEvent.click(screen.getByTestId('discard-question-discard'));
-    await settle();
-    expect(await note()).toHaveValue('Stored');
+    await waitFor(() => expect(note()).toHaveValue('Stored'));
     expect(cancel()).toBeNull();
     expect(confirmSpy).not.toHaveBeenCalled();
   });

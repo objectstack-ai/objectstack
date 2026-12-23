@@ -109,6 +109,12 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+/**
+ * The question has closed: while it is open the page behind it is hidden from
+ * the accessibility tree, so the bar's Cancel has no role to be found by.
+ */
+const questionAnswered = () => screen.findByRole('button', { name: 'Cancel' });
+
 describe('the bar (objectstack#36362)', () => {
   it('holds 「Design mode」, 「Cancel」 and 「Save」, and nothing else', () => {
     render(<Shell><EnterButton /></Shell>);
@@ -146,14 +152,14 @@ describe('the bar (objectstack#36362)', () => {
     fireEvent.click(screen.getByTestId('design-mode-cancel'));
     expect(screen.getByTestId('discard-question-lost')).not.toBeEmptyDOMElement();
     fireEvent.click(screen.getByTestId('discard-question-keep'));
-    await flush();
+    await questionAnswered();
     expect(screen.queryByTestId('discard-question')).toBeNull();
     expect(bar()).not.toBeNull();
     expect(screen.getByTestId('staged-menu')).toHaveTextContent('menu-value');
 
     fireEvent.click(screen.getByTestId('design-mode-cancel'));
     fireEvent.keyDown(screen.getByTestId('discard-question'), { key: 'Escape' });
-    await flush();
+    await questionAnswered();
     expect(screen.queryByTestId('discard-question')).toBeNull();
     expect(screen.getByTestId('staged-menu')).toHaveTextContent('menu-value');
 
