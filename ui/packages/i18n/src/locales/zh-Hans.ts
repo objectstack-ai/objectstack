@@ -3302,7 +3302,7 @@ const zh = {
         networkNotAllowed: "本系统不允许从你当前的网络登录。请从允许的网络（例如组织的办公网络或 VPN）连接，或联系管理员。",
         ssoAccessDenied: "你登录所用的账户无权访问本系统。请使用有权访问的账户登录，或请本系统所属组织的管理员将你添加为成员。",
         ssoAccessDeniedNotMember: "你登录所用的账户不是本系统所属组织的成员。请使用该组织成员的账户登录，或请该组织的管理员邀请你。",
-        ssoAccessDeniedInvitationPending: "你已受邀加入本系统所属组织，但尚未接受邀请。请先在邮件中接受邀请，然后重新登录。",
+        ssoAccessDeniedInvitationPending: "你已受邀加入本系统所属的组织，但尚未接受邀请。请先在邮件中接受邀请，然后重新登录。",
         ssoSwitchAccount: "切换账户",
         ssoBackToConsole: "返回控制台",
         ssoSwitchAccountHint: "“切换账户”会在新标签页中打开你的登录服务并在那里退出登录。之后请在此处使用有权访问的账户重新登录。",
