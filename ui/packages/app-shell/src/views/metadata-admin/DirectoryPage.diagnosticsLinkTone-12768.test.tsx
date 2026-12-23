@@ -15,6 +15,8 @@
 import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
+// First loads of the page's dynamic imports, paid at collection (`check:test-source-alias`).
+import '@objectstack/spec/kernel';
 import { render, screen, cleanup, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import type { MetadataDiagnosticsSummary } from '@object-ui/data-objectstack';
@@ -30,15 +32,18 @@ const SERVED_TYPES: RichMetadataTypeEntry[] = [
 let answer: (opts: { severity: 'error' | 'warning'; packageId?: string }) => MetadataDiagnosticsSummary;
 const seen: Array<{ severity: 'error' | 'warning'; packageId?: string }> = [];
 
-/** Stable singleton: the page's package load effect keys on the client identity. */
+/** Stable singleton: the page's sweep keys on the client identity. */
 const CLIENT = {
-  list: async (type: string) =>
-    type === 'package' ? [{ manifest: { id: PKG, scope: 'project', name: 'Showcase' } }] : [],
   diagnostics: async (opts: { severity: 'error' | 'warning'; packageId?: string }) => {
     seen.push(opts);
     return answer(opts);
   },
 };
+
+/** The package summary the page takes its scope from (objectstack#43259). */
+vi.mock('../studio-design/packageSummaryRead', () => ({
+  fetchPackageSummaries: async () => [{ id: PKG, name: 'Showcase', writable: true, namespace: null }],
+}));
 
 vi.mock('./useMetadata', async (importOriginal) => {
   const mod = await importOriginal<typeof import('./useMetadata')>();

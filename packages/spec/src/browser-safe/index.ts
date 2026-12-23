@@ -48,6 +48,7 @@
 
 // ── api ─────────────────────────────────────────────────────────────────────
 export { BULK_DATA_EVENT_TYPES, DATA_EVENT_TYPES } from '../api/data-event-types';
+export { isLooseMetadataItem, isPackageLessMetadataItem } from '../api/loose-metadata-item';
 export { DATASET_QUERY_BATCH_MAX_QUERIES } from '../api/dataset-query-batch-limit';
 export {
   PACKAGE_ADDRESSED_HISTORY_META_TYPES,

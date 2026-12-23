@@ -46,6 +46,14 @@ const object = (name: string) => ({
   fields: { name: { type: 'text', label: 'Name' } },
 });
 
+/**
+ * The limit of the case that publishes an object and a grant in one batch.
+ * Vitest's default is 5000 ms; in 10 green merge-queue builds of 2026-12-22
+ * it ran for 1465 to 2598 ms.
+ * It is a ceiling for a loaded machine, not a claim about how fast the doors are.
+ */
+const SLOW_CASE_LIMIT_MS = 60_000;
+
 describe('dogfood: a permission-set grant on an object that does not exist is refused at save (#28990)', () => {
   let stack: VerifyStack;
   let token: string;
@@ -119,7 +127,7 @@ describe('dogfood: a permission-set grant on an object that does not exist is re
     const published = await call('POST', `/packages/${BATCH_PKG}/publish-drafts`, {});
     expect(published.status, JSON.stringify(published.json)).toBe(200);
     expect(published.json?.data, JSON.stringify(published.json)).toMatchObject({ outcome: 'published', publishedCount: 2 });
-  });
+  }, SLOW_CASE_LIMIT_MS);
 
   it('a rollback to a version granting on an object deleted since is refused the same way', async () => {
     const obj = await call('PUT', `/meta/object/grantprobe_gone?package=${PKG}`, object('grantprobe_gone'));
