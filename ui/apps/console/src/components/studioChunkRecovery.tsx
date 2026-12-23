@@ -17,7 +17,7 @@
  * ## What the boundary does
  *
  *  - The builder chunk failed to load ({@link loadStudioBuilder}'s rejection,
- *    recognised as a dynamic-import fetch error): ONE `location.reload()`,
+ *    recognised by `@object-ui/react`'s `isChunkFetchError`): ONE `location.reload()`,
  *    guarded by a sessionStorage counter, the shape of the boot-entry retry in
  *    `index.html` (`RETRY_KEY`). The reload fetches a fresh document and fresh
  *    chunk requests; a builder that mounts clears the counter.
@@ -46,25 +46,14 @@
 
 import { Component, useEffect, type ComponentType, type ReactNode } from 'react';
 import { ErrorBoundary, LoadingFallback } from '@object-ui/app-shell';
+import { isChunkFetchError } from '@object-ui/react';
 
 /** The sessionStorage key of the reload counter. */
 export const STUDIO_CHUNK_RELOAD_KEY = 'os-studio-chunk-reloads';
 const MAX_RELOADS = 1;
 
-/**
- * The messages a failed dynamic import rejects with: Chromium, Firefox, Safari,
- * and Vite's preload helper for a chunk's CSS.
- */
-const CHUNK_FETCH_FAILURE =
-  /Failed to fetch dynamically imported module|error loading dynamically imported module|Importing a module script failed|Unable to preload CSS/i;
-
 /** Rejections of {@link loadStudioBuilder}, so the boundary reloads for them alone. */
 const builderLoadFailures = new WeakSet<object>();
-
-/** True when `error` is the rejection of a dynamic import whose chunk could not be fetched. */
-export function isChunkFetchError(error: unknown): boolean {
-  return error instanceof Error && CHUNK_FETCH_FAILURE.test(error.message);
-}
 
 /** The counter, or `null` when sessionStorage is unavailable, which never reloads. */
 function readReloads(): number | null {

@@ -406,6 +406,9 @@ export const HeaderHighlight: React.FC<HeaderHighlightProps> = ({
                       autoFocus={inline!.autoFocusField === field.name}
                       error={inline!.fieldErrors?.[field.name]}
                       dependentValues={stagedRecord}
+                      // One Upload button, not the full drop area, as the
+                      // record sections draw it (objectstack#43162).
+                      compact
                     />
                     {/* The SERVER's reason for refusing this field, in place
                         (objectui#6868) — the highlights strip shares ONE edit

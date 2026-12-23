@@ -348,6 +348,7 @@ const zhHant = {
       remove: '移除 {{name}}',
       exceedsMaxSize: '“{{name}}” 超過大小上限（{{max}} MB）',
       typeNotAccepted: '“{{name}}” 不是允許的檔案型別（{{accept}}）',
+      acceptImages: '圖片',
       uploadFailed: '上傳 “{{name}}” 失敗：{{error}}',
       uploadIncomplete: '“{{name}}” 上傳未完成：未返回檔案 ID，未儲存任何內容',
       restricted: '受限檔案',
@@ -3542,6 +3543,7 @@ const zhHant = {
       forcedPasswordChangeDescription: '管理員為您設定了臨時密碼。請設定您自己的新密碼後繼續。',
       forcedPasswordChangeNewPasswordLabel: '新密碼',
       forcedPasswordChangeConfirmPasswordLabel: '確認新密碼',
+      forcedPasswordChangeSignOutOthersLabel: '退出其他裝置',
       forcedPasswordChangeRuleText: '至少使用 {min} 個字元。',
       forcedPasswordChangeSubmitButton: '修改密碼並繼續',
       forcedPasswordChangeSubmittingButton: '正在更新…',
@@ -3589,6 +3591,9 @@ const zhHant = {
       atLeast: '至少使用 {{min}} 個字元。',
       tooShort: '密碼太短，請至少使用 {{min}} 個字元。',
       tooLong: '密碼太長，最多可使用 {{max}} 個字元。',
+    },
+    passwordChange: {
+      signOutOthers: '退出其他裝置',
     },
     register: {
       title: '建立賬戶',
