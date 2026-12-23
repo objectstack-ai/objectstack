@@ -13,12 +13,12 @@
 
 ## Summary
 
-169 records under `docs/adr/` (164 numbers), 11 under `ui/docs/adr/` (listed separately below).
+170 records under `docs/adr/` (165 numbers), 11 under `ui/docs/adr/` (listed separately below).
 
 | Status | Records |
 |---|---|
 | Accepted | 140 |
-| Proposed | 15 |
+| Proposed | 16 |
 | Superseded | 4 |
 | Draft | 3 |
 | Deferred | 2 |
@@ -26,7 +26,7 @@
 | Amended | 1 |
 | Partially implemented | 1 |
 | Revised | 1 |
-| **Total** | **169** |
+| **Total** | **170** |
 
 ## Shared numbers
 
@@ -236,6 +236,7 @@ A bare `ADR-0006` names the decision; its current text is [0006-project-environm
 | [ADR-0166](./0166-identity-link-and-runtime-provider-fields.md) | Identity-based explicit linking and runtime sign-in provider fields — a signed-in person may bind an external… | Proposed — 2026-12-14 — draft. `docs/adr/` is a Tier H governed surface: t… | 2026-12-14 | — | — |
 | [ADR-0167](./0167-page-frame-posture-content-column-title-tabs-tone.md) | The page frame — posture from the page type, one centred content column, one `h1`, `?tab=` on app pages, one… | Proposed — 2026-12-15 — draft. `docs/adr/` is a Tier H governed surface: t… | 2026-12-15 | — | — |
 | [ADR-0168](./0168-a-customer-controls-the-access-an-installed-app-ships-the-customers-value-wins-cell-by-cell.md) | A customer has full control over the access an installed app ships — the customer's value wins cell by cell,… | Proposed — 2026-12-17 — draft. `docs/adr/` is a Tier H governed surface: t… | 2026-12-17 | *the epic's rulings of 2026-12-14 "posit…* | — |
+| [ADR-0169](./0169-record-relative-sharing-recipient-names-a-unit-team-or-position.md) | A sharing rule's record-relative recipient may name a business unit, team or position held on the record; its… | Proposed — 2026-12-21 — draft, design note only. `docs/adr/` is a Tier H g… | 2026-12-21 | — | — |
 
 ## ObjectUI registry — `ui/docs/adr/` (`ui-` prefix)
 

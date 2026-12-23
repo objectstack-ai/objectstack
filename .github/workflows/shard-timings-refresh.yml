@@ -77,7 +77,7 @@
 # Until #16467 a push to `main` re-ran the FULL Test Core battery, so "a green
 # push run on main" and "a measurement of the workspace" were the same thing.
 # They are not any more: a push run computes its package set with `--affected`
-# against `github.event.before`. Its shards still conclude `success` and
+# against the last commit a push run tested. Its shards still conclude `success` and
 # still upload every run summary, so NOTHING in the eligibility test would have
 # noticed — this lane would have kept regenerating the balancing dataset from
 # measurements of whatever the last merge happened to touch, and the coverage

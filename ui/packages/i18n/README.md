@@ -509,6 +509,14 @@ generic `I18nNamespaceGate` as the frame every page in
 invitations, the workspace switcher) is read outside those pages and stays in
 the packs; the namespace module's header lists it.
 
+## The `grid-import` namespace — the import wizard's strings
+
+`grid.import.*` lives in
+[`src/namespaces/grid-import/`](./src/namespaces/grid-import/index.ts), reached
+through the `@object-ui/i18n/namespaces/grid-import` subpath and shaped like
+`developer`: `useGridImportNamespace()`, with `@object-ui/plugin-grid`'s exported
+`ImportWizard` as the frame. The rest of `grid.*` stays in the packs.
+
 Every pack-shaped namespace is built by one runtime, `createPackNamespace()` in
 [`src/namespaces/packNamespace.ts`](./src/namespaces/packNamespace.ts). A new
 pack-shaped namespace is a directory of catalogues, one call to it, a row in

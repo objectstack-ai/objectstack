@@ -27,7 +27,7 @@ import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { I18nProvider, LocalizationProvider } from '@object-ui/i18n';
+import { I18nProvider, interpolateNames, LocalizationProvider } from '@object-ui/i18n';
 import { builtInLocales } from '@object-ui/i18n/locales';
 import { MePermissionsProvider, type MePermissionsResponse } from '@object-ui/permissions';
 
@@ -130,7 +130,7 @@ const PACKS = {
   zh: builtInLocales['zh-Hans'] as unknown as Pack,
 };
 const fill = (template: string, vars: Record<string, string | number>) =>
-  template.replace(/\{\{(\w+)\}\}/g, (_m, k) => String(vars[k] ?? ''));
+  interpolateNames(template, vars);
 
 function grants(objectsMap: Record<string, Record<string, boolean>>): MePermissionsResponse {
   return {

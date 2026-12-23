@@ -59,6 +59,7 @@ import { t, tFormat, useMetadataLocale } from './i18n.js';
 import { useMetadataClient } from './useMetadata.js';
 import { readEnvelopeFailureText } from '../../utils/apiErrorEnvelope.js';
 import { DisabledControlReason } from './inspectors/_shared.js';
+import { TitledRecordPicker } from './TitledRecordPicker.js';
 
 /**
  * The explain-report vocabulary is OWNED by `@objectstack/spec/security` and
@@ -934,19 +935,14 @@ export function AccessExplainPanel({ open, onOpenChange, defaultObject, packageI
         />
 
         {/* [C2 / ADR-0095] record picker — bound to the object under explanation */}
-        {objectName.trim() && (
-          <RecordPickerDialog
-            open={recordPickerOpen}
-            onOpenChange={(o: boolean) => setRecordPickerOpen(o)}
+        {objectName.trim() && recordPickerOpen && (
+          <TitledRecordPicker
             dataSource={adapter}
             objectName={objectName.trim()}
             title={t('engine.studio.access.explain.pickRecordTitle', locale)}
-            onSelect={() => {}}
-            onSelectRecords={(records: any[]) => {
-              const r = records?.[0];
-              if (r?.id != null) setRecordId(String(r.id));
-              setRecordPickerOpen(false);
-            }}
+            onClose={() => setRecordPickerOpen(false)}
+            onPick={(record) => setRecordId(String(record.id))}
+            locale={locale}
           />
         )}
       </SheetContent>
