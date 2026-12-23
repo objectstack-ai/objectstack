@@ -149,7 +149,7 @@ describe('choice 1 — the anonymous entry', () => {
       positions: ['guest'],
       permissions: [GUEST_SET],
       // [ADR-0150 D3] The guest anchor's set, addressed: it resolves from no package here.
-      permissionSetAddresses: [{ packageId: null, name: GUEST_SET }],
+      permissionSetAddresses: [{ packageId: null, name: GUEST_SET, units: [null] }],
       systemPermissions: [],
       isSystem: false,
       principalKind: 'guest',

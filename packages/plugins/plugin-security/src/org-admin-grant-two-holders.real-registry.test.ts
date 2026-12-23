@@ -143,7 +143,7 @@ for (const principal of ['org_admin', 'org_admin_nb']) {
       await grantAs(o, principal, { id: 'g_crm', user_id: 'u_member', permission_set: 'shared_reader', permission_set_package: CRM });
       expect(await storedGrants(o.engine)).toEqual([{ id: 'g_crm', set: 'shared_reader', package: CRM, organization: ORG }]);
       const granted = await resolveUserAuthzGrants(o.engine, 'u_member', { tenantId: ORG });
-      expect(granted.permissionSetAddresses?.filter((a) => a.name === 'shared_reader')).toEqual([{ packageId: CRM, name: 'shared_reader' }]);
+      expect(granted.permissionSetAddresses?.filter((a) => a.name === 'shared_reader')).toEqual([{ packageId: CRM, name: 'shared_reader', units: [null] }]);
     });
 
     it('the holder outside the boundary named: refused 403 on that holder (condition (a)); nothing stored', async () => {
@@ -168,7 +168,7 @@ for (const principal of ['org_admin', 'org_admin_nb']) {
       await grantAs(o, principal, { id: 'g_one', user_id: 'u_member', permission_set: 'crm_only' });
       expect(await storedGrants(o.engine)).toEqual([{ id: 'g_one', set: 'crm_only', package: CRM, organization: ORG }]);
       const granted = await resolveUserAuthzGrants(o.engine, 'u_member', { tenantId: ORG });
-      expect(granted.permissionSetAddresses?.filter((a) => a.name === 'crm_only')).toEqual([{ packageId: CRM, name: 'crm_only' }]);
+      expect(granted.permissionSetAddresses?.filter((a) => a.name === 'crm_only')).toEqual([{ packageId: CRM, name: 'crm_only', units: [null] }]);
     });
   });
 }

@@ -151,13 +151,13 @@ describe('[ADR-0150 D2/D3] platform standing comes from the platform\'s `admin_f
     const { authz } = await grantsFor([grant('admin_full_access', SYS)]);
     expect(authz.posture).toBe('PLATFORM_ADMIN');
     expect(authz.positions).toContain('platform_admin');
-    expect(authz.permissionSetAddresses).toEqual([{ packageId: SYS, name: 'admin_full_access' }]);
+    expect(authz.permissionSetAddresses).toEqual([{ packageId: SYS, name: 'admin_full_access', units: [null] }]);
   });
 
   it('⛔ another package\'s set of that name is granted as any set is, and confers no standing', async () => {
     const { authz } = await grantsFor([grant('admin_full_access', ACME)]);
     expect(authz.permissions).toEqual(['admin_full_access']);
-    expect(authz.permissionSetAddresses).toEqual([{ packageId: ACME, name: 'admin_full_access' }]);
+    expect(authz.permissionSetAddresses).toEqual([{ packageId: ACME, name: 'admin_full_access', units: [null] }]);
     expect(authz.posture).not.toBe('PLATFORM_ADMIN');
     expect(authz.positions).not.toContain('platform_admin');
   });

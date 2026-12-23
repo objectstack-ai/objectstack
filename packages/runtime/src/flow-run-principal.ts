@@ -30,6 +30,7 @@
  */
 
 import { isAiServiceAccount } from '@objectstack/core';
+import type { ExecutionContext } from '@objectstack/spec/kernel';
 
 /** The keys {@link flowRunPrincipal} sets on a run's start context, beside the caller's other facts. */
 export interface FlowRunPrincipal {
@@ -70,4 +71,25 @@ export function flowRunPrincipal(ec: unknown): FlowRunPrincipal {
         positions: [],
         permissions: ceiling,
     };
+}
+
+/**
+ * [ADR-0150 D3] The permission-set addresses the run's start context carries
+ * beside the caller's `permissions`: the `(package, name)` of each held set and
+ * the business units it is held in (`ExecutionContext.permissionSetAddresses`),
+ * as the request already resolved them. Forwarded only with the names they
+ * address, so a caller holding none, and a delegated agent whose names are its
+ * scope ceiling ({@link flowRunPrincipal}), forwards none. The run reads them as
+ * `SeededRunContext.permissionSetAddresses` (`@objectstack/service-automation`).
+ */
+export function flowRunPermissionSetAddresses(
+    ec: unknown,
+): { permissionSetAddresses?: ExecutionContext['permissionSetAddresses'] } {
+    const caller = ec as
+        | { onBehalfOf?: unknown; permissions?: unknown; permissionSetAddresses?: ExecutionContext['permissionSetAddresses'] }
+        | null
+        | undefined;
+    if (caller?.onBehalfOf) return {};
+    if (!Array.isArray(caller?.permissions) || caller.permissions.length === 0) return {};
+    return Array.isArray(caller.permissionSetAddresses) ? { permissionSetAddresses: caller.permissionSetAddresses } : {};
 }

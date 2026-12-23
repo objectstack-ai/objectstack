@@ -59,7 +59,7 @@ const OPEN = 'adm_board';
 const HARNESS_PACKAGE = 'com.objectstack.audit.test.read-admission';
 
 const SYS = { isSystem: true } as const;
-const MEMBER = { userId: 'u_member', tenantId: 'org_1', positions: ['org_member'], __readScope: 'org' };
+const MEMBER = { userId: 'u_member', tenantId: 'org_1', positions: ['org_member'], __readScope: { scope: 'org' } };
 const ADMIN = { userId: 'u_admin', tenantId: 'org_1', positions: ['org_admin'] };
 
 const READ_OPS = new Set(['find', 'findOne', 'count', 'aggregate']);

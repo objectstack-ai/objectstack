@@ -168,6 +168,9 @@ This is the daily 90%. An assignment is one row: **User Position**
 (`sys_user_position`) = *user* + *position* + optionally the **business unit**
 they hold it in. The anchor decides *where* the position's depth grants apply
 — "sales manager **of East**" sees East's records, not the whole company's.
+A person with positions in several units gets each position's depth in its own
+unit, and a position assigned without a unit applies in the person's own
+business units (the ones they are a member of).
 
 From **Setup → Access & Sharing → Positions**, open a position and add its
 holders on its **Members** tab. Holders added there carry no business-unit anchor; to

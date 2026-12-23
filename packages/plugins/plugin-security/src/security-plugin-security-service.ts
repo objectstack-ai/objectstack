@@ -65,9 +65,11 @@ import type {
   ISecurityService,
   PlatformBaselineSetAdmission,
   PlatformBaselineSetContribution,
+  RecordDepth,
 } from '@objectstack/spec/contracts';
 import type { ObjectAccessScope, PermissionSet } from '@objectstack/spec/security';
 import type { SecurityPlugin } from './security-plugin.js';
+import { resolveRecordDepth } from './record-depth.js';
 import {
   resolveDelegatorContext,
   delegatedOrganizationRefusal,
@@ -242,6 +244,25 @@ export function registerSecurityService(
             e instanceof Error ? e : new Error(String(e)),
           );
           return 'own';
+        }
+      },
+      // [ADR-0111 D1 DEPTH] …and the whole depth that scope names, the units it
+      // applies in included: what canManageShares turns into an owner set, so
+      // share management covers the records the write path covers. Fails closed
+      // where `resolveWriteScope` does.
+      resolveWriteDepth: async (object: string, context?: any): Promise<RecordDepth> => {
+        if (context?.isSystem) return { scope: 'org' };
+        if (!context?.userId || context?.onBehalfOf?.userId) return { scope: 'own' };
+        try {
+          const meta = await this.getObjectSecurityMeta(object);
+          const sets = await this.resolvePermissionSetsForContext(context);
+          return await resolveRecordDepth(this, 'write', object, context, sets, { isPrivate: meta.isPrivate });
+        } catch (e) {
+          this.logger.warn?.(
+            `[security] resolveWriteDepth failed for object '${object}' (user ${context?.userId ?? 'unknown'}) — narrowing to 'own' (fail-closed)`,
+            e instanceof Error ? e : new Error(String(e)),
+          );
+          return { scope: 'own' };
         }
       },
       // [ADR-0090 D10 — maintainer ruling 2026-09-08, consequence 2] The

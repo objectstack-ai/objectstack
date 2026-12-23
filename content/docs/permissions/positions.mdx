@@ -71,7 +71,9 @@ await objectql.object('sys_user_position').insert({
 
 `business_unit_id` is the **assignment-level BU anchor** with exactly three
 consumers: it anchors *where* the assignment's `readScope`/`writeScope` depth
-applies (a 华东 sales manager gets manager depth in 华东 only), it is the
+applies (a 华东 sales manager gets manager depth in 华东 only; with positions in several
+units, each position's depth applies in its own unit, and a position assigned
+without a unit applies in the person's own business units), it is the
 delegated-administration boundary ("assignments you create must target your
 subtree" — see below), and it is the audit fact ("manager *of what*").
 Capability bits are never BU-scoped — positions never bind to a business unit

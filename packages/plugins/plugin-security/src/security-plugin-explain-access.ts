@@ -69,7 +69,8 @@
  */
 import { resolveUserAuthzGrants, vetOrganizationClaim, withoutOperationPrivateKeys } from '@objectstack/core';
 import { fixedInnerReadOf } from '@objectstack/spec/data';
-import { OWNERSHIP_QUEUE_SERVICE, type AuthoredRowWriteOperation, type IOwnershipQueueService } from '@objectstack/spec/contracts';
+import { OWNERSHIP_QUEUE_SERVICE, type AuthoredRowWriteOperation, type IOwnershipQueueService, type RecordDepth } from '@objectstack/spec/contracts';
+import { resolveRecordDepth } from './record-depth.js';
 import type { ExplainDecision, ExplainOperation, PermissionSet } from '@objectstack/spec/security';
 import type { SecurityPlugin } from './security-plugin.js';
 import { absentUnderCallerRead, readUnlessRefused, requiredCapsForOperation, unreadableUnderCallerRead } from './security-plugin.js';
@@ -437,14 +438,14 @@ async function explainForCallerSettledOnce(
       this.resolvePermissionSetsForContext(del.context),
       this.getObjectSecurityMeta(o),
     ]);
-    const delegatorScope = this.permissionEvaluator.getEffectiveScope('write', o, delegatorSets, { isPrivate: meta.isPrivate });
+    const delegatorDepth = await resolveRecordDepth(this, 'write', o, del.context, delegatorSets, { isPrivate: meta.isPrivate });
     const declared = this.permissionEvaluator.getDeclaredScope('write', o, sets, { isPrivate: meta.isPrivate });
     const agent = {
       ...c,
-      __writeScope: intersectDelegatedScope(declared, delegatorScope).agentLegScope,
-      __delegatorWriteScope: delegatorScope,
+      __writeScope: { scope: intersectDelegatedScope(declared, delegatorDepth.scope).agentLegScope } satisfies RecordDepth,
+      __delegatorWriteScope: delegatorDepth,
     };
-    return { agent, delegator: { ...agent, userId: c.onBehalfOf.userId, onBehalfOf: undefined, __writeScope: delegatorScope } };
+    return { agent, delegator: { ...agent, userId: c.onBehalfOf.userId, onBehalfOf: undefined, __writeScope: delegatorDepth } };
   };
   /**
    * [#24646] A per-record write gate of the sharing service, asked as the

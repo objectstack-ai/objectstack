@@ -50,7 +50,8 @@ import type {
 } from '@objectstack/spec/contracts';
 import type { FieldMaskingRule } from '@objectstack/spec/data';
 import { controlledByParentMasterOf, controlledByParentWriteRequiresMasterRead, isOwnerAnchorUnprovable } from '@objectstack/spec/data';
-import type { PermissionSet } from '@objectstack/spec/security';
+import type { ObjectAccessScope, PermissionSet } from '@objectstack/spec/security';
+import { describeDepthUnits, resolveRecordDepth } from './record-depth.js';
 import type {
   AuthzPosture,
   ExplainDecision,
@@ -1237,9 +1238,9 @@ export function narrowerScope(a: string, b: string): string {
  * `query_records` result must then SAY so rather than serve a bare count.
  */
 export function intersectDelegatedScope(
-  ceilingScope: string | undefined,
-  delegatorScope: string,
-): { agentLegScope: string; narrowedByCeiling: boolean } {
+  ceilingScope: ObjectAccessScope | undefined,
+  delegatorScope: ObjectAccessScope,
+): { agentLegScope: ObjectAccessScope; narrowedByCeiling: boolean } {
   if (ceilingScope === undefined) {
     return { agentLegScope: 'org', narrowedByCeiling: false };
   }
@@ -3764,7 +3765,9 @@ async function explainObjectPass(deps: ExplainEngineDeps, input: ExplainInput, a
 
   // ── 6. depth ───────────────────────────────────────────────────────────
   const opClass = dataOp === 'find' ? 'read' : 'write';
-  const agentScope = deps.evaluator.getEffectiveScope(opClass as 'read' | 'write', object, sets, { isPrivate: secMeta.isPrivate });
+  const agentDepth = await resolveRecordDepth(
+    { permissionEvaluator: deps.evaluator, ql: deps.ql }, opClass, object, context, sets, { isPrivate: secMeta.isPrivate },
+  );
   // [ADR-0090 D10 — ruling 2026-09-08] The delegated row set is the AND of the
   // two identity legs, so the depth a reader of this report cares about is the
   // narrower of them — and a ceiling that DECLARES no depth contributes no
@@ -3773,16 +3776,19 @@ async function explainObjectPass(deps: ExplainEngineDeps, input: ExplainInput, a
   // step 2.6), computed by the SAME function from the SAME two evaluator calls,
   // so a report saying "narrowed to 'own'" can never sit beside a query that
   // was not narrowed.
-  const delegatorScope = delegatorSets
-    ? deps.evaluator.getEffectiveScope(opClass as 'read' | 'write', object, delegatorSets, { isPrivate: secMeta.isPrivate })
+  const delegatorDepth = delegatorSets
+    ? await resolveRecordDepth(
+        { permissionEvaluator: deps.evaluator, ql: deps.ql }, opClass, object, delegatorContextForRls, delegatorSets, { isPrivate: secMeta.isPrivate },
+      )
     : null;
+  const delegatorScope = delegatorDepth?.scope ?? null;
   const delegated = delegatorSets
     ? intersectDelegatedScope(
-        deps.evaluator.getDeclaredScope(opClass as 'read' | 'write', object, sets, { isPrivate: secMeta.isPrivate }),
+        deps.evaluator.getDeclaredScope(opClass, object, sets, { isPrivate: secMeta.isPrivate }),
         delegatorScope!,
       )
     : null;
-  const scope = delegated ? narrowerScope(delegated.agentLegScope, delegatorScope!) : agentScope;
+  const scope = delegated ? narrowerScope(delegated.agentLegScope, delegatorScope!) : agentDepth.scope;
   const depthApplies = owd.effect !== 'public';
   // The scope as the `depth` layer's structured `scope` (ruling 「允许加只读字段」):
   // the same value `detail` names, published only as one of the canonical depths.
@@ -3798,7 +3804,10 @@ async function explainObjectPass(deps: ExplainEngineDeps, input: ExplainInput, a
             ? `narrowed from the delegator's '${delegatorScope}' to the agent ceiling's '${delegated.agentLegScope}' by the D10 intersection; `
             : `the agent ceiling declares no depth, so the delegator's '${delegatorScope}' stands under the D10 intersection; `
           : '') +
-        `assignment BU anchors narrow which unit 'unit*' means, ADR-0090 Addendum).`,
+        `assignment BU anchors narrow which unit 'unit*' means, ADR-0090 Addendum).` +
+        // The units of the person whose posts the depth comes from: the
+        // delegator's on an on-behalf-of ask, whose own leg is a ceiling.
+        await describeDepthUnits(deps.ql, delegatorDepth ?? agentDepth),
     contributors: [],
     ...(depthApplies && reportedScope ? { scope: reportedScope } : {}),
   });

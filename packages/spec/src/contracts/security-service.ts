@@ -68,6 +68,7 @@ import type { FilterCondition } from '../data/filter.zod.js';
 import type { ExecutionContext } from '../kernel/execution-context.zod.js';
 import type { EXPLAIN_BATCH_MAX_RECORD_IDS, ExplainDecision, ExplainOperation, ExplainRequest } from '../security/explain.zod.js';
 import type { EffectiveObjectPermission, ObjectAccessScope, PermissionSet } from '../security/permission.zod.js';
+import type { RecordDepth } from './sharing-service.js';
 
 /**
  * The context shape these methods accept.
@@ -1684,6 +1685,25 @@ export interface ISecurityService {
     object: string,
     context?: SecurityContext,
   ): Promise<ObjectAccessScope>;
+
+  /**
+   * [ADR-0111 D1 DEPTH, ADR-0057 D1] The whole write depth
+   * {@link resolveWriteScope} names the scope of: the same scope, plus the
+   * units a `unit` / `unit_and_below` depth applies in
+   * ({@link RecordDepth.legs}), as the CRUD write path carries them. A caller
+   * that turns the depth into an owner set asks this one, so the set is the
+   * one the write path uses.
+   *
+   * **Fails CLOSED** to `{ scope: 'own' }` where `resolveWriteScope` answers
+   * `own`. A caller reads `org` here with the same care as there.
+   *
+   * **OPTIONAL**, for a security service that predates it: a caller asks
+   * `resolveWriteScope` where this is absent.
+   */
+  resolveWriteDepth?(
+    object: string,
+    context?: SecurityContext,
+  ): Promise<RecordDepth>;
 
   /**
    * [ADR-0090 D10 — maintainer ruling 2026-09-08] Did the D10 intersection

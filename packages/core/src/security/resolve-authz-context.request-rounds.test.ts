@@ -115,7 +115,7 @@ describe('[#10757 leg 4, #39981] the activation ledger read is a wave-1 read; th
       posture: 'PLATFORM_ADMIN',
       // [ADR-0150 D3] The address of the one set it holds; the catalog here
       // serves it from no package.
-      permissionSetAddresses: [{ packageId: null, name: ADMIN_FULL_ACCESS }],
+      permissionSetAddresses: [{ packageId: null, name: ADMIN_FULL_ACCESS, units: [null] }],
       ...(grants.tabPermissions ? { tabPermissions: grants.tabPermissions } : {}),
     });
     expect(asMultiset(ql.calls)).toEqual(asMultiset([
