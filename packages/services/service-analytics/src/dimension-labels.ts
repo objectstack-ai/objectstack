@@ -46,7 +46,7 @@ import type { ExecutionContext } from '@objectstack/spec/kernel';
 import {
   referenceTargetOf,
   resolveDisplayField,
-  standardUnitName,
+  STANDARD_UNIT_NAMES,
   type DisplayNameObjectMeta,
 } from '@objectstack/spec/data';
 import { bucketDateKey, bucketKeyToCalendarRange, isBucketGranularity } from '@objectstack/core';
@@ -69,9 +69,6 @@ export interface FieldMetaLite {
 
 /** The object an organization's own units of measure are rows of (ADR-0158 U3). */
 export const ORGANIZATION_UNIT_OBJECT = 'sys_unit';
-
-/** How many keys one label read asks for: under every driver's bound-parameter limit (SQLite's historic floor is 999). */
-export const LABEL_KEY_CHUNK = 500;
 
 /** Capabilities the resolver needs from the runtime (injected by the plugin). */
 export interface DimensionLabelDeps {
@@ -143,16 +140,17 @@ export interface DimensionLabelDeps {
    */
   translateStandardUnit?(code: string, locale: string | undefined): string | undefined;
   /**
-   * `code → label` of the organization's own units ({@link ORGANIZATION_UNIT_OBJECT})
-   * among `codes`, read as the caller: `scope` and `context` are
-   * {@link fetchRecordLabels}' two belts, on this object. A code is left out
-   * when its unit is retired (ADR-0158 L1), when the caller may not read it,
-   * and when the rows they read for it do not agree on one label (a member of
-   * several organizations reads one row per organization, and a grouped row
-   * does not say whose code it holds).
+   * `code → label` of every unit of the organization's own
+   * ({@link ORGANIZATION_UNIT_OBJECT}) the caller may read: `scope` and
+   * `context` are {@link fetchRecordLabels}' two belts, on this object. All of
+   * them, not only the codes an answer holds, because whether a label names
+   * one unit is a fact about the units ({@link unitCodeLabels}). A code is
+   * left out when its unit is retired (ADR-0158 L1), and when the rows read
+   * for it do not agree on one label (a member of several organizations reads
+   * one row per organization, and a grouped row does not say whose code it
+   * holds).
    */
   fetchOrganizationUnitLabels?(
-    codes: string[],
     scope?: Record<string, unknown>,
     context?: ExecutionContext,
   ): Promise<Map<unknown, string>>;
@@ -235,38 +233,25 @@ function dimensionFieldMeta(
 }
 
 /**
- * {@link DimensionLabelDeps.fetchOrganizationUnitLabels} over a grouped read of
- * {@link ORGANIZATION_UNIT_OBJECT}, with `scope` AND-ed into each chunk.
+ * {@link DimensionLabelDeps.fetchOrganizationUnitLabels}'s answer from the
+ * units grouped by {@link ORGANIZATION_UNIT_GROUPS}.
  */
-export async function readOrganizationUnitLabels(
-  codes: string[],
-  scope: Record<string, unknown> | undefined,
-  read: (query: {
-    groupBy: string[];
-    aggregations: Array<{ field: string; method: 'count'; alias: string }>;
-    filter: Record<string, unknown>;
-  }) => Promise<Record<string, unknown>[]>,
-): Promise<Map<unknown, string>> {
+export function organizationUnitLabelsOf(rows: Record<string, unknown>[]): Map<unknown, string> {
   const labels = new Map<unknown, string>();
   const bare = new Set<unknown>();
-  for (let i = 0; i < codes.length; i += LABEL_KEY_CHUNK) {
-    const codeFilter = { code: { $in: codes.slice(i, i + LABEL_KEY_CHUNK) } };
-    const rows = await read({
-      groupBy: ['code', 'label', 'retired'],
-      aggregations: [{ field: 'id', method: 'count', alias: '_c' }],
-      filter: scope ? { $and: [codeFilter, scope] } : codeFilter,
-    });
-    for (const { code, label, retired } of rows) {
-      const text = label == null ? '' : String(label).trim();
-      // A second group for a code is another organization's unit, one that
-      // shows something else: the grouped row does not say which one it holds.
-      if (retired === true || retired === 1 || text === '' || labels.has(code)) bare.add(code);
-      else labels.set(code, String(label));
-    }
+  for (const { code, label, retired } of rows) {
+    const text = label == null ? '' : String(label);
+    // A second group for a code is another organization's unit, one that shows
+    // something else.
+    if (retired === true || retired === 1 || text.trim() === '' || labels.has(code)) bare.add(code);
+    else labels.set(code, text);
   }
   for (const code of bare) labels.delete(code);
   return labels;
 }
+
+/** The columns of {@link ORGANIZATION_UNIT_OBJECT} a unit's label is decided by. */
+export const ORGANIZATION_UNIT_GROUPS = ['code', 'label', 'retired'];
 
 /**
  * Whether `column` holds unit codes (ADR-0158 U4): a `text` field that declares
@@ -293,10 +278,15 @@ function holdsUnitCode(fields: Record<string, FieldMetaLite> | undefined, column
  * label of its {@link ORGANIZATION_UNIT_OBJECT} row, and anything else is left
  * out, so the bare code renders.
  *
- * The rows are read inside that object's own read scope. A scope that cannot
- * be resolved, or a read that is refused, leaves the organization's codes bare
- * and never fails the query: a reader without access to the units still reads
- * the report.
+ * A label two units share names neither, and a renderer that groups by the
+ * shown text would merge them, so such a label carries its code: `Box (BOX_12)`.
+ * That is decided over every unit the caller can read and every standard one,
+ * never over the codes of one answer, so rows, totals and two reports agree.
+ *
+ * The organization's units are read inside that object's own read scope. A
+ * scope that cannot be resolved, or a read that is refused, leaves their codes
+ * bare and never fails the query: a reader without access to the units still
+ * reads the report.
  */
 async function unitCodeLabels(
   values: Iterable<unknown>,
@@ -304,21 +294,31 @@ async function unitCodeLabels(
   resolveScope?: LabelScopeResolver,
   context?: ExecutionContext,
 ): Promise<Map<unknown, string>> {
-  const labels = new Map<unknown, string>();
-  const organizationCodes = new Set<string>();
-  for (const code of values) {
-    if (typeof code !== 'string' || code.trim() === '') continue;
-    const base = standardUnitName(code);
-    if (base === undefined) organizationCodes.add(code);
-    else labels.set(code, deps.translateStandardUnit?.(code, context?.locale) ?? base);
+  const codes = [...values].filter((v) => typeof v === 'string' && v.trim() !== '');
+  if (codes.length === 0) return new Map();
+
+  let units = new Map<unknown, string>();
+  if (deps.fetchOrganizationUnitLabels) {
+    try {
+      const scope = await resolveScope?.(ORGANIZATION_UNIT_OBJECT);
+      units = new Map(await deps.fetchOrganizationUnitLabels(scope ?? undefined, context));
+    } catch {
+      // Withheld, as a reference's label is when its scope cannot be resolved.
+    }
   }
-  if (organizationCodes.size === 0 || !deps.fetchOrganizationUnitLabels) return labels;
-  try {
-    const scope = await resolveScope?.(ORGANIZATION_UNIT_OBJECT);
-    const own = await deps.fetchOrganizationUnitLabels([...organizationCodes], scope ?? undefined, context);
-    for (const [code, label] of own) labels.set(code, label);
-  } catch {
-    // Withheld, as a reference's label is when its scope cannot be resolved.
+  for (const [code, name] of Object.entries(STANDARD_UNIT_NAMES)) {
+    units.set(code, deps.translateStandardUnit?.(code, context?.locale) ?? name);
+  }
+
+  // Compared as a reader sees them: without case or outer spaces.
+  const shown = (label: string) => label.trim().toLowerCase();
+  const bearers = new Map<string, number>();
+  for (const label of units.values()) bearers.set(shown(label), (bearers.get(shown(label)) ?? 0) + 1);
+
+  const labels = new Map<unknown, string>();
+  for (const code of codes) {
+    const label = units.get(code);
+    if (label !== undefined) labels.set(code, bearers.get(shown(label))! > 1 ? `${label.trim()} (${code})` : label);
   }
   return labels;
 }
@@ -443,26 +443,8 @@ export function withLabelFetchCache(deps: DimensionLabelDeps): DimensionLabelDep
   // Per target object: id → label, with `null` marking "fetched, no label"
   // (RLS-hidden or orphaned) so unresolvable ids are not re-fetched every call.
   const cache = new Map<string, Map<unknown, string | null>>();
-  // The organization's unit labels, keyed by code. Apart from `cache`, whose
-  // `sys_unit` entry a lookup dimension at a unit fills by record id.
-  const unitCache = new Map<unknown, string | null>();
-  const fetchOnce = async <K>(
-    known: Map<unknown, string | null>,
-    keys: K[],
-    fetch: (missing: K[]) => Promise<Map<unknown, string>>,
-  ): Promise<Map<unknown, string>> => {
-    const missing = keys.filter((key) => !known.has(key));
-    if (missing.length > 0) {
-      const fetched = await fetch(missing);
-      for (const key of missing) known.set(key, fetched.get(key) ?? null);
-    }
-    const out = new Map<unknown, string>();
-    for (const key of keys) {
-      const label = known.get(key);
-      if (label != null) out.set(key, label);
-    }
-    return out;
-  };
+  // Every pass that labels unit codes asks for the same whole set, once.
+  let unitLabels: Promise<Map<unknown, string>> | undefined;
   return {
     getObjectFields: (objectName) => deps.getObjectFields(objectName),
     async fetchRecordLabels(targetObject, ids, scope, context) {
@@ -471,11 +453,20 @@ export function withLabelFetchCache(deps: DimensionLabelDeps): DimensionLabelDep
         known = new Map();
         cache.set(targetObject, known);
       }
-      return fetchOnce(known, ids, (missing) => deps.fetchRecordLabels(targetObject, missing, scope, context));
+      const missing = ids.filter((id) => !known.has(id));
+      if (missing.length > 0) {
+        const fetched = await deps.fetchRecordLabels(targetObject, missing, scope, context);
+        for (const id of missing) known.set(id, fetched.get(id) ?? null);
+      }
+      const out = new Map<unknown, string>();
+      for (const id of ids) {
+        const label = known.get(id);
+        if (label != null) out.set(id, label);
+      }
+      return out;
     },
     fetchOrganizationUnitLabels: deps.fetchOrganizationUnitLabels
-      ? (codes, scope, context) =>
-          fetchOnce(unitCache, codes, (missing) => deps.fetchOrganizationUnitLabels!(missing, scope, context))
+      ? (scope, context) => (unitLabels ??= deps.fetchOrganizationUnitLabels!(scope, context))
       : undefined,
     translateStandardUnit: deps.translateStandardUnit
       ? (code, locale) => deps.translateStandardUnit!(code, locale)
@@ -521,8 +512,8 @@ export function withServedLabelTargets(
     // The organization's units are a second object too, so they ask the same
     // decision; a standard unit's name reads no record.
     fetchOrganizationUnitLabels: deps.fetchOrganizationUnitLabels
-      ? async (codes, scope, context) => (serves(ORGANIZATION_UNIT_OBJECT)
-          ? deps.fetchOrganizationUnitLabels!(codes, scope, context)
+      ? async (scope, context) => (serves(ORGANIZATION_UNIT_OBJECT)
+          ? deps.fetchOrganizationUnitLabels!(scope, context)
           : new Map())
       : undefined,
     translateStandardUnit: deps.translateStandardUnit

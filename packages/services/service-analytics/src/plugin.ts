@@ -18,10 +18,10 @@ import { AnalyticsService } from './analytics-service.js';
 import type { AnalyticsServiceConfig } from './analytics-service.js';
 import type { AnalyticsDriverCapabilities } from './strategies/types.js';
 import {
-  LABEL_KEY_CHUNK,
+  ORGANIZATION_UNIT_GROUPS,
   ORGANIZATION_UNIT_OBJECT,
+  organizationUnitLabelsOf,
   pickDisplayField,
-  readOrganizationUnitLabels,
   type DimensionLabelDeps,
 } from './dimension-labels.js';
 import {
@@ -1307,13 +1307,14 @@ export class AnalyticsServicePlugin implements Plugin {
         // lookup dimension can push thousands of ids through here. Chunk the
         // `$in` so the bound-parameter count stays under every driver's limit
         // (SQLite's historic floor is 999 variables).
-        for (let i = 0; i < ids.length; i += LABEL_KEY_CHUNK) {
+        const CHUNK = 500;
+        for (let i = 0; i < ids.length; i += CHUNK) {
           // #3602 — AND the referenced object's own read scope into the id filter,
           // with `$and` (never key-merge) so it cannot be displaced by the id
           // predicate — the same composition the strategy uses for the aggregate.
           // Without it this per-record read leaks display names the target's RLS
           // would hide (fires when the referenced object is stricter than the base).
-          const idFilter: Record<string, unknown> = { id: { $in: ids.slice(i, i + LABEL_KEY_CHUNK) } };
+          const idFilter: Record<string, unknown> = { id: { $in: ids.slice(i, i + CHUNK) } };
           const filter = scope ? { $and: [idFilter, scope] } : idFilter;
           // #3602 second belt, on both reads — `scope` above is the analytics
           // layer's own predicate on this per-record read; the context makes the
@@ -1400,16 +1401,22 @@ export class AnalyticsServicePlugin implements Plugin {
         const i18n = i18nService();
         if (!locale || typeof i18n?.t !== 'function') return undefined;
         const key = `messages.standardUnit${code}`;
-        const name = i18n.t(key, locale);
-        return typeof name === 'string' && name !== '' && name !== key ? name : undefined;
+        try {
+          const name = i18n.t(key, locale);
+          return typeof name === 'string' && name !== '' && name !== key ? name : undefined;
+        } catch { return undefined; }
       },
-      fetchOrganizationUnitLabels: async (codes, scope, context) => {
+      fetchOrganizationUnitLabels: async (scope, context) => {
         // An install without the object registered has no organization units.
         if (!executeAggregate || !dataEngine()?.getObject?.(ORGANIZATION_UNIT_OBJECT)) return new Map();
         try {
           assertLabelScopeRunnable(scope, ORGANIZATION_UNIT_OBJECT, context);
-          return await readOrganizationUnitLabels(codes, scope, (query) =>
-            executeAggregate(ORGANIZATION_UNIT_OBJECT, { ...query, context }));
+          return organizationUnitLabelsOf(await executeAggregate(ORGANIZATION_UNIT_OBJECT, {
+            groupBy: ORGANIZATION_UNIT_GROUPS,
+            aggregations: [{ field: 'id', method: 'count', alias: '_c' }],
+            ...(scope ? { filter: scope } : {}),
+            context,
+          }));
         } catch (error) {
           // A caller who may not read the units (an external member) is the
           // ordinary case: the bare codes render. Any other failure renders
