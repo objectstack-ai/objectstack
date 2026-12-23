@@ -2048,7 +2048,7 @@ describe('objectstack#42130 — a checklist that stands aside reads nothing on a
 describe('objectstack#42194 — on a phone the dialog header keeps the progress clear of the close button', () => {
   // happy-dom lays nothing out, so the pin reads the two class lists that
   // decide the geometry: the dialog's own X below `sm` (its inset, its size
-  // and its focus ring) and the header row's right padding inside the
+  // and its focus ring) and the header row's end padding inside the
   // section. The 390 px before/after capture on the PR is the measurement.
   const px = (n: string) => Number(n) * 4;
   const phoneToken = (classes: string[], name: string, prefix = 'max-sm:') => {
@@ -2069,7 +2069,7 @@ describe('objectstack#42194 — on a phone the dialog header keeps the progress 
       .find((b) => b.parentElement === dialog && b.className.includes('absolute')) as HTMLElement;
     expect(close).toBeTruthy();
     const x = close.className.split(/\s+/);
-    const inset = px(phoneToken(x, 'right')!);
+    const inset = px(phoneToken(x, 'end')!);
     const size = px(phoneToken(x, 'size')!);
     const ring = Number(phoneToken(x, 'ring', 'focus:')) + Number(phoneToken(x, 'ring-offset', 'focus:'));
     const reach = inset + size + ring;
@@ -2078,7 +2078,7 @@ describe('objectstack#42194 — on a phone the dialog header keeps the progress 
     const header = card.firstElementChild as HTMLElement;
     expect(header.contains(progress)).toBe(true);
     const cardPad = px(card.className.split(/\s+/).find((c) => /^px-\d+$/.test(c))!.slice(3));
-    const headerPad = px(phoneToken(header.className.split(/\s+/), 'pr')!);
+    const headerPad = px(phoneToken(header.className.split(/\s+/), 'pe')!);
     expect(cardPad + headerPad).toBeGreaterThan(reach);
   });
 });
