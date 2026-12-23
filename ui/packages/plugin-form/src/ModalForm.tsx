@@ -1391,7 +1391,7 @@ const ModalFormBody: React.FC<ModalFormProps> = ({
   const hostNotice = schema.notice ? (
     <p
       role="note"
-      className="mb-4 flex items-start gap-2 rounded-md bg-info-subtle px-3 py-2 text-sm text-info-subtle-foreground"
+      className="flex items-start gap-2 rounded-md bg-info-subtle px-3 py-2 text-sm text-info-subtle-foreground"
       data-testid="modal-form-notice"
     >
       <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
@@ -1632,7 +1632,7 @@ const ModalFormBody: React.FC<ModalFormProps> = ({
               a section, a tab, a subform row (objectui#10166). */}
           <UploadGateProvider gate={uploadGate}>
             {closedAffordanceNotice}
-            {hostNotice}
+            {hostNotice && <div className="mb-4">{hostNotice}</div>}
             {/* objectstack#35403 — the record's owner, read-only, with the
                 host's Change Owner action beside it. */}
             <FormOwnerLine
