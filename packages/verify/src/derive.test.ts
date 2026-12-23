@@ -589,8 +589,8 @@ describe('deriveCrudCases: a reference to a user, and a field required only in o
 
   it('the field is filled when it is named `owner`, and a column the platform owns is not', () => {
     expect(caseOf({ title, owner: { type: 'user', required: true } }).relationalRefs).toEqual([toUser('owner')]);
-    expect(caseOf({ title, owner_id: { type: 'user', required: true } }).relationalRefs).toEqual([]);
-    expect(caseOf({ title, owner: { type: 'user', required: true, readonly: true } }).relationalRefs).toEqual([]);
+    expect(caseOf({ title, created_by: { type: 'user', required: true } }).relationalRefs).toBeUndefined();
+    expect(caseOf({ title, owner: { type: 'user', required: true, readonly: true } }).relationalRefs).toBeUndefined();
   });
 
   it('an object that requires one that requires a user is derived after it', () => {
@@ -603,7 +603,7 @@ describe('deriveCrudCases: a reference to a user, and a field required only in o
 
   it('an optional user is left out, and said to be', () => {
     const c = caseOf({ title, holder: { type: 'user' }, host: { type: 'lookup', reference: 'sys_user' } });
-    expect(c.relationalRefs).toEqual([]);
+    expect(c.relationalRefs).toBeUndefined();
     expect(c.skippedFields?.map((s) => [s.name, s.reason])).toEqual([['holder', 'no-synth'], ['host', 'relation-target-external:sys_user']]);
   });
 
@@ -619,13 +619,13 @@ describe('deriveCrudCases: a reference to a user, and a field required only in o
     const byDefault = { photo_kind: { type: 'image', defaultValue: 'x' }, a: { type: 'user', requiredWhen: "record.photo_kind == 'x'" } };
     expect(caseOf(byDefault).relationalRefs).toEqual([toUser('a')]);
     // The engine fills this one itself.
-    expect(caseOf({ status, a: { type: 'user', requiredWhen: OPEN, defaultValue: 'u9' } }).relationalRefs).toEqual([]);
+    expect(caseOf({ status, a: { type: 'user', requiredWhen: OPEN, defaultValue: 'u9' } }).relationalRefs).toBeUndefined();
   });
 
   it('a lookup whose requiredWhen holds puts its target first; one that cannot come first stays optional and blocks nothing', () => {
     const zone = (more: Record<string, unknown> = {}) => ({ type: 'lookup', reference: 'rq_zone', requiredWhen: OPEN, ...more });
     const order = (objects: Record<string, Record<string, unknown>>) =>
-      derive(objects).map((c) => [c.object, c.blocked, c.relationalRefs?.map((r) => r.required)]);
+      derive(objects).map((c) => [c.object, c.blocked, (c.relationalRefs ?? []).map((r) => r.required)]);
     expect(order({ rq_claim: { status, zone: zone() }, rq_zone: { title } }))
       .toEqual([['rq_zone', undefined, []], ['rq_claim', undefined, [true]]]);
     // The target waits for this object, or is this object.
