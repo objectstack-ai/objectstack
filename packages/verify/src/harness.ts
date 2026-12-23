@@ -627,7 +627,7 @@ export interface BootOptions {
    * on; use it where the DRIVER is the variable under test.
    *
    * `'postgres'` boots on the PostgreSQL server {@link BootOptions.databaseUrl}
-   * names, which that option then requires. It is the engine for a test about
+   * names, which is then required. It is the engine for a test about
    * several users acting at the same moment: the other two run writers one
    * after another, so a test for overselling is green on them whether the app
    * is right or wrong. The tables live in a schema of this boot's own, which
