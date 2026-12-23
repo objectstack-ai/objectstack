@@ -81,6 +81,18 @@ export function readKeyComparand(comparand: unknown, numberKey: boolean): KeyCom
   return roundsToAKey(comparand) ? 'refused' : 'not-judged';
 }
 
+/**
+ * What to do about a refused `value`. A text may be right as it is: an external
+ * object that declares no `id` is judged as keyed by a number, and where its
+ * table is keyed by text, `"12e45678"` is a whole key that no digits replace.
+ */
+function remedyFor(value: unknown): string {
+  const digits = 'Send the key as a string of its digits, the way the record answers it.';
+  return typeof value === 'string'
+    ? `${digits} If the table is keyed by text, declare the object's \`id\` with \`type: 'text'\` instead.`
+    : digits;
+}
+
 /** `INVALID_FILTER` / 400: which key, why it cannot be matched, and what to send. */
 export function inexactKeyComparandMessage(site: InexactKeyComparand, context: string): string {
   const why = typeof site.value === 'number'
@@ -90,7 +102,7 @@ export function inexactKeyComparandMessage(site: InexactKeyComparand, context: s
       'A database rounds it to a key, so it could reach another record. ';
   return (
     `${context}: "${site.field}" names a record, and ${site.path} is ${why}` +
-    'Send the key as a string of its digits, the way the record answers it. The filter was NOT applied.'
+    `${remedyFor(site.value)} The filter was NOT applied.`
   );
 }
 
@@ -117,6 +129,6 @@ export function inexactPayloadIdRefusal(
     code: 'invalid_type',
     message:
       `${verb}('${object}'): "id" is ${why}, so it could ${verb === 'insert' ? 'name' : 'reach'} another record. ` +
-      'Send the key as a string of its digits, the way the record answers it. Nothing was written.',
+      `${remedyFor(id)} Nothing was written.`,
   }]);
 }

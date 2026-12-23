@@ -4374,8 +4374,8 @@ const FieldNameKeySchema = z.string().regex(/^[a-z_][a-z0-9_]*$/, {
 /**
  * [ADR-0153 D4] The field-name prefix reserved for the platform's sync-in
  * provenance columns (`_sync_source`, `_sync_external_id`, `_sync_pulled_at`,
- * `_sync_run_id`, `_sync_deleted_at`), which the pull stamps on a `synced`
- * object. An author field may not take it, on any object: field keys may
+ * `_sync_run_id`, `_sync_deleted_at`, `_sync_source_package`), which the pull
+ * stamps on a `synced` object. An author field may not take it, on any object: field keys may
  * start with `_`, and an author's own `_sync_…` column would collide with
  * the platform's or be read as one. The underscore keeps the platform's
  * columns apart from an author's `synced_at` or `external_id`.

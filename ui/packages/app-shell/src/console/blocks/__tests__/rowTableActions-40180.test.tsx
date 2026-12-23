@@ -140,7 +140,7 @@ describe('row-table row actions (objectstack#40180)', () => {
 
   it.each([
     [{ ...UNINSTALL, icon: 'trash' }, 'row-table: rowActions[0].icon is not a key a row action reads'],
-    [{ ...UNINSTALL, type: 'flow' }, 'row-table: rowActions[0].type "flow" is not one of url, api.'],
+    [{ ...UNINSTALL, type: 'flow' }, 'row-table: rowActions[0].type "flow" is not one of url, api, object_action.'],
     [{ ...UNINSTALL, type: 'url' }, 'row-table: rowActions[0].values is read only by an action of type api.'],
     [{ ...UNINSTALL, values: { id: '${data.id}' } }, 'row-table: rowActions[0].values.id is not a dotted path into the row.'],
     [{ ...UNINSTALL, name: 'Uninstall App' }, 'row-table: rowActions[0].name is not a snake_case name.'],

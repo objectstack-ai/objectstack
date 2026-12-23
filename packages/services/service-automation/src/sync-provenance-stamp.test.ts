@@ -48,17 +48,17 @@ describe('[ADR-0153 L852] encodeSyncExternalId', () => {
 describe('[ADR-0153 D4] the stamp', () => {
   it('stamps the mapping, the source key, the time and the run, on new row objects', () => {
     const rows = [{ code: 'C1', title: 'x' }];
-    const out = stampSyncProvenance(rows, ['code'], { mapping: 'erp', runId: 'run_1', pulledAt: '2026-01-01T00:00:00.000Z' });
+    const out = stampSyncProvenance(rows, ['code'], { source: { mapping: 'erp', package: '_env' }, runId: 'run_1', pulledAt: '2026-01-01T00:00:00.000Z' });
     expect(out).toEqual([{
       code: 'C1', title: 'x',
-      _sync_source: 'erp', _sync_external_id: 'C1', _sync_pulled_at: '2026-01-01T00:00:00.000Z', _sync_run_id: 'run_1',
+      _sync_source: 'erp', _sync_source_package: '_env', _sync_external_id: 'C1', _sync_pulled_at: '2026-01-01T00:00:00.000Z', _sync_run_id: 'run_1',
     }]);
     expect(out[0]).not.toBe(rows[0]);
     expect(rows[0]).toEqual({ code: 'C1', title: 'x' });
   });
 
   it('no run record: no run column; a blank key: no external id; never _sync_deleted_at', () => {
-    const [row] = stampSyncProvenance([{ code: ' ' }], ['code'], { mapping: 'erp', runId: undefined, pulledAt: 't' });
+    const [row] = stampSyncProvenance([{ code: ' ' }], ['code'], { source: { mapping: 'erp', package: '_env' }, runId: undefined, pulledAt: 't' });
     expect('_sync_run_id' in row!).toBe(false);
     expect('_sync_external_id' in row!).toBe(false);
     expect('_sync_deleted_at' in row!).toBe(false);

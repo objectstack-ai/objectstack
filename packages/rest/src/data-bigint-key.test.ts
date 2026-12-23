@@ -23,6 +23,9 @@ import { RestServer } from './rest-server';
 
 const T = 'rest_bigint_key';
 const C = 'rest_bigint_key_child';
+/** `T` again, and a table with an `integer` key, each with its `id` declared as text. */
+const AS_TEXT = 'rest_bigint_key_as_text';
+const SMALL = 'rest_integer_key_as_text';
 const EVEN = '9007199254740992';
 const ODD = '9007199254740993';
 /** What a JSON body holding the bare digits of 9007199254740997 parses to. */
@@ -59,6 +62,11 @@ for (const { label, config } of CELLS) {
         await engine.init();
         engine.registry.registerObject(external(T, {}) as never);
         engine.registry.registerObject(external(C, { parent: { name: 'parent', type: 'lookup', reference: T } }) as never);
+        for (const [name, remoteName] of [[AS_TEXT, T], [SMALL, SMALL]] as const) {
+          const declared = external(name, { id: { name: 'id', type: 'text' } });
+          engine.registry.registerObject({ ...declared, external: { remoteName, writable: true } } as never);
+          await engine.syncObjectSchema(name);
+        }
         await engine.syncObjectSchema(T);
         await engine.syncObjectSchema(C);
         const protocol = new ObjectStackProtocolImplementation(engine as never);
@@ -69,11 +77,13 @@ for (const { label, config } of CELLS) {
       await drop();
       await driver.execute(`create table ${T} (id bigint primary key, title varchar(50))`);
       await driver.execute(`create table ${C} (id bigint primary key, title varchar(50), parent bigint)`);
+      await driver.execute(`create table ${SMALL} (id integer primary key, title varchar(50))`);
+      await driver.execute(`insert into ${SMALL} (id, title) values (1, 'one')`);
       await driver.execute(`insert into ${T} (id, title) values (1, 'one'), (${EVEN}, 'even'), (${ODD}, 'odd')`);
       await driver.execute(`insert into ${C} (id, title, parent) values (1, 'of even', ${EVEN}), (2, 'of odd', ${ODD})`);
     });
 
-    const drop = async () => { for (const t of [T, C]) await driver.execute(`drop table if exists ${t}`); };
+    const drop = async () => { for (const t of [T, C, SMALL]) await driver.execute(`drop table if exists ${t}`); };
 
     afterAll(async () => {
       if (!driver) return;
@@ -201,6 +211,57 @@ for (const { label, config } of CELLS) {
       }
       await call('POST', ':object', { object: C }, { id: '9', title: 'new', parent: id });
       expect([await stored(), await stored(C, 'parent')]).toEqual(before);
+    });
+
+    // Before `sql-driver-federated-key-text.ts`, `…993.0` and `1.0` reached a row on SQLite, `…992.5` and `1.0` on MySQL.
+    it.each([[AS_TEXT, `${ODD}.0`], [AS_TEXT, `${EVEN}.5`], [AS_TEXT, '1.0'], [AS_TEXT, '1e0'], [SMALL, '1.0'], [SMALL, '1e0']])(
+      '[#43013] an integer key declared as text: %s refuses %s on every route, and no row changes', async (object, id) => {
+        const table = object === AS_TEXT ? T : object;
+        const before = await stored(table);
+        const calls: Array<[string, string, Record<string, string>, unknown?, object?]> = [
+          ['GET', ':object/:id', { object, id }],
+          ['PATCH', ':object/:id', { object, id }, { title: 'x' }],
+          ['DELETE', ':object/:id', { object, id }],
+          ['GET', ':object', { object }, undefined, { id }],
+          ['POST', ':object/query', { object }, { where: { id } }],
+          ['POST', ':object/query', { object }, { where: { id: { $in: ['1', id] } } }],
+        ];
+        for (const [method, path, params, body, query] of calls) {
+          const answer = await call(method, path, params, body, query);
+          expect([answer.status, answer.body.code], `${method} ${path} ${JSON.stringify(body)}`).toEqual([400, 'INVALID_FILTER']);
+        }
+        const created = await call('POST', ':object', { object }, { id, title: 'x' });
+        expect([created.status, created.body.code, created.body.fields[0].field]).toEqual([400, 'VALIDATION_FAILED', 'id']);
+        for (const [path, body] of [
+          [':object/deleteMany', { ids: [id] }],
+          [':object/updateMany', { records: [{ id, data: { title: 'x' } }] }],
+          ...['update', 'upsert', 'delete'].map((operation) => [':object/batch', { operation, records: [{ id, data: { title: 'x' } }] }] as const),
+        ] as const) {
+          const answer = await call('POST', path, { object }, body);
+          expect([answer.status, answer.body.results[0]], `${path} ${JSON.stringify(body)}`).toMatchObject([207, { success: false }]);
+        }
+        expect(await stored(table)).toEqual(before);
+      });
+
+    it('[#43013] an integer key declared as text: the digits read, change and delete their own row', async () => {
+      for (const [object, table, id] of [[AS_TEXT, T, ODD], [SMALL, SMALL, '1']] as const) {
+        const others = (await stored(table)).filter((line) => !line.startsWith(`${id}=`));
+        expect((await call('GET', ':object/:id', { object, id })).status).toBe(200);
+        expect((await call('PATCH', ':object/:id', { object, id }, { title: 'changed' })).status).toBe(200);
+        expect(await stored(table)).toEqual([...others, `${id}=changed`]);
+        expect((await call('DELETE', ':object/:id', { object, id })).status).toBe(200);
+        expect(await stored(table)).toEqual(others);
+      }
+    });
+
+    it('[#43013] an id past an `integer` key reaches no row', async () => {
+      for (const id of ['3000000000', '-3000000000']) {
+        for (const [method, body] of [['GET', undefined], ['PATCH', { title: 'x' }], ['DELETE', undefined]] as const) {
+          const answer = await call(method, ':object/:id', { object: SMALL, id }, body);
+          expect(answer.status, `${method} ${id}`).toBeLessThan(500);
+        }
+      }
+      expect(await stored(SMALL)).toEqual(['1=one']);
     });
 
     it('an id sent as a JSON number past 2^53 is refused, and no row changes', async () => {

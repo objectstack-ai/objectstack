@@ -315,11 +315,12 @@ export function OrganizationsPage() {
               defaultValue: 'You have been invited to join these organizations.',
             })}
           </p>
-          <ul className="mt-3 space-y-2">
+          {/* `@container`: a row too narrow for one line puts its button under the text and lets the text wrap. */}
+          <ul className="mt-3 space-y-2 @container">
             {pendingInvitations.map((inv) => (
               <li
                 key={inv.id}
-                className="flex items-center gap-3 rounded-lg border bg-card p-4"
+                className="flex flex-wrap items-center gap-3 rounded-lg border bg-card p-4 @md:flex-nowrap"
                 data-testid={`pending-invitation-${inv.id}`}
               >
                 <Avatar className="h-10 w-10 rounded-md shrink-0">
@@ -331,7 +332,10 @@ export function OrganizationsPage() {
                   <div className="truncate font-medium">
                     {inv.organizationName ?? inv.organizationId}
                   </div>
-                  <div className="truncate text-xs text-muted-foreground">
+                  <div
+                    className="break-words text-xs text-muted-foreground @md:truncate"
+                    data-testid={`pending-invitation-details-${inv.id}`}
+                  >
                     {resolveOrgRoleLabel(inv.role, t)}
                     {inv.expiresAt && (
                       <>
@@ -346,7 +350,7 @@ export function OrganizationsPage() {
                 <Button
                   variant="outline"
                   size="sm"
-                  className="shrink-0"
+                  className="shrink-0 basis-full @md:basis-auto"
                   onClick={() => navigate(`/accept-invitation/${encodeURIComponent(inv.id)}`)}
                   data-testid={`pending-invitation-open-${inv.id}`}
                 >
