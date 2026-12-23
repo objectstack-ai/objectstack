@@ -469,6 +469,7 @@ const STUDIO_EN: Record<string, string> = {
   'designer.field.lookup.filterN': 'Filter {n}',
   'designer.field.lookup.removeFilter': 'Remove filter',
   'designer.field.lookup.filterField': 'Field',
+  'designer.field.lookup.filterStoredNoField': 'This filter was saved without a field, so nobody can pick a record here. Pick a field, or remove the filter.',
   'designer.field.lookup.filterOperator': 'Operator',
   'designer.field.lookup.filterValue': 'Value',
   'designer.field.lookup.dependsOn': 'Depends on (same-record fields)',
