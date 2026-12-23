@@ -2756,6 +2756,7 @@ const es = {
       groups: {
         general: "General",
         navigation: "Navegación",
+        record: "Este registro",
         aiChat: "Asistente de IA",
       },
       openCommandPalette: "Abrir paleta de comandos",
@@ -2766,6 +2767,9 @@ const es = {
       toggleChatsList: "Alternar lista de chats",
       goHome: "Volver al inicio",
       toggleRelated: "Mostrar / ocultar la columna derecha",
+      editRecord: "Editar el registro",
+      newTask: "Nueva tarea sobre el registro",
+      newNote: "Nueva nota sobre el registro",
     },
     reportIndex: {
       title: "Informes",

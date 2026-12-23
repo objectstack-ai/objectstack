@@ -2694,6 +2694,7 @@ const ja = {
       groups: {
         general: "一般",
         navigation: "ナビゲーション",
+        record: "このレコード",
         aiChat: "AI アシスタント",
       },
       openCommandPalette: "コマンドパレットを開く",
@@ -2704,6 +2705,9 @@ const ja = {
       toggleChatsList: "チャット一覧を切り替え",
       goHome: "ホームに戻る",
       toggleRelated: "右側の列の表示 / 非表示",
+      editRecord: "レコードを編集",
+      newTask: "このレコードのタスクを新規作成",
+      newNote: "このレコードのメモを新規作成",
     },
     reportIndex: {
       title: "レポート",

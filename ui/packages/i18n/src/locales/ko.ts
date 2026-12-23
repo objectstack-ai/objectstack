@@ -2692,6 +2692,7 @@ const ko = {
       groups: {
         general: "일반",
         navigation: "탐색",
+        record: "이 레코드",
         aiChat: "AI 어시스턴트",
       },
       openCommandPalette: "명령 팔레트 열기",
@@ -2702,6 +2703,9 @@ const ko = {
       toggleChatsList: "채팅 목록 전환",
       goHome: "홈으로 돌아가기",
       toggleRelated: "오른쪽 열 표시 / 숨기기",
+      editRecord: "레코드 편집",
+      newTask: "이 레코드의 새 작업",
+      newNote: "이 레코드의 새 메모",
     },
     reportIndex: {
       title: "보고서",

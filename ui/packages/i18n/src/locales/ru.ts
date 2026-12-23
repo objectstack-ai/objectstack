@@ -2822,6 +2822,7 @@ const ru = {
       groups: {
         general: "Общие",
         navigation: "Навигация",
+        record: "Эта запись",
         aiChat: "Ассистент ИИ",
       },
       openCommandPalette: "Открыть палитру команд",
@@ -2832,6 +2833,9 @@ const ru = {
       toggleChatsList: "Переключить список чатов",
       goHome: "Вернуться на главную",
       toggleRelated: "Показать / скрыть правую колонку",
+      editRecord: "Изменить запись",
+      newTask: "Новая задача по записи",
+      newNote: "Новая заметка по записи",
     },
     reportIndex: {
       title: "Отчёты",

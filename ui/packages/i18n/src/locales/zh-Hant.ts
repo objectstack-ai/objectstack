@@ -2542,6 +2542,7 @@ const zhHant = {
       groups: {
         general: '通用',
         navigation: '導航',
+        record: '這條記錄',
         aiChat: 'AI 助手',
       },
       openCommandPalette: '開啟命令面板',
@@ -2552,6 +2553,9 @@ const zhHant = {
       toggleChatsList: '切換對話列表',
       goHome: '返回首頁',
       toggleRelated: '顯示 / 隱藏右欄',
+      editRecord: '編輯這條記錄',
+      newTask: '為這條記錄新建任務',
+      newNote: '為這條記錄新建備忘',
     },
     reportIndex: {
       title: '報表',

@@ -2940,6 +2940,7 @@ const ar = {
       groups: {
         general: "عام",
         navigation: "التنقل",
+        record: "هذا السجل",
         aiChat: "مساعد الذكاء الاصطناعي",
       },
       openCommandPalette: "فتح لوحة الأوامر",
@@ -2950,6 +2951,9 @@ const ar = {
       toggleChatsList: "تبديل قائمة المحادثات",
       goHome: "العودة إلى الرئيسية",
       toggleRelated: "إظهار / إخفاء العمود الجانبي",
+      editRecord: "تعديل السجل",
+      newTask: "مهمة جديدة عن السجل",
+      newNote: "ملاحظة جديدة عن السجل",
     },
     reportIndex: {
       title: "التقارير",
