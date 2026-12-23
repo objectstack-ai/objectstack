@@ -18,7 +18,8 @@
 //   red, attempt 1                     re-run the failed jobs ONCE, write nothing
 //   red, attempt 2 or later            file the card, or add a row to the open one
 //   attempt 1, but no re-run started   file at once, and the row says why
-//   a later attempt that was CANCELLED file at once, from the attempt before it:
+//   a later attempt that was CANCELLED file at once, from the newest attempt that
+//                                      was not cancelled, when that one ended red:
 //                                      the re-run never answered, and nobody else
 //                                      reads that red
 //   run in progress again              nothing: that attempt's own end is read
@@ -94,16 +95,20 @@ const cancelledRerun = (run) => run.run_attempt > 1 && run.status === 'completed
 
 /**
  * What to do about a run, from its live record and its latest attempt's jobs.
- * `previousJobs` are the jobs of the attempt before, read only for a re-run
- * that was cancelled.
+ * `answered` is the newest attempt that was not cancelled, `{ run, jobs }`, read
+ * only for a re-run that was; null when somebody stopped every attempt. A
+ * stopped attempt is never the red: its `Test Core` can be red over cancelled
+ * shards with no test failed (run 51243131757, attempt 1).
  */
-export function judgePushRed({ run, jobs, previousJobs = [] }) {
+export function judgePushRed({ run, jobs, answered = null }) {
   if (run.status !== 'completed') return { act: 'none', why: `attempt ${run.run_attempt} is ${run.status}; its own end is read`, reds: [] };
   if (cancelledRerun(run)) {
-    const reds = redTestJobs(previousJobs);
+    if (!answered) return { act: 'none', why: `all ${run.run_attempt} attempts were cancelled; none answered`, reds: [] };
+    const { run_attempt: attempt, conclusion } = answered.run;
+    const reds = RED_CONCLUSIONS.includes(conclusion) ? redTestJobs(answered.jobs) : [];
     return reds.length === 0
-      ? { act: 'none', why: `attempt ${run.run_attempt} was cancelled, and neither suite was red before it`, reds }
-      : { act: 'file', why: `red, and the re-run (attempt ${run.run_attempt}) was cancelled before it answered`, reds };
+      ? { act: 'none', why: `attempt ${run.run_attempt} was cancelled, and neither suite was red on attempt ${attempt}, the last to answer`, reds }
+      : { act: 'file', why: `red on attempt ${attempt}, and the re-run (attempt ${run.run_attempt}) was cancelled before it answered`, reds };
   }
   if (!RED_CONCLUSIONS.includes(run.conclusion)) return { act: 'none', why: `the run now concludes ${run.conclusion}`, reds: [] };
   const reds = redTestJobs(jobs);
@@ -229,14 +234,23 @@ async function readJobs({ github, owner, repo, runId, attempt = null }) {
   throw new Error(`run ${runId} lists ${JOB_PAGES * 100} jobs or more; its reds were not all read`);
 }
 
+/** The newest attempt before a cancelled re-run that was not cancelled itself, with its jobs; null when there is none. */
+async function lastAnswered({ github, owner, repo, run }) {
+  for (let attempt = run.run_attempt - 1; attempt >= 1; attempt -= 1) {
+    const { data } = await github.rest.actions.getWorkflowRunAttempt({ owner, repo, run_id: run.id, attempt_number: attempt });
+    if (data.conclusion !== 'cancelled') return { run: data, jobs: await readJobs({ github, owner, repo, runId: run.id, attempt }) };
+  }
+  return null;
+}
+
 /** Step 1, on the job's own token: read the run and its jobs, and set the output `act`. */
 export async function judgeStep({ github, context, core }) {
   const { owner, repo } = context.repo;
   const runId = context.payload.workflow_run.id;
   const run = await readRun({ github, owner, repo, runId });
   const jobs = await readJobs({ github, owner, repo, runId });
-  const previousJobs = cancelledRerun(run) ? await readJobs({ github, owner, repo, runId, attempt: run.run_attempt - 1 }) : [];
-  const verdict = judgePushRed({ run, jobs, previousJobs });
+  const answered = cancelledRerun(run) ? await lastAnswered({ github, owner, repo, run }) : null;
+  const verdict = judgePushRed({ run, jobs, answered });
   core.info(`run ${runId} attempt ${run.run_attempt}: ${verdict.act} -- ${verdict.why}`);
   core.setOutput('act', verdict.act);
   core.setOutput('why', verdict.why);
@@ -382,18 +396,21 @@ const CORE_RED = [
   job(4, 'Test UI', 'success'),
 ];
 const ALL_GREEN = [job(1, 'Test Core (1/14)', 'success'), job(2, 'Test Core (3/14)', 'success'), job(3, 'Test Core', 'success')];
+// Stopped by hand: the shards are cancelled, and the aggregate reds over them.
+const STOPPED = [job(1, 'Test Core (1/14)', 'success'), job(2, 'Test Core (3/14)', 'cancelled'), job(3, 'Test Core', 'failure')];
 const DOGFOOD_RED = [job(1, 'Test Core', 'success'), job(5, 'Dogfood Regression Gate (1/3)', 'failure')];
 
-/** One board and the doubles over it. `attempts[k]` is attempt k+1's job list. */
-function board({ attempts, attempt = 1, status = 'completed', issues = [], rerun = 'ok', history = true, replaced = false, stopped = false, conclusion = null, logs = { 2: FAIL_LOG } }) {
+/** One board and the doubles over it. `attempts[k]` is attempt k+1's job list; `ended[k]` its conclusion, when the jobs do not say it. */
+function board({ attempts, attempt = 1, status = 'completed', issues = [], rerun = 'ok', history = true, replaced = false, stopped = false, ended = [], logs = { 2: FAIL_LOG } }) {
   const state = { attempt, status, issues: issues.map((i) => ({ state: 'open', labels: [], assignees: [], ...i })), reruns: 0, writes: [], notes: [], next: 501 };
   const reply = (data) => ({ data });
   const jobs = () => attempts[state.attempt - 1];
+  const concluded = (n) => ended[n - 1] ?? (attempts[n - 1].some((j) => j.conclusion === 'failure') ? 'failure' : 'success');
   const rest = {
     actions: {
       getWorkflowRun: async () => reply({
         id: RUN_ID, html_url: `https://github.com/o/r/actions/runs/${RUN_ID}`, head_sha: SHA('b'), status: state.status,
-        run_attempt: state.attempt, conclusion: conclusion ?? (jobs().some((j) => j.conclusion === 'failure') ? 'failure' : 'success'),
+        run_attempt: state.attempt, conclusion: concluded(state.attempt),
         created_at: '2026-12-22T22:00:00Z', head_commit: { message: 'fix: head (#12)\n\nbody' },
       }),
       listJobsForWorkflowRun: async ({ run_id: id, page }) => {
@@ -401,6 +418,7 @@ function board({ attempts, attempt = 1, status = 'completed', issues = [], rerun
         if (id !== RUN_ID) return reply({ jobs: (stopped && id === 3 ? ['Test UI'] : ['Test Core', 'Test UI']).map((name) => ({ name, conclusion: 'success' })) });
         return reply({ jobs: jobs().slice((page - 1) * 100, page * 100) });
       },
+      getWorkflowRunAttempt: async ({ attempt_number: n }) => reply({ id: RUN_ID, run_attempt: n, status: 'completed', conclusion: concluded(n) }),
       listJobsForWorkflowRunAttempt: async ({ attempt_number: n, page }) => reply({ jobs: attempts[n - 1].slice((page - 1) * 100, page * 100) }),
       listWorkflowRuns: async ({ workflow_id: file, branch, event, status: wanted }) => {
         if (file !== 'ci.yml' || branch !== 'main' || event !== 'push' || wanted !== 'completed') throw new Error(`listed ${file} ${branch} ${event} ${wanted}`);
@@ -500,18 +518,27 @@ const SELF_TEST_CASES = {
     await runWorkflow(b);
     expect(cardOf(b).body.includes('pull requests this run covers: #11, #12'), cardOf(b).body);
   },
-  '⭐ a re-run that was cancelled files the card from the attempt before it': async () => {
-    const cut = CORE_RED.map((j) => ({ ...j, conclusion: j.conclusion === 'failure' ? 'cancelled' : j.conclusion }));
-    const b = board({ attempts: [CORE_RED, cut], attempt: 2, conclusion: 'cancelled' });
-    await runWorkflow(b);
-    expect(b.state.reruns === 0 && b.state.writes.join() === 'create', `${b.state.reruns} re-run(s), writes ${b.state.writes}`);
-    for (const want of ['the re-run was cancelled before it answered', '[Test Core (3/14)]', '`scripts/pure.test.ts`']) {
-      expect(cardOf(b).body.includes(want), `the card does not say ${want}\n${cardOf(b).body}`);
+  '⭐ a re-run that was cancelled files the card from the newest attempt that answered': async () => {
+    // One cancelled re-run, then two in a row: the red shard and its file are attempt 1's both times.
+    for (const cuts of [1, 2]) {
+      const b = board({ attempts: [CORE_RED, ...Array(cuts).fill(STOPPED)], attempt: 1 + cuts, ended: [null, 'cancelled', 'cancelled'] });
+      await runWorkflow(b);
+      expect(b.state.reruns === 0 && b.state.writes.join() === 'create', `${cuts} cut(s): ${b.state.reruns} re-run(s), writes ${b.state.writes}`);
+      for (const want of ['the re-run was cancelled before it answered', '[Test Core (3/14)]', '`scripts/pure.test.ts`']) {
+        expect(cardOf(b).body.includes(want), `${cuts} cut(s): the card does not say ${want}\n${cardOf(b).body}`);
+      }
     }
   },
-  'a cancelled first attempt, and a cancelled re-run of another job, file nothing': async () => {
-    for (const [attempts, attempt] of [[[CORE_RED], 1], [[DOGFOOD_RED, DOGFOOD_RED], 2]]) {
-      const b = board({ attempts, attempt, conclusion: 'cancelled' });
+  '⭐ attempts that were all cancelled file nothing, red aggregate or not': async () => {
+    for (const n of [1, 2, 3]) {
+      const b = board({ attempts: Array(n).fill(STOPPED), attempt: n, ended: Array(n).fill('cancelled') });
+      await runWorkflow(b);
+      expect(b.state.reruns === 0 && b.state.writes.length === 0, `${n} attempt(s): ${b.state.reruns} re-run(s), writes ${b.state.writes}`);
+    }
+  },
+  'a cancelled re-run of another job, or of an attempt that did not end red, files nothing': async () => {
+    for (const [first, ended] of [[DOGFOOD_RED, 'failure'], [ALL_GREEN, 'success'], [CORE_RED, 'success']]) {
+      const b = board({ attempts: [first, STOPPED], attempt: 2, ended: [ended, 'cancelled'] });
       await runWorkflow(b);
       expect(b.state.reruns === 0 && b.state.writes.length === 0, `${b.state.reruns} re-run(s), writes ${b.state.writes}`);
     }
@@ -608,7 +635,7 @@ const SELF_TEST_CASES = {
 };
 
 // A LITERAL floor, so a deleted case is a red and not a shorter pass.
-const SELF_TEST_FLOOR = 18;
+const SELF_TEST_FLOOR = 19;
 
 async function selfTest() {
   const failures = [];

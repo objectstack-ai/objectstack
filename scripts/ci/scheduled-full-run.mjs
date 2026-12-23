@@ -1836,10 +1836,14 @@ export function renderQueueVerdict(result) {
 //   success or         no base when `Test Core` or `Test UI` has no answer of its
 //   failure, untested  own. A run somebody stops by hand can end `failure` with
 //                      its shards cancelled and no `Test Core` job at all (run
-//                      51247813245, 2026-12-23), and that tested nothing. So
-//                      the jobs of the run the rule picks are read before it
-//                      counts (`resolvePushBase`), and an untested one is
-//                      passed over;
+//                      51247813245, 2026-12-23): the cancelled shards'
+//                      packages went untested. `Test Core` can also be green
+//                      over cancelled shards: on a push the shard gate passes
+//                      a matrix cancelled before any shard attested. So a
+//                      cancelled shard of either suite is no answer, whatever
+//                      its aggregate says. The jobs of the run the rule picks
+//                      are read before it counts (`resolvePushBase`), and an
+//                      untested one is passed over;
 //   anything else,     no base either. The list is closed on purpose: a new
 //     or still running conclusion is passed over until somebody decides it.
 //
@@ -1904,6 +1908,8 @@ export function untestedReason(jobs) {
     const job = (jobs ?? []).find((j) => j?.name === name);
     if (!job) return `it has no \`${name}\` job`;
     if (job.conclusion !== 'success' && job.conclusion !== 'failure') return `its \`${name}\` concluded ${job.conclusion}`;
+    const cut = jobs.find((j) => String(j?.name).startsWith(`${name} (`) && (!j.conclusion || j.conclusion === 'cancelled'));
+    if (cut) return `its \`${cut.name}\` concluded ${cut.conclusion}`;
   }
   return null;
 }
@@ -4268,7 +4274,22 @@ async function selfTest() {
     // cancelled and `Test Core` has no job. It is passed over, and so is one
     // whose suite was skipped or cancelled. A red suite is an answer.
     const runs = [basePush(1, 'failure'), basePush(2)];
-    for (const [stopped, want] of [[bothSuites(null), BP[2]], [bothSuites('success', 'skipped'), BP[2]], [bothSuites('cancelled'), BP[2]], [bothSuites('failure'), BP[1]]]) {
+    // ⭐ So is one whose green or red aggregate stands over a shard that was
+    // cancelled or never ended; a red or skipped shard changes nothing.
+    const shard = (suite, conclusion) => [...bothSuites(), { name: `${suite} (2/14)`, conclusion }];
+    const cases = [
+      [bothSuites(null), BP[2]],
+      [bothSuites('success', 'skipped'), BP[2]],
+      [bothSuites('cancelled'), BP[2]],
+      [bothSuites('failure'), BP[1]],
+      [shard('Test Core', 'cancelled'), BP[2]],
+      [shard('Test UI', 'cancelled'), BP[2]],
+      [shard('Test Core', null), BP[2]],
+      [shard('Test Core', 'failure'), BP[1]],
+      [shard('Test UI', 'skipped'), BP[1]],
+      [shard('Dogfood Regression Gate', 'cancelled'), BP[1]],
+    ];
+    for (const [stopped, want] of cases) {
       const r = await resolve(baseRoute({ runs, jobs: { 901: stopped } }));
       if (r.base !== want) throw new Error(`push base live: jobs ${JSON.stringify(stopped)} gave ${JSON.stringify(r)}`);
     }
