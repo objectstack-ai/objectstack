@@ -63,7 +63,12 @@ vi.mock('./studioBuilder', async () => ({
   StudioDesignSurface: function CountedBuilder({ area }: { area?: string }) {
     const { packageId, tab } = useParams();
     const page = `${packageId}/${area ?? tab}`;
-    React.useEffect(() => {
+    // A layout effect, not a passive one: React runs it, and its cleanup, inside
+    // the commit that puts the page on the screen or takes it off. So a case that
+    // has seen a page's text reads a record that already holds that mount and
+    // every one before it. A passive effect runs in a later task, and a slow
+    // worker reads the record before it.
+    React.useLayoutEffect(() => {
       builder.mounts.push(page);
       return () => {
         builder.unmounts += 1;

@@ -18,6 +18,7 @@
 import * as React from 'react';
 import { type GanttTask, type GanttViewMode, startOfUnit, addUnits } from './GanttView';
 import { computeWorkload, type WorkloadColumn } from './workload';
+import { datedExtent } from './undated';
 import { useGanttTranslation } from './useGanttTranslation';
 import { useDisplayLocale } from '@object-ui/i18n';
 
@@ -75,11 +76,10 @@ export function ResourceWorkload({
   // Build columns over the task span (snapped to unit boundaries), mirroring
   // the Gantt grid so the histogram lines up column-for-column.
   const columns = React.useMemo<{ date: Date; col: WorkloadColumn; label: string }[]>(() => {
-    if (!tasks.length) return [];
-    const min = new Date(Math.min(...tasks.map((x) => x.start.getTime())));
-    const max = new Date(Math.max(...tasks.map((x) => x.end.getTime())));
-    let cur = startOfUnit(min, viewMode);
-    const end = addUnits(startOfUnit(max, viewMode), 1, viewMode);
+    const extent = datedExtent(tasks, new Date());
+    if (!extent) return [];
+    let cur = startOfUnit(extent.start, viewMode);
+    const end = addUnits(startOfUnit(extent.end, viewMode), 1, viewMode);
     const cols: { date: Date; col: WorkloadColumn; label: string }[] = [];
     // Guard against pathological spans (e.g. bad dates) blowing the loop up.
     let guard = 0;

@@ -965,10 +965,11 @@ reading a field no server sent — move to `error.fields`.
 
 <Callout type="warn">
 The `@objectstack/client` SDK's built-in fetch error handling attaches
-`code`, `category`, `httpStatus`, `retryable`, `details`, and — for validation
-failures — `fields`. It does **not** attach `retryAfterSeconds` or `requestId`
-directly; if your server populates those on the response body, read them from
-`apiError.details` until the client surfaces them at the top level.
+`code`, `category`, `httpStatus`, `retryable`, `details`, for validation
+failures `fields`, and `retryAfterSeconds` when the server sent it as its own
+field (the [starting environment](#service_unavailable) `503`). A `429` carries its
+wait in `apiError.details.retryAfterSeconds` instead. `requestId` is **not**
+attached.
 
 Two naming details matter here:
 

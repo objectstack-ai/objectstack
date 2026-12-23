@@ -50,7 +50,6 @@
 import * as React from 'react';
 import {
   FieldSchema,
-  isAggregateCompatibleWithFieldType,
   SelectOptionSchema,
   summaryFunctionReadsField,
   VALUE_DOMAIN_FIELD_TYPES,
@@ -59,6 +58,7 @@ import {
 import {
   BASE_FIELD_DISPLAY_WHITELIST,
   COMPUTED_VALUE_TYPES,
+  isAggregateCompatibleWithFieldType,
   MULTI_OPTION_TYPES,
   NUMERIC_VALUE_TYPES,
   resolveFieldHistory,

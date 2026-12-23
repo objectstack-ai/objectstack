@@ -63,7 +63,7 @@ import { RestServer } from '@objectstack/rest';
 import { HttpDispatcher } from './http-dispatcher.js';
 // Paid during collection, not inside a case's clock: the state store's
 // `standalone-stack.ts` loads it lazily.
-import '@objectstack/metadata';
+import { ENVIRONMENT_HISTORY_MARK } from '@objectstack/metadata';
 import { loadDisabledPackageIds } from './package-state-store.js';
 import { DEFAULT_METADATA_TYPE_REGISTRY, getMetadataCreateSeed } from '@objectstack/spec/kernel';
 import { PACKAGE_SCOPED_TYPES } from '@objectstack/metadata-core';
@@ -711,7 +711,8 @@ describe('[#42323] what follows the delete naming the shipping package acts on t
 
       const history = (await p.engine.find('sys_metadata_history', { where: { name: X } })) as any[];
       const tombstones = history.filter((h) => h.operation_type === 'delete');
-      expect(tombstones.map((h) => ({ package_id: h.package_id ?? null, change_note: h.change_note }))).toEqual([{ package_id: null, change_note: 'reset' }]);
+      // [#42948] The history of a `dashboard` marks the environment's own row; it no longer leaves the column empty.
+      expect(tombstones.map((h) => ({ package_id: h.package_id ?? null, change_note: h.change_note }))).toEqual([{ package_id: ENVIRONMENT_HISTORY_MARK, change_note: 'reset' }]);
       expect(events.map((e) => ({ state: e.state, packageId: e.packageId ?? null }))).toEqual([{ state: 'deleted', packageId: null }]);
       expect(await p.read(HR)).toEqual({ label: 'hr own', packageId: HR });
     }, 60_000);

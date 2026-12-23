@@ -6,15 +6,19 @@
  *
  * objectstack#43425 — the part is transient: after a reload the table is read
  * back off the stored `query_records` result that carries the same query.
+ *
+ * objectstack#43426 — the part may name the list view its header opens, and the
+ * header counts the records only of a list that shows them all.
  */
 import { describe, it, expect, vi, beforeAll } from 'vitest';
-import { render, renderHook, screen, waitFor, fireEvent } from '@testing-library/react';
+import { act, render, renderHook, screen, waitFor, fireEvent } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import React from 'react';
 import { PLATFORM_TOOLS_BY_PACKAGE } from '@objectstack/spec/system';
-import { ActionProvider, SchemaRendererProvider } from '@object-ui/react';
+import { I18nProvider } from '@object-ui/i18n';
+import { ActionProvider, SchemaRendererProvider, notifyDataChanged } from '@object-ui/react';
 
-import { AnswerTable } from '../chat/answerTable';
+import { AnswerTable, reportingDataSource } from '../chat/answerTable';
 import { ListLinkContext } from '../recordLink';
 import { storedAnswerData, uiMessageToChatMessage } from '../mapMessages';
 import { CHAT_TABLE_MAX_COLUMNS, extractTables, storedAnswerParts, TABLE_PART_TYPE } from '../toolResultParsers';
@@ -51,7 +55,8 @@ const TABLE: ChatTable = {
   askedAt: '2026-12-13T10:00:00.000Z',
 };
 
-function viewerSource(opts: { refuse?: boolean } = {}) {
+function viewerSource(opts: { refuse?: boolean; noDefinition?: boolean; total?: number } = {}) {
+  const TOTAL = opts.total ?? 1916;
   const find = vi.fn(async (_object: string, params: Record<string, any> = {}) => {
     if (opts.refuse) throw new Error('Permission denied: you cannot read showcase_task');
     const top = params.$top ?? 10;
@@ -66,22 +71,27 @@ function viewerSource(opts: { refuse?: boolean } = {}) {
   return {
     find,
     findOne: vi.fn(async () => null),
-    getObjectSchema: async (name: string) => ({
-      name,
-      fields: { id: { type: 'text' }, name: { type: 'text', label: 'Name' }, status: { type: 'text', label: 'Status' } },
+    getObjectSchema: vi.fn(async (name: string) => {
+      if (opts.noDefinition) throw new Error(`Metadata not found for object: ${name}`);
+      return {
+        name,
+        fields: { id: { type: 'text' }, name: { type: 'text', label: 'Name' }, status: { type: 'text', label: 'Status' } },
+      };
     }),
   } as any;
 }
 
 function renderTable(ds: any, table: ChatTable = TABLE, openList: ((t: unknown) => void) | null = null) {
   return render(
-    <SchemaRendererProvider dataSource={ds}>
-      <ActionProvider>
-        <ListLinkContext.Provider value={openList}>
-          <AnswerTable table={table} />
-        </ListLinkContext.Provider>
-      </ActionProvider>
-    </SchemaRendererProvider>,
+    <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }}>
+      <SchemaRendererProvider dataSource={ds}>
+        <ActionProvider>
+          <ListLinkContext.Provider value={openList}>
+            <AnswerTable table={table} />
+          </ListLinkContext.Provider>
+        </ActionProvider>
+      </SchemaRendererProvider>
+    </I18nProvider>,
   );
 }
 
@@ -198,15 +208,12 @@ describe('<AnswerTable> reads live, as the viewer (objectstack#40182)', () => {
 
   it('pages: a later page is a new read with a skip, never rows held from the answer', async () => {
     const ds = viewerSource();
-    const { container } = renderTable(ds);
+    renderTable(ds);
     await waitFor(() => expect(screen.getByText('Task 0')).toBeInTheDocument());
     const before = reads(ds).length;
-    const enabled = Array.from(container.querySelectorAll('button')).filter(
-      (b) => !(b as HTMLButtonElement).disabled && !b.hasAttribute('data-testid'),
-    );
-    fireEvent.click(enabled[enabled.length - 1]);
+    fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
     await waitFor(() => expect(reads(ds).length).toBeGreaterThan(before));
-    expect(lastRead(ds).$skip).toBeGreaterThan(0);
+    expect(lastRead(ds).$skip).toBe(10);
     await waitFor(() => expect(screen.queryByText('Task 0')).not.toBeInTheDocument());
   });
 
@@ -231,6 +238,153 @@ describe('<AnswerTable> reads live, as the viewer (objectstack#40182)', () => {
     renderTable(afterReload, restored);
     await waitFor(() => expect(reads(afterReload).length).toBeGreaterThan(0));
     await waitFor(() => expect(screen.getByText('Task 0')).toBeInTheDocument());
+  });
+});
+
+describe('the list view a table names (objectstack#43426)', () => {
+  const NAMED: ChatTable = { ...TABLE, view: 'all_tasks' };
+  const live = (data: unknown) => ({ type: TABLE_PART_TYPE, id: 't1', data });
+  const stored = (table: unknown) => ({
+    type: 'tool-query_records',
+    toolCallId: 'tc-view',
+    toolName: 'query_records',
+    state: 'output-available',
+    output: { type: 'text', value: JSON.stringify({ count: 20, total: TOTAL, table }) },
+  });
+  const tablesOf = (...parts: unknown[]) => extractTables(parts as Parameters<typeof extractTables>[0]);
+  const carriers = [['a live part', live], ['a stored result', stored]] as const;
+
+  it.each(carriers)('%s keeps `view`, and stays without the key when it names none', (_from, carry) => {
+    expect(tablesOf(carry(NAMED))).toEqual([NAMED]);
+    expect(Object.keys(tablesOf(carry(TABLE))![0])).not.toContain('view');
+  });
+
+  it('round-trips through the stored answer parts', () => {
+    const parts = JSON.parse(JSON.stringify(storedAnswerParts('Open tasks:', { tables: [NAMED] })));
+    expect(storedAnswerData(parts).tables).toEqual([NAMED]);
+  });
+
+  it.each(carriers)('%s with a `view` outside the list link grammar is refused whole, and says so', (_from, carry) => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const bad = ['', 'All Tasks', 'all-tasks', '1st', 'all&uf__filter=x', null, 7, true, ['all_tasks'], { name: 'all_tasks' }];
+      for (const view of bad) {
+        expect(tablesOf(carry({ ...TABLE, view })), JSON.stringify(view)).toBeUndefined();
+      }
+      expect(warn).toHaveBeenCalledTimes(bad.length);
+      expect(String(warn.mock.calls[0][0])).toContain('`view`');
+      expect(String(warn.mock.calls[0][0])).toContain('(object, view, filter,');
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it.each(carriers)('two reads of the same records from %s that differ in `view` are one table, the last', (_from, carry) => {
+    expect(tablesOf(carry(TABLE), carry(NAMED))).toEqual([NAMED]);
+    expect(tablesOf(carry(NAMED), carry(TABLE))).toEqual([TABLE]);
+  });
+
+  it('with a view: the header counts what this viewer read, and opens that view with the filter', async () => {
+    const openList = vi.fn();
+    renderTable(viewerSource({ total: 905 }), NAMED, openList);
+    const open = screen.getByTestId('chat-table-open-list');
+    // Before the viewer's own read answers, the count from ask time is not offered.
+    expect(open).toHaveTextContent(/^View all$/);
+    await waitFor(() => expect(open).toHaveTextContent(/^View all 905 records$/));
+    fireEvent.click(open);
+    expect(openList.mock.calls).toEqual([[{ objectName: TABLE.object, view: 'all_tasks', filter: TABLE.filter }]]);
+  });
+
+  it('without a view: no count, before the read or after, and no `view` handed on', async () => {
+    const openList = vi.fn();
+    renderTable(viewerSource(), TABLE, openList);
+    const open = screen.getByTestId('chat-table-open-list');
+    expect(open).toHaveTextContent(/^View all$/);
+    await waitFor(() => expect(screen.getByTestId('chat-table')).toHaveAttribute('data-state', 'read'));
+    expect(open).toHaveTextContent(/^View all$/);
+    fireEvent.click(open);
+    expect(Object.keys(openList.mock.calls[0][0]).sort()).toEqual(['filter', 'objectName']);
+  });
+});
+
+describe('a viewer the object is not served to (objectstack#43426)', () => {
+  it('refused before any read of the records: no loading line, no count, no link, and the grid says why', async () => {
+    const ds = viewerSource({ noDefinition: true });
+    renderTable(ds, { ...TABLE, view: 'all_tasks' }, vi.fn());
+    await waitFor(() => expect(screen.getByTestId('chat-table')).toHaveAttribute('data-state', 'refused'));
+    expect(ds.find).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('chat-table-loading')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('chat-table-open-list')).not.toBeInTheDocument();
+    expect(await screen.findByText(/Metadata not found for object: showcase_task/)).toBeInTheDocument();
+  });
+
+  it('a definition that loads is no read of the records: the header still loads until the rows answer', async () => {
+    const ds = viewerSource();
+    ds.find.mockImplementation(() => new Promise(() => {}));
+    renderTable(ds, TABLE, vi.fn());
+    await waitFor(() => expect(reads(ds)).toHaveLength(1));
+    expect(ds.getObjectSchema).toHaveBeenCalled();
+    expect(screen.getByTestId('chat-table')).toHaveAttribute('data-state', 'loading');
+    expect(screen.getByTestId('chat-table-loading')).toBeInTheDocument();
+    expect(screen.queryByTestId('chat-table-read-time')).not.toBeInTheDocument();
+  });
+
+  it('reports its own object only, latest read only, and hands every answer and error on unchanged', async () => {
+    const definition = { name: 'showcase_task', fields: {} };
+    const pending: Array<(v: unknown) => void> = [];
+    const source = {
+      find: vi.fn(() => new Promise((resolve) => pending.push(resolve))),
+      getObjectSchema: vi.fn(async (name: string) => {
+        if (name === 'showcase_task') return definition;
+        throw new Error(`no ${name}`);
+      }),
+    } as any;
+    const report = vi.fn();
+    const seen = reportingDataSource(source, 'showcase_task', report);
+    expect(await seen.getObjectSchema('showcase_task')).toBe(definition);
+    await expect(seen.getObjectSchema('showcase_project')).rejects.toThrow('no showcase_project');
+    expect(report).not.toHaveBeenCalled();
+
+    const first = seen.find('showcase_task', { $skip: 0 });
+    const second = seen.find('showcase_task', { $skip: 10 });
+    const answers = [{ data: [], total: 1 }, { data: [], total: 2 }];
+    pending[1](answers[1]);
+    pending[0](answers[0]);
+    expect(await Promise.all([first, second])).toEqual(answers);
+    expect(report.mock.calls.map(([r]) => r.total)).toEqual([2]);
+    // No definition reader on the source: none is made up for the grid to call.
+    expect(reportingDataSource({ find: source.find } as any, 'showcase_task', report).getObjectSchema).toBeUndefined();
+  });
+});
+
+describe('the table box after a page turn (objectstack#43426)', () => {
+  it('goes back to the top on another page, and stays where the reader is on a re-read of the same page', async () => {
+    const ds = viewerSource();
+    renderTable(ds);
+    await waitFor(() => expect(screen.getByText('Task 0')).toBeInTheDocument());
+    const box = screen.getByTestId('chat-table-rows');
+    box.scrollTop = 240;
+
+    // The same page read again, as after a write to the object.
+    const before = reads(ds).length;
+    act(() => notifyDataChanged({ objectName: TABLE.object }));
+    await waitFor(() => expect(reads(ds).length).toBeGreaterThan(before));
+    await act(async () => {});
+    expect(lastRead(ds).$skip).toBe(0);
+    expect(box.scrollTop).toBe(240);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
+    await waitFor(() => expect(screen.getByText('Task 10')).toBeInTheDocument());
+    expect(box.scrollTop).toBe(0);
+
+    // Page two read again leaves it too.
+    box.scrollTop = 120;
+    const onTwo = reads(ds).length;
+    act(() => notifyDataChanged({ objectName: TABLE.object }));
+    await waitFor(() => expect(reads(ds).length).toBeGreaterThan(onTwo));
+    await act(async () => {});
+    expect(lastRead(ds).$skip).toBe(10);
+    expect(box.scrollTop).toBe(120);
   });
 });
 
@@ -292,7 +446,7 @@ describe('the table a stored `query_records` result carries (objectstack#43425)'
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     try {
       const nested = { logic: 'or', conditions: [TABLE.filter] };
-      for (const refused of [{ ...TABLE, rows: [['Secret deal']] }, { ...TABLE, view: 'all' }, { ...TABLE, filter: nested }, null]) {
+      for (const refused of [{ ...TABLE, rows: [['Secret deal']] }, { ...TABLE, viewName: 'all' }, { ...TABLE, filter: nested }, null]) {
         const msg = uiMessageToChatMessage({
           id: 'a1',
           role: 'assistant',

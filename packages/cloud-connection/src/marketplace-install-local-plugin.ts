@@ -468,6 +468,8 @@ import { agentBoundsInstallRefusals, agentSpecInstallRefusal, deliveredAgents, r
 // [ADR-0146 D10] The arrangement keys' install step (1c-arrangement), judged by role.
 import { installArrangementRefusals, type ArrangementInstallRegistry, type DeliveredPackageBody } from './marketplace-install-local-arrangement.js';
 import { installPairValidationRuleNameRefusals, type PairRuleInstallRegistry } from './marketplace-install-local-pair-validation-rules.js';
+// [#42515] The organization customization package, checked whole before its first write.
+import { checkOrganizationCustomizationItems, nothingWrittenSentence, organizationCheckRefusalBody } from './marketplace-install-local-organization-check.js';
 // [ADR-0146 D2, #28410] The override write gate's one rule and its item walk,
 // asked at the managed install exactly as the publish doors ask them.
 import { judgeOverrideWrite, overrideWriteIdentityOf, overrideWriteItemsOf, type OverrideWriteItem, type OverrideWriteRule } from '@objectstack/metadata-protocol';
@@ -7285,18 +7287,27 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
      *  4. the ensure door answers the package, creating it when absent (its
      *     one creation path, merge question 20), its refusals answered as
      *     it states them;
-     *  5. every item through `saveMetaItem` with `mode: 'publish'` and the
-     *     package as its package — permission sets before positions.
+     *  5. THE CHECK, whole body ([#42515, ruling 7968260606]
+     *     `marketplace-install-local-organization-check.ts`): the save door is
+     *     asked about every item before one is written. Any refusal answers
+     *     one `422 INVALID_METADATA` listing every refused item and, for a
+     *     permission set, every object it grants on that is missing here
+     *     (`details.refused`); no item is written;
+     *  6. every item through `saveMetaItem` with `mode: 'publish'` and the
+     *     package as its package — permission sets before positions — stating
+     *     the objects the platform's own sets grant on here
+     *     (`inheritedGrantObjects`), as the check did.
      *
      * The install writes the package's items; it deletes none — an item the
      * package already holds that the body does not carry stays (merge
-     * question 22). A write the save door refuses answers failure, naming the
-     * item, with the save's own code and status, and ⛔ the package is never
-     * deleted, created by this install or not: it is never uninstalled (merge
-     * question 21), and an empty package is the ensure door's own state. The
-     * answer lists what was written (it stays published) and what was not.
-     * Nothing is registered as code, ledgered or rehydrated at boot, and no
-     * install disables it. Seed `data` is not loaded.
+     * question 22). ⛔ The package is never deleted, created by this install
+     * or not: it is never uninstalled (merge question 21), and an empty
+     * package is the ensure door's own state. A write that fails after the
+     * check passed (a store failure, or something changed in between) answers
+     * failure, naming the item, with the save's own code and status, and lists
+     * what was written (it stays published) and what was not. Nothing is
+     * registered as code, ledgered or rehydrated at boot, and no install
+     * disables it. Seed `data` is not loaded.
      */
     private installOrganizationCustomization = async (
         c: any,
@@ -7383,9 +7394,33 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 `Package '${manifestId}' cannot be installed: ${message} Nothing was installed or written.`);
         }
 
-        // 5. Every item through the save door: permission sets before the
-        //    positions that may name them (both load at the same order).
+        // 5. The whole package, asked of the save door before its first write.
+        //    Permission sets before the positions that may name them (both
+        //    load at the same order), here and in the writes below.
         const items = [...plan.items].sort((a, b) => Number(a.type !== 'permission') - Number(b.type !== 'permission'));
+        let engine: unknown;
+        try { engine = ctx.getService('objectql'); } catch { /* no data engine: no catalog, so nothing extra is accepted */ }
+        const check = await checkOrganizationCustomizationItems({
+            // The slot holds the class: only it carries the two doors asked for above.
+            protocol: protocol as ObjectStackProtocolImplementation,
+            engine, packageId: manifestId, items, actor: userId, refusalText: pairDoorRefusalText,
+        });
+        if (check.outcome === 'refused') {
+            return c.json(organizationCheckRefusalBody({
+                packageId: manifestId, itemCount: items.length, refused: check.refused, packageCreated: created,
+            }), 422);
+        }
+        if (check.outcome === 'failed') {
+            const resolved = resolveThrownHttpError(check.error, 500);
+            ctx.logger.error(`[MarketplaceInstallLocal] the check of ${manifestId} before its install failed (${resolved.status} `
+                + `${resolved.code}): ${(check.error as Error | undefined)?.message ?? check.error}`);
+            return refuse(resolved.status, resolved.code,
+                `Package '${manifestId}' was not installed: its items could not be checked; the reason is in the server log. `
+                + nothingWrittenSentence(created));
+        }
+
+        // 6. Every item through the save door. A refusal here came after the
+        //    check passed: something changed in between, or the store failed.
         const written: Array<{ type: string; name: string }> = [];
         for (const [at, entry] of items.entries()) {
             try {
@@ -7395,6 +7430,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                     item: entry.item,
                     mode: 'publish',
                     packageId: manifestId,
+                    inheritedGrantObjects: check.inheritedGrantObjects,
                     ...(userId ? { actor: userId } : {}),
                 });
                 written.push({ type: entry.type, name: entry.name });

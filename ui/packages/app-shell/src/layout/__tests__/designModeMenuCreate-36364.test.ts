@@ -12,7 +12,7 @@
  * metadata client are fakes that record every call.
  */
 
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const emitMetadataRefresh = vi.hoisted(() => vi.fn());
 vi.mock('../../assistant/assistantBus', async (importOriginal) => ({
@@ -21,13 +21,32 @@ vi.mock('../../assistant/assistantBus', async (importOriginal) => ({
 }));
 
 import { DASHBOARD_WITHOUT_WIDGETS } from '@objectstack/lint';
-import { MetadataClient, type MetadataSaveAdvisoryEvent, type RuntimeAuthoringIssue } from '@object-ui/data-objectstack';
-import { emitSaveAdvisories, type TranslateFn } from '../../providers/saveAdvisoryToast';
-import { commitStagedDashboard } from '../../views/DashboardInPageEditor';
-import { loadHanRomanizer } from '../../views/metadata-admin/romanizeHan';
-import { inShownOrder, insertEntry, withEntryIds, type Menu } from '../designModeMenuModel';
+import type { MetadataSaveAdvisoryEvent, RuntimeAuthoringIssue } from '@object-ui/data-objectstack';
+import type { TranslateFn } from '../../providers/saveAdvisoryToast';
+import type { Menu } from '../designModeMenuModel';
 import type { AppMenuSaveDoors } from '../designModeMenuSave';
-import {
+import type { NewMenuItem } from '../designModeMenuCreate';
+
+// The `unit` project runs `isolate: false`: a file that ran earlier in the same
+// worker and loaded `designModeMenuCreate` leaves a cached copy bound to the
+// REAL `emitMetadataRefresh`, and a static import here would read that copy.
+// So the modules are taken after `resetModules`, at module scope, where no
+// test or hook timeout covers the load. The reset at the end keeps the copy bound
+// to the mock from reaching the files that run after this one.
+// All of them come from the one fresh graph: the create shares module state with
+// the advisory listener (the finding it expects) and with the loaded romanizer.
+vi.resetModules();
+// Dynamic imports of the code under test: their first load is paid here, never
+// inside a case's clock (`check:test-source-alias`).
+await import('@objectstack/formula/eval-permissions');
+await import('@objectstack/formula/formula-return');
+await import('@objectstack/metadata-core');
+const { MetadataClient } = await import('@object-ui/data-objectstack');
+const { emitSaveAdvisories } = await import('../../providers/saveAdvisoryToast');
+const { commitStagedDashboard } = await import('../../views/DashboardInPageEditor');
+const { loadHanRomanizer } = await import('../../views/metadata-admin/romanizeHan');
+const { inShownOrder, insertEntry, withEntryIds } = await import('../designModeMenuModel');
+const {
   NEW_ITEM_SEED_FINDING,
   NEW_MENU_ITEM_KINDS,
   freeItemName,
@@ -35,8 +54,8 @@ import {
   newItemBody,
   saveAppMenuWithNewItem,
   uniqueItemName,
-  type NewMenuItem,
-} from '../designModeMenuCreate';
+} = await import('../designModeMenuCreate');
+afterAll(() => vi.resetModules());
 
 const TEXTS = {
   notListed: 'not listed',

@@ -14,8 +14,9 @@
  */
 import '@testing-library/jest-dom/vitest';
 import { afterEach, describe, expect, it } from 'vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { I18nProvider } from '@object-ui/i18n';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { I18nProvider, en } from '@object-ui/i18n';
+import { DATE_RANGE_PRESETS } from '@objectstack/spec/data';
 import { ChatbotEnhanced } from '../ChatbotEnhanced';
 import { DatasetProvenanceSchema, QUERY_DATASET_TOOL_NAME, QueryDatasetOutputSchema } from '@objectstack/spec/ai';
 import { detectAnswerSource, uiMessageToChatMessage } from '../mapMessages';
@@ -228,5 +229,129 @@ describe('objectstack#33734 — a query_dataset answer draws its provenance', ()
     const section = screen.getByTestId('answer-source-dataset-section');
     expect(section).toHaveTextContent('数据集Sales analysis');
     expect(section).toHaveTextContent('指标');
+  });
+});
+
+/**
+ * objectstack#43411 — the block says whose records the figures cover and which
+ * date window was asked for, both read off `provenance` (`scope`, `dateRanges`).
+ */
+describe('objectstack#43411 — a metric answer states its row scope and its date windows', () => {
+  const { runtimeFilter: _filter, ...BARE } = PROVENANCE;
+  const Q3 = { name: 'closed_on', label: 'Close date', dateRange: ['2026-07-01', '2026-09-30'] };
+
+  /** The open block of an answer carrying `members`, as its section, in `language`'s shipped pack. */
+  const section = async (members: Record<string, unknown>, language = 'en') => {
+    const answer = { ...ANSWER, provenance: { ...BARE, ...members } };
+    expect(QueryDatasetOutputSchema.safeParse(answer).success).toBe(true);
+    const { container } = render(
+      <I18nProvider config={{ defaultLanguage: language, detectBrowserLanguage: false }}>
+        <ChatbotEnhanced messages={[question, turn([datasetPart(answer)])]} />
+      </I18nProvider>,
+    );
+    await waitFor(() => expect(container.querySelector('[data-testid="answer-source"] button')).not.toBeNull());
+    fireEvent.click(container.querySelector('[data-testid="answer-source"] button')!);
+    return screen.getByTestId('answer-source-dataset-section');
+  };
+  const windows = (el: HTMLElement) =>
+    within(within(el).getByTestId('answer-source-date-ranges')).getAllByRole('listitem').map((li) => li.textContent);
+
+  it.each([
+    ['en', 'Only records visible to you'],
+    ['zh', '仅包含你可见的记录'],
+    ['ja', 'あなたが閲覧できるレコードのみ'],
+    ['de', 'Nur Datensätze, die Sie sehen können'],
+  ])('%s: `visible_to_you` is said in words', async (language, line) => {
+    const el = await section({ scope: 'visible_to_you' }, language);
+    await waitFor(() => expect(within(el).getByTestId('answer-source-scope')).toHaveTextContent(line));
+  });
+
+  it('`all_records`, and a block with no scope, say nothing', async () => {
+    for (const members of [{ scope: 'all_records' }, {}]) {
+      expect(within(await section(members)).queryByTestId('answer-source-scope')).toBeNull();
+      cleanup();
+    }
+  });
+
+  it('a window is in the Filter row, and "no filter" is not said', async () => {
+    const el = await section({ dateRanges: [Q3] });
+    expect(windows(el)).toEqual(['Close date Between 2026-07-01 – 2026-09-30']);
+    expect(within(el).queryByTestId('answer-source-no-added-filter')).toBeNull();
+    expect(within(el).queryByTestId('answer-source-filter')).toBeNull();
+  });
+
+  it('CONTROL: with no window and no filter, "no filter" is said', async () => {
+    const el = await section({ scope: 'all_records' });
+    expect(within(el).getByTestId('answer-source-no-added-filter')).toBeInTheDocument();
+    expect(within(el).queryByTestId('answer-source-date-ranges')).toBeNull();
+  });
+
+  it('two windows are two rows; an unlabelled dimension is named by its name', async () => {
+    const el = await section({ dateRanges: [Q3, { name: 'created_on', label: '', dateRange: ['2026-01-01', '2026-01-01'] }] });
+    expect(windows(el)).toEqual([
+      'Close date Between 2026-07-01 – 2026-09-30',
+      'AND created_on Between 2026-01-01 – 2026-01-01',
+    ]);
+  });
+
+  it.each([
+    ['a preset name', 'last_30_days', 'Close date Last 30 days', 'Close date 近 30 天'],
+    ['the tokens of a preset', ['{current_quarter_start}', '{current_quarter_end}'], 'Close date This quarter', 'Close date 本季度'],
+    ['a date and a token', ['2026-07-01', '{today}'], 'Close date Between 2026-07-01 – Today', 'Close date 介于 2026-07-01 – 今天'],
+    ['a token no preset names', ['{45_days_ago}', '{today}'], 'Close date Between {45_days_ago} – Today', 'Close date 介于 {45_days_ago} – 今天'],
+  ])('%s is drawn in the reader\'s words', async (_case, dateRange, en, zh) => {
+    const dateRanges = [{ ...Q3, dateRange }];
+    expect(windows(await section({ dateRanges }))).toEqual([en]);
+    cleanup();
+    const el = await section({ dateRanges }, 'zh');
+    await waitFor(() => expect(windows(el)).toEqual([zh]));
+  });
+
+  it('every preset the contract declares reads as the `en` pack writes it, with no locale provider too', () => {
+    for (const preset of DATE_RANGE_PRESETS) {
+      renderTurn([datasetPart({ ...ANSWER, provenance: { ...BARE, dateRanges: [{ ...Q3, dateRange: preset }] } })]);
+      openBlock();
+      expect(windows(screen.getByTestId('answer-source-dataset-section'))).toEqual([
+        `Close date ${(en.dashboard.filters.range as Record<string, string>)[preset]}`,
+      ]);
+      cleanup();
+    }
+  });
+
+  it('a window and a filter are both drawn, joined by AND', async () => {
+    const el = await section({ dateRanges: [Q3], runtimeFilter: PROVENANCE.runtimeFilter });
+    expect(windows(el)).toEqual(['Close date Between 2026-07-01 – 2026-09-30']);
+    expect(within(within(el).getByTestId('answer-source-filter')).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      'AND region Equals EMEA',
+      'AND amount Greater than or equal 1000',
+    ]);
+  });
+
+  it('an OR filter beside a window keeps its own logic under one AND, and an empty filter adds nothing', async () => {
+    const either = await section({ dateRanges: [Q3], runtimeFilter: { $or: [{ region: 'EMEA' }, { region: 'APAC' }] } });
+    const list = within(either).getByTestId('answer-source-filter');
+    expect(within(list).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['region Equals EMEA', 'OR region Equals APAC']);
+    expect(list.parentElement?.previousElementSibling).toHaveTextContent(/^AND$/);
+    cleanup();
+    const empty = await section({ dateRanges: [Q3], runtimeFilter: {} });
+    expect(within(empty).queryByTestId('answer-source-filter')).toBeNull();
+    expect(empty).not.toHaveTextContent('AND');
+  });
+
+  it('a conversation stored before the two facts existed draws as it did', async () => {
+    const el = await section({ runtimeFilter: PROVENANCE.runtimeFilter });
+    expect(within(within(el).getByTestId('answer-source-filter')).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      'region Equals EMEA',
+      'AND amount Greater than or equal 1000',
+    ]);
+    expect(within(el).queryByTestId('answer-source-date-ranges')).toBeNull();
+    expect(within(el).queryByTestId('answer-source-scope')).toBeNull();
+  });
+
+  it('a reload keeps both: the stored copy lifts to itself again', () => {
+    const stated = { ...BARE, dateRanges: [Q3], scope: 'visible_to_you' };
+    const stored = JSON.parse(JSON.stringify(detectAnswerSource(wrapped({ ...ANSWER, provenance: stated }))));
+    expect(stored).toEqual(stated);
+    expect(detectAnswerSource({ provenance: stored })).toEqual(stated);
   });
 });

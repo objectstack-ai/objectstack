@@ -69,6 +69,8 @@ import { AggregationFunction } from '../data/query.zod';
 // outside the `ui` barrel so the two carriers share it without publishing it.
 import { ListViewExportOptionsSchema } from './list-view-export-options';
 import { ActionSchema, ActionType, InlineActionSchema, PageComponentActionLocationSchema, RecordQuickActionsLocationSchema } from './action.zod';
+import { SECTION_GROUPS_REMAINDER, isSectionGroupsRemainder } from './section-groups-remainder';
+import { SECTION_HEADING_COUNT_HOLE } from './section-heading-count-hole';
 import { AlertSeveritySchema } from './alert-severity';
 import { ASK_AI_RETIRED } from './action-ask-ai-retired';
 import { CONFIRM_BESIDE_PARAMS_REFUSAL, declaresConfirmBesideParams } from './action-confirm-beside-params';
@@ -1183,21 +1185,9 @@ const BOUND_RECORD_BLOCK_EMPTY_STATE_DESCRIPTION =
   + 'Drawn then and only then — never on a block with no `dataSource` (it reads the record page\'s record instead), never while the bound read is loading, and never in place of the error a failed read shows. '
   + 'Omitted, a binding with no row keeps the block\'s own placeholder.';
 
-/**
- * [#23013] The ONE hole a `record:details` section heading binds: `{{ count }}`
- * — the number of values the field named by the section's `count.field` holds
- * on the current record. Inner whitespace is free (`{{count}}` is the same
- * hole), exactly as i18next and the formula template engine both trim a hole's
- * content.
- *
- * Non-global on purpose: a `g` RegExp carries `lastIndex` between calls, so a
- * shared one is a footgun. A renderer filling the hole builds its own global
- * copy from `.source`. Exported so the renderer that fills the hole and the
- * judge below that refuses a heading without one read ONE grammar — two
- * readings of a hole is how a heading parses clean and still renders the hole
- * as literal text.
- */
-export const SECTION_HEADING_COUNT_HOLE = /\{\{\s*count\s*\}\}/;
+// [#42813] Declared in the zod-free `./section-heading-count-hole`, so the renderer that
+// fills the hole reads it without this schema.
+export { SECTION_HEADING_COUNT_HOLE } from './section-heading-count-hole';
 
 /** Every double-brace hole, whatever it names — a heading binds only `count`. */
 const SECTION_HEADING_ANY_HOLE = /\{\{([^{}]*)\}\}/g;
@@ -1311,25 +1301,9 @@ function sectionHeadingCountRefinement(
   }
 }
 
-/**
- * [#43131] The `group` of a `record:details` section that draws THE REST: every
- * declared field group no other section of the block names, each under its own
- * heading, then the ungrouped fields. A field another section lists by name is
- * not drawn again. It is what lets an authored page show the fields another
- * package adds to the object, without the page naming them.
- *
- * The spelling and the rules are `relatedLists`' (`RELATED_LISTS_REMAINDER`,
- * #41411): written bare (`{ group: '*' }`, no other key), at most once, at any
- * position, and drawn where it stands. Only `record:details` takes it: a form
- * section's `group` stays {@link SectionGroupKeySchema}.
- */
-export const SECTION_GROUPS_REMAINDER = '*' as const;
-
-/** Is this `record:details` section the remainder section `{ group: '*' }` ({@link SECTION_GROUPS_REMAINDER})? */
-export function isSectionGroupsRemainder(section: unknown): boolean {
-  return typeof section === 'object' && section !== null
-    && (section as { group?: unknown }).group === SECTION_GROUPS_REMAINDER;
-}
+// [#42813] Declared in the zod-free `./section-groups-remainder`, so the renderer that draws
+// the remainder reads them without this schema.
+export { SECTION_GROUPS_REMAINDER, isSectionGroupsRemainder } from './section-groups-remainder';
 
 /**
  * {@link SectionGroupKeySchema}'s grammar, or the remainder `'*'`. One pattern
