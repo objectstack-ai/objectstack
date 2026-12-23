@@ -71,11 +71,8 @@ async function exportCsv() {
   fireEvent.click(await screen.findByRole('button', { name: /export as csv/i }));
 }
 
-/** The words on the toasts, once the export has settled. */
-async function toasts(): Promise<string[]> {
-  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
-  return [...document.querySelectorAll('[data-sonner-toast]')].map((node) => node.textContent ?? '');
-}
+/** The words on the toasts. */
+const toasts = () => [...document.querySelectorAll('[data-sonner-toast]')].map((node) => node.textContent ?? '');
 
 beforeEach(() => {
   vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:x');
@@ -91,9 +88,9 @@ describe.each(['list', 'grid'] as const)('[#43831] the %s\'s export of related c
   it('leaves them out of the file, and names them on a notice that outlives the menu', async () => {
     const { asked } = mount(kind, { account: READ_ONLY });
     await exportCsv();
-    expect(await toasts()).toEqual([
+    await waitFor(() => expect(toasts()).toEqual([
       'The exported file leaves out Customer › Industry, Customer › City. You don’t have permission to export the records these columns come from. Contact your administrator if you think you should be able to.',
-    ]);
+    ]));
     expect(asked()).toEqual([['name']]);
     expect(screen.queryByRole('button', { name: /export as csv/i }), 'the menu has closed').toBeNull();
     // A screen reader is told: the toasts stand in a live region.
@@ -107,14 +104,18 @@ describe.each(['list', 'grid'] as const)('[#43831] the %s\'s export of related c
   ])('sends every column when %s', async (_when, access) => {
     const { asked } = mount(kind, access);
     await exportCsv();
-    expect(await toasts()).toEqual([]);
-    expect(asked()).toEqual([ALL]);
+    await waitFor(() => expect(asked()).toEqual([ALL]));
+    // The menu closes in the step that would also raise the notice.
+    await waitFor(() => expect(screen.queryByRole('button', { name: /export as csv/i })).toBeNull());
+    // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- proves that no notice follows
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(toasts()).toEqual([]);
   });
 
   it('sends the column whose field the user may not read, which the server leaves empty', async () => {
     const { asked } = mount(kind, { account: READ_ONLY, fields: { 'crm_account.city': { readable: false, editable: false } } });
     await exportCsv();
-    expect((await toasts())[0]).toContain('leaves out Customer › Industry.');
+    await waitFor(() => expect(toasts()).toEqual([expect.stringContaining('leaves out Customer › Industry.')]));
     expect(asked()).toEqual([['name', 'customer.city']]);
   });
 
@@ -123,9 +124,9 @@ describe.each(['list', 'grid'] as const)('[#43831] the %s\'s export of related c
     await screen.findByRole('button', { name: /^export$/i });
     fireEvent.click(screen.getByRole('button', { name: /^export$/i }));
     fireEvent.click(await screen.findByRole('button', { name: /export as csv/i }));
-    expect((await screen.findByRole('alert')).textContent).toBe(
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(
       'No file was exported. You don’t have permission to export the records these columns come from: Customer › Industry, Customer › City. Contact your administrator if you think you should be able to.',
-    );
+    ));
     expect(exportDownload).not.toHaveBeenCalled();
   });
 
@@ -135,9 +136,9 @@ describe.each(['list', 'grid'] as const)('[#43831] the %s\'s export of related c
     });
     mount(kind, {}, COLUMNS, refusal);
     await exportCsv();
-    expect((await screen.findByRole('alert')).textContent).toBe(
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(
       'No file was exported. You don’t have permission to export the records these columns come from: Customer › Industry. Contact your administrator if you think you should be able to.',
-    );
+    ));
   });
 });
 
@@ -150,9 +151,9 @@ describe('[#43831] an export run from a menu that closes with the pick', () => {
   ])('says %s on a toast', async (_what, access, columns, failure, words) => {
     let door: ListExportDoor | undefined;
     mount('list', access, columns, failure, { toolbarTrailing: (_tools: unknown, state: ListToolbarTrailingState) => { door = state.export; return null; } });
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    await waitFor(() => expect(door?.formats).toEqual(['csv']));
     act(() => door!.run('csv'));
-    await waitFor(async () => expect(await toasts()).toEqual([expect.stringContaining(words)]));
-    expect(await toasts()).toEqual([door!.error]);
+    await waitFor(() => expect(toasts()).toEqual([expect.stringContaining(words)]));
+    expect(toasts()).toEqual([door!.error]);
   });
 });

@@ -3011,10 +3011,10 @@ export class RestServer {
 
     /** The one refusal of the export axis. `column` is the related column that reads `objectName`, if one does. */
     private refuseExport(res: any, objectName: string, column?: string): void {
-        const refusal = `Export is not permitted on object '${objectName}' for this user`;
+        const consequence = column === undefined ? '' : `, so the column ${JSON.stringify(column)} cannot be exported`;
         res.status(403).json({
             code: 'EXPORT_NOT_PERMITTED',
-            error: column === undefined ? refusal : `${refusal}, so the column ${JSON.stringify(column)} cannot be exported`,
+            error: `Export is not permitted on object '${objectName}' for this user${consequence}`,
             object: objectName,
             ...(column === undefined ? {} : { column }),
         });
