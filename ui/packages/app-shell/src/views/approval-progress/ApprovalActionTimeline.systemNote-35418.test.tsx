@@ -386,10 +386,10 @@ describe('the out-of-office substitution row names both people', () => {
     expect(row.textContent).not.toContain('u_bob');
   });
 
-  it('zh: 「从 Amy Lee 转给 Bob Chen」，原因仍是该行的备注', async () => {
+  it('zh: 「从Amy Lee转给Bob Chen」，原因仍是该行的备注', async () => {
     renderOoo('zh', [oooRow(NOTE)], directory());
     const people = await screen.findByTestId('ooo-substitute-people');
-    expect(people.textContent).toBe('从 Amy Lee 转给 Bob Chen');
+    expect(people.textContent).toBe('从Amy Lee转给Bob Chen');
     expect(screen.getByText('"Annual leave"')).toBeTruthy();
   });
 

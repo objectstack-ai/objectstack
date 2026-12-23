@@ -47,9 +47,9 @@
   "conditions": {
     "ui-deps": "!cancelled() && needs.filter.outputs.ui_tree != 'false' && (needs.filter.outputs.ui != 'false' || needs.filter.outputs.ui_consumers != 'false')",
     "type-check-ui": "!cancelled() && needs.filter.outputs.ui_tree != 'false' && (needs.filter.outputs.ui != 'false' || needs.filter.outputs.ui_consumers != 'false')",
-    "test-ui-plan": "!cancelled() && github.event_name != 'merge_group' && needs.filter.outputs.ui_tree != 'false' && (needs.filter.outputs.ui != 'false' || needs.filter.outputs.ui_consumers != 'false')",
-    "test-ui": "!cancelled() && github.event_name != 'merge_group' && needs.filter.outputs.ui_tree != 'false' && (needs.filter.outputs.ui != 'false' || needs.filter.outputs.ui_consumers != 'false') && needs.test-ui-plan.outputs.shards != '[]'",
-    "test-ui-gate": "always()",
+    "test-ui-plan": "!cancelled() && github.event_name != 'merge_group' && !github.event.pull_request.draft && needs.filter.outputs.ui_tree != 'false' && (needs.filter.outputs.ui != 'false' || needs.filter.outputs.ui_consumers != 'false')",
+    "test-ui": "!cancelled() && github.event_name != 'merge_group' && !github.event.pull_request.draft && needs.filter.outputs.ui_tree != 'false' && (needs.filter.outputs.ui != 'false' || needs.filter.outputs.ui_consumers != 'false') && needs.test-ui-plan.outputs.shards != '[]'",
+    "test-ui-gate": "always() && !github.event.pull_request.draft",
     "lint-ui": "!cancelled() && needs.filter.outputs.ui_tree != 'false' && needs.filter.outputs.ui != 'false'",
     "build-e2e-ui": "!cancelled() && needs.filter.outputs.ui_tree != 'false' && (needs.filter.outputs.ui != 'false' || needs.filter.outputs.ui_consumers != 'false') && needs.queue-verdict.outputs.covered != 'true'",
     "live-e2e-ui": "!cancelled() && needs.filter.outputs.ui_tree != 'false' && (needs.filter.outputs.ui != 'false' || needs.filter.outputs.ui_consumers != 'false' || needs.filter.outputs.core != 'false') && needs.queue-verdict.outputs.covered != 'true'",
