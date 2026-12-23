@@ -583,8 +583,9 @@ major boundary. A minor moves the runtime without moving your metadata's protoco
 major, so most of what it changes is nothing `os migrate meta` can replay; that is
 exactly why the minor's own accept-set tightenings, default flips and
 authorization narrowings have no other channel to reach you than the page below.
-A minor can also add a conversion to the current major's step: 18.1.0 adds nine to
-the protocol-18 step, which `os migrate meta --from 17` lists for your sources
+A minor can also add a conversion to the current major's step: 18.1.0 adds three to
+the protocol-18 step, which `os migrate meta --from 18.0` (from 17 for an app still on
+17.x) lists for your sources
 ([18.1.0, converted for you](/docs/releases/v18/18-1#converted-for-you-by-os-migrate-meta)).
 
 | Release | Where its upgrade notes live |
