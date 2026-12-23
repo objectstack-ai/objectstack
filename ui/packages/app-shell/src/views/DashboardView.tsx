@@ -13,13 +13,13 @@
  * Studio" icon.
  */
 
-import { useState, useEffect, useMemo, useRef, type ComponentProps } from 'react';
+import { useState, useCallback, useEffect, useMemo, useRef, type ComponentProps } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { DashboardRenderer } from '@object-ui/plugin-dashboard';
 import { DrillNavigationProvider, notifyDataChanged } from '@object-ui/react';
 import { useRecordListDrillNavigation } from './useOpenRecordList.js';
 import { toast } from 'sonner';
-import type { ActionDef, ActionContext, ActionResult } from '@object-ui/core';
+import { servedPackageId, type ActionDef, type ActionContext, type ActionResult } from '@object-ui/core';
 import {
   Button,
   cn,
@@ -222,6 +222,16 @@ export function DashboardView({ dataSource }: { dataSource?: any }) {
   const dashboard =
     readDashboard ??
     (bundledDashboard.state === 'pending' && lastShown.current?.name === dashboardName ? lastShown.current?.value : undefined);
+  // A header action is written inside the dashboard and carries no package, so
+  // its page is the dashboard's package's (objectstack#43695).
+  const dashboardPackageId = servedPackageId(dashboard);
+  const openModal = useCallback<typeof modalHandler>(
+    (schema, context, action) => {
+      const written = dashboardPackageId ? { ...action, _packageId: dashboardPackageId } : action;
+      return modalHandler(schema, context, written);
+    },
+    [modalHandler, dashboardPackageId],
+  );
 
   // ---- A miss: refused, or not there? (objectui#12112) ---------------------
   // The server lists only the dashboards this caller may open
@@ -552,7 +562,7 @@ export function DashboardView({ dataSource }: { dataSource?: any }) {
                 schema={editing ? (editSchema as any) : previewSchema}
                 localized={!editing}
                 dataSource={dataSource}
-                modalHandler={modalHandler}
+                modalHandler={openModal}
                 scriptHandlers={scriptHandlers}
                 onRefresh={refreshDashboardData}
                 onRefreshStateChange={setRefreshState}
