@@ -177,6 +177,15 @@ export interface ChatTable {
   /** The object the query reads (object-name grammar). */
   object: string;
   /**
+   * The list view the header opens, by name: the list link's `view`
+   * (`/list/OBJECT?view=NAME`, `parseListLink`) with its grammar and meaning.
+   * The producer names a view that adds no filter of its own, so the opened
+   * list holds the records the table counts. Absent: the list opens on the
+   * object's default view, whose own filter may hide some of them, so the
+   * header shows no count.
+   */
+  view?: string;
+  /**
    * The query's conditions, in the list link's Filter panel envelope
    * (`uf__filter`: `{ logic, conditions }`, one spec `ViewFilterRule` per
    * condition), so the header's open-in-list link carries them unchanged.
