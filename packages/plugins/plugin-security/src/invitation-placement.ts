@@ -4,7 +4,8 @@
  * [ADR-0105 D8] Scoped-invitation placement — issuance authorization + accept-time application.
  *
  * An invitation may carry PLACEMENT INTENT: the business unit the invitee
- * lands in and the positions they are assigned on acceptance. Two halves,
+ * joins and, optionally, the positions they are assigned there on acceptance.
+ * Two halves,
  * and they must ship together:
  *
  *   1. **Issuance is authorized** against the issuer's authority as the
@@ -20,14 +21,20 @@
  *      out exactly what the boundary withholds — `admin_full_access`, a
  *      platform capability, administration itself — through the invitation
  *      surface.
- *   2. **Acceptance applies it** — the `sys_user_position` rows land with the
- *      better-auth membership, so a plant admin's invitee arrives already in
- *      the right unit and role instead of waiting on a platform admin.
+ *   2. **Acceptance applies it** — the `sys_business_unit_member` row and the
+ *      `sys_user_position` rows are written right after the better-auth
+ *      membership, so a plant admin's invitee arrives already in the right unit
+ *      and role instead of waiting on a platform admin. Not in one transaction
+ *      with it: better-auth's accept flow opens none on this adapter
+ *      (`objectql-adapter.ts`). Each write is safe to run again, and the
+ *      caller keeps the membership when one fails.
  *
  * The authorization check REUSES `DelegatedAdminGate` verbatim rather than
  * re-deriving subtree/allowlist logic: the issuance check is literally
  * "would this actor be allowed to write these `sys_user_position` rows?", so
- * it builds exactly that operation context and dry-runs the gate. Any future
+ * it builds exactly that operation context and dry-runs the gate. An intent
+ * with no position has no such row, so the gate judges its unit alone
+ * (`assertUnitPlacement`). Any future
  * tightening of the gate tightens invitations in the same commit — the two
  * can never drift, which is what ADR-0105 D8 means by "the existing
  * anti-escalation gate, reused verbatim".
@@ -49,7 +56,7 @@ export const INVITATION_PLACEMENT_SERVICE = 'invitation-placement';
 export interface InvitationPlacementIntent {
   /** Target `sys_business_unit.id` the invitee is placed under. */
   businessUnitId: string;
-  /** `sys_position.name` values assigned on acceptance. */
+  /** `sys_position.name` values assigned on acceptance. Empty: the unit alone. */
   positions: string[];
 }
 
@@ -71,9 +78,13 @@ export interface InvitationPlacementService {
   }): Promise<void>;
 
   /**
-   * Apply placement for an accepted invitation. Idempotent: an assignment that
-   * already exists is left alone, so a retried/replayed acceptance converges
-   * instead of duplicating rows.
+   * Apply placement for an accepted invitation: the unit membership, then the
+   * position assignments. Idempotent: a row that already exists is not written
+   * twice, so a retried/replayed acceptance converges instead of duplicating
+   * rows. A membership that cannot be written does not hold back the
+   * assignments; its error is thrown once they are done.
+   *
+   * `created` / `skipped` count the position assignments.
    */
   apply(args: {
     intent: InvitationPlacementIntent;
@@ -88,8 +99,9 @@ export interface InvitationPlacementService {
  * Normalize placement intent off a raw `sys_invitation` row.
  *
  * `positions` round-trips as JSON through some drivers, so a string payload is
- * parsed. Returns `null` when the row carries no usable intent — an invitation
- * without placement is the ordinary case, not an error.
+ * parsed. Returns `null` when the row names no unit — an invitation without
+ * placement is the ordinary case, not an error. A unit with no position is an
+ * intent.
  */
 export function readPlacementIntent(row: unknown): InvitationPlacementIntent | null {
   const r = (row ?? {}) as Record<string, unknown>;
@@ -109,7 +121,7 @@ export function readPlacementIntent(row: unknown): InvitationPlacementIntent | n
     ? posRaw.filter((p): p is string => typeof p === 'string' && p !== '')
     : [];
 
-  if (!businessUnitId || positions.length === 0) return null;
+  if (!businessUnitId) return null;
   return { businessUnitId, positions };
 }
 
@@ -117,7 +129,10 @@ export interface InvitationPlacementDeps {
   /** ObjectQL engine handle. */
   ql: any;
   /** The live `DelegatedAdminGate` (ADR-0090 D12). */
-  gate: { assert(opCtx: unknown, options?: { inviteePending?: boolean }): Promise<void> };
+  gate: {
+    assert(opCtx: unknown, options?: { inviteePending?: boolean }): Promise<void>;
+    assertUnitPlacement(businessUnitId: string, callerContext: unknown): Promise<void>;
+  };
   logger?: { info?: (msg: string, meta?: any) => void; warn?: (msg: string, meta?: any) => void };
 }
 
@@ -142,6 +157,66 @@ export function createInvitationPlacementService(
       ...extra,
     }));
 
+  /** Does the user hold a primary unit membership in `organizationId`? */
+  const hasPrimaryIn = async (userId: string, organizationId: string | null): Promise<boolean> => {
+    const primaries = await ql.find(
+      'sys_business_unit_member',
+      { where: { user_id: userId, is_primary: true } },
+      { context: SYSTEM_CTX },
+    );
+    const unitIds = [...new Set((primaries ?? []).map((m: any) => m?.business_unit_id).filter(Boolean))];
+    if (unitIds.length === 0) return false;
+    if (!organizationId) return true;
+    // Judged on the unit's organization, not the membership row's own stamp,
+    // which a row written without one does not carry.
+    const units = await ql.find(
+      'sys_business_unit',
+      { where: { id: { $in: unitIds } } },
+      { context: SYSTEM_CTX },
+    );
+    return (units ?? []).some((u: any) => !u?.organization_id || String(u.organization_id) === organizationId);
+  };
+
+  /**
+   * Write the `sys_business_unit_member` row. It is the primary one when the
+   * user has no other in the unit's organization (at most one per person and
+   * organization), and `is_primary` is always written: the column defaults to
+   * true. A read that fails throws, because without it neither value is safe.
+   */
+  const joinUnit = async (
+    businessUnitId: string,
+    userId: string,
+    invitedTo: string | null,
+  ): Promise<'created' | 'made-primary' | 'unchanged'> => {
+    const unit = await ql.findOne('sys_business_unit', { where: { id: businessUnitId } }, { context: SYSTEM_CTX });
+    if (!unit) throw new Error(`business unit '${businessUnitId}' does not exist`);
+    const organizationId = unit.organization_id ? String(unit.organization_id) : invitedTo;
+
+    const existing = await ql.findOne(
+      'sys_business_unit_member',
+      { where: { user_id: userId, business_unit_id: businessUnitId } },
+      { context: SYSTEM_CTX },
+    );
+    if (existing?.is_primary) return 'unchanged';
+    const isPrimary = !(await hasPrimaryIn(userId, organizationId));
+    if (existing) {
+      if (!isPrimary) return 'unchanged';
+      await ql.update('sys_business_unit_member', { id: existing.id, is_primary: true }, { context: SYSTEM_CTX });
+      return 'made-primary';
+    }
+    await ql.insert(
+      'sys_business_unit_member',
+      {
+        user_id: userId,
+        business_unit_id: businessUnitId,
+        is_primary: isPrimary,
+        ...(organizationId ? { organization_id: organizationId } : {}),
+      },
+      { context: SYSTEM_CTX },
+    );
+    return 'created';
+  };
+
   return {
     async assertIssuable({ intent, actorUserId, organizationId }) {
       // Resolve the issuer's REAL grants through the one authz resolver. The
@@ -159,6 +234,16 @@ export function createInvitationPlacementService(
           })
         : null;
 
+      const context = grants
+        ? { ...grants, userId, ...(organizationId ? { tenantId: organizationId } : {}) }
+        : {};
+
+      // No position, no assignment row to dry-run: the unit is what is judged.
+      if (intent.positions.length === 0) {
+        await gate.assertUnitPlacement(intent.businessUnitId, context);
+        return;
+      }
+
       // Dry-run the REAL gate against the REAL operation shape. No user_id is
       // supplied — the invitee may not even have an account yet — so the call
       // says so (`inviteePending`), and `assertAssignmentWrite` judges the unit
@@ -170,13 +255,20 @@ export function createInvitationPlacementService(
         object: 'sys_user_position',
         operation: 'insert',
         data: rowsFor(intent, organizationId ? { organization_id: organizationId } : {}),
-        context: grants
-          ? { ...grants, userId, ...(organizationId ? { tenantId: organizationId } : {}) }
-          : {},
+        context,
       }, { inviteePending: true });
     },
 
     async apply({ intent, userId, organizationId, grantedBy }) {
+      let unitMembership: 'created' | 'made-primary' | 'unchanged' | 'failed';
+      let unitFailure: unknown;
+      try {
+        unitMembership = await joinUnit(intent.businessUnitId, userId, organizationId ?? null);
+      } catch (err) {
+        unitMembership = 'failed';
+        unitFailure = err;
+      }
+
       let created = 0;
       let skipped = 0;
       for (const row of rowsFor(intent)) {
@@ -215,9 +307,11 @@ export function createInvitationPlacementService(
       logger?.info?.('[security] invitation placement applied', {
         userId,
         businessUnitId: intent.businessUnitId,
+        unitMembership,
         created,
         skipped,
       });
+      if (unitMembership === 'failed') throw unitFailure;
       return { created, skipped };
     },
   };

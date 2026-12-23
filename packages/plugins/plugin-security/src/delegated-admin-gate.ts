@@ -969,6 +969,62 @@ export class DelegatedAdminGate {
   }
 
   /**
+   * [ADR-0105 D8] May the caller place an invitee into business unit
+   * `businessUnitId`, with no position? Such an invitation writes no
+   * `sys_user_position` row for {@link assert} to judge, so its unit is judged
+   * here, by the unit half of each tier's assignment rule:
+   *
+   * - a tenant-level administrator passes, as for an assignment;
+   * - an organization administrator: a unit of its active organization;
+   * - a delegate: a unit inside the subtree of a held scope that grants
+   *   `manageAssignments`.
+   *
+   * Everyone else, a call with no principal and a call with no unit are
+   * refused. {@link describeDelegableScope} offers the same units
+   * (`placeableBusinessUnitIds`).
+   */
+  async assertUnitPlacement(businessUnitId: string, callerContext: any): Promise<void> {
+    const ctx = callerContext ?? {};
+    const details = { operation: 'insert', object: 'sys_business_unit_member', businessUnitId };
+    const denied = (reason: string) =>
+      new PermissionDeniedError(`[Security] Access denied: placing a person in a business unit — ${reason}.`, details);
+
+    if (!ctx.userId) throw denied('it requires an authenticated administrator (ADR-0090 D12)');
+    if (!businessUnitId) throw denied('no business unit is named');
+
+    let sets: PermissionSet[] = [];
+    try {
+      sets = await this.deps.resolveSets(ctx);
+    } catch {
+      sets = []; // resolution failure → treated as no authority (fail closed)
+    }
+    if (isTenantLevelAdmin(this.deps.ql, sets)) return;
+
+    const organizationId = callerOrganizationId(ctx);
+    const isOrganizationAdmin = holdsOrganizationAdmin(this.deps.ql, sets);
+    if (!organizationId && (isOrganizationAdmin || adminScopesCarriedBy(sets).length > 0)) {
+      throw denied(NO_ACTIVE_ORGANIZATION);
+    }
+    if (isOrganizationAdmin && organizationId && (await this.businessUnitInOrganization(businessUnitId, organizationId))) {
+      return;
+    }
+
+    const held = await this.resolveHeldScopes(sets, organizationId);
+    if (held.length === 0) {
+      throw denied(isOrganizationAdmin
+        ? `business unit '${businessUnitId}' is not a unit of the organization you administer`
+        : 'it requires tenant-level or organization administration, or a delegated adminScope (ADR-0090 D12)');
+    }
+    const failure = this.firstApprovalFailure(held, (s) => {
+      if (!s.scope.manageAssignments) return 'the scope does not grant manageAssignments';
+      return s.subtree.has(businessUnitId)
+        ? null
+        : outsideScope(`business unit '${businessUnitId}' is outside the delegated subtree`);
+    });
+    if (failure) throw refusalFor(failure, 'placing a person in a business unit rejected', details);
+  }
+
+  /**
    * [ADR-0090 D6 × D12] Does the actor (via their resolved sets) hold a
    * delegated `adminScope` whose BU subtree covers `targetUserId`? Used by
    * the explain API: an administrator who can already manage a user's

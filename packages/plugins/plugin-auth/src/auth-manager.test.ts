@@ -1151,6 +1151,21 @@ describe('AuthManager', () => {
       expect(String(err?.body?.message)).toMatch(/requires the delegated-administration runtime/);
     });
 
+    it('a unit with no position is judged at issuance and applied on acceptance', async () => {
+      const assertIssuable = vi.fn(async () => {});
+      const apply = vi.fn(async () => ({ created: 0, skipped: 0 }));
+      const { hooks, warnSpy } = await bootWithPlacement({ assertIssuable, apply });
+      warnSpy.mockRestore();
+      const { positions: _positions, ...invitation } = PLACEMENT_INVITE;
+      const intent = { businessUnitId: 'bu_plant_a', positions: [] };
+
+      await hooks.beforeCreateInvitation({ invitation, inviter: { id: 'u_issuer' }, organization: { id: 'org-42' } });
+      expect(assertIssuable).toHaveBeenCalledWith(expect.objectContaining({ intent, actorUserId: 'u_issuer' }));
+
+      await hooks.afterAcceptInvitation({ invitation, user: { id: 'u-3' }, organization: { id: 'org-42' } });
+      expect(apply).toHaveBeenCalledWith(expect.objectContaining({ intent, userId: 'u-3' }));
+    });
+
     it('issuance: an ordinary invitation (no placement) never consults the gate', async () => {
       const assertIssuable = vi.fn(async () => {});
       const { hooks, warnSpy } = await bootWithPlacement({ assertIssuable, apply: vi.fn() });

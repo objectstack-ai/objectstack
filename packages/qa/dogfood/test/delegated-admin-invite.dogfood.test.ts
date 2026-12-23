@@ -203,6 +203,53 @@ describe('#3697: delegated_admin may invite — as `member` only', () => {
     ).toBe(0);
   }, 30_000);
 
+  it('the same delegate naming a unit and no position is judged on the unit, and REFUSED outside their scope', async () => {
+    const res = await stack.apiAs(delegateToken, 'POST', '/auth/organization/invite-member', {
+      email: 'invitee.unitonly.44075@example.com',
+      role: 'member',
+      organizationId: orgId,
+      businessUnitId: 'bu_outside_44075',
+    });
+
+    const body = await res.clone().json();
+    expect(res.status, JSON.stringify(body)).toBe(403);
+    expect(body?.code).toBe('INVITE_PLACEMENT_OUTSIDE_ISSUER_SCOPE');
+    expect(
+      (await findRows(ql, 'sys_invitation', { email: 'invitee.unitonly.44075@example.com' }, 5)).length,
+    ).toBe(0);
+  }, 30_000);
+
+  it('accepting an invitation that names a unit puts the person in it, as their one primary unit', async () => {
+    const email = 'invitee.joins.44075@example.com';
+    await ql.insert(
+      'sys_business_unit',
+      { id: 'bu_south_44075', name: 'South China Sales', kind: 'department', organization_id: orgId },
+      { context: SYSTEM_CTX },
+    );
+    const invite = await stack.apiAs(adminToken, 'POST', '/auth/organization/invite-member', {
+      email,
+      role: 'member',
+      organizationId: orgId,
+      businessUnitId: 'bu_south_44075',
+    });
+    expect(invite.status, await invite.clone().text()).toBe(200);
+    const [invitation] = await findRows(ql, 'sys_invitation', { email }, 5);
+
+    const inviteeToken = await stack.signUp(email, 'Invitee!Pass123', 'Invitee 44075');
+    const [invitee] = await findRows(ql, 'sys_user', { email }, 1);
+    // Accepting needs a verified address.
+    await ql.update('sys_user', { id: invitee.id, email_verified: true }, { context: SYSTEM_CTX });
+    const accept = await stack.apiAs(inviteeToken, 'POST', '/auth/organization/accept-invitation', {
+      invitationId: String(invitation.id),
+    });
+    expect(accept.status, await accept.clone().text()).toBe(200);
+
+    const memberships = await findRows(ql, 'sys_business_unit_member', { user_id: String(invitee.id) });
+    expect(memberships).toHaveLength(1);
+    expect(memberships[0]).toMatchObject({ business_unit_id: 'bu_south_44075', organization_id: orgId });
+    expect(Boolean(memberships[0].is_primary)).toBe(true);
+  }, 30_000);
+
   it('an org owner CAN invite someone AS a delegated_admin — the provisioning flow', async () => {
     // How a delegate comes to exist in the first place. Both `sys_invitation.role`
     // and `sys_member.role` are enforced selects, so this is also the proof that
