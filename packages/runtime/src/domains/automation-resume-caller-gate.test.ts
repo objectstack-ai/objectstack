@@ -552,10 +552,14 @@ describe('[ADR-0093 D8.1] who continues a paused run of an organization, or read
         });
     }
 
-    it('a service that cannot say a run\'s organization: the run is read as one that names none', async () => {
-        const member = makeDispatcher('refusing');
-        expect(statusOf((await resumeAs(member, starter(['org_b']))).response)).toBe(200);
-        const outsider = makeDispatcher('refusing');
-        expect(statusOf((await resumeAs(outsider, starter([]))).response)).toBe(403);
+    it('a service that cannot say a run\'s organization: nobody the rule bounds is admitted; the system and a platform administrator are', async () => {
+        for (const memberOf of [['org_a'], []]) {
+            const h = makeDispatcher('granting');
+            expect(statusOf((await resumeAs(h, starter(memberOf))).response)).toBe(403);
+            expect(h.resume).not.toHaveBeenCalled();
+        }
+        for (const ctx of [SYSTEM_CTX(), starter([], { posture: 'PLATFORM_ADMIN' })]) {
+            expect(statusOf((await resumeAs(makeDispatcher('refusing'), ctx)).response)).toBe(200);
+        }
     });
 });

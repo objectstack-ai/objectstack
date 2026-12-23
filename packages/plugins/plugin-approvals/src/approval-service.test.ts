@@ -8849,7 +8849,8 @@ describe('ApprovalService — who decides on a request is a member of its organi
 
   describe('the action link', () => {
     const linkFor = async (slot: string) => {
-      const id = await openOn([slot]);
+      n += 1;
+      const id = await openOn([slot], `link_${n}`);
       const { approve } = await svc.issueActionTokens(id, slot);
       return { id, approve };
     };
@@ -8861,8 +8862,8 @@ describe('ApprovalService — who decides on a request is a member of its organi
         const rows = engine._tables['sys_member'];
         for (const standing of [rows.filter((m) => m.user_id !== 'u9'), [...rows.filter((m) => m.user_id !== 'u9'), member('u9', 't2')]]) {
           engine._tables['sys_member'] = standing;
-          expect(await svc.peekActionToken(approve)).toMatchObject({ ok: false, reason: 'not_approver' });
-          expect(await svc.redeemActionToken(approve)).toMatchObject({ ok: false, reason: 'not_approver' });
+          expect(await svc.peekActionToken(approve)).toEqual({ ok: false, reason: 'not_pending' });
+          expect(await svc.redeemActionToken(approve)).toEqual({ ok: false, reason: 'not_pending' });
         }
         expect(engine._tables['sys_approval_request'].find((r) => r.id === id)!.status).toBe('pending');
         expect(consumed().every((at) => at === null)).toBe(true);
@@ -8870,6 +8871,45 @@ describe('ApprovalService — who decides on a request is a member of its organi
         expect(await svc.redeemActionToken(approve)).toMatchObject({ ok: true, action: 'approve' });
       });
     }
+
+    it('answers a person who is not a member with the page of a request that is not there, whatever became of the request', async () => {
+      const page = async (token: string, method: 'GET' | 'POST') => (await svc.handleActionPage(method === 'GET'
+        ? new Request(`http://localhost/api/v1/approvals/act?token=${encodeURIComponent(token)}`)
+        : new Request('http://localhost/api/v1/approvals/act', {
+          method, body: `token=${encodeURIComponent(token)}`, headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        }))).text();
+      const members = engine._tables['sys_member'];
+      const missing = await linkFor('u9');
+      const requests = engine._tables['sys_approval_request'];
+      engine._tables['sys_approval_request'] = requests.filter((r) => r.id !== missing.id);
+      const notThere = await page(missing.approve, 'GET');
+      expect(notThere).toContain('no longer pending');
+      engine._tables['sys_approval_request'] = requests;
+
+      const waiting = await linkFor('u9');
+      const decided = await linkFor('u9');
+      await svc.decideNode(decided.id, { decision: 'reject', comment: 'no', actorId: 'u9' } as any, SYS);
+      const movedOn = await linkFor('u9');
+      await svc.reassign(movedOn.id, { actorId: 'u9', from: 'u9', to: 'u_new' } as any, SYS);
+      for (const [state, { approve }] of Object.entries({ waiting, decided, movedOn })) {
+        engine._tables['sys_member'] = members;
+        expect(await page(approve, 'GET'), `${state}: a member is shown the request`).toContain('Requester');
+        engine._tables['sys_member'] = members.filter((m) => m.user_id !== 'u9');
+        for (const method of ['GET', 'POST'] as const) expect(await page(approve, method), `${state} ${method}`).toBe(notThere);
+      }
+    });
+
+    it('a request that names no organization: a member of any decides by link, a person who is a member of none does not', async () => {
+      const opened = await svc.openNodeRequest(
+        openInput(['u9'], { recordId: 'opp_free', runId: 'run_free', record: { id: 'opp_free' } }), { userId: 'u1', positions: [], permissions: [] } as any,
+      ) as any;
+      const { approve } = await svc.issueActionTokens(opened.id, 'u9');
+      const others = engine._tables['sys_member'].filter((m) => m.user_id !== 'u9');
+      engine._tables['sys_member'] = others;
+      expect(await svc.redeemActionToken(approve)).toEqual({ ok: false, reason: 'not_pending' });
+      engine._tables['sys_member'] = [...others, member('u9', 't2')];
+      expect(await svc.redeemActionToken(approve)).toMatchObject({ ok: true, action: 'approve' });
+    });
 
     it('an unreadable directory admits nobody and spends nothing', async () => {
       const { approve } = await linkFor('u9');
@@ -8885,10 +8925,10 @@ describe('ApprovalService — who decides on a request is a member of its organi
     it.each(['u9', 'u9@example.com'])('an organization whose last member was removed has nobody a link decides as (slot \'%s\')', async (slot) => {
       const { approve } = await linkFor(slot);
       engine._tables['sys_member'] = [member('u_else', 't2')];
-      expect(await svc.redeemActionToken(approve)).toMatchObject({ ok: false, reason: 'not_approver' });
+      expect(await svc.redeemActionToken(approve)).toEqual({ ok: false, reason: 'not_pending' });
       // The same once no account carries the slot any more, so it names no person.
       engine._tables['sys_user'] = [];
-      expect(await svc.redeemActionToken(approve)).toMatchObject({ ok: false, reason: 'not_approver' });
+      expect(await svc.redeemActionToken(approve)).toEqual({ ok: false, reason: 'not_pending' });
       expect(consumed().every((at) => at === null)).toBe(true);
     });
 

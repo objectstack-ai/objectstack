@@ -34,7 +34,9 @@ const STANDING_BATCH = 8;
  *
  * Nobody is reported, so the slate is left as it was resolved, when:
  *
- *  - there is no organization to be a member of (a request that carries none);
+ *  - there is no organization to be a member of (a request that carries none):
+ *    the slate is left as it was resolved, and each door asks the person who
+ *    acts whether they are a member anywhere ({@link holdsNoMembership});
  *  - the deployment keeps no memberships ({@link deploymentKeepsMemberships}):
  *    it has no `sys_member` object, or no row of any organization. An
  *    organization none of whose rows are left is NOT that case: in a deployment
@@ -139,6 +141,22 @@ export async function deploymentKeepsMemberships(deps: CurrentMembersDeps): Prom
     if (isObjectAbsentError(err, 'sys_member')) return false;
     throw err;
   }
+}
+
+/**
+ * Is `userId` a member of no organization at all, in a deployment that keeps
+ * memberships: the question a record that names no organization is asked with
+ * (`isOutsideEveryOrganization`, `@objectstack/core`), for a door that has no
+ * session to read the answer off. A person in platform-administrator standing
+ * needs no membership. A failed read throws.
+ */
+export async function holdsNoMembership(deps: CurrentMembersDeps, userId: string): Promise<boolean> {
+  if (!await deploymentKeepsMemberships(deps)) return false;
+  const rows = await deps.engine.find('sys_member', {
+    where: { user_id: userId }, fields: ['organization_id'], limit: MEMBER_SCREEN_READ_LIMIT, context: deps.systemContext,
+  } satisfies EngineQueryOptions);
+  if ((Array.isArray(rows) ? rows : []).some((row: Record<string, unknown>) => row?.organization_id)) return false;
+  return !await hasPlatformAdminStanding(deps.engine, userId);
 }
 
 /**

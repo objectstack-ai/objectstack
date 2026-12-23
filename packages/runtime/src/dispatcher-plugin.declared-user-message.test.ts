@@ -555,6 +555,7 @@ describe('[#38123] the dispatcher RETURNED exit: a userMessage varies by Accept-
             handlerReady: true,
             execute: vi.fn(async () => result),
             resume: vi.fn(async () => ({ ...result, status: 'stranded' })),
+            suspendedRunOrganization: vi.fn(async () => ({ organizationId: 'org_default' })),
             getFlow: vi.fn(async (name: string) => (name === FLOW ? { name } : null)),
             listRecordUpdateStarts: vi.fn(() => []),
         };

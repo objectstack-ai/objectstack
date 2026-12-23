@@ -95,6 +95,10 @@ export interface InboxQuery {
      * Never a query parameter: the door that authenticated the caller fills it
      * from the caller's current memberships (ADR-0093 D8.1). Omitted, nothing
      * is narrowed by organization.
+     *
+     * An implementation of `listInbox` applies it, to the list and to the
+     * unread count alike: the door hands the rule over here and does not
+     * filter the answer again.
      */
     organizations?: readonly string[];
 }

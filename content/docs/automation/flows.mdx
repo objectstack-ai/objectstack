@@ -1461,8 +1461,11 @@ decider — whoever sent the values. The route therefore admits only:
   runs it did not start;
 - a system context.
 
-The first two must also be a current member of the run's organization, when the
-run has one; a platform administrator needs no membership.
+The first two must also be a current member of the run's organization, or of any
+organization when the run names none; a platform administrator needs no
+membership. With an automation service that cannot say a run's organization
+(`suspendedRunOrganization`), only the system and a platform administrator are
+admitted.
 
 Anyone else gets **403** `PERMISSION_DENIED` — "Resuming a paused run requires
 being the identity that triggered the run, or read access to

@@ -2590,6 +2590,23 @@ export interface IAutomationService {
     getSuspendedScreen?(runId: string): Promise<ScreenSpec | null>;
 
     /**
+     * The organization a paused run belongs to: the one it is stored under.
+     * `organizationId` is `null` for a run that names none, and the answer is
+     * `null` when no run is suspended under `runId`. Read-only and durable,
+     * like {@link getSuspendedScreen}; a store that cannot be read throws.
+     *
+     * Who continues a run of an organization, or reads the screen it waits on,
+     * is a current member of it (ADR-0093 D8.1). The doors that resume a run
+     * on a caller's request, or serve its screen, read the run's side of that
+     * rule here.
+     *
+     * **Optional, and its absence refuses.** A door cannot judge a run whose
+     * organization it cannot read, so with a service that omits this member
+     * only the system and a platform administrator are admitted there.
+     */
+    suspendedRunOrganization?(runId: string): Promise<{ organizationId: string | null } | null>;
+
+    /**
      * **Operator verb — end a suspended run** (ADR-0044's run-cancel
      * primitive; the #13953 ruling A, contract half, #16495).
      *

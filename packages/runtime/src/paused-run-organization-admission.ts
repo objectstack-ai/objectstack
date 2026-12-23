@@ -15,16 +15,13 @@
  * The caller's side is the shared rule over the execution context
  * (`admitsOrganizationRecord`, `@objectstack/core`). The run's side is the
  * automation service's own answer, `suspendedRunOrganization`
- * (`@objectstack/service-automation`): the organization the run is stored
- * under. A service without that member names no organization, so the run is
- * read as one that belongs to none.
+ * (`IAutomationService`): the organization the run is stored under. A service
+ * without that member, or a read that throws, admits nobody the rule bounds: a
+ * door never admits on an answer it could not read.
  */
 
 import { admitsOrganizationRecord, memberOrganizationsOf } from '@objectstack/core';
-
-interface PausedRunOrganizationSource {
-    suspendedRunOrganization?: (runId: string) => Promise<{ organizationId?: string | null } | null>;
-}
+import type { IAutomationService } from '@objectstack/spec/contracts';
 
 /**
  * Whether the caller `ec` may continue the paused run `runId`, or read its
@@ -34,14 +31,11 @@ interface PausedRunOrganizationSource {
 export async function admitsPausedRunOrganization(automation: unknown, runId: string, ec: unknown): Promise<boolean> {
     // A caller the rule does not bound (the system, platform standing) costs no read.
     if (memberOrganizationsOf(ec) === undefined) return true;
-    const read = (automation as PausedRunOrganizationSource | null | undefined)?.suspendedRunOrganization;
-    let organizationId: string | null = null;
-    if (typeof read === 'function') {
-        try {
-            organizationId = (await read.call(automation, runId))?.organizationId ?? null;
-        } catch {
-            return false;
-        }
+    const read = (automation as Partial<IAutomationService> | null | undefined)?.suspendedRunOrganization;
+    if (typeof read !== 'function') return false;
+    try {
+        return admitsOrganizationRecord(ec, (await read.call(automation, runId))?.organizationId ?? null);
+    } catch {
+        return false;
     }
-    return admitsOrganizationRecord(ec, organizationId);
 }

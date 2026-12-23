@@ -1048,9 +1048,9 @@ describe('[ADR-0093 D8.1] MCP resumeRun — who continues a run of an organizati
     /** u1's bridge, u1 being a member of `memberOf`. */
     const bridge = (h: ReturnType<typeof makeHarness>, memberOf: string[], extra: Record<string, unknown> = {}) =>
         h.bridgeAs({ userId: 'u1', systemPermissions: [], accessible_org_ids: memberOf, ...extra });
-    const parkedIn = async (organization: () => Promise<unknown>) => {
+    const parkedIn = async (organization: (() => Promise<unknown>) | undefined) => {
         const h = makeHarness();
-        (h.engine as any).suspendedRunOrganization = vi.fn(organization);
+        (h.engine as any).suspendedRunOrganization = organization && vi.fn(organization);
         const started = await h.bridgeFor('u1').runAction(SCHEDULE.name, { recordId: 'lead_1' });
         return { h, runId: started.result.runId as string };
     };
@@ -1060,6 +1060,7 @@ describe('[ADR-0093 D8.1] MCP resumeRun — who continues a run of an organizati
         ['a member of no organization', [], inA],
         ['a member of another organization', ['org_b'], inA],
         ['a member, when the run\'s organization cannot be read', ['org_a'], async () => { throw new Error('store down'); }],
+        ['a member, on a service that cannot say a run\'s organization', ['org_a'], undefined],
     ] as const) {
         it(`${who} is answered as for a run id that does not exist, and the run stays parked`, async () => {
             const { h, runId } = await parkedIn(organization);

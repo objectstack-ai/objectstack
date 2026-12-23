@@ -235,7 +235,7 @@ import {
 } from './approval-service/held-readings-store.js';
 import { ApprovalActors } from './approval-service/approval-actors.js';
 import { ApproverHolders } from './approval-service/approver-holders.js';
-import { deploymentKeepsMemberships, peopleOutsideOrganization } from './approval-service/current-members.js';
+import { deploymentKeepsMemberships, holdsNoMembership, peopleOutsideOrganization } from './approval-service/current-members.js';
 import { approvalOrgScope, type ApprovalOrgScope } from './approval-service/organization-scope.js';
 import { ApproverResolver } from './approval-service/approver-resolver.js';
 import { ApprovalRuns } from './approval-service/approval-runs.js';
@@ -6194,20 +6194,25 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     return { ok: true, token, request: standing.request };
   }
 
-  /** Is the request a link names still pending, with the link's slot still on it? */
+  /**
+   * Is the request a link names still pending, with the link's slot still on
+   * it, and is the person it was sent to a member of its organization?
+   *
+   * Membership is asked first of all: a person who is not a member is answered
+   * as for a request that does not exist, whatever became of the request, and
+   * the answer carries no request, so neither page names anything of it.
+   */
   private async linkStanding(token: any): Promise<
     { ok: true; request: ApprovalRequestRow } | Extract<ActionTokenOutcome, { ok: false }>
   > {
     const request = await this.getRequest(token.request_id, SYSTEM_CTX);
-    if (!request || request.status !== 'pending') {
-      return { ok: false, reason: 'not_pending', request: request ?? undefined };
+    if (!request || !await this.linkSlotIsAMembers(String(token.approver_id), request.organization_id)) {
+      return { ok: false, reason: 'not_pending' };
     }
+    if (request.status !== 'pending') return { ok: false, reason: 'not_pending', request };
     if (!(request.pending_approvers ?? []).includes(token.approver_id)) {
       // Reassigned away / slot consumed by a unanimous round — the link died
       // with the slot (ADR-0043 invalidation row).
-      return { ok: false, reason: 'not_approver', request };
-    }
-    if (!await this.linkSlotIsAMembers(String(token.approver_id), request.organization_id)) {
       return { ok: false, reason: 'not_approver', request };
     }
     return { ok: true, request };
@@ -6220,17 +6225,20 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * the directory read every slate is built through
    * ({@link peopleOutsideOrganization}, which also says who is not judged): the
    * page is not shown and the token is not spent for a person who is not a
-   * member now. A slot that names no person is nobody's membership, so it
+   * member now. A request that names no organization is refused to a person who
+   * is a member of none at all ({@link holdsNoMembership}), as at the session
+   * doors. A slot that names no person is nobody's membership, so it
    * decides only in a deployment that keeps none. The platform
    * administrators' slot names the platform's standing, not a member. An
    * unreadable directory admits nobody: the read's failure is thrown, and the
    * link stays live.
    */
   private async linkSlotIsAMembers(slot: string, organizationId: string | null | undefined): Promise<boolean> {
-    if (!organizationId || isPlatformAdminAddress(slot)) return true;
+    if (isPlatformAdminAddress(slot)) return true;
     const directory = { engine: this.engine, logger: this.logger, systemContext: SYSTEM_CTX };
     const person = await this.personForTokenSlot(slot);
     if (person === null) return !await deploymentKeepsMemberships(directory);
+    if (!organizationId) return !await holdsNoMembership(directory, person);
     return !(await peopleOutsideOrganization(directory, [person], organizationId, 'throw')).has(person);
   }
 
