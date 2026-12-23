@@ -33,14 +33,14 @@
  * page, so a console page outside Setup keeps the one-row header.
  *
  * List posture — an object's list page passes `posture="list"`
- * (objectstack#35548): one 44px bar, the object's single-colour icon and its
- * name at 13px, and the actions; no accent hairline, no icon tile, no
- * subtitle. Inside the Setup app the Setup posture still wins, so every Setup
+ * (objectstack#35548): one bar, 48px from 768px up (`PAGE_BAR_HEIGHT`,
+ * objectstack#43758), the object's single-colour icon and its name at 14px,
+ * and the actions; no accent hairline, no icon tile, no subtitle. Inside the Setup app the Setup posture still wins, so every Setup
  * page keeps one header shape.
  *   [icon] Name [kind]                             [actions...]
  *
  * Column posture — a metadata column page (`utility`, `home`, `app`) passes
- * `posture="column"` (ADR-0167 D3, objectstack#41435): the same 44px bar,
+ * `posture="column"` (ADR-0167 D3, objectstack#41435): the same bar,
  * whose name is LOCATION, plain text and never a heading, because the page's
  * one `h1` is the title the page renderer draws in the column. A hand-built
  * column page gets the same bar from `ColumnPage` (objectstack#41436). No subtitle:
@@ -73,7 +73,7 @@
 
 import * as React from 'react';
 import { RefreshCw } from 'lucide-react';
-import { Button, cn } from '@object-ui/components';
+import { Button, cn, PAGE_BAR_HEIGHT } from '@object-ui/components';
 import { useInSetupApp } from '../console/setupApp.js';
 import { useShellPageActionsSlot, useShellSidebarExpandSlot } from './shellPageActionsSlot.js';
 
@@ -218,10 +218,10 @@ export interface ConsolePageHeaderProps {
    */
   sticky?: boolean;
   /**
-   * `'list'` — the object list page's 44px bar (objectstack#35548). Absent ⇒
+   * `'list'` — the object list page's bar (objectstack#35548). Absent ⇒
    * the one-row header above. Ignored inside the Setup app.
    *
-   * `'column'` — a metadata column page's 44px bar (ADR-0167 D3): the name
+   * `'column'` — a metadata column page's bar (ADR-0167 D3): the name
    * as plain text, not a heading, and no subtitle. Drawn inside the Setup app
    * too, so the page keeps one `h1`.
    */
@@ -271,7 +271,7 @@ export function PageHeader({
   // would draw a second `h1` above the column's.
   const column = posture === 'column';
   const setup = inSetup && !column;
-  // objectstack#35548 — the list page's 44px bar; Setup's posture outranks it.
+  // objectstack#35548 — the list page's bar; Setup's posture outranks it.
   const list = (posture === 'list' && !setup) || column;
 
   // objectui#12705 — the actions fold before the text is cut.
@@ -320,6 +320,7 @@ export function PageHeader({
       className={cn(
         'relative shrink-0 border-b bg-background z-10',
         list && 'h-11',
+        list && PAGE_BAR_HEIGHT,
         sticky &&
           'sticky top-0 bg-background/85 backdrop-blur supports-[backdrop-filter]:bg-background/75',
         className,

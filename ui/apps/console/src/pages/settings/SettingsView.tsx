@@ -857,7 +857,7 @@ export function SettingsView() {
 
   return (
     // ADR-0167 D1 / D3 (objectstack#41436) — a settings namespace is a
-    // column page: the 44px bar names it, and its title, the Beta badge and
+    // column page: the 48px bar names it, and its title, the Beta badge and
     // the description with "All settings" as its first crumb (objectui#12606)
     // sit first in the centred 720px column.
     <ConsoleColumnPage
