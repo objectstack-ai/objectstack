@@ -1149,7 +1149,7 @@ export class InsertFacet {
             const organizationId = own != null && own !== '' ? String(own) : activeOrg ?? derivedOrganizationId ?? null;
             candidates.push({ row: row as Record<string, unknown>, organizationId });
           }
-          await evaluator.apply(object, candidates);
+          await evaluator.apply(object, candidates, opCtx.context?.timezone);
         }
       }
       const optionsBase = rowHookContexts[0]?.input.options as any;

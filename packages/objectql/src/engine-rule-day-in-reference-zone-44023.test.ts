@@ -3,7 +3,8 @@
 // #44023 — a rule's `today()` names the day in the write's reference time zone
 // (`ExecutionContext.timezone`), as a formula field on the same record does
 // (ADR-0053 item 6), on every surface the engine evaluates a predicate over a
-// record: validation rules, field rules, option gates and hook conditions.
+// record: validation rules, field rules, option gates, hook conditions and the
+// criteria of an assignment rule.
 //
 // Every predicate below is the same question, "is this day before today()?",
 // and every case is an instant at which the UTC calendar gives the opposite
@@ -14,6 +15,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Hook } from '@objectstack/spec/data';
+import { OWNERSHIP_QUEUE_SOURCE_SLOT } from './assignment-rules.js';
 import { ObjectQL } from './engine.js';
 import { bindHooksToEngine } from './hook-binder.js';
 
@@ -147,6 +149,39 @@ const OBJECTS = [
   },
   { name: 'hooked', fields: { day, note: text } },
 ];
+
+/** An organization's own assignment rules, as plugin-sharing ships them (only the keys the engine reads). */
+const AUTHORED_RULE = {
+  name: 'sys_assignment_rule',
+  fields: { name: text, object_name: text, criteria: text, sort_order: { type: 'number' }, recipient_type: text, recipient_id: text, active: { type: 'boolean' } },
+};
+
+/**
+ * Two objects whose new rows are routed into the queue `late` when their day
+ * has passed: `routed_declared` by an app's rule, `routed_authored` by an
+ * organization's own.
+ */
+function routeLateRows(engine: ObjectQL, storeFor: (object: string) => Map<string, any>): void {
+  const shape = { fields: { day, note: text } };
+  engine.registry.registerObject({ name: 'routed_declared', ...shape } as any);
+  engine.registry.registerObject({ name: 'routed_authored', ...shape } as any);
+  engine.registry.registerObject(AUTHORED_RULE as any);
+  engine.registerApp({
+    id: 'app.routing', name: 'routing', queues: [{ name: 'late', label: 'Late', members: [] }],
+    assignmentRules: [{
+      name: 'late_declared', label: 'Late', object: 'routed_declared', active: true,
+      entries: [{ name: 'late', criteria: PAST, assignTo: { type: 'queue', value: 'late' } }],
+    }],
+  });
+  storeFor('sys_assignment_rule').set('ar_1', {
+    id: 'ar_1', organization_id: 'org_a', name: 'late_authored', object_name: 'routed_authored', criteria: PAST,
+    sort_order: 0, recipient_type: 'queue', recipient_id: 'late', active: true,
+  });
+  (engine as any)[OWNERSHIP_QUEUE_SOURCE_SLOT] = () => ({
+    resolveQueue: async (name: string) => ({ name, label: name, source: 'declared', organizationId: null, members: [] }),
+    expandMembers: async () => [],
+  });
+}
 
 describe.each(CASES)('today() in a predicate: $name (#44023)', ({ now, timezone, past }) => {
   let engine: ObjectQL;
@@ -302,6 +337,17 @@ describe.each(CASES)('today() in a predicate: $name (#44023)', ({ now, timezone,
       await engine.find('hooked', { context });
       expect(ran).toEqual(past ? ['beforeFind'] : []);
     });
+  });
+
+  // An assignment rule is evaluated on an insert only, for a row that lands in
+  // an organization; an update routes nothing.
+  it.each(['routed_declared', 'routed_authored'])('an assignment rule\'s criteria on `%s`, through an insert, single and batch', async (object) => {
+    routeLateRows(engine, storeFor);
+    const inOrg = { ...context, tenantId: 'org_a' };
+    await engine.insert(object, { day: DAY }, { context: inOrg });
+    await engine.insert(object, [{ day: DAY }, { day: '2026-03-01' }], { context: inOrg });
+    const queue = past ? 'late' : null;
+    expect([...storeFor(object).values()].map((r) => r.queue ?? null)).toEqual([queue, queue, 'late']);
   });
 });
 
