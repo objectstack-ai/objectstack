@@ -10,6 +10,8 @@ import * as React from 'react';
 import { cn, Button, Input, Popover, PopoverContent, PopoverTrigger, FilterBuilder, SortBuilder, NavigationOverlay, GroupingEditor, RefreshIndicator, DataErrorState, resolveIcon, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@object-ui/components';
 import type { SortItem } from '@object-ui/components';
 import { ListLoadingState, useListFirstLoad } from './ListLoadingState';
+import { ListRefreshFailedNotice } from './ListRefreshFailedNotice';
+import { failureKeepsRows, heldListAsk, heldListReadsOf, holdRows, sameRows, takeHeldRows } from './heldListRows';
 import { Search, X, EyeOff, Group, Paintbrush, Download, Rows4, Rows3, Rows2, Lock, Printer, Plus, Trash2, CheckSquare, AlertTriangle, ShieldAlert, RotateCw, Loader2, Info, Inbox } from 'lucide-react';
 import type { FilterBuilderRowGroup } from '@object-ui/components';
 import { VALUELESS_FILTER_BUILDER_OPERATORS, isFilterValueComplete, isCurrencyCompanion } from '@object-ui/components';
@@ -65,7 +67,7 @@ import { useListEffectiveFilterReport, type ListEffectiveFilter } from './listEf
 import { SchemaRenderer, useNavigationOverlay, classifyLoadError, answeredLoadFailure, isPermissionError, usePredicateScope, useDataInvalidation, useFilterScope, useResolvedFilter, NonGridRowCeilingNote, OwnWritesContext, createOwnWrites } from '@object-ui/react';
 import type { LoadErrorKind, AnsweredLoadFailure } from '@object-ui/react';
 import { useDensityMode, resolveInlineAriaProps } from '@object-ui/react';
-import type { DataTableSchema, DependsOnInput, ListViewExportOptions, ListViewSchema, ObjectMapConfig } from '@object-ui/types';
+import type { DataTableSchema, DependsOnInput, HeldListAsk, ListViewExportOptions, ListViewSchema, ObjectMapConfig } from '@object-ui/types';
 import { AUDIT_FIELD_NAMES, detectStatusField, isSystemManagedField } from '@object-ui/types';
 import { usePullToRefresh } from '@object-ui/mobile';
 import { type ListViewVisualization, resolveConditionalFormatting, buildExpandFields, buildExportFileName, resolveAffordance, resolveOwnRowDelete, ownsOwnRowDoorRow, type AffordanceVerdict, isObjectExportOffered, type SchemaLike, partitionRowsByPredicate, normalizeListViewSchema, isListViewVisualization, rowHeightToDensityMode, mergeFilterNodes, toFilterNode, toFilterNodeSafely, FilterOperatorError, columnIdentity, columnRequestField, columnRequestFields, collectPredicateFieldRefs, collectGroupingFieldRefs, listViewPredicates, PLATFORM_RECORD_COLUMNS, EXPANDABLE_FIELD_TYPES, UNMATERIALIZED_FIELD_TYPES, readObjectSortability, isPlatformSortableField, leadWithNameField, filterPlatformSortableSort, applyNonGridRowCeiling, type NonGridCeilingResult, resolveNameField, declaredNameField, resolveDependsOnFields, GANTT_CONFIG_SPELLING, kanbanDeclaredLanes, csvBlob, readWithheldFieldNames, refersToWithheldField, omitFilterFieldsNamed, viewBindingFieldRefs, withHeaderSortPick, shownQuantityUnitReads, fieldLockPredicates, type FieldHandLockDef } from '@object-ui/core';
@@ -95,7 +97,7 @@ import {
 } from '@objectstack/spec/browser-safe';
 import { usePermissions } from '@object-ui/permissions';
 import { RecordDetailPanel } from '@object-ui/plugin-detail';
-import { resolveBulkActions, selectionBarActions, useBulkActionItems, readListScrollState } from '@object-ui/plugin-grid';
+import { resolveBulkActions, selectionBarActions, useBulkActionItems, readListScrollState, useRelatedColumns } from '@object-ui/plugin-grid';
 import { useGroupedGridLoad, type GroupedGridHostedFetch } from './groupedGridLoad';
 
 /**
@@ -2993,6 +2995,11 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   const [refreshKey, setRefreshKey] = React.useState(0);
   // objectstack#39927 — until the list has answered once (`ListLoadingState`).
   const firstLoad = useListFirstLoad(loading);
+  // objectstack#43826 — until this list's own read answers, the request whose
+  // rows from the last visit are on screen (`null`: none); `undefined` once it
+  // has. The read behind them failed: `refreshFailed`, said above the rows.
+  const heldRequestRef = React.useRef<string | null | undefined>(null);
+  const [refreshFailed, setRefreshFailed] = React.useState(false);
   const [dataLimitReached, setDataLimitReached] = React.useState(false);
 
   // --- P1: Imperative refresh API ---
@@ -4228,7 +4235,13 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   const listFetchesForItself =
     !Array.isArray(schema.data) && (schema.data as any)?.provider !== 'value';
   // objectstack#35685 — nor a cell save the grid holds in `ownWrites` (above).
-  const invalidationNonce = useDataInvalidation(listFetchesForItself ? schema.objectName || undefined : undefined, undefined, ownWrites);
+  // A column that shows a field of the related record changes when that record
+  // is saved, so the objects such columns read from are listened to as well.
+  const { relatedColumn, targets: relatedTargets } = useRelatedColumns({
+    dataSource, objectName: schema.objectName, fields: objectDef?.fields, columns: Array.isArray(schema.columns) ? schema.columns : undefined,
+  });
+  const invalidationNonce = useDataInvalidation(
+    listFetchesForItself && schema.objectName ? [schema.objectName, ...relatedTargets] : undefined, undefined, ownWrites);
 
   /**
    * objectstack#36871 — a board this component hands its window to (the lanes
@@ -4468,6 +4481,8 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       // settling it here would paint the empty window — and with it the
       // first-run empty state — for one frame before the clamped rows arrive.
       let clampedToPage: number | null = null;
+      // objectstack#43826 — the ask of this run, once it has gone out.
+      let sentAsk: HeldListAsk | undefined;
       try {
         // Construct filter — shared with the export path so the file a user
         // downloads is built from the same three sources as the rows on screen.
@@ -4982,7 +4997,10 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
         // ONE WINDOW PER REQUEST: a host caps a read's `$top`
         // (`OS_DATA_MAX_PAGE_SIZE`, refused with 400 MAX_RECORDS_EXCEEDED, never
         // clamped), so the held rows are never asked for in one read.
-        const appendWindow = infiniteScroll && fetchSkip > 0 && infiniteAppendSkipRef.current === fetchSkip;
+        // objectstack#43826 — nor over the last visit's rows, whose own read is
+        // still out: that run reads them again with the new window.
+        const appendWindow = infiniteScroll && fetchSkip > 0 && infiniteAppendSkipRef.current === fetchSkip
+          && !heldRequestRef.current;
         infiniteAppendSkipRef.current = null;
         const skip = infiniteScroll && !appendWindow ? 0 : fetchSkip;
         const rereadWindows = infiniteScroll && !appendWindow ? fetchSkip / effectivePageSize + 1 : 1;
@@ -5027,6 +5045,34 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
           return;
         }
 
+        // objectstack#43826 — a return to the list: the rows it last showed for
+        // this very request, at once, and the read below behind them. The flat
+        // table only (`heldListRows`).
+        const heldReads = currentView === 'grid' && !calendarWindowNode ? heldListReadsOf(dataSource) : undefined;
+        const heldAsk = heldListAsk(schema.objectName, findParams, infiniteScroll, perms);
+        sentAsk = heldAsk;
+        const askedAt = heldReads?.mark();
+        let shown: readonly unknown[] | undefined;
+        if (heldReads && heldRequestRef.current !== undefined) {
+          const request = JSON.stringify(heldAsk.request);
+          const last = takeHeldRows(heldReads, heldAsk, windowSize);
+          // The line spoke of the rows of the request before this one.
+          if (heldRequestRef.current !== request) setRefreshFailed(false);
+          if (last) {
+            shown = last.rows;
+            heldRequestRef.current = request;
+            setData(last.rows as any[]);
+            setFetchedTotal(last.total);
+            setLastFindParams(findParams);
+            setDataLimitReached(last.full);
+            setLoading(false);
+          } else if (heldRequestRef.current !== null && heldRequestRef.current !== request) {
+            // Another request before the first answer: not those rows.
+            heldRequestRef.current = null;
+            setData([]);
+          }
+        }
+
         // Stale request guard: only apply the latest request's results
         const isCurrentRequest = () => isMounted && requestId === fetchRequestIdRef.current;
 
@@ -5066,8 +5112,16 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
           items = readListRows(results);
         }
 
+        if (shown && heldReads && askedAt && heldReads.mark().writes !== askedAt.writes) {
+          // Written over the rows on screen while this read was out (a cell
+          // save): the answer may lack that write, so it is asked again.
+          setRefreshKey((k) => k + 1);
+          return;
+        }
         if (appendWindow) setData((held) => [...held, ...items]);
-        else setData(items);
+        else if (!shown || !sameRows(shown, items)) setData(items);
+        heldRequestRef.current = undefined;
+        setRefreshFailed(false);
         if (windowCeiling) {
           const truncated = windowCeiling.truncated;
           setHeldCalendarWindow((held) => (held.truncated === truncated ? held : { ...held, truncated }));
@@ -5128,12 +5182,29 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
         // row behind a batch: when the ceiling stops it, the a′ footnote says
         // so instead (objectui#12081).
         setDataLimitReached(!calendarWindowNode && items.length >= windowSize);
+        if (heldReads && askedAt && clampedToPage === null) {
+          holdRows(heldReads, heldAsk, {
+            rows: items, total: knownTotal, asked: windowSize, full: items.length >= windowSize, mark: askedAt,
+          }, appendWindow ? skip : 0);
+        }
       } catch (err) {
         // Only log + surface errors from the latest request. A failed fetch is
         // NOT an empty result — record it so the render shows an error panel
         // (with retry) rather than "Create your first record".
         if (requestId === fetchRequestIdRef.current) {
           console.error("ListView data fetch error:", err);
+          // objectstack#43826 — no answer: the last visit's rows stay, and the
+          // line above them says so. A refusal drops every held answer, any other
+          // answered failure the answer to this request.
+          if (heldRequestRef.current && failureKeepsRows(err)) {
+            setRefreshFailed(true);
+            return;
+          }
+          heldRequestRef.current = undefined;
+          setRefreshFailed(false);
+          const kind = classifyLoadError(err);
+          if (kind === 'forbidden' || kind === 'unauthorized') dataSource?.heldListReads?.clear();
+          else if (sentAsk && !failureKeepsRows(err)) dataSource?.heldListReads?.drop(sentAsk);
           setData([]);
           // No query to export with: the one refused here was never sent.
           if (gridOwnsGroupedFetch) setLastFindParams(null);
@@ -5515,6 +5586,9 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   // lists it disabled, so its row can be removed but no other row and no "Add
   // sort" can choose it; a user-filter chip whose field a held selection names
   // stays, so that selection can be cleared.
+  //
+  // A column that shows a field of the related record is dropped with the
+  // right to read that field; `relatedColumn` answers it from both objects.
   const effectiveFields = React.useMemo(() => {
     // Defensive: `columns` is `string[] | ListColumn[]`, but metadata is
     // user-authored — anything non-array degrades to "no declared columns".
@@ -5523,7 +5597,8 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     // FLS: drop columns the current user cannot read.
     if (perms?.isLoaded && schema.objectName) {
       fields = fields.filter((f: any) => {
-        // A column of the related record is readable only when its lookup is.
+        const related = relatedColumn(f);
+        if (related) return related.readable;
         const fieldName = columnRequestField(f, objectDef?.fields) ?? columnIdentity(f);
         if (!fieldName) return true;
         return perms.checkField(schema.objectName!, fieldName, 'read');
@@ -5556,7 +5631,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     }
     
     return fields;
-  }, [schema.columns, schema.objectName, hiddenFields, schema.fieldOrder, perms, withheldFields, objectDef]);
+  }, [schema.columns, schema.objectName, hiddenFields, schema.fieldOrder, perms, withheldFields, objectDef, relatedColumn]);
 
   /**
    * Did the AUTHOR declare a column projection at all? (objectui#6598)
@@ -6964,6 +7039,12 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       };
     };
     return (Array.isArray(schema.columns) ? (schema.columns as any[]) : []).flatMap((f: any) => {
+      const related = relatedColumn(f);
+      if (related) {
+        if (!related.readable) return [];
+        const own = f && typeof f === 'object' ? resolveInlineI18nLabel(f.label, displayLocale) : undefined;
+        return [{ name: columnIdentity(f)!, label: own || related.label, groupable: false }];
+      }
       if (typeof f === 'string') {
         if (!canReadField(perms, schema.objectName, f)) return [];
         return [{ name: f, label: tFieldLabel(f, definitionLabel(f) || f), ...groupability(f) }];
@@ -6977,7 +7058,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       if (!name || !canReadField(perms, schema.objectName, name)) return [];
       return [{ name, label: tFieldLabel(name, f.label || definitionLabel(name) || name), ...groupability(name) }];
     });
-  }, [schema.columns, tFieldLabel, perms, schema.objectName, objectDef]);
+  }, [schema.columns, tFieldLabel, perms, schema.objectName, objectDef, relatedColumn, displayLocale]);
 
   // The order the reader's grid columns are drawn in (the column state the
   // header drag keeps), handed to the View settings menu's Fields level and,
@@ -7051,7 +7132,8 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   // withheld (full read, or no answer loaded yet) both are exactly
   // `hiddenFields` and `updateHiddenFields`. Plain per-render values, not
   // memos (AGENTS.md #10).
-  const withheldHiddenFields = [...hiddenFields].filter((name) => !canReadField(perms, schema.objectName, name));
+  const withheldHiddenFields = [...hiddenFields].filter((name) =>
+    !(relatedColumn(name)?.readable ?? canReadField(perms, schema.objectName, name)));
   const offeredHiddenFields = withheldHiddenFields.length === 0
     ? hiddenFields
     : new Set([...hiddenFields].filter((name) => !withheldHiddenFields.includes(name)));
@@ -8909,6 +8991,14 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
         </div>
       )}
 
+      {refreshFailed && (
+        <ListRefreshFailedNotice
+          message={t('list.refreshFailed')}
+          retryLabel={t('list.retry')}
+          onRetry={() => setRefreshKey((k) => k + 1)}
+        />
+      )}
+
       {/* View Content */}
       <div key={currentView} className="flex-1 min-h-0 bg-background relative overflow-hidden animate-in fade-in-0 duration-200">
         {/* Re-fetch indicator: thin top progress bar shown when refreshing
@@ -9111,6 +9201,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
             fields={effectiveFields}
             objectName={schema.objectName}
             objectDef={objectDef}
+            relatedColumn={relatedColumn}
             onRowClick={navigation.handleClick}
           />
         ) : cappedPosture ? (
@@ -9121,6 +9212,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
             fields={cappedFields}
             objectName={schema.objectName}
             objectDef={objectDef}
+            relatedColumn={relatedColumn}
             total={settledTotal}
             onRowClick={navigation.handleClick}
           />

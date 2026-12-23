@@ -34,6 +34,7 @@ const mockClient = vi.hoisted(() => ({
   getDraft: vi.fn(async (type: string, name: string) =>
     srv.draft ? { type, name, item: structuredClone(srv.draft), version: 'v1' } : null,
   ),
+  get: vi.fn(async () => structuredClone(srv.base)),
   layered: vi.fn(async (_type: string, _name: string, opts: { packageId?: string } = {}) => ({
     code: opts.packageId === 'com.example.hotcrm' ? structuredClone(srv.base) : null,
     overlay: null,
@@ -155,8 +156,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function Host({ type }: { type: string }) {
-  const [pairId, setPairId] = React.useState<string | null>(null);
+function Host({ type, listedPair = null }: { type: string; listedPair?: string | null }) {
+  const [pairId, setPairId] = React.useState<string | null>(listedPair);
   const [customization] = React.useState(() => ({
     base: BASE,
     baseLabel: 'HotCRM',
@@ -279,6 +280,34 @@ describe('a customized page is edited on the page canvas (objectstack#43590)', (
     expect(pane.querySelector('textarea, .monaco-editor')).toBeNull();
     expect(screen.queryByTestId('studio-bundle-editor-canvas-mode')).toBeNull();
     expect(screen.getByTestId('settings')).toBeInTheDocument();
+  });
+
+  it('Restore of a dashboard removes the names typed for it in other languages too (objectstack#43802)', async () => {
+    // Customized already: the editor opens on the pair's draft, with its mark.
+    srv.draft = { ...PAGE, overrides: { package: BASE, basedOn: '4.0.0' } };
+    mockClient.list.mockImplementation((async (type: string) =>
+      type === 'translation' ? [{ name: 'home_dashboard_zh_cn', locale: 'zh-CN' }, { name: 'home_page_zh_cn', locale: 'zh-CN' }] : []) as never);
+    try {
+      render(
+        <MemoryRouter initialEntries={[`/studio/${BASE}/metadata/dashboard/home`]}>
+          <Host type="dashboard" listedPair={PAIR} />
+        </MemoryRouter>,
+      );
+      fireEvent.click(await screen.findByTestId('studio-override-chip', undefined, { timeout: 8000 }));
+      const popover = await screen.findByTestId('studio-override-popover');
+      await waitFor(() => expect(within(popover).getByTestId('studio-override-restore')).toBeEnabled());
+      fireEvent.click(within(popover).getByTestId('studio-override-restore'));
+      fireEvent.click(await screen.findByTestId('studio-restore-original-confirm'));
+      await waitFor(() => expect(srv.resets).toHaveLength(4));
+      expect(mockClient.reset.mock.calls.slice(-4).map(([type, name]) => `${type}/${name}`)).toEqual([
+        'translation/home_dashboard_zh_cn',
+        'translation/home_dashboard_zh_cn',
+        'dashboard/home',
+        'dashboard/home',
+      ]);
+    } finally {
+      mockClient.list.mockImplementation(async () => []);
+    }
   });
 
   it('another type keeps its still preview after the form', async () => {

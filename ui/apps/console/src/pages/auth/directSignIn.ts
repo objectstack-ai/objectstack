@@ -110,7 +110,13 @@ export const WRONG_ACCOUNT_REFUSAL_REASONS: readonly string[] = ['not_member', '
 /**
  * The tab-scoped note that the last start of the door from this tab carried
  * `prompt=login`. Written before each start, so it always describes the last
- * one, and read when a refusal lands.
+ * one, and read when a refusal lands. It holds `1` and nothing about a person.
+ *
+ * A refusal lands signed out, so the signed-out purge runs first: the key is on
+ * that purge's keep list (`SIGNED_OUT_KEPT_KEYS` in `@object-ui/auth`), or the
+ * page would read every refusal as the first and restart without end
+ * (objectstack#43979). It goes with a start without the prompt, and with a
+ * sign-in that works ({@link clearPromptLoginStart}).
  */
 export const PROMPT_LOGIN_RESTART_KEY = 'objectstack.directSignIn.promptLogin';
 
@@ -150,6 +156,11 @@ export function notePromptLoginStart(prompt: boolean): boolean {
   } catch {
     return false;
   }
+}
+
+/** Drop the note: the sign-in it was written for worked, so a later refusal is a first one. */
+export function clearPromptLoginStart(): void {
+  notePromptLoginStart(false);
 }
 
 /**

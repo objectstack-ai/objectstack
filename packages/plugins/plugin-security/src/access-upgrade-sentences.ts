@@ -34,6 +34,9 @@
 import type { AccessAdjustmentFinding } from '@objectstack/core';
 import type { II18nService } from '@objectstack/spec/contracts';
 import {
+  itemOwnerPackageId,
+  itemTranslateOptions,
+  registeredItemOwnerPackageId,
   resolveBundleLocale,
   resolveLocaleAmong,
   translateObject,
@@ -94,7 +97,7 @@ const EMPTY: AccessUpgradeReport = {
 const labelText = (value: unknown): string | undefined => (typeof value === 'string' && value.trim() !== '' ? value : undefined);
 
 /** Every locale the `i18n` service holds, and the metadata route's resolve options for `requested`. */
-function labelTranslation(i18n: Partial<II18nService> | undefined, requested: string): { bundle: TranslationBundle; locale: string; options: ResolveOptions } | undefined {
+function labelTranslation(i18n: Partial<II18nService> | undefined, requested: string): { bundle: TranslationBundle; locale: string; optionsFor: (ownerPackageId: string | undefined) => ResolveOptions } | undefined {
   if (typeof i18n?.getLocales !== 'function' || typeof i18n.getTranslations !== 'function') return undefined;
   try {
     const bundle: Record<string, unknown> = {};
@@ -102,17 +105,11 @@ function labelTranslation(i18n: Partial<II18nService> | undefined, requested: st
       const data = i18n.getTranslations(code);
       if (data && typeof data === 'object') bundle[code] = data;
     }
-    const fallback = labelText(i18n.getFallbackLocale?.());
-    const authored = labelText(i18n.getSourceLocale?.()) ?? labelText(i18n.getDefaultLocale?.());
     const locale = resolveBundleLocale(bundle, requested) ?? requested;
     return {
       bundle: bundle as TranslationBundle,
       locale,
-      options: {
-        locale,
-        ...(fallback !== undefined ? { fallbackChain: [fallback] } : {}),
-        ...(authored !== undefined ? { defaultLocale: authored } : {}),
-      },
+      optionsFor: (owner) => itemTranslateOptions(i18n, locale, owner),
     };
   } catch {
     return undefined;
@@ -141,23 +138,28 @@ export function accessSentencesFor(requested: string | undefined, sources: Acces
   const objectLabel = (object: string, field?: string): string | undefined => {
     if (translation === undefined) return undefined;
     try {
-      const held = engine.getObject(object) as { label?: unknown; fields?: Record<string, { label?: unknown }> } | null | undefined;
+      const held = engine.getObject(object) as { label?: unknown; _packageId?: unknown; fields?: Record<string, { label?: unknown }> } | null | undefined;
       const label = labelText(field === undefined ? held?.label : held?.fields?.[field]?.label);
       const own = label !== undefined ? { label } : {};
       const registry = engine.registry as { getPackagedObjectBase?: (name: string) => unknown } | undefined;
       const packagedBase = registry?.getPackagedObjectBase?.(object);
       const doc: ObjectLike = field === undefined ? { name: object, ...own } : { name: object, fields: { [field]: own } };
-      const out = translateObject(doc, translation.bundle, { ...translation.options, ...(packagedBase ? { packagedBase } : {}) });
+      const out = translateObject(doc, translation.bundle, {
+        ...translation.optionsFor(itemOwnerPackageId(packagedBase, held)),
+        ...(packagedBase ? { packagedBase } : {}),
+      });
       return labelText(field === undefined ? out.label : (out.fields as Record<string, { label?: unknown }> | undefined)?.[field]?.label);
     } catch {
       return undefined;
     }
   };
   /** A permission set's or a position's label, translated over the authored one. */
-  const catalogLabel = (translate: typeof translatePosition, name: string, authored: string): string => {
+  const catalogLabel = (type: 'permission' | 'position', name: string, authored: string): string => {
     if (translation === undefined) return authored;
     try {
-      return labelText(translate({ name, label: authored }, translation.bundle, translation.options).label) ?? authored;
+      const translate = type === 'permission' ? translatePermissionSet : translatePosition;
+      const options = translation.optionsFor(registeredItemOwnerPackageId(engine.registry, type, name));
+      return labelText(translate({ name, label: authored }, translation.bundle, options).label) ?? authored;
     } catch {
       return authored;
     }
@@ -170,8 +172,8 @@ export function accessSentencesFor(requested: string | undefined, sources: Acces
       return template === undefined ? param.fallback : fill(template, param.params);
     }
     if ('key' in param) return entry(param.key) ?? param.fallback;
-    if ('permissionSet' in param) return catalogLabel(translatePermissionSet, param.permissionSet, param.fallback);
-    if ('position' in param) return catalogLabel(translatePosition, param.position, param.fallback);
+    if ('permissionSet' in param) return catalogLabel('permission', param.permissionSet, param.fallback);
+    if ('position' in param) return catalogLabel('position', param.position, param.fallback);
     return objectLabel(param.object, 'field' in param ? param.field : undefined) ?? param.fallback;
   }
 

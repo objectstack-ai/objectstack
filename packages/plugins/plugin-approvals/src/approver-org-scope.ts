@@ -129,8 +129,9 @@ export async function resolveApproverDirectoryOrg(
   const posture = deps.posture?.();
   if (posture && posture !== 'group') {
     fail(
-      `cross-organization approver targeting ('organization: ${declared}') requires the `
-      + `'group' tenancy posture; this deployment resolves '${posture}' (ADR-0105 D9)`,
+      `cross-organization approver targeting ('organization: ${declared}') is not available: `
+      + `this deployment resolves the '${posture}' tenancy posture (ADR-0105 D9). Remove 'organization' `
+      + `and name an approver of the request's own organization`,
     );
   }
 

@@ -390,6 +390,22 @@ export const ShowcaseTranslationBundle = {
       'com.example.showcase': { name: 'ObjectStack 演示', description: '覆盖全部元数据类型、全部视图类型与主要能力链路的综合演示工作区。' },
     },
     objects: {
+      // The fields this app adds to two objects the platform owns
+      // (src/data/extensions/). Only the added strings: the platform's own
+      // bundle translates the rest of both objects.
+      sys_user: {
+        fields: {
+          showcase_employee_number: { label: '工号', help: '公司人事记录中这个人的编号。' },
+        },
+      },
+      sys_organization: {
+        fields: {
+          showcase_cost_center: { label: '成本中心', help: '这个组织的费用记入的成本中心。' },
+        },
+        _sections: {
+          showcase_finance: { label: '财务' },
+        },
+      },
       showcase_project: {
         label: '项目',
         pluralLabel: '项目',
@@ -1133,8 +1149,8 @@ export const ShowcaseTranslationBundle = {
     // showed translated view tabs, columns, field labels and option values
     // under an English sidebar: the bundle carried no app keys at all.
     //
-    // Every labelled node of `ui/apps/index.ts` is here — 49 items and the 8
-    // `grp_*` group headers, the exact set `os lint` reports for this app.
+    // Every labelled node of `ui/apps/index.ts` is here, the `grp_*` group
+    // headers included: the exact set `os lint` reports for this app.
     // `nav_sep_reports` is a separator: it declares no label, so there is
     // nothing to translate and no key for it.
     //
@@ -1185,6 +1201,7 @@ export const ShowcaseTranslationBundle = {
           nav_tasks: { label: '任务' },
           nav_accounts: { label: '客户' },
           nav_contacts: { label: '联系人' },
+          nav_employees: { label: '员工' },
           nav_invoices: { label: '发票' },
           // 报销单 is the standard word for the document, and the word
           // `objects.showcase_expense_report` above gives the object, so the
@@ -1417,6 +1434,7 @@ export const ShowcaseTranslationBundle = {
       showcase_review_queue: { label: '审批' },
       showcase_task_board: { label: '任务看板' },
       showcase_active_projects: { label: '进行中的项目' },
+      showcase_employees: { label: '员工' },
       // `ui/pages/invoice-document.page.ts` — the invoice print page.
       showcase_invoice_document: { label: '发票' },
       // `ui/pages/task-detail.page.ts` — the banner a task in review shows.
@@ -1550,6 +1568,7 @@ export const ShowcaseTranslationBundle = {
       showcase_ops: { label: '运营', description: '后台运营 — Setup 访问、公告修复、运营应用。' },
       showcase_field_ops_delegate: { label: '现场运营委派管理员', description: '对现场运营业务单元子树的范围化管理。' },
       showcase_client_liaison: { label: '客户联络人', description: '准备并发布面向客户的项目简报；看不到内部预算数据。' },
+      showcase_people_admin: { label: '人员管理员', description: '维护员工的工号。' },
       showcase_client_portal_user: { label: '客户门户用户', description: '获准进入客户门户的外部客户。' },
       showcase_finance: { label: '财务', description: '发票和大额费用的财务签批权（仅用于审批路由）。' },
       showcase_legal: { label: '法务', description: '发票和大额费用的法务签批权（仅用于审批路由）。' },
@@ -1564,6 +1583,8 @@ export const ShowcaseTranslationBundle = {
       showcase_guest_portal: { label: '示例访客门户' },
       showcase_field_ops_delegate: { label: '现场运营委派管理员' },
       showcase_client_liaison: { label: '示例客户联络人' },
+      showcase_employee_number_lock: { label: '工号（只读）' },
+      showcase_people_admin: { label: '人员管理员' },
     },
     // The reports, as the report index lists them and each report page is
     // headed. Counted by `check-i18n-coverage` like the groups above.

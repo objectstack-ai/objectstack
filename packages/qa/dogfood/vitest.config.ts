@@ -15,6 +15,9 @@
 //
 // `isolated` keeps vitest defaults (fresh fork registry per file) for
 // everything else — fixture stacks, custom security/plugins, env-flag files.
+// Its files load the platform from one bundle built at the start of the run
+// (#36646, `./platform-bundle.mjs`); `isolated-own-modules` is the same project
+// without the bundle, for the files `OWN_MODULE_COPY` lists.
 //
 // ── #13517: this suite asks the SchemaRegistry for quiet, DECLARATIVELY ─────
 //
@@ -86,6 +89,7 @@ import {
   type Vite,
   type Vitest,
 } from 'vitest/node';
+import { platformBundle } from './platform-bundle.mjs';
 import {
   exactAndGlobPopulations,
   runFilterPreflight,
@@ -111,6 +115,13 @@ const SHARED_SHOWCASE = [
   'test/showcase-static-readonly.dogfood.test.ts',
 ];
 
+// #36646 -- the isolated files that load the platform module by module instead of
+// from the bundle, each with its reason in one line.
+const OWN_MODULE_COPY = [
+  // Boots the showcase twice in one process: the second needs the fresh copy `vi.resetModules()` gives.
+  'test/armed.dogfood.test.ts',
+];
+
 // Commit 08f5f0e5a / #17978 — say so when a path named on the command line will run no
 // tests. Invoked HERE, at config load, and ⛔ deliberately NOT as a
 // `test.reporters` entry: naming that option replaces vitest's own reporter
@@ -133,7 +144,7 @@ runFilterPreflight({
   packageName: '@objectstack/dogfood',
   populations: exactAndGlobPopulations({
     root: __dirname,
-    exact: { 'shared-showcase': SHARED_SHOWCASE },
+    exact: { 'shared-showcase': SHARED_SHOWCASE, 'isolated-own-modules': OWN_MODULE_COPY },
     globProject: 'isolated',
   }),
   parse: parseCLI,
@@ -281,8 +292,13 @@ export default defineConfig({
           setupFiles: [PER_FILE_CWD],
         },
       },
-      {
-        plugins: [SLOW_WAIT_REPORT],
+      // #36646: two projects from ONE definition, so that both read the same source
+      // pins below; they differ in how the platform is loaded and in nothing else.
+      ...[
+        { name: 'isolated', plugins: [platformBundle()], include: ['test/**/*.test.ts'], exclude: [...SHARED_SHOWCASE, ...OWN_MODULE_COPY] },
+        { name: 'isolated-own-modules', plugins: [], include: OWN_MODULE_COPY, exclude: [] },
+      ].map(({ name, plugins, include, exclude }) => ({
+        plugins: [SLOW_WAIT_REPORT, ...plugins],
         // [#16679] `resolve.alias` at the ROOT of this config is NOT
         // inherited by `test.projects[]` — measured empirically (a
         // deliberately broken replacement path for
@@ -498,13 +514,13 @@ export default defineConfig({
           // PER PROJECT for the same measured reason as the line above.
           // #32154: `OS_LOG_LEVEL: 'info'` because files read INFO lines (header).
           env: { OS_REGISTRY_LOG: 'warn', OS_CLOUD_URL: 'off', OS_LOG_LEVEL: 'info' },
-          name: 'isolated',
-          include: ['test/**/*.test.ts'],
-          exclude: SHARED_SHOWCASE,
+          name,
+          include,
+          exclude,
           // #21914: PER PROJECT, as in `shared-showcase` above.
           setupFiles: [PER_FILE_CWD],
         },
-      },
+      })),
     ],
   },
 });

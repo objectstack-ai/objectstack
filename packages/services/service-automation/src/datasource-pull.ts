@@ -481,14 +481,18 @@ export async function pullDatasourceSource(
         addBatch(summary, batch);
         run.refused.add(stamped, matchFields, batch.results);
         const written = rows.map((_, i) => isWritten(batch.results[i]));
-        // [D3] `deletedField` marks and clears, row by row.
-        await marker.afterBatch(rows, stamped, written);
         // [D7] What a run that stops part-way is closed with.
         run.progress.read += rows.length;
         run.progress.created = summary.created;
         run.progress.updated = summary.updated;
         run.progress.refused = summary.errors;
-        run.progress.marked = marker.marked;
+        // [D3] `deletedField` marks and clears, row by row.
+        try {
+            await marker.afterBatch(rows, stamped, written);
+        } finally {
+            // Counted also where the marking stopped part-way: those rows stay marked.
+            run.progress.marked = marker.marked;
+        }
         return written;
     };
     // [D7, invariant 8] Called only at a window's end: the position is stored
@@ -519,10 +523,14 @@ export async function pullDatasourceSource(
     else if (skippedNullWatermark > 0) note = 'unjudged, null watermark';
     else if (!marker.canMarkAbsent()) note = 'unjudged, rows refused';
     else {
-        await marker.markAbsent({ field: copied, start: spellCanon(kind, start) });
+        try {
+            await marker.markAbsent({ field: copied, start: spellCanon(kind, start) });
+        } finally {
+            // Counted also where the marking stopped part-way: those rows stay marked.
+            run.progress.marked = marker.marked;
+        }
         note = 'judged';
     }
-    run.progress.marked = marker.marked;
 
     return {
         source: 'datasource',

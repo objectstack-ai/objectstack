@@ -192,6 +192,7 @@ import {
   BaseFieldDisplayPatchContext,
 } from './StudioCustomizeControls.js';
 import { SavedToCustomizationNote } from '../../preview/savedToCustomization.js';
+import { withAdvisoriesHeldPerItem } from '../../providers/saveAdvisoryToast.js';
 import {
   FieldDisplayTranslationContext,
   useFieldDisplayTranslationBuffer,
@@ -2051,7 +2052,7 @@ export function DataPillar({
           </AlertDialogHeader>
           <ul className="max-h-64 space-y-1 overflow-auto text-sm">
             {destructive?.findings.map((f, i) => (
-              <li key={i} className="border-l-2 border-amber-500 pl-2">
+              <li key={i} className="border-s-2 border-amber-500 ps-2">
                 {f.message}
               </li>
             ))}
@@ -2067,7 +2068,7 @@ export function DataPillar({
                 if (!destructive) return;
                 setDestructive(null);
                 const label = current?.label || destructive.name;
-                void doSave(destructive).then((result) => {
+                void withAdvisoriesHeldPerItem(() => doSave(destructive)).then((result) => {
                   if (result.kind === 'saved') toast.success(tFormat('engine.studio.save.done', locale, { items: label }));
                 });
               }}
