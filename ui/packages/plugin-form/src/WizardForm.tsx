@@ -1448,7 +1448,7 @@ export const WizardForm: React.FC<WizardFormProps> = ({
                     </span>
 
                     {/* Step label */}
-                    <span className="ms-2 sm:ms-3 text-xs sm:text-sm font-medium hidden sm:block sm:text-start">
+                    <span className="ms-2 sm:ms-3 text-xs sm:text-sm font-medium hidden sm:block sm:text-start sm:break-keep">
                       <span
                         className={cn(
                           hasError

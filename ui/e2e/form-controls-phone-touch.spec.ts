@@ -285,7 +285,7 @@ const stepIndicator = (names: string[]) =>
 const STEPS = ['Company', 'Location', 'Labels'];
 const wizardFrame = (last: boolean) => `<div style="padding:0 16px">${stepIndicator(STEPS)}</div>${wizardBar(last)}`;
 
-/** Step names an author writes: few and many, short and long, and right to left. */
+/** Step names an author writes: few and many, short and long, without spaces, and right to left. */
 const STEP_NAMES: Record<string, { dir: 'ltr' | 'rtl'; names: string[] }> = {
   'three short': { dir: 'ltr', names: STEPS },
   'two long German': { dir: 'ltr', names: ['Zahlungsbedingungen und Lieferanschrift', 'Datenschutzeinstellungen prüfen'] },
@@ -293,6 +293,9 @@ const STEP_NAMES: Record<string, { dir: 'ltr' | 'rtl'; names: string[] }> = {
     dir: 'ltr',
     names: ['Unternehmensdaten', 'Ansprechpartner', 'Rechnungsanschrift', 'Zahlungsbedingungen', 'Lieferbedingungen', 'Datenschutzeinstellungen', 'Zusammenfassung prüfen'],
   },
+  // No spaces: the browser may break these after any character, down to one to a line.
+  'seven Chinese': { dir: 'ltr', names: ['公司基本信息', '联系人', '开票地址', '付款条件', '交货条款', '隐私设置', '核对并创建'] },
+  'five Japanese': { dir: 'ltr', names: ['会社情報', '担当者', '請求先住所', '支払条件とお届け先', '内容の確認'] },
   'two Arabic': { dir: 'rtl', names: ['بيانات الشركة وعنوان الفوترة', 'المراجعة والإنشاء'] },
   'seven Arabic': {
     dir: 'rtl',
@@ -691,6 +694,8 @@ test.describe('form field controls at phone width (objectstack#29072)', () => {
         for (const [name, part] of Object.entries(parts)) {
           expect.soft(part.inside, `${kind}: ${name} leaves the form`).toBe(true);
           if (name.startsWith('circle')) expect.soft([part.width, part.height], `${kind}: ${name}`).toEqual([32, 32]);
+          // A name without a space has one line, 20 px high.
+          if (name.startsWith('label') && !names[Number(name.slice(6)) - 1].includes(' ')) expect.soft(part.height, `${kind}: ${name} is broken inside a word`).toBe(20);
         }
         for (let i = 1; i < names.length; i += 1) {
           const line = parts[`line ${i}`];
