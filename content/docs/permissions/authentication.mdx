@@ -1630,6 +1630,23 @@ every row through better-auth so the accounts are login-capable:
   cannot assign positions during an import, or `PERMISSION_DENIED` when your
   own access cannot be resolved. A dry run never assigns positions, and
   reports `summary.positions` as zeros.
+- A column that names a field an installed code package adds to `sys_user`
+  (through `objectExtensions`) saves that field, on new and on existing users.
+  It is written after the row has landed, under the importing admin's own
+  access, so the checks are the ones that apply when you edit that user: field
+  permissions, `readonly`, `unique` and the object's validation. A refused
+  field is reported on its row and the user is still created:
+  `rows[].addedFields` has one entry per field the row gave a value for, with
+  its outcome (`saved`, or `refused` with the refusal's `code`), and
+  `summary.addedFields` counts them. A blank cell changes nothing, and a value
+  of the wrong type fails its row before the account exists. When your access
+  cannot be judged, the fields are refused with the same two codes as
+  positions. A dry run saves none, and reports `summary.addedFields` as zeros.
+- A column the import does not take is named in `summary.ignoredColumns`, as
+  `{ column, rows }` with the number of rows that held a value in it, on a dry
+  run too. That covers a column no field has, a platform field the import never
+  writes (`banned`, for example), a field added through the interface, `image`
+  and `locale` on a new user, and the `email` of a user matched by phone.
 - **Which organization the rows join** follows [Create a User Directly](#create-a-user-directly):
   under a walled posture (`group` / `isolated`) every imported user joins your
   **current** organization as `member`, each row in the same step as its
@@ -1648,10 +1665,13 @@ every row through better-auth so the accounts are login-capable:
 
 In the Console, platform admins reach this from the **Users list → Import**
 toolbar button (shown when the admin plugin is enabled). The import wizard
-uploads a CSV/Excel file, maps columns, previews with a dry-run, and — for any
+uploads a CSV/Excel file, maps columns (the fields an installed package adds are
+offered when you may edit them), previews with a dry-run, and — for any
 rows that resolve to a temporary password (all of them under `temporary`, only
 the unreachable ones under `auto`) — reveals the generated passwords once with a
-download, splitting files above 500 rows into batches automatically.
+download, splitting files above 500 rows into batches automatically. Its result
+step also lists the imported users whose added fields, positions or manager were
+refused, and the columns that were not saved.
 
 #### Adding people on a cloud-managed environment
 

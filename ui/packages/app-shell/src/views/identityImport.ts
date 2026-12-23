@@ -40,9 +40,28 @@ export type IdentityPasswordPolicy = 'auto' | 'none' | 'invite' | 'temporary';
  *  per row (`rows[].delivery` in plugin-auth's `admin-import-users.ts`). */
 export type IdentityRowDelivery = 'email' | 'sms' | 'temporary';
 
-/** Row results from the identity endpoint may carry a one-time password. */
-export type IdentityImportRowResult = ImportRowResult & {
+/** One name a row asked for and what became of it (`rows[].positions`,
+ *  `rows[].addedFields`): `code` is the server's refusal code. */
+interface IdentityRowOutcome {
+  outcome: string;
+  code?: string;
+}
+
+/** What the identity endpoint reports about a row beyond the shared import
+ *  row: the parts of it that are saved after the user lands, each of which can
+ *  be refused while the user stays (`admin-import-users.ts` in plugin-auth). */
+interface IdentityRowExtras {
   temporaryPassword?: string;
+  /** `linked`, or why the manager was not linked. */
+  manager?: string;
+  /** One entry per named position; `unreadable` when the cell is no list. */
+  positions?: Array<IdentityRowOutcome & { position: string }> | 'unreadable';
+  /** One entry per field an installed package adds (objectstack#42798). */
+  addedFields?: Array<IdentityRowOutcome & { field: string }>;
+}
+
+/** Row results from the identity endpoint may carry a one-time password. */
+export type IdentityImportRowResult = ImportRowResult & IdentityRowExtras & {
   /** How the created row's person gets in. Absent where nothing was
    *  delivered: an identity-only row, a failed invitation, an update. */
   delivery?: IdentityRowDelivery;
@@ -50,6 +69,15 @@ export type IdentityImportRowResult = ImportRowResult & {
    *  rows by the adapter so the one-time-password reveal is usable. */
   identity?: string;
 };
+
+/** A column that held a value on imported rows and that the endpoint did not take. */
+export interface IdentityIgnoredColumn {
+  column: string;
+  rows: number;
+}
+
+/** The wizard's result, plus the columns the identity endpoint did not take. */
+export type IdentityImportResult = ImportRecordsResult & { ignoredColumns?: IdentityIgnoredColumn[] };
 
 interface IdentityImportResponse {
   success: boolean;
@@ -62,15 +90,17 @@ interface IdentityImportResponse {
       skipped: number;
       errors: number;
       dryRun: boolean;
+      /** Absent on a server older than objectstack#42798. */
+      ignoredColumns?: IdentityIgnoredColumn[];
     };
     /**
      * Per-row outcomes. Typed by the shared `ImportRowResult` contract rather
      * than re-listed here (objectstack#4115): the hand copy this replaces had
      * drifted on `action`, declaring it optional where the import route's own
      * schema requires it — so every consumer carried a branch for a value the
-     * route always sends. The identity endpoint adds two fields of its own.
+     * route always sends. The identity endpoint adds fields of its own.
      */
-    rows: Array<ImportRowResult & { temporaryPassword?: string; delivery?: IdentityRowDelivery }>;
+    rows: Array<ImportRowResult & IdentityRowExtras & { delivery?: IdentityRowDelivery }>;
   };
 }
 
@@ -213,9 +243,10 @@ export function mergeIdentityBatchResults(
   responses: Array<NonNullable<IdentityImportResponse['data']>>,
   batches: Array<Array<Record<string, unknown>>>,
   meta: { dryRun: boolean; writeMode: 'insert' | 'upsert' },
-): ImportRecordsResult {
+): IdentityImportResult {
   let total = 0, created = 0, updated = 0, skipped = 0, errors = 0;
   const results: IdentityImportRowResult[] = [];
+  const ignored = new Map<string, number>();
   let offset = 0;
   for (let b = 0; b < responses.length; b++) {
     const { summary, rows } = responses[b];
@@ -225,6 +256,9 @@ export function mergeIdentityBatchResults(
     updated += summary.updated;
     skipped += summary.skipped;
     errors += summary.errors;
+    for (const { column, rows: count } of summary.ignoredColumns ?? []) {
+      ignored.set(column, (ignored.get(column) ?? 0) + count);
+    }
     for (const r of rows) {
       if (!r) continue;
       // Enrich with the row's sign-in identity so the one-time-password
@@ -242,6 +276,9 @@ export function mergeIdentityBatchResults(
         ...(r.error ? { error: r.error } : {}),
         ...(r.temporaryPassword ? { temporaryPassword: r.temporaryPassword } : {}),
         ...(r.delivery ? { delivery: r.delivery } : {}),
+        ...(r.manager ? { manager: r.manager } : {}),
+        ...(r.positions ? { positions: r.positions } : {}),
+        ...(r.addedFields ? { addedFields: r.addedFields } : {}),
         ...(identity ? { identity: identity.trim() } : {}),
       });
     }
@@ -258,6 +295,7 @@ export function mergeIdentityBatchResults(
     updated,
     skipped,
     results,
+    ...(ignored.size > 0 ? { ignoredColumns: [...ignored].map(([column, rows]) => ({ column, rows })) } : {}),
   };
 }
 
@@ -375,6 +413,53 @@ export function createIdentityImportDataSource(opts: IdentityImportDataSourceOpt
     // six lines above and this one all say exactly what they mean.
     listImportMappings: (base as ImportMappingsCapableBase).listImportMappings?.bind(base),
   };
+}
+
+/** Why one name on a row was not saved, as far as the screen words it. */
+export type IdentityNotSavedReason = 'notAllowed' | 'duplicate' | 'notFound';
+
+/** One part of a row that was not saved: the refused names, or none where the
+ *  part is a single link (the manager) or a cell that could not be read. */
+export interface IdentityNotSavedPart {
+  kind: 'fields' | 'positions' | 'manager';
+  names: Array<{ name: string; reason?: IdentityNotSavedReason; code?: string }>;
+  unreadable?: boolean;
+}
+
+const REASON_BY_CODE: Record<string, IdentityNotSavedReason> = {
+  PERMISSION_DENIED: 'notAllowed',
+  DUPLICATE_RECORD: 'duplicate',
+};
+
+const notSavedName = (name: string, o: IdentityRowOutcome): IdentityNotSavedPart['names'][number] => {
+  const reason = o.outcome === 'unresolved' ? 'notFound' : o.code ? REASON_BY_CODE[o.code] : undefined;
+  return { name, ...(reason ? { reason } : o.code ? { code: o.code } : {}) };
+};
+
+/**
+ * The users who were imported while a part of their row was not: an added
+ * field, a position or the manager the server refused (pure; exported for
+ * tests). Read from the row's own outcomes, never from its `error` sentence,
+ * which holds one of them at most.
+ */
+export function collectNotSaved(
+  result: ImportRecordsResult | undefined,
+): Array<{ row: number; identity: string; parts: IdentityNotSavedPart[] }> {
+  const out: Array<{ row: number; identity: string; parts: IdentityNotSavedPart[] }> = [];
+  for (const r of (result?.results ?? []) as IdentityImportRowResult[]) {
+    if (!r) continue;
+    const parts: IdentityNotSavedPart[] = [];
+    const fields = (r.addedFields ?? []).filter((f) => f.outcome === 'refused');
+    if (fields.length > 0) parts.push({ kind: 'fields', names: fields.map((f) => notSavedName(f.field, f)) });
+    if (r.positions === 'unreadable') parts.push({ kind: 'positions', names: [], unreadable: true });
+    else {
+      const positions = (r.positions ?? []).filter((p) => p.outcome === 'refused' || p.outcome === 'unresolved');
+      if (positions.length > 0) parts.push({ kind: 'positions', names: positions.map((p) => notSavedName(p.position, p)) });
+    }
+    if (r.manager && r.manager !== 'linked') parts.push({ kind: 'manager', names: [] });
+    if (parts.length > 0) out.push({ row: r.row, identity: r.identity ?? `#${r.row}`, parts });
+  }
+  return out;
 }
 
 /** Rows that carry a one-time password, for the result-step reveal. */
