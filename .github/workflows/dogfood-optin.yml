@@ -62,10 +62,12 @@
 # 30. Its test step took 13.2 / 16.8 / 17.9 and its closure build 7.4 / 9.4 /
 # 10.0. A queue shard replays that build from the remote cache; an opt-in shard
 # cannot, because a `pull_request` run gets no remote-cache credentials (see
-# "Wiring decisions"). PROJECTED at six, not yet measured: each test step loses
-# a third and the build stays, so a shard job takes about 17 min median and 23
-# at the slowest of those 108, and one labelled push about 107 runner-minutes
-# instead of 89 (medians: the two added shards each build the closure again).
+# "Wiring decisions"). PROJECTED at six from those runs, not yet measured: each
+# test step loses a third and the build stays, so a shard job takes about 17 min
+# median and 23 at the slowest of the 108, and one labelled push about 107
+# runner-minutes instead of 89 (medians: the two added shards each build the
+# closure again). The bundled platform build of #44097 landed after those runs
+# and is not in either number.
 # The ruling's figure is about 8 % in shard jobs: 12.5 breaking PRs a day against
 # 164 queue builds a day, each queue build running the same shards, is
 # 12.5 / 164 = 7.6 % more dogfood shard jobs, at one labelled push per PR. An

@@ -3130,10 +3130,11 @@ jobs:
     # the dogfood-gate job below, so the shard count can change without touching
     # it. Six since #44261. At four, over 100 green queue runs of 2026-12-23, a
     # shard job took 16.2 min median, 22.2 p90 and 25.9 max; in run 51395273873
-    # one on a slow machine was killed at the budget below with no test red. Six
-    # is the smallest count whose slowest shard is projected to end inside that
-    # budget on a machine of half speed (24 to 28 min; five: 27 to 32). No single
-    # file sets the floor: the longest took 136 s. The readings are on #43503.
+    # one on a slow machine was killed at the budget below with no test red. On a
+    # machine of half speed the slowest shard is projected to end after 24 min at
+    # six, 27 at five and 32 at four, with the bundled platform build of #44097.
+    # No single file sets the floor: the longest took 136 s. The readings are on
+    # #43503.
     name: Dogfood Regression Gate (${{ matrix.shard }}/6)
     needs: [filter, queue-verdict]
     # See THE FILTER CONTRACT on the filter job's outputs (#4928). The queue
