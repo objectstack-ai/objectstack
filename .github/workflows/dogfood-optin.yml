@@ -56,18 +56,18 @@
 # `Clause-②:` with `(narrowing)`, once its head is the one the seat means to
 # land. Every later push to a labelled PR is another full run (cost below).
 #
-# Cost. The six shards are the queue's slicing (#44261). Measured at four, on
-# the 27 green opt-in runs of 2026-12-23 (runs 51349437478 to 51399604425, 108
-# shard jobs): a job took 21.4 min median, 26.7 p90 and 29.1 max, under a cap of
-# 30. Its test step took 13.2 / 16.8 / 17.9 and its closure build 7.4 / 9.4 /
-# 10.0. A queue shard replays that build from the remote cache; an opt-in shard
-# cannot, because a `pull_request` run gets no remote-cache credentials (see
-# "Wiring decisions"). PROJECTED at six from those runs, not yet measured: each
-# test step loses a third and the build stays, so a shard job takes about 17 min
-# median and 23 at the slowest of the 108, and one labelled push about 107
-# runner-minutes instead of 89 (medians: the two added shards each build the
-# closure again). The bundled platform build of #44097 landed after those runs
-# and is not in either number.
+# Cost. The six shards are the queue's slicing (#44261). Measured at four, on 26
+# green opt-in runs of 2026-12-23 (51349437478 to 51399604425, 104 shard jobs,
+# all without the bundled platform build of #44097): a job took 21.5 min median,
+# 26.7 p90 and 29.1 max, under a cap of 30. Its test step took 13.3 / 16.8 / 17.9
+# and its closure build 7.4 / 9.4 / 10.0. A queue shard replays that build from
+# the remote cache; an opt-in shard cannot, because a `pull_request` run gets no
+# remote-cache credentials (see "Wiring decisions"). PROJECTED at six from those
+# runs, not yet measured: each test step loses a third and the build stays, so a
+# shard job takes about 17 min median and 23 at the slowest of the 104, and one
+# labelled push about 107 runner-minutes instead of 89 (medians: the two added
+# shards each build the closure again).
+#
 # The ruling's figure is about 8 % in shard jobs: 12.5 breaking PRs a day against
 # 164 queue builds a day, each queue build running the same shards, is
 # 12.5 / 164 = 7.6 % more dogfood shard jobs, at one labelled push per PR. An
