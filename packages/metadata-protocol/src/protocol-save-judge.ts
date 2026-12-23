@@ -60,6 +60,10 @@ export type MetaItemSaveVerdict =
          * `error` is the save's refusal of the grants on those objects, and
          * says nothing else. `false` when the save refused the item for
          * another reason, a malformed grant on one of those objects included.
+         * Both this and `missingGrantObjects` are for a publish-mode save that
+         * names its package. A draft save also counts object drafts as known,
+         * and resolves the package it lands in when it names none, so for one
+         * the list may differ from what the save refused; this is then `false`.
          */
         readonly missingGrantObjectsAlone: boolean;
     };

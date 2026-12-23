@@ -336,9 +336,9 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         }
       },
       remove_sso_user: {
-        label: "Remove Pending User",
-        confirmText: "Remove this person, who has not signed in yet, and cancel their invitation? If they have signed in meanwhile, or the hosting organization cannot be reached, no one is removed.",
-        successMessage: "Pending user removed"
+        label: "대기 중인 사용자 제거",
+        confirmText: "아직 로그인하지 않은 이 사람을 제거하고 초대를 취소하시겠습니까? 그 사이에 로그인했거나 호스팅 조직에 연결할 수 없으면 아무도 제거되지 않습니다.",
+        successMessage: "대기 중인 사용자가 제거되었습니다"
       },
       resend_sso_invitation: {
         label: "초대 재전송",
@@ -1765,86 +1765,86 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_calendar_feed: {
-    label: "Calendar Subscription",
-    pluralLabel: "Calendar Subscriptions",
+    label: "캘린더 구독",
+    pluralLabel: "캘린더 구독",
     description: "Private calendar subscription links. Each link shows one calendar view in a calendar app, with its owner's access.",
     fields: {
       id: {
-        label: "Calendar Subscription ID"
+        label: "캘린더 구독 ID"
       },
       created_at: {
-        label: "Created At"
+        label: "생성 시각"
       },
       updated_at: {
-        label: "Updated At"
+        label: "수정 시각"
       },
       user_id: {
-        label: "Owner",
+        label: "소유자",
         help: "The person this link belongs to. The link reads with this person's access."
       },
       label: {
-        label: "Name",
+        label: "이름",
         help: "The calendar view's name when the link was created; calendar apps show it as the calendar's name."
       },
       object_name: {
-        label: "Object",
+        label: "객체",
         help: "The object the calendar view lists (its machine name)."
       },
       view_source: {
-        label: "View Source",
+        label: "뷰 출처",
         help: "Whether the link serves a calendar view of the object or one of the owner's own views.",
         options: {
-          package: "Calendar view",
-          personal: "My view"
+          package: "캘린더 뷰",
+          personal: "내 뷰"
         }
       },
       view_name: {
-        label: "View",
+        label: "뷰",
         help: "The calendar view the link serves: the view's name for a calendar view, the view's id for one of My views."
       },
       record_url_base: {
-        label: "Record Address",
+        label: "레코드 주소",
         help: "The console address each event's \"Open in the platform\" link starts from, captured when the link was made."
       },
       token_prefix: {
-        label: "Link Prefix",
+        label: "링크 접두사",
         help: "The start of the link's secret, to tell links apart. The rest of the secret is never stored."
       },
       token_hash: {
-        label: "Hashed Link Secret",
+        label: "해시된 링크 비밀 값",
         help: "Hash of the link's secret — never exposed to clients."
       },
       last_used_at: {
-        label: "Last Used At",
+        label: "마지막 사용 시각",
         help: "When a calendar app last read this link, recorded at most once an hour."
       }
     },
     _views: {
       mine: {
-        label: "My Calendar Subscriptions",
+        label: "내 캘린더 구독",
         emptyState: {
-          title: "You have no calendar subscriptions",
-          message: "Open a calendar view and choose Subscribe to calendar to get a private link for your calendar app."
+          title: "캘린더 구독이 없습니다",
+          message: "캘린더 뷰를 열고 “캘린더에 구독”을 선택하면 캘린더 앱에서 쓸 개인 링크를 받을 수 있습니다."
         }
       }
     },
     _actions: {
       reset_calendar_feed: {
-        label: "Reset Link",
-        confirmText: "Reset this calendar link? The old link stops working at once, and every calendar app subscribed with it stops updating until you subscribe again with the new link.",
+        label: "링크 재설정",
+        confirmText: "이 캘린더 링크를 재설정하시겠습니까? 이전 링크는 즉시 작동을 멈추며, 그 링크로 구독한 모든 캘린더 앱은 새 링크로 다시 구독할 때까지 업데이트되지 않습니다.",
         resultDialog: {
-          title: "New calendar link",
-          description: "Copy the new link now: it is shown only once. Anyone who has the link can see these events, so do not forward it.",
-          acknowledge: "I have copied the link",
+          title: "새 캘린더 링크",
+          description: "지금 새 링크를 복사하세요. 한 번만 표시됩니다. 링크가 있는 사람은 누구나 이 일정을 볼 수 있으니 전달하지 마세요.",
+          acknowledge: "링크를 복사했습니다",
           fields: {
-            url: "Calendar link"
+            url: "캘린더 링크"
           }
         }
       },
       delete_calendar_feed: {
-        label: "Delete Link",
-        confirmText: "Delete this calendar link? Calendar apps subscribed with it stop updating at once.",
-        successMessage: "Calendar link deleted"
+        label: "링크 삭제",
+        confirmText: "이 캘린더 링크를 삭제하시겠습니까? 이 링크로 구독한 캘린더 앱은 즉시 업데이트를 멈춥니다.",
+        successMessage: "캘린더 링크가 삭제되었습니다"
       }
     }
   },
@@ -2448,7 +2448,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         help: "OIDC 전용. ID 공급자의 검증된 ID 토큰에서 이메일, 이름, 그룹을 읽고 userinfo 엔드포인트는 호출하지 않습니다. Microsoft Entra ID에서는 켜야 합니다. 해당 userinfo 응답에는 그룹도 preferred_username도 없습니다. 기본값은 꺼짐이며, userinfo 엔드포인트가 있는 공급자는 그 응답에서 클레임을 읽습니다. '로그인 옵션 편집'에서 변경하세요."
       },
       sign_out_of_idp: {
-        label: "Sign Out of the Company Sign-In Too",
+        label: "회사 로그인에서도 로그아웃",
         help: "When someone signs out, also sign them out of the identity provider, so the next sign-in through it asks for their credentials again (for shared computers). SAML: single logout, which needs the IdP Logout URL; logout messages from the identity provider are accepted only when signed. OIDC: the identity provider’s end-session endpoint, read from its discovery document. Off by default: signing out ends only this system’s session. Change it with “Edit Sign-In Options”."
       },
       user_id: {
@@ -2504,15 +2504,15 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
             helpText: "선택 사항입니다. OIDC 검색 문서 URL(https)입니다. 비워 두면 `<issuer>/.well-known/openid-configuration`에서 도출합니다. 여기에 지정한 엔드포인트는 이 공급자에 대해 신뢰됩니다."
           },
           authorizationEndpoint: {
-            label: "Authorization URL",
+            label: "권한 부여 엔드포인트 URL",
             helpText: "Optional. OIDC authorization endpoint URL (https), kept instead of the one the discovery document names. An endpoint named here is trusted for this provider: name it when registration is refused because the discovery document names an authorization host the server does not trust."
           },
           tokenEndpoint: {
-            label: "Token URL",
+            label: "토큰 엔드포인트 URL",
             helpText: "Optional. OIDC token endpoint URL (https), kept instead of the one the discovery document names. An endpoint named here is trusted for this provider: name it when registration is refused because the discovery document names a token host the server does not trust. Google: https://oauth2.googleapis.com/token"
           },
           jwksEndpoint: {
-            label: "JWKS URL",
+            label: "JWKS 엔드포인트 URL",
             helpText: "Optional. URL of the IdP’s signing-key set (JWKS, https), kept instead of the one the discovery document names. An endpoint named here is trusted for this provider: name it when registration is refused because the discovery document names a key-set host the server does not trust. Google: https://www.googleapis.com/oauth2/v3/certs"
           },
           userInfoEndpoint: {
@@ -2574,7 +2574,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
             placeholder: "urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress"
           },
           logoutUrl: {
-            label: "IdP Logout URL",
+            label: "IdP 로그아웃 URL",
             helpText: "Optional. The IdP’s SAML single logout (redirect) endpoint. Needed only to turn on “Sign Out of the Company Sign-In Too” in Edit Sign-In Options."
           },
           mapEmail: {
@@ -2603,7 +2603,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
             placeholder: "groups"
           },
           mapAccountKey: {
-            label: "Map: Account key attribute",
+            label: "매핑: 계정 키 속성",
             helpText: "Optional. Assertion attribute with one stable value per person that the IdP sets and the user cannot edit (Entra ID object id, Okta user id; never an email, name or other attribute a user can change), used as the account key instead of the NameID, so a sign-in from your sign-in page and one from the IdP’s app portal reach the same account, and an email change keeps it. Leave blank for the default: Microsoft Entra ID (IdP Entity ID on sts.windows.net or login.microsoftonline.com) uses http://schemas.microsoft.com/identity/claims/objectidentifier, every other IdP the NameID. Set it when the provider is registered: accounts already made keep the key they were made with.",
             placeholder: "http://schemas.microsoft.com/identity/claims/objectidentifier"
           }
@@ -2671,7 +2671,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
             helpText: "IdP가 전환하는 동안 두 인증서 중 하나로 서명된 어설션을 모두 허용합니다. 이전 인증서를 제거하려면 이 옵션 없이 다시 편집하세요."
           },
           logoutUrl: {
-            label: "IdP Logout URL",
+            label: "IdP 로그아웃 URL",
             helpText: "The IdP’s SAML single logout (redirect) endpoint, used when “Sign Out of the Company Sign-In Too” is on. Leave blank to keep the stored one."
           }
         },
@@ -3630,7 +3630,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         help: "점으로 구분한 snake_case 식별자(예: auth.password_reset)"
       },
       package_id: {
-        label: "Package",
+        label: "패키지",
         help: "The app the template comes from. Filled in by the platform; empty for templates created here."
       },
       label: {
@@ -3850,7 +3850,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
           running: "실행 중",
           completed: "완료됨",
           failed: "실패",
-          dlq: "dlq"
+          dlq: "데드 레터(DLQ)"
         }
       },
       priority: {
@@ -4078,7 +4078,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         options: {
           filesystem: "파일 시스템",
           database: "데이터베이스",
-          api: "api",
+          api: "API",
           migration: "마이그레이션"
         }
       },
@@ -4133,7 +4133,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         label: "버전"
       },
       package_id: {
-        label: "Package ID"
+        label: "패키지 ID"
       },
       operation_type: {
         label: "작업 유형",
@@ -4231,51 +4231,51 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_metadata_commit: {
-    label: "Metadata Commit",
-    pluralLabel: "Metadata Commits",
+    label: "메타데이터 커밋",
+    pluralLabel: "메타데이터 커밋",
     description: "Package-scoped commit log grouping a turn’s metadata changes.",
     fields: {
       id: {
         label: "ID"
       },
       package_id: {
-        label: "Package"
+        label: "패키지"
       },
       operation: {
-        label: "Operation",
+        label: "작업",
         options: {
-          apply: "apply",
-          revert: "revert"
+          apply: "적용",
+          revert: "되돌리기"
         }
       },
       message: {
-        label: "Message",
+        label: "메시지",
         help: "Change summary; for AI turns, the user instruction that produced it."
       },
       actor: {
-        label: "Actor"
+        label: "행위자"
       },
       ai_model: {
-        label: "AI Model"
+        label: "AI 모델"
       },
       parent_commit_id: {
-        label: "Parent Commit"
+        label: "상위 커밋"
       },
       event_seq_start: {
-        label: "Event Seq Start"
+        label: "시작 이벤트 순번"
       },
       event_seq_end: {
-        label: "Event Seq End"
+        label: "종료 이벤트 순번"
       },
       items: {
-        label: "Items",
+        label: "항목",
         help: "JSON: [{ type, name, existedBefore, prevVersion }] — the revert plan."
       },
       item_count: {
-        label: "Item Count"
+        label: "항목 수"
       },
       created_at: {
-        label: "Created At"
+        label: "생성 시각"
       }
     }
   },
@@ -4701,111 +4701,111 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_unit: {
-    label: "Unit of Measure",
-    pluralLabel: "Units of Measure",
+    label: "측정 단위",
+    pluralLabel: "측정 단위",
     description: "The organization's own units of measure, beside the standard units every organization has — one row per unit, named by a code in the organization namespace.",
     fields: {
       id: {
         label: "ID"
       },
       code: {
-        label: "Code",
+        label: "코드",
         help: "The code a quantity stores, in exact uppercase: letters, digits and underscores, at least 4 characters or containing an underscore (BOX_12, JIN1). Standard codes such as KGM and H87 are available to every organization and are not added here. The code cannot be changed after the unit is created."
       },
       label: {
-        label: "Label",
+        label: "레이블",
         help: "The name shown beside a quantity in this unit, in the organization's own language."
       },
       dimension: {
-        label: "Dimension",
+        label: "측정 유형",
         help: "What the unit measures. A package unit (a box, a bag) has no fixed ratio. The dimension cannot be changed after the unit is created.",
         options: {
-          mass: "Mass",
-          length: "Length",
-          area: "Area",
-          volume: "Volume",
-          time: "Time",
-          count: "Count",
-          package: "Package"
+          mass: "질량",
+          length: "길이",
+          area: "면적",
+          volume: "부피",
+          time: "시간",
+          count: "개수",
+          package: "포장"
         }
       },
       ratio: {
-        label: "Ratio",
+        label: "비율",
         help: "1 of this unit = Ratio × the base unit of its dimension (mass KGM, length MTR, area MTK, volume MTQ, time SEC, count H87). Example: a unit of half a kilogram in the mass dimension has ratio 0.5. A package unit takes no ratio. Changing the ratio affects only records saved afterwards; records already saved keep the quantity and conversion they were saved with. A changed specification is a new unit, not an edited ratio."
       },
       decimal_places: {
-        label: "Decimal Places",
+        label: "소수 자릿수",
         help: "How many decimal places a quantity in this unit displays with by default. It never rounds a stored value, and a field's own decimal places still limit what is stored."
       },
       retired: {
-        label: "Retired",
+        label: "사용 중지됨",
         help: "A retired unit stays on file so its code can never be reused, and records that already use it keep showing it. New records cannot use a retired unit. Retiring cannot be undone."
       }
     },
     _views: {
       all_units: {
-        label: "All",
+        label: "전체",
         description: "1 of this unit = Ratio × the base unit of its dimension (mass KGM, length MTR, area MTK, volume MTQ, time SEC, count H87). Example: a unit of half a kilogram in the mass dimension has ratio 0.5. A package unit takes no ratio.",
         emptyState: {
-          title: "No units of measure yet",
-          message: "Standard units such as kilogram (KGM) and piece (H87) are available already. Add a unit here only when your organization needs one they do not cover."
+          title: "아직 측정 단위 없음",
+          message: "킬로그램(KGM), 개(H87) 같은 표준 단위는 이미 사용할 수 있습니다. 표준 단위에 없는 단위가 조직에 필요할 때만 여기에 추가하세요."
         }
       }
     },
     _validations: {
       unit_code_organization_namespace: {
-        message: "A unit code is uppercase letters, digits and underscores, at least 4 characters long or containing an underscore (for example BOX_12 or JIN1). Shorter codes are reserved for the standard units."
+        message: "단위 코드는 대문자 영문자, 숫자, 밑줄로 이루어지며 4자 이상이거나 밑줄을 포함해야 합니다(예: BOX_12, JIN1). 더 짧은 코드는 표준 단위용으로 예약되어 있습니다."
       },
       unit_code_immutable: {
-        message: "A unit's code cannot be changed after it is created. Create a new unit with the new code instead."
+        message: "단위를 만든 뒤에는 코드를 변경할 수 없습니다. 대신 새 코드로 새 단위를 만드세요."
       },
       unit_dimension_immutable: {
-        message: "A unit's dimension cannot be changed after it is created. Create a new unit with the new dimension instead."
+        message: "단위를 만든 뒤에는 측정 유형을 변경할 수 없습니다. 대신 새 측정 유형으로 새 단위를 만드세요."
       },
       unit_ratio_required: {
-        message: "Enter the ratio to the base unit of this dimension."
+        message: "이 측정 유형의 기본 단위에 대한 비율을 입력하세요."
       },
       unit_package_has_no_ratio: {
-        message: "A package unit has no ratio: how much a package holds belongs to the item, not to the unit. Clear the ratio."
+        message: "포장 단위에는 비율이 없습니다. 포장 하나에 얼마나 들어가는지는 단위가 아니라 품목의 정보입니다. 비율을 지우세요."
       },
       unit_retired_one_way: {
-        message: "A retired unit cannot be brought back. Create a unit with a new code instead."
+        message: "사용 중지된 단위는 되살릴 수 없습니다. 대신 새 코드로 단위를 만드세요."
       }
     }
   },
   sys_standard_unit_setting: {
-    label: "Standard Unit Setting",
-    pluralLabel: "Standard Unit Settings",
+    label: "표준 단위 설정",
+    pluralLabel: "표준 단위 설정",
     description: "How many decimal places a quantity in a standard unit of measure (KGM, H87, …) displays with in this organization — one row per standard unit the organization has set.",
     fields: {
       id: {
         label: "ID"
       },
       code: {
-        label: "Standard Unit",
+        label: "표준 단위",
         help: "The standard unit code (UN/ECE Recommendation 20) in exact uppercase, for example KGM for kilogram, GRM for gram or H87 for piece. The organization's own units carry their decimal places on the unit itself, under Units of Measure. The code cannot be changed after the setting is created."
       },
       decimal_places: {
-        label: "Decimal Places",
+        label: "소수 자릿수",
         help: "How many decimal places a quantity in this unit displays with by default. It never rounds a stored value, and a field's own decimal places still limit what is stored and shown. Delete the setting to clear it."
       }
     },
     _views: {
       all_settings: {
-        label: "All",
+        label: "전체",
         description: "Decimal places a quantity in a standard unit displays with in this organization. A field's own decimal places still limit what is stored and shown.",
         emptyState: {
-          title: "No standard unit settings yet",
-          message: "Standard units display with the decimal places of the field that holds the quantity. Add a setting to give a standard unit, such as grams or kilograms, its own number of decimal places."
+          title: "아직 표준 단위 설정 없음",
+          message: "표준 단위는 수량을 담은 필드의 소수 자릿수로 표시됩니다. 그램이나 킬로그램 같은 표준 단위에 별도의 소수 자릿수를 지정하려면 설정을 추가하세요."
         }
       }
     },
     _validations: {
       standard_unit_setting_code_standard: {
-        message: "Enter a standard unit code in exact uppercase, for example KGM or H87. An organization's own unit carries its decimal places on the unit itself, under Units of Measure."
+        message: "표준 단위 코드를 반드시 대문자로 입력하세요(예: KGM, H87). 조직 자체 단위의 소수 자릿수는 “측정 단위”에서 단위별로 지정합니다."
       },
       standard_unit_setting_code_immutable: {
-        message: "A setting's unit cannot be changed after it is created. Delete it and add a setting for the other unit instead."
+        message: "설정을 만든 뒤에는 단위를 변경할 수 없습니다. 이 설정을 삭제하고 다른 단위의 설정을 추가하세요."
       }
     }
   },
