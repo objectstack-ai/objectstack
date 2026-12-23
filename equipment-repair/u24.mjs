@@ -1,0 +1,1 @@
+import {start,done,B} from './ui.mjs';const u=await start('x',{anon:true,video:false});await u.p.goto(B+'/forms/baoxiu');await u.p.waitForTimeout(2500);console.log(u.p.url(),await u.tx('body',160));const r=await fetch(B+'/api/v1/forms/baoxiu');console.log(r.status);await u.end();await done();

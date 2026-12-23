@@ -1,0 +1,13 @@
+import {start,done,call} from './ui.mjs';const A='/apps/com.default.baoxiu';
+const one=async()=>{const u=await start('01-新建工单与规则');const{p,step}=u;await u.go(A+'/bx_ticket/view/bx_ticket.all_grid');
+await step('打开新建',async()=>{await p.getByRole('button',{name:'新建工单'}).first().click();await p.waitForTimeout(1200);await u.shot('字段-新建工单表单');return p.url()+' '+await u.dlg(1500)});
+const D=p.locator('[role=dialog]:visible').last();
+await step('控件',async()=>D.locator('input,textarea,button,[role=combobox],[role=switch],[role=slider]').evaluateAll(a=>a.map(e=>(e.getAttribute('aria-label')||e.name||e.id||e.innerText||e.type||'').slice(0,28)+':'+(e.value||e.getAttribute('aria-checked')||'').slice(0,20)).join(' ; ')));
+await step('空着保存',async()=>{await D.getByRole('button',{name:/^(保存|创建|提交|新建)/}).last().click();await p.waitForTimeout(900);await u.shot('规则-空着保存');return await u.dlg(900)+' T:'+await u.toast()});
+await u.end()};
+const two=async()=>{const u=await start('02-记录页');const{p,step}=u;const t=(await call('admin','GET','/api/v1/data/bx_ticket?limit=300')).b;const L=t.records||t.data.records;const x=L.find(r=>r.name.startsWith('工单02')),d=(await call('admin','GET','/api/v1/data/bx_device?limit=50')).b;const dv=(d.records||d.data.records).find(r=>r.name==='1号空调');
+await u.go(A+'/bx_ticket/view/bx_ticket.all_grid');await step('点名称打开',async()=>{await p.getByText('工单03 照明漏水').first().click();await p.waitForTimeout(1500);await u.shot('视图-点名称打开记录');return p.url()});
+await u.go(A+'/bx_ticket/record/'+x.id);await step('工单记录页',async()=>{await u.shot('记录页-工单');await u.shot('记录页-工单-整页',{fullPage:true});return u.tx('main',2500)});
+const tabs=await p.getByRole('tab').allInnerTexts();console.log('页签',tabs.join(','));for(const n of tabs)await step('页签 '+n,async()=>{await p.getByRole('tab',{name:n}).first().click();await p.waitForTimeout(900);await u.shot('记录页-工单-页签-'+n.replace(/\s|\//g,''));return u.tx('[role=tabpanel]:visible',500)});
+await u.go(A+'/bx_device/record/'+dv.id);await step('设备记录页',async()=>{await u.shot('记录页-设备');return u.tx('main',2200)});console.log('ERR',[...new Set(u.errs)].join(' ;; ').slice(0,900));await u.end()};
+await Promise.all([one(),two()]);await done();

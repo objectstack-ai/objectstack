@@ -1,0 +1,10 @@
+import {start,done,B} from './ui.mjs';import {A,Q,fill,sel,F} from './h.mjs';
+const n0=(await (async()=>{const a=await start('_',{video:false});const n=(await Q('bx_ticket')).length;await a.end();return n})());
+const u=await start('05-对外表单',{anon:true});const{p,step}=u;await step('打开',async()=>{await u.go(B+'/_console/forms/baoxiu');let s=await u.tx('body',900);if(/404|不存在|登录/.test(s)){await u.go(B+'/forms/baoxiu');s+=' || '+await u.tx('body',900)}await u.shot('对外表单-打开');return p.url()+' '+s});
+const D=p.locator('body');const sub=async()=>{await p.getByRole('button',{name:/提交|报修|发送/}).last().click();await p.waitForTimeout(1200)};
+await step('空着提交',async()=>{await sub();await u.shot('对外表单-必填提示');return u.tx('body',900)});
+await step('填写',async()=>{await fill(D,'哪里坏了','访客报修：大厅灯不亮');return 'ok'});await step('选紧急',async()=>(await sel(p,D,'紧急程度','紧急'))+' 紧急原因:'+await F(D,'紧急原因').count());
+await step('设备选择',async()=>{const l=F(D,'设备');if(!await l.count())return '没有设备字段';const r=await sel(p,D,'设备').catch(e=>'ERR '+e.message.slice(0,120));await p.waitForTimeout(900);await u.shot('对外表单-设备选择');const o=(await p.locator('[role=option]:visible').allInnerTexts()).join(',');await p.keyboard.press('Escape');return r+' | '+o});
+await step('坏电话',async()=>{await fill(D,'联系电话','12');await fill(D,'紧急原因','急').catch(()=>{});await sub();await u.shot('对外表单-电话错误');return u.tx('body',900)});
+await step('提交并连点',async()=>{await fill(D,'联系电话','13900000001');await p.getByRole('button',{name:/提交|报修|发送/}).last().dblclick();await p.waitForTimeout(2000);await u.shot('对外表单-提交成功');return p.url()+' '+await u.tx('body',500)});
+console.log('ERR',[...new Set(u.errs)].join(' ;; ').slice(0,900));await u.end();const a=await start('_',{video:false});const T=await Q('bx_ticket');console.log('新增',T.length-n0,JSON.stringify(T.filter(x=>x.name.startsWith('访客')).map(x=>[x.name,x.status,x.priority,x.phone,x.urgent_note,x.owner_id,x.created_by])));await a.end();await done();

@@ -1,0 +1,1 @@
+import {start,done,APP} from './ui.mjs';const u=await start('00-试跑',{video:false});const t=Date.now();await u.go(APP);console.log(u.p.url(),Date.now()-t,await u.tx('body',900));await u.shot('_try');console.log(u.errs.slice(0,8));await done();

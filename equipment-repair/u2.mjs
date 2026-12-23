@@ -1,0 +1,3 @@
+import {start,done,call} from './ui.mjs';
+const A='/apps/com.default.baoxiu';const r0=await start('y',{video:false});const vs=(await call('admin','GET','/api/v1/meta/view')).b;const it=(vs.items||vs.data?.items||vs.data||[]).filter(v=>/^bx_/.test(v.name));const V=it.map(v=>v.name);console.log(V.join(' '));await r0.end();
+const N=4;await Promise.all([...Array(N)].map(async(_,k)=>{const u=await start('v'+k,{video:false});for(let i=k;i<V.length;i+=N){u.errs.length=0;const o=V[i].split('.')[0];await u.go(`${A}/${o}/view/${V[i]}`,1500);const s=await u.tx('main',700);await u.shot('视图-'+V[i].replace('.','-'));console.log('\n### '+V[i]+'\n'+s+(u.errs.length?'\nERR '+[...new Set(u.errs)].join(' ;; ').slice(0,400):''))}await u.end()}));await done();

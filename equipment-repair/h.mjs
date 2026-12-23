@@ -1,0 +1,5 @@
+export const A='/apps/com.default.baoxiu';import {call} from './ui.mjs';
+export const Q=async(o,q='')=>{const r=await call('admin','GET',`/api/v1/data/${o}?limit=300${q}`);return r.b.data?.records||r.b.records||[]};export const byName=async(o,n)=>(await Q(o)).filter(x=>x.name===n);
+export const F=(D,l)=>D.locator(`label:has-text("${l}")`).first();
+export const fill=async(D,l,v)=>{const lab=D.locator('label',{hasText:l}).first();const id=await lab.getAttribute('for');const el=id?D.locator(`[id="${id}"]`):lab.locator('xpath=following::input[1]|following::textarea[1]').first();await el.click();await el.fill(String(v));return el};
+export const sel=async(p,D,l,o)=>{const lab=D.locator('label',{hasText:l}).first();const id=await lab.getAttribute('for');await (id?D.locator(`[id="${id}"]`):lab.locator('xpath=following::*[@role="combobox"][1]')).click();await p.waitForTimeout(500);const ops=(await p.locator('[role=option]:visible').allInnerTexts()).map(s=>s.replace(/\n/g,'/'));if(o)await p.locator('[role=option]:visible',{hasText:o}).first().click();await p.waitForTimeout(300);return ops.join(',').slice(0,500)};

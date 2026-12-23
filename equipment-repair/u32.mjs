@@ -1,0 +1,3 @@
+import {start,done,call,B} from './ui.mjs';import {A} from './h.mjs';const u=await start('43-维修工报表',{who:'worker',video:false});const{p}=u;const q=[];p.on('response',async r=>{if(/dataset\/query/.test(r.url()))q.push(r.status()+' 问:'+(r.request().postData()||'').slice(0,260)+' 答:'+(r.status()>=400?(await r.text()).slice(0,500):''))});
+for(const n of ['bx_rep_sum','bx_rep_matrix']){q.length=0;await u.go(A+'/report/'+n,2500);console.log('##',n,(await u.tx('main',600)).slice(-120));console.log(q.join('\n'))}
+q.length=0;await u.go(A+'/dashboard/bx_board',3000);console.log('## 仪表盘 被拒的请求');console.log(q.filter(x=>x[0]==='4').join('\n'));await u.shot('权限-维修工-仪表盘-复测');await u.end();await done();

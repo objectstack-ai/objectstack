@@ -1,0 +1,5 @@
+import {start,done,APP,call,msg} from './ui.mjs';import fs from 'node:fs';
+const u0=await start('x',{video:false});const r=await call('admin','DELETE','/api/v1/meta/translation/bx_en');console.log('del tr',msg(r).slice(0,80));
+await u0.go(APP);const links=await u0.p.locator('nav a').evaluateAll(a=>a.map(e=>[e.innerText.trim(),e.getAttribute('href'),e.target]));console.log(links.map(l=>l.join(' > ')).join('\n'));await u0.end();
+const L=links.filter(l=>l[1]?.startsWith('/_console'));fs.writeFileSync('data/nav.json',JSON.stringify(L));
+const N=4;await Promise.all([...Array(N)].map(async(_,k)=>{const u=await start('t'+k,{video:false});for(let i=k;i<L.length;i+=N){u.errs.length=0;const t=Date.now();await u.go(L[i][1].replace('/_console',''),1500);const s=await u.tx('main',1100);await u.shot('导航-'+String(i).padStart(2,'0')+'-'+L[i][0].replace(/\//g,''));console.log('\n### '+L[i][0]+' '+(Date.now()-t)+'ms\n'+s+(u.errs.length?'\nERR '+[...new Set(u.errs)].join(' ;; ').slice(0,500):''))}await u.end()}));await done();
