@@ -25,7 +25,8 @@
  * since: `assertVersionOf`'s mismatch branch now hands a row the caller's own
  * read returns no row for to the write door instead of answering it (its
  * docblock in `protocol.ts` says why); a read that throws still propagates.
- * `versionPrecondition` and `settleLostVersion` (#42745) are new here, not moved.
+ * `versionPrecondition` and `settleLostVersion` (#42745), and `movedUnderLock` and
+ * `writeAtVersion` (#43693), are new here, not moved.
  *
  * ## How the moved bodies reach the class
  *
@@ -60,8 +61,9 @@ import { isObjectOfDisabledPackage } from './protocol-authoring-refusals.js';
 import { isMissingTableError } from '@objectstack/metadata/errors';
 import { canServeApiOperation, referenceTargetOf, resolveSearchFieldResolution, unprovisionedInjectedColumns } from '@objectstack/spec/data';
 import type { EngineQueryOptionsParsed } from '@objectstack/spec/data';
-import type { ISecurityService } from '@objectstack/spec/contracts';
+import type { IDataDriver, ISecurityService } from '@objectstack/spec/contracts';
 import type { StandardErrorCode } from '@objectstack/spec/api';
+import { StorageNameMapping } from '@objectstack/spec/system';
 import { resolveI18nLabel } from '@objectstack/spec/ui';
 import type { I18nLabel } from '@objectstack/spec/ui';
 
@@ -370,6 +372,12 @@ export async function versionPrecondition(
  *    clear, since every reload reads that version again. The write stamps the
  *    canonical form, so it happens once per such row, and the `before*` hooks
  *    run twice on it.
+ *
+ * [#43693] Inside a transaction the second case needs more than that read. On
+ * MySQL (REPEATABLE READ) a transaction's plain reads answer from its snapshot,
+ * so the row another writer moved still reads as the caller's version, and the
+ * write without the condition replaced that writer's edit. There the row is read
+ * once more under a lock ({@link movedUnderLock}), which answers it as it is now.
  */
 export async function settleLostVersion(
     host: VersionPreconditionHost,
@@ -382,6 +390,51 @@ export async function settleLostVersion(
     const lost = error as { code?: unknown; precondition?: unknown; recordId?: unknown } | null | undefined;
     if (!expect || lost?.code !== 'CONCURRENT_UPDATE' || lost.precondition !== 'changed' || lost.recordId !== String(request.id)) throw error;
     await host.assertVersionMatch(request.object, request.id, request.expectedVersion, request.context);
+    // A row out of the caller's sight stays the write door's to answer, as above.
+    if (await movedUnderLock(host, request) && await readAsCaller.call({ engine: host.engine }, request.object, request.id, request.context)) throw error;
+}
+
+/**
+ * [#43693] Does the row, read under a lock in the request's transaction, hold
+ * another version than the caller's token? The lock makes the read a current
+ * one, and keeps the row as read until the transaction ends, so the write that
+ * follows a `false` replaces nothing unseen.
+ *
+ * `false` without reading where there is no transaction (every read is current)
+ * and where the object's driver takes no row locks. SQLite declares the locks
+ * and compiles none: its writers are serialized, so the plain read is current.
+ */
+async function movedUnderLock(host: Pick<VersionPreconditionHost, 'engine'>, request: VersionedRequest): Promise<boolean> {
+    const transaction = request.context?.transaction;
+    const driver = host.engine.getDriverForObject?.(request.object) as IDataDriver | undefined;
+    if (!transaction || driver?.supports?.lockRows !== true) return false;
+    const [row] = await driver.find(
+        StorageNameMapping.resolveTableName(host.engine.registry?.getObject(request.object) ?? { name: request.object }),
+        { fields: ['id', 'updated_at'], where: { id: request.id }, limit: 1 },
+        { transaction, lockRows: true },
+    );
+    const current = normaliseVersionToken(row?.updated_at);
+    const expected = normaliseVersionToken(request.expectedVersion);
+    return current !== null && expected !== null && !versionTokensAgree(current, expected);
+}
+
+/**
+ * [#43693] One row of a per-object bulk door, written at the version it names:
+ * `write` runs under the {@link versionPrecondition} of `request`, and once more
+ * without it when {@link settleLostVersion} says so, exactly as `updateData` and
+ * `deleteData` write one record. A row that names no version is written once,
+ * unconditionally.
+ */
+export async function writeAtVersion<T>(
+    host: VersionPreconditionHost,
+    request: VersionedRequest,
+    write: (expect: { expect?: VersionPrecondition }) => Promise<T>,
+): Promise<T> {
+    const expect = await versionPrecondition(host, request);
+    return write(expect ? { expect } : {}).catch(async (error: unknown) => {
+        await settleLostVersion(host, request, expect, error);
+        return write({});
+    });
 }
 
 /** The body of `ObjectStackProtocolImplementation#readAsCaller`; the method's docblock there is its contract. */
