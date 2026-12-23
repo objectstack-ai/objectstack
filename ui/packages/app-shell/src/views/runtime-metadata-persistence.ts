@@ -50,8 +50,9 @@ import {
   loadDraftPinSchemas,
   type DraftPinSchemas,
 } from './metadata-admin/draftVersionGuard.js';
-import { ensureCustomizationPackage, fetchListedPackageManifests } from './studio-design/packages-io.js';
-import { listedCustomizationPairOf, listedPackageVersion, type ListedPackageManifest } from './studio-design/packages-io.js';
+import { ensureCustomizationPackage } from './studio-design/packages-io.js';
+import { listedCustomizationPairOf, listedPackageVersion, type ListedPackageSummary } from './studio-design/packages-io.js';
+import { fetchListedPackageSummaries } from './studio-design/packageSummaryRead.js';
 import { overrideDraftBody } from './studio-design/customizeOverride.js';
 import { takeBackOwnDraft } from './inPlacePublishPin.js';
 
@@ -211,7 +212,7 @@ export interface RuntimeCreatePackageDoors {
 }
 
 const PACKAGE_DOORS: RuntimeCreatePackageDoors = {
-  listPackages: fetchListedPackageManifests,
+  listPackages: fetchListedPackageSummaries,
   ensureCustomization: ensureCustomizationPackage,
 };
 
@@ -846,7 +847,7 @@ export type InPlaceSaveTarget =
 
 /** The two package doors an in-page editor asks: the list to read, the ensure door to write. */
 export interface InPlaceSaveTargetDoors {
-  listPackages: () => Promise<ReadonlyMap<string, Pick<ListedPackageManifest, 'writable' | 'manifest'>>>;
+  listPackages: () => Promise<ReadonlyMap<string, Pick<ListedPackageSummary, 'writable' | 'manifest'>>>;
   ensureCustomization: (basePackageId: string) => Promise<{ packageId: string; writable: boolean }>;
 }
 
@@ -856,7 +857,7 @@ export type DashboardSaveTarget = InPlaceSaveTarget;
 export type DashboardSaveTargetDoors = InPlaceSaveTargetDoors;
 
 const IN_PLACE_TARGET_DOORS: InPlaceSaveTargetDoors = {
-  listPackages: fetchListedPackageManifests,
+  listPackages: fetchListedPackageSummaries,
   ensureCustomization: ensureCustomizationPackage,
 };
 
@@ -866,7 +867,7 @@ export async function resolveInPlaceEditTarget(
   doors: Pick<InPlaceSaveTargetDoors, 'listPackages'> = IN_PLACE_TARGET_DOORS,
 ): Promise<InPlaceEditTarget> {
   if (!ownerPackageId) return { kind: 'unbound' };
-  let listed: ReadonlyMap<string, Pick<ListedPackageManifest, 'writable' | 'manifest'>>;
+  let listed: ReadonlyMap<string, Pick<ListedPackageSummary, 'writable' | 'manifest'>>;
   try {
     listed = await doors.listPackages();
   } catch (err) {
@@ -875,7 +876,7 @@ export async function resolveInPlaceEditTarget(
   const owner = listed.get(ownerPackageId);
   if (!owner) return { kind: 'refused', reason: `The package '${ownerPackageId}' is not listed.` };
   if (owner.writable) return { kind: 'package', packageId: ownerPackageId };
-  const manifests = listed as ReadonlyMap<string, ListedPackageManifest>;
+  const manifests = listed as ReadonlyMap<string, ListedPackageSummary>;
   return {
     kind: 'customization',
     base: ownerPackageId,

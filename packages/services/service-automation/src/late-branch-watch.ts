@@ -186,7 +186,8 @@ export interface LateBranchHost extends CancelHost {
     readonly pendingAncestorFailures: Map<string, PendingAncestorFailure>;
     readonly loadSuspendedRunStrict: SuspendedRunsModule['loadSuspendedRunStrict'];
     readonly loadSuspendedRun: SuspendedRunsModule['loadSuspendedRun'];
-    readonly claimAdvance: ResumeAdmissionModule['claimAdvance'];
+    readonly claimMarkedAdvance: ResumeAdmissionModule['claimMarkedAdvance'];
+    readonly releaseAdvance: ResumeAdmissionModule['releaseAdvance'];
     readonly evictConsumedSuspension: SuspendedRunsModule['evictConsumedSuspension'];
     readonly forgetSuspendedRun: SuspendedRunsModule['forgetSuspendedRun'];
     readonly failSuspendedRun: SubflowBubbleModule['failSuspendedRun'];
@@ -368,7 +369,7 @@ async function failParkedRun(
             return 'not-failed';
         }
         if (!run || !isAtPause(run, watched)) return 'moved-on';
-        const claim = await host.claimAdvance(run);
+        const claim = await host.claimMarkedAdvance(run);
         if (claim.kind === 'lost') {
             // [#15832] The store answered: no row is parked where this read
             // one, so the snapshot this process holds is stale. The gate is
@@ -401,6 +402,7 @@ async function failParkedRun(
             undefined,
             describeThrownForLog(err),
         );
+        await host.releaseAdvance(runId, false);
         return 'not-failed';
     } finally {
         host.resuming.delete(runId);
@@ -418,6 +420,9 @@ async function failParkedRun(
             undefined,
             describeThrownForLog(err),
         );
+    } finally {
+        // Until here the runs that wait for this one still wait for it.
+        await host.releaseAdvance(runId, false);
     }
     return 'failed';
 }

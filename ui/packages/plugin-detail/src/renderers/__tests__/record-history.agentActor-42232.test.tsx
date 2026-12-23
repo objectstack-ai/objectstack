@@ -62,9 +62,9 @@ beforeEach(() => {
 });
 
 describe('record:history — an AI employee\'s write names the agent and the run (objectstack#42232)', () => {
-  it('a zh reader reads 「AI 员工 工单摘要员（以 Dev Admin 身份） · 运行 run_try_7」', async () => {
+  it('a zh reader reads 「AI 员工 工单摘要员（以Dev Admin身份） · 运行 run_try_7」', async () => {
     mountIn('zh', [agentRow('h-1')]);
-    expect(await screen.findByText('AI 员工 工单摘要员（以 Dev Admin 身份） · 运行 run_try_7')).toBeTruthy();
+    expect(await screen.findByText('AI 员工 工单摘要员（以Dev Admin身份） · 运行 run_try_7')).toBeTruthy();
     expect(screen.queryByText('Dev Admin')).toBeNull();
   });
 
@@ -75,7 +75,7 @@ describe('record:history — an AI employee\'s write names the agent and the run
 
   it('a chat write that names no run still names the agent, with no run part', async () => {
     mountIn('zh', [agentRow('h-1', { performed_by: 'ticket_summarizer', performed_by_name: '工单摘要员', conversation_id: 'conv_1' })]);
-    expect(await screen.findByText('AI 员工 工单摘要员（以 Dev Admin 身份）')).toBeTruthy();
+    expect(await screen.findByText('AI 员工 工单摘要员（以Dev Admin身份）')).toBeTruthy();
   });
 
   it('CONTROL: a person\'s own write and an MCP client\'s write read as the person', async () => {

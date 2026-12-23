@@ -10,7 +10,7 @@
 //   - value shape     : runReferenceShapeProofs — "a reference refuses a value that is not a record id"
 //   - delete behaviour: runDeleteBehaviorProofs — "a declared deleteBehavior is what a delete does"
 //   - unique scope    : runUniqueScopeProofs    — "a declared unique collides where its scope says"
-//   - parent write    : runParentWriteReachProofs — "a detail write needs edit on its master (read, under writeRequiresMasterRead), and its own verb"
+//   - parent write    : runParentWriteReachProofs — "a detail write needs edit on its master (read, under writeRequiresMasterRead, or for the owner's edit under ownerMayEdit), and its own verb"
 //   - dashboard window: runDashboardWindowProofs — "a dashboard's date picker counts the rows its window selects"
 //   - flow run        : runFlowProof            — "this flow, run once, did what each node says"
 
@@ -141,10 +141,11 @@ export type {
 // stack declares `controlled_by_parent`, a principal's edit, delete or create
 // of a detail is admitted exactly when it holds that verb on the detail's
 // object AND can edit the master — or read it, where the detail declares
-// `writeRequiresMasterRead` — (measured, never re-derived), asked of the
+// `writeRequiresMasterRead`, and for the owner's edit of a record where it
+// declares `ownerMayEdit` — (measured, never re-derived), asked of the
 // engine's own write as the persona, signed in: verifier and declared-position
 // personas, plus one that cannot read the root master where a detail declares
-// that key.
+// either key.
 export {
   deriveParentWriteReachCases,
   runParentWriteReachProofs,

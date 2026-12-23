@@ -17,6 +17,10 @@ import * as React from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
+// First loads of the source's dynamic imports, paid here at collection (`check:test-source-alias`).
+import '@objectstack/metadata-core';
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
 
 const DRAFT = vi.hoisted(() => ({
   name: '',
@@ -79,9 +83,11 @@ const doors = vi.hoisted(() => ({
 }));
 vi.mock('./studio-design/packages-io.js', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  fetchListedPackageManifests: async () => doors.listed,
   ensureCustomizationPackage: (base: string) => doors.ensure(base),
-  fetchPackages: async () => [],
+}));
+vi.mock('./studio-design/packageSummaryRead.js', () => ({
+  fetchListedPackageSummaries: async () => doors.listed,
+  fetchPackageSummaries: async () => [],
 }));
 
 vi.mock('@object-ui/auth', async (importOriginal) => ({

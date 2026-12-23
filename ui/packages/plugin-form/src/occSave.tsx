@@ -25,7 +25,8 @@
  *      server's `currentVersion` — "I know it changed, mine wins").
  *
  * `saveBatchWithOcc` is the same guard for a host that saves a record with its
- * child rows as ONE cross-object batch (MasterDetailForm): each update and
+ * child rows as ONE cross-object batch (MasterDetailForm, LineItemsPanel, the
+ * record page's edit state in `@object-ui/app-shell`): each update and
  * delete carries its record's version as `expectedVersion`, a stale one
  * refuses the whole batch with the same 409, and the same dialog decides
  * (objectstack#42729).

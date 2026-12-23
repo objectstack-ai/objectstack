@@ -82,9 +82,9 @@ const mockClient = {
 // about the two-tier write gate (that one is pinned by
 // `ResourceEditPage.artifactTier.test.tsx`).
 // The read-only notice of a packaged item asks the package list (objectstack#42831): none listed here.
-vi.mock('../studio-design/packages-io', async (importOriginal) => ({
+vi.mock('../studio-design/packageSummaryRead', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  fetchListedPackageManifests: async () => new Map(),
+  fetchListedPackageSummaries: async () => new Map(),
 }));
 
 vi.mock('./useMetadata', async (importOriginal) => {

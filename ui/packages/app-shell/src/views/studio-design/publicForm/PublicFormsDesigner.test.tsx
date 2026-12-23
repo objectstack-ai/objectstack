@@ -32,9 +32,13 @@
 
 import '@testing-library/jest-dom/vitest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+// The source under test loads this on first use; loaded here, no case's time limit pays for it.
+import '@objectstack/spec/kernel';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import React from 'react';
+// First loads of the source's dynamic imports, paid here at collection (`check:test-source-alias`).
+import '@objectstack/spec/kernel';
 
 vi.mock('@object-ui/plugin-form', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -64,9 +68,8 @@ vi.mock('../../../assistant/assistantBus.js', () => ({ emitMetadataRefresh: vi.f
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 /** The package list the editor reads (id → entry); empty unless a test serves one. */
 const servedPackages = vi.hoisted(() => ({ list: new Map<string, unknown>() }));
-vi.mock('../packages-io.js', async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  fetchListedPackageManifests: async () => servedPackages.list,
+vi.mock('../packageSummaryRead.js', () => ({
+  fetchListedPackageSummaries: async () => servedPackages.list,
 }));
 
 import { FormSchema } from '@objectstack/spec/ui';
@@ -540,6 +543,48 @@ describe('Studio form editor (objectstack#36444, objectstack#37087)', () => {
 
   /** A refusal as the metadata client throws it: the envelope's status and code on the error. */
   const refusal = (status: number, code: string, message: string) => Object.assign(new Error(message), { status, code });
+
+  it('offers the copy of a public form an address it may go without, and gives it the one the author types (objectstack#43598)', async () => {
+    const user = userEvent.setup();
+    const client = clientDouble({ owner: 'com.acme.sales' });
+    const copied = {
+      name: 'crm_lead.contact_copy',
+      object: 'crm_lead',
+      title: 'Contact us',
+      sections: [{ name: 'main', fields: [{ field: 'name', required: true }, { field: 'email', required: true }] }],
+      sharing: { enabled: true, allowAnonymous: true },
+      _packageId: 'com.acme.sales',
+    };
+    client.layered.mockImplementation(async (_t: string, name: string) => ({
+      code: null,
+      effective: name === copied.name ? copied : null,
+      draft: client.stored.drafts.get(name) ?? null,
+    }));
+    renderEditor(client, { ...OWN, name: copied.name });
+    const address = await screen.findByTestId('public-form-address');
+    expect(address).toHaveValue('');
+    expect(screen.getByTestId('public-form-address-optional')).toBeInTheDocument();
+    expect(screen.queryByTestId('public-form-address-problem')).toBeNull();
+
+    // Another change saves without an address.
+    await user.type(screen.getByTestId('public-form-title'), ' again');
+    await user.click(screen.getByTestId('public-form-save'));
+    await waitFor(() => expect(client.save).toHaveBeenCalledTimes(1));
+    expect(client.save.mock.calls[0][2]).toMatchObject({ sharing: { enabled: true, allowAnonymous: true } });
+    expect(client.save.mock.calls[0][2].sharing).not.toHaveProperty('publicLink');
+
+    // One the form cannot have is refused; one it can is saved, and then the form keeps having one.
+    await user.type(address, 'x');
+    expect(screen.getByTestId('public-form-address-problem')).toBeInTheDocument();
+    expect(screen.queryByTestId('public-form-address-optional')).toBeNull();
+    await user.type(address, '-team');
+    await user.click(screen.getByTestId('public-form-save'));
+    await waitFor(() => expect(client.save).toHaveBeenCalledTimes(2));
+    expect(client.save.mock.calls[1][2].sharing).toEqual({ enabled: true, allowAnonymous: true, publicLink: '/forms/x-team' });
+    await user.clear(address);
+    expect(screen.getByTestId('public-form-address-problem')).toBeInTheDocument();
+    expect(screen.getByTestId('public-form-save')).toBeDisabled();
+  });
 
   it('shows the server\'s address refusal its own check missed (409 FORM_ADDRESS_TAKEN) as the address clash, at save and at publish', async () => {
     const user = userEvent.setup();

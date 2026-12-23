@@ -102,12 +102,12 @@
  * the declared fields: the flow and hook rows since #33435, the validation-rule
  * and `requiredWhen` rows since #34196, which measured `organization_id` null
  * when the rules run on every create (the driver fills it afterwards) and
- * `owner_id` / `created_by` null on a system write. The five `_sync_`
+ * `owner_id` / `created_by` null on a system write. The six `_sync_`
  * provenance columns of a `managedBy: 'synced'` object are judged at every
  * covered row and none is left out (#41005): `_sync_source`,
- * `_sync_external_id`, `_sync_pulled_at`, `_sync_run_id` and
- * `_sync_deleted_at` are all kept, measured `null` where a condition reads
- * them — all five on a row a system-context write (not the pull) created,
+ * `_sync_external_id`, `_sync_pulled_at`, `_sync_run_id`, `_sync_deleted_at`
+ * and `_sync_source_package` are all kept, measured `null` where a condition reads
+ * them — all six on a row a system-context write (not the pull) created,
  * `_sync_run_id` on a pull no ledger keeps the run of, `_sync_deleted_at` on
  * every row no delete has marked.
  *
