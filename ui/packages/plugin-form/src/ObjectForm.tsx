@@ -1271,8 +1271,8 @@ const SimpleObjectForm: React.FC<{ schema: LocalizedObjectFormSchema; dataSource
     [perms, schema.objectName, schema.mode, objectSchema, deniedDescription, previousValues, finalDefaultValues],
   );
 
-  // One save of the form's values, with what follows it.
-  const save = useCallback(async (formData: any, e?: any) => {
+  // Handle form submission
+  const handleSubmit = useCallback(async (formData: any, e?: any) => {
     // An upload is still in flight (objectui#10166). A `file`/`image` value is
     // only its fileId once the presigned upload settles, so writing now stores
     // the record WITHOUT the attachment and reports success — the silent loss
@@ -1542,10 +1542,11 @@ const SimpleObjectForm: React.FC<{ schema: LocalizedObjectFormSchema; dataSource
     }
   }, [schema, dataSource, perms, objectSchema, saveWithOcc, initialData, schemaDefaults, uploadGate.uploading, uploadGate.reason, recordSaved, t, pageCreate, recordCreated]);
 
-  // Handle form submission
-  const handleSubmit = useCallback(
-    (formData: any, e?: any) => (pageCreate ? once(() => save(formData, e)) : save(formData, e)),
-    [pageCreate, once, save],
+  // What the `form` node calls: on a page's create form, one write per entry
+  // however often the button is pressed (`usePageCreate`).
+  const submitEntry = useCallback(
+    (formData: any, e?: any) => (pageCreate ? once(() => handleSubmit(formData, e)) : handleSubmit(formData, e)),
+    [pageCreate, once, handleSubmit],
   );
 
   // Handle form cancellation
@@ -1912,7 +1913,7 @@ const SimpleObjectForm: React.FC<{ schema: LocalizedObjectFormSchema; dataSource
                 ? uploadGate.busyLabel
                 : schema.submitText || (schema.mode === 'create' ? t('form.create') : t('form.update')),
               cancelLabel: schema.cancelText,
-              onSubmit: handleSubmit,
+              onSubmit: submitEntry,
               onCancel: handleCancel,
               onDirtyChange: handleDirtyChange,
             } as FormSchema}
@@ -2073,7 +2074,7 @@ const SimpleObjectForm: React.FC<{ schema: LocalizedObjectFormSchema; dataSource
     resetOnSubmit,
     defaultValues: finalDefaultValues,
     previousValues,
-    onSubmit: handleSubmit,
+    onSubmit: submitEntry,
     onCancel: handleCancel,
     onDirtyChange: handleDirtyChange,
     className: schema.className,

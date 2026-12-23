@@ -36,6 +36,7 @@ vi.mock('@object-ui/permissions', async (importOriginal) => {
 });
 
 import { RelatedRecordActionsProvider } from '@object-ui/react';
+import { I18nProvider } from '@object-ui/i18n';
 import { registerAllFields } from '@object-ui/fields';
 import { ObjectForm } from './ObjectForm';
 
@@ -63,7 +64,7 @@ const HOST = {
   openRecord,
 };
 
-function mount(schema: Record<string, unknown> = {}, opts: { host?: boolean; objectSchema?: unknown } = {}) {
+function mount(schema: Record<string, unknown> = {}, opts: { host?: boolean; objectSchema?: unknown; language?: string } = {}) {
   let n = 0;
   const ds = {
     getObjectSchema: vi.fn().mockResolvedValue(opts.objectSchema ?? objectSchema),
@@ -77,8 +78,17 @@ function mount(schema: Record<string, unknown> = {}, opts: { host?: boolean; obj
       dataSource={ds as any}
     />
   );
+  const hosted = opts.host === false
+    ? form
+    : <RelatedRecordActionsProvider value={HOST as any}>{form}</RelatedRecordActionsProvider>;
   const { container } = render(
-    opts.host === false ? form : <RelatedRecordActionsProvider value={HOST as any}>{form}</RelatedRecordActionsProvider>,
+    opts.language
+      ? (
+        <I18nProvider config={{ defaultLanguage: opts.language, detectBrowserLanguage: false, resources: {} }}>
+          {hosted}
+        </I18nProvider>
+      )
+      : hosted,
   );
   return { ds, container };
 }
@@ -210,6 +220,16 @@ describe('the line after a save (objectstack#43805)', () => {
     await saveOne(container, ds);
     expect(line()!.textContent).toContain('Created');
     expect(line()!.textContent).not.toContain('r9');
+  });
+
+  // Through a mounted pack: the fallback table alone would hide a wrong key.
+  it.each([
+    ['en', 'Created “Third floor AC leaks”.', 'View'],
+    ['zh', '已创建「Third floor AC leaks」。', '查看'],
+  ])('reads in the session language: %s', async (language, words, view) => {
+    const { ds, container } = mount({}, { language });
+    await saveOne(container, ds);
+    await waitFor(() => expect(line()!.textContent).toBe(`${words}${view}`));
   });
 
   it('an authored successMessage is still toasted, beside the line', async () => {

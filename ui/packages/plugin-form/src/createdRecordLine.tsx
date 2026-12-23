@@ -148,7 +148,7 @@ export const CreatedRecordLine: React.FC<{
             host.openRecord(objectName, id as string | number);
           }}
         >
-          {t('notifications.switcher.arrivalOpen')}
+          {t('notifications.arrivalOpen')}
         </a>
       )}
     </div>
