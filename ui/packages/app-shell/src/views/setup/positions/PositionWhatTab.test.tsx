@@ -21,7 +21,6 @@
 
 import '@testing-library/jest-dom/vitest';
 // The tab's source reach loads these lazily; pay that load during collection (check:test-source-alias).
-import '@objectstack/spec/identity';
 import '@objectstack/lint';
 import '@objectstack/metadata-core';
 import '@objectstack/formula/formula-return';
