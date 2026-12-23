@@ -4260,6 +4260,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.packageMenu.duplicatePartial': '“{name}” was created, but these items were not copied ({count}):',
   'engine.studio.packageMenu.duplicateEmpty': '“{name}” was created, but it is empty: nothing was copied.',
   'engine.studio.packageMenu.duplicateLinksRemoved': 'These forms were copied without their public link, which stays with the original: {forms}. To open one to visitors, give it a new address in the copy.',
+  'engine.studio.packageMenu.duplicateWebhooksOff': 'These webhooks are switched off in the copy, so they send nothing yet: {webhooks}. To send from the copy as well, open the webhook in the copy, under {place}, and switch it on.',
   'engine.studio.packageMenu.duplicateFormSeparator': ', ',
   'engine.studio.packageMenu.duplicateOpen': 'Open the copy',
   'engine.studio.packageMenu.duplicateClose': 'Close',

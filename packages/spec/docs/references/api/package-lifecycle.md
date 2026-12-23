@@ -102,7 +102,7 @@ const result = DiscardPackageDraftsResponseSchema.parse(data);
 | **targetPackageId** | `string` | ✅ | The new package the base was cloned into. |
 | **copied** | `{ type: string; name: string }[]` | ✅ | Every item that was copied. |
 | **failed** | `{ type: string; name: string; error: string }[]` | ✅ | Every item the clone could not copy. |
-| **notes** | `{ type: string; name: string; label?: string \| Record<string, string>; code: Enum<'form_public_link_removed'>; … }[]` | optional | What the copy changed in an item it did copy, one entry per item and change, in the order the items were written. Every item named here is in `copied`, and a note never makes `success` false. Absent when there is nothing to say. |
+| **notes** | `{ type: string; name: string; label?: string \| Record<string, string>; code: Enum<'form_public_link_removed' \| 'webhook_switched_off'>; … }[]` | optional | What the copy changed in an item it did copy, one entry per item and change, in the order the items were written. Every item named here is in `copied`, and a note never makes `success` false. Absent when there is nothing to say. |
 
 ### Nested Shape: `DuplicatePackageResponse.copied[number]`
 
@@ -126,7 +126,7 @@ const result = DiscardPackageDraftsResponseSchema.parse(data);
 | **type** | `string` | ✅ | Metadata type of the copied item. |
 | **name** | `string` | ✅ | Name of the copied item, as `copied` lists it. |
 | **label** | `string \| Record<string, string>` | optional | The item's own title as authored, to show in place of its name. Absent when it has none. |
-| **code** | `Enum<'form_public_link_removed'>` | ✅ | What the copy does not carry over. `form_public_link_removed`: the source form names a public address, which one form of a deployment holds, so the copied form has none and is open to no visitor until its author gives it one. The source form keeps its address. |
+| **code** | `Enum<'form_public_link_removed' \| 'webhook_switched_off'>` | ✅ | What the copy changed. `form_public_link_removed`: the source form names a public address, which one form of a deployment holds, so the copied form has none and is open to no visitor until its author gives it one. The source form keeps its address. `webhook_switched_off`: the source webhook is switched on and the copy names the same receiver, so the copied webhook has `isActive: false` and sends nothing until somebody switches it on. The source webhook is unchanged. |
 | **publicLink** | `string` | optional | For `form_public_link_removed`: the link the source form keeps. |
 
 

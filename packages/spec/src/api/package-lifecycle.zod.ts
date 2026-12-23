@@ -519,10 +519,12 @@ export const DuplicatePackageResponseSchema = lazySchema(() => z.object({
     label: I18nLabelSchema.optional().describe(
       'The item\'s own title as authored, to show in place of its name. Absent when it has none.',
     ),
-    code: z.enum(['form_public_link_removed']).describe(
-      'What the copy does not carry over. `form_public_link_removed`: the source form names a public address, '
+    code: z.enum(['form_public_link_removed', 'webhook_switched_off']).describe(
+      'What the copy changed. `form_public_link_removed`: the source form names a public address, '
       + 'which one form of a deployment holds, so the copied form has none and is open to no visitor until its '
-      + 'author gives it one. The source form keeps its address.',
+      + 'author gives it one. The source form keeps its address. `webhook_switched_off`: the source webhook is '
+      + 'switched on and the copy names the same receiver, so the copied webhook has `isActive: false` and sends '
+      + 'nothing until somebody switches it on. The source webhook is unchanged.',
     ),
     publicLink: z.string().optional().describe('For `form_public_link_removed`: the link the source form keeps.'),
   })).optional().describe(
