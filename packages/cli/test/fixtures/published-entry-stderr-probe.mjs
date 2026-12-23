@@ -60,6 +60,13 @@ const GUARD_WAIT_MS = 15_000;
 /** Comfortably finer than anything being timed. */
 const POLL_MS = 10;
 
+/**
+ * The plain exit, taken before `bin/run.js` runs: the entry holds a
+ * `process.exit()` back until the output is delivered (10 s for a reader that
+ * takes nothing), and the subject here is a write that parks, not that wait.
+ */
+const exitNow = process.exit;
+
 const MARKS = process.env.OS_PUBLISHED_ENTRY_PROBE_MARKS;
 const mark = (line) => appendFileSync(MARKS, `${line}\n`);
 
@@ -107,7 +114,7 @@ function armAndWrite() {
 
   // A distinctive status, so "exited on its own" is evidence about THIS probe
   // rather than about any process that happens to end in 0 or 1.
-  process.exit(7);
+  exitNow(7);
 }
 
 let waited = 0;

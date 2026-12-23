@@ -77,7 +77,7 @@ successful query:
 | `where` and `filter` sent with **different** values | `400` — aliases for one slot; send exactly one |
 | `?filter={"a":1}&filter={"b":2}` — one spelling sent **twice** | `400` — `Repeated "filter" query parameter — send exactly one` |
 
-The same rule applies to `orderby` on `GET /data/:object/export`.
+The same rule applies to `orderby` on the [export](#get-dataobjectexport).
 
 Sending one spelling **twice** — on `GET /data/:object`, in any of the four
 spellings — is refused as its own named cause rather than reported as a
@@ -179,8 +179,9 @@ corrupts something the earlier axes do not:
 
   A **dotted path** (`project_id.name`) is the typo case with its own hint:
   `search` scans this object's own columns, so a related record's column can
-  never be a search target, and the search axis does not resolve traversal the
-  way `$select` / `$orderby` / `$filter` do. To search by a related record's
+  never be a search target. `$select` and `$orderby` refuse a dotted path too;
+  only a filter reaches a related record, in its nested form
+  (`{ "project_id": { "name": "Apollo" } }`). To search by a related record's
   title, **mirror** that title into a stored field on this object and declare
   *that* field searchable — a task list searched by project name carries a
   `project_name` text column on `task`, maintained on write and listed in
@@ -657,6 +658,57 @@ refused `403 CHANGE_OWNER_DISABLED`.
   { "object": "opportunity", "field": "account", "label": "Opportunity", "fieldLabel": "Account" }
 ] } }
 ```
+
+## Export
+
+### `GET /data/:object/export`
+
+Streams the matching rows as a file. The caller needs the object's `allowExport`
+permission, see [permission sets](/docs/permissions/permission-sets).
+
+| Parameter | Meaning |
+|:---|:---|
+| `format` | `csv` (the default), `json` or `xlsx` |
+| `filter` | The filter as JSON, in the shapes the list endpoint takes |
+| `search`, `searchFields` | A full-text term, and the comma list of fields it scans |
+| `orderby` | `field:asc,other:desc`, or that sort as JSON |
+| `fields` | A comma list of columns, in order. Default: the visible fields the caller may read |
+| `limit` | The most rows to write. Default 10,000, at most 50,000 |
+| `page` | How many rows the server reads at a time. It never changes the file |
+| `header` | `false` leaves out the header row (`csv` and `xlsx`) |
+| `locale` | The language of the header row and of yes / no values, when the request has no `Accept-Language` header |
+| `template` | `true` answers an `xlsx` import template instead of the data |
+
+A parameter outside this list is refused with `400 VALIDATION_ERROR`.
+
+### `POST /data/:object/export`
+
+The same export with its parameters in a JSON body. Use it when the filter is
+long: servers and proxies refuse an address of more than a few thousand
+characters (`431 Request Header Fields Too Large`), so a filter that names
+hundreds of records cannot travel in the `GET`. The two answer the same file, the
+same permission check and the same refusals.
+
+```http
+POST /api/v1/data/account/export
+Content-Type: application/json
+
+{
+  "format": "xlsx",
+  "filter": ["id", "nin", ["acc_1", "acc_2"]],
+  "orderby": { "name": "asc" },
+  "fields": ["name", "industry"],
+  "limit": 5000
+}
+```
+
+Each parameter takes its `GET` text or its plain JSON form: `filter` and
+`orderby` an object or an array, `fields` and `searchFields` a list of names,
+`limit` and `page` a number, `header` and `template` a boolean. Any other shape,
+and any parameter in the address, is refused with `400 VALIDATION_ERROR` and
+nothing is exported. The answer is the file itself, never a job.
+
+`client.data.export()` and the Console choose between the two by length.
 
 ## Record locks
 

@@ -13,7 +13,8 @@
  *    the strip whose link opens Setup's page for the type;
  *  - its create address goes back to its list (no create in the pair either);
  *  - without Setup access the strip still says read-only, with no link;
- *  - CONTROL: `object_extension` and `object` lists offer New and draw no strip.
+ *  - CONTROL: the `object` list offers New and draws no strip; `object_extension`
+ *    draws no strip (its New is objectstack#43585's).
  */
 
 import '@testing-library/jest-dom/vitest';
@@ -150,14 +151,18 @@ describe('Setup-written extension types are read-only in Studio (objectstack#420
     expect(createButton()).toBeNull();
   });
 
-  for (const [type, name] of [['object_extension', 'account_ext'], ['object', 'note']] as const) {
-    it(`CONTROL: ${type} on the same writable package offers New and draws no strip`, async () => {
-      mount(`${base}/${type}?package=${PKG}`);
-      await waitFor(() => expect(row(name)).not.toBeNull(), WAIT);
-      await waitFor(() => expect(createButton()).not.toBeNull(), WAIT);
-      expect(screen.queryByTestId('studio-area-setup-written')).toBeNull();
-    });
-  }
+  it('CONTROL: object on the same writable package offers New and draws no strip', async () => {
+    mount(`${base}/object?package=${PKG}`);
+    await waitFor(() => expect(row('note')).not.toBeNull(), WAIT);
+    await waitFor(() => expect(createButton()).not.toBeNull(), WAIT);
+    expect(screen.queryByTestId('studio-area-setup-written')).toBeNull();
+  });
+
+  it('CONTROL: object_extension, which Studio writes, draws no strip', async () => {
+    mount(`${base}/object_extension?package=${PKG}`);
+    await waitFor(() => expect(row('account_ext')).not.toBeNull(), WAIT);
+    expect(screen.queryByTestId('studio-area-setup-written')).toBeNull();
+  });
 });
 
 describe('areaRouteType', () => {

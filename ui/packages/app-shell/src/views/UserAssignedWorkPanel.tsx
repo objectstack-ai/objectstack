@@ -78,9 +78,57 @@ type TransferState =
 export interface UserAssignedWorkPanelProps {
   /** The user whose work is counted and handed over. */
   userId: string;
+  /**
+   * The user is an AI service account, not a person: the sentences that name
+   * whose records these are say so (`console.assignedWork.agent.*`).
+   */
+  agentRow?: boolean;
 }
 
-export function UserAssignedWorkPanel({ userId }: UserAssignedWorkPanelProps) {
+/** The sentences that name whose records these are. */
+type SubjectSentence =
+  | 'title'
+  | 'loading'
+  | 'countFailed'
+  | 'noClient'
+  | 'summary'
+  | 'none'
+  | 'truncated'
+  | 'report';
+
+/** A person's wording (the ban dialog's original sentences). */
+const PERSON_KEYS: Readonly<Record<SubjectSentence, string>> = {
+  title: 'console.assignedWork.title',
+  loading: 'console.assignedWork.loading',
+  countFailed: 'console.assignedWork.countFailed',
+  noClient: 'console.assignedWork.noClient',
+  summary: 'console.assignedWork.summary',
+  none: 'console.assignedWork.none',
+  truncated: 'console.assignedWork.truncated',
+  report: 'console.assignedWork.report',
+};
+
+/** An AI service account's wording: the same sentences, naming the account. */
+const AGENT_KEYS: Readonly<Record<SubjectSentence, string>> = {
+  title: 'console.assignedWork.agent.title',
+  loading: 'console.assignedWork.agent.loading',
+  countFailed: 'console.assignedWork.agent.countFailed',
+  noClient: 'console.assignedWork.agent.noClient',
+  summary: 'console.assignedWork.agent.summary',
+  none: 'console.assignedWork.agent.none',
+  truncated: 'console.assignedWork.agent.truncated',
+  report: 'console.assignedWork.agent.report',
+};
+
+/**
+ * The key of a sentence that names whose records these are: the AI
+ * service-account wording on an agent row, the person wording otherwise.
+ */
+function subjectKey(agentRow: boolean | undefined, sentence: SubjectSentence): string {
+  return (agentRow ? AGENT_KEYS : PERSON_KEYS)[sentence];
+}
+
+export function UserAssignedWorkPanel({ userId, agentRow }: UserAssignedWorkPanelProps) {
   const { t, language } = useObjectTranslation();
   const { objectLabel, fieldLabel } = useObjectLabel();
   const adapter = useAdapter() as ObjectStackAdapter | null;
@@ -169,26 +217,27 @@ export function UserAssignedWorkPanel({ userId }: UserAssignedWorkPanelProps) {
       className="grid gap-3 rounded-md border bg-muted/30 p-3 text-sm sm:col-span-2"
       data-testid="user-assigned-work"
     >
-      <h3 id="assigned-work-title" className="font-medium">{t('console.assignedWork.title')}</h3>
+      <h3 id="assigned-work-title" className="font-medium">{t(subjectKey(agentRow, 'title'))}</h3>
 
       {count.phase === 'loading' && (
         <p className="flex items-center gap-2 text-muted-foreground" data-testid="user-assigned-work-loading">
           <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-          {t('console.assignedWork.loading')}
+          {t(subjectKey(agentRow, 'loading'))}
         </p>
       )}
 
       {count.phase === 'failed' && (
         <p role="alert" className="text-destructive" data-testid="user-assigned-work-count-failed">
           {count.message === null
-            ? t('console.assignedWork.noClient')
-            : t('console.assignedWork.countFailed', { message: count.message })}
+            ? t(subjectKey(agentRow, 'noClient'))
+            : t(subjectKey(agentRow, 'countFailed'), { message: count.message })}
         </p>
       )}
 
       {count.phase === 'ready' && (
         <AssignedWorkSummaryView
           summary={count.summary}
+          agentRow={agentRow}
           objectText={objectText}
           fieldText={fieldText}
         />
@@ -235,7 +284,7 @@ export function UserAssignedWorkPanel({ userId }: UserAssignedWorkPanelProps) {
       )}
 
       {transfer.phase === 'done' && (
-        <TransferReportView report={transfer.report} objectText={objectText} />
+        <TransferReportView report={transfer.report} agentRow={agentRow} objectText={objectText} />
       )}
     </section>
   );
@@ -248,10 +297,12 @@ function notTransferableKey(reason: AssignedWorkSummary['objects'][number]['reas
 
 function AssignedWorkSummaryView({
   summary,
+  agentRow,
   objectText,
   fieldText,
 }: {
   summary: AssignedWorkSummary;
+  agentRow?: boolean;
   objectText: (name: string) => string;
   fieldText: (object: string, field: string) => string;
 }) {
@@ -261,8 +312,8 @@ function AssignedWorkSummaryView({
     <div className="grid gap-2" data-testid="user-assigned-work-summary">
       <p>
         {summary.total > 0
-          ? t('console.assignedWork.summary', { total: summary.total, owned, assigned })
-          : t('console.assignedWork.none')}
+          ? t(subjectKey(agentRow, 'summary'), { total: summary.total, owned, assigned })
+          : t(subjectKey(agentRow, 'none'))}
       </p>
       {summary.objects.length > 0 && (
         <ul className="grid gap-1">
@@ -287,7 +338,7 @@ function AssignedWorkSummaryView({
       )}
       {summary.truncated && (
         <p className="text-xs text-muted-foreground" data-testid="user-assigned-work-truncated">
-          {t('console.assignedWork.truncated')}
+          {t(subjectKey(agentRow, 'truncated'))}
         </p>
       )}
       {summary.unreadable.length > 0 && (
@@ -301,16 +352,18 @@ function AssignedWorkSummaryView({
 
 function TransferReportView({
   report,
+  agentRow,
   objectText,
 }: {
   report: AssignedWorkTransferReport;
+  agentRow?: boolean;
   objectText: (name: string) => string;
 }) {
   const { t } = useObjectTranslation();
   const failures = report.objects.flatMap((o) => o.failures.map((f) => ({ ...f, object: o.object })));
   return (
     <div className="grid gap-1" role="status" data-testid="user-assigned-work-report">
-      <p>{t('console.assignedWork.report', { updated: report.updated, failed: report.failed, remaining: report.remaining })}</p>
+      <p>{t(subjectKey(agentRow, 'report'), { updated: report.updated, failed: report.failed, remaining: report.remaining })}</p>
       {failures.length > 0 && (
         <ul className="grid gap-0.5 text-xs text-destructive">
           {failures.map((f) => (

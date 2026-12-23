@@ -50,8 +50,9 @@
  * - After a save that stopped, every item it held is listed with its outcome
  *   ({@link DesignModeItemResult}: saved, failed with the reason, or not
  *   sent), under the bar, until the next save, 「Cancel」 or a dismissal.
- * - 「Cancel」 drops every staged change and leaves the mode. Nothing staged
- *   was written, so there is nothing to undo.
+ * - 「Cancel」 drops every staged change and leaves the mode; the bar asks
+ *   first while anything is staged (objectstack#43645). Nothing staged was
+ *   written, so there is nothing to undo.
  * - With nothing staged, 「Save」 is off.
  * - A surface may also stage a change and save at once (`saveWith`): the
  *   change is committed with the rest, in the place its key holds, as if it

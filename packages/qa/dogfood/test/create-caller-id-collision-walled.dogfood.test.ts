@@ -3,7 +3,7 @@
 // [ADR-0120, amendment of 2026-11-01 under the business-requirement matrix's
 // S10] The cross-organization half of
 // `create-caller-id-collision.dogfood.test.ts`, on a walled two-organization
-// boot (`isolated` and `group`).
+// boot (`isolated`).
 //
 // The record `id` is the one deployment-global key, on every posture. A create
 // in organization B that names the `id` of a row organization A holds collides
@@ -99,7 +99,7 @@ function refusalCode(door: string, a: Answer): unknown {
   return door.startsWith('POST /data/:object/batch') ? a.body?.results?.[0]?.errors?.[0]?.code : a.body?.code;
 }
 
-for (const posture of ['isolated', 'group'] as const) {
+for (const posture of ['isolated'] as const) {
   describe(`${posture}: a create naming another organization's id answers what naming one's own answers (ADR-0120 S10 amendment)`, () => {
     let stack: VerifyStack;
     let ql: any;

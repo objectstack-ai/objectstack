@@ -3460,6 +3460,30 @@ describe('RecordDetailView.recordEditState-35599', () => {
     expect(ops[0]).toEqual({ object: PARENT, action: 'update', id: RECORD_ID, data: { summary: 'Second', status: 'sent' } });
   });
 
+  it('a save the starting environment did not execute keeps every edit and says it was not submitted (#43218)', async () => {
+    const view = renderPage(objectsWith());
+    await enterEditState(view);
+    const starting = { httpStatus: 503, retryable: true, retryAfterSeconds: 15 };
+    view.dataSource.batchTransaction
+      .mockRejectedValueOnce(Object.assign(new Error('The environment is starting.'), starting))
+      .mockRejectedValueOnce(Object.assign(new Error('Service Unavailable'), { httpStatus: 503 }));
+    editEverything(view.container);
+    await act(async () => { fireEvent.click(headerButton('Save')!); });
+    const line = () => view.container.querySelector('[data-record-edit-error]');
+    await waitFor(() => expect(line()).not.toBeNull(), { timeout: 5000 });
+    expect(line()!.textContent).toContain('this save was not submitted');
+    expect(line()!.className).toContain('bg-warning-subtle');
+    expect(view.dataSource.batchTransaction).toHaveBeenCalledTimes(1);
+    const lines = editor(view.container, 'showcase_line.quote')!;
+    expect(cells(lines, 'Quantity')[0].value).toBe('5');
+    expect(cells(lines, 'Product').map((i) => i.value)).toContain('Crate');
+
+    // CONTROL: the same Save met by a bare 503 is a failure, in its own words.
+    await act(async () => { fireEvent.click(headerButton('Save')!); });
+    await waitFor(() => expect(line()?.textContent).toBe('Service Unavailable'), { timeout: 5000 });
+    expect(line()!.className).toContain('text-destructive');
+  });
+
   it('a refused batch keeps every edit and places the reason on its line; Cancel then restores', async () => {
     const view = renderPage(objectsWith());
     await enterEditState(view);

@@ -803,13 +803,15 @@ export function InterfaceListPage({ page, className, onConfigChange, reserveEdit
               objects={metadata.objects}
               // The drawer's Edit, which the record view draws on the reader's
               // edit right, opens the record form over the drawer. A record
-              // opened inside the drawer may be another object's.
-              onEdit={(rec, objectName, options) => {
+              // opened inside the drawer may be another object's. Studio's
+              // preview has no form to open, so its drawer offers no Edit
+              // (objectstack#43890).
+              onEdit={openRecordForm && ((rec, objectName, options) => {
                 const target = !objectName || objectName === objectDef.name
                   ? objectDef
                   : metadata.objects?.find((o: any) => o?.name === objectName);
-                if (target && rec?.id != null) openRecordForm?.(target, rec.id, options);
-              }}
+                if (target && rec?.id != null) openRecordForm(target, rec.id, options);
+              })}
             />
           )}
         </NavigationOverlay>

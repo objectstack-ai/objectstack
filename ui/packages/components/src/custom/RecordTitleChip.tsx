@@ -91,6 +91,21 @@ export interface RecordTitleChipFavoriteElsewhere {
 }
 
 /**
+ * Keeps a tip of this chip closed when a dialog, and not the person, puts the
+ * focus on its trigger (objectstack#43962). A dialog that opens focuses its
+ * first control, and in a page that starts with a record header that is the
+ * copy-id button: its tip then lay over the title, and took the first Escape
+ * from the dialog. Such a focus comes from outside the dialog, while a person's
+ * Tab moves it from one control of the dialog to the next, so that still opens
+ * the tip, and so does hover. Radix skips its own `onFocus` (the open) when
+ * this one prevents the default; the focus itself stays.
+ */
+function keepTipClosedOnDialogOpen(event: React.FocusEvent<HTMLElement>) {
+  const dialog = event.currentTarget.closest('[role="dialog"], [role="alertdialog"]');
+  if (dialog && !dialog.contains(event.relatedTarget)) event.preventDefault();
+}
+
+/**
  * The lit star of a record starred in another app, and the small popover its
  * press opens: the owning app's name and its two choices.
  */
@@ -103,7 +118,7 @@ const FavoriteElsewhereStar: React.FC<{ elsewhere: RecordTitleChipFavoriteElsewh
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <Tooltip>
-        <TooltipTrigger asChild>
+        <TooltipTrigger asChild onFocus={keepTipClosedOnDialogOpen}>
           <PopoverTrigger asChild>
             <Button
               variant="ghost"
@@ -211,7 +226,7 @@ export const RecordTitleChip: React.FC<RecordTitleChipProps> = ({
           {objectLabel && objectLabelNote && (
             <>
               <Tooltip>
-                <TooltipTrigger asChild>
+                <TooltipTrigger asChild onFocus={keepTipClosedOnDialogOpen}>
                   <span
                     tabIndex={0}
                     aria-describedby={objectLabelNoteId}
@@ -232,7 +247,7 @@ export const RecordTitleChip: React.FC<RecordTitleChipProps> = ({
           )}
           {showCopyId && resourceId && (
             <Tooltip>
-              <TooltipTrigger asChild>
+              <TooltipTrigger asChild onFocus={keepTipClosedOnDialogOpen}>
                 <Button
                   variant="ghost"
                   size="icon"
@@ -255,7 +270,7 @@ export const RecordTitleChip: React.FC<RecordTitleChipProps> = ({
           )}
           {onToggleFavorite && !favoriteElsewhere && (
             <Tooltip>
-              <TooltipTrigger asChild>
+              <TooltipTrigger asChild onFocus={keepTipClosedOnDialogOpen}>
                 <Button
                   variant="ghost"
                   size="icon"

@@ -265,10 +265,11 @@
  * A DOTTED name (`account.name`) is refused by the ingress gate as its own
  * second verdict, and this rule deliberately does not add a third finding for
  * it — it judges the head for existence and stops there, so a dotted path with
- * a known head passes here and is refused at request time. That gap is
- * recorded rather than closed because the dotted verdict is a posture shared
- * with the FILTER and PROJECTION axes (#4256 / #7532 / #7589) and giving one
- * axis its own authoring answer is how those doors drifted apart before.
+ * a known head passes here and is refused at request time. The dotted verdict
+ * is a posture shared with the FILTER and PROJECTION axes (#4256 / #7532 /
+ * #7589), so the rule that holds it for those two holds it here: on a list
+ * view, `validate-list-view-field-refs.ts` warns about such a name (#43828),
+ * under `list-view-field-dotted`.
  */
 
 import {

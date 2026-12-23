@@ -49,6 +49,8 @@ import {
 } from '@object-ui/components';
 import { formatDate } from '@object-ui/core';
 import { useDisplayLocale, useObjectTranslation } from '@object-ui/i18n';
+import { useSettingsPagesNamespace } from '@object-ui/i18n/namespaces/settings-pages';
+import { I18nNamespaceGate } from '../../components/I18nNamespaceGate.js';
 import { ColumnPage as ConsoleColumnPage } from '../../layout/ColumnPage.js';
 import {
   linkArrival,
@@ -82,7 +84,20 @@ function ProviderTile({ name }: { name: string }) {
   );
 }
 
+/**
+ * Its strings are the lazy `settings-pages` i18n namespace's, so the page body
+ * renders under `I18nNamespaceGate`, waiting on `useSettingsPagesNamespace()`.
+ */
 export function LinkedAccountsPage() {
+  const settingsPagesNamespace = useSettingsPagesNamespace();
+  return (
+    <I18nNamespaceGate name="settings-pages" namespace={settingsPagesNamespace} className="mx-auto max-w-3xl">
+      <LinkedAccountsPageBody />
+    </I18nNamespaceGate>
+  );
+}
+
+function LinkedAccountsPageBody() {
   const { t } = useObjectTranslation();
   const displayLocale = useDisplayLocale();
   const { user, getAuthConfig, listLinkedAccounts, unlinkAccount, linkSocialAccount, signOut } = useAuth();

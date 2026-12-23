@@ -162,20 +162,66 @@ export function isOwnRowRemoval(request: object): boolean {
  * `false` too where a delete naming no package is closed for this row
  * ({@link ProtocolHost.packagelessOverlayWriteRefusal}, ADR-0146 D11): there
  * the row moves into the package's customization pair, and naming the
- * shipping package is no way around that close.
+ * shipping package is no way around that close. The receipt then says so
+ * ({@link closedEnvironmentRowRemedy}).
  */
 export async function environmentRowServedAt(
     host: Pick<ProtocolHost, 'isOverlayAllowed' | 'packagelessOverlayWriteRefusal' | 'readMetaItemFace' | 'shippedArtifactsOf'>,
-    address: { readonly type: string; readonly name: string; readonly member?: string },
+    address: CustomizationAddress,
     packageId: string,
 ): Promise<boolean> {
-    if (!host.isOverlayAllowed(address.type)) return false;
-    if (!shippingPackageIds(host.shippedArtifactsOf(address.type, address.name, undefined, address.member)).has(packageId)) return false;
-    const closed = await host.packagelessOverlayWriteRefusal({
+    if (!shipsCustomizableItem(host, address, packageId)) return false;
+    if (await packagelessDeleteClose(host, address)) return false;
+    return readServesPackageLessRow(host, { ...address, state: 'active' }, packageId);
+}
+
+/** The item, and its bundle member, whose environment customization a delete naming the shipping package asks about. */
+type CustomizationAddress = Pick<RemovalAddress, 'type' | 'name' | 'member'>;
+
+/** Whether `packageId` ships the item, of a type that takes an environment's customization. */
+function shipsCustomizableItem(
+    host: Pick<ProtocolHost, 'isOverlayAllowed' | 'shippedArtifactsOf'>,
+    address: CustomizationAddress,
+    packageId: string,
+): boolean {
+    return host.isOverlayAllowed(address.type)
+        && shippingPackageIds(host.shippedArtifactsOf(address.type, address.name, undefined, address.member)).has(packageId);
+}
+
+/** The refusal a delete naming no package answers for the item (ADR-0146 D11), or `null` where that delete is open. */
+function packagelessDeleteClose(
+    host: Pick<ProtocolHost, 'packagelessOverlayWriteRefusal'>,
+    address: CustomizationAddress,
+): Promise<Error | null> {
+    return host.packagelessOverlayWriteRefusal({
         type: address.type, name: address.name, state: 'active', ...memberOption(address.member),
     }, 'delete');
-    if (closed) return false;
-    return readServesPackageLessRow(host, { ...address, state: 'active' }, packageId);
+}
+
+/**
+ * [#43367, ADR-0146 D11] What the receipt of a delete naming `packageId` says
+ * after "nothing was deleted", where the read naming `packageId` serves the
+ * environment's package-less row and that row was kept because the delete
+ * naming no package is closed for it: that refusal's own sentence, so both
+ * deletes say where the customization is removed in one spelling. For a
+ * package with a customization pair it names the pair and the command that
+ * moves the row there; for a kernel package, which has no pair, it says so and
+ * names none.
+ *
+ * Empty everywhere else: a package that does not ship the item, a type or a
+ * package whose package-less row the same delete removes
+ * ({@link environmentRowServedAt}), or a read that serves another item or
+ * refuses, where no customization is served at this address.
+ */
+export async function closedEnvironmentRowRemedy(
+    host: Pick<ProtocolHost, 'isOverlayAllowed' | 'packagelessOverlayWriteRefusal' | 'readMetaItemFace' | 'shippedArtifactsOf'>,
+    address: CustomizationAddress,
+    packageId: string,
+): Promise<string> {
+    if (!shipsCustomizableItem(host, address, packageId)) return '';
+    const closed = await packagelessDeleteClose(host, address);
+    if (closed === null) return '';
+    return await readServesPackageLessRow(host, { ...address, state: 'active' }, packageId) ? ` ${closed.message}` : '';
 }
 
 /**
