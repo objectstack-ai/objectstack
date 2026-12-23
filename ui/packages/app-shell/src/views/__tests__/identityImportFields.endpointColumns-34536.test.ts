@@ -32,16 +32,24 @@
  * existing user but the create path does not read (`image`, `locale` in
  * `SYS_USER_IMPORT_UPDATE_FIELDS`), and the phone column's legacy aliases
  * (`phoneNumber`, `phone`), which the endpoint folds into `phone_number`.
+ *
+ * The endpoint also saves the fields an installed package adds to `sys_user`
+ * (objectstack#42798). Those are known at runtime only, so the wizard derives
+ * them from the served object: every writable field this person may edit, minus
+ * the platform's own writable profile fields. That the platform has no other
+ * writable field is held on the server's side, on the served object:
+ * `packages/qa/dogfood/test/import-users-added-fields.dogfood.test.ts`.
  */
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { identityImportFields } from '../IdentityImportPanels';
+import { identityImportFields, PROFILE_FIELDS_NOT_OFFERED } from '../IdentityImportPanels';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const ENDPOINT_SOURCE = path.resolve(here, '../../../../../../packages/plugins/plugin-auth/src/admin-import-users.ts');
+
 
 const source = readFileSync(ENDPOINT_SOURCE, 'utf8');
 
@@ -78,5 +86,57 @@ describe('identityImportFields: the wizard offers exactly the columns import-use
 
   it('offers each column once', () => {
     expect(new Set(offered).size).toBe(offered.length);
+  });
+});
+
+describe('identityImportFields: the fields a package adds are offered too (objectstack#42798)', () => {
+  const served: Record<string, any> = {
+    name: { type: 'text', label: 'Name', readonly: false },
+    image: { type: 'url', label: 'Profile Image' },
+    locale: { type: 'text', label: 'Locale' },
+    email: { type: 'email', label: 'Email', readonly: true },
+    banned: { type: 'boolean', label: 'Banned', readonly: true },
+    created_at: { type: 'datetime', label: 'Created At', readonly: true },
+  };
+  const own = identityImportFields(undefined).map((f) => f.name);
+  const extra = (fields: Record<string, unknown>, perms?: Parameters<typeof identityImportFields>[1]) =>
+    identityImportFields({ ...served, ...fields }, perms).filter((f) => !own.includes(f.name));
+
+  it('with no package installed the served object adds nothing', () => {
+    expect(PROFILE_FIELDS_NOT_OFFERED).toEqual(['image', 'locale']);
+    expect(extra({})).toEqual([]);
+  });
+
+  it('a package\'s writable field is offered with its label and type; a read-only or computed one is not', () => {
+    expect(extra({
+      acme_badge: { type: 'text', label: 'Badge' },
+      acme_level: { type: 'select', label: 'Level', options: [{ value: 'a', label: 'A' }], required: true },
+      acme_ro: { type: 'text', label: 'Read only', readonly: true },
+      acme_sum: { type: 'formula', label: 'Sum', expression: '1 + 1' },
+      acme_no: { type: 'autonumber', label: 'No.' },
+    })).toEqual([
+      { name: 'acme_badge', label: 'Badge', type: 'text' },
+      { name: 'acme_level', label: 'Level', type: 'select', options: [{ value: 'a', label: 'A' }] },
+    ]);
+  });
+
+  it('a field this person may not edit is not offered; the endpoint\'s own columns stay', () => {
+    const asked: string[] = [];
+    const perms = {
+      isLoaded: true,
+      checkField: (object: string, field: string, op: string) => {
+        asked.push(`${object}.${field}:${op}`);
+        return field === 'acme_badge';
+      },
+    };
+    const fields = { acme_badge: { type: 'text', label: 'Badge' }, acme_lock: { type: 'text', label: 'Lock' } };
+    expect(extra(fields, perms).map((f) => f.name)).toEqual(['acme_badge']);
+    expect(asked).toContain('sys_user.acme_lock:write');
+    expect(identityImportFields({ ...served, ...fields }, perms).map((f) => f.name)).toEqual([...own, 'acme_badge']);
+  });
+
+  it('a package field named like one of the endpoint\'s own columns is not offered twice', () => {
+    const names = identityImportFields({ ...served, positions: { type: 'text', label: 'Theirs' } }).map((f) => f.name);
+    expect(names.filter((n) => n === 'positions')).toHaveLength(1);
   });
 });

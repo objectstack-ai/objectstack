@@ -1255,6 +1255,7 @@ export class ProtocolDiffDeleteLoadFacet {
                     organizationId: null,
                     // [#31698] The row this delete removed (ADR-0150 D4).
                     ...projectorEventPackage(singularTypeForRepo, packageId),
+                    ...(singularTypeForRepo === 'flow' && targetState === 'draft' ? { deletedState: 'draft' as const } : {}),
                 });
                 host.emitMetadataMutation({
                     type: singularTypeForRepo,

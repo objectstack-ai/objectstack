@@ -145,6 +145,11 @@
  *    only ADDS assignments: ⛔ it never removes a position a user holds.
  *  - **The pass does not run on `dryRun`**, for the manager pass's reason.
  *
+ * ## The fields a package adds, and the columns nothing takes (#42798)
+ *
+ * Saved in a second pass under the importing administrator's own access, and
+ * named in the answer: see `admin-import-users-added-fields.ts`.
+ *
  * ## Current organization — each row joins it, as create-user's user does
  *
  * Maintainer ruling on #34535 (option B): in multi-org mode every row's user
@@ -203,6 +208,12 @@ import {
   refuseExistingUsersOnDryRun,
   USER_ALREADY_EXISTS,
 } from './admin-import-users-existing.js';
+import {
+  addedFieldsPass,
+  ignoredColumns,
+  type ImportActorAccess,
+  type ImportAddedFieldOutcome,
+} from './admin-import-users-added-fields.js';
 import { signInPhoneNumberHeld, storeSignInPhoneNumber } from './sign-in-phone-number.js';
 import { temporaryPasswordLength } from './temporary-password-length.js';
 import { SYS_USER_IMPORT_UPDATE_FIELDS } from './sys-user-writable-fields.js';
@@ -318,8 +329,9 @@ export interface IdentityImportDeps {
   /**
    * [#33113] What the `positions` column needs: the CALLING administrator's
    * execution context, under which each `sys_user_position` insert is judged
-   * as Setup's form is (see {@link AdminCreateGrantSeam}). Absent ⇒ every
-   * named position is reported `refused` / `NOT_IMPLEMENTED` on its row and
+   * as Setup's form is (see {@link AdminCreateGrantSeam}). [#42798] The fields
+   * a package adds are saved under it too. Absent ⇒ every named position and
+   * added field is reported `refused` / `NOT_IMPLEMENTED` on its row and
    * the users are still created; a request that names none never reads it.
    */
   createGrant?: AdminCreateGrantSeam;
@@ -523,6 +535,11 @@ export interface IdentityImportRowResult extends ImportRowResult {
    * a list of names. Absent means the cell was empty.
    */
   positions?: ImportPositionOutcome[] | 'unreadable';
+  /**
+   * [#42798] Present only on rows that landed with a value for a field an
+   * installed package adds: one entry per such field.
+   */
+  addedFields?: ImportAddedFieldOutcome[];
 }
 
 /**
@@ -897,10 +914,16 @@ export async function runAdminImportUsers(
   // resolve, does NOT refuse the import: the users land exactly as they did
   // before this column existed, and each named position is reported refused
   // on its row with the reason's code (see the second pass). Not read on a
-  // dry run, which assigns nothing.
+  // dry run, which assigns nothing. [#42798] The added fields are saved under
+  // the same access, so a file that names one reads it as well.
+  const added = addedFieldsPass(engine, deps.logger);
+  let actorAccess: ImportActorAccess | undefined;
   let grant: { engine: IdentityImportEngine; context: Record<string, unknown> } | undefined;
   let grantBlocked: { code: 'NOT_IMPLEMENTED' | 'PERMISSION_DENIED'; message: string } | undefined;
-  if (!prepared.dryRun && positionsWanted.some((w) => Array.isArray(w))) {
+  if (
+    !prepared.dryRun
+    && (positionsWanted.some((w) => Array.isArray(w)) || added.wanted(validRows, prepared.nullValues))
+  ) {
     const seam = deps.createGrant;
     const context = seam ? await seam.resolveActorContext() : undefined;
     if (!seam) {
@@ -918,6 +941,7 @@ export async function runAdminImportUsers(
     } else {
       grant = { engine, context };
     }
+    actorAccess = grant ? { context: grant.context } : { code: grantBlocked!.code };
   }
 
   const protocol: ImportProtocolLike = {
@@ -1057,6 +1081,7 @@ export async function runAdminImportUsers(
         inviteTargets.set(id, { channel: plan.channel, email, ...(phone ? { phone } : {}) });
       }
       // `none`: nothing else to do — identity only.
+      added.keep(id, args.data);
       return { id };
     },
 
@@ -1076,6 +1101,7 @@ export async function runAdminImportUsers(
         }
         return id;
       }, (userId) => userId);
+      added.keep(id, args.data);
       return { id: args.id };
     },
   };
@@ -1373,6 +1399,9 @@ export async function runAdminImportUsers(
       }
     }
 
+    // ── Second pass — the fields an installed package adds (#42798) ──────
+    await added.save(results, actorAccess);
+
     // Run-level audit. Best-effort; NO password material.
     //
     // Corrected rationale (#4940): this used to read "better-auth writes
@@ -1420,6 +1449,8 @@ export async function runAdminImportUsers(
             manager: managerLinks,
             // [#33113] And the position assignments.
             positions: positionLinks,
+            // [#42798] And the package-added fields.
+            addedFields: added.counts,
             // [#34535] The organization a multi-org run joined its rows to.
             ...(join ? { organizationId: join.organizationId } : {}),
           }),
@@ -1485,6 +1516,12 @@ export async function runAdminImportUsers(
           // [#33113] Per named position; like `manager`, failures on rows that
           // landed are reported here and on the row, not folded into `errors`.
           positions: positionLinks,
+          // [#42798] Per added field, zeros on a dry run like the two above;
+          // and the columns that held a value nothing took.
+          addedFields: added.counts,
+          ignoredColumns: ignoredColumns({
+            rows: prepared.rows, results, addedFields: added.fields, matchBy, nullValues: prepared.nullValues,
+          }),
           mode,
           matchBy,
         },

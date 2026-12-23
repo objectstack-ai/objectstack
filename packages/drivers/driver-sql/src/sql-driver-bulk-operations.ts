@@ -39,6 +39,7 @@ import { primeFixedReadLeafKeyTypes } from './fixed-read-leaf-key-type.js';
 import { orValueRefusal, writeValueRefusal } from './sql-driver-value-refusal.js';
 import { assignInsertKey, insertKeySource, insertLearningKeys, insertsRowByRow } from './sql-driver-federated-key.js';
 import { textKeyFromNumber } from './text-key-number.js';
+import { assertExactKeys, primeKeyColumnTypes } from './sql-driver-federated-key-text.js';
 
 /**
  * The `SqlDriver` members the bodies of {@link BulkOperationsFacet} read — every one of
@@ -176,6 +177,8 @@ export class BulkOperationsFacet {
     });
     // [#43179] A numeric id on a text key is written as its text, on every dialect.
     await textKeyFromNumber(this, object, rows, options);
+    // [#43013] An external table's key text the database would round names another row.
+    await assertExactKeys(this, object, rows.map((row) => row?.id), options);
     this.auditMissingTenant(object, 'bulkCreate', options, rows);
     for (const row of rows) {
       if (row && typeof row === 'object') this.injectTenantOnInsert(object, row, options);
@@ -399,10 +402,12 @@ export class BulkOperationsFacet {
   }
 
   /** The body of `SqlDriver#bulkDelete`; the method's docblock there is its contract. */
-  static async bulkDelete(this: Pick<BulkOperationsHost, 'applyTenantScope' | 'auditMissingTenant' | 'getBuilder' | 'isOracle' | 'oracleUuidBinding' | 'primeOracleRawUuidColumns' | 'remoteColumn' | 'rotationShardsOf' | 'valueShapeFields'>, object: string, ids: Array<string | number>, options?: DriverOptions): Promise<void> {
+  static async bulkDelete(this: Pick<BulkOperationsHost, 'applyTenantScope' | 'auditMissingTenant' | 'getBuilder' | 'isOracle' | 'oracleUuidBinding' | 'primeOracleRawUuidColumns' | 'remoteColumn' | 'rotationShardsOf' | 'valueShapeFields' | 'physicalTableByObject'>, object: string, ids: Array<string | number>, options?: DriverOptions): Promise<void> {
     // [#31390] On Oracle a federated object's RAW(16) uuid columns are read from
     // the remote catalog before a comparand or a written value is bound.
     if (this.isOracle) await this.primeOracleRawUuidColumns(object);
+    // [#43013] An external table's key text the database would round names another row.
+    await assertExactKeys(this, object, ids, options);
     this.auditMissingTenant(object, 'bulkDelete', options);
     for (const target of this.rotationShardsOf(object) ?? [object]) {
       // The primary key's column: the `external.columnMap` remote column on a
@@ -421,6 +426,8 @@ export class BulkOperationsFacet {
     if (this.isMssql) await this.primeMssqlGuidColumns(object, query.where);
     // [ADR-0155 O2] PostgreSQL: the key type a fixed-read leaf's inner read is cast to.
     await primeFixedReadLeafKeyTypes(this, object, query.where, options);
+    // [#43013] The key columns' types, for a key text the database would round.
+    await primeKeyColumnTypes(this, object, query.where, options);
     // [#31390] On Oracle a federated object's RAW(16) uuid columns are read from
     // the remote catalog before a comparand or a written value is bound.
     if (this.isOracle) await this.primeOracleRawUuidColumns(object, query.where);
@@ -470,6 +477,8 @@ export class BulkOperationsFacet {
     if (this.isMssql) await this.primeMssqlGuidColumns(object, query.where);
     // [ADR-0155 O2] PostgreSQL: the key type a fixed-read leaf's inner read is cast to.
     await primeFixedReadLeafKeyTypes(this, object, query.where, options);
+    // [#43013] The key columns' types, for a key text the database would round.
+    await primeKeyColumnTypes(this, object, query.where, options);
     // [#31390] On Oracle a federated object's RAW(16) uuid columns are read from
     // the remote catalog before a comparand or a written value is bound.
     if (this.isOracle) await this.primeOracleRawUuidColumns(object, query.where);
@@ -520,6 +529,8 @@ export class BulkOperationsFacet {
     if (this.isMssql) await this.primeMssqlGuidColumns(object, query?.where);
     // [ADR-0155 O2] PostgreSQL: the key type a fixed-read leaf's inner read is cast to.
     await primeFixedReadLeafKeyTypes(this, object, query?.where, options);
+    // [#43013] The key columns' types, for a key text the database would round.
+    await primeKeyColumnTypes(this, object, query?.where, options);
     // [#31390] On Oracle a federated object's RAW(16) uuid columns are read from
     // the remote catalog before a comparand or a written value is bound.
     if (this.isOracle) await this.primeOracleRawUuidColumns(object, query?.where);
