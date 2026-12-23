@@ -6,8 +6,8 @@
  *
  * The maintainer's ruling of 2026-12-07: 「环境」 is the word of developers and
  * operators. An organization has exactly one system. This file walks every
- * string of the main pack and of the marketplace and organization namespaces,
- * in every language, so a text added later is held too.
+ * string of every language's complete pack, the marketplace and organization
+ * namespaces included, so a text added later is held too.
  *
  * `STAYS` is the whole list of texts that keep the noun, each with its reader.
  * A listed text that no longer carries the noun fails, so the list cannot hold
@@ -16,51 +16,23 @@
 import { describe, expect, it } from 'vitest';
 import { PLATFORM_LOCALE_TAGS } from '@objectstack/spec/system';
 import { builtInLocales } from '../locales';
-
-import enMarketplace from '../namespaces/marketplace/en.js';
-import zhHansMarketplace from '../namespaces/marketplace/zh-Hans.js';
-import zhHantMarketplace from '../namespaces/marketplace/zh-Hant.js';
-import jaMarketplace from '../namespaces/marketplace/ja.js';
-import koMarketplace from '../namespaces/marketplace/ko.js';
-import deMarketplace from '../namespaces/marketplace/de.js';
-import frMarketplace from '../namespaces/marketplace/fr.js';
-import esMarketplace from '../namespaces/marketplace/es.js';
-import ptBrMarketplace from '../namespaces/marketplace/pt-BR.js';
-import ruMarketplace from '../namespaces/marketplace/ru.js';
-import arMarketplace from '../namespaces/marketplace/ar.js';
-import enOrganization from '../namespaces/organization/en.js';
-import zhHansOrganization from '../namespaces/organization/zh-Hans.js';
-import zhHantOrganization from '../namespaces/organization/zh-Hant.js';
-import jaOrganization from '../namespaces/organization/ja.js';
-import koOrganization from '../namespaces/organization/ko.js';
-import deOrganization from '../namespaces/organization/de.js';
-import frOrganization from '../namespaces/organization/fr.js';
-import esOrganization from '../namespaces/organization/es.js';
-import ptBrOrganization from '../namespaces/organization/pt-BR.js';
-import ruOrganization from '../namespaces/organization/ru.js';
-import arOrganization from '../namespaces/organization/ar.js';
+import { DEVELOPER_NAMESPACE_GROUPS } from '../namespaces/developer';
+import { SETTINGS_PAGES_NAMESPACE_GROUPS } from '../namespaces/settings-pages';
 
 type Tag = keyof typeof builtInLocales;
 
-const PACKS: Record<Tag, readonly unknown[]> = {
-  en: [builtInLocales.en, enMarketplace, enOrganization],
-  'zh-Hans': [builtInLocales['zh-Hans'], zhHansMarketplace, zhHansOrganization],
-  'zh-Hant': [builtInLocales['zh-Hant'], zhHantMarketplace, zhHantOrganization],
-  ja: [builtInLocales.ja, jaMarketplace, jaOrganization],
-  ko: [builtInLocales.ko, koMarketplace, koOrganization],
-  de: [builtInLocales.de, deMarketplace, deOrganization],
-  fr: [builtInLocales.fr, frMarketplace, frOrganization],
-  es: [builtInLocales.es, esMarketplace, esOrganization],
-  'pt-BR': [builtInLocales['pt-BR'], ptBrMarketplace, ptBrOrganization],
-  ru: [builtInLocales.ru, ruMarketplace, ruOrganization],
-  ar: [builtInLocales.ar, arMarketplace, arOrganization],
-};
+/**
+ * Groups this file does not read. `namespaces/developer` is written for
+ * developers, whole pages of it; `namespaces/settings-pages` is Setup's
+ * connector, public form and linked account pages, not part of the card.
+ */
+const NOT_READ: readonly string[] = [...DEVELOPER_NAMESPACE_GROUPS, ...SETTINGS_PAGES_NAMESPACE_GROUPS];
 
 /** Per language: the noun, and the longer words that contain it and mean something else. */
 const ENVIRONMENT: Record<Tag, { noun: RegExp; otherWords?: RegExp }> = {
   en: { noun: /environment/iu },
   'zh-Hans': { noun: /环境/u },
-  'zh-Hant': { noun: /環境/u },
+  'zh-Hant': { noun: /環境/u, otherWords: /執行環境/gu }, // "runtime"
   ja: { noun: /環境/u },
   ko: { noun: /환경/u, otherWords: /환경설정/gu }, // "preferences"
   de: { noun: /umgebung/iu, otherWords: /laufzeitumgebung(en)?/giu }, // "runtime"
@@ -130,20 +102,24 @@ function strings(node: unknown, path = '', out: Array<[string, string]> = []): A
   return out;
 }
 
-const texts = (tag: Tag): Array<[string, string]> => PACKS[tag].flatMap((pack) => strings(pack));
+const texts = (tag: Tag): Array<[string, string]> =>
+  strings(builtInLocales[tag]).filter(([key]) => !NOT_READ.some((group) => key.startsWith(`${group}.`)));
 
 function saysEnvironment(tag: Tag, text: string): boolean {
   const { noun, otherWords } = ENVIRONMENT[tag];
   return noun.test(otherWords ? text.replace(otherWords, '') : text);
 }
 
-const TAGS = Object.keys(PACKS) as Tag[];
+const TAGS = Object.keys(builtInLocales) as Tag[];
 
 describe('a customer text says system, never environment (objectstack#44163)', () => {
-  it('reads every platform locale, all three packs', () => {
+  it('reads every platform locale, the marketplace and organization texts included', () => {
     expect([...TAGS].sort()).toEqual([...PLATFORM_LOCALE_TAGS].sort());
     for (const tag of TAGS) {
-      for (const pack of PACKS[tag]) expect(strings(pack).length, tag).toBeGreaterThan(50);
+      const keys = texts(tag).map(([key]) => key);
+      for (const key of ['workspace.createDescription', 'marketplace.install.dialogDescPicker', 'organization.settings.slugLockedNote']) {
+        expect(keys, tag).toContain(key);
+      }
     }
   });
 
@@ -172,6 +148,7 @@ describe('a customer text says system, never environment (objectstack#44163)', (
     expect(saysEnvironment('ko', '환경설정')).toBe(false);
     expect(saysEnvironment('de', 'Diese Laufzeitumgebung läuft in einer Umgebung.')).toBe(true);
     expect(saysEnvironment('ar', 'بيئة التشغيل')).toBe(false);
+    expect(saysEnvironment('zh-Hant', '本執行環境')).toBe(false);
   });
 });
 

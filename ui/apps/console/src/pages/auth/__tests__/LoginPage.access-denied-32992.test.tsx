@@ -36,7 +36,7 @@ import { LoginPage } from '../LoginPage';
 const CONTROL_PLANE = 'https://cloud.example.test';
 
 const ACCESS_DENIED_SENTENCE =
-  "The account you signed in with does not have access to this system. Sign in with an account that has access, or ask an administrator of this system's organization to add you as a member.";
+  "The account you signed in with does not have access to this environment. Sign in with an account that has access, or ask an administrator of this environment's organization to add you as a member.";
 const GENERIC =
   'Single sign-on could not be completed — the sign-in link expired or was already used. Please try again.';
 
@@ -137,9 +137,9 @@ describe('LoginPage — an access_denied return (objectstack#32992)', () => {
 });
 
 const NOT_MEMBER_SENTENCE =
-  "The account you signed in with is not a member of this system's organization. Sign in with an account that is, or ask an administrator of the organization to invite you.";
+  "The account you signed in with is not a member of this environment's organization. Sign in with an account that is, or ask an administrator of the organization to invite you.";
 const INVITATION_PENDING_SENTENCE =
-  "You have been invited to this system's organization, but the invitation has not been accepted yet. Accept the invitation from your email, then sign in again.";
+  "You have been invited to this environment's organization, but the invitation has not been accepted yet. Accept the invitation from your email, then sign in again.";
 
 /** An `access_denied` return carrying the host's reason (objectstack#34168). */
 function returnWith(reason: string, error = 'access_denied'): string {

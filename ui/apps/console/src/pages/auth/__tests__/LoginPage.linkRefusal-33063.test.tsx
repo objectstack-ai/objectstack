@@ -32,7 +32,7 @@ import { serveDeploymentWithOwner } from '../../../__tests__/helpers/ownerProbeD
 serveDeploymentWithOwner();
 
 const ACCESS_DENIED_SENTENCE =
-  "The account you signed in with does not have access to this system. Sign in with an account that has access, or ask an administrator of this system's organization to add you as a member.";
+  "The account you signed in with does not have access to this environment. Sign in with an account that has access, or ask an administrator of this environment's organization to add you as a member.";
 
 beforeEach(() => {
   sessionStorage.clear();
