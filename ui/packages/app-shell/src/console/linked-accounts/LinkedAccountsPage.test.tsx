@@ -41,6 +41,7 @@ vi.mock('@object-ui/auth', async (importOriginal) => ({
   useAuth: () => auth,
 }));
 
+import { LocalizationProvider } from '@object-ui/i18n';
 import { LinkedAccountsPage } from './LinkedAccountsPage';
 import { getAppComponent } from '../../services/componentRegistry';
 // The registry check loads every built-in page, which reaches the metadata
@@ -119,6 +120,37 @@ describe('the list', () => {
     auth.getAuthConfig.mockResolvedValue(CONFIG);
     renderAt(PAGE);
     expect(await screen.findByTestId('linked-accounts-load-failed')).toBeInTheDocument();
+  });
+});
+
+// The browser is in UTC, the zone the suite runs in; the workspace is in Shanghai.
+describe('the day a method was linked (objectstack#43356)', () => {
+  const page = (locale: string, timezone?: string) => (
+    <LocalizationProvider value={{ locale, timezone }}>
+      <MemoryRouter initialEntries={[PAGE]}>
+        <LinkedAccountsPage />
+      </MemoryRouter>
+    </LocalizationProvider>
+  );
+
+  it('is in the workspace’s zone and drawn again when the zone arrives', async () => {
+    serve([PASSWORD, { ...GITHUB, createdAt: '2026-12-31T21:04:05.000Z' }]);
+    const view = render(page('en-US'));
+    expect(await screen.findByTestId('linked-accounts-linked-github')).toHaveTextContent('Dec 31, 2026');
+    view.rerender(page('en-US', 'Asia/Shanghai'));
+    expect(screen.getByTestId('linked-accounts-linked-github')).toHaveTextContent('Jan 1, 2027');
+  });
+
+  it('is written in the display locale, not the UI language', async () => {
+    serve([PASSWORD, GITHUB]);
+    render(page('de-DE'));
+    expect(await screen.findByTestId('linked-accounts-linked-github')).toHaveTextContent('3. Nov. 2026');
+  });
+
+  it('is left out when the stored value is not a time', async () => {
+    serve([PASSWORD, { ...GITHUB, createdAt: 'soon' }]);
+    render(page('en-US'));
+    expect(await screen.findByTestId('linked-accounts-linked-github')).toHaveTextContent('«linkedAccounts.linked»');
   });
 });
 
