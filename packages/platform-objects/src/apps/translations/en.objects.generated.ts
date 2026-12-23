@@ -4888,6 +4888,100 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       }
     }
   },
+  sys_lifecycle_state: {
+    label: "Lifecycle State",
+    pluralLabel: "Lifecycle States",
+    description: "Lifecycle sweeper clock state: when the scheduled retention sweep last completed on this datastore. One row per clock.",
+    fields: {
+      id: {
+        label: "Clock ID",
+        help: "Well-known clock id. `lifecycle` is the ObjectQL lifecycle sweep. One row per clock."
+      },
+      last_swept_at: {
+        label: "Last Swept At",
+        help: "When the sweep last completed with no policy error on this datastore. On a datastore the process created from empty it is the time the store was found empty, since no row there can be older."
+      },
+      created_at: {
+        label: "Created At"
+      },
+      updated_at: {
+        label: "Updated At"
+      }
+    }
+  },
+  sys_recycle_bin: {
+    label: "Recycle Bin Entry",
+    pluralLabel: "Recycle Bin",
+    description: "One entry per delete operation: the rows a delete removed, kept until their purge deadline so they can be restored under their original ids.",
+    fields: {
+      id: {
+        label: "ID",
+        help: "Entry id. One entry per delete operation."
+      },
+      object_name: {
+        label: "Object",
+        help: "The object the delete operation targeted: the master of the cascade set."
+      },
+      record_id: {
+        label: "Record ID",
+        help: "The id of the record the delete operation targeted, restored unchanged."
+      },
+      record_count: {
+        label: "Rows",
+        help: "How many rows the snapshot holds: the master and its cascaded details."
+      },
+      snapshot: {
+        label: "Snapshot",
+        help: "The cascade set as it stood at delete time, the master first, then its details in cascade order, plus the set_null references the delete cleared. Secret-channel refs are left out."
+      },
+      deleted_by: {
+        label: "Deleted By",
+        help: "The principal who deleted the rows. A person restores the entries they deleted."
+      },
+      deleted_at: {
+        label: "Deleted At",
+        help: "When the delete operation started, before its cascade walk: the instant its capture opened, not the instant the entry was written."
+      },
+      retention_days: {
+        label: "Retention (days)",
+        help: "The days the retention resolver answered at delete time, else the configured default: a positive whole number."
+      },
+      purge_after: {
+        label: "Purge After",
+        help: "The purge deadline, stamped at delete time as deleted_at plus retention_days. No entry is purged before it."
+      },
+      organization_id: {
+        label: "Organization",
+        help: "The organization whose record the entry holds. Deleting the organization deletes its entries."
+      }
+    }
+  },
+  sys_seed_landed_key: {
+    label: "Seed Landed Key",
+    pluralLabel: "Seed Landed Keys",
+    description: "Which declared seed rows have landed in this organization, one row per seed key: a seed replay does not insert a recorded key again once its row is gone.",
+    fields: {
+      id: {
+        label: "ID"
+      },
+      object_name: {
+        label: "Object",
+        help: "The seeded object the key belongs to."
+      },
+      seed_key: {
+        label: "Seed Key",
+        help: "The seed row's natural key: its dataset's externalId field names with the values the row was matched by, JSON-encoded (`[[\"name\",\"Acme\"]]`)."
+      },
+      organization_id: {
+        label: "Organization",
+        help: "The organization the seed row landed in. Deleting the organization deletes its rows."
+      },
+      created_at: {
+        label: "Landed At",
+        help: "When the seed loader first recorded the key in this organization."
+      }
+    }
+  },
   sys_exchange_rate: {
     label: "Exchange Rate",
     pluralLabel: "Exchange Rates",
