@@ -415,6 +415,7 @@ const ar = {
       remove: 'إزالة {{name}}',
       exceedsMaxSize: '"{{name}}" يتجاوز الحجم الأقصى ({{max}} ميغابايت)',
       typeNotAccepted: '"{{name}}" ليس نوع ملف مقبولًا ({{accept}})',
+      acceptImages: 'صور',
       uploadFailed: 'فشل رفع "{{name}}": {{error}}',
       uploadIncomplete: 'لم يكتمل رفع "{{name}}": لم يتم إرجاع معرّف الملف، ولم يُحفظ شيء',
       restricted: 'ملف مقيد',
@@ -3331,7 +3332,8 @@ const ar = {
     objectView: {
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {
-        inviteLine: "تُدار من السحابة: ادعُ الأشخاص من مؤسستك السحابية. المستخدمون المميَّزون بـ «غير مخوّل» لديهم وصول أساسي فقط؛ امنحهم مجموعة أذونات أو منصبًا.",
+        inviteLine: "تُدار من السحابة: أضف الأشخاص هنا في هذه الصفحة. المستخدمون المميَّزون بـ «غير مخوّل» لديهم وصول أساسي فقط؛ امنحهم مجموعة أذونات أو منصبًا.",
+        inviteLineNoAdd: "تُدار من السحابة: يضيف مسؤول المنصة الأشخاص في هذه الصفحة. المستخدمون المميَّزون بـ «غير مخوّل» لديهم وصول أساسي فقط؛ امنحهم مجموعة أذونات أو منصبًا.",
         unauthorized: "غير مخوّل",
         unauthorizedHint: "لا يملك أي مجموعة أذونات تتجاوز الأساس الذي يملكه كل عضو مسجّل الدخول. امنحه مجموعة أذونات أو منصباً.",
         // objectstack#41302 — the roster state the hosting cloud reports for a row.
@@ -3733,6 +3735,7 @@ const ar = {
       forcedPasswordChangeDescription: "عيّن لك أحد المسؤولين كلمة مرور مؤقتة. اختر كلمة مرور جديدة خاصة بك للمتابعة.",
       forcedPasswordChangeNewPasswordLabel: "كلمة المرور الجديدة",
       forcedPasswordChangeConfirmPasswordLabel: "تأكيد كلمة المرور الجديدة",
+      forcedPasswordChangeSignOutOthersLabel: "تسجيل الخروج من الأجهزة الأخرى",
       forcedPasswordChangeRuleText: "استخدم {min} أحرف على الأقل.",
       forcedPasswordChangeSubmitButton: "تغيير كلمة المرور والمتابعة",
       forcedPasswordChangeSubmittingButton: "جارٍ التحديث…",
@@ -3780,6 +3783,9 @@ const ar = {
       atLeast: "استخدم {{min}} أحرف على الأقل.",
       tooShort: "كلمة المرور هذه قصيرة جدًا. استخدم {{min}} أحرف على الأقل.",
       tooLong: "كلمة المرور هذه طويلة جدًا. استخدم {{max}} حرفًا كحد أقصى.",
+    },
+    passwordChange: {
+      signOutOthers: "تسجيل الخروج من الأجهزة الأخرى",
     },
     register: {
       title: "إنشاء حساب",

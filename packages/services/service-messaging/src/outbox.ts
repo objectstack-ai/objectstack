@@ -10,6 +10,7 @@
  * Mirrors the proven `plugin-webhooks` outbox.
  */
 
+import type { RecordChangeChain } from '@objectstack/core';
 import type { NotificationTextKeys } from './notification-text.js';
 
 export type DeliveryStatus =
@@ -69,6 +70,13 @@ export interface NotificationDeliveryRecord {
      * into one rendered message at window time.
      */
     digestKey?: string;
+    /**
+     * The record-change chain the row was enqueued in (`@objectstack/core`),
+     * absent outside every chain. The store reads it from the scope `enqueue()`
+     * runs in; the dispatcher handles the row inside it. A store that does not
+     * keep it starts a new chain at each delivery.
+     */
+    recordChangeChain?: RecordChangeChain;
 }
 
 /**

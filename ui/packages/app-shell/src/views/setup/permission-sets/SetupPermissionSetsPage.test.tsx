@@ -707,6 +707,47 @@ describe('[#42658] an own set offers only the record scopes the deployment enfor
   });
 });
 
+describe('deleting a set people are given directly', () => {
+  const HELD = Object.assign(new Error('仍有分配'), { status: 409, code: 'RESOURCE_CONFLICT' });
+  const rows = { find: vi.fn(async () => [{ id: 'g1', permission_set: 'direct_too', user_id: 'u1' }]), delete: vi.fn(async () => ({})) };
+  const direct = { ...SETS[0], name: 'direct_too', label: '直接授予', _directHolderCount: 1 };
+
+  async function refusedDelete(set: ServedPermissionSetUsage, positions: ServedPosition[]) {
+    rows.delete.mockClear();
+    data = served({ sets: [set], positions, positionsByName: new Map(positions.map((p) => [p.name, p])) });
+    writes.deleteSet.mockResolvedValue({ kind: 'refused', error: HELD } as never);
+    render(
+      <AdapterCtx.Provider value={rows as never}>
+        <MemoryRouter initialEntries={[`${BASE}/direct_too`]}>
+          <Routes>
+            <Route path={`${BASE}/*`} element={<SetupPermissionSetsPage />} />
+          </Routes>
+        </MemoryRouter>
+      </AdapterCtx.Provider>,
+    );
+    fireEvent.keyDown(screen.getByTestId('permission-set-more'), { key: 'Enter' });
+    fireEvent.click(await screen.findByTestId('permission-set-delete'));
+    fireEvent.click(await screen.findByTestId('position-confirm-ok'));
+    expect(await screen.findByTestId('position-confirm-error')).toHaveTextContent('仍有分配');
+    return screen.getByTestId('position-confirm-ok');
+  }
+
+  it.each<[string, ServedPermissionSetUsage, ServedPosition[]]>([
+    ['a position hands out', { ...direct, _usedByPositions: ['region_mgr'] }, POSITIONS],
+    ['a switched-off position names', { ...direct, _usedByPositions: [] }, [{ name: 'off', active: false, permissionSets: ['direct_too'] }]],
+    ['a position was given by the customer', { ...direct, _usedByPositions: [] },
+      [{ name: 'off', active: false, _adjustment: { status: 'adjusted', addedSets: [{ name: 'direct_too' }] } }]],
+    ['is served with no usage', { ...direct, _usedByPositions: undefined }, POSITIONS],
+  ])('a set %s offers no removal: the refusal stands alone and nobody loses it', async (_title, set, positions) => {
+    expect(await refusedDelete(set, positions)).toHaveTextContent(ZH['delete.confirm']);
+    expect(rows.delete).not.toHaveBeenCalled();
+  });
+
+  it('a set only people hold offers the removal', async () => {
+    expect(await refusedDelete({ ...direct, _usedByPositions: [] }, POSITIONS)).toHaveTextContent('移除这 1 条并删除');
+  });
+});
+
 describe('[#42617] the set page says its cells in the served catalog\'s words', () => {
   let tables: ServedVocabulary;
   beforeAll(async () => {
@@ -814,7 +855,7 @@ describe('[#42386] the delete confirmation', () => {
 
   it('en: a space between the sentences', async () => {
     expect(await confirmText('en')).toContain(
-      'It is used by “华东区域经理”, 3 people in all. After deleting they lose these permissions at once. This cannot be undone.',
+      'It is used by “华东区域经理”. Take it out of them first; it cannot be deleted while a position uses it. This cannot be undone.',
     );
     cleanup();
     expect(await confirmText('en', { _usedByPositions: [], _holderCount: 0 })).toContain(
@@ -823,13 +864,13 @@ describe('[#42386] the delete confirmation', () => {
   });
 
   it('en: one position and one person read in the singular', async () => {
-    expect(await confirmText('en', { _holderCount: 1 })).toContain('It is used by “华东区域经理”, 1 person in all.');
+    expect(await confirmText('en', { _holderCount: 1 })).toContain('It is used by “华东区域经理”. Take it out of them first;');
     expect(screen.getByTestId('permission-set-page-intro')).toHaveTextContent('Used by 1 position, 1 person');
   });
 
   it('zh-CN: reads as before, nothing between the sentences', async () => {
     expect(await confirmText('zh-CN')).toContain(
-      '正在被 「华东区域经理」 使用，共 3 人。删除后他们立即失去这些权限。删除后无法恢复。',
+      '正在被「华东区域经理」使用，要先从这些岗位中移出，才能删除。删除后无法恢复。',
     );
   });
 

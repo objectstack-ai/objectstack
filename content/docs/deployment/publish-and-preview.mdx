@@ -99,8 +99,9 @@ They are not exclusive, and the combination is well-defined:
   written. `details.heldElsewhere` names each package and its holder's `kind`
   (with the install's id or the file's name where there is one), and the
   message gives the remedy for each. A runtime where two installs already hold
-  one package (possible before this rule) can upgrade neither with a version
-  that still delivers it; the refusal names the way out.
+  one package (possible before this rule, and still reachable by two installs
+  running at the same time) can upgrade neither with a version that still
+  delivers it; the refusal names the way out.
 - **A collision is the second refusal, not the first.** Before it looks for a
   collision, the install parses `manifest.id` exactly as the package manifest
   declares it: reverse-domain notation, lowercase dot-separated segments

@@ -1068,6 +1068,10 @@ export class ProtocolSaveFacet {
                 unbound: active.unbound || draftAddress.drafts.unbound,
             });
             if (holderRefusal) throw holderRefusal;
+            // [#42826] …and, of every type, a draft that would still land in
+            // a disabled package ({@link disabledDraftAddressRefusal}).
+            const disabledRefusal = disabledDraftAddressRefusal(host, 'save', request.type, request.name, draftAddress.into);
+            if (disabledRefusal) throw disabledRefusal;
         }
 
         // [#26921] THE NAMED-BASE RULE for the binding a save naming no
@@ -4095,6 +4099,57 @@ export function packagelessHolderRefusal(
     return address.unbound || address.customized === true
         ? disabledHoldersCustomizationRefusal(verb, shownType, name)
         : disabledHoldersOnlyRefusal(verb, shownType, name);
+}
+
+/**
+ * [#42826, ADR-0150 D3] The refusal of a draft save or draft discard naming
+ * no package whose draft address is a DISABLED package's
+ * ({@link packagelessDraftAddress}): the reads withhold that package's draft,
+ * so the write would land on a draft nobody naming no package can see.
+ * `packageId` is the package the save writes under, or the binding of the
+ * draft the discard removes; `undefined` for any other address.
+ *
+ * Asked of EVERY type, after {@link packagelessHolderRefusal}, wherever that
+ * one answered `undefined`:
+ *  - a type the registry does not read by package (`view`, `action`,
+ *    `position`, `translation`, `doc` and others), which it never judges;
+ *  - a type it does read by package (`app`, `skill`, `dashboard` and others),
+ *    where the registry holds the environment's own item beside the disabled
+ *    package's published row, or an enabled package's item with no stored
+ *    row: that one finds a holder to serve, but the draft address is still
+ *    the disabled package's. (Beside an enabled holder the discard acts at
+ *    that holder's address and never asks this, `soleEnabledRowHolder`; an
+ *    item a managed package ships is refused earlier, `NOT_OVERRIDABLE`.)
+ *
+ * A package-unbound draft beside the disabled package's published row is
+ * served by the draft read, but the save adopts it into that package, so the
+ * save is refused by where the draft would be stored, and says so. A `package`
+ * item is exempt, as the reads never hide one (`withheldByDisable`).
+ *
+ * The same family (`409 RESOURCE_CONFLICT`, the `?package=` remedy), and like
+ * it names no disabled package. FROM (`main` a9696c4d): wherever this now
+ * answers, the save wrote the disabled package's draft and the discard
+ * removed it.
+ */
+export function disabledDraftAddressRefusal(
+    host: Pick<ProtocolHost, 'engine'>,
+    verb: 'save' | 'delete',
+    shownType: string,
+    name: string,
+    packageId: string | null,
+): (Error & { code: 'RESOURCE_CONFLICT'; status: 409 }) | undefined {
+    const registry = host.engine?.registry as HolderRegistry | undefined;
+    if (packageId === null || pluralToSingular(shownType) === 'package' || registry?.isPackageDisabled?.(packageId) !== true) return undefined;
+    const outcome = verb === 'save'
+        ? `Nothing was written. A save naming no package would store the draft of ${shownType} '${name}' in a disabled package, where no read shows it until that package is enabled.`
+        : `Nothing was deleted. The draft of ${shownType} '${name}' that a delete naming no package reaches belongs to a disabled package, and no read shows it until that package is enabled.`;
+    const err = new Error(
+        `Name the package this ${verb} is for, then send it again: on the REST door add ?package= with the package id, `
+        + `in process pass packageId. ${outcome}`,
+    ) as Error & { code: 'RESOURCE_CONFLICT'; status: 409 };
+    err.code = 'RESOURCE_CONFLICT';
+    err.status = 409;
+    return err;
 }
 
 /**

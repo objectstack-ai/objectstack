@@ -1,10 +1,12 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { randomUUID } from 'node:crypto';
+import { currentRecordChangeChain, readRecordChangeChain, type RecordChangeChain } from '@objectstack/core';
 import type { IDataEngine } from '@objectstack/spec/contracts';
 import type { EngineUpdateOptions } from '@objectstack/spec/data';
 import { hashPartition } from './backoff.js';
 import { toEpochMs } from './audit-timestamp.js';
+import { claimPerRecordChangeChain, type ChainedCandidate } from './delivery-record-change-chain.js';
 import {
     DISPATCHER_SYSTEM_CONTEXT,
     OUTBOX_SYSTEM_CONTEXT,
@@ -98,6 +100,8 @@ interface DeliveryRow {
     response_code?: number | null;
     response_body?: string | null;
     error?: string | null;
+    /** The chain the row was enqueued or redelivered in; a json column, so an object or its text per driver. */
+    record_change_chain?: RecordChangeChain | string | null;
     // Builtin audit columns (native TIMESTAMP on Postgres/MySQL): WRITTEN as
     // `Date`s. Read-back form is dialect-dependent; `toRecord` normalises via
     // `toEpochMs`.
@@ -224,6 +228,7 @@ export class SqlHttpOutbox implements IHttpOutbox {
             status: terminal.status,
             attempts: 0,
             error: terminal.error,
+            record_change_chain: currentRecordChangeChain() ?? null,
             created_at: now,
             updated_at: now,
         };
@@ -302,7 +307,7 @@ export class SqlHttpOutbox implements IHttpOutbox {
                 ...partitionFilter,
                 $or: [{ next_retry_at: null }, { next_retry_at: { $lte: now } }],
             },
-            fields: ['id'],
+            fields: ['id', 'record_change_chain'],
             limit: opts.limit,
         }, { context: DISPATCHER_SYSTEM_CONTEXT });
         if (candidates.length === 0) return [];
@@ -310,13 +315,13 @@ export class SqlHttpOutbox implements IHttpOutbox {
         const ids = (candidates as Array<{ id: string }>).map((c) => c.id);
 
         // 3. Atomic claim. WHERE status='pending' rejects rows another worker took.
-        await this.engine.update(
+        await claimPerRecordChangeChain(candidates as ChainedCandidate[], (chained) => this.engine.update(
             this.objectName,
             { status: 'in_flight', claimed_by: opts.nodeId, claimed_at: now },
             // Environment-wide by design: the dispatcher drains every
             // organization's queue. Warrant in `outbox-dispatcher-scope.ts`.
-            { ...dispatcherSweepOptions({ id: { $in: ids }, status: 'pending' }), context: DISPATCHER_SYSTEM_CONTEXT },
-        );
+            { ...dispatcherSweepOptions({ id: { $in: chained }, status: 'pending' }), context: DISPATCHER_SYSTEM_CONTEXT },
+        ));
 
         // 4. Read back the rows we actually own. `claimed_at` is deliberately
         //    not in this WHERE — the same reading as
@@ -642,6 +647,8 @@ export class SqlHttpOutbox implements IHttpOutbox {
                 response_code: null,
                 response_body: null,
                 error: null,
+                // The new attempt belongs to whoever asked for it: none for a person.
+                record_change_chain: currentRecordChangeChain() ?? null,
             },
             resetOptions,
         );
@@ -689,6 +696,7 @@ export class SqlHttpOutbox implements IHttpOutbox {
             responseCode: r.response_code ?? undefined,
             responseBody: r.response_body ?? undefined,
             error: r.error ?? undefined,
+            recordChangeChain: readRecordChangeChain(r.record_change_chain),
             createdAt: toEpochMs(r.created_at),
             updatedAt: toEpochMs(r.updated_at),
         };
