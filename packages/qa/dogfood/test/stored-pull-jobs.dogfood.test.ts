@@ -60,7 +60,7 @@ let origin = '';
 const app = (more: Record<string, unknown> = {}) => defineStack({
   manifest: { id: HOST, namespace: 'syncjobs', version: '0.0.0', type: 'app', name: 'Stored pull jobs fixture' },
   objects: [{
-    name: 'syncjobs_order', label: 'Order', sharingModel: 'public_read_write',
+    name: 'syncjobs_order', label: 'Order', sharingModel: 'public_read_write', managedBy: 'synced',
     fields: { external_id: { type: 'text', label: 'External id' } },
   }],
   connectors: [{ name: 'syncjobs_api', label: 'Orders API', type: 'api', provider: 'rest', providerConfig: { baseUrl: origin } }],
@@ -254,8 +254,6 @@ describe('a pull job saved through the metadata API', () => {
     stack = undefined;
 
     await boot({ databaseFile }, {
-      // A packaged pull target is a pulled copy (ADR-0153 D4).
-      objects: [{ name: 'syncjobs_order', label: 'Order', sharingModel: 'public_read_write', managedBy: 'synced', fields: { external_id: { type: 'text', label: 'External id' } } }],
       mappings: [mapping],
       jobs: [{ name: shipped, label: 'Packaged', schedule: { type: 'interval', intervalMs: HOUR }, pull: { mapping: MAPPING } }],
     });
