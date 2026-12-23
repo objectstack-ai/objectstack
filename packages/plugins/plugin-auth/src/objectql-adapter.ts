@@ -28,6 +28,7 @@ import {
 import { applyStandardSamlClaimsOnRead } from './sso-saml-standard-claims.js';
 import { samlAccountKeyOnCreate, samlAccountKeyWhere } from './sso-saml-account-key.js';
 import {
+  idChunks,
   reattachInternalFieldsOnRead,
   type InternalFieldResolvingEngine,
 } from './internal-field-readback.js';
@@ -1292,7 +1293,7 @@ export function createObjectQLAdapterFactory(
         const filter = convertWhere(model, bridged ? remapWhere(where) : where);
 
         // Sequential updates: ObjectQL requires an ID per update
-        const records = await dataEngine.find(objectName, { where: filter });
+        const records = await findEveryNamed(dataEngine, objectName, filter);
         const normalised = normaliseIdentifierWrite(model, update);
         const patch = bridged ? remapKeys(normalised, camelToSnake) : normalised;
         // [#8009] Write door #3. Same column, same rule — a bulk edit must not
@@ -1554,6 +1555,21 @@ const WHOLE_SET_MODELS: ReadonlySet<string> = new Set([
   'oauthRefreshToken',
   'oauthClient',
 ]);
+
+/**
+ * Every row `filter` selects. A filter naming its rows by a long list of ids is
+ * read a chunk of them at a time (`idChunks`): when a session ends,
+ * `@better-auth/oauth-provider` names every token issued in it in one list.
+ */
+async function findEveryNamed(engine: IDataEngine, objectName: string, filter: Record<string, any>): Promise<any[]> {
+  const chunks = Array.isArray(filter.id?.$in) ? idChunks([...new Set(filter.id.$in)]) : [];
+  if (chunks.length < 2) return engine.find(objectName, { where: filter });
+  const records: any[] = [];
+  for (const ids of chunks) {
+    for (const record of await engine.find(objectName, { where: { ...filter, id: { $in: ids } } })) records.push(record);
+  }
+  return records;
+}
 
 /** A limit no set of rows reaches: the largest 32-bit signed integer, which every driver takes as a limit. */
 const WHOLE_SET_LIMIT = 2_147_483_647;

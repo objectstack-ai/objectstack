@@ -121,6 +121,15 @@ describe('#7823 reattachInternalFieldsOnRead — sys_session.token', () => {
     expect('token' in rows[1]).toBe(false);
   });
 
+  it('a large set is read a bounded number of ids at a time, and every row gets its own value back', async () => {
+    const ids = Array.from({ length: 1_201 }, (_, i) => `s${i}`);
+    const resolveInternalField = resolver(Object.fromEntries(ids.map((id) => [id, { token: `tok-${id}` }])));
+    const rows: any[] = ids.map((id) => ({ id }));
+    await reattachInternalFieldsOnRead({ resolveInternalField }, 'sys_session', rows);
+    expect(rows.map((r) => r.token)).toEqual(ids.map((id) => `tok-${id}`));
+    expect(resolveInternalField.mock.calls.map(([, asked]) => asked.length)).toEqual([500, 500, 201]);
+  });
+
   it('non-record members and id-less rows are skipped, not judged', async () => {
     const resolveInternalField = resolver({ s1: { token: 'tok-1' } });
     const rows: any[] = [{ id: 's1' }, null, 'noise', { user_id: 'u1' }];

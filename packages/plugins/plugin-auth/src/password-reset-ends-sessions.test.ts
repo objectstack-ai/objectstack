@@ -46,10 +46,12 @@
 // Pays the first load of the egress module at collection, not inside a clocked test.
 import '@objectstack/core/egress';
 import { describe, it, expect, afterAll, afterEach, beforeEach, vi } from 'vitest';
+import { Hono } from 'hono';
 import { ObjectQL } from '@objectstack/objectql';
 import { PENDING_SSO_MESSAGES, PENDING_SSO_SOURCE } from './pending-sso-marker';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { AuthManager } from './auth-manager.js';
+import { AuthPlugin } from './auth-plugin.js';
 import { runAdminSetUserPassword, type AdminUserEndpointDeps } from './admin-user-endpoints.js';
 import { authIdentityObjects } from './manifest.js';
 import { REVOKE_SESSIONS_ON_PASSWORD_RESET_RETIRED } from '@objectstack/spec/system';
@@ -1265,6 +1267,33 @@ describe("a door that ends an account's sessions ends every one, however many ro
     return cookieFrom(signedIn);
   }
 
+  /**
+   * `POST` through the routes the plugin mounts, as a served deployment answers:
+   * some of an administrator's doors are the platform's own there, mounted ahead
+   * of better-auth's.
+   */
+  async function postMounted(s: Seeded, path: string, body: unknown, cookie: string): Promise<Response> {
+    const app = new Hono();
+    const ctx = {
+      registerService: vi.fn(),
+      getService: vi.fn((name: string) => (name === 'manifest' ? { register: vi.fn() } : undefined)),
+      getServices: vi.fn(() => new Map()),
+      hook: vi.fn(),
+      trigger: vi.fn(),
+      logger: { info: vi.fn(), error: vi.fn(), warn: vi.fn(), debug: vi.fn() },
+      getKernel: vi.fn(),
+    } as any;
+    const plugin = new AuthPlugin({ secret: SECRET });
+    await plugin.init(ctx);
+    (plugin as any).authManager = s.manager;
+    (plugin as any).registerAuthRoutes({ getRawApp: () => app, getPort: () => 0 }, ctx);
+    return app.request(`${AUTH}${path}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: BASE, cookie },
+      body: JSON.stringify(body),
+    });
+  }
+
   const DOORS: Array<{ door: string; run: (s: Seeded) => Promise<Response>; keepsTheCaller?: boolean }> = [
     { door: '/revoke-other-sessions', keepsTheCaller: true, run: (s) => post(s.manager, '/revoke-other-sessions', {}, { cookie: s.earlier }) },
     { door: '/revoke-sessions', run: (s) => post(s.manager, '/revoke-sessions', {}, { cookie: s.earlier }) },
@@ -1282,7 +1311,7 @@ describe("a door that ends an account's sessions ends every one, however many ro
     },
     {
       door: '/admin/ban-user',
-      run: async (s) => post(s.manager, '/admin/ban-user', { userId: s.userId }, { cookie: await administrator(s) }),
+      run: async (s) => postMounted(s, '/admin/ban-user', { userId: s.userId }, await administrator(s)),
     },
   ];
 
@@ -1325,6 +1354,27 @@ describe("a door that ends an account's sessions ends every one, however many ro
     expect(await s.rows('sys_oauth_access_token')).toHaveLength(MANY);
     expect(await unrevokedTokens(s)).toEqual([]);
     expect(told).toEqual([LOGOUT]);
+  }, 60_000);
+
+  it('an administrator ending one session by its id takes its tokens and tells its applications, and no other session', async () => {
+    const told = toldApplications();
+    const s = await seeded(0, 2, 1);
+    const res = await postMounted(s, '/sys-session/revoke', { sessionId: 'ses_held_0001' }, await administrator(s));
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect(await stillHeld(s)).toEqual(['ses_held_0000']);
+    const row = (await s.rows('sys_session')).find((r) => r.id === 'ses_held_0001');
+    expect(row?.revoke_reason).toBe('admin');
+    expect(await unrevokedTokens(s)).toEqual(['at_ses_held_0000_0000']);
+    expect(told).toEqual([LOGOUT]);
+  }, 60_000);
+
+  it('the concurrent-session limit counts every session in force, however many ended ones the account holds', async () => {
+    const s = await seeded(250, 5, 1);
+    (s.manager as any).config.maxConcurrentSessions = 1;
+    const res = await post(s.manager, '/sign-in/email', { email: EMAIL, password: FIRST });
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect(await stillHeld(s)).toEqual([]);
+    expect((await getSession(s.manager, cookieFrom(res))).status).toBe(200);
   }, 60_000);
 
   it('the list of sessions in force names every one of them', async () => {

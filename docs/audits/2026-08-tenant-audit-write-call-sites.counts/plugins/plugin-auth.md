@@ -14,24 +14,24 @@ a row or a number here — fix the code, or the census, and regenerate.
 
 | Measure | Value |
 |---|---:|
-| Write call sites | 125 |
+| Write call sites | 124 |
 | Object name statically decidable | 73 |
-| Object name chosen at run time | 52 |
+| Object name chosen at run time | 51 |
 | Object name spelled inline | 50 |
 | Object name spelled through a `const` | 23 |
 | Object name is an `object: string` parameter | 4 |
-| Object name is some other run-time expression | 48 |
+| Object name is some other run-time expression | 47 |
 | Against a tenancy-enabled object | 71 |
 | Against an object declaring tenancy off | 2 |
-| Threading a tenant context | 79 |
+| Threading a tenant context | 78 |
 | Provably carrying none (options read, no context key) | 17 |
 | …and decidably tenancy-enabled | 3 |
 | Options argument unreadable | 29 |
 | …and decidably tenancy-enabled | 16 |
-| Threading a decidably elevated (`isSystem`) context | 54 |
+| Threading a decidably elevated (`isSystem`) context | 53 |
 | Threading a decidably non-elevated context | 0 |
 | Threading a context of undecidable elevation | 54 |
-| Receiver carried a readable engine type | 93 |
+| Receiver carried a readable engine type | 92 |
 | Receiver erased, placed by the object NAME | 29 |
 | Receiver erased, placed by an `object: string` PARAMETER | 2 |
 | Receiver erased, placed by an `UNTYPED_RECEIVERS` row | 1 |
@@ -141,6 +141,5 @@ a row or a number here — fix the code, or the census, and regenerate.
 | `packages/plugins/plugin-auth/src/sso-provider-lifecycle.ts` | `delete` | `sys_user_permission_set` | enabled | elevated | 1 |
 | `packages/plugins/plugin-auth/src/sso-session-provider.ts` | `update` | `sys_device_code` | enabled | elevated | 1 |
 | `packages/plugins/plugin-auth/src/sso-session-provider.ts` | `update` | `sys_session` | enabled | elevated | 2 |
-| `packages/plugins/plugin-auth/src/sys-session-revoke.ts` | `update` | `SystemObjectName.SESSION` | undecidable | elevated | 1 |
 | `packages/plugins/plugin-auth/src/user-ban-write.ts` | `update` | `sys_user` | enabled | context, elevation undecidable | 1 |
 | `packages/plugins/plugin-auth/src/user-session-admission.ts` | `update` | `sys_user` | enabled | elevated | 2 |

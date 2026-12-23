@@ -210,9 +210,8 @@ import { SystemObjectName } from '@objectstack/spec/system';
  * devices" would not be a vague audit record, it would be a **wrong** one — it
  * names an actor class that took no action, which is worse for an auditor than
  * no record at all. `admin` therefore means exactly the two `/admin/*` routes
- * — plus the administrator lane of `sys-session-revoke.ts`, which writes this
- * ledger's `admin` value itself — and `user_revoked` means the session's own
- * owner did it.
+ * — the administrator lane of `sys-session-revoke.ts` ends a session as the
+ * first of them — and `user_revoked` means the session's own owner did it.
  *
  * `password_reset` means a completed self-service password reset ended the
  * session: the reset door ends every session the account holds, whichever
