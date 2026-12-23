@@ -22,8 +22,9 @@
  * row's actions menu, and the figures keep about the room they had.
  */
 import * as React from 'react';
-import { cn } from '@object-ui/components';
-import { PercentCellRenderer, resolveFormulaValueType } from '@object-ui/fields';
+import { cn, isPlaceholderEmail } from '@object-ui/components';
+import { declaredNameField } from '@object-ui/core';
+import { coerceToSafeValue, FileCellRenderer, PercentCellRenderer, readFileValues, resolveFormulaValueType } from '@object-ui/fields';
 import { RelatedRecordActionsProvider, useRelatedRecordActions } from '@object-ui/react';
 import { resolveGridCellRendering } from './cellRendererResolution';
 
@@ -46,6 +47,32 @@ export function phoneCardHostTitleKey(
   if (typeof hostTitleField !== 'string' || hostTitleField === '') return undefined;
   if (shownColumns.has(hostTitleField) || objectFields?.[hostTitleField] !== undefined) return hostTitleField;
   return undefined;
+}
+
+/**
+ * The declared name field the card is titled by, or `undefined` when the
+ * object names its records by no field of their own.
+ *
+ * A pointer at `id` is the second case (objectstack#43428). An author may write
+ * it, and the server writes it onto an object whose only field fit to be a title
+ * is an `id` field of its own, so it reaches the grid looking declared, and an
+ * id tells a reader nothing. Such a card is titled by its first shown column.
+ * The rule is the card's alone: `declaredNameField` answers `id` for its other
+ * readers, the record page heading among them (ADR-0079).
+ */
+export function phoneCardNameFieldKey(objectSchema: unknown): string | undefined {
+  const declared: unknown = declaredNameField(objectSchema);
+  return typeof declared === 'string' && declared !== '' && declared !== 'id' ? declared : undefined;
+}
+
+/**
+ * The shown columns of a card with no name field, an `id` column moved to the
+ * end. A default list leads with the declared name field (`leadWithNameField`),
+ * so for a name field of `id` the first shown column IS the id; the card's
+ * title and its short body line take the columns that say something first.
+ */
+export function phoneCardIdColumnLast<C extends PhoneCardColumnLike>(columns: readonly C[]): C[] {
+  return [...columns.filter((c) => c.accessorKey !== 'id'), ...columns.filter((c) => c.accessorKey === 'id')];
 }
 
 /** Field types whose stored value is the id of another record. */
@@ -85,18 +112,55 @@ export function titleFieldDrawsWidgetFace(fieldDef: unknown): boolean {
   return resolveGridCellRendering(def as Parameters<typeof resolveGridCellRendering>[0]).rendererType === def.widget;
 }
 
+/** Cells that draw a stored text with links of their own: an address, or rich text, which may hold some. */
+const LINKED_TEXT_RENDERER_TYPES: ReadonlySet<string> = new Set([
+  'email', 'phone', 'url', 'markdown', 'html', 'richtext', 'notification-template-preview',
+]);
+
+/** Cells that open the file they draw, in a new tab, a preview or a lightbox. */
+const FILE_RENDERER_TYPES: ReadonlySet<string> = new Set(['file', 'video', 'audio', 'image', 'avatar', 'signature']);
+
+/**
+ * A first shown column's title where its cell carries a link or a button of
+ * its own (objectstack#43428), drawn without them: the title is the card's tap
+ * target, so a tap on it opens the record and never dials, mails or opens a
+ * file. An address or a rich text is its stored text, as it is when the field
+ * is the declared name field; a file is its name. `undefined` for every other
+ * field, which draws its cell.
+ */
+export function phoneCardUnlinkedTitle(fieldDef: unknown, value: unknown): React.ReactNode | undefined {
+  if (!fieldDef || typeof fieldDef !== 'object') return undefined;
+  const { rendererType } = resolveGridCellRendering(fieldDef as Parameters<typeof resolveGridCellRendering>[0]);
+  if (rendererType === null) return undefined;
+  if (FILE_RENDERER_TYPES.has(rendererType)) {
+    // Names alone, with no id or URL to open: the file cell then draws text.
+    const names = readFileValues(value, '').map(({ name }) => ({ name }));
+    return names.length > 0 ? <FileCellRenderer value={names} field={fieldDef as never} /> : '—';
+  }
+  if (!LINKED_TEXT_RENDERER_TYPES.has(rendererType)) return undefined;
+  const text = String(coerceToSafeValue(value) ?? '');
+  return text.trim() === '' || (rendererType === 'email' && isPlaceholderEmail(text)) ? '—' : text;
+}
+
 /**
  * The card title's field face, drawn with no link of its own: the card is the
  * title's tap target and opens the card's record, so a reference in the title
  * names its record as plain text (a host that cannot route to an object draws
  * the plain value, as the record-link cell's content does).
+ * `label` is the field label of a checkbox title, drawn before the control.
  */
-export function PhoneCardTitleFace({ children }: { children: React.ReactNode }) {
+export function PhoneCardTitleFace({ children, label }: { children: React.ReactNode; label?: string }) {
   const host = useRelatedRecordActions();
-  if (!host) return <>{children}</>;
+  const face = label === undefined ? children : (
+    <span className="flex min-w-0 items-center gap-1.5">
+      <PhoneCardBooleanLabel>{label}</PhoneCardBooleanLabel>
+      {children}
+    </span>
+  );
+  if (!host) return <>{face}</>;
   return (
     <RelatedRecordActionsProvider value={{ ...host, recordHref: undefined, openRecord: undefined }}>
-      {children}
+      {face}
     </RelatedRecordActionsProvider>
   );
 }
@@ -116,6 +180,15 @@ export function phoneCardPartIsNumeric(
   if (def?.type !== col.type) return false;
   const valueType = resolveFormulaValueType(def, 0);
   return valueType === 'number' || valueType === 'currency' || valueType === 'percent';
+}
+
+/**
+ * Whether a subtitle part draws a checkbox or a switch: a `boolean` or
+ * `toggle` column. Under its table header the control needs no other name; on
+ * a card it says nothing without its field's label (objectstack#43428).
+ */
+export function phoneCardPartIsBoolean(col: PhoneCardColumnLike): boolean {
+  return col.type === 'boolean' || col.type === 'toggle';
 }
 
 /**
@@ -180,6 +253,12 @@ export interface PhoneCardSubtitlePart {
   /** A number: never cut. */
   numeric: boolean;
   /**
+   * A checkbox or a switch: `label` stands on its line, right before the
+   * control, and is hidden from assistive technology, which reads the same
+   * label as the control's own name.
+   */
+  boolean?: boolean;
+  /**
    * A zero percent. On a spread card it is left out of the narrow line and
    * drawn as a grey dash in its wide column; a card that does not spread
    * draws it as any other value.
@@ -236,6 +315,20 @@ function PhoneCardDash({ testId, emptyLabel }: { testId: string; emptyLabel?: st
     <span data-testid={testId}>
       <span aria-hidden="true">—</span>
       {emptyLabel !== undefined && emptyLabel !== '' && <span className="sr-only">{emptyLabel}</span>}
+    </span>
+  );
+}
+
+/**
+ * The field label a card draws before a checkbox or a switch. The control
+ * already carries the label as its accessible name, so this copy is for the
+ * eye only.
+ */
+export function PhoneCardBooleanLabel({ children, className }: { children?: React.ReactNode; className?: string }) {
+  if (children === undefined || children === null || children === '') return null;
+  return (
+    <span aria-hidden="true" data-testid="grid-card-boolean-label" className={cn('min-w-0 truncate', className)}>
+      {children}
     </span>
   );
 }
@@ -340,6 +433,15 @@ export function PhoneCardSubtitle({
                   className={cn('whitespace-nowrap', spread && '@xl:text-sm @xl:text-foreground @xl:tabular-nums @xl:**:font-normal')}
                 >
                   {label}
+                  {value}
+                </span>
+              ) : part.boolean ? (
+                <span
+                  data-testid="grid-card-subtitle-part"
+                  data-part-kind="boolean"
+                  className={cn('inline-flex min-w-0 max-w-full items-center gap-1', spread && '@xl:block')}
+                >
+                  <PhoneCardBooleanLabel className={spread ? '@xl:block' : undefined}>{part.label}</PhoneCardBooleanLabel>
                   {value}
                 </span>
               ) : (
