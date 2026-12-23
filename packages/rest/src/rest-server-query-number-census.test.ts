@@ -184,7 +184,8 @@ const LEDGER: readonly LedgerRow[] = [
             + 'mapped to the ImportJobProgress DTO — no request value reaches it.',
     })),
     {
-        site: 'GET ${dataPath}/:object/export » Number(q.page)',
+        // `verb` is GET and POST: one handler behind both export doors ([#44103]).
+        site: 'verb ${dataPath}/:object/export » Number(q.page)',
         disposition: 'exempt',
         reason: '`page` sets only the CHUNK size of the export\'s own `findData` loop (clamped to '
             + '[50, 5000], default 500). An unreadable value (`abc`, empty, blank) is answered exactly '

@@ -1272,11 +1272,11 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
     // limit is <= 10000. Larger exports drop styling for performance and set
     // `X-Export-Styles: dropped` (else `applied`); csv / json are unaffected.
     const registerExport = (
-        method: 'GET' | 'POST',
+        verb: 'GET' | 'POST',
         summary: string,
         readRequest: (caller: any) => ExportRequestRead,
     ) => this.routeManager.register({
-        method,
+        method: verb,
         path: `${dataPath}/:object/export`,
         handler: async (caller: any, res: any) => {
             let req = caller;
