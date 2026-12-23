@@ -60,6 +60,7 @@ const SHARE_FIELDS = {
   access_level: text('access_level'),
   source: text('source'),
   source_id: text('source_id'),
+  grant_key: text('grant_key'),
   reason: text('reason'),
   granted_by: text('granted_by'),
   created_at: text('created_at'),

@@ -45,6 +45,9 @@
  *     count" rather than 0, and here the package's unpublished drafts), sends
  *     the one disable, and Studio stays on 概览, which then reads 已停用 and
  *     offers Enable. Enable runs at once.
+ *     Both also re-read what the server serves of the package
+ *     (objectstack#43593): the left menu's counts and types, "Open app" and
+ *     the pending count follow the package's state without a reload.
  *  8. Delete opens Setup's confirmation (mode, what goes, the typed name),
  *     sends the one delete, and Studio leaves for its entry (`/studio`).
  *  9. Setup → Packages' sheet and the menu render the SAME two dialog
@@ -165,6 +168,13 @@ const srv = {
   verdicts: {} as Record<string, Record<string, unknown>>,
   /** What `GET /packages/:id/export` answers per package; the bare manifest otherwise. */
   exports: {} as Record<string, unknown>,
+  /**
+   * The open package's published items by type: what the sweep counts and what
+   * the lists serve. As on the server, neither they nor its drafts are served
+   * while the package is disabled. `null`: the registry and the sweep answer
+   * nothing, as in every case that does not read the left menu's types.
+   */
+  items: null as Record<string, string[]> | null,
   /** Packages deleted so far: no door serves them any more. */
   deleted: new Set<string>(),
   /** The answer to the NEXT write, when a case has the server refuse it. */
@@ -204,6 +214,7 @@ beforeEach(() => {
     [INSTALLED]: { writable: false, disableable: false, uninstallable: false },
   };
   srv.exports = {};
+  srv.items = null;
   srv.deleted = new Set();
   srv.refuseNextWrite = null;
   vi.mocked(toast.success).mockClear();
@@ -246,9 +257,25 @@ beforeEach(() => {
       }
       if (path === '/api/v1/meta/_drafts') {
         const pkg = url.searchParams.get('package');
-        return json({ drafts: pkg === OWN ? srv.drafts : [] });
+        return json({ drafts: pkg === OWN && srv.enabled[OWN] ? srv.drafts : [] });
       }
-      if (path === '/api/v1/meta/app') return json([]);
+      if (srv.items && path === '/api/v1/meta') {
+        return json({ entries: Object.keys(srv.items).map((type) => ({ type, label: type, domain: type === 'app' ? 'ui' : 'automation' })) });
+      }
+      if (srv.items && path === '/api/v1/meta/diagnostics') {
+        const served = url.searchParams.get('package') === OWN && srv.enabled[OWN];
+        const stats = Object.fromEntries(
+          Object.entries(srv.items).map(([type, names]) => [
+            type,
+            { count: served ? names.length : 0, locked: 0, packages: served ? [OWN] : [] },
+          ]),
+        );
+        return json({ entries: [], total: 0, scannedTypes: 0, scannedItems: 0, stats });
+      }
+      if (path === '/api/v1/meta/app') {
+        const names = srv.enabled[OWN] ? (srv.items?.app ?? []) : [];
+        return json(names.map((name) => ({ name, label: 'Sales app', _packageId: OWN })));
+      }
       if (path === '/api/v1/meta/object') return json([]);
       if (path.endsWith('/layers')) return json({ code: null, overlay: null, overlayScope: null, effective: null });
       if (/^\/api\/v1\/meta\/[^/]+\/[^/]+$/.test(path)) return json({}, 404);
@@ -944,6 +971,58 @@ describe('Disable asks with Setup’s confirmation, and Studio stays on 概览 (
     await settle();
     expect(chip()).toHaveAttribute('data-enabled', 'true');
     expect(screen.queryByTestId('elsewhere')).toBeNull();
+  });
+});
+
+describe('Disable and Enable re-read what the server serves of the package (objectstack#43593)', () => {
+  beforeEach(() => {
+    // `action` is an advanced type: the menu lists it only where the package holds one.
+    srv.items = { app: ['sales_app'], flow: ['sales_flow_a', 'sales_flow_b'], action: ['sales_act'] };
+  });
+
+  /** The four places Studio draws from what is served of the package. */
+  const drawn = () => ({
+    flows: screen.queryByTestId('studio-menu-count-type:flow')?.textContent ?? null,
+    advancedType: screen.queryByTestId('studio-menu-entry-type:action') !== null,
+    openApp: screen.queryByTestId('studio-overview-open-app')?.textContent ?? null,
+    pending: screen.queryByTestId('studio-menu-overview-pending')?.textContent ?? null,
+  });
+  const IN_SERVICE = { flows: '2', advancedType: true, openApp: 'Sales app', pending: '1' };
+  const NOTHING_SERVED = { flows: null, advancedType: false, openApp: null, pending: null };
+  const shows = (what: typeof IN_SERVICE | typeof NOTHING_SERVED) =>
+    waitFor(() => expect(drawn()).toEqual(what), { timeout: 8000 });
+
+  async function enable() {
+    await openMenu();
+    fireEvent.click(await screen.findByTestId('studio-package-menu-enable', undefined, { timeout: 8000 }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith(t('engine.packages.detail.enabled', 'en-US')));
+  }
+
+  it('Disable takes the counts, the types, Open app and the pending count away; Enable brings all four back', async () => {
+    renderAt(`/studio/${OWN}/overview`);
+    await settledOn('Sales');
+    await shows(IN_SERVICE);
+
+    await openMenu();
+    await lifecycleRead();
+    fireEvent.click(menuItem('disable'));
+    fireEvent.click(within(await screen.findByTestId('pkg-detail-disable-dialog')).getByTestId('pkg-detail-disable-confirm'));
+    await shows(NOTHING_SERVED);
+
+    await enable();
+    await shows(IN_SERVICE);
+  });
+
+  it('a page read while the package was disabled shows all four after Enable, with no reload', async () => {
+    srv.enabled[OWN] = false;
+    renderAt(`/studio/${OWN}/overview`);
+    await settledOn('Sales');
+    await waitFor(() => expect(srv.reads).toContain('/api/v1/meta/diagnostics'), { timeout: 8000 });
+    await settle();
+    await shows(NOTHING_SERVED);
+
+    await enable();
+    await shows(IN_SERVICE);
   });
 });
 
