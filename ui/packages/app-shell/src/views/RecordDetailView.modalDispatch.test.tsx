@@ -134,6 +134,11 @@ const OBJECTS = [
       id: { type: 'text', label: 'Id' },
       name: { type: 'text', label: 'Name' },
     },
+    _packageId: 'com.acme.base',
+    actions: [
+      { name: 'base_doc', type: 'modal', target: 'document' },
+      { name: 'store_doc', type: 'modal', target: 'document', _packageId: 'com.acme.store' },
+    ],
   },
 ];
 
@@ -274,5 +279,18 @@ describe("RecordDetailView modal dispatch — CLIENT-SIDE ONLY (objectstack#3959
     expect(String(r.error)).toBe(
       modalTargetRefusalMessage({ actionName: 'log_call', target: 'log_call', serverHandlerHint: true }),
     );
+  });
+
+  it.each([
+    ['the package that bound the action to the object', 'store_doc', 'com.acme.store'],
+    ["the object's package, for an action written inside it", 'base_doc', 'com.acme.base'],
+  ])('asks for the target in %s (objectstack#43601)', async (_case, name, packageId) => {
+    const handlers = await mountAndCaptureHandlers();
+
+    await act(async () => {
+      await handlers.modal({ name, type: 'modal', target: 'document' });
+    });
+
+    expect(resolveTargetSpy.mock.calls).toEqual([['document', packageId]]);
   });
 });
