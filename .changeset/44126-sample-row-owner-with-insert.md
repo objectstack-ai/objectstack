@@ -11,7 +11,7 @@ Metadata-protocol: none
 
 An install, a reseed and the replay into a new organization used to insert each sample row without an owner and then go over all of them again to write one. The owner and the creator are now written with the row. An app with 619 sample rows installs in a third fewer round trips to the database, which on a remote database is a third less waiting.
 
-The rows end the same: only rows the load creates, only where the seed, a field default, a `beforeInsert` hook or an assignment rule left the owner or the creator empty, and never on a row that was already there. A row that one of your validation rules or unique indexes refuses with an owner is still loaded, without one, as before. It is inserted a second time for that, so its `beforeInsert` hooks and assignment rules run again. A row whose `afterInsert` hook throws is not inserted again; the hook's error is reported, as before.
+The rows end the same: only rows the load creates, only where the seed, a field default, a `beforeInsert` hook or an assignment rule left the owner or the creator empty, and never on a row that was already there. A row that one of your validation rules or unique indexes refuses with an owner is still loaded, without one, as before. It is inserted a second time for that, so its `beforeInsert` hooks and assignment rules run again. No other error leads to that second insert.
 
 What you will see differently:
 
