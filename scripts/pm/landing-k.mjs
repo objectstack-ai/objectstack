@@ -30,7 +30,12 @@
  *      on 2026-12-23 the printed base was the one the last push had. So on a draft PRBASE = the first parent of
  *      `merge_commit_sha`, ⛔ never main's tip and never a green run of an older commit; when the head itself already
  *      carries a green Test Core (an earlier ready period), that run is read instead, the older base of the two.
- *   3. K ≥ 15 ⇒ merge main first and wait for a green re-run. `behind` alone is not a reason (the K decides).
+ *   3. K ≥ 40 ⇒ merge main first and wait for a green re-run. `behind` alone is not a reason (the K decides).
+ *      15 ≤ K < 40 ⇒ the same, when GitHub reads the merge as not clean or main's
+ *      `git diff --name-only --no-renames PRBASE..origin/main` names a file of this PR (the overlap leg). The hold was
+ *      15 alone until #43959: main then moved 15 commits in about an hour, less than one CI round plus a review, so
+ *      a green re-run was over the hold again when it ended (#43842). The band is the ruling on #43842; a package
+ *      reading was measured on #43959 and never says "skip" here (every package depends on `packages/spec`).
  *   4. At any K, the locale leg: a label PR, when a new locale pack landed on main after PRBASE. A new locale pack is a
  *      file ADDED under a `translations/` directory in `PRBASE..main` whose locale (the file name up to its first dot)
  *      had no file in that directory at PRBASE. A label PR is read off the PR's file list against the surface the two
@@ -57,7 +62,7 @@
  * ## Exit codes — capture them BEFORE any pipe
  *
  *   0  every leg answered and none says merge: arm or enqueue as the rest of the bar allows
- *   1  merge main first (K ≥ 15, the locale leg or the shared-budget leg) — each reason named; also `--self-test` failed
+ *   1  merge main first (K ≥ 40, the overlap leg at 15 ≤ K < 40, the locale leg or the shared-budget leg) — each reason named; also `--self-test` failed
  *   2  usage
  *   3  CAN'T ANSWER — a read did not answer (named); ⛔ never read as 0
  *
@@ -85,8 +90,10 @@ export const EXIT_SELF_TEST_FAILED = 1;
 export const EXIT_USAGE = 2;
 export const EXIT_CANT_ANSWER = 3;
 
-/** The K hold the rule names. */
-export const K_HOLD = 15;
+/** The K hold the rule names: at or over it, merge main first whatever main touched. */
+export const K_HOLD = 40;
+/** Where the overlap leg starts: from here up to the hold, merge main first only on an unclean merge or a shared file. */
+export const K_OVERLAP = 15;
 export const CI_WORKFLOW = 'ci.yml';
 export const TEST_CORE_GATE = 'Test Core';
 export const TEST_CORE_SHARD = /^Test Core \(\d+\/\d+\)$/;
@@ -117,10 +124,11 @@ export const LOCALE_FILE = /^(.*\/)?translations\/([a-z]{2,3}(?:-[A-Za-z0-9]{2,8
 export const LANDING_PATH = '.claude/skills/pm-dispatch/references/landing-operations.md';
 export const RULE_PHRASES = Object.freeze([
   'PRBASE = 末次绿 PR 跑 Test Core 所印 `Affected-set diff base`,⛔ 不取该跑起始时刻;draft 的现 head 无绿跑 ⇒ 取 GitHub 测试合并的首父。',
-  'K ≥ 15 ⇒ 先 merge main 等重跑绿,`behind` 例外;任何 K 同:标签 PR 的 PRBASE 后 main 落新语种包;',
+  'K ≥ 40 ⇒ 先 merge main 等重跑绿,`behind` 例外;K ≥ 15 遇冲突或 PRBASE 后 main 碰本 PR 文件同;任何 K 同:标签 PR 遇 main 落新语种包;',
+  '或共享预算 PR 遇 main 碰同本输入/账本;两本 输入:账本',
   '`skills/**`:`scripts/check-skills-token-ratchet.mjs`;`ui/**/locales/en.ts`:`ui/scripts/check-eager-closure-budget.mjs`',
   '标签即 `check-generated-translation-bundles`、`check-no-new-untranslated-declared-labels` 所计显示标签。',
-  '`landing-k.mjs --pr N`',
+  '挂 auto-merge/入队前读 `landing-k.mjs --pr N`:K(PRBASE 至 origin/main 首父提交数)与腿。',
 ]);
 
 /** The legs this file cannot read, printed under every run. */
@@ -248,7 +256,7 @@ export function localGit(root = REPO_ROOT) {
       return r.status === 0 ? Number(r.stdout.trim()) : null;
     },
     diffNames(a, b, filter = null) {
-      const r = run(['diff', '--name-only', ...(filter ? [`--diff-filter=${filter}`] : []), a, b]);
+      const r = run(['diff', '--name-only', '--no-renames', ...(filter ? [`--diff-filter=${filter}`] : []), a, b]);
       return r.status === 0 ? r.stdout.split('\n').filter(Boolean) : null;
     },
     filesAt(rev, dir) {
@@ -345,7 +353,7 @@ export function readDraftBase({ repo, pr, get, getText }) {
  * Returns `{ pr, legs, merge: [reasons], gaps: [gaps], exit }`.
  */
 export function landingK({ repo, number, mainRef = 'origin/main', get = ghApi, getText = ghText, git = localGit(), extractRoots = null }) {
-  const out = { repo, number, mainRef, pr: null, prbase: null, k: null, mainSha: null, locale: null, budget: null, merge: [], gaps: [], prerequisite: null };
+  const out = { repo, number, mainRef, pr: null, prbase: null, k: null, mainSha: null, locale: null, overlap: null, budget: null, merge: [], gaps: [], prerequisite: null };
   const prRow = get(`/repos/${repo}/pulls/${number}`);
   if (!prRow.ok) {
     out.prerequisite = `PR #${number} could not be read (${prRow.error})`;
@@ -399,6 +407,16 @@ export function landingK({ repo, number, mainRef = 'origin/main', get = ghApi, g
           if (locale.unread.length) out.gaps.push(`the tree at PRBASE could not be listed for ${locale.unread.join(', ')}`);
           if (locale.packs.length && labelHits === null) out.gaps.push('a new locale pack landed after PRBASE and the PR file list is unread, so the label leg is unjudged');
           else if (locale.packs.length && labelHits.length) out.merge.push(`a new locale pack landed after PRBASE (${locale.packs.map((x) => `${x.locale} in ${x.dir}`).join(', ')}) under a label PR (${labelHits[0].p}: ${labelHits[0].why}${labelHits.length > 1 ? `, +${labelHits.length - 1} more` : ''})`);
+          if (out.k !== null && out.k >= K_OVERLAP && out.k < K_HOLD) {
+            const band = `K = ${out.k} is in the overlap band (${K_OVERLAP} ≤ K < ${K_HOLD})`;
+            const onMain = new Set(names);
+            const shared = prFiles ? prFiles.filter((p) => onMain.has(p)) : null;
+            out.overlap = { mergeable: pr.mergeable ?? null, files: shared };
+            if (pr.mergeable === false) out.merge.push(`${band} and the PR conflicts with \`${pr.base?.ref}\``);
+            else if (pr.mergeable !== true) out.gaps.push(`${band} and GitHub has not said whether the merge is clean (\`mergeable\` is empty) — re-run`);
+            if (shared === null) out.gaps.push(`${band} and the PR file list is unread, so the overlap leg is unjudged`);
+            else if (shared.length) out.merge.push(`${band} and main after PRBASE touched ${shared.length} file(s) of this PR (first ${shared[0]})`);
+          }
           const mainBooks = booksTouched(names);
           const prBooks = prFiles ? booksTouched(prFiles) : null;
           out.budget = { main: mainBooks.map((x) => x.name), pr: prBooks ? prBooks.map((x) => x.name) : null };
@@ -420,7 +438,7 @@ export function verdictLine(r) {
   if (r.prerequisite) return `landing-k CAN'T ANSWER — ${r.prerequisite}. ⛔ Not a 0: nothing was read.`;
   if (r.merge.length) return `landing-k MERGE MAIN FIRST — ${r.merge.join('; ')}.${r.gaps.length ? ` (Also unread: ${r.gaps.join('; ')}.)` : ''}`;
   if (r.gaps.length) return `landing-k CAN'T ANSWER — ${r.gaps.join('; ')}. ⛔ Not a 0: re-run when the reads answer.`;
-  return `landing-k OK — K = ${r.k} < ${K_HOLD}, no new locale pack under a label PR, no shared book moved under this PR's.`;
+  return `landing-k OK — K = ${r.k} < ${r.overlap ? `${K_HOLD} with a clean merge and no file of this PR touched on main` : K_OVERLAP}, no new locale pack under a label PR, no shared book moved under this PR's.`;
 }
 
 export function renderText(r) {
@@ -428,12 +446,15 @@ export function renderText(r) {
   if (r.prbase?.test_merge) L.push(`PRBASE ${r.prbase.sha.slice(0, 10)} (${r.prbase.why}) — a draft with no green \`${TEST_CORE_GATE}\` on its head; marking it ready runs \`${TEST_CORE_GATE}\` and \`Test UI\` on this merge`);
   else if (r.prbase) L.push(`PRBASE ${r.prbase.sha.slice(0, 10)} (${r.prbase.why}) — from \`${r.prbase.job}\` of run ${r.prbase.run}, the last green ${TEST_CORE_GATE} (run head ${r.prbase.run_head.slice(0, 10)}${r.prbase.at_head ? ', the PR head' : ', NOT the PR head'})`);
   else L.push('PRBASE — not read');
-  L.push(r.k === null ? 'K — not read' : `K = ${r.k} first-parent commit(s) on ${r.mainRef} (${r.mainSha.slice(0, 10)}) since PRBASE · hold at ${K_HOLD} → ${r.k >= K_HOLD ? 'merge main first' : 'ok'} · \`behind\` alone is no reason`);
+  L.push(r.k === null ? 'K — not read' : `K = ${r.k} first-parent commit(s) on ${r.mainRef} (${r.mainSha.slice(0, 10)}) since PRBASE · hold at ${K_HOLD}, overlap leg from ${K_OVERLAP} → ${r.k >= K_HOLD ? 'merge main first' : r.k >= K_OVERLAP ? 'the overlap leg decides' : 'ok'} · \`behind\` alone is no reason`);
   if (r.locale) {
     const packs = r.locale.packs.length ? r.locale.packs.map((x) => `${x.locale} in ${x.dir}`).join(', ') : 'none';
     const label = r.locale.label_hits === null ? 'unread' : r.locale.label_hits.length ? `yes (${r.locale.label_hits.length} file(s) on the label surface, first ${r.locale.label_hits[0].p})` : 'no file on the label surface';
     L.push(`locale leg — new locale pack(s) after PRBASE: ${packs} · label PR: ${label}`);
   } else L.push('locale leg — not read');
+  if (r.overlap) L.push(`overlap leg — merge: ${r.overlap.mergeable === true ? 'clean' : r.overlap.mergeable === false ? 'CONFLICT' : 'unread'} · files of this PR that main touched after PRBASE: ${r.overlap.files === null ? 'unread' : r.overlap.files.length ? `${r.overlap.files.length} (${r.overlap.files.slice(0, 5).join(', ')}${r.overlap.files.length > 5 ? ', …' : ''})` : 'none'}`);
+  else if (r.k !== null) L.push(`overlap leg — not taken: K is ${r.k >= K_HOLD ? `at or over the hold of ${K_HOLD}` : `under ${K_OVERLAP}`}`);
+  else L.push('overlap leg — not read');
   if (r.budget) L.push(`shared-budget leg — main after PRBASE touches: ${r.budget.main.join(', ') || 'no book'} · this PR touches: ${r.budget.pr === null ? 'unread' : r.budget.pr.join(', ') || 'no book'}`);
   else L.push('shared-budget leg — not read');
   L.push('Not read by this reader — the seat reads these itself:');
@@ -443,7 +464,7 @@ export function renderText(r) {
 }
 
 export function renderJson(r) {
-  return { repo: r.repo, pr: r.pr, prbase: r.prbase, k: r.k, k_hold: K_HOLD, main_ref: r.mainRef, main_sha: r.mainSha, locale: r.locale, budget: r.budget, merge_reasons: r.merge, unread: r.prerequisite ? [r.prerequisite] : r.gaps, unread_legs: UNREAD_LEGS, exit: r.exit, verdict: verdictLine(r) };
+  return { repo: r.repo, pr: r.pr, prbase: r.prbase, k: r.k, k_hold: K_HOLD, k_overlap: K_OVERLAP, overlap: r.overlap, main_ref: r.mainRef, main_sha: r.mainSha, locale: r.locale, budget: r.budget, merge_reasons: r.merge, unread: r.prerequisite ? [r.prerequisite] : r.gaps, unread_legs: UNREAD_LEGS, exit: r.exit, verdict: verdictLine(r) };
 }
 
 // ---------------------------------------------------------------------------
@@ -568,13 +589,14 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'the rule text: every phrase this file is built from is in the file that writes it': 5,
   'PRBASE: the last green Test Core run on this PR, its log line, never a branch alone': 10,
   'a draft: the base its ready run will test, never main, never an older green': 12,
-  'K: the count, the hold at 15, and a clone that cannot count': 6,
+  'K: the count, the hold at 40, and a clone that cannot count': 7,
+  'the overlap leg: from 15 up to the hold, an unclean merge or a file main also touched': 10,
   'the locale leg: a new pack after PRBASE under a label PR, at any K': 6,
   'the shared-budget leg: the same book on both sides, at any K': 5,
   'fail closed: every unread leg is exit 3, never 0': 8,
   'the CLI: usage, exits and the footer': 7,
 });
-const SELF_TEST_BATTERY_FLOOR = 8;
+const SELF_TEST_BATTERY_FLOOR = 9;
 const UNATTRIBUTED_BATTERY = '(unattributed)';
 const batteryCases = new Map();
 let openBattery = null;
@@ -683,8 +705,8 @@ export function selfTest() {
     t('⭐ marking ready does not refresh the merge: a draft whose test merge is 69 behind is merge main first, never K = 0', [lagging.exit, lagging.k], [EXIT_MERGE_MAIN_FIRST, 69]);
     const olderGreen = read(draft({ runs: [...fixture().runs, { id: 1, head_sha: OLD, status: 'completed', created_at: '2026-11-19T12:00:00Z' }], jobs: { 2: draftJobs, 1: greenJobs }, logs: { 12: log(OLDER) } }));
     t('⭐ a green run of an OLDER commit, from an earlier ready period, is not the run that gates: the test merge decides', [olderGreen.exit, olderGreen.prbase?.sha], [EXIT_OK, BASE]);
-    const greenAtHead = read(draft({ runs: [...fixture().runs, { id: 1, head_sha: HEAD, status: 'completed', created_at: '2026-11-19T12:00:00Z' }], jobs: { 2: draftJobs, 1: greenJobs }, logs: { 12: log(OLDER) }, git: { commits: [...g.commits, OLDER], ancestors: [...g.ancestors, `${OLDER}..${MAIN}`], counts: { ...g.counts, [`${OLDER}..${MAIN}`]: 20 }, added: { [`${OLDER}..${MAIN}`]: [] }, names: { [`${OLDER}..${MAIN}`]: [] } } }));
-    t('⭐ a green Test Core at the head itself can gate the landing at once: its own printed base is read, the older of the two', [greenAtHead.exit, greenAtHead.k, greenAtHead.prbase?.run], [EXIT_MERGE_MAIN_FIRST, 20, 1]);
+    const greenAtHead = read(draft({ runs: [...fixture().runs, { id: 1, head_sha: HEAD, status: 'completed', created_at: '2026-11-19T12:00:00Z' }], jobs: { 2: draftJobs, 1: greenJobs }, logs: { 12: log(OLDER) }, git: { commits: [...g.commits, OLDER], ancestors: [...g.ancestors, `${OLDER}..${MAIN}`], counts: { ...g.counts, [`${OLDER}..${MAIN}`]: 40 }, added: { [`${OLDER}..${MAIN}`]: [] }, names: { [`${OLDER}..${MAIN}`]: [] } } }));
+    t('⭐ a green Test Core at the head itself can gate the landing at once: its own printed base is read, the older of the two', [greenAtHead.exit, greenAtHead.k, greenAtHead.prbase?.run], [EXIT_MERGE_MAIN_FIRST, 40, 1]);
     const lostLog = read(draft({ jobs: { 2: greenJobs }, logs: { 12: null } }));
     t('⭐ a green run at the head whose log is gone stays exit 3: the test merge never papers over it', [lostLog.exit, lostLog.prbase, lostLog.gaps[0].includes('expired or refused')], [EXIT_CANT_ANSWER, null, true]);
     const noRuns = read(draft({ runs: null }));
@@ -701,18 +723,42 @@ export function selfTest() {
     t('⭐ a PR that is not a draft never takes this path: no green run stays exit 3', [ready.exit, ready.gaps[0].startsWith('no completed pull_request ci.yml run')], [EXIT_CANT_ANSWER, true]);
   }
 
-  battery('K: the count, the hold at 15, and a clone that cannot count');
+  battery('K: the count, the hold at 40, and a clone that cannot count');
   {
     t('⭐ K below the hold with clean legs is OK, exit 0', [read(fixture()).k, read(fixture()).exit], [3, EXIT_OK]);
-    const k15 = read(fixture({ git: { counts: { [`${BASE}..${MAIN}`]: 15 } } }));
-    t('⭐ K = 15 is merge main first, exit 1, the reason named', [k15.exit, k15.merge[0]], [EXIT_MERGE_MAIN_FIRST, 'K = 15 ≥ 15']);
-    t('K = 14 is still ok', read(fixture({ git: { counts: { [`${BASE}..${MAIN}`]: 14 } } })).exit, EXIT_OK);
+    const k40 = read(fixture({ files: ['scripts/pm/x.mjs'], git: { counts: { [`${BASE}..${MAIN}`]: 40 } } }));
+    t('⭐ K = 40 is merge main first, exit 1, the reason named, whatever main touched', [k40.exit, k40.merge, k40.overlap], [EXIT_MERGE_MAIN_FIRST, ['K = 40 ≥ 40'], null]);
+    const k14 = read(fixture({ git: { counts: { [`${BASE}..${MAIN}`]: 14 }, names: { [`${BASE}..${MAIN}`]: ['scripts/pm/x.mjs'] } } }));
+    t('⭐ K = 14 is ok even when main touched a file of the PR: the overlap leg starts at 15', [k14.exit, k14.overlap], [EXIT_OK, null]);
+    t('the hold and the start of the overlap leg are the two numbers the rule names', [K_HOLD, K_OVERLAP], [40, 15]);
     const stale = read(fixture({ branch_sha: sha('9') }));
     t('⭐ a local origin/main that is not GitHub\'s main cannot count K: exit 3, the fetch named', [stale.exit, stale.gaps[0].includes('git fetch origin main')], [EXIT_CANT_ANSWER, true]);
     const shallow = read(fixture({ git: { ancestors: [] } }));
     t('⭐ a PRBASE that is not an ancestor of main in this clone is exit 3, never a count', [shallow.exit, shallow.k, shallow.gaps[0].includes('is not an ancestor of')], [EXIT_CANT_ANSWER, null, true]);
     const absent = read(fixture({ git: { commits: [] } }));
     t('a PRBASE missing from the clone is exit 3, the fetch named', [absent.exit, absent.gaps[0].includes('is not in this clone')], [EXIT_CANT_ANSWER, true]);
+  }
+
+  battery('the overlap leg: from 15 up to the hold, an unclean merge or a file main also touched');
+  {
+    const R = `${BASE}..${MAIN}`;
+    const band = (k, over = {}, pr = {}, names = []) => read(fixture({ pr: { ...fixture().pr, mergeable: true, ...pr }, ...over, git: { counts: { [R]: k }, names: { [R]: names }, ...(over.git ?? {}) } }));
+    const clean = band(15, {}, {}, ['packages/spec/src/data/field.zod.ts', 'scripts/pm/y.mjs']);
+    t('⭐ K = 15 with a clean merge and no shared file is OK, exit 0: the old hold no longer merges', [clean.exit, clean.merge, clean.overlap], [EXIT_OK, [], { mergeable: true, files: [] }]);
+    t('⭐ K = 39 is still the overlap leg, exit 0 when it is clear', [band(39).exit, band(39).overlap?.files], [EXIT_OK, []]);
+    const shared = band(20, {}, {}, ['scripts/pm/x.mjs', 'docs/a.md']);
+    t('⭐ a file of the PR that main touched after PRBASE is merge main first, the file named', [shared.exit, shared.merge[0]], [EXIT_MERGE_MAIN_FIRST, 'K = 20 is in the overlap band (15 ≤ K < 40) and main after PRBASE touched 1 file(s) of this PR (first scripts/pm/x.mjs)']);
+    t('a sibling file in the same directory is no overlap: the leg reads files, never packages', band(20, {}, {}, ['scripts/pm/x.test.mjs']).exit, EXIT_OK);
+    const conflict = band(20, {}, { mergeable: false });
+    t('⭐ a PR in conflict is merge main first', [conflict.exit, conflict.merge[0].endsWith('and the PR conflicts with `main`')], [EXIT_MERGE_MAIN_FIRST, true]);
+    const uncomputed = band(20, {}, { mergeable: null });
+    t('⭐ a merge GitHub has not judged is exit 3, never a clean one', [uncomputed.exit, uncomputed.gaps[0].includes('has not said whether the merge is clean')], [EXIT_CANT_ANSWER, true]);
+    const unread = band(20, { files: null });
+    t('⭐ an unread PR file list is exit 3, the leg unjudged', [unread.exit, unread.gaps.some((g) => g.includes('overlap leg is unjudged'))], [EXIT_CANT_ANSWER, true]);
+    const book = band(20, { files: ['skills/objectstack-data/SKILL.md'] }, {}, ['skills/objectstack-ui/SKILL.md']);
+    t('the shared-budget leg still decides inside the band, with no shared file', [book.exit, book.overlap?.files, book.merge[0].startsWith('shared budget:')], [EXIT_MERGE_MAIN_FIRST, [], true]);
+    t('the text prints the leg: taken with its readings, or not taken with the reason', [renderText(shared).includes('overlap leg — merge: clean · files of this PR that main touched after PRBASE: 1 (scripts/pm/x.mjs)'), renderText(read(fixture())).includes('overlap leg — not taken: K is under 15'), renderText(band(40)).includes('overlap leg — not taken: K is at or over the hold of 40')], [true, true, true]);
+    t('the OK verdict names what the band read; the JSON carries both numbers and the leg', [verdictLine(clean).includes('K = 15 < 40 with a clean merge and no file of this PR touched on main'), renderJson(clean).k_hold, renderJson(clean).k_overlap, renderJson(clean).overlap.files], [true, 40, 15, []]);
   }
 
   battery('the locale leg: a new pack after PRBASE under a label PR, at any K');
