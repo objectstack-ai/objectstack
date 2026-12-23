@@ -465,9 +465,11 @@ export const DatasetProvenanceSchema = lazySchema(() => z.object({
     label: z.string().describe('The label the field may be shown by, at the caller\'s locale'),
   })).min(1).optional().describe(
     'The fields `runtimeFilter` names, each with the label a reader shows it by, in the order the filter first '
-    + 'names them. A field is listed only when a dimension this caller may use labels it; one that is not listed '
-    + 'is shown by its name. Absent when none is listed, never an empty list: no filter was sent, or no field it '
-    + 'names has such a label, or two of its fields would read the same',
+    + 'names them. A name is a condition\'s own key, at any depth of `$and` / `$or` / `$not`; a condition nested on '
+    + 'a related record is listed by its outer key, and the keys inside it are not in the list. A field is '
+    + 'listed only when a dimension this caller may use labels it; one that is not listed is shown by its name. '
+    + 'Absent when none is listed, never an empty list: no filter was sent, or no field it names has such a label, '
+    + 'or two of its fields would read the same',
   ),
   dateRanges: z.array(z.object({
     name: z.string().describe('Dimension name'),
