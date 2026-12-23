@@ -36,6 +36,8 @@ import { PALETTE_PLACEHOLDER_BLOCKS, PlaceholderRenderer } from '../renderers/pl
 // which is why this carried a raised timeout. See
 // object-ui/no-dynamic-import-in-test-hook (objectui#3010/#3021).
 import '../renderers';
+// The react page renderer loads this on demand; paid here, not inside a case.
+import '@object-ui/react-runtime';
 
 describe('placeholder page blocks resolve without the optional bootstrap', () => {
   it('declares a non-empty eager set', () => {

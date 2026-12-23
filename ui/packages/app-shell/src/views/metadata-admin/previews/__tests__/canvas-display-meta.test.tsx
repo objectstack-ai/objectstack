@@ -46,6 +46,10 @@ import { PageSchema } from '@objectstack/spec/ui';
 import '@object-ui/plugin-detail';
 // Registers the page renderer and the placeholder blocks, for the same reason.
 import '@object-ui/components';
+// The canvas's inspector loads these on demand; paid here, not inside a case.
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
 import {
   BLOCK_TYPE_META,
   BLOCK_CATEGORY_TONE,
