@@ -310,7 +310,7 @@ const FILTER_ROWS = {
   record: () => filterRow(
     `<div class="${CLS.filterCell}"><button id="record" type="button" class="${CLS.filterRecord}"><span class="truncate">Northwind Trading</span>` +
     `<span class="flex items-center gap-1 shrink-0"><span id="clear" class="${CLS.filterRecordClear}"><svg class="h-3.5 w-3.5" viewBox="0 0 24 24"></svg></span>` +
-    '<svg class="h-3.5 w-3.5" viewBox="0 0 24 24"></svg></span></button></div>',
+    '<svg id="arrow" class="h-3.5 w-3.5" viewBox="0 0 24 24"></svg></span></button></div>',
   ),
 };
 
@@ -322,8 +322,11 @@ async function measureFilterRow(page: Page, width: number, row: string, dir: 'lt
     const pen = document.createElement('canvas').getContext('2d')!;
     const clear = document.getElementById('clear');
     const c = clear?.getBoundingClientRect();
-    const hit = (dx: number, dy: number) =>
-      clear!.contains(document.elementFromPoint(c!.left + c!.width / 2 + dx, c!.top + c!.height / 2 + dy));
+    // `x` runs from the icon's end, 2 px past it, over the text before it.
+    const rtl = document.documentElement.dir === 'rtl';
+    const hit = (x: number, dy: number) =>
+      clear!.contains(document.elementFromPoint(rtl ? c!.left - 2 + x : c!.right + 2 - x, c!.top + c!.height / 2 + dy));
+    const arrow = document.getElementById('arrow')?.getBoundingClientRect();
     return {
       docScroll: document.documentElement.scrollWidth,
       heights: Object.fromEntries(
@@ -335,8 +338,9 @@ async function measureFilterRow(page: Page, width: number, row: string, dir: 'lt
         const [start, end] = [parseFloat(style.paddingLeft), parseFloat(style.paddingRight)];
         return [el.id, { room: el.getBoundingClientRect().width - 2 - start - end, text: pen.measureText(el.value).width }];
       })),
-      // One pixel inside the middle of each edge of the 44 px square on the icon.
-      clearTap: clear ? [hit(-21, 0), hit(21, 0), hit(0, -20), hit(0, 20)] : [],
+      // One pixel inside the middle of each edge of the 44 px square.
+      clearTap: clear ? [hit(1, 0), hit(43, 0), hit(22, -20), hit(22, 20)] : [],
+      arrowClears: arrow ? clear!.contains(document.elementFromPoint(arrow.left + arrow.width / 2, arrow.top + arrow.height / 2)) : undefined,
     };
   });
 }
@@ -665,6 +669,7 @@ test.describe('form field controls at phone width (objectstack#29072)', () => {
       for (const dir of ['ltr', 'rtl'] as const) {
         const r = await measureFilterRow(page, width, FILTER_ROWS.record(), dir);
         expect.soft(r.clearTap, `the icon that clears a record at ${width}px, ${dir}`).toEqual([true, true, true, true]);
+        expect.soft(r.arrowClears, `the arrow beside it clears the record at ${width}px, ${dir}`).toBe(false);
       }
     }
   });

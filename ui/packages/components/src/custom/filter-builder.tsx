@@ -2896,10 +2896,11 @@ interface LookupOption {
 /**
  * The icon that clears a picked record. It is drawn inside the picker's button,
  * so below `sm` (objectstack#43709) an invisible `::after` takes the tap 44 px
- * square, over the end of the button; the rest of the button opens the list.
+ * square. It reaches from the icon over the text, not over the arrow after it:
+ * the arrow and the rest of the button open the list.
  */
 const LOOKUP_CLEAR_CLASS =
-  "max-sm:relative max-sm:after:absolute max-sm:after:left-1/2 max-sm:after:top-1/2 max-sm:after:size-11 max-sm:after:-translate-x-1/2 max-sm:after:-translate-y-1/2 max-sm:after:content-['']"
+  "max-sm:relative max-sm:after:absolute max-sm:after:-end-0.5 max-sm:after:top-1/2 max-sm:after:size-11 max-sm:after:-translate-y-1/2 max-sm:after:content-['']"
 
 interface LookupValuePickerProps {
   field: {
