@@ -1365,6 +1365,8 @@ const de = {
     impersonatedActor: "{{admin}} im Auftrag von {{user}}",
     agentActor: "KI-Mitarbeiter {{agent}} (als {{user}})",
     agentRun: "Lauf {{run}}",
+    connectedAppActor: "{{app}} (als {{user}})",
+    connectedApp: "Verbundene App",
     unknownUser: "Unbekannt",
     back: "Zurück",
     edit: "Bearbeiten",

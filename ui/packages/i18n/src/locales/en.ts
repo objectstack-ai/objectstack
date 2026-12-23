@@ -2013,6 +2013,8 @@ const en = {
     impersonatedActor: '{{admin}} on behalf of {{user}}',
     agentActor: 'AI employee {{agent}} (as {{user}})',
     agentRun: 'run {{run}}',
+    connectedAppActor: '{{app}} (as {{user}})',
+    connectedApp: 'Connected app',
     unknownUser: 'Unknown',
     // Record meta footer (audit provenance). `created`/`updated` are the
     // actor-less variants — "Created by · 5m ago" dangles when created_by

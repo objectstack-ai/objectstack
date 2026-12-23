@@ -1462,6 +1462,8 @@ const ar = {
     impersonatedActor: "{{admin}} نيابةً عن {{user}}",
     agentActor: "موظف الذكاء الاصطناعي {{agent}} (بصفة {{user}})",
     agentRun: "التشغيل {{run}}",
+    connectedAppActor: "{{app}} (بصفة {{user}})",
+    connectedApp: "تطبيق متصل",
     unknownUser: "غير معروف",
     created: "أُنشئ",
     updated: "حُدِّث",

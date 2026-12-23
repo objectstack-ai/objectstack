@@ -1415,6 +1415,8 @@ const ru = {
     impersonatedActor: "{{admin}} от имени {{user}}",
     agentActor: "ИИ-сотрудник {{agent}} (от имени {{user}})",
     agentRun: "запуск {{run}}",
+    connectedAppActor: "{{app}} (от имени {{user}})",
+    connectedApp: "Подключённое приложение",
     unknownUser: "Неизвестно",
     created: "Создано",
     updated: "Обновлено",

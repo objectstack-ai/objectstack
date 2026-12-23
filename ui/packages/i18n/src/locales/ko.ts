@@ -1365,6 +1365,8 @@ const ko = {
     impersonatedActor: "{{admin}}님이 {{user}}님 대신 작업",
     agentActor: "AI 직원 {{agent}} ({{user}} 권한으로)",
     agentRun: "실행 {{run}}",
+    connectedAppActor: "{{app}} ({{user}} 권한으로)",
+    connectedApp: "연결된 앱",
     unknownUser: "알 수 없음",
     back: "뒤로",
     edit: "편집",
