@@ -4764,6 +4764,20 @@ the command prints that order too, and never re-sorts what the read answered.
 - **No secret leaves.** Credential positions are withheld, as on every served
   metadata read, and a connector's `auth.credentialRef` stays the reference it
   is: fill the secret it names on the target runtime.
+- **Nothing left out in silence.** A file carries the package's starting data
+  (`data`), its translations and its email templates in every language. What it
+  does not carry is named in its `leftOut` list and in the command's closing
+  lines, with the reason. A datasource, for example, is named and not exported,
+  because it holds the connection details of its environment: set it up again in
+  the target environment. The names are shown only to an account that may read
+  those items; the count and the reason are always shown. A file from an older
+  version has no `leftOut` list, so its absence there does not mean that the
+  file is complete.
+- **A customization package keeps some work for you.** A `.custom` package names
+  its translations as left out, because its install does not accept them. Its
+  starting data is in the file, but the install does not load it and says so.
+- **Not part of a package.** Business records, users and position assignments
+  are never in an export.
 - **No enabled state.** Every package installs enabled, including one that was
   switched off where it was exported.
 - **Whole or nothing.** A package whose export cannot be assembled fails the
