@@ -298,8 +298,8 @@ const en = {
     // A save answered "environment starting, not executed" (objectstack#43218):
     // nothing was written and the form keeps every value. The second line is
     // for a surface that saves an edit by itself and draws no Save button.
-    environmentStarting: 'The environment is starting up, so this save was not submitted. Everything you entered is still here. Click "{{button}}" again in a moment.',
-    environmentStartingNoButton: 'The environment is starting up, so this save was not submitted. What you entered is still here. Try again in a moment.',
+    environmentStarting: 'The system is starting up, so this save was not submitted. Everything you entered is still here. Click "{{button}}" again in a moment.',
+    environmentStartingNoButton: 'The system is starting up, so this save was not submitted. What you entered is still here. Try again in a moment.',
     // The banner an edit form shows when its record read is refused: a
     // denial, a not-found (which row-level security answers for a hidden row,
     // so the line never tells the two apart), and any other failure.
@@ -2730,7 +2730,8 @@ const en = {
     savedViewsRefused: 'The server refused this request, so this list is empty because it could not be read — not because this object has no saved views. Sign in again, or ask an administrator for access.',
     savedViewsUnreadable: 'This list is empty because it could not be read, not because this object has no saved views. Try again, and report this if it keeps happening.',
     initializing: 'Opening your console…',
-    wakingEnvironment: 'Waking up your environment — the first open can take about half a minute…',
+    wakingEnvironment: 'Waking up your system — the first open can take about half a minute…',
+    environmentUnreachable: 'The system cannot be reached right now',
     skipToContent: 'Skip to content',
     search: 'Search…',
     breadcrumb: {

@@ -7,7 +7,7 @@
 // This asserts a failed run's string reason actually reaches the DOM.
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { FlowRunsPanel, fetchFlowRuns } from './FlowRunsPanel';
 
 const FAILED_RUN = {
@@ -219,5 +219,42 @@ describe('FlowRunsPanel — whose runs (objectstack#42773)', () => {
     expect(await fetchFlowRuns('shared_note', undefined, 'com.acme.bare')).toBeNull();
     expect(await fetchFlowRuns('runs', undefined, 'com.acme.notes')).toBeNull();
     expect(asked).toEqual(['shared_note/runs?limit=25', 'shared_note/runs?limit=25', 'runs/runs?limit=25']);
+  });
+});
+
+// A refusal is an answer: the panel shows its sentence as sent, and keeps "the
+// engine is not answering" for a read nothing answered.
+describe('FlowRunsPanel — a refused read (objectstack#42774)', () => {
+  const refusal = 'Flow "shared_note" is held by 2 packages. Address it by its package.';
+  const answer = (status: number, body: unknown) =>
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(body), { status })));
+
+  it('a 409 reads as the server’s sentence, not as an engine that is not answering', async () => {
+    answer(409, { success: false, error: { code: 'RESOURCE_CONFLICT', message: refusal } });
+    render(<FlowRunsPanel flowName="shared_note" published />);
+    await waitFor(() => expect(screen.getByTestId('flow-runs-refused').textContent).toBe(refusal));
+    expect(screen.queryByTestId('flow-runs-unavailable')).toBeNull();
+  });
+
+  it('a refresh after the refusal is lifted lists the runs', async () => {
+    answer(409, { success: false, error: { code: 'RESOURCE_CONFLICT', message: refusal } });
+    render(<FlowRunsPanel flowName="shared_note" published />);
+    await screen.findByTestId('flow-runs-refused');
+    answer(200, { data: { runs: [{ id: 'run_1', status: 'completed' }] } });
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh run history' }));
+    expect(await screen.findByText('Completed')).toBeTruthy();
+    expect(screen.queryByTestId('flow-runs-refused')).toBeNull();
+  });
+
+  it.each([404, 501])('control: a %s with a message still reads as an engine that is not answering', async (status) => {
+    answer(status, { success: false, error: { code: 'NOT_FOUND', message: 'no such route' } });
+    render(<FlowRunsPanel flowName="shared_note" published />);
+    await waitFor(() => expect(screen.getByTestId('flow-runs-unavailable').textContent).toMatch(/not answering/));
+  });
+
+  it('control: a connection that fails reads as an engine that is not answering', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch'); }));
+    render(<FlowRunsPanel flowName="shared_note" published />);
+    await waitFor(() => expect(screen.getByTestId('flow-runs-unavailable').textContent).toMatch(/not answering/));
   });
 });

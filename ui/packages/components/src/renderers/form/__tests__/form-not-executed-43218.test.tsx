@@ -25,7 +25,7 @@ import '../../../renderers';
 import '@object-ui/react-runtime';
 
 const NOTICE =
-  'The environment is starting up, so this save was not submitted. Everything you entered is still here. Click "Save" again in a moment.';
+  'The system is starting up, so this save was not submitted. Everything you entered is still here. Click "Save" again in a moment.';
 
 let toastErrorSpy: ReturnType<typeof vi.spyOn>;
 

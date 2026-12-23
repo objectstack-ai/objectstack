@@ -56,6 +56,7 @@ import {
 import { hasInlineFieldSource, noSubmitTargetError } from './submitTarget';
 import { useRecordInvalidation } from './recordInvalidation';
 import { useUploadGate, UploadGateProvider, UploadInFlightNotice } from './uploadGate';
+import { CreatedRecordLine, sitsInPage, usePageCreate } from './createdRecordLine';
 
 /**
  * A wizard STEP — the wizard's OWN authored group shape (objectui#6237).
@@ -347,7 +348,9 @@ export interface WizardFormSchema {
   /**
    * Declarative success toast text shown when no `onSuccess` handler is given
    * (metadata pages cannot pass a function). Falls back to the session
-   * locale's `form.created` / `form.saved` ('Created' / 'Saved' in English).
+   * locale's `form.created` / `form.saved` ('Created' / 'Saved' in English);
+   * in a create wizard that sits in a page, the line that names the new record
+   * takes the fallback's place (objectstack#43891).
    * Ignored when `submitBehavior` is set.
    */
   successMessage?: string;
@@ -360,7 +363,8 @@ export interface WizardFormSchema {
 
   /** Reset the wizard (back to step 1, cleared) after a successful create so the
    * user can enter another. Ignored when `navigateOnSuccess` or `submitBehavior`
-   * is set. */
+   * is set. Left out, a create wizard that sits in a page does so as well, and
+   * `false` keeps the saved values (objectstack#43891). */
   resetOnSuccess?: boolean;
 
   /**
@@ -603,10 +607,15 @@ export const WizardForm: React.FC<WizardFormProps> = ({
   const reportUnsavedInput = useCallback(() => {
     onBusDirtyChange(stepDirtyRef.current || unsavedStepValuesRef.current);
   }, [onBusDirtyChange]);
+  // objectstack#43891 — a create wizard that sits in a page starts over after a
+  // save and says what it created, until the next entry is started.
+  const pageCreate = sitsInPage(schema, dataSource);
+  const { created, recordCreated, nextEntryStarted, stepLeft, userActs, once } = usePageCreate();
   const handleStepDirtyChange = useCallback((dirty: boolean) => {
+    nextEntryStarted(dirty);
     stepDirtyRef.current = dirty;
     reportUnsavedInput();
-  }, [reportUnsavedInput]);
+  }, [nextEntryStarted, reportUnsavedInput]);
 
   const totalSteps = schema.sections.length;
   const isFirstStep = currentStep === 0;
@@ -983,6 +992,16 @@ export const WizardForm: React.FC<WizardFormProps> = ({
     [schema.sections, buildSectionFields, isCreateWizard, isEditWizard, persistedRecord, predicateScope, formulaPlan],
   );
 
+  // Back to a fresh step 1 for the next entry — "fresh" means the same opening
+  // values the wizard had, defaults included (#4047), not a blank object the
+  // first entry never started from.
+  const startNextEntry = useCallback(() => {
+    setFormData(holdCreateSeed(createSeedRef, seedCreateValues(objectSchema, resolveInitialRecord(schema), { currentUserId, homeCurrency, homeTimeZone })));
+    setCompletedSteps(new Set());
+    setCurrentStep(0);
+    setResetNonce((n) => n + 1);
+  }, [objectSchema, schema, currentUserId, homeCurrency, homeTimeZone]);
+
   // Handle step data collection (merge partial data into formData)
   const handleStepSubmit = useCallback(async (stepData: Record<string, any>) => {
     // objectui#11000 — Next and the final submit are disabled while the
@@ -1170,13 +1189,7 @@ export const WizardForm: React.FC<WizardFormProps> = ({
               break;
             }
             case 'continue':
-              // Back to a fresh step 1 for the next entry — "fresh" means the
-              // same opening values the wizard had, defaults included (#4047),
-              // not a blank object the first entry never started from.
-              setFormData(holdCreateSeed(createSeedRef, seedCreateValues(objectSchema, resolveInitialRecord(schema), { currentUserId, homeCurrency, homeTimeZone })));
-              setCompletedSteps(new Set());
-              setCurrentStep(0);
-              setResetNonce((n) => n + 1);
+              startNextEntry();
               break;
             case 'next-record':
             case 'thank-you':
@@ -1224,16 +1237,16 @@ export const WizardForm: React.FC<WizardFormProps> = ({
               schema.successMessage || (schema.mode === 'create' ? t('form.created') : t('form.saved')),
               { description: t('form.navigateRefused') },
             );
+          } else if (pageCreate) {
+            // The line in the wizard is this save's feedback. An authored
+            // `successMessage` is still toasted.
+            if (schema.successMessage) toast.success(schema.successMessage);
+            recordCreated(result ?? {});
           } else {
             toast.success(schema.successMessage || (schema.mode === 'create' ? t('form.created') : t('form.saved')));
           }
-          if (schema.resetOnSuccess && schema.mode === 'create') {
-            // Back to a fresh step 1 for the next entry — same opening values
-            // as the first entry, defaults included (#4047).
-            setFormData(holdCreateSeed(createSeedRef, seedCreateValues(objectSchema, resolveInitialRecord(schema), { currentUserId, homeCurrency, homeTimeZone })));
-            setCompletedSteps(new Set());
-            setCurrentStep(0);
-            setResetNonce((n) => n + 1);
+          if (pageCreate || (schema.resetOnSuccess && schema.mode === 'create')) {
+            startNextEntry();
           }
         }
         return result;
@@ -1249,17 +1262,27 @@ export const WizardForm: React.FC<WizardFormProps> = ({
       // Move to next step
       goToStep(currentStep + 1);
     }
-  }, [closedAffordance, formData, currentStep, isLastStep, schema, objectSchema, dataSource, perms, gateFinalSubmit, t, saveWithOcc, uploadGate.uploading, uploadGate.reason, reportUnsavedInput, recordSaved]);
+  }, [closedAffordance, formData, currentStep, isLastStep, schema, objectSchema, dataSource, perms, gateFinalSubmit, t, saveWithOcc, uploadGate.uploading, uploadGate.reason, reportUnsavedInput, recordSaved, startNextEntry, pageCreate, recordCreated]);
+
+  // On a page's create wizard, one write per entry however often the button is
+  // pressed (`usePageCreate`). Next writes nothing and is never held.
+  const submitStep = useCallback(
+    (stepData: Record<string, unknown>) => (
+      pageCreate && isLastStep ? once(() => handleStepSubmit(stepData)) : handleStepSubmit(stepData)
+    ),
+    [pageCreate, isLastStep, once, handleStepSubmit],
+  );
 
   // Navigation
   const goToStep = useCallback((step: number) => {
     if (step >= 0 && step < totalSteps) {
+      stepLeft();
       setCurrentStep(step);
       if (schema.onStepChange) {
         schema.onStepChange(step);
       }
     }
-  }, [totalSteps, schema]);
+  }, [totalSteps, schema, stepLeft]);
 
   const handlePrev = useCallback(() => {
     goToStep(currentStep - 1);
@@ -1377,7 +1400,7 @@ export const WizardForm: React.FC<WizardFormProps> = ({
     previousValues: schema.mode === 'edit' ? persistedRecord : undefined,
     showSubmit: false,
     showCancel: false,
-    onSubmit: handleStepSubmit,
+    onSubmit: submitStep,
     // The step form's dirtiness feeds the bus gate above
     // (objectui#10715); the wizard adds its own unsaved steps.
     onDirtyChange: handleStepDirtyChange,
@@ -1395,7 +1418,7 @@ export const WizardForm: React.FC<WizardFormProps> = ({
     // keeps holding it until the upload settles (objectui#10180), and the final
     // commit stays gated on it even though its widget is gone.
     <UploadGateProvider gate={uploadGate}>
-    <div className={cn('w-full @container', className, schema.className)}>
+    <div className={cn('w-full @container', className, schema.className)} {...(pageCreate ? userActs : undefined)}>
       {/* Step Indicator */}
       {schema.showStepIndicator !== false && (
         <nav aria-label={t('wizard.progressLabel')} className="mb-8">
@@ -1492,6 +1515,10 @@ export const WizardForm: React.FC<WizardFormProps> = ({
         objectSchema={objectSchema}
       />
 
+      {created != null && (
+        <CreatedRecordLine objectName={schema.objectName} objectSchema={objectSchema} record={created} />
+      )}
+
       {/* Current Step Content */}
       <div className="min-h-[200px]">
         {currentSection && (
@@ -1518,7 +1545,7 @@ export const WizardForm: React.FC<WizardFormProps> = ({
                 id={stepFormId}
                 onSubmit={(e) => {
                   e.preventDefault();
-                  void handleStepSubmit({});
+                  void submitStep({});
                 }}
               >
                 <div className="text-center py-8 text-muted-foreground">
