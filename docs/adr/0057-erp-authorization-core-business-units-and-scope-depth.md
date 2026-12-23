@@ -1,6 +1,7 @@
 # ADR-0057: ERP-Grade Authorization Core — Business-Unit Partitioning, Scope-Depth Grants, and Hierarchy Rollup
 
 **Status**: Accepted in part (2026-06-21) — D1–D3/D8 implemented (scope-depth enum + evaluator, `sys_business_unit` tree, hierarchy-resolver seam, conformance rows); **D4–D7 superseded by ADR-0090 D3 / ADR-0095**: the `sys_role`/`sys_user_role`/`role_and_subordinates` vocabulary never shipped — the code realizes them as flat `sys_position`/`sys_user_position` with rollup on the BU tree. This ADR's own implementation-status table predates that supersession; read it with the rename applied. · **Amended** (2026-10-14, [ADR-0131](./0131-total-organization-ownership-no-null-organization-id.md) D3/D13): the flat `sys_position` row object named above is itself retired by #15204 stage 8 (`66949b7729`, 2026-10-13), and its `sys-position.object.ts`, which the path note below names, is deleted; a position is a metadata-registry definition, and the `sys_user_position` assignment stays. · **Amended** (2026-11-02, [ADR-0147](./0147-membership-scoped-rls-lowers-to-an-engine-internal-org-member-semi-join-leaf.md), #29360): D3's "mirroring the `org_user_ids` cap" carries a dated note; that cap no longer exists, and D3's own bound requirement is unchanged.
+· **Amended** (2026-12-23, group edition [#43915](https://github.com/objectstack-ai/objectstack/issues/43915), ruling records [`7993197452`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-7993197452) and [`7994842944`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-7994842944)) — dated notes under D1 (where "View All" and "Modify All" end once a company is isolated, the five ways across a company wall, the seam with ADR-0169), under D2 (how a group is laid out on the tree, and what a record's owning unit holds) and under D11 (unit kind `company` is no longer display-only). D1, D2 and D11 are left as written.
 **Shares its number with**: [`0057-system-data-lifecycle-and-retention`](./0057-system-data-lifecycle-and-retention.md) (System data has a lifecycle — declarative retention, rotation, and reclamation) — an unrelated decision under the same number. Numbers are never reassigned (AGENTS.md Prime Directive 13); cite this record unambiguously as `ADR-0057-erp-authorization-core-business-units-and-scope-depth`.
 **Deciders**: ObjectStack Protocol Architects
 **Path note (2026-09), paths only — no decision changes**: this record cites the **pre-rename**
@@ -128,6 +129,56 @@ org            -> the whole tenant (today's default-allow)
   **compile error**; a `unit*` scope while the stack declares no BU tree is a compile error. No
   silently-inert grant ships.
 
+> **Amendment note (2026-12-23, group edition [#43915](https://github.com/objectstack-ai/objectstack/issues/43915),
+> ruling records [`7993197452`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-7993197452)
+> and [`7994842944`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-7994842944)).**
+> The Back-compat bullet above calls `viewAllRecords` / `modifyAllRecords` the "bypass sharing entirely" god-flags.
+> Inside one company that sentence stands. Across companies the ruling bounds it. The topic card's recommendation
+> for its D1 reads 「写公司，不写部门；不会自己变；「查看全部」到任职的公司为止」, and the ruling keeps it: "Keep. The
+> mark is the nearest company above, never a department; it does not change by itself; "View All" ends at the
+> companies a person serves."
+>
+> How to read the bullet with this ruling:
+>
+> - A company is a business unit whose `kind` is `company`. The mark is the record's `owning_business_unit_id`.
+>   [ADR-0117](./0117-owning-business-unit-record-stamp.md) carries the notes of the same date that say what it
+>   holds.
+> - The bound is one company condition placed above every grant and joined to it with AND. The ruling calls it the
+>   company layer, and its edge the company wall. The topic card says why no grant can carry it:
+>   「「查看全部」「修改全部」按设计覆盖整个组织，业务单元范围只会增加能看的记录，不会减少。所以要在所有权限之上另加一道公司条件。」
+>   The comment that asked for the ruling,
+>   [`7989768321`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-7989768321), names the
+>   precedents: "ADR-0095 D1 took the organization filter out of the rights and joined it with AND, and ADR-0105 D4
+>   (accepted) already bounds "View All" and "Modify All" by the caller's organizations. This does the same one
+>   level down."
+> - "Modify All" ends at the same place. The topic card puts reading and writing under one judgment:
+>   「公司边界：读、写、导出、删除、移交、共享管理用同一个判断；按岗位算公司」.
+> - The condition acts only for a company that has been isolated, and companies are isolated one by one (ADR-0117,
+>   the note under D8). Until the first company is isolated the two flags read as the bullet says. The ruling
+>   record says of that stage: 「这时谁能看什么和今天完全一样。」
+> - Which objects the condition applies to is rule 3, in ADR-0117's note under D7. Which companies a post covers is
+>   rule 4, in the note under the addendum of
+>   [ADR-0090](./0090-permission-model-v2-concept-convergence.md). Neither is repeated here.
+> - This note renames neither flag, splits neither, and adds no value to the scope enum.
+>
+> **Rule 5** (ruling record
+> [`7994842944`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-7994842944)):
+>
+> > Five ways cross a company wall: a post held above, posts held in several companies, one record shared by hand,
+> > an approval waiting for this person, a record this person owns. A hand share or a waiting approval covers the
+> > record and the chain of its details that carry the same company. A record a person owns in a company he no
+> > longer serves: see and edit, nothing more. Rule shares never cross.
+>
+> **The seam with [ADR-0169](./0169-record-relative-sharing-recipient-names-a-unit-team-or-position.md)
+> (Proposed).** A share with the unit, team or position that a record names is a rule share, so the last sentence
+> of rule 5 covers it: it stops at the company wall. ADR-0169 D1 refuses `owning_business_unit_id` as such a
+> recipient in phase 1, and says that the PR which lands the stamp lifts the refusal. Lifting it is not part of the
+> row of the topic that wrote this note, and this note does not lift it.
+>
+> **ADR-0066.** Item 3 of its "Precedence / combination semantics (②)" ends: "The **superuser bypass** (D2:
+> `viewAllRecords`/`modifyAllRecords`, gated by posture) short-circuits RLS for the object." That sentence is read
+> with the same bound. That file's own dated pointer follows separately.
+
 ### D2 — `sys_business_unit` as the canonical data-partition tree
 
 Promote `sys_department` to the owning-unit tree and **rename it `sys_business_unit`** (it was always
@@ -146,6 +197,30 @@ re-introduces the "org" collision).
   (`packages/plugins/plugin-sharing/src/department-graph.ts`).
 - **One-release deprecated aliases** for the object name, member table, the
   `recipient_type:'department'` sharing value, and the `dept:` approver prefix.
+
+> **Amendment note (2026-12-23, group edition [#43915](https://github.com/objectstack-ai/objectstack/issues/43915),
+> ruling records [`7993197452`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-7993197452)
+> and [`7994842944`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-7994842944)).**
+> Two things about this tree are ruled.
+>
+> **How a group is laid out on it. Rule 9** (ruling record
+> [`7993197452`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-7993197452)):
+>
+> > Modelling rule: the top node is a summary node that does no business; a group head office that signs contracts
+> > is its own company under it; an office that is not a legal entity is a department.
+>
+> A company may sit under a company. What a post covers then is rule 4, in the note under the addendum of
+> [ADR-0090](./0090-permission-model-v2-concept-convergence.md). This note adds no value to the `kind` enum and
+> removes none. The note under D11 says what changes for the value `company`.
+>
+> **What a record's owning unit holds.** The first bullet above says a record's owning unit is derived "from the
+> owner's primary unit, or an explicit `owning_unit_id` system field where authored", and the "Neutral / open" list
+> further down leaves the choice to be "settled per-object in the D2 PR".
+> [ADR-0117](./0117-owning-business-unit-record-stamp.md) took that question over, and the ruling answers it there:
+> the record's mark holds a company, it is not derived from the owner's primary unit, and the choice is not made
+> object by object. See ADR-0117's notes of the same date under D1 and D2, which state rules 1 and 2. The bullet's
+> last sentence, that this is the coordinate the `unit` / `unit_and_below` scopes filter on, is not ruled: unit
+> depth is row 0-2 of the topic and runs separately.
 
 ### D3 — Hierarchy rollup as pre-resolved membership sets (no compiler change)
 
@@ -471,6 +546,15 @@ redundant" perception.
   `company | division | department | office | cost_center`. Per D7 alias discipline, a
   one-release read-tolerance mapping stray `team` -> `department` may be kept, though no rows
   exist to need it.
+
+> **Amendment note (2026-12-23, group edition [#43915](https://github.com/objectstack-ai/objectstack/issues/43915),
+> ruling record [`7993197452`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-7993197452),
+> D1).** The Decision bullet above calls `kind` display-only and quotes the field's own description. That no longer
+> holds for the value `company`. The ruling says: "Unit kind `company` stops being a reporting label and starts to
+> decide access, so changing a unit's kind goes through the same preview as moving records (row 1-5)." Row 1-5 is a
+> row of the topic. The rule itself is rule 10, stated in the note under the addendum of
+> [ADR-0090](./0090-permission-model-v2-concept-convergence.md). The ruling gives no other value of the enum a part
+> in access, and the removal of `team` stands.
 
 ### D12 — `sys_user.primary_business_unit_id` — denormalised projection for "pick people by BU"
 

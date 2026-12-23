@@ -5,6 +5,13 @@
   （`record.organization_id == sys_business_unit(owning_business_unit_id).organization_id`
   不变量）进入协议。**D5、D2 的默认盖章策略、D8 的启用门粒度、D4 的权限位选择仍为
   Proposed**，见文末「未决问题」——合并本 ADR **不**构成对这四项的裁定，它们需各自单独评审。
+  · **Amended**（2026-12-23，集团版专题 [#43915](https://github.com/objectstack-ai/objectstack/issues/43915)
+  的裁决记录 [`7993197452`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-7993197452)
+  与 [`7994842944`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-7994842944)）——
+  上面列为 Proposed 的四项已由该裁决回答，答案与下文的 Proposed 文字不同；D7 要解决的问题改由规则 3、6
+  回答；D6 没有裁定。见 D1、D2、D4、D5、D6、D7、D8、「落地状态」与「未决问题」下带日期的注记。集团版
+  十条规则里的 1、2、3、6、7、8 写在这些注记里，其余四条写在 ADR-0057 与 ADR-0090 的同日注记里。下文
+  原文不改。
 - **日期**: 2026-07-31（提案）/ 2026-08-05（scoped 接受）
 - **裁定依据**: #4611（ADR-0105 D13 的「scoping field」无元数据落点）维护者 2026-08-05
   选 1 —— 加速 ADR-0117，使 promotion 获得可校验的后置条件。该裁定回答了本 ADR 未决问题
@@ -74,6 +81,22 @@
 
 `managedBy` 平台表与 `sys_` 命名空间照现有规则跳过注入。
 
+> **注记（2026-12-23，集团版专题 [#43915](https://github.com/objectstack-ai/objectstack/issues/43915)，裁决记录
+> [`7993197452`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-7993197452) 的 D1）。**
+> 这一列写到哪一级已经裁定。专题卡的建议是「写公司，不写部门；不会自己变；「查看全部」到任职的公司为止」，
+> 裁决原文："Keep. The mark is the nearest company above, never a department; it does not change by itself;
+> "View All" ends at the companies a person serves."
+>
+> 裁决里的 the mark 就是 `owning_business_unit_id`，company 指 `kind` 为 `company` 的业务单元，the group 指
+> 树顶的单元。所以在 `ownership: 'user'` 的对象上，这一列写的是公司，不是部门。写入时怎样取值见 D2 下的
+> 注记，谁能改见 D4 下的注记，「查看全部」到哪里为止见
+> [ADR-0057](./0057-erp-authorization-core-business-units-and-scope-depth.md) D1 下的同日注记。
+>
+> 本注记**不裁定** `ownership: 'business_unit'` 这一档写到哪一级。裁决说 "never a department"；提请裁决的评论
+> [`7989768321`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-7989768321)（1a）说
+> "Objects with `ownership: 'business_unit'` keep the exact unit"。两句对这一档的读法不同，这一档的卡动工前
+> 先取得裁决。上表不改。
+
 ### D2 盖章策略：按对象声明，默认"钉死"
 
 对象可声明 `owningBusinessUnit.policy`：
@@ -88,6 +111,48 @@
 `primary_business_unit_id` 投影；③ 若对象声明 `owningBusinessUnit.required = true`
 则**拒绝插入**并给出可操作错误（"当前账号无主业务单元，请联系管理员分配"），
 否则留空。
+
+> **注记（2026-12-23，集团版专题 [#43915](https://github.com/objectstack-ai/objectstack/issues/43915)）。**
+> D2 的默认盖章策略已经裁定，答案与上文不同。上文原样保留，按本注记读。
+>
+> **什么时候变。** 裁决记录
+> [`7993197452`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-7993197452) 的 D1 写的是
+> "it does not change by itself"。归属在写入时确定，此后不随负责人变更或负责人调动而重算；要变只有一条路，
+> 由有权的人移动，见 D4 下的注记。提请裁决的评论
+> [`7989768321`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-7989768321)（1b）写明了
+> 后果："This drops ADR-0117 D2's three policies. `follow_owner` on a CRM customer is the very thing the customer
+> wants stopped; `pinned` cannot be corrected; what remains is one rule, so no key." 所以上表的 `pinned`、
+> `follow_owner`、`transferable` 三种策略和 `owningBusinessUnit.policy` 声明都不采用。所有对象是同一种行为，
+> 没有可选的策略，也就没有哪个是默认值的问题。
+>
+> **写入时取什么值。** 上文「默认值来源」的第 ② 步（负责人的 `primary_business_unit_id` 投影）不采用，改为
+> 下面两条规则。
+>
+> **规则 1**（裁决记录
+> [`7994842944`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-7994842944)）：
+>
+> > The mark is the nearest company above the writer's unit. With no company above, the mark stays empty: rule 7
+> > covers the record and it shows in the unmarked list. The group mark is only ever set on purpose.
+>
+> **规则 2**（裁决记录
+> [`7994842944`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-7994842944)）：
+>
+> > A detail takes its master's company. Under a group-marked master it takes, in this order: the company of the
+> > document it comes from, as declared on the object (the order of an invoice, the quote of an order); then the
+> > company of the person creating it; else empty. Never the group by default. When a customer is made shared, its
+> > existing details do not move.
+>
+> 规则 1 里的 "on purpose" 有哪些入口，同一份裁决记录列了四个："Four entrances, each open to a person who holds
+> a post at the group and to nobody else: "make shared" on a record, single or in bulk, with a preview and a history
+> entry; a choice at create, where the company field offers the companies the person reaches and the group; an import
+> row that names the group in its company column; an assignment from the unmarked list."
+>
+> 对上文其余两步的读法：
+>
+> - 第 ① 步（调用方显式传入）不受这两条规则影响，它的守卫见 D4 下的注记。
+> - 第 ③ 步的「拒绝插入」在规则 1 里没有对应的一支：找不到公司时留空，记录按规则 7 处理（D8 下的注记）。
+>   裁决记录另有一条写明没有裁定的建议："Proposed by this seat and not ruled: the company field has no default
+>   for a person with no company of his own, and the interface requires it." 本注记不把它写成规则。
 
 ### D3 不变量：`org_id` 由 BU 链推导
 
@@ -105,6 +170,25 @@
   的地方"或"从别人手里拉过来"两种越权形态；
 - `pinned` 策略下，即便持有 `allowTransfer` 也不允许改（策略优先于权限位）。
 
+> **注记（2026-12-23，集团版专题 [#43915](https://github.com/objectstack-ai/objectstack/issues/43915)，裁决记录
+> [`7993197452`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-7993197452) 的 D4）。**
+> D4 的权限位选择已经裁定：不加独立的权限位。专题卡的建议是
+> 「有移交权限、且两家公司都管得到的人；人的跨公司调动只由集团管理员做」，
+> 裁决原文是 "Keep."，并补了一句：""Make this customer shared" is a move to the
+> group unit and only a group person does it"。
+>
+> 与上文的两处差别：
+>
+> - 上文第二条写「目标 BU 必须落在调用方的写作用域内」。裁决保留的说法是「两家公司都管得到」，即移出和
+>   移入的两家公司调用方都管得到。一个人管得到哪些公司由他的岗位决定，见
+>   [ADR-0090](./0090-permission-model-v2-concept-convergence.md) 增补下同日注记里的规则 4。提请裁决的评论
+>   [`7989768321`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-7989768321)（D4）给了
+>   改写的理由："D4 says "inside the caller's write scope", and that scope does not exist for `own` depth or
+>   without the enterprise resolver, so we say "both companies served"."
+> - 上文第三条说的 `pinned` 策略不采用（D2 下的注记），所以「策略优先于权限位」这一句没有适用的对象。
+>
+> 转为共用以后已有明细怎样处理，见 D2 下的规则 2。归属写在集团的记录由谁删除、移交和移动，见 D7 下的规则 6。
+
 ### D5 法人归属：解析规则，不新增列 ⚠️ *偏离父 ADR，需评审*
 
 "这条记录属于哪个法人"的答案由部署形态决定：法人建成组织时是 `organization_id`；
@@ -115,6 +199,30 @@ company 祖先。本 ADR **提供框架侧解析helper，不新增物化列**。
 部署形态下答案都可由既有两个戳解析得出。**这偏离了上游"盖章时物化"的表述**，
 若报表性能实测需要，可后续按 `primary_business_unit_id` 的先例增加去规范化投影列。
 提交评审确认。
+
+> **注记（2026-12-23，集团版专题 [#43915](https://github.com/objectstack-ai/objectstack/issues/43915)，裁决记录
+> [`7993197452`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-7993197452) 的 D5）。**
+> D5 已经裁定。专题卡的建议是「分开两栏，卖方默认取归属；资料放平台」，裁决原文："Keep. Seller company is its
+> own field, defaulted from the mark; the company profile lives on the platform."，并补了一句："The seller's full
+> name and tax number are stored on the document at signing, so a later rename does not change old contracts."
+>
+> 按这条裁决读 D5：
+>
+> - 「这条记录属于哪家公司」和「这张单据由哪家公司签」是两个问题。前一个读归属这一列；后一个是单据上自己
+>   的一栏，默认取归属。
+> - 归属已经写到公司一级（D1 下的注记）。所以在法人建成 `kind='company'` 业务单元的形态下，`ownership: 'user'`
+>   对象的答案直接读这一列。上文说的「沿树向上最近的 company 祖先」发生在写入时（D2 下的规则 1），不在读取
+>   时。平台不因此新增第二个物化列，上文「不新增物化列」这一点不变。
+>
+> 归属除了访问以外还有一个读者，它读的就是上面第一个问题的答案，所以写在这里。
+>
+> **规则 8**（裁决记录
+> [`7993197452`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-7993197452)）：
+>
+> > Uniqueness and duplicate checks look at the own company plus the units above it.
+>
+> 这一档怎样拼写、怎样接入 [ADR-0120](./0120-unique-scope-vocabulary-and-null-safe-tenant-uniqueness.md)
+> 的唯一性范围词汇，由专题第 1-4 行的卡定。本注记不定拼写，也不改 ADR-0120。
 
 ### D6 契约变更：解析器返回"谓词规格"而非 owner id 列表 💥 *破坏性*
 
@@ -139,12 +247,53 @@ resolveScope(ctx, scope): Promise<ScopeResolution>
 唯一实现方是企业版层级解析器，需与其同步发布。收益：谓词从"数千用户"缩短为
 "几十个 BU"，归属漂移消除，且为公司轴（`organization_id`）留出同形位置。
 
+> **注记（2026-12-23，集团版专题 [#43915](https://github.com/objectstack-ai/objectstack/issues/43915)）。**
+> 集团版裁决没有裁定 D6，D6 仍是 Proposed。专题卡把业务单元范围单列为第 0-2 行：
+> 「业务单元范围（unit depth）的修订，另行进行」。归属写到公司一级以后（D1 下的注记），提请裁决的评论
+> [`7989768321`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-7989768321)（1a）对公司
+> 以内的说法是 "Nothing changes inside a company; department access stays live from the owner, as today."
+
 ### D7 豁免：哪些对象不参与
 
 `ownership` 为 `org` / `none` 的对象、显式关闭租户列的对象、以及被声明为集团集中
 管控的配置/主数据对象，**不注入该列，也不受 BU 轴过滤约束**——集团统一维护的科目
 表、客商不应因"调用方的 BU 集合不含集团根"而被挡掉。豁免清单必须显式维护；遗漏的
 表现形式是"子公司看不到集团主数据"。
+
+> **注记（2026-12-23，集团版专题 [#43915](https://github.com/objectstack-ai/objectstack/issues/43915)）。**
+> Status 行只让 D1、D3 进入协议，D7 不在其中。D7 要解决的问题是集团统一维护的数据不应被子公司的过滤挡掉。
+> 集团版裁决用下面两条规则回答这个问题，不用手工维护的清单。
+>
+> **规则 3**（裁决记录
+> [`7994842944`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-7994842944)）：
+>
+> > The company layer reads the record's own mark. It applies to an object when the sharing setting of its top
+> > master is private; a detail follows its top master's setting, so under an open catalogue the layer does not
+> > apply.
+>
+> **规则 6**（裁决记录
+> [`7994842944`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-7994842944)）：
+>
+> > A group-marked record is behind no wall, and a position lookup on it is not filtered by company. It is deleted,
+> > handed over and moved by a group person only.
+>
+> 读法：
+>
+> - the company layer（公司层）是什么、它和「查看全部」的关系，写在
+>   [ADR-0057](./0057-erp-authorization-core-business-units-and-scope-depth.md) D1 下的同日注记里，这里不重复。
+> - 哪些对象受公司层约束，由对象的共享设置推出（规则 3），不靠清单。上文
+>   「被声明为集团集中管控的配置/主数据对象」这一类声明，和需要显式维护的豁免清单，都不采用。提请裁决的评论
+>   [`7989768321`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-7989768321) 对整套
+>   方案的说法是 "It removes three policies and a hand-kept exemption list, and adds one yes/no on the unit."
+> - 上文担心的故障是「子公司看不到集团主数据」。规则 6 的第一句回答它：归属写在集团的记录不在任何公司的墙
+>   后面。集团共用是一条记录的事实，不是对象上的声明，同一个对象里可以既有归某家公司的记录，也有归集团的
+>   记录。
+> - 规则 6 里的 "a position lookup" 是按岗位找人。裁决记录
+>   [`7993197452`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-7993197452) 的中文
+>   速读写的是「归集团的记录按岗位找人时不按公司筛」。
+> - 上文「`ownership` 为 `org` / `none` 的对象」不注入该列，这是 D1 表格已有的内容，本注记不改。
+> - 归集团的共用记录不是 [ADR-0105](./0105-group-tenancy-posture-and-first-class-org-scope.md) D10 的分层
+>   主数据。D10 保持撤回，本注记不恢复它的任何部分。
 
 ### D8 迁移：回填 + 启用门（fail-closed）
 
@@ -156,6 +305,35 @@ unit 档用户眼前抹掉。因此：
 2. **启用门**：BU 轴过滤在某对象上启用前，校验该对象无未回填行，否则拒绝启用并
    报告待回填数量。**不做"空值回退到 owner 判定"的兼容层**——那会把迁移期变成
    两套并存的事实契约（AGENTS.md「契约优先」）。
+
+> **注记（2026-12-23，集团版专题 [#43915](https://github.com/objectstack-ai/objectstack/issues/43915)，裁决记录
+> [`7993197452`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-7993197452) 的 D3）。**
+> D8 的启用门已经裁定，答案与上文不同。专题卡的建议是
+> 「先补归属再关闭，逐家关闭；补不上的只对负责人、所在队列和集团开放」，
+> 裁决原文："Keep. Fill the marks first, then isolate, company by company; a record that could
+> not be filled is open to its owner, its queue and the group only."，并补了一句："The first isolation hides
+> unmarked records in the whole organization, so the fill (1-6) and the impact report (2-4) run organization-wide
+> before the first company is isolated." 括号里的 1-6、2-4 是专题的行号。
+>
+> **规则 7**（裁决记录
+> [`7993197452`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-7993197452)）：
+>
+> > An unmarked record, once any company is isolated, is open to its owner, its queue and the group only.
+>
+> 与上文的差别：
+>
+> - **粒度。** 既不按对象启用，也不按部署一次性启用，而是按公司逐家隔离。裁决记录给这个开关在界面上定的
+>   名字是「公司隔离」。
+> - **门。** 上文第 2 条写「校验该对象无未回填行，否则拒绝启用」。提请裁决的评论
+>   [`7989768321`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-7989768321)（3a）说明
+>   这道门过不去："Cannot be passed: there will always be an owner without a unit, or no owner"。裁决改为先补，
+>   再列出补不上的；补不上的记录按规则 7 处理，隔离不再因为还有空值而被拒绝。
+> - **保留的。** 上文「不做"空值回退到 owner 判定"的兼容层」保留，同一评论的说法是 "Keeps D8's "no fallback to
+>   the owner", with a gate that can be passed." 规则 7 让没有归属的记录对它的负责人开放，这是针对没有归属
+>   的记录的一条固定规则，不是拿负责人的公司去推这条记录的公司。
+> - **回填取值。** 上文第 1 条写「按 `pinned` 语义从记录所有者当时的主 BU 推导」。`pinned` 策略不采用（D2 下
+>   的注记）。回填怎样推导由专题第 1-6 行的卡定，已定的有两点：写到公司一级（D1 下的注记），并且从不写集团
+>   （D2 下的规则 1："The group mark is only ever set on purpose"）。
 
 ### D9 开源 / 企业边界
 
@@ -207,6 +385,11 @@ unit 档用户眼前抹掉。因此：
 即：**协议已接受，执行待实现**；在注入落地前，`ownership: 'business_unit'` 会被 Zod
 以「合法值为 user / org / none」响亮拒绝，这是**正确**行为，不得「顺手补全」。
 
+> **注记（2026-12-23，集团版专题 [#43915](https://github.com/objectstack-ai/objectstack/issues/43915)）。**
+> 上表最后一行说「D2 默认值等四项尚未裁定」。这四项已由集团版裁决回答，见 D2、D4、D5、D8 下的同日注记。
+> 本注记只记录裁决，不实现其中任何一项：盖章、守卫、回填和公司隔离各由专题的子卡落地。上表是 2026-08-05
+> 的状态，本注记不更新它的其余各行。
+
 ## 未决问题
 
 **已裁定**
@@ -224,3 +407,17 @@ unit 档用户眼前抹掉。因此：
 3. **D8 启用门的粒度**：按对象启用，还是按部署一次性启用？前者迁移更平滑，后者
    语义更简单。
 4. **是否需要独立的权限位**（如 `allowChangeOwningUnit`）而不是复用 `allowTransfer`。
+
+> **注记（2026-12-23，集团版专题 [#43915](https://github.com/objectstack-ai/objectstack/issues/43915)，裁决记录
+> [`7993197452`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-7993197452) 与
+> [`7994842944`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-7994842944)）。**
+> 上面四条都已有裁决。答案写在各自决策下的同日注记里，这里只列去处：
+>
+> 1. **D5 的偏离**：归属本身写到公司一级，签约公司是单据上自己的一栏，平台不新增第二个物化列。见 D1、D5
+>    下的注记。
+> 2. **`pinned` 作为默认值**：三种策略都不采用，归属不会自己变，所以没有默认值可选。见 D2 下的注记。
+> 3. **D8 启用门的粒度**：既不按对象，也不按部署，按公司逐家隔离。见 D8 下的注记。
+> 4. **独立的权限位**：不加，复用移交权限，并要求两家公司都管得到。见 D4 下的注记。
+>
+> 这份裁决没有回答的有两处，都不在上面四条里：D6（见 D6 下的注记），以及 `ownership: 'business_unit'` 这一档
+> 写到哪一级（见 D1 下的注记）。

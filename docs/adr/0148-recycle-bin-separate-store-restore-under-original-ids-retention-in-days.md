@@ -1,6 +1,7 @@
 # ADR-0148: The recycle bin is a separate store — one entry per delete operation, restore under the original ids, retention in days through a host hook
 
 **Status**: Accepted — 2026-11-05, recording the maintainer's ruling of 2026-11-04 on [#3146](https://github.com/objectstack-ai/objectstack/issues/3146) (ruling record [`6629858351`](https://github.com/objectstack-ai/objectstack/issues/3146#issuecomment-6629858351), verbatim: 「同意，企业版功能在 cloud 中立卡后续开发」). **This record declares; it implements nothing.** Nothing below ships on `main` today: every delete is a physical delete, and each mechanism here is cut as a child of #3146 that triage filed ([`6648418282`](https://github.com/objectstack-ai/objectstack/issues/3146#issuecomment-6648418282)) — [#30235](https://github.com/objectstack-ai/objectstack/issues/30235) (spec), [#30237](https://github.com/objectstack-ai/objectstack/issues/30237) (engine), [#30239](https://github.com/objectstack-ai/objectstack/issues/30239) (Console) — each landing after this record and citing it. `docs/adr/` is Tier H (Prime Directive #14): the record lands by the maintainer's hand (merge or enqueue), and that act is its acceptance.
+· **Amended** (2026-12-23, group edition [#43915](https://github.com/objectstack-ai/objectstack/issues/43915), ruling record [`7993197452`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-7993197452)) — dated note under D5: once a company is isolated, the readers of the bin judge an entry by the company of the record it holds, and D2's "an admin sees all" is read inside the companies the admin reaches. D1 to D5 are left as written.
 - **Date**: 2026-11-05
 - **Card**: [#30234](https://github.com/objectstack-ai/objectstack/issues/30234) (#3146 slice 1), the first of the
   four children. The card restates the ruling; where the two differ in words, the ruling binds.
@@ -334,6 +335,26 @@ note.
 object by rule, not by a flag — the ruling said only "business objects, not `sys_*`", and that no key carries it is the
 record's choice ([D7](#d7--what-this-record-fixes-that-the-ruling-left-open)). Per-object retention is enterprise and lives in cloud; if an open per-object key is
 ever ruled, it arrives with its reader in the same change, as ADR-0049 requires.
+
+> **Amendment note (2026-12-23, group edition [#43915](https://github.com/objectstack-ai/objectstack/issues/43915),
+> ruling record [`7993197452`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-7993197452)).**
+> The table above names the readers of the bin. The group edition puts one more judgment in front of each of them,
+> for a company that has been isolated. The topic card states it: 「列表、单条、导出、报表、回收站用同一个判断。」 Its
+> row 2-3 reads 「回收站按公司（ADR-0148 D5 需要注记）」, and the ruling record keeps that row as it is.
+>
+> How to read this record with it:
+>
+> - The judgment is the company condition described in the note under D1 of
+>   [ADR-0057](./0057-erp-authorization-core-business-units-and-scope-depth.md). It reads the record's own mark,
+>   which is rule 3, stated in the note under D7 of [ADR-0117](./0117-owning-business-unit-record-stamp.md). For the
+>   bin that is the mark of the deleted record: listing, restoring and purging follow it.
+> - [D2](#d2--restore-under-the-original-ids-with-reasons-for-refusal) says "A person restores what they deleted; an
+>   admin sees all", and the table's row for the restore and bin-admin grants repeats it. Both are read inside that
+>   condition: an admin sees all the entries of the companies the admin reaches.
+> - This note names no key, no field of the entry and no door. How an entry is judged when the records of its
+>   cascade set carry more than one company is for the card of row 2-3 to settle, with its reader in the same
+>   change.
+> - Nothing here acts before a company is isolated, and D1 to D4 are unchanged.
 
 ### D6 — What this record does not decide
 

@@ -14,6 +14,7 @@
 · **Amended** (2026-11-24, [#36086](https://github.com/objectstack-ai/objectstack/issues/36086)) — dated notes under D5 (`viewAllFields` joins the high-privilege bits refused on an anchor binding) and under D12 (condition (a) of the organization boundary also refuses `viewAllFields` on `'*'`), both built by [#36085](https://github.com/objectstack-ai/objectstack/pull/36085). D5 and D12 are left as written.
 · **Superseded in part by [ADR-0168](./0168-a-customer-controls-the-access-an-installed-app-ships-the-customers-value-wins-cell-by-cell.md)** (2026-12-17, card [#41793](https://github.com/objectstack-ai/objectstack/issues/41793), maintainer, verbatim: 「不应该存在 合并规则取『较窄者』，客户自定义的，就应该以客户为准」) — the Consequences' "Admins" bullet: an administrator also restricts by adjusting an installed app's permission set or position in place; across the sets a principal holds, access is still added up. The bullet carries the amended sentence.
 · **Amended** (2026-12-22, maintainer's ruling of 2026-12-21, built by [#42914](https://github.com/objectstack-ai/objectstack/pull/42914)) — dated note under D12: a position that carries no permission set is outside every delegated scope, so the main administrator or an organization administrator staffs it, never a delegate; and a delegate's edit that changes an assignment's position is judged on the stored position as well as the new one. D12 is left as written.
+· **Amended** (2026-12-23, group edition [#43915](https://github.com/objectstack-ai/objectstack/issues/43915), ruling records [`7993197452`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-7993197452) and [`7994842944`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-7994842944)) — dated note under the addendum of 2026-07-09: the unit on a position assignment gains a fourth consumer, the companies that assignment covers; record reach and create, read, edit, delete are read company by company; the benchmark's premise of one organization per legal entity no longer holds for a group, and the benchmark is estimated again. The addendum is left as written.
 **Deciders**: ObjectStack Protocol Architects
 **Builds on**: [ADR-0049](./0049-no-unenforced-security-properties.md) (enforce-or-remove),
 [ADR-0056](./0056-permission-model-landing-verification.md) (permission-model landing verification),
@@ -1121,6 +1122,61 @@ Two clarifications from review discussion, recorded here rather than as a new AD
    "100k-user mega-unit" scenario moves from gate to non-goal; the closure-join
    and per-object BU-stamping escape hatches remain documented alternatives in
    the scale-hardening follow-up, not planned work.
+
+> **Amendment note (2026-12-23, group edition [#43915](https://github.com/objectstack-ai/objectstack/issues/43915),
+> ruling records [`7993197452`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-7993197452)
+> and [`7994842944`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-7994842944)).**
+> The group edition is one organization whose companies are business units of `kind` `company`. Under its ruling
+> both items of this addendum are read differently. The addendum is left as written.
+>
+> **Item 1. Rule 4** (ruling record
+> [`7993197452`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-7993197452)):
+>
+> > A post covers the companies at or below the unit it is held at, nested companies included. Only record reach
+> > and create, read, edit, delete are per company.
+>
+> A post is one held position: an assignment, with the unit it is held at. How to read item 1 with rule 4:
+>
+> - Item 1 adopts `sys_user_position.business_unit_id` "with exactly three consumers". Rule 4 is a fourth: the
+>   unit of an assignment decides which companies that assignment covers. The comment that asked for the ruling,
+>   [`7989768321`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-7989768321), put it as
+>   a conflict to rule on: "ADR-0090's addendum gives the unit on a post "exactly three consumers" and says
+>   capability bits are never tied to a unit. This is a fourth consumer. The definition of a post stays free of
+>   units."
+> - The first sentence of item 1 stands. A position's definition never binds to a business unit, and only the
+>   assignment carries one.
+> - Item 1 says "Capability bits are never BU-scoped." The ruling's D2 states the cut: "A post counts in the
+>   company where it is held; a post held at the group counts in all." and "Stated cut: per company are record
+>   reach and create, read, edit, delete. Field visibility, capabilities and menus stay merged per person." So the
+>   sentence no longer holds for create, read, edit and delete on an object, which a post brings only in the
+>   companies it covers. It still holds for field visibility, capabilities and menus.
+> - The recommendation that D2 keeps is in comment `7989768321`, and it says what happens to the rest: "Inside one
+>   company, rights add up as today. A permission given directly to a person counts in the companies he belongs to.
+>   A stand-in's post counts where the replaced person's post counts".
+> - This reading acts for a company once that company is isolated. Until the first company is isolated nothing
+>   here changes what a person reaches. See the note under D1 of
+>   [ADR-0057](./0057-erp-authorization-core-business-units-and-scope-depth.md) for the company condition, and the
+>   note under D8 of [ADR-0117](./0117-owning-business-unit-record-stamp.md) for isolation.
+> - ADR-0066's "Precedence / combination semantics (②)", item 2, says: "**Grants union (most-permissive).** Within
+>   the gates, object-CRUD and field grants combine most-permissively across the caller's permission sets — any set
+>   that allows wins (the existing semantics)." For object CRUD on a record of an isolated company, that sentence is
+>   read with rule 4 and the cut quoted above: the union is taken over the sets that count in the record's
+>   company. For field grants the sentence stands. That file's own dated pointer follows separately.
+>
+> **Item 2. Rule 10** (ruling record
+> [`7993197452`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-7993197452)):
+>
+> > Unit kind `company` becomes load-bearing, and the scale benchmark that assumed one organization per company is
+> > estimated again.
+>
+> - Item 2 rests on this premise: "Group deployments are multi-org (one org per legal entity; every record carries
+>   `organization_id`, which prunes first)." It no longer holds for a group. The companies of a group share one
+>   organization, so `organization_id` does not prune between them. The topic card lists the other form under what
+>   is not done, with a maintainer's words of 2026-12-23: 「不考虑 一家公司一个组织」.
+> - Item 2's target ("≈10k users × 1M rows per org") and its "100k-user mega-unit" non-goal were set on that
+>   premise, so both are estimated again. This note sets no new figure.
+> - What "load-bearing" means for `company` is in the note under D11 of ADR-0057: the value decides access, so a
+>   change of a unit's kind is previewed like a move of records.
 
 ## References
 
