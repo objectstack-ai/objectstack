@@ -5607,9 +5607,9 @@ describe('runtime authoring gate — a page block naming an unknown field (#4403
         label: 'Ticket',
         fields: { subject: { type: 'text', label: 'Subject' }, priority: { type: 'number', label: 'Priority' } },
     };
-    function host() {
+    function host(served: unknown = ticket) {
         const { engine, rows } = makeStubEngine();
-        engine.registry.listItems = (type: string) => (type === 'object' ? [ticket] : []);
+        engine.registry.listItems = (type: string) => (type === 'object' ? [served] : []);
         const protocol = new ObjectStackProtocolImplementation(engine, () => new Map(), 'env_test') as any;
         return { protocol, rows };
     }
@@ -5659,6 +5659,50 @@ describe('runtime authoring gate — a page block naming an unknown field (#4403
             ['page-field-unknown', 'warning', `${AT}.groupBy`],
         ]);
         expect(activePages(rows)).toHaveLength(1);
+    });
+
+    // The section still draws, with 0 or 1 in its heading, so the page saves.
+    // `os validate` keeps both as errors.
+    it.each([
+        ['a field the object lacks', 'subjcet', 'page-field-unknown', 'names the field "subjcet", which object "Ticket" does not have'],
+        ['a field that holds one value', 'priority', 'page-section-count-not-multi-value', 'counts the values of the field "priority" of object "Ticket"'],
+    ])('saves a section heading that counts %s, and returns the advisory', async (_what, field, rule, says) => {
+        const { protocol, rows } = host();
+        const component = { type: 'record:details', dataSource: { object: OBJECT }, properties: { sections: [
+            { label: '{{ count }} items', fields: ['subject'], count: { field } },
+        ] } };
+        const result = await savePage(protocol, component);
+        expect(result).toMatchObject({ success: true });
+        expect(result.advisories).toEqual([expect.objectContaining({
+            rule, severity: 'warning', path: `${AT}.sections[0].count.field`, userMessage: expect.stringContaining(says),
+        })]);
+        expect(activePages(rows)).toHaveLength(1);
+        const stack = {
+            objects: [ticket],
+            pages: [{ name: 'ticket_page', label: 'Tickets', type: 'app', regions: [{ name: 'main', components: [component] }] }],
+        } as any;
+        expect(runAuthoringRules('validate', { normalized: stack, parsed: stack })
+            .filter((f) => f.rule === rule).map((f) => f.severity)).toEqual(['error']);
+    });
+
+    it('publishes a page and the new field its column names in one batch; the page alone, before the object, is refused', async () => {
+        const draftBoth = async () => {
+            const made = host();
+            await made.protocol.saveMetaItem({ packageId: TEST_PKG, type: 'object', name: OBJECT, mode: 'draft',
+                item: { ...ticket, sharingModel: 'public_read_write', fields: { ...ticket.fields, resolution: { type: 'text', label: 'Resolution' } } } });
+            await savePage(made.protocol, grid({ columns: ['subject', 'resolution'] }), 'draft');
+            return made;
+        };
+        const alone = await draftBoth();
+        const err = await alone.protocol.publishMetaItem({ type: 'page', name: 'ticket_page', packageId: TEST_PKG }).catch((e: any) => e);
+        expect([err?.status, err?.code]).toEqual([422, 'INVALID_METADATA']);
+        expect(err.issues.map((i: any) => [i.rule, i.path])).toEqual([['page-field-unknown', `${AT}.columns[1]`]]);
+        expect(activePages(alone.rows)).toEqual([]);
+
+        const together = await draftBoth();
+        const published = await together.protocol.publishPackageDrafts({ packageId: TEST_PKG });
+        expect(published, JSON.stringify(published)).toMatchObject({ success: true, failedCount: 0 });
+        expect(activePages(together.rows)).toHaveLength(1);
     });
 
     it('CONTROL — the same blocks on declared fields save with no advisories', async () => {

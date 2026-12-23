@@ -21,6 +21,7 @@
  * | `page-field-unprovisioned` | `page`, `object`, `field` | the page-sort push site in `validate-sortable-fields.ts` |
  * | `page-field-unprovisioned` | the same and `block` | a block's binding, `validate-page-field-bindings.ts` |
  * | `page-field-unknown` | `page`, `block`, `object`, `field` | a block's binding at an advisory grade, the same file |
+ * | `page-section-count-not-multi-value` | the same | a section heading's count at a page save, the same file |
  * | `page-section-group-unknown` | `page`, `object`, `group` | a `record:details` section, the same file |
  *
  * `block` is the block's type (`object-kanban`), the name the page source gives
@@ -35,6 +36,7 @@ import type { UserTextCatalog, UserTextTemplate } from './finding-user-text.js';
 import {
   PAGE_FIELD_UNKNOWN,
   PAGE_FIELD_UNPROVISIONED,
+  PAGE_SECTION_COUNT_NOT_MULTI_VALUE,
   PAGE_SECTION_GROUP_UNKNOWN,
 } from './validate-page-field-bindings.js';
 
@@ -191,6 +193,50 @@ export const PAGE_FIELD_BINDINGS_USER_TEXT: UserTextCatalog = Object.freeze({
     ko: (p) =>
       `페이지 "${p.page}"의 블록 "${p.block}"이(가) 필드 "${p.field}"을(를) 지정하지만 개체 "${p.object}"에는 ` +
       `이 필드가 없으므로 이 설정은 작동하지 않습니다. 필드 이름을 수정하거나 "${p.object}"에 이 필드를 추가하세요.`,
+  },
+  [PAGE_SECTION_COUNT_NOT_MULTI_VALUE]: {
+    en: (p) =>
+      `A section heading in the block "${p.block}" on page "${p.page}" counts the values of the field "${p.field}" ` +
+      `of object "${p.object}", which holds one value only, so the heading always shows 0 or 1. Count a field ` +
+      `that can hold several values, or show this field in the section instead.`,
+    'zh-Hans': (p) =>
+      `页面“${p.page}”上的区块“${p.block}”有一个分区标题统计对象“${p.object}”的字段“${p.field}”有几个值，` +
+      `但这个字段只能存一个值，因此标题始终显示 0 或 1。请改为统计可存多个值的字段，或在分区中直接显示该字段。`,
+    'zh-Hant': (p) =>
+      `頁面「${p.page}」上的區塊「${p.block}」有一個區段標題統計物件「${p.object}」的欄位「${p.field}」有幾個值，` +
+      `但這個欄位只能存一個值，因此標題始終顯示 0 或 1。請改為統計可存多個值的欄位，或在區段中直接顯示該欄位。`,
+    es: (p) =>
+      `Un encabezado de sección del bloque "${p.block}" en la página "${p.page}" cuenta los valores del campo ` +
+      `"${p.field}" del objeto "${p.object}", que guarda un solo valor, así que el encabezado siempre muestra 0 o 1. ` +
+      `Cuente un campo que pueda guardar varios valores o muestre este campo en la sección.`,
+    ar: (p) =>
+      `يعدّ عنوان قسم في الكتلة "${p.block}" في الصفحة "${p.page}" قيم الحقل "${p.field}" في الكائن "${p.object}"، ` +
+      `وهو حقل يحمل قيمة واحدة فقط، لذلك يعرض العنوان دائمًا 0 أو 1. اختر للعدّ حقلًا يمكنه حمل عدة قيم، أو اعرض هذا ` +
+      `الحقل في القسم بدلًا من ذلك.`,
+    fr: (p) =>
+      `Un titre de section du bloc « ${p.block} » de la page « ${p.page} » compte les valeurs du champ ` +
+      `« ${p.field} » de l'objet « ${p.object} », qui n'en contient qu'une seule : le titre affiche donc toujours ` +
+      `0 ou 1. Comptez un champ qui peut contenir plusieurs valeurs, ou affichez ce champ dans la section.`,
+    'pt-BR': (p) =>
+      `Um título de seção do bloco "${p.block}" na página "${p.page}" conta os valores do campo "${p.field}" do ` +
+      `objeto "${p.object}", que guarda um único valor, então o título sempre mostra 0 ou 1. Conte um campo que ` +
+      `possa guardar vários valores ou mostre este campo na seção.`,
+    ru: (p) =>
+      `Заголовок раздела в блоке «${p.block}» на странице «${p.page}» считает значения поля «${p.field}» объекта ` +
+      `«${p.object}», а в нём хранится только одно значение, поэтому заголовок всегда показывает 0 или 1. Считайте ` +
+      `поле, которое может хранить несколько значений, или покажите это поле в разделе.`,
+    de: (p) =>
+      `Eine Abschnittsüberschrift im Block „${p.block}“ auf der Seite „${p.page}“ zählt die Werte des Feldes ` +
+      `„${p.field}“ des Objekts „${p.object}“, das nur einen Wert enthält. Die Überschrift zeigt daher immer 0 oder 1. ` +
+      `Zählen Sie ein Feld, das mehrere Werte enthalten kann, oder zeigen Sie dieses Feld im Abschnitt an.`,
+    ja: (p) =>
+      `ページ「${p.page}」のブロック「${p.block}」にあるセクション見出しは、オブジェクト「${p.object}」の項目「${p.field}」の` +
+      `値の数を数えていますが、この項目には値が 1 つしか入らないため、見出しには常に 0 か 1 が表示されます。複数の値を` +
+      `保存できる項目を数えるか、この項目をセクション内に表示してください。`,
+    ko: (p) =>
+      `페이지 "${p.page}"의 블록 "${p.block}"에 있는 섹션 제목이 개체 "${p.object}"의 필드 "${p.field}"에 있는 값의 수를 ` +
+      `세지만, 이 필드에는 값이 하나만 저장되므로 제목에는 항상 0 또는 1이 표시됩니다. 여러 값을 저장할 수 있는 필드를 ` +
+      `세거나, 이 필드를 섹션에 표시하세요.`,
   },
   [PAGE_SECTION_GROUP_UNKNOWN]: {
     en: (p) =>

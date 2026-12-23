@@ -24,7 +24,9 @@
  * property by property, as measured in the running Console; a property nobody
  * measured as breaking is a warning. The member runs on a `page` write as well
  * as at `os validate`, so the errors refuse the save and the warnings return as
- * its advisories.
+ * its advisories. The two findings on a section heading's `count.field` are the
+ * one difference between the doors: errors at `os validate`, `os lint` and
+ * `os build`, advisories at the save, because the section still draws.
  *
  * ── Which object a component binds ──────────────────────────────────────
  *
@@ -105,7 +107,9 @@ export const PAGE_SECTION_GROUP_UNKNOWN = 'page-section-group-unknown';
  * counts a multi-value field's values (`isMultiValueField`, the spec's one
  * answer to that question), and a count over a scalar renders a confident
  * number that means nothing — so this gates (`error`), like the existence
- * miss on the same key (`page-field-unknown`, `counted`).
+ * miss on the same key (`page-field-unknown`, `counted`). [#44030] A page save
+ * is not refused over either: there both are `warning`
+ * ({@link PageFieldBindingsOptions}).
  */
 export const PAGE_SECTION_COUNT_NOT_MULTI_VALUE = 'page-section-count-not-multi-value';
 
@@ -126,6 +130,15 @@ export interface PageFieldFinding {
   hint: string;
   /** Names the user-facing sentence fills in (`finding-user-text.ts`); set on a page warning only. */
   userTextParams?: UserTextParams;
+}
+
+export interface PageFieldBindingsOptions {
+  /**
+   * The type of the per-write snapshot being judged; absent on a whole stack.
+   * Set, the two findings on a section's `count.field` are advisories: the
+   * section draws with 0 or 1 in its heading, and no read breaks.
+   */
+  runtimeWriteType?: string;
 }
 
 import type { UserTextParams } from './finding-user-text.js';
@@ -511,7 +524,7 @@ export function indexObjectFields(stack: AnyRec): Map<string, Set<string>> {
  *   (`sections[].count.field`). Nothing is skipped: the heading still renders,
  *   with a count of 0 on every record — a number indistinguishable from a
  *   record that really holds no values, the same silent-zero shape as
- *   `queried`. Gating.
+ *   `queried`. Gating, except at a page save ({@link PageFieldBindingsOptions}).
  */
 export type FieldRefConsequence =
   'skipped' | 'queried' | 'counted' | 'refused' | 'refusedFilter' | 'unused' | 'unsaved';
@@ -847,9 +860,16 @@ function gradedSlotRefs(
   );
 }
 
+/** The blocks whose own `data` names an object and outranks the node's binding. */
+const DATA_OBJECT_FIRST: ReadonlySet<string> = new Set(['object-grid', 'object-gantt', 'object-map', 'object-tree']);
+
 /**
- * The object whose fields a block's own slots name, in the renderers' order:
- * `data`, `staticData`, the node's `dataSource`, then the block's object prop.
+ * The object whose fields a block's own slots name, in its renderer's order.
+ * The data-source gate writes the node's `dataSource.object` onto the block's
+ * object prop, so the binding outranks that prop; a block in
+ * {@link DATA_OBJECT_FIRST} reads `data.object` before either. Two differ:
+ * `object-tree` is not behind that gate and never reads the node's binding, and
+ * a `list-view`'s object prop IS `data.object`, which only fills an empty name.
  * `undefined` for rows written into the page or fetched from an API: their keys
  * are not an object's fields.
  */
@@ -859,8 +879,8 @@ function blockObjectName(type: string, props: AnyRec, dataSource: AnyRec | undef
   if (type === 'object-timeline' && Array.isArray(props.items)) return undefined;
   if (isRec(data) && data.provider !== undefined && data.provider !== 'object') return undefined;
   const objectProp = PAGE_BLOCK_SORT_OBJECT_PROP[type] ?? (type.startsWith('element:') ? 'object' : 'objectName');
-  return (isRec(data) ? strName(data.object) : undefined)
-    ?? strName(dataSource?.object)
+  return (DATA_OBJECT_FIRST.has(type) && isRec(data) ? strName(data.object) : undefined)
+    ?? (type === 'object-tree' ? undefined : strName(dataSource?.object))
     ?? strName(valuesAtSlot(props, objectProp, '')[0]?.value);
 }
 
@@ -870,7 +890,7 @@ function inlineControlNames(props: AnyRec): ReadonlySet<string> {
     .flatMap((slot) => valuesAtSlot(props, slot, '').flatMap(({ value }) => strName(value) ?? [])));
 }
 
-export function validatePageFieldBindings(stack: AnyRec): PageFieldFinding[] {
+export function validatePageFieldBindings(stack: AnyRec, options?: PageFieldBindingsOptions): PageFieldFinding[] {
   const findings: PageFieldFinding[] = [];
   if (!stack || typeof stack !== 'object') return findings;
 
@@ -968,14 +988,19 @@ export function validatePageFieldBindings(stack: AnyRec): PageFieldFinding[] {
       }
 
       // [#23013] The third question, about the field a section heading
-      // COUNTS: does it exist (the shared existence core, `counted`, which
-      // gates), and once it does, is it multi-valued?
-      const countRefs = componentSectionCountRefs(type, props, base) ?? [];
-      if (countRefs.length > 0) {
-        findings.push(
-          ...checkFieldRefs(countRefs, objectName, objectFields, where, 'counted', unprovisionedAnchors),
-          ...checkSectionCountRefs(countRefs, objectName, objectGraph, where),
-        );
+      // COUNTS: does it exist (the shared existence core, `counted`), and once
+      // it does, is it multi-valued? Both gate, except at a page save.
+      const severity = options?.runtimeWriteType === undefined ? undefined : { severity: 'warning' as const };
+      for (const ref of componentSectionCountRefs(type, props, base) ?? []) {
+        for (const found of [
+          ...checkFieldRefs([ref], objectName, objectFields, where, 'counted', unprovisionedAnchors),
+          ...checkSectionCountRefs([ref], objectName, objectGraph, where),
+        ]) {
+          const f: PageFieldFinding = { ...found, ...severity };
+          findings.push(f.severity === 'error' ? f : {
+            ...f, userTextParams: { page: pageShown, block: type, object: objectShown(objectName), field: ref.name },
+          });
+        }
       }
     }
 

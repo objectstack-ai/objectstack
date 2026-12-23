@@ -30,6 +30,7 @@ import { validateSortableFields } from './validate-sortable-fields.js';
 import {
   PAGE_FIELD_UNKNOWN,
   PAGE_FIELD_UNPROVISIONED,
+  PAGE_SECTION_COUNT_NOT_MULTI_VALUE,
   PAGE_SECTION_GROUP_UNKNOWN,
   validatePageFieldBindings,
 } from './validate-page-field-bindings.js';
@@ -95,8 +96,10 @@ const sortCase = (label: string, page: AnyRec): Case =>
 const blockCase = (label: string, rule: string, object: AnyRec, component: AnyRec, params: Record<string, string>): Case => ({
   label, rule, params,
   stack: { objects: [object], pages: [{ name: 'customer_page', type: 'record', object: object.name, regions: [{ name: 'main', components: [component] }] }] },
-  run: (s) => validatePageFieldBindings(s as never),
+  run: (s) => validatePageFieldBindings(s as never, { runtimeWriteType: 'page' }),
 });
+const countedSection = (field: string): AnyRec =>
+  ({ type: 'record:details', properties: { sections: [{ label: '{{ count }} items', fields: ['name'], count: { field } }] } });
 
 /**
  * One stack per advisory push site the publish door reaches, and per way into
@@ -166,6 +169,11 @@ const CASES: readonly Case[] = [
   blockCase('details section naming an undeclared group', PAGE_SECTION_GROUP_UNKNOWN, CONTRACT,
     { type: 'record:details', properties: { sections: [{ group: 'money' }] } },
     { page: 'customer_page', object: 'contract', group: 'money' }),
+  // The two on a section heading's count: errors at `os validate`, advice at the page save.
+  blockCase('section heading counting a field the object does not have', PAGE_FIELD_UNKNOWN, CONTRACT, countedSection('ghost_field'),
+    { page: 'customer_page', block: 'record:details', object: 'contract', field: 'ghost_field' }),
+  blockCase('section heading counting a field that holds one value', PAGE_SECTION_COUNT_NOT_MULTI_VALUE, CONTRACT, countedSection('status'),
+    { page: 'customer_page', block: 'record:details', object: 'contract', field: 'status' }),
 ];
 
 /** The one finding of `rule` the case's stack produces. */
@@ -182,7 +190,7 @@ const namesOf = (params: Record<string, string>): string[] =>
 const DOOR_RULES = {
   form: [FORM_FIELD_UNKNOWN, FORM_SECTION_GROUP_UNKNOWN],
   visibility: [VISIBILITY_ROOT_MISLAYERED],
-  pageFields: [PAGE_FIELD_UNPROVISIONED, PAGE_FIELD_UNKNOWN, PAGE_SECTION_GROUP_UNKNOWN],
+  pageFields: [PAGE_FIELD_UNPROVISIONED, PAGE_FIELD_UNKNOWN, PAGE_SECTION_GROUP_UNKNOWN, PAGE_SECTION_COUNT_NOT_MULTI_VALUE],
 };
 
 describe('form, visibility and page-sort advisories user text · the catalogs', () => {
@@ -215,6 +223,7 @@ describe('form, visibility and page-sort advisories user text · the catalogs', 
       'page-field-unprovisioned',
       'page-field-unknown',
       'page-section-group-unknown',
+      'page-section-count-not-multi-value',
     ]);
   });
 

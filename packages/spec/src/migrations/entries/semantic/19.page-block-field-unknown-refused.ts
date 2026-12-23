@@ -21,7 +21,9 @@ export const entry: SemanticMigration = {
     + '`relationshipField`. The node\'s `dataSource.filter` on the blocks that read by it. A list page\'s '
     + '`interfaceConfig`: `columns`, `filterBy`, tab filters. An app page\'s `record.filter`. '
     + 'A name only the renderer looks up (a board lane, a card title, a form field) is a warning, '
-    + 'and so is the field of a count, which reads none',
+    + 'and so is the field of a count, which reads none. On a `record:details` section, a `count.field` the object '
+    + 'lacks, or one that holds a single value (`page-section-count-not-multi-value`), is an error in '
+    + '`os validate` / `lint` / `build` and only an advisory at the page save, because the section still draws',
   replacement:
     'Name a field the object declares, or add the field to the object. The refusal names the block, the property, '
     + 'the field and the nearest declared name',

@@ -363,6 +363,21 @@ describe('validatePageFieldBindings — the field a section heading counts (#230
     expect(findings.filter((f) => f.rule === PAGE_SECTION_COUNT_NOT_MULTI_VALUE).map((f) => f.severity))
       .toEqual(['error']);
   });
+
+  // [#44030] The section still draws, so a page save is not refused over its count.
+  it('comes back from a page save as advice, with the names its sentence needs', () => {
+    for (const [field, rule] of [['ghost', PAGE_FIELD_UNKNOWN], ['status', PAGE_SECTION_COUNT_NOT_MULTI_VALUE]] as const) {
+      const page = pageWith([{
+        type: 'record:details',
+        properties: { sections: [{ label: '{{ count }} items', fields: ['tags'], count: { field } }] },
+      }]);
+      const door = runRuntimeAuthoringRules({ type: 'page', item: page, context: { objects: countStack().objects } });
+      expect(door.errors, field).toEqual([]);
+      expect(door.advisories.map((f) => [f.rule, f.severity, f.path, f.userTextParams]), field).toEqual([
+        [rule, 'warning', COUNT_PATH, { page: 'lead_detail', block: 'record:details', object: 'crm_lead', field }],
+      ]);
+    }
+  });
 });
 
 describe('validatePageFieldBindings — related lists bind the related object', () => {
@@ -865,13 +880,38 @@ describe('validatePageFieldBindings — a page block naming a field its object l
     })).toEqual([]);
   });
 
-  it('takes the object the block really reads: data.object, then dataSource, then objectName', () => {
-    const columns = ['region']; // on crm_account only
-    for (const [properties, node] of [
-      [{ objectName: 'crm_lead', data: { provider: 'object', object: 'crm_account' }, columns }, {}],
-      [{ objectName: 'crm_lead', columns }, { dataSource: { object: 'crm_account' } }],
-      [{ objectName: 'crm_account', columns }, {}],
-    ] as const) expect(run(['object-grid', properties, '', node])).toEqual([]);
+  // One row per way two bindings can disagree. `region` is on crm_account only,
+  // so a row is silent exactly when crm_account is the object that is judged.
+  const RIGHT = 'crm_account';
+  const WRONG = 'crm_lead';
+  const byRegion = [{ field: 'region', operator: 'equals', value: 'x' }];
+  const provider = (object: string) => ({ provider: 'object', object });
+  it.each<[string, Row]>([
+    ...['object-grid', 'object-gantt', 'object-map'].flatMap((type): [string, Row][] => [
+      [`${type}: data.object before dataSource`, [type, { objectName: WRONG, data: provider(RIGHT), filter: byRegion }, '', { dataSource: { object: WRONG } }]],
+      [`${type}: dataSource before objectName`, [type, { objectName: WRONG, filter: byRegion }, '', { dataSource: { object: RIGHT } }]],
+      [`${type}: its own objectName`, [type, { objectName: RIGHT, filter: byRegion }, '']],
+    ]),
+    ['object-tree: data.object before objectName', ['object-tree', { objectName: WRONG, data: provider(RIGHT), filter: byRegion }, '']],
+    // The tree never reads the node's binding.
+    ['object-tree: objectName, whatever dataSource says', ['object-tree', { objectName: RIGHT, filter: byRegion }, '', { dataSource: { object: WRONG } }]],
+    // The binding is written onto the key a list view's data only fills when empty.
+    ['list-view: dataSource before data.object', ['list-view', { data: provider(WRONG), columns: ['region'], filter: byRegion }, '', { dataSource: { object: RIGHT } }]],
+    ['list-view: data.object alone', ['list-view', { data: provider(RIGHT), columns: ['region'] }, '']],
+    ...['object-metric', 'object-kanban', 'object-calendar', 'object-timeline', 'record:related_list'].map((type): [string, Row] =>
+      [`${type}: dataSource before objectName`, [type, { objectName: WRONG, filter: byRegion }, '', { dataSource: { object: RIGHT } }]]),
+    ['object-form: dataSource before objectName', ['object-form', { objectName: WRONG, fields: ['region'] }, '', { dataSource: { object: RIGHT } }]],
+    ['record:line_items: dataSource before childObject', ['record:line_items', { childObject: WRONG, filter: byRegion }, '', { dataSource: { object: RIGHT } }]],
+  ])('takes the object the block really reads, %s', (_label, row) => {
+    expect(run(row)).toEqual([]);
+    // Control: with the two objects swapped the same row is judged, and refused or warned.
+    const swap = (value: unknown): unknown => JSON.parse(JSON.stringify(value ?? null)
+      .replace(/crm_account|crm_lead/g, (name) => (name === RIGHT ? WRONG : RIGHT))) as unknown;
+    expect(run([row[0], swap(row[1]) as Row[1], '', (swap(row[3]) ?? undefined) as Row[3]]).map((f) => f.rule))
+      .toContain(PAGE_FIELD_UNKNOWN);
+  });
+
+  it('judges no page object for a block that names none', () => {
     // The page's object is not a grid's: it names its own or reads nothing.
     expect(run(['object-grid', { columns: [G] }, ''])).toEqual([]);
   });

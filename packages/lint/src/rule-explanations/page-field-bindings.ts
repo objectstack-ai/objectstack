@@ -19,7 +19,8 @@ export const PAGE_FIELD_UNKNOWN_EXPLANATION: RuleExplanation = {
       'a related list, line panel or reference rail reads by. The server answers an unknown name there with ' +
       '`400 INVALID_FIELD`, so the block shows an error and no records, and the page save is refused. It is a ' +
       'warning where only the renderer looks the name up (a card title, a lane, a calendar or map binding, a ' +
-      'form field, a highlight): the block still draws, with nothing in that place.',
+      'form field, a highlight): the block still draws, with nothing in that place. The field a section ' +
+      'heading counts (`count.field`) is an error in the command line checks and a warning at the page save.',
     'To fix it, correct the name (the `fix:` line names the nearest declared field when one is ' +
       'close) or add the field to the object. Not judged here: a dotted relationship path ' +
       '(`account.name`), which the query engine resolves, an object this stack does not define, rows ' +
@@ -32,7 +33,9 @@ export const PAGE_SECTION_COUNT_NOT_MULTI_VALUE_EXPLANATION: RuleExplanation = {
   covers: 'which fields a section heading can count',
   paragraphs: [
     'A section heading\'s `{{ count }}` counts the values of the field the section is bound to. On a ' +
-      'single-value field it can only ever read 0 or 1: a number that looks like a count and is not one.',
+      'single-value field it can only ever read 0 or 1: a number that looks like a count and is not one. ' +
+      '`os validate`, `os lint` and `os build` report it as an error; a page save returns it as a warning, ' +
+      'because the section still draws.',
     'A multi-value field is `multiselect`, `checkboxes` or `tags`, or a `select`, `lookup`, `user`, ' +
       '`file` or `image` field declared with `multiple: true`. Count one of those; to show a single ' +
       'value, list the field in the section\'s `fields` instead. Not reported: a dotted relationship ' +

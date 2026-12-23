@@ -591,11 +591,19 @@ export const REFERENCE_INTEGRITY_RULES: readonly ReferenceIntegrityRule[] = [
   // carries, so it has no missing-collection channel, and an object outside the
   // snapshot stays unjudged. Its warnings (a name only the renderer looks up)
   // return as the save's advisories, those on `record:highlights` and
-  // `record:details` included. MEASURED before crossing, through the door's own
+  // `record:details` included. Its two errors on a section heading's
+  // `count.field` (`page-field-unknown`, `page-section-count-not-multi-value`)
+  // are advisories there too, off `ctx.runtimeWriteType`: that section draws, so
+  // only a page whose read breaks is refused. MEASURED before crossing, through the door's own
   // shape, on the pages this repository ships (69 pages, 466 components, 152
   // objects as context): 0 findings. The zero is the corpus', not a rule that
   // reads nothing: with every object's fields renamed the same sweep gives 467.
-  { name: 'validatePageFieldBindings', runtimeTypes: ['flow', 'page'], run: validatePageFieldBindings },
+  {
+    name: 'validatePageFieldBindings',
+    runtimeTypes: ['flow', 'page'],
+    run: (stack, ctx) =>
+      validatePageFieldBindings(stack, ctx?.runtimeWriteType !== undefined ? { runtimeWriteType: ctx.runtimeWriteType } : undefined),
+  },
   // [#14073] The same page, one question out. `validatePageFieldBindings`
   // above resolves the field NAMES an interface page writes; this member
   // resolves the BINDING behind each visualization the page whitelists —
