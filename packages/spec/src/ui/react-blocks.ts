@@ -319,7 +319,7 @@ export const REACT_BLOCKS: ReactBlockDef[] = [
       { name: 'showCancel', type: 'boolean', kind: 'binding', description: 'Show the cancel button.' },
       { name: 'showReset', type: 'boolean', kind: 'binding', description: 'Show the reset button.' },
       { name: 'successMessage', type: 'string', kind: 'binding', description: 'Toast shown after a successful submit. Ignored when `submitBehavior` is set.' },
-      { name: 'resetOnSuccess', type: 'boolean', kind: 'binding', description: 'Clear the form after a successful submit instead of keeping the saved values.' },
+      { name: 'resetOnSuccess', type: 'boolean', kind: 'binding', description: 'Clear a create form after a successful save, for another entry. Left out, a `mode="create"` form clears as well and shows a line that links to the new record, when it has no `onSuccess`, `submitBehavior` or `navigateOnSuccess` and is not laid out as tabs, as a wizard or with child rows. `false` keeps the saved values.' },
       { name: 'onSuccess', type: '(record) => void', kind: 'callback', description: 'Called after a successful save with the saved record (e.g. close a panel + reload).' },
       { name: 'onError', type: '(error: Error) => void', kind: 'callback', description: 'Called when the save fails.' },
       { name: 'onCancel', type: '() => void', kind: 'callback', description: 'Called when the user cancels.' },

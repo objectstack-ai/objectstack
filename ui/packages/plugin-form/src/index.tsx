@@ -431,7 +431,7 @@ ComponentRegistry.register('object-form', ObjectFormRenderer, {
         'Toast shown after a successful submit. Ignored when `submitBehavior` or `navigateOnSuccess` is set. Accepts either a plain string or an inline per-locale map (`{ en: "Order saved", "zh-CN": "订单已保存" }`), resolved against the active UI language with the same fallback chain as `title`.',
     },
     { name: 'navigateOnSuccess', type: 'string', description: 'Path to navigate to after a successful create/update. Supports `{id}` / `{recordId}` interpolation from the saved record and is same-origin-guarded. Takes precedence over `successMessage`.' },
-    { name: 'resetOnSuccess', type: 'boolean', description: 'Clear the form after a successful submit instead of keeping the saved values.' },
+    { name: 'resetOnSuccess', type: 'boolean', description: 'Clear a create form after a successful save, for another entry. Left out, a `mode: "create"` form placed in a page clears as well and shows a line that links to the new record, unless it declares `submitBehavior` or `navigateOnSuccess`, or is laid out as tabs, as a wizard or with child rows; a form in a dialog or drawer is unchanged. `false` keeps the saved values.' },
     // Mobile
     { name: 'mobile', type: 'object', description: 'Phone-only presentation overrides, e.g. `{ stepper: "auto", stepperMinFields: 8, fullscreenLongText: true }`.' },
   ]

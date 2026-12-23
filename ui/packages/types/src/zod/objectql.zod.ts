@@ -1001,7 +1001,7 @@ export const ObjectFormSchema = BaseSchema.extend({
   successMessage: stripImportedDefaults(SpecI18nLabelSchema).optional()
     .describe('Success toast text after create/update when no onSuccess handler is given. @objectstack/spec I18nLabel, a plain string or an inline locale map'),
   navigateOnSuccess: z.string().optional().describe('DEPRECATED, write submitBehavior instead: navigate here after success (relative path only; {id}/{recordId} interpolated and URL-escaped); precedes the toast'),
-  resetOnSuccess: z.boolean().optional().describe('Reset the form after a successful create for another entry'),
+  resetOnSuccess: z.boolean().optional().describe("Clear a create form after a successful save, for another entry. Left out, a `mode: 'create'` form placed in a page clears as well and shows a line that links to the new record, unless it declares `submitBehavior` or `navigateOnSuccess`, or is laid out as tabs, as a wizard or with child rows; a form in a dialog or drawer is unchanged. `false` keeps the saved values"),
   submitBehavior: z.union([
     z.looseObject({ kind: z.literal('thank-you'), title: z.string().optional(), message: z.string().optional() }),
     z.looseObject({ kind: z.literal('redirect'), url: z.string(), delayMs: z.number().optional() }),
