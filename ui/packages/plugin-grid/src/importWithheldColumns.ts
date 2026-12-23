@@ -11,19 +11,20 @@ import { suggestColumnMappings, type ColumnSuggestion, type MappableField } from
 /** The object's fields, as a schema read answers them. */
 export type ObjectFieldMap = Record<string, { label?: string; type?: string } | null | undefined>;
 
-/** Whether a header is a field's own name or label, spelling aside. A shared
- *  word or a synonym is not enough: that is a likeness, not a name. */
-function namesOneOf(header: string, fields: MappableField[]): boolean {
-  const [{ reason }] = suggestColumnMappings([header], fields);
-  return reason === 'exact' || reason === 'normalized';
+/** How well a header, with the column's own cells, resembles the likeliest of
+ *  these fields; 0 when none is a match. One column is asked at a time, since
+ *  {@link suggestColumnMappings} gives each field to one column only. */
+function likeness(header: string, column: string[][] | undefined, fields: MappableField[]): number {
+  return suggestColumnMappings([header], fields, column)[0].score;
 }
 
 /**
  * {@link suggestColumnMappings} over the fields the wizard offers, where a
- * column that names a field of the object the wizard does NOT offer (one
- * locked for this person, or computed) gets no suggestion. Such a column is
- * that field's, so its values never belong to the offered field that merely
- * resembles it. An offered field of the same name or label wins the column.
+ * column that resembles a field of the object the wizard does NOT offer (one
+ * locked for this person, or computed) more than any offered field gets no
+ * suggestion. Such a column is that field's, so its values never belong to an
+ * offered field that merely shares a word with it. On a tie the offered field
+ * keeps the column.
  *
  * Without `objectFields` nothing is known to be withheld, and every column is
  * suggested for.
@@ -42,7 +43,10 @@ export function suggestOfferedMappings(
   // A blank header resembles no field, and it keeps the column's place, so its
   // inferred type is still answered.
   return suggestColumnMappings(
-    headers.map((h) => (namesOneOf(h, withheld) && !namesOneOf(h, offered) ? '' : h)),
+    headers.map((header, ci) => {
+      const column = rows?.map((row) => [row[ci]]);
+      return likeness(header, column, withheld) > likeness(header, column, offered) ? '' : header;
+    }),
     offered,
     rows,
   );

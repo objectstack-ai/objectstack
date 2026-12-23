@@ -88,6 +88,20 @@ describe('a column of a field the wizard does not offer (objectstack#44197)', ()
     expect(selectOf('Employee Number')).toHaveTextContent(SKIPPED);
   });
 
+  it('stays unmapped under an English header while the labels are Chinese and the name has a prefix', async () => {
+    const fields: WizardProps['fields'] = [
+      { name: 'email', label: '邮箱', type: 'email' },
+      { name: 'phone_number', label: '手机号码', type: 'text' },
+    ];
+    const locked = { name: 'showcase_employee_number', label: '工号', type: 'text' };
+    const file = 'Email\tEmployee Number\nada@example.com\t100-237\nbob@example.com\t2026-0004';
+    const schema = { fields: Object.fromEntries([...fields, locked].map((f) => [f.name, f])) };
+    await openMapping({ fields, dataSource: answering(schema) }, file);
+    expect(selectOf('Employee Number')).toHaveTextContent(SKIPPED);
+    expect(screen.queryByTestId('import-automatch-1')).not.toBeInTheDocument();
+    expect(selectOf('Email')).toHaveTextContent('邮箱');
+  });
+
   it('maps to its own field, with high confidence, when that field is offered', async () => {
     await openMapping({ dataSource: answering(USER_SCHEMA), fields: [...USER_FIELDS, EMPLOYEE_NUMBER] });
     expect(selectOf('Employee Number')).toHaveTextContent('Employee Number');
@@ -168,8 +182,37 @@ describe('suggestOfferedMappings', () => {
     expect(names(headers, [amount], all)).toEqual([null, 'amount']);
   });
 
-  it('an offered field of the same label wins the column', () => {
+  it('an offered field of the same label wins the column: a tie is the offered field\'s', () => {
     const phone = { name: 'phone_number', label: 'Phone', type: 'text' };
     expect(names(['Phone'], [phone], { phone_number: phone, old_phone: { label: 'Phone', type: 'text' } })).toEqual(['phone_number']);
+  });
+
+  it('an equal likeness is the offered field\'s too', () => {
+    const phone = { name: 'phone_number', label: 'Phone Number', type: 'text' };
+    const all = { phone_number: phone, badge_number: { label: 'Badge Number', type: 'text' } };
+    expect(names(['Locker Number'], [phone], all)).toEqual(['phone_number']);
+  });
+
+  const phone = { name: 'phone_number', label: '手机号码', type: 'text' };
+  const employee = { label: '工号', type: 'text' };
+  const PREFIXED = { phone_number: phone, showcase_employee_number: employee };
+
+  it('two columns that both resemble the withheld field both stay unmapped', () => {
+    const headers = ['Employee Number', 'Old Employee Number'];
+    expect(names(headers, [phone], {}), 'CONTROL: one of them takes the phone field').toContain('phone_number');
+    expect(names(headers, [phone], PREFIXED)).toEqual([null, null]);
+  });
+
+  it('a withheld field takes no column from an offered field of that name or label', () => {
+    const all = { ...PREFIXED, phone_number_verified: { label: '手机号码已验证', type: 'boolean' } };
+    expect(names(['Phone Number'], [phone], all)).toEqual(['phone_number']);
+    expect(names(['手机号码'], [phone], all)).toEqual(['phone_number']);
+  });
+
+  it('the cells count on both sides: a withheld field they do not fit keeps no column', () => {
+    const due = { name: 'due', label: 'Contract end', type: 'date' };
+    const all = { due, contract_end_note: { label: 'Note', type: 'textarea' } };
+    const map = (rows?: string[][]) => suggestOfferedMappings(['Contract end no'], [due], rows, all)[0].fieldName;
+    expect(map([['2026-01-31'], ['2026-02-28']])).toBe('due');
   });
 });
