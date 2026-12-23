@@ -137,6 +137,10 @@ describe('a write settles in the held rows', () => {
     ['a bulk update', { type: 'update', resource: CONTACT }],
     ['a bulk delete', { type: 'delete', resource: CONTACT }],
     ['a bulk create', { type: 'create', resource: CONTACT }],
+    ['a delete of a record not in hand', { type: 'delete', resource: CONTACT, id: 'c9' }],
+    ['a create under a row in hand', { type: 'create', resource: CONTACT, record: { id: 'c3', name: 'Cy', reports_to: 'c1' } }],
+    ['an update of a record under a row in hand', { type: 'update', resource: CONTACT, id: 'c9', record: { id: 'c9', name: 'Zed', reports_to: 'c1' } }],
+    ['an update that names a row in hand among several', { type: 'update', resource: CONTACT, id: 'c9', record: { id: 'c9', name: 'Zed', peers: ['c8', 'c2'] } }],
     ['a write to another object', { type: 'update', resource: ACCOUNT, id: 'a1', record: { id: 'a1', name: 'Acme 2' } }],
   ] as const)('%s drops them', (_, event) => {
     store.wrote(event as Parameters<HeldListReadStore['wrote']>[0]);
@@ -148,6 +152,32 @@ describe('a write settles in the held rows', () => {
     hold(store, tree, [{ id: 'a1', name: 'Acme', parent: null }, { id: 'a2', name: 'Sub', parent: { id: 'a1', name: 'Acme' } }]);
     store.wrote({ type: 'update', resource: ACCOUNT, id: 'a1', record: { id: 'a1', name: 'Acme 2', parent: null } });
     expect(store.take(tree)).toBeUndefined();
+  });
+
+  it('a delete of a row that shows its parent in hand drops them', () => {
+    const tree = ask({ resource: ACCOUNT, request: { $expand: ['parent'] } });
+    hold(store, tree, [{ id: 'a1', name: 'Acme', parent: null }, { id: 'a2', name: 'Sub', parent: { id: 'a1', name: 'Acme' } }]);
+    store.wrote({ type: 'delete', resource: ACCOUNT, id: 'a2' });
+    expect(store.take(tree)).toBeUndefined();
+  });
+
+  it('an answer with no rows goes with a create, and with the delete that empties it', () => {
+    const none = ask({ request: { none: 1 } });
+    hold(store, none, []);
+    store.wrote({ type: 'create', resource: CONTACT, record: { id: 'c3', name: 'Cy' } });
+    expect(store.take(none)).toBeUndefined();
+    const one = ask({ request: { one: 1 } });
+    hold(store, one, [{ id: 'c1', name: 'Ann' }]);
+    store.wrote({ type: 'delete', resource: CONTACT, id: 'c1' });
+    expect(store.take(one)).toBeUndefined();
+  });
+
+  it('a refused request drops its own answer alone', () => {
+    const other = ask({ request: { $top: 1 } });
+    hold(store, other);
+    store.drop(ask());
+    expect(names()).toBeUndefined();
+    expect(store.take(other)?.rows).toHaveLength(2);
   });
 
   it('figures, which name no record, go with any write to their object', () => {
@@ -255,6 +285,17 @@ describe('through the adapter', () => {
     asked[1]({ success: true, data: { records: [{ id: 'c1', name: 'Anna' }], total: 1 } });
     expect((await before[1]).data).toEqual([{ id: 'c1', name: 'Ann' }]);
     expect((await after).data).toEqual([{ id: 'c1', name: 'Anna' }]);
+  });
+
+  it.each([
+    ['an import', (ds: ObjectStackAdapter) => ds.importRecords(CONTACT, { format: 'json', rows: [] } as never)],
+    ['a poll of an import job, which writes between two', (ds: ObjectStackAdapter) => ds.getImportJobProgress('j1')],
+    ['an import taken back', (ds: ObjectStackAdapter) => ds.undoImportJob('j1')],
+    ['a restore from the recycle bin', (ds: ObjectStackAdapter) => ds.restoreRecycleBinEntry(CONTACT, 'e1')],
+  ])('%s empties it', async (_, write) => {
+    const ds = await adapter();
+    await write(ds);
+    expect(names(ds)).toBeUndefined();
   });
 
   it('clearCache, the organization and session switch, empties it', async () => {

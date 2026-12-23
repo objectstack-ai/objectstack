@@ -15,12 +15,22 @@
  */
 
 import type { DataSource, HeldListAnswer, HeldListAsk, HeldListReads } from '@object-ui/types';
+import { subscribeActionWrites } from '@object-ui/core';
 import { classifyLoadError, subscribeDataChanges } from '@object-ui/react';
+
+/**
+ * The writes that go past the data source: what the host says on its change bus,
+ * and every action that ran on the server, of which nobody knows what it wrote.
+ */
+function followWrites(hear: (change: { objectName: string; recordId?: string }) => void): () => void {
+  const stops = [subscribeDataChanges(hear), subscribeActionWrites(() => hear({ objectName: '*' }))];
+  return () => stops.forEach((stop) => stop());
+}
 
 /** The answers `dataSource` holds, told of the writes that go past it; `undefined` when it holds none. */
 export function heldListReadsOf(dataSource: DataSource | undefined): HeldListReads | undefined {
   const reads = dataSource?.heldListReads;
-  reads?.follow(subscribeDataChanges);
+  reads?.follow(followWrites);
   return reads;
 }
 

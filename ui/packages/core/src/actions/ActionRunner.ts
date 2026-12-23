@@ -28,6 +28,7 @@ import { actionCopySource, actionCopyText, fillTemplateHoles, fillTransitionalCo
 import { hasDeclaredPredicate } from '../evaluator/declaredPredicate.js';
 import { globalUndoManager } from './UndoManager.js';
 import { warnOnDeprecatedObjectParams, warnOnUnknownActionKeys } from './actionKeys.js';
+import { announceActionWrite } from './actionWrites.js';
 import { readActionPayload } from './actionResponse.js';
 import { answerMessage } from './answerMessage.js';
 import { declaredOutcomeSeverity } from './outcomeSeverity.js';
@@ -1604,6 +1605,12 @@ function rowCarries(rowRecord: Record<string, unknown>, field: string): boolean 
  * `ActionRunner.conditionGate.test.ts`.
  */
 
+/**
+ * The action types that run nothing on the server: they open an address, a
+ * page or a form, and a form saves through the data source.
+ */
+const CLIENT_ONLY_ACTION_TYPES: ReadonlySet<string> = new Set(['url', 'navigation', 'modal', 'form']);
+
 export class ActionRunner {
   private handlers = new Map<string, ActionRunnerHandler>();
   private scripts = new Map<string, ActionRunnerHandler>();
@@ -2059,6 +2066,15 @@ export class ActionRunner {
    * and once for the successful one when the session ends.
    */
   private async dispatchCollected(action: ActionDef, actionType: string): Promise<ActionResult> {
+    try {
+      return await this.dispatchByType(action, actionType);
+    } finally {
+      if (!CLIENT_ONLY_ACTION_TYPES.has(actionType)) announceActionWrite();
+    }
+  }
+
+  /** Where {@link dispatchCollected} sends the action. */
+  private async dispatchByType(action: ActionDef, actionType: string): Promise<ActionResult> {
       // ── `operation` is read BEFORE `type`, and this is the only order that
       // can work ────────────────────────────────────────────────────────────
       //

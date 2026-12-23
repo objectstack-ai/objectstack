@@ -18,6 +18,7 @@ function reads(held?: HeldListAnswer) {
     hold: vi.fn((_ask: HeldListAsk, next: HeldListAnswer) => { kept = next; }),
     take: () => kept,
     follow: () => {},
+    drop: () => {},
     clear: () => {},
   };
   return { store, kept: () => kept };

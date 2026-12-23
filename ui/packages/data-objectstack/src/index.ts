@@ -101,6 +101,7 @@ import {
 import { MetadataCache } from './cache/MetadataCache';
 import { AppBundleStore, indexAppBundle, type AppBundleAnswer, type AppBundlePeek } from './app-bundle';
 import { MetadataClient } from './metadata-client';
+import { HeldListReadStore } from './heldListReads';
 // #40029: the api answer schemas, loaded with `import()` where an answer is judged.
 type SpecApiSchemas = typeof import('./specApiSchemas.js');
 const loadSpecApiSchemas = (): Promise<SpecApiSchemas> => import('./specApiSchemas.js');
@@ -125,7 +126,6 @@ import {
 import { readErrorEnvelope } from './error-envelope';
 import { createObjectStackUploadAdapter } from './upload-adapter';
 import { recordPageNamedObjects, writeStalesRecordPage } from './recordPageStaleness';
-import { HeldListReadStore } from './heldListReads';
 
 /**
  * Map human-readable filter operator names produced by SDUI view configs
@@ -5161,6 +5161,8 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
       return await this.client.recycleBin.restore(resource, entryId);
     } catch (err) {
       throw normaliseClientError(err);
+    } finally {
+      this.heldListReads.clear();
     }
   }
 
@@ -5619,6 +5621,8 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
       return result;
     } catch (err) {
       throw normaliseClientError(err);
+    } finally {
+      this.heldListReads.clear();
     }
   }
 
@@ -5668,7 +5672,10 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
     }
   }
 
-  /** Poll an import job's progress. Requires {@link createImportJob} support. */
+  /**
+   * Poll an import job's progress. Requires {@link createImportJob} support.
+   * The job writes between two polls, so each one drops the held list answers.
+   */
   async getImportJobProgress(jobId: string): Promise<ImportJobProgressInfo> {
     await this.connect();
     const api = this.importJobApi();
@@ -5683,6 +5690,8 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
       return await api.getImportJobProgress.call(this.client.data, jobId);
     } catch (err) {
       throw normaliseClientError(err);
+    } finally {
+      this.heldListReads.clear();
     }
   }
 
@@ -5760,6 +5769,8 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
       return await api.undoImportJob.call(this.client.data, jobId);
     } catch (err) {
       throw normaliseClientError(err);
+    } finally {
+      this.heldListReads.clear();
     }
   }
 

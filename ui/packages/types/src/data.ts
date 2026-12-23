@@ -1616,6 +1616,8 @@ export interface HeldListReads {
    * it does nothing. Nothing is held before the first call.
    */
   follow(subscribe: (hear: (change: { objectName: string; recordId?: string }) => void) => unknown): void;
+  /** Drop the held answer of this very ask: the server has refused the request. */
+  drop(ask: HeldListAsk): void;
   /** Drop every held answer. */
   clear(): void;
 }

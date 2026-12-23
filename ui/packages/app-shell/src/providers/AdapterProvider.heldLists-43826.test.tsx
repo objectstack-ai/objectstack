@@ -18,7 +18,7 @@ import { TokenStorage } from '@object-ui/auth';
 import { ObjectStackAdapter } from '@object-ui/data-objectstack';
 import { AdapterProvider } from './AdapterProvider';
 
-const ask = { resource: 'contact', request: { $top: 50 }, scope: 'the first person' };
+const ask = { resource: 'contact', request: { $top: 50 }, scope: {} };
 
 function heldAdapter(): ObjectStackAdapter {
   const adapter = new ObjectStackAdapter({ baseUrl: 'http://localhost' });

@@ -67,7 +67,7 @@ import { useListEffectiveFilterReport, type ListEffectiveFilter } from './listEf
 import { SchemaRenderer, useNavigationOverlay, classifyLoadError, answeredLoadFailure, isPermissionError, usePredicateScope, useDataInvalidation, useFilterScope, useResolvedFilter, NonGridRowCeilingNote, OwnWritesContext, createOwnWrites } from '@object-ui/react';
 import type { LoadErrorKind, AnsweredLoadFailure } from '@object-ui/react';
 import { useDensityMode, resolveInlineAriaProps } from '@object-ui/react';
-import type { DataTableSchema, DependsOnInput, ListViewExportOptions, ListViewSchema, ObjectMapConfig } from '@object-ui/types';
+import type { DataTableSchema, DependsOnInput, HeldListAsk, ListViewExportOptions, ListViewSchema, ObjectMapConfig } from '@object-ui/types';
 import { AUDIT_FIELD_NAMES, detectStatusField, isSystemManagedField } from '@object-ui/types';
 import { usePullToRefresh } from '@object-ui/mobile';
 import { type ListViewVisualization, resolveConditionalFormatting, buildExpandFields, buildExportFileName, resolveAffordance, resolveOwnRowDelete, ownsOwnRowDoorRow, type AffordanceVerdict, isObjectExportOffered, type SchemaLike, partitionRowsByPredicate, normalizeListViewSchema, isListViewVisualization, rowHeightToDensityMode, mergeFilterNodes, toFilterNode, toFilterNodeSafely, FilterOperatorError, columnIdentity, columnRequestField, columnRequestFields, collectPredicateFieldRefs, collectGroupingFieldRefs, listViewPredicates, PLATFORM_RECORD_COLUMNS, EXPANDABLE_FIELD_TYPES, UNMATERIALIZED_FIELD_TYPES, readObjectSortability, isPlatformSortableField, leadWithNameField, filterPlatformSortableSort, applyNonGridRowCeiling, type NonGridCeilingResult, resolveNameField, declaredNameField, resolveDependsOnFields, GANTT_CONFIG_SPELLING, kanbanDeclaredLanes, csvBlob, readWithheldFieldNames, refersToWithheldField, omitFilterFieldsNamed, viewBindingFieldRefs, withHeaderSortPick, shownQuantityUnitReads, fieldLockPredicates, type FieldHandLockDef } from '@object-ui/core';
@@ -4475,6 +4475,8 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       // settling it here would paint the empty window — and with it the
       // first-run empty state — for one frame before the clamped rows arrive.
       let clampedToPage: number | null = null;
+      // objectstack#43826 — the ask of this run, once it has gone out.
+      let sentAsk: HeldListAsk | undefined;
       try {
         // Construct filter — shared with the export path so the file a user
         // downloads is built from the same three sources as the rows on screen.
@@ -5042,11 +5044,14 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
         // table only (`heldListRows`).
         const heldReads = currentView === 'grid' && !calendarWindowNode ? heldListReadsOf(dataSource) : undefined;
         const heldAsk = heldListAsk(schema.objectName, findParams, infiniteScroll, perms);
+        sentAsk = heldAsk;
         const askedAt = heldReads?.mark();
         let shown: readonly unknown[] | undefined;
         if (heldReads && heldRequestRef.current !== undefined) {
           const request = JSON.stringify(heldAsk.request);
           const last = takeHeldRows(heldReads, heldAsk, windowSize);
+          // The line spoke of the rows of the request before this one.
+          if (heldRequestRef.current !== request) setRefreshFailed(false);
           if (last) {
             shown = last.rows;
             heldRequestRef.current = request;
@@ -5183,7 +5188,8 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
         if (requestId === fetchRequestIdRef.current) {
           console.error("ListView data fetch error:", err);
           // objectstack#43826 — no answer: the last visit's rows stay, and the
-          // line above them says so. A refusal drops every held answer.
+          // line above them says so. A refusal drops every held answer, any other
+          // answered failure the answer to this request.
           if (heldRequestRef.current && failureKeepsRows(err)) {
             setRefreshFailed(true);
             return;
@@ -5192,6 +5198,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
           setRefreshFailed(false);
           const kind = classifyLoadError(err);
           if (kind === 'forbidden' || kind === 'unauthorized') dataSource?.heldListReads?.clear();
+          else if (sentAsk && !failureKeepsRows(err)) dataSource?.heldListReads?.drop(sentAsk);
           setData([]);
           // No query to export with: the one refused here was never sent.
           if (gridOwnsGroupedFetch) setLastFindParams(null);

@@ -11,7 +11,7 @@ import { describe, it, expect, vi, beforeAll, afterAll, beforeEach, afterEach } 
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import React from 'react';
-import { ComponentRegistry } from '@object-ui/core';
+import { ActionRunner, ComponentRegistry } from '@object-ui/core';
 import { SchemaRendererProvider, notifyDataChanged } from '@object-ui/react';
 import { PermissionProvider } from '@object-ui/permissions';
 import { HeldListReadStore } from '../../../data-objectstack/src/heldListReads';
@@ -229,6 +229,50 @@ describe('after a write made while the list was away', () => {
 });
 
 describe('a write over the last rows while their read is out', () => {
+  it('the first record of an empty list, and the delete of the one row in hand: never the sentence that there are none', async () => {
+    const s = source();
+    const none = () => screen.queryByTestId('empty-state');
+    const first = open(s.ds);
+    await asked(s, 1);
+    await s.reads[0].answer([]);
+    expect(none()).toBeInTheDocument();
+    first.unmount();
+    await s.write({ type: 'create', resource: OBJECT, record: { id: 'c1', name: 'Contact 1' } });
+    const back = open(s.ds);
+    await asked(s, 2);
+    expect(none()).not.toBeInTheDocument();
+    await s.reads[1].answer(contacts(1), 51);
+    expect(names()).toEqual(['Contact 1']);
+    back.unmount();
+    await s.write({ type: 'delete', resource: OBJECT, id: 'c1' });
+    open(s.ds);
+    await asked(s, 3);
+    expect(none()).not.toBeInTheDocument();
+  });
+
+  it.each(['script', 'api', 'flow'])('a %s action that asks for no refresh leaves none of them, and reads nothing itself', async (type) => {
+    const s = source();
+    await visit(s);
+    const runner = new ActionRunner({});
+    runner.registerHandler(type, async () => ({ success: true, reload: false }));
+    await act(async () => { await runner.execute({ name: 'close', type, target: 'close', refreshAfter: false } as any); });
+    expect(s.reads).toHaveLength(1);
+    open(s.ds);
+    await asked(s, 2);
+    expect(names()).toBeNull();
+  });
+
+  it('CONTROL: an action that only opens an address leaves them', async () => {
+    const s = source();
+    await visit(s);
+    const runner = new ActionRunner({});
+    runner.setNavigationHandler(() => {});
+    await act(async () => { await runner.execute({ name: 'open', type: 'url', target: '/somewhere' } as any); });
+    open(s.ds);
+    await asked(s, 2);
+    expect(names()).toHaveLength(3);
+  });
+
   it('asks again instead of drawing an answer from before it', async () => {
     const s = source();
     await visit(s);
@@ -277,6 +321,39 @@ describe('the read behind fails', () => {
     open(s.ds);
     await asked(s, 3);
     expect(names()).toBeNull();
+  });
+
+  it.each([[404, 'gone'], [400, 'malformed']])('with %i: the panel is shown, and the next visit does not draw the rows first', async (httpStatus, message) => {
+    const s = source();
+    await visit(s);
+    const back = open(s.ds);
+    await asked(s, 2);
+    await s.reads[1].fail(Object.assign(new Error(message), { httpStatus }));
+    expect(names()).toBeNull();
+    back.unmount();
+    open(s.ds);
+    await asked(s, 3);
+    expect(names()).toBeNull();
+  });
+
+  it('without an answer, then another sort: the line goes with the rows it spoke of', async () => {
+    const s = source();
+    await visit(s);
+    const ui = (over: Record<string, unknown>) => (
+      <PermissionProvider roles={NO_ROLES} permissions={NO_ROLES} userRoles={NO_NAMES} user={USERS.ann}>
+        <SchemaRendererProvider dataSource={s.ds}>
+          <ListView schema={{ type: 'list-view', objectName: OBJECT, viewType: 'grid', columns: ['name'], ...over } as any} dataSource={s.ds} />
+        </SchemaRendererProvider>
+      </PermissionProvider>
+    );
+    render(ui({}));
+    await asked(s, 2);
+    await s.reads[1].fail(new TypeError('Failed to fetch'));
+    expect(screen.getByTestId('list-refresh-failed')).toBeInTheDocument();
+    await act(async () => { grid.onSortChange([{ field: 'name', order: 'desc' }]); });
+    await asked(s, 3);
+    expect(names()).toBeNull();
+    expect(screen.queryByTestId('list-refresh-failed')).not.toBeInTheDocument();
   });
 
   it('CONTROL: a failed refresh of rows this visit has read shows the error panel, as before', async () => {

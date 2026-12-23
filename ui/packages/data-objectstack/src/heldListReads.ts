@@ -21,12 +21,21 @@
  *   one, and where, is the read behind's to say;
  * - whatever cannot be tied to the rows drops them: a write that names no
  *   record or carries none, a value the answer does not state, a changed
- *   lookup whose record the answer does not name, and any write to ANOTHER
- *   object, whose names and roll-ups a row may show.
+ *   lookup whose record the answer does not name, a record that points at
+ *   another row in hand (its parent may roll it up), a delete of a record not
+ *   in hand, and any write to ANOTHER object, whose names and roll-ups a row
+ *   may show;
+ * - an answer with no rows, before the write or after it, is dropped: drawn, it
+ *   would say there are no records beside the one just saved.
  *
- * A write that goes past the adapter (a server action, a flow) is heard of on
- * the host's change bus, so nothing is held until a list has passed that bus
- * in ({@link HeldListReadStore.follow}).
+ * One case stays open: a record moved from one parent to another, or deleted
+ * from a list that does not show its parent, names the parent it left nowhere,
+ * so a roll-up on that parent's row is the read behind's to correct.
+ *
+ * A write that goes past the adapter (a server action, a flow) is heard of from
+ * the host, on its change bus and from its action runner, so nothing is held
+ * until a list has passed them in ({@link HeldListReadStore.follow}). An import
+ * and a restore from the recycle bin drop everything in the adapter itself.
  *
  * The per-user UI state store is the one exception to the last rule, as it is
  * for a held record page (`./recordPageStaleness`): opening a record writes
@@ -66,6 +75,15 @@ function expandedId(value: unknown): string | undefined {
 function rowShowsRecord(row: Row, id: string): boolean {
   return Object.values(row).some((value) =>
     Array.isArray(value) ? value.some((one) => expandedId(one) === id) : expandedId(value) === id);
+}
+
+/** Does this record point at another row in hand, whose roll-ups it may move? */
+function namesHeldRow(record: Row, rows: readonly Row[]): boolean {
+  const others = new Set(rows.map((row) => String(row.id)));
+  others.delete(String(record.id));
+  const names = (value: unknown) => others.has(expandedId(value) ?? String(value));
+  return Object.entries(record).some(([field, value]) =>
+    field !== 'id' && value != null && (Array.isArray(value) ? value.some(names) : names(value)));
 }
 
 /** The lookups this request expands: `$expand` entries, by their first segment. */
@@ -110,21 +128,23 @@ function answerAfterWrite(entry: HeldEntry, event: DataSourceMutationEvent): Hel
   const { ask, answer } = entry;
   const rows = answer.rows as readonly Row[];
   // Rows that name no record are figures over the set: any write moves them.
-  if (rows.some((row) => !isObject(row) || row.id == null)) return undefined;
-  if (event.type === 'create') return event.record ? answer : undefined;
+  // No rows at all: a list drawn from them would say there are no records.
+  if (rows.length === 0 || rows.some((row) => !isObject(row) || row.id == null)) return undefined;
+  if (event.type === 'create') return isObject(event.record) && !namesHeldRow(event.record, rows) ? answer : undefined;
   if (event.id == null) return undefined;
   const id = String(event.id);
   const at = rows.findIndex((row) => String(row.id) === id);
   if (rows.some((row, i) => i !== at && rowShowsRecord(row, id))) return undefined;
   if (event.type === 'delete') {
-    if (at < 0) return answer;
+    // Not in hand: neither the total nor a parent's roll-up can be settled.
+    if (at < 0 || rows.length === 1 || namesHeldRow(rows[at], rows)) return undefined;
     return {
       ...answer,
       rows: rows.filter((_, i) => i !== at),
       total: answer.total === null ? null : Math.max(0, answer.total - 1),
     };
   }
-  if (!isObject(event.record)) return undefined;
+  if (!isObject(event.record) || namesHeldRow(event.record, rows)) return undefined;
   if (at < 0) return answer;
   const row = rowAfterWrite(rows[at], event.record, expandedFields(ask.request));
   if (!row) return undefined;
@@ -195,6 +215,10 @@ export class HeldListReadStore implements HeldListReads {
     // the record; that write has been settled here already (`wrote`).
     if (announcing && announcing.resource === change.objectName && announcing.id === change.recordId) return;
     this.wrote({ type: 'update', resource: change.objectName });
+  }
+
+  drop(ask: HeldListAsk): void {
+    this.entries.delete(this.key(ask));
   }
 
   clear(): void {
