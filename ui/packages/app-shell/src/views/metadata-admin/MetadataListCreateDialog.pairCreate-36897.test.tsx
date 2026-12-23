@@ -55,7 +55,7 @@ vi.mock('../studio-design/packageSummaryRead.js', () => ({
     { id: 'com.example.bare', namespace: null },
   ],
 }));
-const publish = vi.fn(async (..._args: unknown[]) => ({ ok: true }));
+const publish = vi.fn(async (..._args: unknown[]): Promise<{ ok: boolean; error?: unknown }> => ({ ok: true }));
 vi.mock('../studio-design/studioSaveBar.js', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   publishSavedItem: (...args: unknown[]) => publish(...args),
@@ -78,6 +78,13 @@ vi.mock('../studio-design/packageSurfaces.js', async (importOriginal) => ({
   loadPackageSurfaces: (...args: unknown[]) => surfaces(...args),
 }));
 
+vi.mock('sonner', () => ({
+  toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn(), message: vi.fn(), dismiss: vi.fn() },
+  Toaster: () => null,
+}));
+
+import { toast } from 'sonner';
+import { raiseDraftAdvisory } from '../studio-design/__tests__/draftAdvisory-43060';
 import { MetadataListCreateDialog } from './MetadataListCreateDialog';
 import { rememberAppReturnPage, resetAppReturnPageForTests } from '../../utils/appReturnPage';
 import { publishCreated } from '../studio-design/studioSaveBar.js';
@@ -254,5 +261,39 @@ describe('list 「新建」 for an object: the create the object designer no lon
     await waitFor(() => expect(onCreated).toHaveBeenCalled());
     expect(publish).toHaveBeenCalledTimes(1);
     expect(publish.mock.calls[0]?.[3]).toBe(publishCreated);
+  });
+});
+
+describe('list 「新建」: a finding on the draft write waits for the publish (objectstack#43060)', () => {
+  const create = {
+    object: () => fill('engine.studio.data.nameLabel', 'engine.studio.data.idLabel', 'Visit', 'visit'),
+    flow: () => {
+      fireEvent.click(screen.getByTestId('create-flow-preset-manual'));
+      fill('engine.studio.auto.nameLabel', 'engine.studio.auto.idLabel', 'Visit', 'visit');
+    },
+  };
+  const draftWithFinding = async (type: unknown, name: unknown) => {
+    raiseDraftAdvisory(String(type), String(name));
+    return {};
+  };
+
+  it.each(['object', 'flow'] as const)('a new %s whose publish is refused: the refusal alone, no "Saved" toast', async (type) => {
+    save.mockImplementationOnce(draftWithFinding as never);
+    publish.mockResolvedValueOnce({ ok: false, error: new Error('The item is refused.') });
+    const onCreated = open(type, 'com.example.crm', false);
+    create[type]();
+    expect(await screen.findByText(/The item is refused\./)).toBeInTheDocument();
+    expect(toast.warning).not.toHaveBeenCalled();
+    expect(onCreated).not.toHaveBeenCalled();
+  });
+
+  it.each(['object', 'flow'] as const)('a new %s that landed: the finding is told once, as "Published"', async (type) => {
+    save.mockImplementationOnce(draftWithFinding as never);
+    const onCreated = open(type, 'com.example.crm', false);
+    create[type]();
+    await waitFor(() => expect(onCreated).toHaveBeenCalled());
+    expect(vi.mocked(toast.warning).mock.calls.map(([title]) => title)).toEqual([
+      'Published — the authoring check raised 1 advisory finding(s)',
+    ]);
   });
 });

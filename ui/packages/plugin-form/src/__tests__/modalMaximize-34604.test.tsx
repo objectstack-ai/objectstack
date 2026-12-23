@@ -376,7 +376,11 @@ describe('#34604 — beside the section nav strip of a sectioned flat form', () 
     await nameInput();
     const nav = await waitFor(() => screen.getByTestId('form-section-nav'));
     const header = screen.getByText('New').parentElement as HTMLElement;
-    expect(header.className).toContain('sm:pr-20');
+    expect(header.className).toContain('sm:pe-20');
+    // The switch and the X share the END of the title's line, so an Arabic
+    // title stays clear of both (objectstack#43896).
+    expect(maximizeButton()).toHaveClass('end-9');
+    expect(screen.getByRole('button', { name: 'Close' })).toHaveClass('end-4');
     expect(header.className.split(/\s+/)).not.toContain('border-b');
 
     fireEvent.click(maximizeButton());

@@ -74,7 +74,12 @@ import {
   type AuthoringRuleContext,
 } from './authoring-rules.js';
 import { isSystemObject } from './validate-security-posture.js';
-import { RELATED_LIST_REF_UNKNOWN, relatedListRefStableMessage } from './validate-related-list-refs.js';
+import {
+  RELATED_LIST_GROUP_NOT_BODY,
+  RELATED_LIST_REF_UNKNOWN,
+  relatedListGroupNotBodyStableMessage,
+  relatedListRefStableMessage,
+} from './validate-related-list-refs.js';
 import {
   TRANSFER_CASCADE_EXTENSION_CHILD_INELIGIBLE,
   TRANSFER_CASCADE_PARENT_WITHOUT_CHANGE_OWNER,
@@ -873,6 +878,11 @@ export function stackKeyForType(type: string): string | null {
  * that parent (an object save adding a lookup to it) respells a stored
  * dangling name's sentence without making it this write's.
  *
+ * [#42969] A `related-list-group-not-body` finding is keyed without the
+ * relationships its group's entry names
+ * ({@link relatedListGroupNotBodyStableMessage}), for the same reason: a save
+ * of the named child that adds a lookup to the parent respells it.
+ *
  * [#37397] The two transfer-cascade findings that say why an object is
  * ineligible are keyed without that reason
  * ({@link transferCascadeStableMessage}): a parent save that swaps one reason
@@ -888,6 +898,8 @@ function stableMessage(f: AuthoringFinding): string {
   switch (f.rule) {
     case RELATED_LIST_REF_UNKNOWN:
       return relatedListRefStableMessage(f.message);
+    case RELATED_LIST_GROUP_NOT_BODY:
+      return relatedListGroupNotBodyStableMessage(f.message);
     case TRANSFER_CASCADE_PARENT_WITHOUT_CHANGE_OWNER:
     case TRANSFER_CASCADE_EXTENSION_CHILD_INELIGIBLE:
       return transferCascadeStableMessage(f.message);
