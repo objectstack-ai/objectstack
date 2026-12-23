@@ -2355,7 +2355,7 @@ export class AutomationServicePlugin implements Plugin {
                 return rows.filter((row) => states.includes(row.state)).map((row) => row.packageId ?? '');
             },
             isComplete: () => (objectqlRegistryOf(ctx) as { bareNameHoldersAreSealed?: boolean } | undefined)?.bareNameHoldersAreSealed === true,
-        });
+        }, { logger: ctx.logger, registeredFlow: (name) => engine.getFlowSlot(null, name) });
         this.engine.setFlowCredentialSource(this.credentialChannel);
 
         // [#27237] The connector credential store, and the door the
