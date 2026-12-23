@@ -40,7 +40,7 @@ export interface PlatformCapability {
 export const PLATFORM_CAPABILITIES: readonly PlatformCapability[] = [
   { name: 'manage_users', label: 'Manage Users', description: 'Create, edit, and deactivate users across the platform.', scope: 'platform' },
   { name: 'manage_org_users', label: 'Manage Organization Users', description: 'Manage members within the caller’s organization.', scope: 'org' },
-  { name: 'manage_metadata', label: 'Manage Metadata', description: 'Author and publish object/view/flow and other metadata.', scope: 'platform' },
+  { name: 'manage_metadata', label: 'Manage Metadata', description: 'Author and publish object/view/flow and other metadata. A holder can change what every permission set and position grants, so give it only to people you would make administrators.', scope: 'platform' },
   // [ADR-0131 D6] `manage_org_presentation` (#12702) retired with the
   // per-organization overlay axis: no `/meta` door threads an organization into
   // a metadata write, so the org-scoped authoring it admitted no longer exists

@@ -16,6 +16,7 @@ const ja = {
   },
   // objectui#2600 B5 — capability picker scope group headers (labels come from the capability registry).
   capability: {
+    administratorNotice: "「{{capability}}」が含まれます。保有者はすべての権限セットとポジションが付与する権限を変更できます。管理者に任命できる人にだけ付与してください。",
     label: {
       manage_users: "ユーザー管理",
       manage_org_users: "組織ユーザーの管理",
@@ -33,7 +34,7 @@ const ja = {
     description: {
       manage_users: "プラットフォーム全体でユーザーを作成、編集、無効化します。",
       manage_org_users: "呼び出し元の組織内のメンバーを管理します。",
-      manage_metadata: "オブジェクト、ビュー、フローなどのメタデータを作成して公開します。",
+      manage_metadata: "オブジェクト、ビュー、フローなどのメタデータを作成して公開します。保有者はすべての権限セットとポジションが付与する権限を変更できるため、管理者に任命できる人にだけ付与してください。",
       manage_platform_settings: "プラットフォーム全体の設定(メール、ストレージ、AI、ライセンスなど)と、プラットフォーム専用の設定ページを構成します。",
       setup_access: "設定アプリに入ります。",
       setup_write: "テナントおよび設定ページの変更を保存します。",
