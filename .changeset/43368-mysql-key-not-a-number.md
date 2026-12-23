@@ -18,4 +18,4 @@ MySQL compares such a text with a number column as the number it starts with, or
 - A number keeps reaching its row with a sign, leading zeros or spaces around it. A decimal key still takes any spelling of its number.
 - A table whose key is really text is unchanged: `"1abc"` is an ordinary key there. So are the platform's own tables, and the other databases.
 
-On MySQL the driver reads the column types of an external table from the database's catalog, once per table, the first time a request carries a text that is not a number.
+On MySQL the driver reads the column types of an external table from the database's catalog, the first time a request carries a text that is not a number. It reads them once per table; if the catalog does not answer, the next such request asks again.

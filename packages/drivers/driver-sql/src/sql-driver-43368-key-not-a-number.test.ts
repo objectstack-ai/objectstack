@@ -14,7 +14,10 @@
 
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import type { FilterCondition } from '@objectstack/spec/data';
+import knex from 'knex';
+import { forObject } from './builder-object.js';
 import { SqlDriver } from './sql-driver.js';
+import { assertExactKeys, primeKeyColumnTypes, type KeyColumnHost } from './sql-driver-federated-key-text.js';
 import { DIALECT_CELLS, declareDialectCell } from './live-dialect-matrix.testkit.js';
 
 const NUMBERS = 'os43368_numbers';
@@ -195,3 +198,38 @@ for (const cell of DIALECT_CELLS) {
     }
   });
 }
+
+describe('the MySQL rule, with no server', () => {
+  const db = knex({ client: 'mysql2' });
+  const host = {
+    getBuilder: (object: string) => forObject(db(object), object),
+    remoteColumn: (_object: string, _field: string, column: string) => column,
+    physicalTableByObject: { [NUMBERS]: NUMBERS },
+  } as unknown as Parameters<typeof assertExactKeys>[0];
+  /** The caller's transaction, which answers the catalog read. */
+  const answering = (type: string) => ({ transaction: { raw: async () => [[{ name: 'id', type }]] } }) as never;
+
+  it('refuses a text that is no number over each number type, and takes a number', async () => {
+    for (const type of ['int', 'bigint', 'double', 'decimal']) {
+      // The column types are kept by client, so each type needs its own.
+      const fresh = knex({ client: 'mysql2' });
+      const own = { ...host, getBuilder: (object: string) => forObject(fresh(object), object) } as typeof host;
+      for (const id of NOT_NUMBERS) {
+        await expect(assertExactKeys(own, NUMBERS, [id], answering(type)), `${type} ${JSON.stringify(id)}`).rejects.toMatchObject(refusedWrite);
+      }
+      for (const id of ['1', '+1', '-1', '01', ' 1 ', '1\n']) {
+        await expect(assertExactKeys(own, NUMBERS, [id], answering(type)), `${type} ${JSON.stringify(id)}`).resolves.toBeUndefined();
+      }
+    }
+    await expect(assertExactKeys(host, NUMBERS, NOT_NUMBERS, answering('varchar'))).resolves.toBeUndefined();
+  });
+
+  it('judges a long run of digits with a tail in linear time', async () => {
+    // Any filter on any table brings its texts here. A pattern that backtracks takes minutes on these.
+    const managed = { getBuilder: (object: string) => db(object) } as unknown as KeyColumnHost;
+    const digits = '1'.repeat(1_000_000);
+    const started = performance.now();
+    for (const tail of ['x', '.x', 'e', ' x']) await primeKeyColumnTypes(managed, MANAGED, { title: digits + tail });
+    expect(performance.now() - started).toBeLessThan(5_000);
+  });
+});

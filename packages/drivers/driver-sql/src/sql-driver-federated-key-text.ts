@@ -21,13 +21,13 @@
  * |:---|:---|
  * | an integer; on SQLite also a decimal declared with no fraction digits | a fraction, an exponent, an integer outside 64 bits |
  * | another number type the database compares as a double (SQLite's other decimals, a float) | a fraction or an exponent no JavaScript number holds |
- * | anything else (text, a uuid, PostgreSQL's `numeric` and MySQL's `decimal`, which are exact) | nothing |
+ * | PostgreSQL's `numeric` and MySQL's `decimal`, which are exact | no number |
+ * | any number column on MySQL, `decimal` included | also a text that is not entirely one number |
+ * | anything else (text, a uuid) | nothing |
  *
  * [#43368] MySQL also reads a text that is no number: as the number it starts
  * with, else as 0. By `'1abc'` it answers row 1, and by `'abc'`, an empty text
- * or a space row 0, which an UPDATE or a DELETE then changes. So on MySQL a text
- * that is not entirely one number is refused for every number column, `decimal`
- * included. SQLite matches no row by one, and PostgreSQL refuses it itself.
+ * or a space row 0, which an UPDATE or a DELETE then changes. SQLite matches no row by one, and PostgreSQL refuses it itself.
  *
  * A column whose type was not read refuses nothing, as before.
  *
@@ -92,8 +92,11 @@ const MYSQL_DECIMAL: KeyColumn = { ...MYSQL_FLOAT, exact: true };
 
 /** A text that is one number with a fraction or an exponent. */
 const FRACTION_OR_EXPONENT = /^\s*([+-]?(?:\d+\.\d*(?:e[+-]?\d+)?|\.\d+(?:e[+-]?\d+)?|\d+e[+-]?\d+))\s*$/i;
-/** A text MySQL reads whole, as one number. Only these spaces are skipped: a no-break space before `1` makes it 0. */
-const MYSQL_NUMBER = /^[ \t\n\v\f\r]*[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?[ \t\n\v\f\r]*$/i;
+/**
+ * A text MySQL reads whole, as one number. Only these spaces are skipped: a no-break space before `1` makes it 0.
+ * It runs on every text of every filter, so no two digit runs may touch: `\d+\.?\d*` takes minutes on a long one.
+ */
+const MYSQL_NUMBER = /^[ \t\n\v\f\r]*[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?[ \t\n\v\f\r]*$/i;
 const INTEGER = /^\s*[+-]?\d+\s*$/;
 
 /** The integer `text` spells, when it is long enough to pass 64 signed bits. */
@@ -299,7 +302,7 @@ export async function primeKeyColumnTypes(
 const COMPARISONS = new Set(['=', '$eq', '$ne', '$in', '$nin', '$gt', '$gte', '$lt', '$lte', '$between']);
 
 const ROUNDED =
-  'is, or starts with, a number with a fraction, an exponent or more digits than the key can hold. ' +
+  'is a number with a fraction, an exponent or more digits than the key can hold. ' +
   'The database would round it, so it could reach another record.';
 const NOT_A_NUMBER =
   'is empty, or is not a number, and the key is a number in the database. ' +
