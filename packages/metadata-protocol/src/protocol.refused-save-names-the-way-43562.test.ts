@@ -131,6 +131,20 @@ for (const environmentId of [undefined, 'env_1']) {
             expect(e.message).toContain(EXTEND_PICKLIST);
         });
 
+        it('`picklist`: a body that declares `overrides` is told the extension too, not to wait for a new version', async () => {
+            const p = protocolOn(environmentId);
+            for (const name of [HELD, LONG]) {
+                const e = await thrown(p.saveMetaItem({
+                    type: 'picklist', name, packageId: PAIR, mode: 'draft',
+                    item: { name, label: 'Mine', options: [], overrides: { package: BASE, basedOn: '3.2.0' } },
+                }));
+                expect(envelope(e), String(e?.message)).toEqual(SEALED);
+                expect(e.message).toContain(`Remove \`overrides\`. ${EXTEND_PICKLIST}`);
+                expect(e.message).not.toMatch(/new version|package source/);
+                expect(e.message.length).toBeLessThan(REST_BOUND);
+            }
+        });
+
         it('control: a NEW picklist still has only its source, and is told so', async () => {
             const e = await save(protocolOn(environmentId), 'picklist', 'pkg_free', PAIR);
             expect(envelope(e), String(e?.message)).toEqual({ code: 'NOT_CREATABLE', status: 403, lockSource: undefined });

@@ -309,9 +309,10 @@ const PACKAGED_BASE_EXTENSION: Readonly<Record<string, string>> = {
 
 /**
  * [#43562] The remedy {@link PACKAGED_BASE_EXTENSION} holds for `type`, or
- * `undefined` for every other type. Read by the two sentences built here and by
- * the code-only door (`codeOnlyOverrideError`), so a `picklist` reads the one
- * sentence at every door.
+ * `undefined` for every other type. Read by the two sentences built here, by
+ * the code-only door (`codeOnlyOverrideError`) and by the refusal of a declared
+ * override (`excludedTypeRemedy`), so a `picklist` is told one remedy at every
+ * door.
  */
 export function packagedBaseExtensionRemedy(type: string): string | undefined {
     const singular = pluralToSingular(type);

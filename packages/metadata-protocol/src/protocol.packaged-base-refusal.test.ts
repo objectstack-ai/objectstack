@@ -1189,10 +1189,11 @@ describe('[#30062] each excluded type\'s refusal names a remedy that works for i
         expect(refusalOf('queue')).toContain('in Setup › Queues');
         expect(refusalOf('datasource')).toContain('Setup › Datasources');
         expect(refusalOf('field')).toContain('`object_extension` item saved through');
+        expect(refusalOf('picklist')).toContain('save a `picklist_extension` under its name');
     });
 
     it('a code-only type names a new version of the base that ships it', () => {
-        for (const type of ['job', 'api', 'picklist', 'assignment_rule']) {
+        for (const type of ['job', 'api', 'assignment_rule']) {
             expect(refusalOf(type), type).toContain(`changes only with a new version of '${BASE_ID}'`);
         }
         expect(refusalOf('api')).toContain('but an api takes no override');

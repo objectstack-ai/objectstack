@@ -42,6 +42,7 @@ import {
     isOpenOverrideType,
     isOriginGatedType,
     managedItemSealedSentence,
+    packagedBaseExtensionRemedy,
     packagedBaseRegimePrescription,
     packagedBaseRegimeRow,
     regimeCDeclaredSaveSentence,
@@ -1035,8 +1036,10 @@ function admitsRuntimeCreate(type: string): boolean {
  *     sentence every other door of the type names (`sharing_rule`: an
  *     organization rule, `POST /sharing/rules`, which Setup › Sharing Rules
  *     lists, or the switch);
- *  4. a type an organization authors as a Setup record ({@link SETUP_AUTHORED_DOORS});
- *  5. else the type is defined only in package source: it changes with a new
+ *  4. a type a second item in the pair extends (`picklist`, ADR-0146 D10):
+ *     that extension, the remedy every other door of the type names;
+ *  5. a type an organization authors as a Setup record ({@link SETUP_AUTHORED_DOORS});
+ *  6. else the type is defined only in package source: it changes with a new
  *     version of the package that ships it.
  *
  * Before, every excluded type was told to "create your own TYPE under a new
@@ -1059,6 +1062,8 @@ function excludedTypeRemedy(type: string, base: string | undefined): string {
     if (packagedBaseRegimeRow(type)?.regime === 'C') {
         return `Remove \`overrides\`. ${packagedBaseRegimePrescription(type)}`;
     }
+    const extension = packagedBaseExtensionRemedy(type);
+    if (extension !== undefined) return `Remove \`overrides\`. ${extension}`;
     const setup = Object.prototype.hasOwnProperty.call(SETUP_AUTHORED_DOORS, type) ? SETUP_AUTHORED_DOORS[type] : undefined;
     if (setup !== undefined) {
         return `Remove \`overrides\` and add your organization's own ${type} under a new name in ${setup}.`;
