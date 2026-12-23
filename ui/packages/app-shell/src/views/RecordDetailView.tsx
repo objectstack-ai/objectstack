@@ -158,8 +158,12 @@ interface RecordDetailViewProps {
    * always the route's (objectstack#33111). `options.focusField` names the
    * field the form opens scrolled to and focused on, when a row's "Edit in
    * form" asked for it (objectstack#40011).
+   *
+   * Absent when the host mounts no record form (Studio's page preview, the
+   * inbox pane): no Edit is drawn that would open one (objectstack#43890). A
+   * page drawing body tables keeps its Edit, which edits in place.
    */
-  onEdit: (record: any, objectName?: string, options?: RecordFormOpenOptions) => void;
+  onEdit?: (record: any, objectName?: string, options?: RecordFormOpenOptions) => void;
   /**
    * When provided, this object name overrides the value derived from the
    * current URL (`useParams()`). Used when rendering the detail inside a
@@ -4571,7 +4575,9 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         onClick: () => { void recordEditControlRef.current?.save(); },
       } as any);
     }
-    if (affordances.edit && (!approvalLocked || recordClosed) && !recordEditState) {
+    // objectstack#43890 — no Edit where its click would have nothing to open.
+    const editOpens = recordEditEligible || onEdit !== undefined;
+    if (affordances.edit && editOpens && (!approvalLocked || recordClosed) && !recordEditState) {
       const editOff = approvalLocked || recordClosed || editDisabledByPredicate || editLockedByState;
       // objectstack#41788 — off, with its reason, while the verdicts it reads
       // are on their way; any other reason for "off" speaks first.
@@ -4657,7 +4663,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         // every other page opens the record form, as before.
         onClick: () => (recordEditEligible
           ? (recordEditEnterRef.current ? recordEditEnterRef.current.requestEnter() : setRecordEditState(true))
-          : onEdit({ id: pureRecordId }, objectName)),
+          : onEdit?.({ id: pureRecordId }, objectName)),
       } as any);
     }
     // objectstack#36737 — the record's tabs are arranged in the design mode
@@ -4933,7 +4939,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
     | { disabled?: boolean }
     | undefined;
   const recordFormOpener: RecordFormOpener | null =
-    headerEdit && !headerEdit.disabled && objectName && pureRecordId
+    onEdit && headerEdit && !headerEdit.disabled && objectName && pureRecordId
       ? {
           objectName,
           recordId: String(pureRecordId),
