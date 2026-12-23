@@ -197,12 +197,14 @@ export function writeViewBody(
   const kept = { ...before[TYPE_SETTINGS_MEMORY]?.kept };
   const setAside = { ...before[TYPE_SETTINGS_MEMORY]?.setAside };
 
+  // Untouched or finished settings are `kept` as they stand, so on leaving a
+  // type only half-filled ones differ from what is kept.
   const from = settingsKeyOf(before);
   if (from && (!(from in kept) || isViewTypeSettingsComplete(from, before[from]))) kept[from] = before[from];
 
   const to = settingsKeyOf(body);
   if (from !== to) {
-    if (from && body[from] !== undefined && !sameJson(body[from], kept[from]) && !isViewTypeSettingsComplete(from, body[from])) {
+    if (from && body[from] !== undefined && !sameJson(body[from], kept[from])) {
       setAside[from] = body[from];
       // Named even when there was nothing: a host that mirrors the edit key by
       // key then hears that the settings are gone.
