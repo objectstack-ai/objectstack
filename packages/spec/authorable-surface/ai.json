@@ -410,6 +410,7 @@
     "ai/ObjectQuerySource:latestPer",
     "ai/ObjectQuerySource:limit",
     "ai/ObjectQuerySource:line",
+    "ai/ObjectQuerySource:nonMetricReading",
     "ai/ObjectQuerySource:object",
     "ai/ObjectQuerySource:orderBy",
     "ai/ObjectQuerySource:records",
