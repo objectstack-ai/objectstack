@@ -42,6 +42,7 @@ import {
   DrawerDescription,
   DrawerHeader,
   DrawerTitle,
+  RecordHeaderBarContext,
   Sheet,
   SheetContent,
   SheetDescription,
@@ -404,6 +405,14 @@ export function useActionModal(dataSource?: any) {
         );
       }
     }
+  }
+
+  // The modal lies over its host, so a page header inside it must not reach the
+  // host's record bar (objectstack#43736): with no bar it draws its own row.
+  if (modalElement) {
+    modalElement = (
+      <RecordHeaderBarContext.Provider value={null}>{modalElement}</RecordHeaderBarContext.Provider>
+    );
   }
 
   return { modalHandler, modalElement, closeModal: close, resolveModalTarget };

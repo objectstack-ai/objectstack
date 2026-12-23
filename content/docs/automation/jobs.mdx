@@ -443,7 +443,8 @@ export const OrdersPullJob = defineJob({
   `inputSchema`, the upstream answered `ok: false` — rejects, so the
   run is `failed` and the `retryPolicy` applies. A pull whose rows the import
   runner refused completes as `degraded`, with the counts as its reason; retrying
-  would refuse the same rows. Otherwise the run is `success`, including a pull
+  would refuse the same rows. So does a pull that refused none while a row an
+  earlier pull refused is still not written (below). Otherwise the run is `success`, including a pull
   that found nothing new. Every pull also leaves one `sys_sync_run` row in the
   job's organization: the mapping, the job run that drove it (`job_run_id`, the
   attempt's `sys_job_run` id, empty under a job service that keeps no run
@@ -458,6 +459,37 @@ export const OrdersPullJob = defineJob({
   A pull still `running` when the server stopped is closed `failed`
   (`interrupted`) at the next start. Rows are kept 30 days, except the one
   holding each mapping's read position.
+- **Which rows were refused, and how to clear them.** A run that reads on from a
+  stored position does not ask the source again for a refused row the position has
+  passed. The run record keeps such rows visible:
+  - `refused_rows`: the first 50 rows the run refused, each with its key in the
+    source, the reason code and the field. A key longer than 255 characters is cut
+    and ends in a short digest. `refused_count` is the total.
+  - `open_refused_rows`: the rows refused by this pull or an earlier one and not
+    written since, up to 200 (`more: true` says there were more), with the run
+    and time that refused each last. Only the run that holds the read position
+    keeps this list, and it is never aged out.
+  - `open_refused_count`: how many were still not written when the run ended.
+    Empty on a run that failed.
+
+  While rows are open, every run of the mapping that does not fail is `degraded`,
+  and its reason says how many. Fix the cause, then either change the row at the
+  source, so the next run reads it, or run a full pull: `full: true` on a
+  `datasourceSource`, or a run with `watermark` taken out of a `connectorSource`. A
+  row leaves the list when a pull writes it, or when a full pull ends without
+  refusing it. A row that the source deleted while it was refused, and a row with no
+  `upsertKey` value, leave only with a full pull. Rows refused before the platform
+  kept this list are not on it; one full pull finds them.
+
+  A full pull of a `connectorSource` clears the rows it did not write only when the
+  source declares `paging` (`style: 'none'` counts). Without it the one answer may be
+  a first page, so the rows it did not hold stay on the list.
+
+  A key is the row's `upsertKey` value, so it can be personal data, such as an
+  email address. The two lists are therefore shown only to users who hold
+  `setup.access`, such as an organization's administrators; other readers of the
+  run see the counts and the status. No other source value is stored: the reason is
+  a code and a field, not the message.
 - **Which mapping a name reads.** The pull reads its mapping from the package
   that declares the job (ADR-0150 D3): that package's own mapping, else the one
   package that holds the name among the packages it depends on, directly or
