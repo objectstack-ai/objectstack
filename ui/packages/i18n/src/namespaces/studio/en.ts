@@ -3583,6 +3583,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.agentBackground.offline': 'The background status could not be reached.',
   'engine.agentBackground.unreadable': 'The background status could not be read: {message}',
   'engine.agentBackground.readOnly': 'Only organization administrators can bind the account and switch background runs on or off. You can see the status and the runs; to change them, ask an organization administrator.',
+  'engine.agentBackground.nameShared': 'Another package also has an agent named “{name}”. Both use the account and the switch on this tab, so a change here applies to both.',
   'engine.agentBackground.someone': 'An administrator',
   'engine.agentBackground.listSeparator': ', ',
   'engine.agentBackground.unknownObject': 'the target object',

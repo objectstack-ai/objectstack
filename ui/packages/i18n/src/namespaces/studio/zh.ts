@@ -3221,6 +3221,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.agentBackground.offline': '连不上后台运行状态。',
   'engine.agentBackground.unreadable': '读不到后台运行状态：{message}',
   'engine.agentBackground.readOnly': '只有组织管理员能绑定账号、开关后台运行。你可以查看状态和运行记录；要改动请联系组织管理员。',
+  'engine.agentBackground.nameShared': '另一个应用包里也有叫「{name}」的 AI 员工。两边共用「后台运行」里的账号和开关，在这里改动，两边都会变。',
   'engine.agentBackground.someone': '管理员',
   'engine.agentBackground.listSeparator': '、',
   'engine.agentBackground.unknownObject': '目标对象',
