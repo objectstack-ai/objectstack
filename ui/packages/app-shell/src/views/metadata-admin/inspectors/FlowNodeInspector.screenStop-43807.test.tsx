@@ -159,7 +159,7 @@ describe('the inspector draws what the screen does, and never stores a silent tr
     const fields = [{ name: 'hours', type: 'number', label: 'Hours' }];
     const first = renderInspector(flow(PERSON_START, { title: 'Hours', fields }));
     expect(first.box.checked).toBe(false);
-    expect(screen.getByText(/A screen with fields stops by itself/)).toBeTruthy();
+    expect(screen.getByText(/A screen with fields, or an object form, stops by itself/)).toBeTruthy();
     fireEvent.click(first.box);
     expect(written(first.onPatch).waitForInput).toBe(true);
     cleanup();
