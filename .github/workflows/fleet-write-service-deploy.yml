@@ -58,10 +58,13 @@ on:
 permissions:
   contents: read
 
-# One at a time and never cancelled: a deploy cut off between the table and the
-# upload is a state nobody asked for.
+# One run per task at a time, and a running one is never cancelled: a deploy cut
+# off between the table and the upload is a state nobody asked for. GitHub keeps
+# one WAITING run per group and drops it for a newer one. Between two deploys that
+# is right, the newer one holds the older one's source; a `compare` in the same
+# group would drop a waiting deploy without a red run, so each task has its own.
 concurrency:
-  group: fleet-write-service
+  group: fleet-write-service-${{ inputs.task || 'deploy' }}
   cancel-in-progress: false
 
 jobs:
