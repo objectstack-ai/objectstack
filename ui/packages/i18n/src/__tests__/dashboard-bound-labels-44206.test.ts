@@ -1,8 +1,8 @@
 /**
  * objectstack#44206 — a date token that stands alone as a bound
- * (`{quarter_start}`) is drawn in the words of `dashboard.filters.bound`. The
- * key is a template literal at its call site, so no key scan can see it; this
- * pins the group to the spec's fixed tokens, in every pack.
+ * (`{quarter_start}`) is drawn in the words of `dashboard.filters.bound`. This
+ * pins the group to the spec's fixed tokens, in every pack, so a token the spec
+ * adds is red here until it has words.
  *
  * `{today}` and `{yesterday}` are presets, worded by `dashboard.filters.range`,
  * and `{current_week_start}` is `{week_start}` under its long name.
