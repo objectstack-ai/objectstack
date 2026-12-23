@@ -17,4 +17,4 @@ It applies to a `text` field with `unitConfig: { unitMode: 'code' }`, and to a p
 
 When two units share a label, each shows its code beside it, for example `Box (BOX_12)` and `Box (BOX_24)`, so a cross-tab and a grouped summary keep them apart. Sorting by the unit sorts by the label. Filters and drill-down still use the stored code, which the answer carries in `drillRawRows` as before.
 
-A client that read the unit code out of `rows` reads it from `drillRawRows` instead, as it already does for a select or lookup dimension.
+**If your code reads a unit code out of a dataset answer, it now gets the name.** This holds for every caller of the dataset query: an app's own code, an API client of `POST /analytics/dataset/query`, and an AI client that calls the MCP `query_dataset` tool. Where `rows[i].unit` held `H87`, it now holds `piece`, in the caller's language. The code is still in the same answer, at `drillRawRows[i].unit`, row for row with `rows` (`drillRawTotals` beside `totals` for subtotals). Read it from there to compare, join or filter by the unit, as for a select or lookup dimension. A `runtimeFilter` takes the code, never the name.
