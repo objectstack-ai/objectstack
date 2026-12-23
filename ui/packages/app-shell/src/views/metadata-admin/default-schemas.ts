@@ -19,6 +19,7 @@
  * trip untouched.
  */
 
+import { EXTENSION_DOOR_TYPES, ExtensionCreateRedirect } from './extensionDoor.js';
 import { registerMetadataResource } from './registry.js';
 
 /** Shared header fields every metadata item has. */
@@ -456,5 +457,11 @@ export function registerDefaultMetadataSchemas(): void {
   // picklist, position or set it extends, never "—".
   for (const type of Object.keys(EXTENSION_TARGET_TYPES)) {
     registerMetadataResource({ type, primaryKey: 'extend', searchableFields: ['extend'] });
+  }
+
+  // objectstack#43585 — an extension is made on the page of the item it
+  // extends: its create address opens the list, which says where.
+  for (const type of EXTENSION_DOOR_TYPES) {
+    registerMetadataResource({ type, CreatePage: ExtensionCreateRedirect });
   }
 }

@@ -185,6 +185,7 @@ import {
   type ServerDiagnostics,
 } from './draftVerdict.js';
 import { describeIssuePath, issuePathDrawnBy, issueSlicePath, issueSliceFingerprint } from './issuePath.js';
+import { validationSummary } from './validationSummary.js';
 import { OPEN_ROW_LIST_REASON, brokenOpenRowLists } from './OpenRowListEditor.js';
 import { buildCreateModeBody, namedCreateBody, seedStructuralDefaults, unsetSeedPlaceholders } from './createBody.js';
 import { errorCodeIs, errorCodeIsAnyOf } from '@object-ui/types';
@@ -828,6 +829,9 @@ function MetadataResourceEditPageImpl({
   // this page offers is withheld, and the page shows why instead of the editor.
   const [draftRefused, setDraftRefused] = React.useState<StudioRefusal | null>(null);
   const [issues, setIssues] = React.useState<SchemaFormIssue[]>([]);
+  // objectstack#43585 — the last summary that names its problems, a line each:
+  // while it is the error on screen it is shown whole, never folded.
+  const [namedSummary, setNamedSummary] = React.useState<string | null>(null);
   // In create mode, hold back validation noise until the author has actually
   // edited a field. A blank new-item form firing 3 red "required" errors before
   // the user types anything reads as broken, not helpful (the save path still
@@ -2747,7 +2751,14 @@ function MetadataResourceEditPageImpl({
         } else if (mapped.length === 1) {
           setError(`${labelForIssuePath(mapped[0].path)}: ${mapped[0].message}`);
         } else {
-          setError(tFormat('engine.validation.failed', locale, { count: mapped.length }));
+          const summary = validationSummary({
+            issues: mapped,
+            drawn: inlineIssueFieldsRef.current,
+            labelFor: labelForIssuePath,
+            locale,
+          });
+          if (summary.undrawn) setNamedSummary(summary.text);
+          setError(summary.text);
         }
       } else {
         // A host that refused the agent's save for its plan names the reason
@@ -3768,7 +3779,7 @@ function MetadataResourceEditPageImpl({
               // unbroken token (a Zod enum list `"text"|"textarea"|…`), which ran
               // past the viewport at 1440 px; the whole text stays on screen.
               <div data-testid="resource-edit-error" className="text-sm text-destructive border border-destructive/30 rounded p-3 bg-destructive/5 min-w-0 [overflow-wrap:anywhere]">
-                <RefusalMessage text={error} />
+                <RefusalMessage text={error} marked={error === namedSummary} />
               </div>
             )}
             {isLocked && (

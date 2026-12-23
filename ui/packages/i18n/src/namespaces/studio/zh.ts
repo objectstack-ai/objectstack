@@ -4404,6 +4404,11 @@ const STUDIO_ZH: Record<string, string> = {
   // objectstack#36907 — a Studio dashboard list's New opens an app's design mode.
   'engine.list.dashboardNewNoApp': '新仪表盘在应用的设计模式中创建，这样它会挂在菜单上。这个包没有可以创建它的应用。',
   'engine.list.dashboardNewWiderScreen': '新仪表盘在应用的设计模式中创建，请在更宽的屏幕上操作。',
+  // objectstack#43585 — 见英文条目。
+  'engine.list.extensionDoor.object': '要扩展已安装软件包中的对象，请打开该对象，点「{action}」或直接修改它。',
+  'engine.list.extensionDoor.objectLink': '查看对象',
+  'engine.list.extensionDoor.picklist': '要扩展共享的选项列表，请打开该选项列表，点「{action}」。',
+  'engine.list.extensionDoor.picklistLink': '查看选项列表',
   'engine.list.readOnlyHint': '此类型为只读 — 实例由包内的代码工件定义。',
   'engine.catalog.col.active': '启用',
   'engine.catalog.status.all': '全部',
