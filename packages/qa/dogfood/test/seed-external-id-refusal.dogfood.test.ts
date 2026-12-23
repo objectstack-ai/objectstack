@@ -42,6 +42,14 @@ const seed = (externalId: string | string[], mode = 'upsert') => ({
   records: [{ name: 'G1', code: 'g' }],
 });
 
+/**
+ * The limit of the case that saves and publishes a seed twice.
+ * Vitest's default is 5000 ms; in 10 green merge-queue builds of 2026-12-22
+ * it ran for 1455 to 2703 ms.
+ * It is a ceiling for a loaded machine, not a claim about how fast the doors are.
+ */
+const SLOW_CASE_LIMIT_MS = 60_000;
+
 describe('dogfood: a seed whose externalId names no field of its object is refused at save (#28952)', () => {
   let stack: VerifyStack;
   let token: string;
@@ -113,7 +121,7 @@ describe('dogfood: a seed whose externalId names no field of its object is refus
     const listed = await call('GET', '/data/seedkey_other');
     expect(listed.status, JSON.stringify(listed.json)).toBe(200);
     expect(JSON.stringify(listed.json).match(/"G1"/g) ?? []).toHaveLength(1);
-  });
+  }, SLOW_CASE_LIMIT_MS);
 
   it('control: an `insert` seed is refused for its retired mode, not judged on its key (#34613)', async () => {
     const saved = await call('PUT', `/meta/seed/r_insert?mode=draft&package=${PKG}`, seed('no_such_field', 'insert'));
