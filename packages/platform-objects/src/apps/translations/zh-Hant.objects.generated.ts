@@ -1767,7 +1767,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
   sys_calendar_feed: {
     label: "日曆訂閱",
     pluralLabel: "日曆訂閱",
-    description: "Private calendar subscription links. Each link shows one calendar view in a calendar app, with its owner's access.",
+    description: "私人日曆訂閱連結。每個連結把一個日曆檢視顯示到日曆應用程式中，依連結擁有者的權限讀取。",
     fields: {
       id: {
         label: "日曆訂閱 ID"
@@ -1780,19 +1780,19 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       user_id: {
         label: "擁有者",
-        help: "The person this link belongs to. The link reads with this person's access."
+        help: "這個連結屬於誰。連結依此人的權限讀取資料。"
       },
       label: {
         label: "名稱",
-        help: "The calendar view's name when the link was created; calendar apps show it as the calendar's name."
+        help: "建立連結時日曆檢視的名稱；日曆應用程式會把它顯示為日曆名稱。"
       },
       object_name: {
         label: "物件",
-        help: "The object the calendar view lists (its machine name)."
+        help: "日曆檢視所列的物件（物件的機器名稱）。"
       },
       view_source: {
         label: "檢視來源",
-        help: "Whether the link serves a calendar view of the object or one of the owner's own views.",
+        help: "連結提供的是物件的日曆檢視，還是擁有者自己的檢視。",
         options: {
           package: "日曆檢視",
           personal: "我的檢視"
@@ -1800,23 +1800,23 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       view_name: {
         label: "檢視",
-        help: "The calendar view the link serves: the view's name for a calendar view, the view's id for one of My views."
+        help: "連結提供的日曆檢視：日曆檢視為檢視名稱，我的檢視為檢視 ID。"
       },
       record_url_base: {
         label: "記錄位址",
-        help: "The console address each event's \"Open in the platform\" link starts from, captured when the link was made."
+        help: "每個日程中「在平台中開啟」連結開頭的主控台位址，在建立連結時記錄。"
       },
       token_prefix: {
         label: "連結字首",
-        help: "The start of the link's secret, to tell links apart. The rest of the secret is never stored."
+        help: "連結密鑰的開頭幾碼，用來區分不同連結。密鑰的其餘部分從不儲存。"
       },
       token_hash: {
         label: "連結密鑰雜湊",
-        help: "Hash of the link's secret — never exposed to clients."
+        help: "連結密鑰的雜湊值，絕不會向用戶端暴露。"
       },
       last_used_at: {
         label: "最近使用時間",
-        help: "When a calendar app last read this link, recorded at most once an hour."
+        help: "日曆應用程式最近一次讀取此連結的時間，每小時最多記錄一次。"
       }
     },
     _views: {
@@ -2449,7 +2449,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       sign_out_of_idp: {
         label: "同時登出公司登入",
-        help: "When someone signs out, also sign them out of the identity provider, so the next sign-in through it asks for their credentials again (for shared computers). SAML: single logout, which needs the IdP Logout URL; logout messages from the identity provider are accepted only when signed. OIDC: the identity provider’s end-session endpoint, read from its discovery document. Off by default: signing out ends only this system’s session. Change it with “Edit Sign-In Options”."
+        help: "有人登出時，同時讓其從身分提供方登出，下次再透過它登入時需要重新輸入憑證（適用於共用電腦）。SAML：單一登出，需要填寫 IdP 登出 URL；身分提供方傳來的登出訊息只有經過簽章才會被接受。OIDC：使用身分提供方的結束工作階段端點，從其發現文件中讀取。預設關閉：登出只結束本系統的工作階段。請透過「編輯登入選項」修改。"
       },
       user_id: {
         label: "註冊者",
@@ -2505,15 +2505,15 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
           },
           authorizationEndpoint: {
             label: "授權端點 URL",
-            helpText: "Optional. OIDC authorization endpoint URL (https), kept instead of the one the discovery document names. An endpoint named here is trusted for this provider: name it when registration is refused because the discovery document names an authorization host the server does not trust."
+            helpText: "可選。OIDC 授權端點 URL（https），取代發現文件中列出的端點。在此填寫的端點會被此提供者信任：當註冊因發現文件列出的授權主機不受伺服器信任而被拒絕時，請在此填寫。"
           },
           tokenEndpoint: {
             label: "權杖端點 URL",
-            helpText: "Optional. OIDC token endpoint URL (https), kept instead of the one the discovery document names. An endpoint named here is trusted for this provider: name it when registration is refused because the discovery document names a token host the server does not trust. Google: https://oauth2.googleapis.com/token"
+            helpText: "可選。OIDC 權杖端點 URL（https），取代發現文件中列出的端點。在此填寫的端點會被此提供者信任：當註冊因發現文件列出的權杖主機不受伺服器信任而被拒絕時，請在此填寫。Google：https://oauth2.googleapis.com/token"
           },
           jwksEndpoint: {
             label: "JWKS 端點 URL",
-            helpText: "Optional. URL of the IdP’s signing-key set (JWKS, https), kept instead of the one the discovery document names. An endpoint named here is trusted for this provider: name it when registration is refused because the discovery document names a key-set host the server does not trust. Google: https://www.googleapis.com/oauth2/v3/certs"
+            helpText: "可選。IdP 簽章金鑰集的 URL（JWKS，https），取代發現文件中列出的位址。在此填寫的端點會被此提供者信任：當註冊因發現文件列出的金鑰集主機不受伺服器信任而被拒絕時，請在此填寫。Google：https://www.googleapis.com/oauth2/v3/certs"
           },
           userInfoEndpoint: {
             label: "Userinfo 端點 URL",
@@ -2575,7 +2575,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
           },
           logoutUrl: {
             label: "IdP 登出 URL",
-            helpText: "Optional. The IdP’s SAML single logout (redirect) endpoint. Needed only to turn on “Sign Out of the Company Sign-In Too” in Edit Sign-In Options."
+            helpText: "可選。IdP 的 SAML 單一登出（重新導向）端點。只有要在「編輯登入選項」中開啟「同時登出公司登入」時才需要填寫。"
           },
           mapEmail: {
             label: "對應：電子郵件屬性",
@@ -2604,7 +2604,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
           },
           mapAccountKey: {
             label: "對應：帳號識別屬性",
-            helpText: "Optional. Assertion attribute with one stable value per person that the IdP sets and the user cannot edit (Entra ID object id, Okta user id; never an email, name or other attribute a user can change), used as the account key instead of the NameID, so a sign-in from your sign-in page and one from the IdP’s app portal reach the same account, and an email change keeps it. Leave blank for the default: Microsoft Entra ID (IdP Entity ID on sts.windows.net or login.microsoftonline.com) uses http://schemas.microsoft.com/identity/claims/objectidentifier, every other IdP the NameID. Set it when the provider is registered: accounts already made keep the key they were made with.",
+            helpText: "可選。每個人都有一個固定值的斷言屬性，由 IdP 設定且使用者無法修改（Entra ID 的物件 ID、Okta 的使用者 ID；請勿使用電子郵件、姓名等使用者可以變更的屬性）。它代替 NameID 作為帳號識別，因此從你的登入頁登入和從 IdP 應用程式入口登入會進入同一個帳號，更換電子郵件後帳號也保持不變。留空則使用預設值：Microsoft Entra ID（IdP 實體 ID 位於 sts.windows.net 或 login.microsoftonline.com）使用 http://schemas.microsoft.com/identity/claims/objectidentifier，其他 IdP 使用 NameID。請在註冊提供方時設定：已建立的帳號沿用建立時的識別。",
             placeholder: "http://schemas.microsoft.com/identity/claims/objectidentifier"
           }
         }
@@ -2672,7 +2672,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
           },
           logoutUrl: {
             label: "IdP 登出 URL",
-            helpText: "The IdP’s SAML single logout (redirect) endpoint, used when “Sign Out of the Company Sign-In Too” is on. Leave blank to keep the stored one."
+            helpText: "IdP 的 SAML 單一登出（重新導向）端點，在開啟「同時登出公司登入」時使用。留空則保留已儲存的值。"
           }
         },
         resultDialog: {
@@ -4031,7 +4031,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       bundle_member: {
         label: "集合成員",
-        help: "Bundle member (e.g. the locale of an email template) this overlay row customizes. Null = the canonical member."
+        help: "此覆蓋列所自訂的集合成員（例如郵件範本的某個語言版本）。為空表示標準成員。"
       },
       metadata: {
         label: "中繼資料",
@@ -4233,7 +4233,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
   sys_metadata_commit: {
     label: "中繼資料提交",
     pluralLabel: "中繼資料提交",
-    description: "Package-scoped commit log grouping a turn’s metadata changes.",
+    description: "依套件記錄的提交日誌，把一輪操作中的中繼資料變更歸為一組。",
     fields: {
       id: {
         label: "ID"
@@ -4250,7 +4250,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       message: {
         label: "說明",
-        help: "Change summary; for AI turns, the user instruction that produced it."
+        help: "變更摘要；AI 輪次下為產生該變更的使用者指令。"
       },
       actor: {
         label: "執行人"
@@ -4269,7 +4269,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       items: {
         label: "項目",
-        help: "JSON: [{ type, name, existedBefore, prevVersion }] — the revert plan."
+        help: "JSON：[{ type, name, existedBefore, prevVersion }]——復原計畫。"
       },
       item_count: {
         label: "項目數"
@@ -4703,22 +4703,22 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
   sys_unit: {
     label: "計量單位",
     pluralLabel: "計量單位",
-    description: "The organization's own units of measure, beside the standard units every organization has — one row per unit, named by a code in the organization namespace.",
+    description: "組織自訂的計量單位，與所有組織共有的標準單位並列——每個單位一列，以組織命名空間中的代碼識別。",
     fields: {
       id: {
         label: "ID"
       },
       code: {
         label: "代碼",
-        help: "The code a quantity stores, in exact uppercase: letters, digits and underscores, at least 4 characters or containing an underscore (BOX_12, JIN1). Standard codes such as KGM and H87 are available to every organization and are not added here. The code cannot be changed after the unit is created."
+        help: "數量所儲存的代碼，須為大寫：字母、數字和底線，至少 4 個字元或包含底線（如 BOX_12、JIN1）。KGM、H87 等標準代碼所有組織均可使用，無需在此新增。單位建立後代碼不可變更。"
       },
       label: {
         label: "名稱",
-        help: "The name shown beside a quantity in this unit, in the organization's own language."
+        help: "數量旁顯示的單位名稱，使用組織自己的語言填寫。"
       },
       dimension: {
         label: "計量類別",
-        help: "What the unit measures. A package unit (a box, a bag) has no fixed ratio. The dimension cannot be changed after the unit is created.",
+        help: "該單位度量的是什麼。包裝單位（箱、袋）沒有固定換算比例。單位建立後計量類別不可變更。",
         options: {
           mass: "質量",
           length: "長度",
@@ -4731,21 +4731,21 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       ratio: {
         label: "換算比例",
-        help: "1 of this unit = Ratio × the base unit of its dimension (mass KGM, length MTR, area MTK, volume MTQ, time SEC, count H87). Example: a unit of half a kilogram in the mass dimension has ratio 0.5. A package unit takes no ratio. Changing the ratio affects only records saved afterwards; records already saved keep the quantity and conversion they were saved with. A changed specification is a new unit, not an edited ratio."
+        help: "1 個本單位 = 換算比例 × 其計量類別的基本單位（質量 KGM、長度 MTR、面積 MTK、體積 MTQ、時間 SEC、計數 H87）。例：「質量」類別中半公斤的單位，換算比例為 0.5。包裝單位沒有換算比例。修改換算比例只影響之後儲存的記錄；已儲存的記錄保留儲存時的數量和換算。規格變了應新建單位，而不是修改比例。"
       },
       decimal_places: {
         label: "小數位數",
-        help: "How many decimal places a quantity in this unit displays with by default. It never rounds a stored value, and a field's own decimal places still limit what is stored."
+        help: "該單位的數量預設顯示幾位小數。它從不對已儲存的值取整，儲存的位數仍受欄位自身的小數位數限制。"
       },
       retired: {
         label: "已停用",
-        help: "A retired unit stays on file so its code can never be reused, and records that already use it keep showing it. New records cannot use a retired unit. Retiring cannot be undone."
+        help: "停用的單位仍保留在檔，其代碼永不再用，已使用它的記錄照常顯示。新記錄不能使用已停用的單位。停用無法復原。"
       }
     },
     _views: {
       all_units: {
         label: "全部",
-        description: "1 of this unit = Ratio × the base unit of its dimension (mass KGM, length MTR, area MTK, volume MTQ, time SEC, count H87). Example: a unit of half a kilogram in the mass dimension has ratio 0.5. A package unit takes no ratio.",
+        description: "1 個本單位 = 換算比例 × 其計量類別的基本單位（質量 KGM、長度 MTR、面積 MTK、體積 MTQ、時間 SEC、計數 H87）。例：「質量」類別中半公斤的單位，換算比例為 0.5。包裝單位沒有換算比例。",
         emptyState: {
           title: "還沒有計量單位",
           message: "公斤（KGM）、件（H87）等標準單位已可直接使用。僅當組織需要標準單位未涵蓋的單位時，才在此新增。"
@@ -4776,24 +4776,24 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
   sys_standard_unit_setting: {
     label: "標準單位設定",
     pluralLabel: "標準單位設定",
-    description: "How many decimal places a quantity in a standard unit of measure (KGM, H87, …) displays with in this organization — one row per standard unit the organization has set.",
+    description: "本組織中以標準計量單位（KGM、H87 等）表示的數量顯示幾位小數，組織設定過的每個標準單位一列。",
     fields: {
       id: {
         label: "ID"
       },
       code: {
         label: "標準單位",
-        help: "The standard unit code (UN/ECE Recommendation 20) in exact uppercase, for example KGM for kilogram, GRM for gram or H87 for piece. The organization's own units carry their decimal places on the unit itself, under Units of Measure. The code cannot be changed after the setting is created."
+        help: "標準單位代碼（UN/ECE 第 20 號建議），須為大寫，例如公斤 KGM、公克 GRM、件 H87。本組織自己的單位在「計量單位」中各自設定小數位數。設定建立後不能變更代碼。"
       },
       decimal_places: {
         label: "小數位數",
-        help: "How many decimal places a quantity in this unit displays with by default. It never rounds a stored value, and a field's own decimal places still limit what is stored and shown. Delete the setting to clear it."
+        help: "以此單位表示的數量預設顯示幾位小數。它不會對已儲存的值做捨入，欄位自身的小數位數仍限制儲存和顯示的位數。刪除這項設定即可清除。"
       }
     },
     _views: {
       all_settings: {
         label: "全部",
-        description: "Decimal places a quantity in a standard unit displays with in this organization. A field's own decimal places still limit what is stored and shown.",
+        description: "本組織中以標準單位表示的數量顯示的小數位數。欄位自身的小數位數仍限制儲存和顯示的位數。",
         emptyState: {
           title: "還沒有標準單位設定",
           message: "標準單位依存放數量的欄位的小數位數顯示。新增一項設定，可以為公克、公斤等標準單位指定自己的小數位數。"

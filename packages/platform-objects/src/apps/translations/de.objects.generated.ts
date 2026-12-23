@@ -1767,7 +1767,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
   sys_calendar_feed: {
     label: "Kalenderabonnement",
     pluralLabel: "Kalenderabonnements",
-    description: "Private calendar subscription links. Each link shows one calendar view in a calendar app, with its owner's access.",
+    description: "Private Links für Kalenderabonnements. Jeder Link zeigt eine Kalenderansicht in einer Kalender-App, mit den Zugriffsrechten seines Eigentümers.",
     fields: {
       id: {
         label: "ID des Kalenderabonnements"
@@ -1780,19 +1780,19 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       user_id: {
         label: "Eigentümer",
-        help: "The person this link belongs to. The link reads with this person's access."
+        help: "Die Person, der dieser Link gehört. Der Link liest mit den Zugriffsrechten dieser Person."
       },
       label: {
         label: "Name",
-        help: "The calendar view's name when the link was created; calendar apps show it as the calendar's name."
+        help: "Der Name der Kalenderansicht beim Erstellen des Links; Kalender-Apps zeigen ihn als Namen des Kalenders an."
       },
       object_name: {
         label: "Objekt",
-        help: "The object the calendar view lists (its machine name)."
+        help: "Das Objekt, das die Kalenderansicht auflistet (sein technischer Name)."
       },
       view_source: {
         label: "Herkunft der Ansicht",
-        help: "Whether the link serves a calendar view of the object or one of the owner's own views.",
+        help: "Ob der Link eine Kalenderansicht des Objekts oder eine der eigenen Ansichten des Eigentümers bereitstellt.",
         options: {
           package: "Kalenderansicht",
           personal: "Meine Ansicht"
@@ -1800,23 +1800,23 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       view_name: {
         label: "Ansicht",
-        help: "The calendar view the link serves: the view's name for a calendar view, the view's id for one of My views."
+        help: "Die Kalenderansicht, die der Link bereitstellt: bei einer Kalenderansicht der Name der Ansicht, bei einer von „Meine Ansichten“ die ID der Ansicht."
       },
       record_url_base: {
         label: "Datensatzadresse",
-        help: "The console address each event's \"Open in the platform\" link starts from, captured when the link was made."
+        help: "Die Konsolenadresse, mit der der Link „In der Plattform öffnen“ jedes Termins beginnt; sie wird beim Erstellen des Links festgehalten."
       },
       token_prefix: {
         label: "Link-Präfix",
-        help: "The start of the link's secret, to tell links apart. The rest of the secret is never stored."
+        help: "Der Anfang des geheimen Teils des Links, um Links voneinander zu unterscheiden. Der Rest des geheimen Teils wird nie gespeichert."
       },
       token_hash: {
         label: "Gehashtes Link-Geheimnis",
-        help: "Hash of the link's secret — never exposed to clients."
+        help: "Hash des geheimen Teils des Links – wird nie an Clients herausgegeben."
       },
       last_used_at: {
         label: "Zuletzt verwendet am",
-        help: "When a calendar app last read this link, recorded at most once an hour."
+        help: "Wann eine Kalender-App diesen Link zuletzt gelesen hat, höchstens einmal pro Stunde erfasst."
       }
     },
     _views: {
@@ -2449,7 +2449,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       sign_out_of_idp: {
         label: "Auch von der Unternehmensanmeldung abmelden",
-        help: "When someone signs out, also sign them out of the identity provider, so the next sign-in through it asks for their credentials again (for shared computers). SAML: single logout, which needs the IdP Logout URL; logout messages from the identity provider are accepted only when signed. OIDC: the identity provider’s end-session endpoint, read from its discovery document. Off by default: signing out ends only this system’s session. Change it with “Edit Sign-In Options”."
+        help: "Wenn sich jemand abmeldet, wird die Person auch beim Identitätsanbieter abgemeldet, sodass die nächste Anmeldung darüber erneut nach den Anmeldedaten fragt (für gemeinsam genutzte Computer). SAML: Single Logout, wofür die Logout-URL des IdP nötig ist; Abmeldenachrichten des Identitätsanbieters werden nur akzeptiert, wenn sie signiert sind. OIDC: der End-Session-Endpunkt des Identitätsanbieters, der aus dessen Discovery-Dokument gelesen wird. Standardmäßig deaktiviert: Die Abmeldung beendet nur die Sitzung dieses Systems. Ändern Sie dies mit „Anmeldeoptionen bearbeiten“."
       },
       user_id: {
         label: "Registriert von",
@@ -2505,15 +2505,15 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
           },
           authorizationEndpoint: {
             label: "Autorisierungs-URL",
-            helpText: "Optional. OIDC authorization endpoint URL (https), kept instead of the one the discovery document names. An endpoint named here is trusted for this provider: name it when registration is refused because the discovery document names an authorization host the server does not trust."
+            helpText: "Optional. URL des OIDC-Autorisierungsendpunkts (https); ersetzt den im Discovery-Dokument genannten. Ein hier angegebener Endpunkt gilt für diesen Anbieter als vertrauenswürdig: Geben Sie ihn an, wenn die Registrierung abgelehnt wird, weil das Discovery-Dokument einen Autorisierungs-Host nennt, dem der Server nicht vertraut."
           },
           tokenEndpoint: {
             label: "Token-URL",
-            helpText: "Optional. OIDC token endpoint URL (https), kept instead of the one the discovery document names. An endpoint named here is trusted for this provider: name it when registration is refused because the discovery document names a token host the server does not trust. Google: https://oauth2.googleapis.com/token"
+            helpText: "Optional. URL des OIDC-Token-Endpunkts (https); ersetzt den im Discovery-Dokument genannten. Ein hier angegebener Endpunkt gilt für diesen Anbieter als vertrauenswürdig: Geben Sie ihn an, wenn die Registrierung abgelehnt wird, weil das Discovery-Dokument einen Token-Host nennt, dem der Server nicht vertraut. Google: https://oauth2.googleapis.com/token"
           },
           jwksEndpoint: {
             label: "JWKS-URL",
-            helpText: "Optional. URL of the IdP’s signing-key set (JWKS, https), kept instead of the one the discovery document names. An endpoint named here is trusted for this provider: name it when registration is refused because the discovery document names a key-set host the server does not trust. Google: https://www.googleapis.com/oauth2/v3/certs"
+            helpText: "Optional. URL des Signaturschlüsselsatzes des IdP (JWKS, https); ersetzt die im Discovery-Dokument genannte. Ein hier angegebener Endpunkt gilt für diesen Anbieter als vertrauenswürdig: Geben Sie ihn an, wenn die Registrierung abgelehnt wird, weil das Discovery-Dokument für den Schlüsselsatz einen Host nennt, dem der Server nicht vertraut. Google: https://www.googleapis.com/oauth2/v3/certs"
           },
           userInfoEndpoint: {
             label: "Userinfo-URL",
@@ -2575,7 +2575,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
           },
           logoutUrl: {
             label: "Logout-URL des IdP",
-            helpText: "Optional. The IdP’s SAML single logout (redirect) endpoint. Needed only to turn on “Sign Out of the Company Sign-In Too” in Edit Sign-In Options."
+            helpText: "Optional. Der SAML-Single-Logout-Endpunkt (Weiterleitung) des IdP. Nur nötig, um „Auch von der Unternehmensanmeldung abmelden“ unter „Anmeldeoptionen bearbeiten“ zu aktivieren."
           },
           mapEmail: {
             label: "Zuordnung: E-Mail-Attribut",
@@ -2604,7 +2604,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
           },
           mapAccountKey: {
             label: "Zuordnung: Attribut für den Kontoschlüssel",
-            helpText: "Optional. Assertion attribute with one stable value per person that the IdP sets and the user cannot edit (Entra ID object id, Okta user id; never an email, name or other attribute a user can change), used as the account key instead of the NameID, so a sign-in from your sign-in page and one from the IdP’s app portal reach the same account, and an email change keeps it. Leave blank for the default: Microsoft Entra ID (IdP Entity ID on sts.windows.net or login.microsoftonline.com) uses http://schemas.microsoft.com/identity/claims/objectidentifier, every other IdP the NameID. Set it when the provider is registered: accounts already made keep the key they were made with.",
+            helpText: "Optional. Assertion-Attribut mit einem gleichbleibenden Wert pro Person, den der IdP setzt und den der Benutzer nicht ändern kann (Objekt-ID in Entra ID, Benutzer-ID in Okta; niemals eine E-Mail-Adresse, ein Name oder ein anderes Attribut, das ein Benutzer ändern kann). Es wird anstelle der NameID als Kontoschlüssel verwendet, sodass eine Anmeldung über Ihre Anmeldeseite und eine über das App-Portal des IdP dasselbe Konto erreichen und das Konto bei einer Änderung der E-Mail-Adresse erhalten bleibt. Leer lassen für den Standard: Microsoft Entra ID (Entity-ID des IdP auf sts.windows.net oder login.microsoftonline.com) verwendet http://schemas.microsoft.com/identity/claims/objectidentifier, jeder andere IdP die NameID. Legen Sie es beim Registrieren des Anbieters fest: Bereits angelegte Konten behalten den Schlüssel, mit dem sie angelegt wurden.",
             placeholder: "http://schemas.microsoft.com/identity/claims/objectidentifier"
           }
         }
@@ -2672,7 +2672,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
           },
           logoutUrl: {
             label: "Logout-URL des IdP",
-            helpText: "The IdP’s SAML single logout (redirect) endpoint, used when “Sign Out of the Company Sign-In Too” is on. Leave blank to keep the stored one."
+            helpText: "Der SAML-Single-Logout-Endpunkt (Weiterleitung) des IdP; wird verwendet, wenn „Auch von der Unternehmensanmeldung abmelden“ aktiviert ist. Leer lassen, um den gespeicherten Wert zu behalten."
           }
         },
         resultDialog: {
@@ -3631,7 +3631,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       package_id: {
         label: "Paket",
-        help: "The app the template comes from. Filled in by the platform; empty for templates created here."
+        help: "Die App, aus der die Vorlage stammt. Wird von der Plattform ausgefüllt; leer bei hier erstellten Vorlagen."
       },
       label: {
         label: "Bezeichnung",
@@ -4233,7 +4233,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
   sys_metadata_commit: {
     label: "Metadaten-Commit",
     pluralLabel: "Metadaten-Commits",
-    description: "Package-scoped commit log grouping a turn’s metadata changes.",
+    description: "Commit-Protokoll je Paket, das die Metadatenänderungen eines Durchgangs zusammenfasst.",
     fields: {
       id: {
         label: "ID"
@@ -4250,7 +4250,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       message: {
         label: "Nachricht",
-        help: "Change summary; for AI turns, the user instruction that produced it."
+        help: "Zusammenfassung der Änderung; bei KI-Durchgängen die Benutzeranweisung, die sie ausgelöst hat."
       },
       actor: {
         label: "Auslöser"
@@ -4269,7 +4269,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       items: {
         label: "Elemente",
-        help: "JSON: [{ type, name, existedBefore, prevVersion }] — the revert plan."
+        help: "JSON: [{ type, name, existedBefore, prevVersion }] – der Plan zum Zurücksetzen."
       },
       item_count: {
         label: "Anzahl der Elemente"
@@ -4703,22 +4703,22 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
   sys_unit: {
     label: "Maßeinheit",
     pluralLabel: "Maßeinheiten",
-    description: "The organization's own units of measure, beside the standard units every organization has — one row per unit, named by a code in the organization namespace.",
+    description: "Die eigenen Maßeinheiten der Organisation, neben den Standardeinheiten, die jede Organisation hat – eine Zeile pro Einheit, benannt durch einen Code im Namespace der Organisation.",
     fields: {
       id: {
         label: "ID"
       },
       code: {
         label: "Code",
-        help: "The code a quantity stores, in exact uppercase: letters, digits and underscores, at least 4 characters or containing an underscore (BOX_12, JIN1). Standard codes such as KGM and H87 are available to every organization and are not added here. The code cannot be changed after the unit is created."
+        help: "Der Code, den eine Menge speichert, genau in Großbuchstaben: Buchstaben, Ziffern und Unterstriche, mindestens 4 Zeichen oder mit einem Unterstrich (BOX_12, JIN1). Standardcodes wie KGM und H87 stehen jeder Organisation zur Verfügung und werden hier nicht hinzugefügt. Der Code kann nach dem Anlegen der Einheit nicht mehr geändert werden."
       },
       label: {
         label: "Bezeichnung",
-        help: "The name shown beside a quantity in this unit, in the organization's own language."
+        help: "Der Name, der neben einer Menge in dieser Einheit angezeigt wird, in der Sprache der Organisation."
       },
       dimension: {
         label: "Größenart",
-        help: "What the unit measures. A package unit (a box, a bag) has no fixed ratio. The dimension cannot be changed after the unit is created.",
+        help: "Was die Einheit misst. Eine Verpackungseinheit (ein Karton, ein Beutel) hat kein festes Verhältnis. Die Größenart kann nach dem Anlegen der Einheit nicht mehr geändert werden.",
         options: {
           mass: "Masse",
           length: "Länge",
@@ -4731,21 +4731,21 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       ratio: {
         label: "Verhältnis",
-        help: "1 of this unit = Ratio × the base unit of its dimension (mass KGM, length MTR, area MTK, volume MTQ, time SEC, count H87). Example: a unit of half a kilogram in the mass dimension has ratio 0.5. A package unit takes no ratio. Changing the ratio affects only records saved afterwards; records already saved keep the quantity and conversion they were saved with. A changed specification is a new unit, not an edited ratio."
+        help: "1 dieser Einheit = Verhältnis × Basiseinheit ihrer Größenart (Masse KGM, Länge MTR, Fläche MTK, Volumen MTQ, Zeit SEC, Anzahl H87). Beispiel: Eine Einheit von einem halben Kilogramm in der Größenart Masse hat das Verhältnis 0,5. Eine Verpackungseinheit hat kein Verhältnis. Eine Änderung des Verhältnisses wirkt sich nur auf danach gespeicherte Datensätze aus; bereits gespeicherte Datensätze behalten die Menge und die Umrechnung, mit denen sie gespeichert wurden. Eine geänderte Spezifikation ist eine neue Einheit, kein geändertes Verhältnis."
       },
       decimal_places: {
         label: "Dezimalstellen",
-        help: "How many decimal places a quantity in this unit displays with by default. It never rounds a stored value, and a field's own decimal places still limit what is stored."
+        help: "Mit wie vielen Dezimalstellen eine Menge in dieser Einheit standardmäßig angezeigt wird. Ein gespeicherter Wert wird dadurch nie gerundet, und die eigenen Dezimalstellen eines Feldes begrenzen weiterhin, was gespeichert wird."
       },
       retired: {
         label: "Stillgelegt",
-        help: "A retired unit stays on file so its code can never be reused, and records that already use it keep showing it. New records cannot use a retired unit. Retiring cannot be undone."
+        help: "Eine stillgelegte Einheit bleibt erhalten, damit ihr Code nie wiederverwendet werden kann, und Datensätze, die sie bereits verwenden, zeigen sie weiterhin an. Neue Datensätze können eine stillgelegte Einheit nicht verwenden. Das Stilllegen kann nicht rückgängig gemacht werden."
       }
     },
     _views: {
       all_units: {
         label: "Alle",
-        description: "1 of this unit = Ratio × the base unit of its dimension (mass KGM, length MTR, area MTK, volume MTQ, time SEC, count H87). Example: a unit of half a kilogram in the mass dimension has ratio 0.5. A package unit takes no ratio.",
+        description: "1 dieser Einheit = Verhältnis × Basiseinheit ihrer Größenart (Masse KGM, Länge MTR, Fläche MTK, Volumen MTQ, Zeit SEC, Anzahl H87). Beispiel: Eine Einheit von einem halben Kilogramm in der Größenart Masse hat das Verhältnis 0,5. Eine Verpackungseinheit hat kein Verhältnis.",
         emptyState: {
           title: "Noch keine Maßeinheiten",
           message: "Standardeinheiten wie Kilogramm (KGM) und Stück (H87) sind bereits verfügbar. Fügen Sie hier nur dann eine Einheit hinzu, wenn Ihre Organisation eine benötigt, die sie nicht abdecken."
@@ -4776,24 +4776,24 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
   sys_standard_unit_setting: {
     label: "Einstellung für Standardeinheit",
     pluralLabel: "Einstellungen für Standardeinheiten",
-    description: "How many decimal places a quantity in a standard unit of measure (KGM, H87, …) displays with in this organization — one row per standard unit the organization has set.",
+    description: "Mit wie vielen Dezimalstellen eine Menge in einer Standardmaßeinheit (KGM, H87, …) in dieser Organisation angezeigt wird – eine Zeile pro Standardeinheit, die die Organisation eingestellt hat.",
     fields: {
       id: {
         label: "ID"
       },
       code: {
         label: "Standardeinheit",
-        help: "The standard unit code (UN/ECE Recommendation 20) in exact uppercase, for example KGM for kilogram, GRM for gram or H87 for piece. The organization's own units carry their decimal places on the unit itself, under Units of Measure. The code cannot be changed after the setting is created."
+        help: "Der Code der Standardeinheit (UN/ECE-Empfehlung 20), genau in Großbuchstaben, zum Beispiel KGM für Kilogramm, GRM für Gramm oder H87 für Stück. Bei den eigenen Einheiten der Organisation stehen die Dezimalstellen an der Einheit selbst, unter „Maßeinheiten“. Der Code kann nach dem Anlegen der Einstellung nicht mehr geändert werden."
       },
       decimal_places: {
         label: "Dezimalstellen",
-        help: "How many decimal places a quantity in this unit displays with by default. It never rounds a stored value, and a field's own decimal places still limit what is stored and shown. Delete the setting to clear it."
+        help: "Mit wie vielen Dezimalstellen eine Menge in dieser Einheit standardmäßig angezeigt wird. Ein gespeicherter Wert wird dadurch nie gerundet, und die eigenen Dezimalstellen eines Feldes begrenzen weiterhin, was gespeichert und angezeigt wird. Löschen Sie die Einstellung, um sie aufzuheben."
       }
     },
     _views: {
       all_settings: {
         label: "Alle",
-        description: "Decimal places a quantity in a standard unit displays with in this organization. A field's own decimal places still limit what is stored and shown.",
+        description: "Dezimalstellen, mit denen eine Menge in einer Standardeinheit in dieser Organisation angezeigt wird. Die eigenen Dezimalstellen eines Feldes begrenzen weiterhin, was gespeichert und angezeigt wird.",
         emptyState: {
           title: "Noch keine Einstellungen für Standardeinheiten",
           message: "Standardeinheiten werden mit den Dezimalstellen des Feldes angezeigt, das die Menge enthält. Fügen Sie eine Einstellung hinzu, um einer Standardeinheit wie Gramm oder Kilogramm eine eigene Anzahl von Dezimalstellen zu geben."
