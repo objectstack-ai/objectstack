@@ -73,6 +73,8 @@ vi.mock('../../../components/SuggestedBindingsPanel', () => ({ SuggestedBindings
 
 import { initRuntimeConfig, resetRuntimeConfigForTesting } from '../../../runtime-config';
 import { MarketplacePackagePage } from '../MarketplacePackagePage';
+// The page's import chain loads this one on demand; pay it at collection, not inside a case's window.
+import '@objectstack/formula/eval-permissions';
 
 beforeEach(async () => {
   resetRuntimeConfigForTesting();
