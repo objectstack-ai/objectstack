@@ -177,6 +177,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:seed-record-refused-before-load': ['data'],
   '19:seed-summary-value-not-stored': ['data'],
   '19:stack-residual-extension-registered-and-jobs-judged': ['jobs', 'objectExtensions'],
+  '19:time-relative-window-counts-from-the-organization-day': ['flows'],
   '19:timestamp-call-number-field-ordering-refused':
     ['objects', 'objectExtensions', 'actions', 'pages', 'hooks', 'sharingRules', 'permissions', 'flows'],
   '19:tool-record-binding-required': ['tools'],

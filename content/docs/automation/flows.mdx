@@ -3421,6 +3421,16 @@ required. Requires the `triggers` **and** `job` capabilities. The record is on
 the flow context (`record.*`), so the start `condition` and `{record.*}`
 interpolation work as in a record-change flow.
 
+Both modes count whole days from today, and **today is the day in the acting
+organization's time zone**: its own **Localization** setting, else the
+deployment's default. A sweep that names no organization uses the deployment's
+default, or the one organization's zone under `single`. On a `datetime` field a
+day runs from its first instant in that zone to its last; a `date` field is
+compared as the day itself. The zone in `schedule` decides only when the sweep
+runs, not which day it counts from, so pick an hour that suits the
+organization: `0 8 * * *` in `UTC` is 16:00 in Shanghai and 22:00 the day before
+in Honolulu.
+
 ### Does this deployment run scheduled work at all?
 
 Before anything below applies: a time-triggered flow arms only on a deployment
