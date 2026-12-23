@@ -402,6 +402,14 @@ interface TursoDriverConfig {
    * 2^53: on the default, a read that meets one fails.
    */
   client?: Client;
+
+  /**
+   * Who owns the tables. On 'external' or 'validate-only' the driver runs no
+   * schema change in any mode, and refuses a call that asks for one
+   * (EXTERNAL_SCHEMA_MODE_VIOLATION / 403).
+   * Default: 'managed'
+   */
+  schemaMode?: 'managed' | 'external' | 'validate-only';
 }
 ```
 

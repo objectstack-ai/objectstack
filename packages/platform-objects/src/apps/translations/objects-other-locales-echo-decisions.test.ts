@@ -95,13 +95,13 @@ const MAIL_HEADER =
 const GERMAN_WORD =
   'German spells the word exactly as English (der Name, die Person, die Position, der Status, die Version, das System), so the German label and the English one are the same letters.';
 const GERMAN_LOANWORD =
-  'The loanword German uses, and the one this bundle already writes for the concept (Team-Zugriff, Token-Endpunkt, Einstellungs-Namespace, Backoff-Basis), so one term is not rendered two ways.';
+  'The loanword German uses, and the one this bundle already writes for the concept (die Cloud, Team-Zugriff, Token-Endpunkt, Einstellungs-Namespace, Backoff-Basis), so one term is not rendered two ways.';
 const FRENCH_WORD =
   'French spells the word exactly as English (la session, la source, la note, la date, le volume, une action), so the French label and the English one are the same letters.';
 const FRENCH_LOANWORD =
   'The loanword French uses for the concept as it is written here (le web, un workflow, le marketing, un package, un logo, un slug); this bundle also says ID du package.';
 const PORTUGUESE_WORD =
-  'Brazilian Portuguese spells the word exactly as English (o status, o volume, manual, global), so the Portuguese label and the English one are the same letters.';
+  'Brazilian Portuguese spells the word exactly as English (o status, o volume, manual, global, local), so the Portuguese label and the English one are the same letters.';
 const PORTUGUESE_LOANWORD =
   'The loanword Brazilian Portuguese uses for the concept as it is written here (a web, o workflow, o marketing, o token, o link, as tags, o app, o namespace, o slug).';
 
@@ -138,6 +138,9 @@ const BARE_ID_OBJECTS = [
   'sys_work_calendar',
   'sys_work_calendar_exception',
   'sys_search_term',
+  'sys_migration_journal',
+  'sys_metadata_activation',
+  'sys_trusted_key',
 ];
 
 const KEPT: readonly Kept[] = [
@@ -152,7 +155,10 @@ const KEPT: readonly Kept[] = [
     'sys_sso_provider._actions.register_saml_provider.params.entryPoint.label',
     'sys_sso_provider._actions.edit_saml_provider.params.entryPoint.label',
   ]),
-  kept('Message-ID', ALL, PROTOCOL_NAME, ['sys_email.fields.message_id.label']),
+  kept('Message-ID', ALL, PROTOCOL_NAME, [
+    'sys_email.fields.message_id.label',
+    'sys_identity_email.fields.message_id.label',
+  ]),
   kept('cron', ['ar', 'de', 'fr', 'ko', 'pt-BR', 'ru'], PROTOCOL_NAME, ['sys_job.fields.schedule_type.options.cron']),
   kept('UI', ['ko', 'zh-Hant'], PROTOCOL_NAME, [
     'sys_setting_audit.fields.source.options.ui',
@@ -207,10 +213,17 @@ const KEPT: readonly Kept[] = [
   ]),
 
   // ── Mail header names ───────────────────────────────────────────────────────
-  kept('Cc', ['de', 'fr', 'pt-BR'], MAIL_HEADER, ['sys_email.fields.cc_addresses.label']),
-  kept('Bcc', ['de'], MAIL_HEADER, ['sys_email.fields.bcc_addresses.label']),
+  kept('Cc', ['de', 'fr', 'pt-BR'], MAIL_HEADER, [
+    'sys_email.fields.cc_addresses.label',
+    'sys_identity_email.fields.cc_addresses.label',
+  ]),
+  kept('Bcc', ['de'], MAIL_HEADER, [
+    'sys_email.fields.bcc_addresses.label',
+    'sys_identity_email.fields.bcc_addresses.label',
+  ]),
   kept('Reply-To', ['fr', 'pt-BR'], MAIL_HEADER, [
     'sys_email.fields.reply_to.label',
+    'sys_identity_email.fields.reply_to.label',
     'sys_email_template.fields.reply_to.label',
   ]),
 
@@ -228,6 +241,7 @@ const KEPT: readonly Kept[] = [
     'sys_oauth_resource.fields.name.label',
     'sys_email_template.fields.name.label',
     'sys_metadata.fields.name.label',
+    'sys_metadata_activation.fields.name.label',
     'sys_metadata_history.fields.name.label',
     'sys_metadata_audit.fields.name.label',
     'sys_work_calendar.fields.name.label',
@@ -242,11 +256,14 @@ const KEPT: readonly Kept[] = [
     'sys_invitation.fields.status.label',
     'sys_device_code.fields.status.label',
     'sys_email.fields.status.label',
+    'sys_identity_email.fields.status.label',
+    'sys_trusted_key.fields.status.label',
     'sys_job_run.fields.status.label',
     'sys_job_queue.fields.status.label',
     'sys_import_job.fields.status.label',
     'sys_task.fields.status.label',
   ]),
+  kept('Cloud', ['de'], GERMAN_LOANWORD, ['sys_trusted_key.fields.source.options.cloud']),
   kept('Code', ['de'], GERMAN_WORD, [
     'sys_business_unit.fields.code.label',
     'sys_metadata_audit.fields.code.label',
@@ -332,7 +349,11 @@ const KEPT: readonly Kept[] = [
     'sys_work_calendar.fields.code.label',
   ]),
   kept('Division', ['fr'], FRENCH_WORD, ['sys_business_unit.fields.kind.options.division']),
-  kept('Active', ['fr'], FRENCH_WORD, ['sys_business_unit.fields.active.label', 'sys_job.fields.active.label']),
+  kept('Active', ['fr'], FRENCH_WORD, [
+    'sys_business_unit.fields.active.label',
+    'sys_job.fields.active.label',
+    'sys_trusted_key.fields.status.options.active',
+  ]),
   kept('Secret', ['fr'], FRENCH_WORD, ['sys_two_factor.fields.secret.label', 'sys_secret.label']),
   kept('Contacts', ['fr'], FRENCH_WORD, ['sys_oauth_application.fields.contacts.label']),
   kept('Native', ['fr'], FRENCH_WORD, [
@@ -362,6 +383,7 @@ const KEPT: readonly Kept[] = [
     'sys_setting_audit.fields.source.label',
     'sys_platform_setting_audit.fields.source.label',
     'sys_exchange_rate.fields.source.label',
+    'sys_trusted_key.fields.source.label',
     'sys_knowledge_sync_state.fields.source.label',
   ]),
   kept('migration', ['fr'], FRENCH_WORD, ['sys_metadata.fields.source.options.migration']),
@@ -415,11 +437,14 @@ const KEPT: readonly Kept[] = [
     'sys_invitation.fields.status.label',
     'sys_device_code.fields.status.label',
     'sys_email.fields.status.label',
+    'sys_identity_email.fields.status.label',
+    'sys_trusted_key.fields.status.label',
     'sys_job_run.fields.status.label',
     'sys_job_queue.fields.status.label',
     'sys_import_job.fields.status.label',
     'sys_task.fields.status.label',
   ]),
+  kept('Local', ['pt-BR'], PORTUGUESE_WORD, ['sys_trusted_key.fields.source.options.local']),
   kept('manual', ['pt-BR'], PORTUGUESE_WORD, ['sys_job_run.fields.trigger.options.manual']),
   kept('Global', ['pt-BR'], PORTUGUESE_WORD, ['sys_platform_setting_audit.fields.scope.options.global']),
   kept('Manual', ['pt-BR'], PORTUGUESE_WORD, ['sys_exchange_rate.fields.source.options.manual']),
@@ -473,6 +498,12 @@ const TRANSLATED: readonly string[] = [
   'sys_metadata_commit.description',
   'sys_unit.fields.ratio.help',
   'sys_standard_unit_setting.fields.code.help',
+  'sys_identity_email.label',
+  'sys_identity_email.description',
+  'sys_migration_journal.label',
+  'sys_metadata_activation.label',
+  'sys_trusted_key.label',
+  'sys_trusted_key.fields.fingerprint.help',
 ];
 
 /** Every (locale, leaf) pair the ledger decides. */
@@ -483,7 +514,7 @@ const DECIDED = KEPT.flatMap((row) =>
 describe('#43554 — the ledger itself (controls before verdicts)', () => {
   it('is the size it claims, per locale, and decides no leaf twice', () => {
     const counts = Object.fromEntries(ALL.map((l) => [l, DECIDED.filter((d) => d.locale === l).length]));
-    expect(counts).toEqual({ ar: 24, de: 126, fr: 123, ko: 59, 'pt-BR': 86, ru: 55, 'zh-Hant': 60 });
+    expect(counts).toEqual({ ar: 25, de: 136, fr: 131, ko: 63, 'pt-BR': 95, ru: 59, 'zh-Hant': 64 });
     expect(new Set(DECIDED.map((d) => `${d.locale} ${d.path}`)).size).toBe(DECIDED.length);
   });
 

@@ -260,3 +260,13 @@ describe.each([
     expect(editIn(await drawerHeader())).toBeNull();
   });
 });
+
+// objectstack#43890 — Studio's preview mounts no record form.
+describe('the record drawer in Studio’s preview of a list page', () => {
+  it('offers no Edit, and still shows the record', async () => {
+    mount(`/studio/pkg/page/visits?recordId=${ROW.id}`);
+    const header = await drawerHeader();
+    expect(within(await screen.findByRole('dialog')).getAllByText(ROW.name).length).toBeGreaterThan(0);
+    expect(editIn(header)).toBeNull();
+  });
+});

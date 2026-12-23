@@ -102,7 +102,7 @@ export function PersonRow({
       data-testid="person-row"
       data-active={active || undefined}
       className={cn(
-        'flex w-full items-center gap-3 rounded-md px-2 py-1.5 text-left transition-colors',
+        'flex w-full items-center gap-3 rounded-md px-2 py-1.5 text-start transition-colors',
         'hover:bg-accent focus-visible:outline-none',
         selected && 'bg-accent',
         active && 'bg-accent ring-1 ring-inset ring-ring',

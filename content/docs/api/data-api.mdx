@@ -179,8 +179,9 @@ corrupts something the earlier axes do not:
 
   A **dotted path** (`project_id.name`) is the typo case with its own hint:
   `search` scans this object's own columns, so a related record's column can
-  never be a search target, and the search axis does not resolve traversal the
-  way `$select` / `$orderby` / `$filter` do. To search by a related record's
+  never be a search target. `$select` and `$orderby` refuse a dotted path too;
+  only a filter reaches a related record, in its nested form
+  (`{ "project_id": { "name": "Apollo" } }`). To search by a related record's
   title, **mirror** that title into a stored field on this object and declare
   *that* field searchable — a task list searched by project name carries a
   `project_name` text column on `task`, maintained on write and listed in
