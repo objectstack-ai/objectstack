@@ -2979,17 +2979,17 @@
     },
     {
       "id": "platform-core.keyboard-shortcut-surface",
-      "title": "Keyboard shortcut surface: `?` and ?shortcuts=1 open the dialog and Esc closes it, typing in an input never triggers it, the dialog lists exactly the shortcuts whose handler is mounted and every listed one fires (⌘K, ⌘/Ctrl+B shown as ⌘B, ⌘⇧H, Esc, ?), the five formerly advertised dead accelerators (⌘/, N, R, ⌘E, ⌘D) are neither listed nor bound, and the AI-chat pair ⌘⇧O / ⌘⇧S is listed only on the page that handles it (objectui#11674)",
+      "title": "Keyboard shortcut surface: `?` and ?shortcuts=1 open the dialog and Esc closes it, typing in an input never triggers it, the dialog lists exactly the shortcuts whose handler is mounted and every listed one fires (⌘K, ⌘/Ctrl+B shown as ⌘B, ⌘⇧H, Esc, ?), the five formerly advertised dead accelerators (⌘/, N, R, ⌘E, ⌘D) are neither listed nor bound on an object list with no record open (on a record, N is New note, listed with E and T), and the AI-chat pair ⌘⇧O / ⌘⇧S is listed only on the page that handles it (objectui#11674)",
       "since": "v16",
       "status": "active",
-      "revision": 9,
+      "revision": 10,
       "priority": "P2",
       "surface": "browser",
       "personas": ["seeded admin (admin@objectos.ai / admin123)"],
       "fixtures": {
         "app": "showcase",
         "requires": [
-          "any stock boot with the console; an object list open for the unlisted-key probes (N/R/⌘E were once advertised as record actions, so probe them where a record surface could plausibly respond)"
+          "any stock boot with the console; an object list with no record open, not even in a drawer, for the unlisted-key probes: on a record, N is New note where the record offers it, so an N probe there proves nothing about the list"
         ],
         "knownGaps": [
           "⌘⇧I (chat dock) is wired but the dock only exists when the AI surface is present — on a stock open boot the agent catalog is empty, the listener is not armed and ⌘⇧I is deliberately inert; that WHOLE cell (inert-when-gated AND armed-when-entitled) is scored by ai.console-ai-surface-gating — here record only that the accelerator's handler exists and is gated, never a second verdict",
@@ -3000,10 +3000,10 @@
         "press `?` on a settled app page, e.g. an object list (focus NOT in an input; the dialog is mounted only inside app content, ui/packages/app-shell/src/console/AppContent.tsx, so on /_console/home neither `?` nor ?shortcuts=1 opens it and the Home Help menu offers no shortcuts entry) — the shortcuts dialog opens (overlay data-testid overlay:keyboard-shortcuts) and the URL carries ?shortcuts=1; press Esc — it closes and the param clears",
         "deep-link: open any app route with ?shortcuts=1 cold — the dialog is open on load (URL-addressable, ADR-0054)",
         "input guard: focus a text input (on the stock object list, click the toolbar Search icon to open its `Search…` box, which writes uf__search; no text input is visible until then), type `?` — the character lands in the input and NO dialog opens (the handler returns early for INPUT/TEXTAREA/contentEditable). ⚠️ The typed term stays: the list carries it as uf__search (ui/packages/app-shell/src/views/userFilterUrlState.ts) and keeps it across navigation and reloads in the same browser context, so a later probe on that list runs on a filtered 'No matching records' list. Clear the box afterwards, or run each probe set in a fresh browser context (QA run #33914)",
-        "inventory the dialog: capture every listed accelerator. The rows are derived from the handlers mounted at that moment (advertisedShortcuts.ts, objectui#11674), so on a stock page at the console pin the dialog lists exactly (read at objectui 1fb1ced36243, and again at daeb77fc84dd by QA run #23939): General — Close dialog/panel `Esc`, Open command palette `⌘ K`, Show keyboard shortcuts `?`; Navigation — Toggle sidebar `⌘ B`, `⌘ ⇧ H`, named for where it goes: 'Back to home' below 768 px, and from 768 px up the app switcher's words for the last-used app's start page (GO_HOME_SHORTCUT and GO_TO_APP_START_SHORTCUT, advertised by useGoHomeShortcut beside its listener, on app pages only). No AI-chat group appears off the chat page, and nothing else is listed",
+        "inventory the dialog: capture every listed accelerator. The rows are derived from the handlers mounted at that moment (advertisedShortcuts.ts, objectui#11674), so on a stock page at the console pin the dialog lists exactly (read at objectui 1fb1ced36243, and again at daeb77fc84dd by QA run #23939): General — Close dialog/panel `Esc`, Open command palette `⌘ K`, Show keyboard shortcuts `?`; Navigation — Toggle sidebar `⌘ B`, `⌘ ⇧ H`, named for where it goes: 'Back to home' below 768 px, and from 768 px up the app switcher's words for the last-used app's start page (GO_HOME_SHORTCUT and GO_TO_APP_START_SHORTCUT, advertised by useGoHomeShortcut beside its listener, on app pages only). No AI-chat group appears off the chat page, and nothing else is listed. This is the inventory of a page with no record open. On a record there is also the group 'This record', with Edit `E`, New task `T` and New note `N`, each listed only while the record offers that action and it is enabled (ui/packages/app-shell/src/views/RecordPageShortcuts.tsx)",
         "fire the WIRED set: ⌘K (or Ctrl+K) opens the command palette (depth of the palette itself belongs to search.console-global-search — here only that the accelerator fires); ⌘/Ctrl+B toggles the sidebar; ⌘⇧H and Ctrl+Shift+H each open the last-used app's start page (below 768 px, /_console/home); ⌘⇧I is NOT probed here — its gated/entitled matrix belongs to ai.console-ai-surface-gating",
         "display-equals-binding probe for the sidebar: the dialog shows `⌘ B` (a mod chord), never bare B — press bare B (no modifier) outside any input: NOTHING happens (the handler requires metaKey||ctrlKey); press ⌘B and Ctrl+B: the sidebar toggles each time. Display and binding agree",
-        "unlisted-key probes, one by one on the object list, focus on the page body: ⌘/ (once advertised as focus-search), N (create record), R (refresh data), ⌘E (edit record), ⌘D (toggle dark mode). First confirm none of the five is listed in the dialog; then, for each, capture that NO corresponding effect occurs (no focused search box, no create overlay, no refetch on the wire, no edit mode, no theme class change). None of the five has a handler, and since objectui#11674 none is advertised: the advertised set equals the wired set. A key here that now ACTS while unlisted, or one that is listed again with no effect, breaks that equality",
+        "unlisted-key probes, one by one on the object list with no record open (no drawer either), focus on the page body: ⌘/ (once advertised as focus-search), N (create record), R (refresh data), ⌘E (edit record), ⌘D (toggle dark mode). First confirm none of the five is listed in the dialog; then, for each, capture that NO corresponding effect occurs (no focused search box, no create overlay, no refetch on the wire, no edit mode, no theme class change). On this page none of the five has a handler, and none is advertised (objectui#11674); N has both on a record only, as New note: the advertised set equals the wired set. A key here that now ACTS while unlisted, or one that is listed again with no effect, breaks that equality",
         "Esc closes the dialog from every open path; re-run `?` after the probes to confirm the dialog itself still works"
       ],
       "acceptance": [
@@ -3026,7 +3026,7 @@
           "evidence": "the sidebar state trace + the dialog screenshot"
         },
         {
-          "clause": "the advertised set equals the wired set: every row the dialog lists fires its own handler, and none of the five formerly advertised accelerators ⌘/ (focus search), N (create), R (refresh), ⌘E (edit), ⌘D (dark mode) is listed; each of the five still produces NO effect. Each probe is its own record: effect-absence proven against the specific once-advertised effect (focus, overlay, network refetch, edit surface, root theme class). This was expected-fail K1b until objectui#11674 made the dialog list only shortcuts whose handler is mounted",
+          "clause": "the advertised set equals the wired set: every row the dialog lists fires its own handler, and none of the five formerly advertised accelerators ⌘/ (focus search), N (create), R (refresh), ⌘E (edit), ⌘D (dark mode) is listed on an object list with no record open; each of the five produces NO effect there. On a record N is New note, listed under 'This record', and is not part of this clause. Each probe is its own record: effect-absence proven against the specific once-advertised effect (focus, overlay, network refetch, edit surface, root theme class). This was expected-fail K1b until objectui#11674 made the dialog list only shortcuts whose handler is mounted",
           "oracle": "network",
           "verify": "the step-3 inventory lists none of the five; per key, the once-advertised effect's own oracle stays silent (no focus change via document.activeElement, no ?form=new push, no list refetch on the wire, no edit route, documentElement class list unchanged); reproduce twice on fresh loads per RUNNER rule 2. the listed half is pinned in ui/packages/app-shell/src/chrome/KeyboardShortcutsDialog.wiredOnly-11674.test.tsx ('every row the console dialog lists fires its real handler, with ⌘ and with Ctrl')",
           "evidence": "the five per-key traces/DOM reads"
@@ -3041,7 +3041,7 @@
       "negative": [
         "ticking any advertised accelerator green off its LISTING in the dialog is the exact ticking-on-a-label failure this item exists to prevent — every accelerator is proven by firing it",
         "a dead wired shortcut (⌘K or ⌘/Ctrl+B not responding) is a REAL fail, not an expected one — but rule out automation-input first: a synthetic event that does not reach the window/document listener fakes exactly this",
-        "a listed row that does nothing is a REAL fail since objectui#11674 — the dialog is derived from mounted handlers, so a listed dead key means an advertiser outlived its handler. If one of the five formerly dead keys starts to ACT, the clause is stale (the advertised set no longer equals the wired set), and the item needs a revision naming the new handler",
+        "a listed row that does nothing is a REAL fail since objectui#11674 — the dialog is derived from mounted handlers, so a listed dead key means an advertiser outlived its handler. If one of the five formerly dead keys starts to ACT (N on a record aside: it is New note there), the clause is stale (the advertised set no longer equals the wired set), and the item needs a revision naming the new handler",
         "the `?` handler firing while an input is focused (swallowing typed text) would be a regression of the guard — probe it, it is cheap"
       ],
       "traps": ["automation-input", "stale-console-bundle", "absence-inference"],
@@ -3051,7 +3051,7 @@
         "objectui packages/components/src/ui/sidebar.tsx (SIDEBAR_KEYBOARD_SHORTCUT = 'b'), (the handler requires metaKey||ctrlKey) + packages/app-shell/src/layout/ConsoleLayout.tsx (advertises TOGGLE_SIDEBAR_SHORTCUT as a mod chord beside that listener, so the dialog shows ⌘B)",
         "objectui packages/app-shell/src/layout/chatDockState.ts (matchChatDockShortcut — ⌘/Ctrl+Shift+I, composer-safe)",
         "objectui packages/app-shell/src/console/ai/AiChatPage.tsx (matchAiChatShortcut — ⌘⇧O/⌘⇧S, PAGE-scoped; NEW_CHAT_SHORTCUT / TOGGLE_CHATS_LIST_SHORTCUT advertised by the page, so listed only while it is mounted)",
-        "repo-grep evidence for the five formerly advertised accelerators: no handler for ⌘/ / N / R / ⌘E / ⌘D anywhere in app-shell, console or components, and since objectui#11674 no advertiser for them either (the only near-misses are page-scoped: ApprovalsInboxPage's plain `r` quick-decide and useDebugMode's Ctrl+Shift+D — neither is advertised)"
+        "repo-grep evidence for the five formerly advertised accelerators: no handler for ⌘/ / R / ⌘E / ⌘D anywhere in app-shell, console or components, and since objectui#11674 no advertiser for them either. N has a handler and an advertiser on a record only: ui/packages/app-shell/src/views/RecordPageShortcuts.tsx binds and advertises E, T and N from ui/packages/app-shell/src/chrome/recordShortcuts.ts (the only near-misses are page-scoped: ApprovalsInboxPage's plain `r` quick-decide and useDebugMode's Ctrl+Shift+D — neither is advertised)"
       ],
       "history": [
         {
@@ -3107,6 +3107,12 @@
           "date": "2026-12-22",
           "change": "steps[0], steps[3], steps[4]: from 768 px up the platform home page is retired and the chord opens the last-used app's start page, under the app switcher's own words (ui/packages/app-shell/src/chrome/goHomeShortcut.ts, advertisedShortcuts.ts, #36732). QA record #42801 read it. Not re-run",
           "ref": "#42853"
+        },
+        {
+          "revision": 10,
+          "date": "2026-12-23",
+          "change": "title, fixtures.requires[0], steps[3], steps[6], acceptance[3], negative[2] and the last source note: N acts again, on a record only. A record now binds and lists E (Edit), T (New task) and N (New note) under 'This record', each only while the record offers it and it is enabled (ui/packages/app-shell/src/views/RecordPageShortcuts.tsx, ui/packages/app-shell/src/chrome/recordShortcuts.ts). The dead-key clause is therefore held to an object list with no record open; ⌘/, R, ⌘E and ⌘D are unchanged. Read from source, not re-run",
+          "ref": "#43809"
         }
       ]
     },

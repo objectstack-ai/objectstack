@@ -14,25 +14,25 @@ a row or a number here — fix the code, or the census, and regenerate.
 
 | Measure | Value |
 |---|---:|
-| Write call sites | 25 |
-| Object name statically decidable | 18 |
+| Write call sites | 26 |
+| Object name statically decidable | 19 |
 | Object name chosen at run time | 7 |
-| Object name spelled inline | 13 |
+| Object name spelled inline | 14 |
 | Object name spelled through a `const` | 5 |
 | Object name is an `object: string` parameter | 0 |
 | Object name is some other run-time expression | 7 |
-| Against a tenancy-enabled object | 18 |
+| Against a tenancy-enabled object | 19 |
 | Against an object declaring tenancy off | 0 |
-| Threading a tenant context | 20 |
+| Threading a tenant context | 21 |
 | Provably carrying none (options read, no context key) | 0 |
 | …and decidably tenancy-enabled | 0 |
 | Options argument unreadable | 5 |
 | …and decidably tenancy-enabled | 4 |
-| Threading a decidably elevated (`isSystem`) context | 19 |
+| Threading a decidably elevated (`isSystem`) context | 20 |
 | Threading a decidably non-elevated context | 0 |
 | Threading a context of undecidable elevation | 6 |
 | Receiver carried a readable engine type | 25 |
-| Receiver erased, placed by the object NAME | 0 |
+| Receiver erased, placed by the object NAME | 1 |
 | Receiver erased, placed by an `object: string` PARAMETER | 0 |
 | Receiver erased, placed by an `UNTYPED_RECEIVERS` row | 0 |
 
@@ -72,3 +72,4 @@ a row or a number here — fix the code, or the census, and regenerate.
 | `packages/plugins/plugin-audit/src/restore-audit.ts` | `insert` | `sys_audit_log` | enabled | elevated | 1 |
 | `packages/plugins/plugin-audit/src/scim-refusal-audit.ts` | `insert` | `sys_audit_log` | enabled | elevated | 1 |
 | `packages/plugins/plugin-audit/src/stored-metadata-body-migration.ts` | `update` | `object` | undecidable | elevated | 1 |
+| `packages/plugins/plugin-audit/src/sync-purge-audit.ts` | `insert` | `sys_audit_log` | enabled | elevated | 1 |

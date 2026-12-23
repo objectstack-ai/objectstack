@@ -45,6 +45,9 @@
  * - Neither are the update's other refusals (permissions, an approval's
  *   record lock, validation rules): they belong to their own doors.
  *
+ * The day a `today()` in the predicate names is the caller's, as on the write:
+ * the context's `timezone`, UTC when it has none.
+ *
  * ## Reads
  *
  * None for a field that declares no `readonlyWhen`. Otherwise: the READ DOOR
@@ -103,7 +106,7 @@ export async function judgeFieldWriteLock(
   const parent = hasParentScopedReadonlyWhenInPayload(schema as never, payload)
     ? await this.resolveMasterDetailParent(schema, payload, prior, context)
     : undefined;
-  const kept = stripReadonlyWhenFields(schema as never, payload, prior, undefined, parent);
+  const kept = stripReadonlyWhenFields(schema as never, payload, prior, undefined, parent, { timezone: context?.timezone });
   if (kept && Object.prototype.hasOwnProperty.call(kept, field)) return null;
   return { reason: 'readonly_when', phrase: readonlyDropReasonPhrase('readonly_when') };
 }
