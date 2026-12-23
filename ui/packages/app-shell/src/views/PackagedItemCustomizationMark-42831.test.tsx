@@ -158,6 +158,7 @@ function mount(page: Page, extra: Record<string, unknown>) {
     publish: vi.fn(async () => ({})),
     reset: vi.fn(async () => ({ success: true, reset: true })),
     list: vi.fn(async () => []),
+    listDrafts: vi.fn(async () => []),
   };
   meta.value = {
     apps: [],
