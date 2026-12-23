@@ -622,12 +622,8 @@ describe('#7314 — the shared libSQL config builder against the real TursoDrive
   type AssertNever<T extends never> = T;
   /** A key the DRIVER accepts that the shared builder does not read. */
   type UnreadByBuilder = Exclude<keyof Omit<TursoDriverConfig, 'client'>, keyof TursoDriverConfigInput>;
-  /**
-   * A key the builder emits that the driver does not declare. `schemaMode` is
-   * excluded on purpose: ADR-0015 ownership is honoured by the `SqlDriver` base
-   * `TursoDriver` extends, not declared on `TursoDriverConfig` itself.
-   */
-  type UnknownToDriver = Exclude<keyof TursoDriverConfigInput, keyof TursoDriverConfig | 'schemaMode'>;
+  /** A key the builder emits that the driver does not declare. */
+  type UnknownToDriver = Exclude<keyof TursoDriverConfigInput, keyof TursoDriverConfig>;
 
   it('reads every authorable key of the driver config, and emits none it does not know', () => {
     // `client` is excluded from the driver side: a pre-built `@libsql/client`
