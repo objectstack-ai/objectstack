@@ -1,0 +1,73 @@
+---
+title: Conversation Window — AI Protocol reference
+navTitle: Conversation Window
+description: "The conversation window — from which message on the assistant sees a conversation directly, when a chat turn cut the history before it."
+---
+
+{/* ⚠️  AUTO-GENERATED — DO NOT EDIT. Run build-docs.ts to regenerate. Hand-written docs live in the module folders under content/docs/. */}
+
+The conversation window — from which message on the assistant sees a
+conversation directly, when a chat turn cut the history before it.
+
+## One shape, two places
+
+- **The chat stream.** One UI-message-stream data part named
+  `CONVERSATION_WINDOW_PART_TYPE` whose `data` is a
+  `ConversationWindowSchema` object, sent only by a turn that cut
+  history. `firstMessageId` is the `id` the client gave that message in the
+  turn's request.
+- **The read of one conversation**, `GET /api/v1/ai/conversations/:id`, as
+  `AiConversationSchema.conversationWindow`, so a reloaded conversation
+  still says it. `firstMessageId` is the `id` the stored row of that message
+  carries in the same answer's `messages`.
+
+Both are absent when nothing was cut, and absent is the only spelling of
+that: neither place carries `null` or an empty object.
+
+## Who writes it, who reads it
+
+- **Producer:** the host that runs the chat turn and serves the conversation
+  routes. It alone decides where the window starts; this shape states
+  neither the size of the window nor how it is counted.
+- **Reader:** the console's chat, which marks the start above the named
+  message. A reader that finds no message with that id marks nothing, and
+  the conversation is drawn as it is without a window. The same goes for a
+  value this schema refuses.
+
+Declared ahead of both: no host sends the part or the field yet, and the
+console does not read them yet.
+
+## What the id names
+
+The first message the assistant sees, whatever its role. The store may keep
+one answer as several rows, so on the read it can name a `tool` row or a
+later row of an answer; a reader that folds rows into one message looks for
+the id among the rows it folded, not only among the ids it kept.
+
+<Callout type="info">
+**Source:** `packages/spec/src/ai/conversation-window.zod.ts`
+</Callout>
+
+## TypeScript Usage
+
+```typescript
+import { ConversationWindowSchema } from '@objectstack/spec/ai';
+import type { ConversationWindow } from '@objectstack/spec/ai';
+
+// Validate data
+const result = ConversationWindowSchema.parse(data);
+```
+
+---
+
+## ConversationWindow
+
+### Properties
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **firstMessageId** | `string` | ✅ | The id of the first message the assistant sees directly, whatever its role; it does not see the messages before it directly. In the streamed part it is the id the client gave the message; on `GET /api/v1/ai/conversations/:id` it is the stored row's. A reader whose message list has no such id marks nothing |
+
+
+---
+

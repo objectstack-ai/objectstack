@@ -227,6 +227,7 @@
     "api/AiCompleteRequest:options",
     "api/AiCompleteRequest:prompt",
     "api/AiConversation:agentId",
+    "api/AiConversation:conversationWindow",
     "api/AiConversation:createdAt",
     "api/AiConversation:id",
     "api/AiConversation:messages",
