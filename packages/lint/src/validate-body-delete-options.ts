@@ -25,13 +25,15 @@
  *   3. an object literal with neither `where` nor `multi`: with no row named and
  *      no bulk intent the engine refuses it, whatever else it carries;
  *   4. an object literal with a key that is not an option and whose value is
- *      never nullish: the engine names the key. A nullish one it lets pass, so
- *      `delete({ where: { id }, note })` is not reported;
+ *      never nullish: the engine names the key. Beside a condition it lets a
+ *      nullish one pass, so `delete({ where: { id }, note })` is not reported;
  *   5. an object literal with no `multi` whose `where` is an object literal with
  *      no `id` key: one row is addressed by `where.id` alone.
  *
- * `delete({ id, multi: true })` is not reported: with a nullish `id` it deletes
- * every row in scope. That is no safe call, but it is not one that never deletes.
+ * `delete({ id, multi: true })` is not reported, although the engine refuses it
+ * as well: an `id` with a value as a key it does not know, a nullish one as an
+ * empty condition (`INVALID_FILTER`), and no row is deleted either way. Beside
+ * `multi`, shape 4 reads the value of the key alone, and this one may be nullish.
  *
  * A record id is read as that rule reads it: a literal, a bare name spelled like
  * an id that the body binds to nothing else, or a path whose last name is spelled
