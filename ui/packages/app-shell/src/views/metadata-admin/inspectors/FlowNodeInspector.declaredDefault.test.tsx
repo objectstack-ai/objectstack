@@ -367,6 +367,15 @@ describe('boolean: a declared defaultValue seeds the control (objectui#8451, arm
     ).toBe(false);
   });
 
+  it('objectstack#43807: an unset "Stop for the user to confirm" draws ticked, and an explicit false unticked', () => {
+    stubs.configSchemas = {};
+    renderInspector(draftWith('screen', { config: { title: 'Please confirm' } }));
+    expect(checkbox('Stop for the user to confirm')!.checked, 'unset: the runtime stops on this screen').toBe(true);
+    cleanup();
+    renderInspector(draftWith('screen', { config: { title: 'Please confirm', waitForInput: false } }));
+    expect(checkbox('Stop for the user to confirm')!.checked, 'false: the author turned it off').toBe(false);
+  });
+
   it('boolean: a field declaring NO default still draws unchecked when unset', () => {
     // The seed belongs to the DECLARATION, not to the control: a boolean with
     // nothing declared must not acquire a default from the repair. Measured on
@@ -1017,6 +1026,9 @@ describe('the declaration surface this card names', () => {
       // omitted mode (objectui#11073) — the declaration objectui#9109 deleted
       // while the spec applied none, back now that it does.
       'screen.mode',
+      // objectstack#43807: drawn ticked, the runtime's answer for an unset key;
+      // the spec applies no `.default()` (the reconciliation's UNBACKED row).
+      'screen.waitForInput',
     ].sort());
   });
 
