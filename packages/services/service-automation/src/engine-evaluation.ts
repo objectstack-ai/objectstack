@@ -69,6 +69,7 @@ import type {
 import type { RefusalI18nService, FlowTextSlotTranslation } from './engine-signals.js';
 import type { SuspendedRun } from './engine-resume.js';
 import type { EngineCollaborators } from './engine-collaborators.js';
+import type { FlowCatalogModule } from './engine-flow-catalog.js';
 import type { FlowSlotsModule } from './engine-flow-slots.js';
 
 /** Flow evaluation for one `AutomationEngine`, over its collaborators holder. */
@@ -82,6 +83,7 @@ export class FlowEvaluation {
         private readonly collaborators: EngineCollaborators,
         private readonly flowCallerPackage: FlowSlotsModule['flowCallerPackage'],
         private readonly flowSlotName: FlowSlotsModule['flowSlotName'],
+        private readonly getRunFlow: FlowCatalogModule['getRunFlow'],
     ) {}
 
     /** The engine's logger, off the holder. */
@@ -367,6 +369,7 @@ export class FlowEvaluation {
         // The body lives in ./node-text-rendering.ts (#25222).
         const host: ThisParameterType<typeof renderFlowTextSlot> = {
             translatedFlowTemplate: (...a) => this.translatedFlowTemplate(...a),
+            getRunFlow: (...a) => this.getRunFlow(...a),
             logger: this.logger,
         };
         return renderFlowTextSlot.call(host, slot, variables, context);
@@ -375,11 +378,13 @@ export class FlowEvaluation {
     /**
      * [#22450, #22507] The translated TEMPLATE at `slot.key` for `requested`, or
      * `undefined` when none is picked — see {@link renderFlowTextSlot} for
-     * every reason.
+     * every reason. [#43800] `ownerPackageId` is the package that owns the
+     * flow: one that declares no `i18n` is answered in `requested` alone.
      */
     translatedFlowTemplate(
         slot: FlowTextSlotTranslation,
         requested: string | undefined,
+        ownerPackageId?: string,
     ): { template: string; locale: string } | undefined {
         // The body lives in ./node-text-rendering.ts (#25222).
         const collaborators = this.collaborators;
@@ -387,7 +392,7 @@ export class FlowEvaluation {
             get i18nServiceSource() { return collaborators.i18nServiceSource; },
             logger: this.logger,
         };
-        return translatedFlowTemplate.call(host, slot, requested);
+        return translatedFlowTemplate.call(host, slot, requested, ownerPackageId);
     }
 
     /**

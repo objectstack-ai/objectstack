@@ -461,7 +461,7 @@ export interface ValidationMessageContext {
    * Absent, or answering `undefined` (no i18n service, no locale): the
    * declared labels.
    */
-  labelTranslation?: () => ValidationLabelTranslation | undefined;
+  labelTranslation?: (objectName?: string) => ValidationLabelTranslation | undefined;
   /** Object name — needed to address the field's label in the bundle. */
   objectName?: string;
   /**
@@ -517,7 +517,7 @@ export function translatedLabels<T extends ObjectLike>(
 ): T {
   if (typeof ctx?.labelTranslation !== 'function') return doc;
   try {
-    const translation = ctx.labelTranslation();
+    const translation = ctx.labelTranslation(typeof doc.name === 'string' ? doc.name : undefined);
     if (!translation) return doc;
     return translateObject(doc, translation.bundle, translation.options);
   } catch {
