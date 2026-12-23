@@ -83,10 +83,14 @@ export interface StudioAccessSetsSectionProps {
   customization?: StudioBaseCustomization | null;
 }
 
-/** Why the section offers no write, said in one line; `null` when it offers writes. */
-export type StudioAccessReadOnly = 'installed' | 'code' | 'viewer' | null;
+/**
+ * Why the section offers no write, said in one line; `null` when it offers
+ * writes. `unread`: the package is read-only and whether it is declared in
+ * code is still being read, so there is no write and no line yet.
+ */
+export type StudioAccessReadOnly = 'installed' | 'code' | 'viewer' | 'unread' | null;
 
-/** The one read-only line, by reason. */
+/** The one read-only line, by reason; none while the reason is unread. */
 export function readOnlyLineOf(reason: StudioAccessReadOnly, c: StudioAccessC): string | null {
   if (reason === 'installed') return c('ro.installed');
   if (reason === 'code') return c('ro.code');
@@ -95,34 +99,38 @@ export function readOnlyLineOf(reason: StudioAccessReadOnly, c: StudioAccessC): 
 }
 
 /**
- * Whether the listed package was declared in code (`source: 'code'`); `false`
- * while unread or unknown. objectstack#43261 — asked of a read-only package
- * alone: `source` is on the full package list only, and a writable package
- * draws no line that needs it, so it downloads none.
+ * Whether the listed package was declared in code (`source: 'code'`); `null`
+ * while that is unread, `false` when the list could not be read.
+ * objectstack#43261 — asked of a read-only package alone: `source` is on the
+ * full package list only, and a writable package draws no line that needs it,
+ * so it downloads none.
  */
-function useDeclaredInCode(packageId: string, readOnly: boolean): boolean {
-  const [codePackage, setCodePackage] = React.useState<string | null>(null);
+function useDeclaredInCode(packageId: string, readOnly: boolean): boolean | null {
+  const [read, setRead] = React.useState<{ packageId: string; declared: boolean } | null>(null);
   React.useEffect(() => {
     if (!readOnly) return undefined;
     let cancelled = false;
+    const settle = (declared: boolean) => {
+      if (!cancelled) setRead({ packageId, declared });
+    };
     fetchListedPackageManifests().then(
-      (listed) => {
-        if (!cancelled) setCodePackage(listed.get(packageId)?.source === 'code' ? packageId : null);
-      },
-      () => undefined,
+      (listed) => settle(listed.get(packageId)?.source === 'code'),
+      () => settle(false),
     );
     return () => {
       cancelled = true;
     };
   }, [packageId, readOnly]);
-  return codePackage === packageId;
+  return read?.packageId === packageId ? read.declared : null;
 }
 
 /** Why the open package's Access pages offer no write, or `null` when they do. */
 export function useStudioAccessReadOnly(packageId: string, readOnly: boolean): StudioAccessReadOnly {
   const canAuthor = useCanAuthorMetadata();
   const declaredInCode = useDeclaredInCode(packageId, readOnly);
-  return readOnly ? (declaredInCode ? 'code' : 'installed') : canAuthor ? null : 'viewer';
+  if (!readOnly) return canAuthor ? null : 'viewer';
+  if (declaredInCode === null) return 'unread';
+  return declaredInCode ? 'code' : 'installed';
 }
 
 /** Whether this deployment customized the package's item of `type` (an override in the base's pair). */
