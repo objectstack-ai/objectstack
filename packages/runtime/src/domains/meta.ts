@@ -1787,13 +1787,18 @@ export async function handleMetadataRequest(deps: DomainHandlerDeps, path: strin
         // alone, so its snapshot can be the disabled holder's body.
         let mixedOwner: string | undefined;
         let mixedHolders: readonly string[] = [];
+        // [#43337] The plain read answered no item, so the code layer below is
+        // not served as this name's either, as in `RestServer`'s `/published`.
+        let plainReadHasNone = false;
         if (publishedType !== 'object' && publishedType !== 'package'
             && protocol && typeof protocol.getMetaItem === 'function') {
             const registry = (await deps.getObjectQL(_context))?.registry as any;
             if (typeof (registry as { isPackageDisabled?: unknown } | undefined)?.isPackageDisabled === 'function') {
                 let owner: unknown;
                 try {
-                    owner = (await protocol.getMetaItem({ type, name }))?.packageId;
+                    const envelope = await protocol.getMetaItem({ type, name });
+                    owner = envelope?.packageId;
+                    plainReadHasNone = envelope?.item === undefined || envelope?.item === null;
                 } catch (e) {
                     return { handled: true, response: deps.errorFromThrown(e, 404) };
                 }
@@ -1872,6 +1877,15 @@ export async function handleMetadataRequest(deps: DomainHandlerDeps, path: strin
         }
         if (publishedOverlay !== undefined) return servePublished(publishedOverlay);
 
+        // [#43337] The code layer the layered read found, served where the
+        // metadata service has no answer, as `RestServer`'s `/published` serves
+        // it: that service holds what the booted artifact shipped, and no
+        // install writes to it, so an item of a package installed since is
+        // there and nowhere below. Only where the plain read serves the name too
+        // (a disabled package holds none, ADR-0150; a `view` read serves no
+        // form, ADR-0159 D7).
+        const servedCode = plainReadHasNone ? undefined : publishedCode;
+
         const metadataService = await deps.getService(_context, CoreServiceName.enum.metadata);
         if (metadataService && typeof (metadataService as any).getPublished === 'function') {
             // [commit 67ceb9aef] FOLDED — the smaller second site of the same class,
@@ -1891,9 +1905,10 @@ export async function handleMetadataRequest(deps: DomainHandlerDeps, path: strin
             // never served, and the layered read's code layer at the plain
             // read's address is served in its place (the protocol's
             // `isAnotherHoldersCopy`, which its layered read asks).
-            const data = notAnotherHoldersCopy(await (metadataService as any).getPublished(
+            let data = notAnotherHoldersCopy(await (metadataService as any).getPublished(
                 publishedType, name, ...(mixedOwner !== undefined ? [mixedOwner] : []),
             ));
+            if (data === undefined) data = servedCode;
             if (data === undefined) return { handled: true, response: deps.error('Not found', 404) };
             return servePublished(data);
         }
@@ -1909,6 +1924,7 @@ export async function handleMetadataRequest(deps: DomainHandlerDeps, path: strin
             } catch { /* fall through */ }
             if (fallbackData !== undefined) return servePublished(fallbackData);
         }
+        if (servedCode !== undefined) return servePublished(servedCode);
         return { handled: true, response: deps.error('Not found', 404) };
     }
 
