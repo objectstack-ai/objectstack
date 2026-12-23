@@ -202,7 +202,7 @@ export function ShellSidebarExpandFallback() {
   if (!registry || headers > 0 || isMobile || open) return null;
   return (
     <div className="sticky top-0 z-20 h-0" data-testid="shell-sidebar-expand-fallback">
-      <SidebarExpandTrigger className="absolute start-2 top-2 bg-background/80 backdrop-blur" />
+      <SidebarExpandTrigger className="absolute start-2 top-2.5 bg-background/80 backdrop-blur" />
     </div>
   );
 }
@@ -231,7 +231,7 @@ export function ShellAssistantFallback() {
   if (!registry || groups > 0 || phone || !aiEnabled) return null;
   return (
     <div className="sticky top-0 z-20 h-0" data-testid="shell-assistant-fallback">
-      <AssistantTopBarButton className="absolute end-2 top-2 bg-background/80 backdrop-blur" />
+      <AssistantTopBarButton className="absolute end-2 top-2.5 bg-background/80 backdrop-blur" />
     </div>
   );
 }

@@ -16,7 +16,7 @@
  * @module
  */
 
-import { Skeleton } from '@object-ui/components';
+import { cn, PAGE_BAR_HEIGHT, Skeleton } from '@object-ui/components';
 
 interface SkeletonGridProps {
   /** Number of skeleton rows to render */
@@ -37,7 +37,7 @@ export function SkeletonGrid({ rows = 8, columns = 5 }: SkeletonGridProps) {
   return (
     <div className="flex w-full flex-col" data-skeleton-shape="grid">
       {/* The page bar: the object's name, the page's acts at its end. */}
-      <div className="flex h-11 shrink-0 items-center gap-3 border-b px-4">
+      <div className={cn('flex h-11 shrink-0 items-center gap-3 border-b px-4', PAGE_BAR_HEIGHT)}>
         <Skeleton className="h-4 w-32" />
         <div className="ml-auto flex items-center gap-2">
           <Skeleton className="h-7 w-24" />
