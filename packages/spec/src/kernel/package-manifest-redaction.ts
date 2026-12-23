@@ -27,9 +27,10 @@
  * data doors under the caller's record access. An entry keeps its address (the
  * object, the key, the mode).
  *
- * A withheld value is ABSENT from the answer, never a mask string, which is
- * the posture of every redactor: absence means "unchanged" when the served
- * form is saved back ({@link restoreWithheldPackageValues}).
+ * A withheld value is ABSENT from the answer, or emptied in place (a seed's
+ * `records: []`, an unreadable `config: {}`), never a mask string, which is the
+ * posture of every redactor: such a place means "unchanged" when the served
+ * form is saved back ({@link restorePackageValues}).
  */
 
 import { resolveDriverId } from '../data/driver/config-registry.zod';
@@ -235,18 +236,48 @@ function identityOf(entry: unknown): string | undefined {
   return undefined;
 }
 
-/** The entries by identity; an identity two entries share names neither. */
-function byIdentity(entries: readonly unknown[]): Map<string, unknown> {
-  const found = new Map<string, unknown>();
+/** Where the entry of each identity stands; an identity two entries share names neither. */
+function placesByIdentity(entries: readonly unknown[]): Map<string, number> {
+  const found = new Map<string, number>();
   const shared = new Set<string>();
-  for (const entry of entries) {
+  entries.forEach((entry, index) => {
     const identity = identityOf(entry);
-    if (identity === undefined) continue;
+    if (identity === undefined) return;
     if (found.has(identity)) shared.add(identity);
-    found.set(identity, entry);
-  }
+    found.set(identity, index);
+  });
   for (const identity of shared) found.delete(identity);
   return found;
+}
+
+/** Whether `shown` can be `full` with parts left out. */
+function isPartOf(shown: unknown, full: unknown): boolean {
+  if (Array.isArray(shown) && Array.isArray(full)) {
+    let next = 0;
+    for (const entry of full) if (next < shown.length && isPartOf(shown[next], entry)) next += 1;
+    return next === shown.length;
+  }
+  if (!isDict(shown) || !isDict(full)) return shown === full;
+  return Object.entries(shown).every(([key, value]) =>
+    value === undefined || (full[key] !== undefined && isPartOf(value, full[key])));
+}
+
+/** Where an entry stands in the shown list, `null` when it was left out, `undefined` when nothing tells. */
+type Place = number | null | undefined;
+
+/** Lines the entries of `full` up with `shown`: the same list in the same order, some entries left out and others narrowed. */
+function lineUp(full: readonly unknown[], shown: readonly unknown[]): Place[] {
+  if (full.length === shown.length) return full.map((_entry, index) => index);
+  let next = 0;
+  const places = full.map((entry) => (next < shown.length && isPartOf(shown[next], entry) ? next++ : null));
+  if (next === shown.length) return places;
+  const fullAt = placesByIdentity(full);
+  const shownAt = placesByIdentity(shown);
+  return full.map((entry) => {
+    const identity = identityOf(entry);
+    if (identity === undefined || !fullAt.has(identity)) return undefined;
+    return shownAt.get(identity) ?? (shown.some((other) => identityOf(other) === identity) ? undefined : null);
+  });
 }
 
 /** Gives one place its withheld value back: what was sent, what is stored, what the read served of it. */
@@ -265,35 +296,55 @@ function restoreDict(incoming: Dict, stored: Dict, served: Dict, restore: Restor
   return out;
 }
 
+/**
+ * An entry is known by its identity. One that has none, or shares it, is known
+ * by being sent back exactly as served, wherever it stands; ⛔ where that could
+ * be more than one stored entry, nothing is given back, because a value never
+ * goes to an entry it may not belong to.
+ */
 function restoreList(
   incoming: readonly unknown[],
   stored: readonly unknown[],
   served: readonly unknown[],
+  places: readonly Place[],
   restore: Restore = restoreValue,
 ): unknown[] {
-  const storedBy = byIdentity(stored);
-  const servedBy = byIdentity(served);
-  const incomingBy = byIdentity(incoming);
-  const out = incoming.map((entry, index) => {
+  const storedAt = placesByIdentity(stored);
+  const incomingAt = placesByIdentity(incoming);
+
+  /** The stored entry an entry sent as served stands for: the first of two alike is the first of the two stored. */
+  const sentAsServed = (entry: unknown, index: number): number | undefined => {
+    const alike = stored.flatMap((_entry, at) => {
+      const place = places[at];
+      return typeof place === 'number' && same(entry, served[place]) ? [at] : [];
+    });
+    const sent = incoming.flatMap((other, at) => (same(entry, other) ? [at] : []));
+    if (alike.length === sent.length) return alike[sent.indexOf(index)];
+    return sent.length < alike.length && alike.every((at) => same(stored[at], stored[alike[0]!])) ? alike[0] : undefined;
+  };
+
+  const out: Array<{ value: unknown; from: number | undefined }> = incoming.map((entry, index) => {
     const identity = identityOf(entry);
-    if (identity !== undefined && storedBy.has(identity)) {
-      // Two entries sent under one stored identity cannot be told apart.
-      return servedBy.has(identity) && incomingBy.has(identity)
-        ? restore(entry, storedBy.get(identity), servedBy.get(identity))
-        : entry;
-    }
-    // No stored identity to go by: only an entry still standing where it was served.
-    return stored.length === served.length && same(entry, served[index])
-      ? restore(entry, stored[index], served[index])
-      : entry;
+    const named = identity === undefined ? undefined : storedAt.get(identity);
+    const from = named ?? sentAsServed(entry, index);
+    const place = from === undefined ? undefined : places[from];
+    // Two entries sent under one stored identity cannot be told apart.
+    const known = typeof place === 'number' && (named === undefined || incomingAt.has(identity!));
+    return { value: known ? restore(entry, stored[from!], served[place]) : entry, from };
   });
-  for (const [identity, entry] of storedBy) {
-    if (!servedBy.has(identity) && !incoming.some((sent) => identityOf(sent) === identity)
-      && !served.some((shown) => identityOf(shown) === identity)) {
-      out.push(entry);
-    }
-  }
-  return out;
+
+  // An entry left out whole is kept, behind the one it stood behind.
+  stored.forEach((entry, at) => {
+    if (places[at] !== null) return;
+    const identity = identityOf(entry);
+    const named = identity !== undefined && storedAt.has(identity);
+    if (incoming.some((sent) => (named ? identityOf(sent) === identity : same(sent, entry)))) return;
+    let index = out.length;
+    while (index > 0 && !((out[index - 1]!.from ?? Infinity) < at)) index -= 1;
+    if (index === 0) index = out.findIndex(({ from }) => from !== undefined);
+    out.splice(index < 0 ? out.length : index, 0, { value: entry, from: at });
+  });
+  return out.map(({ value }) => value);
 }
 
 function restoreValue(incoming: unknown, stored: unknown, served: unknown): unknown {
@@ -301,9 +352,41 @@ function restoreValue(incoming: unknown, stored: unknown, served: unknown): unkn
   if (same(incoming, served)) return stored;
   if (isDict(incoming) && isDict(stored) && isDict(served)) return restoreDict(incoming, stored, served);
   if (Array.isArray(incoming) && Array.isArray(stored) && Array.isArray(served)) {
-    return restoreList(incoming, stored, served);
+    return restoreList(incoming, stored, served, lineUp(stored, served));
   }
   return incoming;
+}
+
+/**
+ * `stored` as far as it may be given back to this caller: a part their own
+ * answer did not carry, and that they send all the same, holds only what its
+ * masked form shows, so nothing is completed there. A part they do not send is
+ * whole, and is kept.
+ */
+function withinAnswer(stored: unknown, masked: unknown, served: unknown, sent: unknown): unknown {
+  if (sent === undefined || same(masked, served)) return stored;
+  if (served === undefined) return masked;
+  if (isDict(stored) && isDict(masked) && isDict(served) && isDict(sent)) {
+    const out: Dict = {};
+    for (const [key, value] of Object.entries(stored)) {
+      out[key] = masked[key] === undefined ? value : withinAnswer(value, masked[key], served[key], sent[key]);
+    }
+    return out;
+  }
+  if (Array.isArray(stored) && Array.isArray(masked) && Array.isArray(served) && Array.isArray(sent)) {
+    const maskedAt = lineUp(stored, masked);
+    const servedAt = lineUp(masked, served);
+    return stored.map((entry, index) => {
+      const at = maskedAt[index];
+      if (typeof at !== 'number') return entry;
+      const place = servedAt[at];
+      const identity = identityOf(entry);
+      const match = sent.find((other) =>
+        (identity !== undefined && identityOf(other) === identity) || same(other, masked[at]));
+      return withinAnswer(entry, masked[at], typeof place === 'number' ? served[place] : undefined, match);
+    });
+  }
+  return masked;
 }
 
 /** Every list element inside `item` that carries an `id`, by the key of its list and the `id`; one two elements share is left out. */
@@ -454,6 +537,11 @@ function restoreItem(type: string, redactor: MetadataTypeRedactor, retirement: M
  *    ({@link keptWhereWithheld});
  *  - an element moved inside its item is followed by its `id`.
  *
+ * Two limits, both on the side of giving nothing back: an entry with no
+ * identity of its own is followed only while it is sent exactly as served
+ * ({@link restoreList}), and a part this caller was not served is stored as
+ * they send it ({@link withinAnswer}).
+ *
  * Reads three JSON-shaped values and changes none of them. The two lookups
  * come in as parameters, for the reason the module note gives.
  */
@@ -468,7 +556,7 @@ export function restorePackageValues(
   const masked = redactManifest(stored, '', redactorFor).item;
   const sent = restoreDict(incoming, masked, served);
   const out: Dict = { ...sent };
-  for (const [key, value] of Object.entries(stored)) {
+  for (const [key, value] of Object.entries(withinAnswer(stored, masked, served, incoming) as Dict)) {
     if (value === undefined) continue;
     if (masked[key] === undefined) {
       if (sent[key] === undefined) out[key] = value;
@@ -477,11 +565,19 @@ export function restorePackageValues(
     if (sent[key] === undefined) continue;
     const type = collectionType(key);
     const redactor = type === undefined ? undefined : redactorFor(type);
+    const seeds = key === SEED_COLLECTION;
+    // A collection whose type withholds nothing is served as it is stored.
+    if (!seeds && !redactor) continue;
     // Seed records are withheld whatever the seed says, so they need no second look.
-    const restore = key === SEED_COLLECTION || !redactor ? restoreValue : restoreItem(type!, redactor, retirementFor(type!));
-    const [now, had, shown] = [sent[key], value, masked[key]];
-    if (Array.isArray(now) && Array.isArray(had) && Array.isArray(shown)) out[key] = restoreList(now, had, shown, restore);
-    else if (isDict(now) && isDict(had) && isDict(shown)) out[key] = restoreDict(now, had, shown, restore);
+    const restore = seeds ? restoreValue : restoreItem(type!, redactor!, retirementFor(type!));
+    const [now, shown] = [sent[key], masked[key]];
+    if (Array.isArray(now) && Array.isArray(value) && Array.isArray(shown)) {
+      let next = 0;
+      const places = value.map((entry) => (isDict(entry) || (!seeds && typeof entry === 'string') ? next++ : null));
+      out[key] = restoreList(now, value, shown, places, restore);
+    } else if (isDict(now) && isDict(value) && isDict(shown)) {
+      out[key] = restoreDict(now, value, shown, restore);
+    }
   }
   return out;
 }

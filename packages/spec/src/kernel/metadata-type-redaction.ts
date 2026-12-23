@@ -200,7 +200,9 @@ function redactDatasourceItem(item: Record<string, unknown>): MetadataRedactionR
  * `package` is a container of items, so its redactor asks each item's own
  * redactor through this same lookup (`package-manifest-redaction.ts`): what a
  * type withholds at its own door it withholds inside a package too, a redactor
- * a plugin registers included.
+ * a plugin registers included. It reads the collections `PLURAL_TO_SINGULAR`
+ * names; a type collected under another key (`objectExtensions`,
+ * `picklistExtensions`) has no redactor today and would need its row there.
  */
 const BUILTIN_METADATA_TYPE_REDACTORS: Record<string, MetadataTypeRedactor> = {
   datasource: redactDatasourceItem,

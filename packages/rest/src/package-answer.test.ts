@@ -156,6 +156,16 @@ describe('a served package saved over the same version', () => {
         expect(await manifestKeepingWithheld({ ...served, name: 'CRM 2' }, stored, one)).toEqual({ ...stored, name: 'CRM 2' });
     });
 
+    it('completes nothing in a collection whose type the caller may not read', async () => {
+        const stored = manifest();
+        const one = createPackageAnswer(sources(author));
+        const served = await one(stored);
+        expect(served).not.toHaveProperty('datasources');
+        const datasources = [{ name: 'pg', driver: 'postgres', config: { host: 'h' } }];
+        const kept: any = await manifestKeepingWithheld({ ...served, datasources }, stored, one);
+        expect(kept).toEqual({ ...stored, datasources });
+    });
+
     it('is the author\'s own under another version or id', async () => {
         const stored = manifest();
         const one = createPackageAnswer(sources(author));

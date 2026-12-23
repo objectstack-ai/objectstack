@@ -293,3 +293,84 @@ describe('a value given back is withheld again by the next read', () => {
     expect(kept.skills).toEqual([{ name: 's', label: 'S2', instructions: 'I' }]);
   });
 });
+
+/** The rule: what a caller's own answer did not carry is not completed for them, whatever they send there. */
+describe('a part the caller was not served', () => {
+  const stored = {
+    id: 'a', version: '1.0.0',
+    datasources: [{ name: 'pg', driver: 'postgres', config: { host: 'h', password: 'S3' } }],
+    webhooks: [{ name: 'w', url: 'https://x.test', secret: 'S3' }, { name: 'v', url: 'https://y.test', secret: 'S4' }],
+  };
+  const masked = redact(structuredClone(stored)).item as any;
+
+  it.each([
+    ['as its own door would serve it', (entry: any) => entry],
+    ['with an edit', (entry: any) => ({ ...entry, label: 'L' })],
+  ])('is stored as sent when the caller sends it %s', (_how, edit) => {
+    const { datasources, ...served } = structuredClone(masked);
+    served.webhooks.shift();
+    const sent = { ...structuredClone(served), datasources: datasources.map(edit), webhooks: [edit(structuredClone(masked.webhooks[0])), served.webhooks[0]] };
+    const kept = restoreWithheldPackageValues(sent, stored, served) as any;
+    expect(kept.datasources).toEqual(sent.datasources);
+    expect(kept.webhooks[0]).toEqual(sent.webhooks[0]);
+    expect(kept.webhooks[1]).toEqual(stored.webhooks[1]);
+  });
+
+  it('is stored as sent in a map too, and kept whole when nothing is sent there', () => {
+    const { name: _name, ...pg } = stored.datasources[0]!;
+    const body = { id: 'a', version: '1.0.0', datasources: { pg, other: pg } };
+    const served = redact(structuredClone(body)).item as any;
+    delete served.datasources.pg;
+    const sent = structuredClone(served);
+    expect(restoreWithheldPackageValues(structuredClone(sent), body, served)).toEqual(body);
+    sent.datasources.pg = { driver: 'postgres', config: { host: 'h' } };
+    const kept = restoreWithheldPackageValues(sent, body, served) as any;
+    expect(kept.datasources).toEqual({ pg: sent.datasources.pg, other: pg });
+  });
+});
+
+/** The rule: an entry sent back exactly as served keeps what was withheld from it, wherever it stands. */
+describe('a list entry nothing tells from another', () => {
+  const hook = (secret: string, url = 'https://x.test') => ({ url, secret });
+  const list = (...webhooks: unknown[]) => ({ id: 'a', version: '1.0.0', webhooks });
+  const save = (body: Record<string, any>, edit: (webhooks: any[]) => any[]) => {
+    const served = redact(structuredClone(body)).item as any;
+    return (restoreWithheldPackageValues({ ...served, webhooks: edit(structuredClone(served.webhooks)) }, body, served) as any).webhooks;
+  };
+  const [a, b] = [hook('S3'), hook('S4', 'https://y.test')];
+
+  it('keeps its value beside an added, a removed, an edited or a moved entry', () => {
+    expect(save(list(a, b), (w) => [...w, { url: 'n' }])).toEqual([a, b, { url: 'n' }]);
+    expect(save(list(a, b), ([, y]) => [y])).toEqual([b]);
+    expect(save(list(a, b), ([x, y]) => [y, x])).toEqual([b, a]);
+    expect(save(list(a, b), ([x, y]) => [{ ...x, label: 'L' }, y])).toEqual([{ url: 'https://x.test', label: 'L' }, b]);
+  });
+
+  it('keeps its value under a name two entries share', () => {
+    const [x, y] = [{ name: 'w', ...a }, { name: 'w', ...b }];
+    expect(save(list(x, y), (w) => [...w, { name: 'n', url: 'n' }])).toEqual([x, y, { name: 'n', url: 'n' }]);
+  });
+
+  it('gets no value that could be the other one\'s', () => {
+    const twins = list(hook('S3'), hook('S4'));
+    expect(save(twins, (w) => [...w, { url: 'n' }])).toEqual([...twins.webhooks, { url: 'n' }]);
+    expect(save(twins, ([x]) => [x])).toEqual([{ url: 'https://x.test' }]);
+    expect(save(list(a), ([x]) => [x, x])).toEqual([{ url: 'https://x.test' }, { url: 'https://x.test' }]);
+  });
+
+  it('withheld whole, is kept in its place, as in a map', () => {
+    expect(save(list(a, 42, b), (w) => [...w, { url: 'n' }])).toEqual([a, 42, b, { url: 'n' }]);
+    const map = { id: 'a', version: '1.0.0', webhooks: { a, x: 42 } };
+    const served = redact(structuredClone(map)).item as any;
+    expect(restoreWithheldPackageValues({ ...served, webhooks: { ...served.webhooks, n: { url: 'n' } } }, map, served))
+      .toEqual({ ...map, webhooks: { a, x: 42, n: { url: 'n' } } });
+  });
+
+  it('withheld from one caller only, is kept in its place', () => {
+    const body = { id: 'a', version: '1.0.0', views: [{ label: 'X' }, { label: 'Y' }, { label: 'Z' }] };
+    const served = { ...body, views: [{ label: 'X' }, { label: 'Z' }] };
+    const sent = { ...body, views: [{ label: 'X' }, { label: 'Z', type: 'grid' }] };
+    expect((restoreWithheldPackageValues(sent, body, served) as any).views)
+      .toEqual([{ label: 'X' }, { label: 'Y' }, { label: 'Z', type: 'grid' }]);
+  });
+});

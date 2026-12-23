@@ -28,6 +28,7 @@
  * before it reads.
  */
 
+import { metaWriteCapabilityVerdict } from '@objectstack/metadata-core';
 import { getMetadataTypeRedactor, restoreWithheldPackageValues } from '@objectstack/spec/kernel';
 import { PLURAL_TO_SINGULAR } from '@objectstack/spec/shared';
 import type {
@@ -73,9 +74,6 @@ const FURTHER_COLLECTIONS: Readonly<Record<string, string>> = {
     viewItems: 'view',
 };
 
-/** The capability every package write door asks: its holder reads what it may save back whole. */
-const PACKAGE_WRITE_CAPABILITY = 'manage_metadata';
-
 function redactPackage(body: Dict, form: PackageAnswerForm): Dict {
     const redactor = getMetadataTypeRedactor('package');
     if (!redactor) throw new Error('No redactor is registered for the type `package`, so no package is served.');
@@ -100,8 +98,13 @@ function memoizedSources(sources: MetaItemReadGateSources): MetaItemReadGateSour
         resolveCaller: () => (caller ??= (async () => {
             const resolved = await sources.resolveCaller();
             if (!resolved) return resolved;
-            const held = Array.isArray(resolved.systemPermissions) ? resolved.systemPermissions : [];
-            return { ...resolved, mayWriteItem: held.includes(PACKAGE_WRITE_CAPABILITY) };
+            // Whoever may save an item reads what they may save back whole: the save door's own verdict.
+            const { allowed } = metaWriteCapabilityVerdict({
+                isSystem: (resolved as { isSystem?: unknown }).isSystem === true,
+                systemPermissions: resolved.systemPermissions,
+                operation: 'save',
+            });
+            return { ...resolved, mayWriteItem: allowed };
         })()),
         resolveSecurityService: () => (security ??= sources.resolveSecurityService()),
         listMetaItems: (type) => {
@@ -208,7 +211,8 @@ export function packageAnswerOf(
  * The manifest to store when a package answer comes back as a write over the
  * SAME version: `incoming`, keeping the stored value wherever the answer this
  * caller is given withholds one and the author left it as served
- * (`restoreWithheldPackageValues`, `@objectstack/spec/kernel`). With nothing
+ * (`restoreWithheldPackageValues`, `@objectstack/spec/kernel`). Nothing is
+ * completed inside a part that answer did not carry. With nothing
  * stored under that id and version the incoming manifest is the author's own.
  */
 export async function manifestKeepingWithheld<T extends object>(
