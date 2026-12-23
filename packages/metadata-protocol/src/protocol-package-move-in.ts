@@ -528,6 +528,8 @@ export class ProtocolPackageMoveInFacet {
                     state,
                     packageId: null,
                     dropStorage: false,
+                    // The save below puts the same definition back.
+                    heldNameExemption: 'move-in',
                     parentVersion,
                     ...(item.bundleMember ? { member: item.bundleMember } : {}),
                     ...(request.actor ? { actor: request.actor } : {}),
@@ -719,6 +721,8 @@ export class ProtocolPackageMoveInFacet {
             try {
                 await host.facade.deleteMetaItem({
                     type: item.type, name: item.name, state, packageId: target, dropStorage: false,
+                    // The put below stores the same definition again.
+                    heldNameExemption: 'move-in',
                     ...(item.bundleMember ? { member: item.bundleMember } : {}),
                     ...(actor ? { actor } : {}),
                 });

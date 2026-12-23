@@ -216,7 +216,7 @@ export const NavMenuRenderer: React.FC<NavMenuRendererProps> = ({
     return matchAppBySegment(list, appName ?? currentAppName ?? null);
   }, [apps, appName, currentAppName]);
 
-  const evalVis = useNavVisibility(activeApp);
+  const { evaluate: evalVis, entryData } = useNavVisibility(activeApp);
 
   // The runtime-capability gate for `requiresObject` entries. objectui#12980 —
   // it reads the objects the app's entries require, never the whole registry:
@@ -312,8 +312,8 @@ export const NavMenuRenderer: React.FC<NavMenuRendererProps> = ({
   const basePath = activeApp ? `/apps/${appAddressSegment(apps, activeApp)}` : '';
 
   const templateContext: NavTemplateContext = useMemo(
-    () => ({ currentUserId: user?.id ?? null, currentOrgId: activeOrganization?.id ?? null }),
-    [user?.id, activeOrganization?.id],
+    () => ({ currentUserId: user?.id ?? null, currentOrgId: activeOrganization?.id ?? null, entryData }),
+    [user?.id, activeOrganization?.id, entryData],
   );
 
   const activeId = useMemo(
