@@ -513,8 +513,7 @@ describe('extractHookBody', () => {
   // Same family as `sudo()` above, one layer over. The host `ObjectRepository`
   // aliases `create(data)` to `insert(data)` and the spec contract
   // `IScopedObjectRepository` declares `insert` only, while the VM installs
-  // `insert / update / updateById / delete / updateMany / deleteMany / upsert` and no
-  // `create` leaf — so a lowered body's `.create()` TypeErrors on its first
+  // no `create` leaf — so a lowered body's `.create()` TypeErrors on its first
   // run and, under a hook's default `onError: 'abort'`, aborts the triggering
   // write. What made it worse than an omission: the extractor ledger in
   // `@objectstack/lint` ADVERTISED `.create({…})` as legal syntax, so the one
@@ -530,7 +529,7 @@ describe('extractHookBody', () => {
 
   // The reason has to name the spelling the sandbox HAS — a refusal that only
   // says "no" leaves the author where the blind `TypeError` left them.
-  it('names `.insert()` as the remedy, and the leaves the VM installs (#16249)', () => {
+  it('names `.insert()` as the remedy, and the leaves a body writes with (#16249)', () => {
     const fn = async (ctx: any) => {
       await ctx.api.object('crm_account').create({ name: ctx.input.name });
     };
@@ -541,7 +540,9 @@ describe('extractHookBody', () => {
       message = (err as Error).message;
     }
     expect(message).toMatch(/`\.insert\(\{ \.\.\. \}\)`/);
-    expect(message).toMatch(/`insert` \/ `update` \/ `updateById` \/ `delete` \/ `updateMany` \/ `deleteMany` \/ `upsert`/);
+    expect(message).toMatch(/`insert` \/ `update` \/ `updateById` \/ `delete`/);
+    // Installed names no body can run are not offered as a way to write.
+    expect(message).not.toMatch(/updateMany|deleteMany|upsert/);
     expect(message).toMatch(/no `create` leaf/);
     // The carve-out is stated in the refusal itself, so an author who hits it
     // over an `Object.create()` false positive is told it is not the subject.

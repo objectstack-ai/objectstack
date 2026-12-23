@@ -76,6 +76,14 @@ const THEME_CHART_PALETTE: string[] = [
   'hsl(var(--chart-10))',
 ];
 
+/**
+ * recharts sorts a legend by its text unless told not to, so a priority donut
+ * drew Low, Medium, High, Urgent and listed High, Low, Medium, Urgent
+ * (objectstack#42846). `null` keeps the order the slices and series are drawn
+ * in, which is the declared option order wherever the field declares one.
+ */
+const LEGEND_IN_DRAWN_ORDER = null;
+
 // Simple color map for Tailwind names (Mock - ideal would be computed styles)
 const TW_COLORS: Record<string, string> = {
   slate: '#64748b',
@@ -3127,6 +3135,7 @@ function AdvancedChartImplInner({
             <ChartLegend
               verticalAlign="bottom"
               wrapperStyle={{ fontSize: isMobile ? '11px' : '12px', paddingTop: '8px' }}
+              itemSorter={LEGEND_IN_DRAWN_ORDER}
               content={<ChartLegendContent nameKey={xAxisKey} className="flex-wrap" />}
             />
           ) : null}
@@ -3505,6 +3514,7 @@ function AdvancedChartImplInner({
           <PolarRadiusAxis tick={AXIS_TICK_STYLE} />
           <ChartTooltip content={<ChartTooltipContent labelOf={categoryLabelOf} />} />
           <ChartLegend
+            itemSorter={LEGEND_IN_DRAWN_ORDER}
             content={<ChartLegendContent />}
             {...(isMobile && { verticalAlign: "bottom", wrapperStyle: { fontSize: '11px', paddingTop: '8px' } })}
           />
@@ -3742,6 +3752,7 @@ function AdvancedChartImplInner({
           {tooltipsEnabled ? <ChartTooltip content={<ChartTooltipContent labelOf={categoryLabelOf} />} /> : null}
           {legendVisible ? (
             <ChartLegend
+              itemSorter={LEGEND_IN_DRAWN_ORDER}
               content={<ChartLegendContent />}
               {...(isMobile && { verticalAlign: "bottom", wrapperStyle: { fontSize: '11px', paddingTop: '8px' } })}
             />
@@ -3969,6 +3980,7 @@ function AdvancedChartImplInner({
         {tooltipsEnabled ? <ChartTooltip content={<ChartTooltipContent labelOf={categoryLabelOf} />} /> : null}
         {legendVisible ? (
           <ChartLegend
+            itemSorter={LEGEND_IN_DRAWN_ORDER}
             content={<ChartLegendContent swatches={legendSwatches} />}
             {...(isMobile && { verticalAlign: "bottom", wrapperStyle: { fontSize: '11px', paddingTop: '8px' } })}
           />

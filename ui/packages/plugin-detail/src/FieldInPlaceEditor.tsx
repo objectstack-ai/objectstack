@@ -189,6 +189,9 @@ const FieldInPlaceSession: React.FC<FieldInPlaceEditorProps> = ({
   const multiLine = !!type && MULTI_LINE_TYPES.has(type);
   const longContent = isLongContentType(type);
   const reason = session?.fieldErrors?.[name] ?? session?.error ?? undefined;
+  // The reason while it says "not submitted, the environment is starting"
+  // (objectstack#43218): a warning, not a failure.
+  const [notExecutedNotice, setNotExecutedNotice] = React.useState<string | null>(null);
   // The long-content panel's own state: its face, its discard question, and
   // whether the editing moved to the fullscreen dialog.
   const [mode, setMode] = React.useState<LongContentMode>('write');
@@ -214,6 +217,7 @@ const FieldInPlaceSession: React.FC<FieldInPlaceEditorProps> = ({
       recordId={writer.recordId}
       data={record}
       refresh={writer.refresh}
+      onNotExecuted={setNotExecutedNotice}
     />
   );
 
@@ -354,7 +358,10 @@ const FieldInPlaceSession: React.FC<FieldInPlaceEditorProps> = ({
       >
         {editor}
         {reason && (
-          <p role="alert" data-inline-field-hint={name} className="px-2 py-1 text-xs text-destructive">
+          <p role="alert" data-inline-field-hint={name} className={cn(
+              'px-2 py-1 text-xs',
+              reason === notExecutedNotice ? 'bg-warning-subtle text-warning-subtle-foreground' : 'text-destructive',
+            )}>
             {reason}
           </p>
         )}

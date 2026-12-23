@@ -126,4 +126,14 @@ describe('modalActionPackageId — which package a modal action belongs to (obje
     const twin = { ...LEAD, name: 'store_lead', _packageId: STORE };
     expect(modalActionPackageId({ name: 'print_lead', target: 'document' }, { objects: [LEAD, twin], hostPackageId: DESK })).toBeUndefined();
   });
+
+  it('answers the page\'s package when it is one of the two (objectstack#43695)', () => {
+    const twin = { ...LEAD, name: 'store_lead', _packageId: STORE };
+    for (const objects of [[LEAD, twin], [twin, LEAD]]) {
+      for (const hostPackageId of [SALES, STORE]) {
+        expect(modalActionPackageId({ name: 'print_lead', target: 'document' }, { objects, hostPackageId })).toBe(hostPackageId);
+      }
+      expect(modalActionPackageId({ name: 'print_lead', target: 'document' }, { objects })).toBeUndefined();
+    }
+  });
 });

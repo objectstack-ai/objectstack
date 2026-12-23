@@ -195,11 +195,11 @@ const OP_COPY: Record<SingleOp, PositionsCopyKey> = {
 };
 
 const SCOPE_COPY: Record<RecordScope, PositionsCopyKey> = {
-  own: 'what.scope.own',
-  own_and_reports: 'what.scope.own_and_reports',
-  unit: 'what.scope.unit',
-  unit_and_below: 'what.scope.unit_and_below',
-  org: 'what.scope.org',
+  own: 'scope.own',
+  own_and_reports: 'scope.own_and_reports',
+  unit: 'scope.unit',
+  unit_and_below: 'scope.unit_and_below',
+  org: 'scope.org',
 };
 
 export interface AddSinglePermissionDialogProps {
