@@ -2492,6 +2492,17 @@ const es = {
         sms: "Invitación por SMS",
         temporary: "Contraseña de un solo uso",
       },
+      notSavedTitle: "Importado, pero parte de la fila no se guardó",
+      notSaved: {
+        fields: "Campos",
+        positions: "Puestos",
+        manager: "Responsable",
+        notAllowed: "no puede modificarlo",
+        duplicate: "el valor ya está en uso",
+        notFound: "no encontrado",
+        unreadable: "no se pudo leer la celda",
+      },
+      ignoredTitle: "Columnas que la importación no guardó y cuántas filas tenían un valor",
     },
     ai: {
       pendingDrafts: {
@@ -5140,6 +5151,7 @@ const es = {
       dataset: 'Conjunto de datos',
       metrics: 'Métricas',
       noAddedFilter: 'Sin filtro añadido a la definición del conjunto de datos',
+      nonMetricReading: 'No es una métrica definida',
     },
     recordCitations: {
       title: 'Citado de registros',
