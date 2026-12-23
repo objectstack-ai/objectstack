@@ -289,6 +289,7 @@ describe('an item from the registry is judged by the same rules as at build', ()
 describe('an endpoint that needs no sign-in', () => {
   const open = endpoint('gamma_open', 'gamma/open', { authRequired: false, rateLimit: ARMED });
 
+<<<<<<< HEAD
   it('of an installed app: served while it is installed, like the app\'s others', async () => {
     registry.install('gamma', 'marketplace', { apis: [open, endpoint('gamma_items', 'gamma/items')] });
     expect((await get('gamma/open'))?.authRequired).toBe(false);
@@ -309,6 +310,20 @@ describe('an endpoint that needs no sign-in', () => {
     registry.install('addon', 'marketplace', { namespace: 'gamma', apis: [{ ...open, name: 'aaa' }] });
     registry.install('gamma', 'code', { apis: [endpoint('zzz', 'gamma/open')] });
     expect(await get('gamma/open')).toMatchObject({ name: 'zzz', authRequired: true });
+=======
+  it('of an installed app: not served, named once with its package, the rest served', async () => {
+    registry.install('gamma', 'marketplace', { apis: [open, endpoint('gamma_items', 'gamma/items')] });
+    expect(await get('gamma/open')).toBeUndefined();
+    expect((await get('gamma/items'))?.name).toBe('gamma_items');
+    expect(lines('gamma_open', '\'gamma\'', 'needs no sign-in')).toHaveLength(1);
+    expect(error).toHaveBeenCalledTimes(1);
+  });
+
+  it('of an installed app: it takes no route from the one that is served', async () => {
+    registry.install('gamma', 'marketplace', { apis: [{ ...open, name: 'aaa' }] });
+    registry.install('gamma2', 'marketplace', { namespace: 'gamma', apis: [endpoint('zzz', 'gamma/open')] });
+    expect((await get('gamma/open'))?.name).toBe('zzz');
+>>>>>>> refs/tmp/main415b
   });
 
   it('of what the server booted with: served, held by either half', async () => {
