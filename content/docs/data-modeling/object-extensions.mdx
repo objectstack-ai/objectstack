@@ -574,7 +574,7 @@ package is fixed:
 
 | What the server finds | What it does |
 |:---|:---|
-| The field has no column in the database yet | The field is not loaded, and neither are the rules, indexes and placements that read it. Where a `beforeInsert` hook runs for the object, the field is loaded without the setting, because the hook may write it |
+| The field has no column in the database yet | The field is not loaded, and neither are the rules, indexes and placements that read it. Where a `beforeInsert` hook runs for the object, the field is loaded without the setting, because the hook may write it, and it stays when the hook is gone |
 | The field has a column | The field, its data and its pages stay. Only the setting is ignored: `required`, `requiredWhen`, `storage.notNull` or the default. A `unique` field with a fixed default loses the default, or loses `unique` if it is also `storage.notNull` |
 | A unique index over the object's own fields, or a validation rule that refuses every new row | Only the index or the rule is ignored |
 | A validation rule that refuses the row the server tries, and reads something that differs between new rows: one of the object's own fields, a record a field points to, the signed-in user, the time, or an added field while a `beforeInsert` hook of any package runs for the object | The rule is kept, with a warning, because it may be there to decide who can sign up. If nobody can, change the rule |

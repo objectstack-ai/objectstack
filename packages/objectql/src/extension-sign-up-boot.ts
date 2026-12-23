@@ -147,7 +147,7 @@ interface Entry {
   tried: Tried[];
   /** The object's own fields declared again, which are ignored only if trying shows that they stop sign-ups. */
   redeclared: Map<string, Finding>;
-  /** Fields not loaded: their column was absent when the entry was first judged. */
+  /** Fields not loaded: they have no column. */
   notLoaded: Set<string>;
   /** Whether a schema sync has seen this entry: after it, an absent column says nothing. */
   synced: boolean;
@@ -316,6 +316,7 @@ export class ExtensionSignUpBoot {
       await this.decideLoading(object, entries, options.beforeSchemaSync);
       for (const entry of entries) this.serve(entry);
       await this.tryRow(object, entries, options.beforeSchemaSync);
+      this.noteLoaded(entries);
       if (options.beforeSchemaSync) for (const entry of entries) entry.synced = true;
     }
     const changed: Array<{ object: string; packageId: string | undefined }> = [];
@@ -346,6 +347,7 @@ export class ExtensionSignUpBoot {
         }
       }
       this.dropReaders(object, entries);
+      this.noteLoaded(entries);
       for (const entry of entries) this.serve(entry);
     }
   }
@@ -609,6 +611,13 @@ export class ExtensionSignUpBoot {
       }
     }
     this.dropReaders(object, entries);
+  }
+
+  /** A field that is served gets its column, and may get values: from then on it stays, whatever is refused later. */
+  private noteLoaded(entries: readonly Entry[]): void {
+    for (const entry of entries) {
+      for (const field of entry.notLoaded) if (!entry.drops.has(keyOf({ kind: 'field', field }))) entry.notLoaded.delete(field);
+    }
   }
 
   /** Leave out each field that is not loaded while it is still refused, and what reads it in any package's extension. */

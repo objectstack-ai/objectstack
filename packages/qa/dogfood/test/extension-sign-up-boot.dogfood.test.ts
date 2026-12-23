@@ -372,7 +372,7 @@ describe('a hook that fills the field (#42788)', () => {
     ['storage.notNull, of another package', user({ storage: { notNull: true } }), 'com.other'],
     ['unique with a constant default, of its own package', user({ unique: true, defaultValue: 'x' }), APP],
     ['a default longer than its maxLength, of its own package', user({ maxLength: 8, defaultValue: 'far too long' }), APP],
-  ])('the setting is ignored, and the field is there for the hook to write: %s', async (_what, extensions, packageId) => {
+  ])('the setting is ignored, and the field is there for the hook to write, and stays: %s', async (_what, extensions, packageId) => {
     let n = 0;
     const onStart: ServerOptions['onStart'] = (ql) => {
       ql.registerHook('beforeInsert', async (h: any) => { h.input.data.acme_code = `hook-${n++}`; }, { object: 'sys_user', packageId });
@@ -380,7 +380,13 @@ describe('a hook that fills the field (#42788)', () => {
     await on({ packages: { [APP]: extensions }, onStart }, async (server) => {
       expect(about(server.errors)).toHaveLength(1);
       await everyWayIn(server);
-      expect((await server.ql.findOne('sys_user', { where: { email: 'second@example.com' }, ...SYSTEM }))?.acme_code).toMatch(/^hook-/);
+      const written = async () => (await server.ql.findOne('sys_user', { where: { email: 'second@example.com' }, ...SYSTEM }))?.acme_code;
+      expect(await written()).toMatch(/^hook-/);
+      // The field has values now, so it stays when the hook goes.
+      server.ql.unregisterHooksByPackage(packageId);
+      await server.install({ 'com.acme.other': [{ extend: 'sys_user', fields: { acme_team: { type: 'text', label: 'Team' } } }] });
+      expect(await written()).toMatch(/^hook-/);
+      expect(await server.signUp('third')).toBe(200);
     });
   }, 60_000);
 });

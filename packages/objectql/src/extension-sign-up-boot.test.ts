@@ -339,6 +339,24 @@ describe('ExtensionSignUpBoot (#42788)', () => {
     expect(errors[0]!.includes('if it fills the field, people can sign up')).toBe(packageId !== APP);
   });
 
+  it.each<[string, Record<string, unknown>, string]>([
+    ['another package\'s', { required: true }, 'com.acme.gate'],
+    ['its own', { required: true }, APP],
+    ['its own, on a unique field', { unique: true, defaultValue: 'x' }, APP],
+  ])('keeps a field it loaded for a hook when that hook is gone: %s', async (_what, body, packageId) => {
+    const { ql, judge, errors, served, extend } = boot(code(body), { columns: ['id'] });
+    await judge.settle({ beforeSchemaSync: true });
+    ql.registerHook('beforeInsert', async () => {}, { object: 'sys_user', packageId });
+    await judge.settle({ beforeSchemaSync: false });
+    ql.unregisterHooksByPackage(packageId);
+    extend({ fields: { acme_team: { type: 'text', label: 'Team' } } }, 'com.acme.other');
+    judge.judgeLate();
+    judge.report();
+    expect(served().fields.acme_code).toBeDefined();
+    expect(served().fields.acme_code.required).toBeUndefined();
+    expect(errors.at(-1)).toContain('The field and its stored data are kept.');
+  });
+
   it('keeps `unique` on a NOT NULL field with a fixed default where a hook may fill it', async () => {
     const field = { unique: true, defaultValue: 'x', storage: { notNull: true } };
     const plain = boot(code(field));
