@@ -139,9 +139,9 @@ const COMMENT = 'POST /issues/1/comments';
 export const WRITER_BATTERIES = Object.freeze({
   'the route: the service only while it says it is writing, the relay for everything else': 10,
   'one stroke, from the seat to the answer': 8,
-  'never twice, and never after "never started"': 22,
+  'never twice, and never after "never started"': 23,
   'what the service refuses': 9,
-  'the pace: one for the whole App': 13,
+  'the pace: one for the whole App': 14,
   'the status: said while it writes, and silent by itself': 6,
   'the drain, and a service that only records': 9,
 });
@@ -274,6 +274,10 @@ export function writerBatteries(paceFile) {
     refuseAnswer = false;
     await late.pass(60_000);
     t('an answer GitHub does not take is given again, the write is not', [held, late.github.check('fw-late').conclusion, late.github.count(COMMENT)], ['in_progress', 'success', 1]);
+    const owed = await live({ on: (call, body) => (call.startsWith('PATCH /check-runs/') && body.output?.title === 'written' ? answerWith(401, {}) : undefined) });
+    await owed.write('fw-owed');
+    await owed.pass(24 * 3_600_000);
+    t('an answer GitHub never takes is let go after some hours, and the service sleeps', [owed.rows()[0].state, owed.alarmAt()], ['closed', null]);
     const next = await live({ on: (call, body) => (call.startsWith('PATCH /check-runs/') && body.output?.title === 'written' ? answerWith(502, {}) : undefined) });
     await next.write('fw-a');
     await next.write('fw-b');
@@ -454,6 +458,11 @@ export function writerBatteries(paceFile) {
     await answering.write('fw-answer');
     await answering.pass(59_000);
     t('…and those of an answer', answers, 1);
+    const crowd = await live({ on: (call, body) => (body?.external_id === 'fw-crowd-0' ? answerWith(429, {}, { 'retry-after': '300' }) : undefined) });
+    const made = crowd.github.count('POST /check-runs');
+    for (let i = 0; i < 5; i += 1) await crowd.write(`fw-crowd-${i}`);
+    await crowd.pass(290_000);
+    t('strokes that grow too old during a back-off make no call each', crowd.github.count('POST /check-runs') - made, 1);
     const mixed = await live();
     await mixed.write('fw-mixed', [label, comment('x')]);
     await mixed.pass(5000);

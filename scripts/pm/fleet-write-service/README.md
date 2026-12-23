@@ -47,13 +47,13 @@ After the maintainer's approval, in this order:
 1. The App has the permission **Checks: Read and write**.
 2. On the App's page, generate a second private key, for this service alone. ⛔ Not the relay's key: this one must be deletable without stopping the relay.
 3. In Cloudflare, on the Worker's settings page, add it as the secret `OS_FLEET_PRIVATE_KEY`. It does not go through this repository, and a deploy keeps it.
-4. Deploy with `FLEET_WRITE_SERVICE_MODE=write` and `OS_FLEET_APP_ID`.
+4. In the environment `fleet-write-service`, set the variable `FLEET_WRITE_SERVICE_MODE` to `write`, then run the workflow "Fleet-write service" by hand with the task `deploy`.
 
 ### Turn writing off
 
 Any one of these is enough. Seats take the relay again by themselves within 5 minutes; a stroke sent to the service until then reads NEVER STARTED, and a resend is safe. For one seat at once: `OS_FLEET_ROUTE=relay`.
 
-- Deploy with the mode `record`. What the service still holds is closed with zero writes.
+- Set `FLEET_WRITE_SERVICE_MODE` to `record`, or delete it, and run the same workflow. What the service still holds is closed with zero writes.
 - Delete the service's own key on the App's page. This one takes up to 10 minutes: a token already issued is used for 4 more.
 - Untick **Active** on the App's webhook. This one takes up to 20 minutes instead of 5.
 
@@ -63,13 +63,15 @@ Any one of these is enough. Seats take the relay again by themselves within 5 mi
 
 ⛔ No value goes into chat, a card, a pull request or a log. The person who holds it types it where the table says.
 
-The three live in the environment `fleet-write-service` of this repository: Settings, Environments, New environment. **Before typing a value, set "Deployment branches and tags" to selected branches and add `main`**, so that no other branch's workflow can read them.
+The first four live in the environment `fleet-write-service` of this repository: Settings, Environments, New environment. **Before typing a value, set "Deployment branches and tags" to selected branches and add `main`**, so that no other branch's workflow can read them.
 
 | Name | Kind | What it can do | Also goes |
 |---|---|---|---|
 | `CLOUDFLARE_API_TOKEN` | secret | deploys the Worker and reads and writes its table: template "Edit Cloudflare Workers" plus D1 Edit, for one account | nowhere |
 | `CLOUDFLARE_ACCOUNT_ID` | variable | names the account; not a secret | nowhere |
 | `OS_FLEET_WEBHOOK_SECRET` | secret | lets the service check that GitHub sent a delivery; it can write nothing. A long random string | the App's "Webhook secret" field, the same value |
+| `FLEET_WRITE_SERVICE_MODE` | variable | `write` lets the service write; absent or `record`, it only records. ⛔ `write` needs the maintainer's approval | nowhere |
+| `OS_FLEET_APP_ID` | variable of the organization, already there for the relay | names the App; not a secret | nowhere |
 
 ## Deploy
 

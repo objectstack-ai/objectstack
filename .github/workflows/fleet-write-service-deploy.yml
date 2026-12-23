@@ -1,10 +1,11 @@
 name: Fleet-write service
 
 # Deploys `scripts/pm/fleet-write-service/` to Cloudflare, and compares its
-# records with the relay's runs. The service only RECORDS the fleet's write
-# requests; `fleet-write.yml` still does every write. Its README.md says what it
-# keeps, what each setting can do and how to turn it off. The work is
-# `cloudflare.mjs`; this file gives it a checkout and the settings.
+# records with the relay's runs. The service RECORDS the fleet's write requests
+# and `fleet-write.yml` does every write, until the variable
+# `FLEET_WRITE_SERVICE_MODE` says `write`. Its README.md says what it keeps, what
+# each setting can do and how to turn it off. The work is `cloudflare.mjs`; this
+# file gives it a checkout and the settings.
 #
 # ## The settings, and why only `main` can reach them
 #
@@ -13,6 +14,12 @@ name: Fleet-write service
 # (`CLOUDFLARE_ACCOUNT_ID`). Its deployment branches must be limited to `main`:
 # that rule, not this file, is what keeps a branch's own copy of a workflow away
 # from the token. ⛔ No `pull_request` trigger, here or later.
+#
+# Two more variables decide whether the service writes. ⛔ Setting the first is the
+# maintainer's decision (#43325): `FLEET_WRITE_SERVICE_MODE` in the environment
+# (`record`, also when it is absent, or `write`), and the organization's
+# `OS_FLEET_APP_ID`. The App key does not pass through here: a person types it in
+# Cloudflare.
 #
 # A missing setting is a RED run that names it, never a skip: a service that
 # quietly stops being deployed answers with old rules.
@@ -78,6 +85,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment: fleet-write-service
+    permissions:
+      contents: read
+      checks: read # whether the live service is writing, so that it is asked to finish first
     steps:
       - name: Refuse any ref but main
         if: github.ref != 'refs/heads/main'
@@ -96,6 +106,9 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           OS_FLEET_WEBHOOK_SECRET: ${{ secrets.OS_FLEET_WEBHOOK_SECRET }}
+          FLEET_WRITE_SERVICE_MODE: ${{ vars.FLEET_WRITE_SERVICE_MODE }}
+          OS_FLEET_APP_ID: ${{ vars.OS_FLEET_APP_ID }}
+          GH_TOKEN: ${{ github.token }}
           WRANGLER_SEND_METRICS: 'false'
         run: node scripts/pm/fleet-write-service/cloudflare.mjs deploy
 

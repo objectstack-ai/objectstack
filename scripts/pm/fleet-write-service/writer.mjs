@@ -57,6 +57,8 @@ export const ROOM_AGAIN = 20;
 /** Under the runtime's 15 minutes for one alarm; the rest is taken up by the next one. */
 const WORK_MS = 10 * 60_000;
 const RETRY_MS = 5_000;
+/** An answer GitHub has not taken for this long is let go: the seat stopped reading hours ago. */
+const OWED_MAX_MS = 6 * 60 * 60_000;
 const SUMMARY_MAX = 60_000;
 
 const TABLES = [
@@ -265,9 +267,14 @@ export class FleetWriter {
     for (const row of this.sql("SELECT * FROM requests WHERE state = 'finished' AND due_at <= ? ORDER BY due_at LIMIT 20", this.now())) {
       const answer = { status: 'completed', conclusion: row.conclusion, completed_at: new Date(this.now()).toISOString(), output: { title: row.title, summary: row.summary } };
       // A seat that has given up reads nothing any more.
-      const givenUp = row.check_id === null && this.now() - row.received_at > neverStartedAfterMs(SERVICE_LIMIT_MS);
+      const givenUp = this.now() - row.received_at > (row.check_id === null ? neverStartedAfterMs(SERVICE_LIMIT_MS) : OWED_MAX_MS);
+      // No new check run while a back-off is in force; one that exists is still completed once.
+      if (!givenUp && row.check_id === null && this.pace.stoppedUntil() > this.now()) {
+        this.sql('UPDATE requests SET due_at = ? WHERE request_id = ?', this.pace.stoppedUntil(), row.request_id);
+        continue;
+      }
       try {
-        if (row.check_id !== null) await this.github.updateCheck(row.check_id, answer);
+        if (!givenUp && row.check_id !== null) await this.github.updateCheck(row.check_id, answer);
         else if (!givenUp) await this.makeCheck(row, answer);
         this.sql("UPDATE requests SET state = 'closed', summary = NULL WHERE request_id = ?", row.request_id);
       } catch {
