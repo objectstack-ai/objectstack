@@ -12,6 +12,7 @@ import {
 import { OWNERSHIP_QUEUE_SOURCE_SLOT, describeMissingOwnershipQueueService } from './assignment-rules.js';
 import { SUMMARY_RECOMPUTE_WRITE } from './engine-summaries-and-expansion.js';
 import { OWNERSHIP_QUEUE_SERVICE } from '@objectstack/spec/contracts';
+import { ExtensionSignUpBoot } from './extension-sign-up-boot.js';
 import { assembleMetadataProtocol, isServedOverrideRowOf } from '@objectstack/metadata-protocol';
 import { installedManifestsOf, isTenantAuthored, readLegacyOrganizationRows } from '@objectstack/metadata-core';
 import type { MetadataAuthoringChannel } from '@objectstack/metadata-protocol';
@@ -660,6 +661,11 @@ export class ObjectQLPlugin implements Plugin {
    */
   private bridgeLateManifests = false;
 
+  /** [#42788] The boot's judge of extensions that would stop people from signing up. Set by `start()`. */
+  private extensionSignUp?: ExtensionSignUpBoot;
+  /** Whether this boot's findings are logged; from then on a late registration logs its own. */
+  private extensionSignUpReported = false;
+
   /**
    * [#24182] For each package the late bridge bridged as an EXTENDER, the
    * names of the objects whose copy it rewrote: copies stamped with another
@@ -1221,6 +1227,9 @@ export class ObjectQLPlugin implements Plugin {
           if (residualOwner !== undefined) arrived.add(residualOwner);
           this.reportBoundActionCollisions(ctx, ql.registry[FIND_BOUND_ACTION_COLLISIONS](arrived));
         }
+        // [#42788] An artifact that arrives after start() is judged here, before
+        // the bridge copies its objects and its door syncs their schema.
+        if (this.bridgeLateManifests) this.judgeLateExtensions(ctx);
         // Manifests registered AFTER start() (marketplace install / ledger
         // rehydrate arrive on `kernel:ready` or an HTTP request) land in the
         // SchemaRegistry only — the one-shot startup bridge already ran — so
@@ -1502,6 +1511,10 @@ export class ObjectQLPlugin implements Plugin {
     // would tell a brand-new deployment its gates are open moments after they
     // were closed.
     ctx.hook('kernel:bootstrapped', async () => {
+        // [#42788] First, so every reader below sees the final objects: the
+        // hooks registered in code are bound by now, so a field one of them
+        // fills gets its settings back, and the findings of this boot are logged.
+        await this.settleExtensionSignUp(ctx, { beforeSchemaSync: false });
         // [#30803] Seal the bare-name holders (`bare-name-one-holder.ts`): every
         // package of this boot has registered by now — the AppPlugin bodies in
         // `init()` and their functions in `start()`, the install-local rehydrate
@@ -1597,6 +1610,8 @@ export class ObjectQLPlugin implements Plugin {
         // [ADR-0144 D2 and D6, amended] Both steps are ONE registration run,
         // judged once at its end. See {@link registerReloadedArtifact}.
         this.registerReloadedArtifact(ctx, payload);
+        // [#42788] A reloaded extension is served as its package wrote it until judged again.
+        this.judgeLateExtensions(ctx);
         if (this.skipSchemaSync) {
             // DDL is managed out-of-band here, but the objects this reload just
             // ingested still have to be TOLD to the driver, or every JSON /
@@ -1786,6 +1801,11 @@ export class ObjectQLPlugin implements Plugin {
     // {@link acquireBootSchemaMigrationLock}.
     const migrationLock = await this.acquireBootSchemaMigrationLock(ctx);
     try {
+      // [#42788] Before any table is created: an extension setting that would
+      // stop people from signing up is left out of what the sync below reads.
+      // See {@link ExtensionSignUpBoot}.
+      if (this.ql) this.extensionSignUp = new ExtensionSignUpBoot(this.ql, ctx.logger);
+      await this.settleExtensionSignUp(ctx, { beforeSchemaSync: true });
       await this.installRegisteredSchemas(ctx);
 
       // Phase 2: Hydrate SchemaRegistry from sys_metadata (loads custom/template objects).
@@ -1813,6 +1833,9 @@ export class ObjectQLPlugin implements Plugin {
       // boot here, before any other plugin starts. See
       // {@link refuseEnvironmentHeldSecurityCatalogNames}.
       this.refuseEnvironmentHeldSecurityCatalogNames();
+
+      // [#42788] …and the extensions the hydration above just registered.
+      await this.settleExtensionSignUp(ctx, { beforeSchemaSync: true });
 
       // Phase 3: Sync any new schemas that were just hydrated from the DB
       // (e.g. CRM objects seeded via template — they must have tables before use).
@@ -2225,6 +2248,48 @@ export class ObjectQLPlugin implements Plugin {
       this.metadataUnsubscribes.push(() => unsub.unsubscribe());
     }
     ctx.logger.info('[ObjectQLPlugin] subscribed to object metadata events (ADR-0008 PR-7)');
+  }
+
+  /** [#42788] Judge the extensions registered after `start()`, and log what the end of the boot no longer will. */
+  private judgeLateExtensions(ctx: PluginContext): void {
+    try {
+      this.extensionSignUp?.judgeLate();
+      if (this.extensionSignUpReported) this.extensionSignUp?.report();
+    } catch (e: any) {
+      this.reportUnjudgedExtensions(ctx, e);
+    }
+  }
+
+  /**
+   * [#42788] Judge the extensions of the sign-in library's objects, before a
+   * schema sync or, last, at the end of the boot with every hook bound. The last
+   * judgement also brings the columns and the metadata-service copy of what it
+   * changed to what is served now, and logs the findings. A fault in here is
+   * logged and never stops the boot: the server always starts.
+   */
+  private async settleExtensionSignUp(ctx: PluginContext, options: { beforeSchemaSync: boolean }): Promise<void> {
+    if (!this.ql || !this.extensionSignUp) return;
+    try {
+      const changed = await this.extensionSignUp.settle(options);
+      if (options.beforeSchemaSync) return;
+      if (!this.skipSchemaSync) {
+        for (const object of new Set(changed.map((c) => c.object))) await this.ql.syncObjectSchema(object);
+      }
+      if (changed.length > 0) {
+        await this.bridgeArtifactObjectsToMetadataService(ctx, [...new Set(changed.flatMap((c) => c.packageId ?? []))].map((id) => ({ id })));
+      }
+      this.extensionSignUp.report();
+      this.extensionSignUpReported = true;
+    } catch (e: any) {
+      this.reportUnjudgedExtensions(ctx, e);
+    }
+  }
+
+  private reportUnjudgedExtensions(ctx: PluginContext, e: unknown): void {
+    ctx.logger.error(
+      '[ObjectQLPlugin] The extensions of the sign-in tables could not be judged, so one that stops people from signing up may be served as written.',
+      e instanceof Error ? e : new Error(String(e)),
+    );
   }
 
   /**
