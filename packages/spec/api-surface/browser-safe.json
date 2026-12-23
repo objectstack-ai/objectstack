@@ -123,6 +123,8 @@
     "RetiredFilterOperatorGuidance (interface)",
     "RowCrudPredicates (interface)",
     "SCREEN_FIELD_RECORD_LINK_TYPE (const)",
+    "SCREEN_FIELD_TYPES (const)",
+    "SCREEN_FIELD_TYPE_SYNONYMS (const)",
     "SEARCH_VIRTUAL_TYPES (const)",
     "SECTION_GROUPS_REMAINDER (const)",
     "SECTION_HEADING_COUNT_HOLE (const)",

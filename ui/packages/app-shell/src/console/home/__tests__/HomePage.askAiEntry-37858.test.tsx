@@ -11,6 +11,11 @@
  * real `useAgents` does); the entry is observed, not run.
  */
 
+// Loaded here so that no case pays a dependency's first load inside its own clock
+// (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import React from 'react';
@@ -172,5 +177,12 @@ describe("Home's Ask AI opens the assistant's one entry (objectstack#37858)", ()
     fireEvent.click(await screen.findByTestId('home-ask-ai'));
     expect(askAiEntry.calls).toEqual([{ agent: 'ask' }]);
     expect(navigateMock).not.toHaveBeenCalled();
+  });
+
+  it('draws the assistant\'s icon, as every entry does (objectstack#43759)', async () => {
+    render(<HomePage />);
+    const button = await screen.findByTestId('home-ask-ai');
+    expect(button.querySelectorAll('svg')).toHaveLength(1);
+    expect(button.querySelector('svg.lucide-sparkles')).not.toBeNull();
   });
 });

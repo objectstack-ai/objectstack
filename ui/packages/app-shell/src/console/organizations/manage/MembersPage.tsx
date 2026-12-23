@@ -30,6 +30,7 @@ import type { AuthOrganizationMember, OrgRole } from '@object-ui/auth';
 import { formatDate } from '@object-ui/core';
 import { useDisplayLocale, useObjectTranslation } from '@object-ui/i18n';
 import { Loader2, MoreHorizontal, UserMinus, ShieldCheck } from 'lucide-react';
+import { notifyDataChanged } from '@object-ui/react';
 import { toast } from 'sonner';
 import { useOrgContext } from './orgContext.js';
 import { InviteMemberDialog } from './InviteMemberDialog.js';
@@ -129,6 +130,7 @@ function MembersPageBody() {
   const handleChangeRole = async (member: AuthOrganizationMember, role: OrgRole) => {
     try {
       await updateMemberRole({ organizationId: org.id, memberId: member.id, role });
+      notifyDataChanged({ objectName: 'sys_member' });
       toast.success(t('organization.members.roleUpdated', { defaultValue: 'Role updated' }));
       fetchMembers();
     } catch (err) {
@@ -145,6 +147,7 @@ function MembersPageBody() {
     if (!removingMember) return;
     try {
       await removeMember({ organizationId: org.id, memberIdOrEmail: removingMember.id });
+      notifyDataChanged({ objectName: 'sys_member' });
       toast.success(t('organization.members.memberRemoved', { defaultValue: 'Member removed' }));
       setRemovingMember(null);
       fetchMembers();

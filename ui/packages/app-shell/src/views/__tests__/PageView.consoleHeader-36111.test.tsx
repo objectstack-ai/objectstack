@@ -18,7 +18,7 @@
  * objectstack#41435 (ADR-0167 D3) narrows the first two bullets to TOOLBAR
  * pages. On a COLUMN page (`utility`, `home`, `app`) the page renderer draws
  * the title, the page's one `h1`, first in its content column, and the header
- * is the 44px bar naming the page as plain text: the route sets no
+ * is the 48px bar naming the page as plain text: the route sets no
  * `PageTitleHostContext` for it. Those cases are pinned below, beside the
  * toolbar case; the column itself is pinned in `@object-ui/components`
  * `page-content-column-41435`.

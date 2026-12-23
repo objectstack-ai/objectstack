@@ -4,7 +4,8 @@
  * FlowSimulator — a deterministic, backend-free interpreter that walks a flow
  * draft for designer-time debugging. See `flow-sim-types.ts` for the contract.
  *
- * Supported faithfully: start, decision (its `config.conditions` branch and
+ * Supported faithfully: start (its `config.condition` decides first whether the
+ * flow starts at all, see {@link FlowSimulator.executeStart}), decision (its `config.conditions` branch and
  * CEL-guarded out-edges), the CRUD / get / http / connector /
  * script(notification|code) side-effects (MOCKED), and end. Every node leaves
  * by the same successor selection, the runtime's `traverseNext` (see
@@ -40,7 +41,7 @@ import type {
   SimStep,
   SimStepStatus,
 } from './flow-sim-types.js';
-import { evalBranchPredicate, evalGuard, evalValueEnvelope, validateFlowDraft } from './flow-sim-validate.js';
+import { evalBranchPredicate, evalGuard, evalStartCondition, evalValueEnvelope, validateFlowDraft } from './flow-sim-validate.js';
 import { conditionText } from '../flow-canvas-layout.js';
 import { flowNodeDisplayName } from '../flow-canvas-parts.js';
 import { unevaluableVisibleWhen } from '../screen-spec.js';
@@ -80,7 +81,6 @@ interface Routing {
 const joinNotes = (...notes: Array<string | undefined>): string | undefined =>
   notes.filter((n): n is string => !!n).join(' ') || undefined;
 
-const PASS_THROUGH = new Set(['start']);
 const MOCKED_SIDE_EFFECT = new Set([
   'create_record',
   'update_record',
@@ -138,6 +138,7 @@ export class FlowSimulator {
   private edges: SimEdge[] = [];
   private mocks: MockResults = {};
   private seq = 0;
+  private ignoreStartCondition = false;
 
   state: SimState = {
     status: 'idle',
@@ -169,8 +170,17 @@ export class FlowSimulator {
     return vars ? tFormat(key, this.locale, vars) : tr(key, this.locale);
   }
 
-  /** Validate + seed variables and queue the entry node. Returns the validation. */
-  reset(seedVariables: Record<string, unknown> = {}, mocks: MockResults = {}) {
+  /**
+   * Validate + seed variables and queue the entry node. Returns the validation.
+   * `ignoreStartCondition` walks the flow even when its start condition stops
+   * it; the start step then says so.
+   */
+  reset(
+    seedVariables: Record<string, unknown> = {},
+    mocks: MockResults = {},
+    opts: { ignoreStartCondition?: boolean } = {},
+  ) {
+    this.ignoreStartCondition = opts.ignoreStartCondition === true;
     const validation = validateFlowDraft([...this.nodes.values()], this.edges, this.locale);
     this.mocks = mocks;
     this.seq = 0;
@@ -188,13 +198,13 @@ export class FlowSimulator {
   }
 
   get done(): boolean {
-    return this.state.status === 'done' || this.state.status === 'error';
+    return this.state.status === 'done' || this.state.status === 'error' || this.state.status === 'notStarted';
   }
 
   /** Execute one queued node. Returns the recorded step, or null when idle. */
   step(): SimStep | null {
     const s = this.state;
-    if (s.status === 'error' || s.status === 'done' || s.status === 'paused') return null;
+    if (this.done || s.status === 'paused') return null;
     if (this.seq >= MAX_STEPS) {
       s.status = 'error';
       s.error = this.say('engine.flowSim.note.stepLimit', { max: MAX_STEPS });
@@ -228,7 +238,7 @@ export class FlowSimulator {
   /** Run to completion (or until a pause / error). */
   runToEnd(): SimState {
     let guard = 0;
-    while (this.state.status !== 'done' && this.state.status !== 'error' && this.state.status !== 'paused') {
+    while (!this.done && this.state.status !== 'paused') {
       if (++guard > MAX_STEPS + 5) break;
       this.step();
     }
@@ -307,6 +317,8 @@ export class FlowSimulator {
 
   private execute(node: SimNode): SimStep {
     const type = node.type;
+
+    if (type === 'start') return this.executeStart(node);
 
     if (type === 'end') {
       // Terminate this branch only; other queued branches still run.
@@ -403,9 +415,39 @@ export class FlowSimulator {
       });
     }
 
-    // start / anything else: pass straight through.
-    return this.proceed(node, 'ok', {
-      note: PASS_THROUGH.has(type) ? undefined : this.say('engine.flowSim.note.passThrough', { type }),
+    // Anything else: pass straight through.
+    return this.proceed(node, 'ok', { note: this.say('engine.flowSim.note.passThrough', { type }) });
+  }
+
+  /**
+   * start node — the runtime's start gate comes before any node runs
+   * (`startConditionHolds` in `@objectstack/service-automation`,
+   * objectstack#43579): a condition that does not hold means the flow does not
+   * start, and one that cannot be evaluated fails the run. Either way the run
+   * stops here and the step says why. `reset`'s `ignoreStartCondition` walks on
+   * past both, and the step says that instead.
+   */
+  private executeStart(node: SimNode): SimStep {
+    const raw = node.config?.condition;
+    const gate = evalStartCondition(raw, this.state.variables, this.locale);
+    if (gate.kind === 'absent') return this.proceed(node, 'ok');
+    const condition = conditionText(raw as SimEdge['condition']) ?? '';
+    if (gate.kind === 'value' && gate.result) {
+      return this.proceed(node, 'ok', { note: this.say('engine.flowSim.note.startConditionMet', { condition }) });
+    }
+    if (this.ignoreStartCondition) {
+      return this.proceed(node, 'ok', { note: this.say('engine.flowSim.note.startConditionIgnored', { condition }) });
+    }
+    this.state.stoppedAtStart = true;
+    if (gate.kind === 'fault') {
+      return this.record(node.id, node.type, node.label, 'error', {
+        error: condition ? `${condition}: ${gate.error}` : gate.error,
+        note: this.say('engine.flowSim.note.startConditionFailed'),
+      });
+    }
+    this.state.status = 'notStarted';
+    return this.record(node.id, node.type, node.label, 'skipped', {
+      note: this.say('engine.flowSim.note.startConditionNotMet', { condition }),
     });
   }
 

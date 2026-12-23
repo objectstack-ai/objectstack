@@ -254,8 +254,13 @@ function expectRefusedNamingBoth(answer: Answer) {
   expect(answer.message).toContain(HR);
 }
 
-/** The types these doors address by package and the metadata service keeps by name alone. */
-const NAME_KEPT = PACKAGE_ADDRESSED_HISTORY_META_TYPES.filter((type) => !PACKAGE_SLOTTED_METADATA_TYPES.includes(type));
+/**
+ * The types these doors address by package and the metadata service keeps by
+ * name alone. [#43568] Less `doc`: the read never judges a doc by holder and
+ * the seal refuses its rollback beside a shipper, so its cases are
+ * `meta-rollback-doc-per-package-43568.integration.test.ts`.
+ */
+const NAME_KEPT = PACKAGE_ADDRESSED_HISTORY_META_TYPES.filter((type) => !PACKAGE_SLOTTED_METADATA_TYPES.includes(type) && type !== 'doc');
 /** The types whose items the read naming no package judges by holder. */
 const TYPES = [
   'action', 'agent', 'ai_context', 'connector', 'dataset', 'email_template', 'flow',

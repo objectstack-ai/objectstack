@@ -310,7 +310,8 @@ function ChartTooltipContent({
   indicator = "dot",
   hideLabel = false,
   hideIndicator = false,
-  label,
+  label: axisValue,
+  labelOf,
   labelFormatter,
   labelClassName,
   formatter,
@@ -319,6 +320,8 @@ function ChartTooltipContent({
   labelKey,
 }: any) {
   const { config } = useChart()
+  // The label an axis value stands for, where the axis keys its rows itself.
+  const label = labelOf ? labelOf(axisValue) : axisValue
   // The tooltip value is a number face a user reads off the chart, so it is
   // formatted in the display locale like the axis ticks beside it — a bare
   // `toLocaleString()` handed `Intl` the MACHINE's locale (objectui#9909).
