@@ -4888,6 +4888,100 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       }
     }
   },
+  sys_lifecycle_state: {
+    label: "État du cycle de vie",
+    pluralLabel: "États du cycle de vie",
+    description: "État de l’horloge du nettoyage du cycle de vie : date à laquelle le nettoyage de conservation planifié s’est terminé pour la dernière fois sur ce magasin de données. Une ligne par horloge.",
+    fields: {
+      id: {
+        label: "ID de l’horloge",
+        help: "ID d’horloge convenu. `lifecycle` est le nettoyage du cycle de vie d’ObjectQL. Une ligne par horloge."
+      },
+      last_swept_at: {
+        label: "Dernier nettoyage",
+        help: "Date à laquelle le nettoyage s’est terminé pour la dernière fois sans erreur de stratégie sur ce magasin de données. Pour un magasin que le processus a créé vide, c’est le moment où il a été trouvé vide, car aucune ligne ne peut y être plus ancienne."
+      },
+      created_at: {
+        label: "Créé le"
+      },
+      updated_at: {
+        label: "Mis à jour le"
+      }
+    }
+  },
+  sys_recycle_bin: {
+    label: "Entrée de la corbeille",
+    pluralLabel: "Corbeille",
+    description: "Une entrée par opération de suppression : les lignes supprimées, conservées jusqu’à leur échéance de purge pour pouvoir être restaurées avec leurs ID d’origine.",
+    fields: {
+      id: {
+        label: "ID",
+        help: "ID de l’entrée. Une entrée par opération de suppression."
+      },
+      object_name: {
+        label: "Objet",
+        help: "L’objet visé par la suppression : celui de l’enregistrement principal de l’ensemble en cascade."
+      },
+      record_id: {
+        label: "ID de l’enregistrement",
+        help: "L’ID de l’enregistrement visé par la suppression ; il reste inchangé après restauration."
+      },
+      record_count: {
+        label: "Lignes",
+        help: "Nombre de lignes de l’instantané : l’enregistrement principal et ses détails supprimés en cascade."
+      },
+      snapshot: {
+        label: "Instantané",
+        help: "L’ensemble en cascade tel qu’il était lors de la suppression : d’abord l’enregistrement principal, puis ses détails dans l’ordre de la cascade, plus les références set_null que la suppression a vidées. Les références du canal des secrets sont omises."
+      },
+      deleted_by: {
+        label: "Supprimé par",
+        help: "L’auteur de la suppression des lignes. Une personne restaure les entrées qu’elle a supprimées."
+      },
+      deleted_at: {
+        label: "Supprimé le",
+        help: "Début de l’opération de suppression, avant le parcours de la cascade : l’instant où la capture a commencé, et non celui où l’entrée a été écrite."
+      },
+      retention_days: {
+        label: "Conservation (jours)",
+        help: "La durée de conservation en jours déterminée lors de la suppression, sinon la valeur par défaut configurée : un nombre entier positif."
+      },
+      purge_after: {
+        label: "Purger après le",
+        help: "L’échéance de purge, fixée lors de la suppression à deleted_at plus retention_days. Aucune entrée n’est purgée avant."
+      },
+      organization_id: {
+        label: "Organisation",
+        help: "L’organisation à laquelle appartient l’enregistrement contenu dans l’entrée. Supprimer l’organisation supprime ses entrées."
+      }
+    }
+  },
+  sys_seed_landed_key: {
+    label: "Clé d’amorçage chargée",
+    pluralLabel: "Clés d’amorçage chargées",
+    description: "Les lignes d’amorçage déclarées qui ont été chargées dans cette organisation, une ligne par clé d’amorçage : relancer l’amorçage n’insère pas à nouveau une clé enregistrée dont la ligne n’existe plus.",
+    fields: {
+      id: {
+        label: "ID"
+      },
+      object_name: {
+        label: "Objet",
+        help: "L’objet amorcé auquel appartient la clé."
+      },
+      seed_key: {
+        label: "Clé d’amorçage",
+        help: "La clé naturelle de la ligne d’amorçage : les noms des champs externalId de son jeu de données avec les valeurs ayant servi à identifier la ligne, en JSON (`[[\"name\",\"Acme\"]]`)."
+      },
+      organization_id: {
+        label: "Organisation",
+        help: "L’organisation dans laquelle la ligne d’amorçage a été chargée. Supprimer l’organisation supprime ses lignes."
+      },
+      created_at: {
+        label: "Chargée le",
+        help: "Date à laquelle le chargeur d’amorçage a enregistré cette clé pour la première fois dans cette organisation."
+      }
+    }
+  },
   sys_exchange_rate: {
     label: "Taux de change",
     pluralLabel: "Taux de change",
