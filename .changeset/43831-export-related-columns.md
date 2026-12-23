@@ -7,16 +7,20 @@
 '@object-ui/i18n': patch
 ---
 
-feat(rest, ui): the export of a list carries its related columns
+feat(rest, ui)!: the export of a list carries its related columns
 
-Clause-②: yes (widening)
+Clause-②: yes (narrowing)
 Metadata-protocol: none
 
-`GET /data/:object/export` takes `<lookup>.<field>` in `fields=`: one field of the related record, such as `fields=name,account.industry`. The form is the one a list column takes: a `lookup` or `master_detail` that holds one record and does not point at a user, then a declared field of that record which is not itself a reference.
+<!-- adr-0087: not-required (no-migration-prescription) no authorable metadata key or stored row changes; what narrows is the `fields` parameter of one request door, and the names it refuses now gave a column that was empty in every row, so there is no rewritten form to prescribe -->
+
+**BREAKING** `/data/:object/export` refuses a dotted name in `fields` that is no related column, such as a misspelt field, a lookup of several records or a path of two relationships: `400 INVALID_FIELD`, which names it. It answered 200 with a column that was empty in every row. No switch restores the old behaviour. Fix: leave the name out of `fields`, or correct it to `<lookup>.<field>`.
+
+`GET` and `POST /data/:object/export` take `<lookup>.<field>` in `fields`: one field of the related record, such as `fields=name,account.industry`. The form is the one a list column takes: a `lookup` or `master_detail` that holds one record and does not point at a user, then a declared field of that record which is not itself a reference.
 
 - **csv and xlsx** head the column with both labels in the language of the request (`Account › Industry`) and write the value as the related field's own type is written: option labels, dates, yes / no words, and the option colour in xlsx. **json** carries it under its dotted name.
 - **A related record or field the caller may not read leaves the cell empty**, exactly as an empty value does (`null` in json).
-- **Any other dotted name answers `400 INVALID_FIELD`** and names it, before any row is written. Before, a dotted name was accepted and gave a column that was empty in every row. A saved request that carries one must drop it.
+- **Any other dotted name answers `400 INVALID_FIELD`**, as above, before any row is written.
 - **A related column needs the export permission of its own object.** A caller who may read the related object but not export it is refused the whole file, before the first byte, with the door's own `403 EXPORT_NOT_PERMITTED`; the answer names the object and the column (`object`, `column`). A caller who may not read the related object, or that field, is not refused: the cell is empty, as above. The lookup column itself, which writes the related record's name, needs nothing more than before.
 
 The export button of a list and of a grid sends the related columns the list shows; before, the file carried the lookup in their place. Columns of an object the user may read but not export are left out of the file, and a notice names them. When no column is left, no file is made and the list says why. An export that names no related column is unchanged.

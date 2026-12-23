@@ -1,9 +1,9 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * RELATED COLUMNS of the export door (`GET /data/:object/export`): a name in
- * `fields=` of the form `<lookup>.<field>`, one field of the record a reference
- * field of the exported object points at (`account.industry` on a deal).
+ * RELATED COLUMNS of the export door (`/data/:object/export`, both verbs): a
+ * name in `fields` of the form `<lookup>.<field>`, one field of the record a
+ * reference field of the exported object points at (`account.industry` on a deal).
  *
  * A related column is planned once, before the first byte: judged, given a
  * header and a cell type, and lowered to the expansion that reads it. From

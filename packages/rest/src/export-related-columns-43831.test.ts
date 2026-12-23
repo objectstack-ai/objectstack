@@ -11,6 +11,9 @@
  * most accounts; not account `a_hidden` (its row), not `tax_id` (its field),
  * and nothing of the vault object. The member reads the sites too, but not
  * their `door_code`, and holds no export permission on them.
+ *
+ * `POST` on the same path runs the same handler; its two cases hold the dotted
+ * name and the refusal through a JSON body.
  */
 
 import { describe, it, expect, beforeAll, beforeEach, afterAll, afterEach, vi } from 'vitest';
@@ -131,6 +134,7 @@ function makeRes() {
 
 let engine: ObjectQL;
 let route: any;
+let postRoute: any;
 let caller: Record<string, unknown> = MEMBER_CTX;
 let findData: ReturnType<typeof vi.spyOn>;
 /** The security service the door asks, `undefined` where none is registered. */
@@ -141,6 +145,11 @@ async function ask(query: Record<string, unknown>, headers: Record<string, strin
   const { res, headers: sent, buffer } = makeRes();
   await route.handler({ params: { object }, query: { orderby: 'name:asc', ...query }, headers } as any, res);
   return { status: res._status ?? 200, body: res._json, headers: sent, buffer: buffer() };
+}
+async function post(body: Record<string, unknown>) {
+  const { res, headers, buffer } = makeRes();
+  await postRoute.handler({ params: { object: 'erc_deal' }, query: {}, body: { orderby: { name: 'asc' }, ...body }, headers: {} } as any, res);
+  return { status: res._status ?? 200, body: res._json, headers, buffer: buffer() };
 }
 const csv = async (fields: string, headers?: Record<string, string>) => {
   const { status, body, buffer } = await ask({ format: 'csv', fields }, headers);
@@ -216,7 +225,9 @@ beforeAll(async () => {
   (rest as any).resolveI18nService = async () => I18N;
   (rest as any).resolveAuditService = async () => ({ recordDataExport: async (event: unknown) => { audited.push(event); } });
   rest.registerRoutes();
-  route = rest.getRoutes().find((r: any) => r.method === 'GET' && r.path === '/api/v1/data/:object/export')!;
+  const exportRoute = (method: string) => rest.getRoutes().find((r: any) => r.method === method && r.path === '/api/v1/data/:object/export')!;
+  route = exportRoute('GET');
+  postRoute = exportRoute('POST');
 });
 
 beforeEach(() => {
@@ -448,6 +459,25 @@ describe('[#43831] a dotted name that is no related column is a 400 before anyth
     const sentence = async (name: string) => (await ask({ fields: name })).body.error.message.replace(JSON.stringify(name), 'NAME');
     const answers = new Set(await Promise.all(['vault.nope', 'account.nope', 'members.name', 'owner_user.name'].map(sentence)));
     expect(answers.size).toBe(1);
+  });
+});
+
+describe('[#43831] the same request in a POST body', () => {
+  it.each(['csv', 'json'])('%s: a dotted name in the `fields` list writes the file the GET writes', async (format) => {
+    const fields = ['name', 'account.industry'];
+    const sent = await post({ format, fields });
+    expect(sent).toMatchObject({ status: 200, body: undefined });
+    expect(sent.buffer.toString('utf8')).toContain('Technology');
+    expect(sent.buffer.toString('utf8')).toBe((await ask({ format, fields: fields.join(',') })).buffer.toString('utf8'));
+  });
+
+  it('is refused where the related object may be read but not exported, before its first byte', async () => {
+    const { status, body, headers, buffer } = await post({ format: 'csv', fields: ['name', 'site.city'] });
+    expect({ status, body }).toMatchObject({ status: 403, body: { code: 'EXPORT_NOT_PERMITTED', object: 'erc_site', column: 'site.city' } });
+    expect(headers).not.toHaveProperty('Content-Disposition');
+    expect(buffer).toHaveLength(0);
+    expect(findData).not.toHaveBeenCalled();
+    expect(audited).toEqual([]);
   });
 });
 
