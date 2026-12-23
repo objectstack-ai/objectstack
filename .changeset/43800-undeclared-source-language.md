@@ -1,5 +1,5 @@
 ---
-'@objectstack/spec': patch
+'@objectstack/spec': minor
 '@objectstack/core': patch
 '@objectstack/service-i18n': patch
 '@objectstack/runtime': patch
@@ -23,7 +23,7 @@
 fix(i18n): one English translation no longer turns an app written in another language English for its own readers
 
 Clause-②: yes
-Metadata-protocol: none
+Metadata-protocol: added
 
 An app whose text is written in Chinese, and that never said so, showed English to its Chinese readers as soon as somebody added one English translation: a text with no Chinese translation was looked up in the deployment's fallback language before the text the author wrote.
 
