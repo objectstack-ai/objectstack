@@ -4,7 +4,7 @@
  */
 export default {
   "apps/console/src/LocalizationFetchProvider.test.tsx": ["6bd92055ce","88cb7f34bc","88cb7f34bc","cc501dc96f","cc501dc96f","cc501dc96f","cc501dc96f","cc501dc96f"],
-  "apps/console/src/__tests__/App.linkRefusalLanding-33063.test.tsx": ["04921d8fdb","25569f1722","847853bf56","847853bf56","847853bf56"],
+  "apps/console/src/__tests__/App.linkRefusalLanding-33063.test.tsx": ["04921d8fdb","25569f1722","847853bf56","847853bf56"],
   "apps/console/src/__tests__/App.listPageBootReadsOnce-28085.test.tsx": ["04921d8fdb","847853bf56"],
   "apps/console/src/__tests__/App.localizationAltitude-41268.test.tsx": ["6460a11b20","88cb7f34bc","88cb7f34bc"],
   "apps/console/src/__tests__/App.permissionsWave-29114.test.tsx": ["04921d8fdb","847853bf56","847853bf56","847853bf56","847853bf56","847853bf56","847853bf56","847853bf56","847853bf56"],

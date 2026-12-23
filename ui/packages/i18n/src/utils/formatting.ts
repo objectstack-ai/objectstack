@@ -15,7 +15,7 @@
  * value.
  */
 
-import { toDisplayDate } from '@object-ui/core';
+import { keepCurrencySymbolOrder, toDisplayDate } from '@object-ui/core';
 
 export interface DateFormatOptions {
   locale?: string;
@@ -156,12 +156,14 @@ export function formatCurrency(
     }).format(value);
   }
 
-  return new Intl.NumberFormat(locale, {
-    style: 'currency',
-    currency,
-    minimumFractionDigits,
-    maximumFractionDigits,
-  }).format(value);
+  return keepCurrencySymbolOrder(
+    new Intl.NumberFormat(locale, {
+      style: 'currency',
+      currency,
+      minimumFractionDigits,
+      maximumFractionDigits,
+    }).format(value),
+  );
 }
 
 /**
