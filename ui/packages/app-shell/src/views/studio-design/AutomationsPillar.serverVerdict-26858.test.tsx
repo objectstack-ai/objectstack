@@ -236,7 +236,8 @@ describe('Automations page — the edge condition shows the draft\'s served verd
 describe('Automations page — a condition the Save\'s publish refuses (objectstack#43487)', () => {
   const NULLABLE = 'record.amount > 1000';
   const REASON = '`amount` may be empty: the run fails on an empty value.';
-  const HELD = tFormat('engine.studio.save.held', 'en', { clause: t('engine.studio.held.celInvalidFlow', 'en') });
+  const heldNaming = (item: string) =>
+    tFormat('engine.studio.save.held', 'en', { clause: tFormat('engine.studio.held.inspectorInvalid', 'en', { item }) });
   const TRIGGER = { triggerType: 'record-after-update', objectName: 'deal' };
   type Entry = Record<string, unknown>;
 
@@ -279,16 +280,17 @@ describe('Automations page — a condition the Save\'s publish refuses (objectst
     expect(await aside().findByTestId('cel-server-error')).toHaveTextContent(REASON);
     expect(aside().queryByText(t('perm.cel.valid', 'en'))).toBeNull();
     // One fault, one strip: the refusal's own, no "Not ready to save" beside it.
-    expect(screen.queryByText(HELD)).toBeNull();
+    expect(screen.queryByText(/has an error to fix in its inspector/)).toBeNull();
 
     await pressStudioSave();
     expect(server.log, 'the same text is not sent again').toEqual(REFUSED_SAVE);
-    expect(toast.error).toHaveBeenLastCalledWith(HELD);
+    expect(toast.error).toHaveBeenLastCalledWith(heldNaming('Start'));
 
     // A reworded step and a moved one are no repair.
     patch({ nodes: steps({ ...TRIGGER, condition: NULLABLE }, { label: 'Kick-off', position: { x: 5, y: 5 } }) });
     await pressStudioSave();
     expect(server.log).toEqual(REFUSED_SAVE);
+    expect(toast.error).toHaveBeenLastCalledWith(heldNaming('Kick-off'));
 
     patch({ nodes: steps({ ...TRIGGER, condition: 'record.amount != null && record.amount > 1000' }) });
     await waitFor(() => expect(aside().queryByTestId('cel-server-error')).toBeNull());
@@ -324,7 +326,12 @@ describe('Automations page — a condition the Save\'s publish refuses (objectst
 
     await pressStudioSave();
     expect(server.log).toEqual(REFUSED_SAVE);
-    expect(toast.error).toHaveBeenLastCalledWith(HELD);
+    expect(toast.error, 'an unlabelled connection: the flow').toHaveBeenLastCalledWith(heldNaming('Edge CEL'));
+
+    patch({ edges: [FLOW.edges[0], { ...FLOW.edges[1], condition: NULLABLE, label: 'Big deal' }] });
+    await pressStudioSave();
+    expect(server.log).toEqual(REFUSED_SAVE);
+    expect(toast.error).toHaveBeenLastCalledWith(heldNaming('Big deal'));
 
     patch({ edges: edges("record.stage == 'won'") });
     await waitFor(() => expect(screen.queryByTestId('flow-edge-server-error')).toBeNull());

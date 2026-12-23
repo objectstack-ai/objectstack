@@ -812,17 +812,20 @@ export function AutomationsPillar({
   // objectui#11272 — the buffer is the open flow's own once its load installed it.
   const flowLoaded = current !== null && draftFor === `flow:${current.name}`;
   // objectstack#43487 — then a condition the last Save's publish refused, until
-  // it or what it is judged against changes.
+  // it or what it is judged against changes. It names the start step as the
+  // canvas does, and a connection by its label, else the flow's.
   const flowRefusedHeld = React.useMemo((): StudioHeld | null => {
     const [list, index] = (autoDirty ? refusalStanding?.verdict.errors?.[0]?.path.split('.') : undefined) ?? [];
     const at = Number(index);
     const entry = (draft[list ?? ''] as FlowDesignerEdge[] | undefined)?.[at];
-    if (!entry) return null;
-    return {
-      clause: t('engine.studio.held.celInvalidFlow', locale),
-      target: list === 'edges' ? { kind: 'edge', id: edgeKey(entry, at) } : { kind: 'node', id: String(entry.id) },
-    };
-  }, [autoDirty, refusalStanding, draft, locale]);
+    if (!entry || !current) return null;
+    const target = list === 'edges' ? { kind: 'edge', id: edgeKey(entry, at) } : { kind: 'node', id: String(entry.id) };
+    const item =
+      list === 'edges'
+        ? entry.label?.trim() || flowLabels?.flowLabel || current.label || current.name
+        : flowSelectionHeading(draft, target, locale, flowLabels).title;
+    return { clause: tFormat('engine.studio.held.inspectorInvalid', locale, { item }), target };
+  }, [autoDirty, refusalStanding, draft, current, flowLabels, locale]);
   // Only the open flow's own buffer is held (objectui#11272).
   const flowHeld = flowLoaded ? (flowIncomplete ?? flowRefusedHeld) : null;
   // One fault, one strip: while the refusal's own strip is up, it says it.
