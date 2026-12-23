@@ -38,6 +38,8 @@ import { ActionDefaultInspector } from './ActionDefaultInspector';
 import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
 // Paid at collection, not inside a clocked case (check:test-source-alias).
 import '@objectstack/lint';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
 await loadStudioCatalogue('zh');
 
 afterEach(cleanup);
