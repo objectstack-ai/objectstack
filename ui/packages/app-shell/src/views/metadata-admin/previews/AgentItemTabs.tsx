@@ -23,7 +23,9 @@
  *     background runs use, the background switch, why it is not running, and
  *     the PUBLISHED trigger (the page's `baseline`) with a mark when the draft
  *     changed it. Its status read starts with the tabs, so the tab label can
- *     say 「未运行」 while the agent is idle; it calls no model.
+ *     say 「未运行」 while the agent is idle; it calls no model. Under it, the
+ *     same service account runs the agent over records an administrator picks
+ *     (objectstack#42990): `AgentBatchPanel`, from the PUBLISHED definition.
  *   • The activation switch (card #41034, ADR-0164 point 4) sits at the top of
  *     Details, for the same callers and agents (the maintainer, 2026-12-20,
  *     on the mockup: 「认可,开关放「详情」顶部」). Both switches count: when
@@ -160,6 +162,7 @@ const AgentBackgroundTab = React.lazy(() =>
     ),
   })),
 );
+const AgentBatchPanel = React.lazy(() => import('./AgentBatchPanel.js').then((m) => ({ default: m.AgentBatchPanel })));
 
 /** The three run tabs' ids: their `?tab=` addresses. */
 export const AGENT_RUN_TABS = ['test', 'runs', 'background'] as const;
@@ -322,6 +325,15 @@ export function useAgentItemTabs({ enabled, name, draft, baseline, packageId, ha
               agentSwitch={agentSwitch}
               onChanged={setBackground}
               onShowRuns={showRuns}
+              locale={locale}
+            />
+            <AgentBatchPanel
+              key={`${agentName}:${publishedWriteBack?.object ?? ''}`}
+              agentName={agentName}
+              writeBack={publishedWriteBack}
+              published={!!baseline}
+              background={backgroundState}
+              onEnded={() => setRunsReload((k) => k + 1)}
               locale={locale}
             />
           </div>

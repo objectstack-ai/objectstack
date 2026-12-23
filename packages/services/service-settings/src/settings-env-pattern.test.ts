@@ -103,7 +103,9 @@ describe('env door — OS_* overrides are judged against the declared pattern (#
     expect(errors).toHaveLength(1);
     expect(errors[0]).toContain('OS_PATTERN_LAB_CODE');
     expect(errors[0]).toContain('does not match the declared pattern');
-    expect(errors[0]).toContain("Rejected value: 'ZZZ9'");
+    // The value's length, never the value: a pattern may keep a credential out.
+    expect(errors[0]).toContain('a string of 4 characters; it is not printed');
+    expect(errors[0]).not.toContain('ZZZ9');
     expect(errors[0]).toContain('^[A-Za-z]{2}$'); // the declaration, for the operator
     expect(errors[0]).toContain('IGNORED');
     expect(errors[0]).toContain('does NOT take effect');

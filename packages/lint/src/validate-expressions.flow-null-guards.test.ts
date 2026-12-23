@@ -673,6 +673,46 @@ describe('a flow or hook condition over an injected system column is judged by w
     });
   });
 
+  // #41980 — measured on the real `ObjectQLPlugin`, `AutomationServicePlugin` and
+  // `RecordChangeTriggerPlugin` over sqlite, in both plugin orders: the trigger
+  // registers a flow's hook with no priority (100), so a `record-before-create`
+  // flow runs after `sys_stamp_audit_insert` (priority 10). Its `record` held
+  // both columns as ISO text on a member, a system and a context-less write;
+  // `record.created_at > timestamp(…)` and `record.updated_at >=
+  // record.created_at` held and `record.created_at == null` did not. So the
+  // ordering is left out there as on any stamped row, and nothing else is.
+  describe('a `record-before-create` flow reads `created_at` / `updated_at` already stamped (#41980)', () => {
+    const beforeCreate = (condition: string): Write[] => (['start', 'edge', 'branch'] as const).map((slot): Write => ({
+      type: 'flow', item: flowAt(slot, condition, 'crm_account', 'record-before-create'), collection: 'flows',
+    }));
+
+    it('⭐ LIT — an unguarded ordering over the current row\'s stamps is accepted at both doors, at every slot', () => {
+      for (const condition of [
+        "record.created_at > timestamp('2025-01-01T00:00:00Z')",
+        "created_at > timestamp('2025-01-01T00:00:00Z')",
+        'record.updated_at >= record.created_at',
+      ]) {
+        for (const write of beforeCreate(condition)) {
+          expect(atBuild(write), label(write, condition)).toEqual([]);
+          expect(atDoor(write), label(write, condition)).toEqual([]);
+        }
+      }
+    });
+
+    it('⭐ CONTROL — a column no stamp fills before the insert, and `previous`, are still refused at both doors', () => {
+      for (const [condition, operand] of [
+        ["record.owner_id > 'a'", 'record.owner_id'],
+        ["previous.created_at > timestamp('2025-01-01T00:00:00Z')", 'previous.created_at'],
+      ] as const) {
+        for (const write of beforeCreate(condition)) {
+          const door = atDoor(write);
+          expect(door.filter((f) => f.message.includes(`\`${operand}\``) && f.message.includes('declares as nullable')), label(write, condition)).toHaveLength(1);
+          expect(atBuild(write), label(write, condition)).toEqual(door);
+        }
+      }
+    });
+  });
+
   it('⭐ CONTROL — the guarded spelling publishes and builds over every injected column', () => {
     for (const column of NULLABLE_INJECTED) {
       const condition = `record.${column} != null && record.${column} > 'a'`;

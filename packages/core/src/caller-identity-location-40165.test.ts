@@ -10,9 +10,9 @@
  *
  * Pinned here: each step of that order and its source label; the stop at a
  * company unit; a row with no `location` key reads as "no value" (units
- * saved before the column) unless the field is masked from the caller, which
- * stops the walk, as does a chain that ends before the top (a company unit
- * may sit above); the Company Settings
+ * saved before the column) unless the field is masked from the caller, or
+ * whether it is could not be read, which stops the walk, as does a chain that
+ * ends before the top (a company unit may sit above); the Company Settings
  * stand-in is read through the host's reader, not as the caller, so it
  * applies for a member who may not read Company Settings (the bridge's
  * trusted read is pinned in the runtime's `mcp-asker-location-40165.test.ts`);
@@ -179,14 +179,27 @@ describe('[#40165] resolveCallerIdentity — the caller\'s location and its sour
     expect(fallback.location).toEqual({ value: '浙江省绍兴市', source: 'company_settings' });
   });
 
-  it('a readability check that answers nothing or throws is not a mask either', async () => {
-    for (const locationReadable of [async () => undefined, async () => { throw new Error('no answer'); }]) {
-      const out = await resolveCallerIdentity(ec('u_fallback'), readerOver(withoutKey), {
-        companyAddress: companyAddress({ state: '浙江省', city: '绍兴市' }).reader,
-        locationReadable,
-      });
-      expect(out.location).toEqual({ value: '浙江省绍兴市', source: 'company_settings' });
-    }
+  it('a readability check that answers nothing (no security service) is not a mask either', async () => {
+    const out = await resolveCallerIdentity(ec('u_fallback'), readerOver(withoutKey), {
+      companyAddress: companyAddress({ state: '浙江省', city: '绍兴市' }).reader,
+      locationReadable: async () => undefined,
+    });
+    expect(out.location).toEqual({ value: '浙江省绍兴市', source: 'company_settings' });
+  });
+
+  it('a readability check that throws counts as a mask: the walk stops with no location, and the identity still answers', async () => {
+    const settings = companyAddress({ state: '北京市', city: '北京市' });
+    let asked = 0;
+    const out = await resolveCallerIdentity(ec('u_parent'), readerOver(withoutKey), {
+      companyAddress: settings.reader,
+      locationReadable: async () => { asked++; throw new Error('no answer'); },
+    });
+    expect(out).not.toHaveProperty('location');
+    expect(settings.calls).toHaveLength(0);
+    expect(asked).toBe(1);
+    // The unit chain itself is unchanged by the stop.
+    expect(out.user).toEqual({ id: 'u_parent', name: 'Parent' });
+    expect(out.businessUnits?.map((u) => u.id)).toEqual(['bu_sx_team', 'bu_sx', 'bu_root']);
   });
 
   it('a field-level mask (locationReadable answers false) stops the walk: a unit may carry one the caller may not read', async () => {
