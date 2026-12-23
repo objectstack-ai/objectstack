@@ -5232,6 +5232,11 @@ export const GetLocalesResponseSchema = lazySchema(() => z.object({
     + 'requested locale alone is then consulted. A request tag is negotiated against `locales[].code` first, and the chain '
     + 'is not walked for a request that negotiates to `sourceLocale`\'s language (`zh-Hans` and `zh-CN` are one)',
   ),
+  fallbackFlows: z.array(z.string()).optional().describe(
+    'The flows, by name, whose texts read `fallbackChain`: those the chain translates and whose package declares '
+    + '`i18n`. Any other flow reads the requested locale, then the authored text. Absent when the server cannot tell; '
+    + 'every flow then reads the chain',
+  ),
 }));
 
 /**

@@ -214,6 +214,29 @@ export function shouldGroupDisplayNumber(
   return scale !== 0;
 }
 
+/** The marks `Intl` opens a right-to-left locale's money text with (RLM, ALM). */
+const RTL_MARK = /[\u200f\u061c]/;
+/** A currency symbol that starts with Latin letters (`US$`, `CA$`, `CN¥`), at its last character. */
+const LATIN_CURRENCY_SYMBOL = /(\p{Script=Latin}\p{Sc})(?!\u200e)/gu;
+
+/**
+ * Keeps `US$` reading `US$` in a right-to-left locale's money text
+ * (objectstack-ai/objectstack#43900).
+ *
+ * Arabic writes the amount first and the symbol last: `1,234.50 US$`. The `$`
+ * ends the text and has no direction of its own, so a right-to-left paragraph
+ * draws it on the far side of the letters: `$US`. A left-to-right mark (U+200E)
+ * after the symbol holds it to its letters. `Intl` writes the same mark itself
+ * in Hebrew (`CN¥` + U+200E), so this is the convention, not a new one.
+ *
+ * Only a text that already carries one of `Intl`'s right-to-left marks changes;
+ * every other locale's text comes back byte for byte. For display only: nothing
+ * may store or parse the result.
+ */
+export function keepCurrencySymbolOrder(text: string): string {
+  return RTL_MARK.test(text) ? text.replace(LATIN_CURRENCY_SYMBOL, '$1\u200e') : text;
+}
+
 /**
  * Format a number for DISPLAY, in the active locale, under the grouping policy
  * above.
@@ -267,11 +290,11 @@ export function formatDisplayNumber(
   }
 
   try {
-    return new Intl.NumberFormat(locale, intlOptions).format(value);
+    return keepCurrencySymbolOrder(new Intl.NumberFormat(locale, intlOptions).format(value));
   } catch {
     // Retry WITHOUT the locale, keeping every other option: this rescues a
     // malformed tag while still surfacing a genuinely bad `currency` to the
     // caller's own catch.
-    return new Intl.NumberFormat(undefined, intlOptions).format(value);
+    return keepCurrencySymbolOrder(new Intl.NumberFormat(undefined, intlOptions).format(value));
   }
 }

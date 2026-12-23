@@ -1,0 +1,150 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * [#43800] Which languages a metadata ITEM's text is looked up in: the one rule
+ * every runtime reader of a translated object, field, option, view, app, flow
+ * or refusal text asks, so no two of them can answer one label differently.
+ *
+ * - The package that owns the item DECLARES `i18n`: the requested language,
+ *   then the deployment's declared fallback, then the authored text, with the
+ *   fallback skipped for a request in the authored language (#14882, #15711).
+ * - It declares none: the requested language, then the authored text. Nobody
+ *   said which language that text is written in, so no other language's
+ *   translation may stand in front of it. Another app's declaration, or the
+ *   fallback a deployment assumes, says nothing about this package.
+ *
+ * The declaration is read through `II18nService.getPackageSourceLocale`. A
+ * provider without that accessor cannot tell the two apart and reads every
+ * item by the first rule, as before.
+ *
+ * ⛔ Not for text the platform itself owns (metadata-type names and forms,
+ * settings, catalogue sentences): that text is authored in English and ships
+ * its own bundles, so it keeps the deployment's chain
+ * ({@link deploymentTranslateOptions}).
+ */
+
+import type { ResolveOptions } from './i18n-resolver';
+
+/** The slice of `II18nService` the rule reads; every member is feature-detected. */
+export interface ItemTranslationI18n {
+  t?(key: string, locale: string): unknown;
+  getTranslations?(locale: string): unknown;
+  getFallbackLocale?(): unknown;
+  getDefaultLocale?(): unknown;
+  getSourceLocale?(): unknown;
+  getPackageSourceLocale?(packageId: string): unknown;
+}
+
+const named = (value: unknown): string | undefined =>
+  typeof value === 'string' && value.length > 0 ? value : undefined;
+
+/**
+ * The package that owns the item served as `docs[0]`: the first `_packageId`
+ * the documents carry, asked in order. Pass the PACKAGED base before the
+ * served document where a door holds both, so a customization saved over a
+ * package's item is still that package's item.
+ *
+ * `undefined`: no package owns it (an item authored in the environment).
+ */
+export function itemOwnerPackageId(...docs: readonly unknown[]): string | undefined {
+  for (const doc of docs) {
+    const id = named((doc as { _packageId?: unknown } | null | undefined)?._packageId);
+    if (id !== undefined) return id;
+  }
+  return undefined;
+}
+
+/**
+ * {@link itemOwnerPackageId} for a reader that holds only an item's NAME: the
+ * owner of the item an engine registry (`getItem(type, name)`) holds under it.
+ * `undefined` when there is no registry to ask, or it throws.
+ */
+export function registeredItemOwnerPackageId(registry: unknown, type: string, name: string): string | undefined {
+  const source = registry as { getItem?: (type: string, name: string) => unknown } | null | undefined;
+  if (typeof source?.getItem !== 'function') return undefined;
+  try {
+    return itemOwnerPackageId(source.getItem(type, name));
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Whether an item of `ownerPackageId` is looked up in the reader's own
+ * language alone, then as authored: its package declares no `i18n`, or no
+ * package owns it. `false` for a provider that cannot say what a package
+ * declared.
+ */
+export function readsOwnLanguageOnly(
+  i18n: ItemTranslationI18n | null | undefined,
+  ownerPackageId: string | null | undefined,
+): boolean {
+  if (typeof i18n?.getPackageSourceLocale !== 'function') return false;
+  const owner = named(ownerPackageId);
+  return owner === undefined || named(i18n.getPackageSourceLocale(owner)) === undefined;
+}
+
+/**
+ * The deployment's own `ResolveOptions` for `locale`: its DECLARED fallback
+ * chain (`getFallbackLocale()`) and the language its text is authored in (the
+ * declared `sourceLocale`, else the `defaultLocale`). Each accessor is
+ * feature-detected, and a service that reports none adds none: nothing is
+ * invented here.
+ */
+export function deploymentTranslateOptions(
+  i18n: ItemTranslationI18n | null | undefined,
+  locale: string,
+): ResolveOptions {
+  const fallback = typeof i18n?.getFallbackLocale === 'function' ? named(i18n.getFallbackLocale()) : undefined;
+  const authored = (typeof i18n?.getSourceLocale === 'function' ? named(i18n.getSourceLocale()) : undefined)
+    ?? (typeof i18n?.getDefaultLocale === 'function' ? named(i18n.getDefaultLocale()) : undefined);
+  return {
+    locale,
+    ...(fallback !== undefined ? { fallbackChain: [fallback] } : {}),
+    ...(authored !== undefined ? { defaultLocale: authored } : {}),
+  };
+}
+
+/**
+ * The `ResolveOptions` an item of `ownerPackageId` is translated with: the
+ * rule in this module's header, ready for `translateMetadataDocument`,
+ * `translateObject` and the per-attribute resolvers.
+ */
+export function itemTranslateOptions(
+  i18n: ItemTranslationI18n | null | undefined,
+  locale: string,
+  ownerPackageId: string | null | undefined,
+): ResolveOptions {
+  return readsOwnLanguageOnly(i18n, ownerPackageId) ? { locale } : deploymentTranslateOptions(i18n, locale);
+}
+
+/**
+ * The translation at a dotted message `key` for an item of `ownerPackageId`,
+ * or `undefined` when none is picked and the authored text stands: the same
+ * rule for the readers that ask one key instead of translating a document (a
+ * flow's sentences, a hook's or an action's refusals and texts).
+ *
+ * A package that declares `i18n` is read through `t()`, whose second language
+ * is the deployment's fallback. One that declares none is read out of
+ * `locale`'s own bundle, because `t()` has no way to be asked for one language.
+ * `locale` is the one the service can answer in; negotiating is the caller's.
+ */
+export function readItemTranslation(
+  i18n: ItemTranslationI18n | null | undefined,
+  key: string,
+  locale: string,
+  ownerPackageId: string | null | undefined,
+): string | undefined {
+  if (readsOwnLanguageOnly(i18n, ownerPackageId) && typeof i18n?.getTranslations === 'function') {
+    let node: unknown = i18n.getTranslations(locale);
+    for (const part of key.split('.')) {
+      if (!node || typeof node !== 'object' || !Object.prototype.hasOwnProperty.call(node, part)) return undefined;
+      node = (node as Record<string, unknown>)[part];
+    }
+    return named(node);
+  }
+  if (typeof i18n?.t !== 'function') return undefined;
+  const text = i18n.t(key, locale);
+  // `II18nService.t` echoes the key back on a miss.
+  return text === key ? undefined : named(text);
+}

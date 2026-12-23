@@ -50,7 +50,7 @@ import {
   SheetTitle,
   cn,
 } from '@object-ui/components';
-import { servedPackageId } from '@object-ui/core';
+import { servedPackageId, type ActionContext, type ActionDef } from '@object-ui/core';
 import { SchemaRenderer, useMetadata } from '@object-ui/react';
 import { useObjectLabel, useObjectTranslation } from '@object-ui/i18n';
 import { LazyModalForm } from '../views/lazyFormSurfaces.js';
@@ -257,9 +257,13 @@ export function useActionModal(dataSource?: any) {
     [getItem],
   );
 
+  // The runner hands over the action beside its target. An action started from
+  // the navigation, the command palette, the account menu or a dashboard comes
+  // through here, and opens the page of the package it carries
+  // (objectstack#43695).
   const modalHandler = useCallback(
-    async (schema: any): Promise<ActionResult> => {
-      const d = await resolveModalTarget(schema);
+    async (schema: any, _context?: ActionContext, action?: ActionDef): Promise<ActionResult> => {
+      const d = await resolveModalTarget(schema, servedPackageId(action));
       if (!d) {
         const name = normalizeModalSchema(schema).targetName;
         // Wording lives in `utils/modalTargetDiagnostics` — the SAME source the

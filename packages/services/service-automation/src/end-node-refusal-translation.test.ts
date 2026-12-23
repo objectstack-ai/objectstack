@@ -274,3 +274,32 @@ describe('#22450 — the plugin\'s reader is lazy', () => {
         expect(reader()).toBeUndefined();
     });
 });
+
+describe('[#43800] a flow whose package declares no source language keeps its authored sentence', () => {
+    const OWNER = 'com.example.gongdan';
+    const refusalIn = async (locale: string, declared: string | undefined, owner: string | undefined = OWNER) => {
+        const i18n = i18nWith({ en: {}, 'zh-CN': ZH_BUNDLE });
+        i18n.setFallbackLocale('zh-CN');
+        i18n.setPackageSourceLocale(OWNER, declared);
+        const { engine } = engineWith(i18n);
+        engine.registerFlow('dedupe', { ...refusingFlow(), ...(owner ? { _packageId: owner } : {}) } as never);
+        return (await engine.execute('dedupe', doorContext(locale))).refusalMessage;
+    };
+    const AUTHORED_FILLED = 'Refused: Acme Corp is a confirmed duplicate';
+
+    it('a run in a language it has no text in reads the authored template, not another language\'s', async () => {
+        expect(await refusalIn('en', undefined)).toBe(AUTHORED_FILLED);
+    });
+
+    it('a run in its own language reads the translation', async () => {
+        expect(await refusalIn('zh-CN', undefined)).toBe('已拒绝:Acme Corp 是已确认的重复记录');
+    });
+
+    it('CONTROL: a package that declares one walks to the fallback, as before', async () => {
+        expect(await refusalIn('en', 'zh-CN')).toBe('已拒绝:Acme Corp 是已确认的重复记录');
+    });
+
+    it('a flow no package ships reads as authored', async () => {
+        expect(await refusalIn('en', 'zh-CN', '')).toBe(AUTHORED_FILLED);
+    });
+});
