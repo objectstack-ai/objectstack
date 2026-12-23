@@ -23,6 +23,9 @@ import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 
+// The package entry reaches the runtime lazily: loaded here, outside any case's clock.
+import '@objectstack/runtime';
+
 import { deleteSampleRows } from './index.js';
 import { countSeedRows, purgeSeedRows, type PurgeSeedDataset } from './marketplace-install-local-purge.js';
 import { refusesTargetDelete, rowKey, seedRowsToKeep, type RowRef } from './marketplace-install-local-purge-guard.js';
