@@ -1398,7 +1398,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       is_primary: {
         label: "주 할당",
-        help: "사용자가 여러 사업부에 속한 경우, 보고용 기준 사업부를 표시합니다."
+        help: "이 사람의 주 사업부이며, 한 사람당 하나입니다. 여기에서 켜면 이 사람의 다른 사업부에서는 꺼집니다. 설정하지 않으면 처음 소속된 사업부가 주 사업부가 됩니다."
       },
       effective_from: {
         label: "유효 시작일"

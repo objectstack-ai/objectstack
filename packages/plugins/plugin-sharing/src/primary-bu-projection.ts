@@ -24,6 +24,7 @@
  */
 
 import { isObjectAbsentError, keysetWalk } from '@objectstack/types';
+import { bindBusinessUnitMemberWriteRules } from './business-unit-member-write-rules.js';
 import type { OptionalSharingLogger } from './logger-shapes.js';
 
 const SYSTEM_CTX = { isSystem: true, positions: [], permissions: [] } as const;
@@ -43,10 +44,13 @@ interface MinimalEngine {
   unregisterHooksByPackage(packageId: string): number;
   find(object: string, query?: any, options?: any): Promise<any[]>;
   update(object: string, data: any, options?: any): Promise<any>;
+  getSchema?(object: string): any;
 }
 
 /** Recompute one user's primary_business_unit_id from their `is_primary` member
- * row (null when they have none). Idempotent. */
+ * row (null when they have none). Idempotent. Rows stored before the write rules
+ * (`business-unit-member-write-rules.ts`) can still hold several for one user:
+ * the lowest id is taken, the one {@link backfillPrimaryBu} takes too. */
 async function recompute(engine: MinimalEngine, userId: string, logger?: OptionalSharingLogger): Promise<void> {
   if (!userId) return;
   let buId: string | null = null;
@@ -54,6 +58,7 @@ async function recompute(engine: MinimalEngine, userId: string, logger?: Optiona
     const rows = await engine.find('sys_business_unit_member', {
       where: { user_id: userId, is_primary: true },
       fields: ['business_unit_id'],
+      orderBy: [{ field: 'id', order: 'asc' }],
       limit: 1,
       context: SYSTEM_CTX,
     });
@@ -91,9 +96,13 @@ function collectUserIds(ctx: any): string[] {
  * sharing-rule hooks, these run for **system-context writes too** — the
  * projection must stay correct regardless of who mutates membership (seeds,
  * HRIS sync, admin UI).
+ *
+ * The membership write rules are bound here with them: they are what keeps the
+ * flag this projection reads on one membership per person.
  */
 export function bindPrimaryBuHooks(engine: MinimalEngine, logger?: OptionalSharingLogger): void {
   if (typeof engine.registerHook !== 'function') return;
+  bindBusinessUnitMemberWriteRules(engine);
   if (typeof engine.unregisterHooksByPackage === 'function') {
     engine.unregisterHooksByPackage(PRIMARY_BU_HOOK_PACKAGE);
   }
@@ -156,9 +165,12 @@ const SCAN_NOT_APPLIED = 'so the boot backfill of sys_user.primary_business_unit
  */
 async function readPrimaryMemberships(engine: MinimalEngine, logger?: OptionalSharingLogger): Promise<any[] | null> {
   const rows: any[] = [];
+  const fields = ['id', 'user_id', 'business_unit_id'];
+  // Injected, so a lean composition may register the object without it.
+  if (engine.getSchema?.('sys_business_unit_member')?.fields?.organization_id) fields.push('organization_id');
   const walk = keysetWalk<Record<string, unknown>>(
     (page) => engine.find('sys_business_unit_member', {
-      ...page, fields: ['id', 'user_id', 'business_unit_id'], context: SYSTEM_CTX,
+      ...page, fields, context: SYSTEM_CTX,
     }),
     { where: { is_primary: true }, pageSize: BACKFILL_PAGE_ROWS },
   );
@@ -203,14 +215,33 @@ export async function backfillPrimaryBu(
   // `permission-set-drift.ts` carried before #12970 repaired it, and it is
   // repaired here the same way.
   let refused = 0;
+  const projected = new Set<string>();
+  const perOrganization = new Set<string>();
+  const several = new Set<string>();
   for (const m of rows ?? []) {
     if (!m?.user_id) continue;
+    const userId = String(m.user_id);
+    const key = JSON.stringify([userId, m.organization_id ?? null]);
+    if (perOrganization.has(key)) several.add(userId);
+    perOrganization.add(key);
+    // The walk reads in id order, so the first row is the one `recompute` takes.
+    if (projected.has(userId)) continue;
+    projected.add(userId);
     try {
       await engine.update('sys_user', { id: m.user_id, primary_business_unit_id: m.business_unit_id }, { context: SYSTEM_CTX });
       updated++;
     } catch {
       refused++;
     }
+  }
+  if (several.size > 0) {
+    logger?.warn?.(
+      `[primary-bu] ${several.size} user(s) have more than one primary business unit in one organization, stored `
+        + 'before a person was held to one. Nothing was changed: each keeps the one with the lowest membership id as '
+        + 'sys_user.primary_business_unit_id. Turn on Primary Assignment on the right membership of each; that turns '
+        + 'it off on the others.',
+      { users: several.size, sample: [...several].slice(0, 20) },
+    );
   }
   // Before the counts, so an operator reads WHY the count is short in the same
   // place they read the count.

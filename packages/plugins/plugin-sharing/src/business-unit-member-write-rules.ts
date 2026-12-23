@@ -1,0 +1,303 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * The write rules of department membership (`sys_business_unit_member`).
+ *
+ * A person's primary department is the source of `sys_user.primary_business_unit_id`
+ * (`primary-bu-projection.ts`) and says which department, and so which company,
+ * the person belongs to. Nothing on the write side kept it single: the column
+ * defaulted to `true`, so the second department of a person was stored as a
+ * second primary one and the projection took either.
+ *
+ * ## The rules
+ *
+ *  1. **At most one primary department per person in an organization.**
+ *     - A membership written without the flag becomes the primary one only when
+ *       the person has none yet.
+ *     - Naming a membership primary MOVES the flag: the person's other primary
+ *       memberships of that organization are switched off by the same write.
+ *     - One statement (a batch insert, a predicate update) that names two
+ *       memberships of one person primary is refused: neither is more right.
+ *     - None is allowed: taking the flag off, or deleting the primary
+ *       membership, chooses no other one for the person.
+ *  2. **Nobody is placed in a unit that is switched off.** Judged when the
+ *     membership is created or its unit or person changes; a membership the
+ *     unit already had when it was switched off can still be edited or removed.
+ *  3. **A membership does not end before it starts.** Judged when a write
+ *     changes either end.
+ *
+ * Every refusal is one `VALIDATION_FAILED` naming the field (`400` with
+ * `fields[]` at every HTTP door).
+ *
+ * ## Which writes
+ *
+ * Hooks on the table, so every writer meets them once the plugin's
+ * `kernel:ready` handler has run, system contexts (an HR sync, a seed, an
+ * accepted invitation) included. The move runs in the after phase, inside a
+ * transaction the middleware below opens around the write, so the new primary
+ * and the old one change together or not at all. No transaction is opened when
+ * the caller already has one, or where the table is not on the default
+ * datasource (the engine's transaction covers that one only); there a move that
+ * fails part-way leaves two primary memberships and an error, and the next
+ * write that names one of them settles it.
+ *
+ * ## The organization of a membership
+ *
+ * The column is stamped below the hooks, so a new row's organization is read
+ * from the payload, else the session, else the unit's own row. Only stored
+ * memberships of the SAME organization are compared, and only those are ever
+ * switched off.
+ *
+ * Out of scope: rows stored before the rules. `backfillPrimaryBu` counts the
+ * people with several primary memberships at boot. Nor is a lock taken: two
+ * transactions that each name another department primary can both land.
+ */
+
+import { validationFailure } from '@objectstack/types';
+
+export const BU_MEMBER_WRITE_RULES_PACKAGE = 'plugin-sharing:bu-member-write-rules';
+
+const MEMBER_OBJECT = 'sys_business_unit_member';
+const BUSINESS_UNIT_OBJECT = 'sys_business_unit';
+
+/** Key in the write's shared `dispatch.scope`: the primary memberships this statement writes. */
+const SCOPE_KEY = '__buMemberPrimaryClaims';
+
+const SYSTEM_CTX = { isSystem: true, positions: [], permissions: [] } as const;
+
+type Row = Record<string, unknown>;
+
+interface WriteRulesEngine {
+  registerHook(
+    event: string,
+    handler: (ctx: any) => any | Promise<any>,
+    options?: { object?: string | string[]; priority?: number; packageId?: string },
+  ): void;
+  unregisterHooksByPackage?(packageId: string): number;
+  find(object: string, query?: any): Promise<any[]>;
+  update(object: string, data: any, options?: any): Promise<any>;
+  registerMiddleware?(fn: (opCtx: any, next: () => Promise<void>) => Promise<void>, options?: { object?: string }): void;
+  transaction?<T>(callback: (trxCtx: any) => Promise<T>): Promise<T>;
+  resolveEffectiveDatasource?(object: string): string | undefined;
+  getDefaultDriverName?(): string | undefined;
+}
+
+/** One primary membership of this statement. `data` is the payload of a new row, `named` = the caller asked for it. */
+interface PrimaryClaim {
+  organizationId: string | null;
+  rowKey: string;
+  named: boolean;
+  data?: Row;
+}
+
+function isRecord(v: unknown): v is Row {
+  return v !== null && typeof v === 'object' && !Array.isArray(v);
+}
+
+const has = (row: Row, key: string): boolean => Object.prototype.hasOwnProperty.call(row, key);
+
+function idOf(v: unknown): string | null {
+  if (typeof v === 'number') return Number.isFinite(v) ? String(v) : null;
+  return typeof v === 'string' && v.trim() !== '' ? v : null;
+}
+
+/** A stored or written flag; SQL drivers hand back `1` / `0`. */
+const isTrue = (v: unknown): boolean => v === true || v === 1 || v === '1' || v === 'true';
+const isFalse = (v: unknown): boolean => v === false || v === 0 || v === '0' || v === 'false';
+
+function refuse(field: string, message: string): Error {
+  return validationFailure(message, [{ field, code: 'invalid_value', message }]);
+}
+
+/** The system context inside the write's own transaction, when the hook was handed one. */
+function systemContext(ctx: any): Row {
+  return {
+    ...SYSTEM_CTX,
+    // The move is part of what this person did, so its history names them.
+    ...(typeof ctx?.session?.userId === 'string' ? { userId: ctx.session.userId } : {}),
+    ...(ctx?.transaction != null ? { transaction: ctx.transaction } : {}),
+  };
+}
+
+/** The primary memberships this statement writes, per person, from its shared dispatch scope. */
+function claimsOf(ctx: any): Map<string, PrimaryClaim[]> {
+  const scope = ctx?.dispatch?.scope;
+  if (!isRecord(scope)) return new Map();
+  if (!(scope[SCOPE_KEY] instanceof Map)) scope[SCOPE_KEY] = new Map();
+  return scope[SCOPE_KEY] as Map<string, PrimaryClaim[]>;
+}
+
+/**
+ * Record that this statement writes `claim` as `userId`'s primary membership.
+ * Returns `false` when an unnamed one is not needed: the statement already
+ * writes a primary membership for the person.
+ */
+function claimPrimary(ctx: any, userId: string, claim: PrimaryClaim): boolean {
+  const claims = claimsOf(ctx);
+  const own = claims.get(userId) ?? [];
+  const other = own.find((c) => c.rowKey !== claim.rowKey && c.organizationId === claim.organizationId);
+  if (other) {
+    if (!claim.named) return false;
+    if (other.named) {
+      throw refuse(
+        'is_primary',
+        `This change would give user '${userId}' two primary business units. A person has one: ` +
+          'turn on Primary Assignment for a single business unit of each person.',
+      );
+    }
+    // The earlier row only took the flag because nothing had claimed it yet.
+    if (other.data) other.data.is_primary = false;
+    own.splice(own.indexOf(other), 1);
+  }
+  own.push(claim);
+  claims.set(userId, own);
+  return true;
+}
+
+/** The person's stored primary memberships in one organization. */
+async function primaryMembershipsIn(
+  engine: WriteRulesEngine,
+  ctx: any,
+  userId: string,
+  organizationId: string | null,
+): Promise<Row[]> {
+  const rows = await engine.find(MEMBER_OBJECT, {
+    where: { user_id: userId, is_primary: true },
+    context: systemContext(ctx),
+  });
+  return (Array.isArray(rows) ? rows : []).filter((r) => isRecord(r) && idOf(r.organization_id) === organizationId);
+}
+
+async function readUnit(engine: WriteRulesEngine, ctx: any, unitId: string): Promise<Row | null> {
+  const rows = await engine.find(BUSINESS_UNIT_OBJECT, { where: { id: unitId }, limit: 1, context: systemContext(ctx) });
+  return Array.isArray(rows) && isRecord(rows[0]) ? rows[0] : null;
+}
+
+/** A write that would place somebody in a unit that is switched off. */
+function assertUnitActive(unit: Row | null, unitId: string): void {
+  if (!unit || !isFalse(unit.active)) return; // a missing unit is the reference check's to refuse
+  const name = typeof unit.name === 'string' && unit.name !== '' ? unit.name : unitId;
+  throw refuse(
+    'business_unit_id',
+    `Business unit '${name}' is switched off, so nobody can be added to it. ` +
+      'Choose an active business unit, or switch this one on first.',
+  );
+}
+
+function assertPeriod(row: Row): void {
+  const time = (v: unknown): number => {
+    if (v === null || v === undefined || v === '') return NaN;
+    return v instanceof Date ? v.getTime() : new Date(v as string | number).getTime();
+  };
+  // An end that is no date compares false here; the field's own validation refuses it.
+  if (time(row.effective_to) < time(row.effective_from)) {
+    throw refuse('effective_to', 'Effective To is before Effective From. A membership cannot end before it starts.');
+  }
+}
+
+/** The write names a flag for `row` that makes it the person's primary membership. */
+const namesPrimary = (data: Row): boolean => has(data, 'is_primary') && isTrue(data.is_primary);
+
+async function beforeInsert(engine: WriteRulesEngine, ctx: any): Promise<void> {
+  const data = ctx?.input?.data;
+  if (!isRecord(data)) return;
+  assertPeriod(data);
+
+  const unitId = idOf(data.business_unit_id);
+  const unit = unitId === null ? null : await readUnit(engine, ctx, unitId);
+  if (unitId !== null) assertUnitActive(unit, unitId);
+
+  const userId = idOf(data.user_id);
+  if (userId === null) return;
+  const unnamed = data.is_primary === undefined || data.is_primary === null;
+  if (!unnamed && !isTrue(data.is_primary)) return;
+  const organizationId =
+    idOf(data.organization_id) ?? idOf(ctx?.session?.organizationId) ?? idOf(unit?.organization_id);
+  const claim: PrimaryClaim = { organizationId, rowKey: `new:${ctx?.dispatch?.index ?? 0}`, named: !unnamed, data };
+  if (!unnamed) {
+    claimPrimary(ctx, userId, claim);
+    return;
+  }
+  const taken = await primaryMembershipsIn(engine, ctx, userId, organizationId);
+  data.is_primary = taken.length === 0 && claimPrimary(ctx, userId, claim);
+}
+
+async function beforeUpdate(engine: WriteRulesEngine, ctx: any): Promise<void> {
+  const data = ctx?.input?.data;
+  if (!isRecord(data)) return;
+  const previous = isRecord(ctx?.previous) ? ctx.previous : {};
+  const row = { ...previous, ...data };
+  const changed = (key: string): boolean => has(data, key) && idOf(data[key]) !== idOf(previous[key]);
+
+  const instant = (v: unknown): number | null => (v == null || v === '' ? null : new Date(v as string | number | Date).getTime());
+  if (['effective_from', 'effective_to'].some((key) => has(data, key) && instant(data[key]) !== instant(previous[key]))) {
+    assertPeriod(row);
+  }
+
+  const unitId = idOf(row.business_unit_id);
+  if (unitId !== null && (changed('business_unit_id') || changed('user_id'))) {
+    assertUnitActive(await readUnit(engine, ctx, unitId), unitId);
+  }
+
+  const userId = idOf(row.user_id);
+  if (userId === null || !isTrue(row.is_primary) || !(namesPrimary(data) || changed('user_id'))) return;
+  claimPrimary(ctx, userId, {
+    organizationId: idOf(row.organization_id),
+    rowKey: idOf(ctx?.input?.id) ?? idOf(previous.id) ?? '',
+    named: true,
+  });
+}
+
+/** Switch off the person's other primary memberships, once the new one is stored. */
+async function movePrimary(engine: WriteRulesEngine, ctx: any, row: Row): Promise<void> {
+  const userId = idOf(row.user_id);
+  const rowId = idOf(row.id);
+  if (userId === null || rowId === null || !isTrue(row.is_primary)) return;
+  const organizationId = idOf(row.organization_id);
+  for (const other of await primaryMembershipsIn(engine, ctx, userId, organizationId)) {
+    if (idOf(other.id) === rowId) continue;
+    await engine.update(MEMBER_OBJECT, { id: other.id, is_primary: false }, { context: systemContext(ctx) });
+  }
+}
+
+/** Engines whose member writes already run in a unit: a middleware has no unregister, and a rebind must not stack one. */
+const unitOpened = new WeakSet<object>();
+
+/** One transaction around a write that names a primary membership, so the move and the write are one. */
+function openUnitAroundMoves(engine: WriteRulesEngine): void {
+  if (typeof engine.registerMiddleware !== 'function' || typeof engine.transaction !== 'function') return;
+  if (unitOpened.has(engine)) return;
+  unitOpened.add(engine);
+  engine.registerMiddleware(
+    async (opCtx, next) => {
+      const writes = opCtx?.operation === 'insert' || opCtx?.operation === 'update';
+      const rows: unknown[] = Array.isArray(opCtx?.data) ? opCtx.data : [opCtx?.data];
+      const moves = writes && rows.some((r) => isRecord(r) && (namesPrimary(r) || (opCtx.operation === 'update' && has(r, 'user_id'))));
+      const bound = engine.resolveEffectiveDatasource?.(MEMBER_OBJECT);
+      const onDefault = bound === undefined || bound === engine.getDefaultDriverName?.();
+      if (!moves || !onDefault || opCtx.context?.transaction != null) return next();
+      await engine.transaction!(() => next());
+    },
+    { object: MEMBER_OBJECT },
+  );
+}
+
+/** Bind the department membership rules (idempotent: a rebind replaces the hooks). */
+export function bindBusinessUnitMemberWriteRules(engine: WriteRulesEngine): void {
+  if (typeof engine.registerHook !== 'function') return;
+  engine.unregisterHooksByPackage?.(BU_MEMBER_WRITE_RULES_PACKAGE);
+  // Below the projection's 150: the move is done before the projection reads.
+  const opts = { object: MEMBER_OBJECT, packageId: BU_MEMBER_WRITE_RULES_PACKAGE, priority: 100 };
+  engine.registerHook('beforeInsert', (ctx: any) => beforeInsert(engine, ctx), opts);
+  engine.registerHook('beforeUpdate', (ctx: any) => beforeUpdate(engine, ctx), opts);
+  engine.registerHook('afterInsert', async (ctx: any) => {
+    if (isRecord(ctx?.result)) await movePrimary(engine, ctx, ctx.result);
+  }, opts);
+  engine.registerHook('afterUpdate', async (ctx: any) => {
+    const data = ctx?.input?.data;
+    if (!isRecord(data) || !(namesPrimary(data) || has(data, 'user_id'))) return;
+    const previous = isRecord(ctx?.previous) ? ctx.previous : {};
+    await movePrimary(engine, ctx, { ...previous, ...data, id: idOf(ctx?.input?.id) ?? previous.id });
+  }, opts);
+  openUnitAroundMoves(engine);
+}

@@ -1398,7 +1398,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       is_primary: {
         label: "Primäre Zuordnung",
-        help: "Wenn der Benutzer mehreren Geschäftseinheiten angehört, kennzeichnet dies die maßgebliche für Berichte."
+        help: "Die Haupt-Geschäftseinheit der Person; jede Person hat nur eine. Wird sie hier eingeschaltet, wird sie bei den anderen Geschäftseinheiten der Person ausgeschaltet. Ohne Angabe wird die erste Geschäftseinheit, der eine Person beitritt, zur Haupteinheit."
       },
       effective_from: {
         label: "Gültig ab"

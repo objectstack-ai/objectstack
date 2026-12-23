@@ -1398,7 +1398,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       is_primary: {
         label: "Affectation principale",
-        help: "Lorsque l’utilisateur appartient à plusieurs unités commerciales, indique celle qui fait référence pour le reporting."
+        help: "L’unité commerciale principale de la personne ; chaque personne n’en a qu’une. L’activer ici la désactive dans ses autres unités commerciales. Si vous ne la définissez pas, la première unité commerciale rejointe devient la principale."
       },
       effective_from: {
         label: "En vigueur depuis le"
