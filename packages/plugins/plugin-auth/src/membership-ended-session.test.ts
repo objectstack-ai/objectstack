@@ -306,7 +306,11 @@ describe('#15784 registration — which writes the trigger listens for', () => {
     const onDelete = engine.hooks.find((h: any) => h.event === 'afterDelete')!.handler;
 
     await onDelete({ object: 'sys_member', input: { id: 'm1' }, previous: { user_id: USER, organization_id: ORG_A } });
-    expect(queried[0]).toEqual({ object: 'sys_member', query: expect.objectContaining({ where: { user_id: USER } }) });
+    // The person's keys are walked first, then the memberships they still hold.
+    expect(queried[0]).toEqual({ object: 'sys_api_key', query: expect.objectContaining({ where: { user_id: USER } }) });
+    expect(queried.find((q) => q.object === 'sys_member')).toEqual({
+      object: 'sys_member', query: expect.objectContaining({ where: { user_id: USER } }),
+    });
 
     // No `previous` (a driver-level write the engine never saw a pre-image for)
     // is a no-op, not a crash.
