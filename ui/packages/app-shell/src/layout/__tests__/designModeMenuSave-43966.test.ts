@@ -56,6 +56,9 @@ const orphan = (id: string) => ({
 const idsOf = (menu: Menu): string[] =>
   menu.flatMap((e) => [String(e.id), ...(Array.isArray(e.children) ? idsOf(e.children as Menu) : [])]);
 
+/** What the fake server reads of a draft: the app's menu, or a translation item's name and keys. */
+type Draft = { name: string; navigation: Menu; apps: { crm: { navigation: Record<string, unknown> } } };
+
 /**
  * A server that judges a translation as the gate does: each navigation key
  * the published menu does not declare is a finding, on the draft door too when
@@ -63,10 +66,10 @@ const idsOf = (menu: Menu): string[] =>
  */
 function server(opts: { olderKeys?: string[]; draftDoor?: boolean; refuseMenu?: boolean } = {}) {
   let live: Menu = [{ id: 'leads', type: 'object', objectName: 'crm_lead', label: 'Leads' }];
-  const drafts = new Map<string, any>();
+  const drafts = new Map<string, Draft>();
   const written: string[] = [];
   const older = Object.fromEntries((opts.olderKeys ?? []).map((id) => [id, { label: 'x' }]));
-  const judge = (body: any, door: 'save' | 'publish') => {
+  const judge = (body: Draft, door: 'save' | 'publish') => {
     const declared = new Set(idsOf(live));
     const advisories = Object.keys(body.apps.crm.navigation).filter((id) => !declared.has(id)).map(orphan);
     if (advisories.length === 0) return;
@@ -91,15 +94,15 @@ function server(opts: { olderKeys?: string[]; draftDoor?: boolean; refuseMenu?: 
         return { code: effective, effective };
       },
       save: async (type, _name, body) => {
-        drafts.set(type, body);
-        if (type === 'translation' && opts.draftDoor) judge(body, 'save');
+        drafts.set(type, body as Draft);
+        if (type === 'translation' && opts.draftDoor) judge(body as Draft, 'save');
         return {};
       },
       publish: async (type) => {
         if (type === 'app' && opts.refuseMenu) throw new Error('the menu was refused');
         written.push(type);
-        if (type === 'app') live = drafts.get('app').navigation;
-        else judge(drafts.get('translation'), 'publish');
+        if (type === 'app') live = drafts.get('app')!.navigation;
+        else judge(drafts.get('translation')!, 'publish');
         return {};
       },
       reset: async () => ({}),
