@@ -15,7 +15,9 @@
  * named view / record deep-link / filters slice on `/data`, ADR-0055);
  * the mode is derived from field presence — never persisted — and every
  * edit clears the other modes' fields plus all legacy keys, so touching
- * a legacy item migrates it to spec shape. A live href preview renders
+ * a legacy item migrates it to spec shape. A mode whose field is still
+ * empty is not in the draft, so the inspector holds it (`heldMode`) until
+ * the field has a value. A live href preview renders
  * the REAL runtime landing via resolveHref, making "declared =
  * enforced" visible while editing.
  *
@@ -245,8 +247,24 @@ export function AppNavInspector({ selection, draft, name, onPatch, onClearSelect
   const { node, parent, index } = hops ? readAt(draft, hops) : { node: null, parent: [] as NavItem[], index: -1 };
 
   const navType = node ? inferNavItemType(node) : null;
-  const objectMode: ObjectTargetMode = node ? deriveObjectTargetMode(node) : 'default';
+  const writtenMode: ObjectTargetMode = node ? deriveObjectTargetMode(node) : 'default';
   const objectName = String(node?.objectName ?? node?.object ?? '');
+
+  // objectstack#43575 — the landing the author chose whose field is still
+  // empty. It holds for this entry on this object only, and only while the
+  // draft names no landing of its own; anything else ends it.
+  const [heldMode, setHeldMode] = React.useState<
+    { mode: ObjectTargetMode; path: string; id: unknown; objectName: string } | null
+  >(null);
+  const holding =
+    heldMode !== null &&
+    navType === 'object' &&
+    writtenMode === 'default' &&
+    heldMode.path === selection.id &&
+    heldMode.id === node?.id &&
+    heldMode.objectName === objectName;
+  if (heldMode && !holding) setHeldMode(null);
+  const objectMode = holding ? heldMode.mode : writtenMode;
 
   // Hooks run unconditionally (before the not-found early return) to keep
   // the Rules of Hooks satisfied; `undefined` type disables the fetch.
@@ -350,7 +368,12 @@ export function AppNavInspector({ selection, draft, name, onPatch, onClearSelect
     patch({ type: nextType, ...clearedTargetPatch(keep) });
   };
 
+  const holdMode = (mode: ObjectTargetMode) =>
+    setHeldMode({ mode, path: selection.id, id: ensureNavId(node, parent), objectName });
+
   const switchObjectMode = (mode: ObjectTargetMode) => {
+    if (mode === 'view' || mode === 'record') holdMode(mode);
+    else setHeldMode(null);
     const cleared = clearedTargetPatch(OBJECT_MODE_FIELDS[mode]);
     if (mode === 'filters') patch({ ...cleared, objectName, filters: (node.filters as Record<string, string>) ?? {} });
     else patch({ ...cleared, objectName });
@@ -367,6 +390,7 @@ export function AppNavInspector({ selection, draft, name, onPatch, onClearSelect
     const prefix = hops.slice(0, -1).map((h) => `${h.key}[${h.index}]`).join('.');
     const leafKey = hops[hops.length - 1].key;
     const newId = prefix ? `${prefix}.${leafKey}[${to}]` : `${leafKey}[${to}]`;
+    if (holding) setHeldMode({ ...heldMode, path: newId });
     onSelectionChange?.({ kind: 'nav', id: newId, label: labelOf });
   };
 
@@ -490,7 +514,12 @@ export function AppNavInspector({ selection, draft, name, onPatch, onClearSelect
               <InspectorTextField
                 label={t('engine.inspector.appNav.recordId', locale)}
                 value={String(node.recordId ?? '')}
-                onCommit={(v) => patch({ recordId: v })}
+                onCommit={(v) => {
+                  if (v) return patch({ recordId: v });
+                  // Emptied to be typed again: the field stays.
+                  holdMode('record');
+                  patch({}, ['recordId']);
+                }}
                 disabled={readOnly}
                 mono
               />
@@ -503,7 +532,8 @@ export function AppNavInspector({ selection, draft, name, onPatch, onClearSelect
                   { value: 'edit', label: t('engine.inspector.appNav.recordModeEdit', locale) },
                 ]}
                 onCommit={(v) => patch({ recordMode: v })}
-                disabled={readOnly}
+                // The key means nothing until the entry names a record.
+                disabled={readOnly || !node.recordId}
               />
             </>
           )}
