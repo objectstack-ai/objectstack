@@ -26,6 +26,10 @@ import * as React from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+// First loads of the source's dynamic imports, paid here at collection (`check:test-source-alias`).
+import '@objectstack/metadata-core';
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
 
 const DRAFT = vi.hoisted(() => ({
   name: '',
@@ -84,17 +88,20 @@ vi.mock('../providers/MetadataProvider.js', () => ({
 
 vi.mock('./studio-design/packages-io.js', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  fetchListedPackageManifests: async () =>
+  ensureCustomizationPackage: async (base: string) => {
+    if (!server.codeDefined) throw new Error('not asked');
+    return { basePackageId: base, packageId: `${base}.custom`, namespace: 'crm_custom', created: false, writable: true };
+  },
+}));
+vi.mock('./studio-design/packageSummaryRead.js', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  fetchListedPackageSummaries: async () =>
     new Map([
       ['com.example.crm', { manifest: { id: 'com.example.crm', version: '0.1.0' }, writable: !server.codeDefined }],
       ...(server.codeDefined
         ? [['com.example.crm.custom', { manifest: { id: 'com.example.crm.custom', version: '0.0.1' }, writable: true }] as const]
         : []),
     ]),
-  ensureCustomizationPackage: async (base: string) => {
-    if (!server.codeDefined) throw new Error('not asked');
-    return { basePackageId: base, packageId: `${base}.custom`, namespace: 'crm_custom', created: false, writable: true };
-  },
 }));
 
 vi.mock('../assistant/assistantBus.js', async (importOriginal) => ({

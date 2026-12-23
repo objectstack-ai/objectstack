@@ -28,8 +28,11 @@
  *    publish. Its count is the tab's badge.
  *  - **发布历史 Publish history**: the package's publishes, newest first, read
  *    from the commit list the build timeline reads (`fetchCommits`), and
- *    "Revert to last publish" with the confirmation it has always had. A list
- *    and that one revert, nothing more: an entry has no revert of its own here.
+ *    "Revert to last publish" with its confirmation. A list and that one
+ *    revert, nothing more: an entry has no revert of its own here. The revert
+ *    drops the package's unpublished drafts and touches nothing live, and a
+ *    change saved live makes no entry in the list; the confirmation, the
+ *    revert's answer and the list's note say so (objectstack#43589).
  *    Who published is named: a publish records its actor's user id, and the
  *    entry shows that user's name once the directory answers with one
  *    (`useHistoryActorNames`, the read an item's history names its actors
@@ -681,7 +684,17 @@ export function StudioPackageOverviewPage({
         <AlertDialogContent data-testid="studio-overview-revert-dialog">
           <AlertDialogHeader>
             <AlertDialogTitle>{tFormat('engine.studio.packageMenu.revertTitle', locale, { name: packageName })}</AlertDialogTitle>
-            <AlertDialogDescription>{t('engine.studio.packageMenu.revertDescription', locale)}</AlertDialogDescription>
+            <AlertDialogDescription>
+              {shownPending === null
+                ? t('engine.studio.packageMenu.revertDescriptionUncounted', locale)
+                : tFormat(
+                    shownPending === 1
+                      ? 'engine.studio.packageMenu.revertDescriptionOne'
+                      : 'engine.studio.packageMenu.revertDescription',
+                    locale,
+                    { count: shownPending },
+                  )}
+            </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel data-testid="studio-overview-revert-cancel">{t('engine.cancel', locale)}</AlertDialogCancel>

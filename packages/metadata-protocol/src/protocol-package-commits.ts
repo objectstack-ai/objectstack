@@ -58,6 +58,7 @@ import {
     deriveNamespaceFromPackageId,
     manifestIdRefusal,
 } from '@objectstack/spec/kernel';
+import { copiedAppNaming, withoutPublicLink, type DuplicatePackageNote } from './package-duplicate-notes.js';
 import { flowReferencesOf, planNamespaceRename } from './package-namespace-rename.js';
 import {
     BatchRowHealError,
@@ -240,6 +241,7 @@ export class ProtocolPackageCommitsFacet {
             targetPackageId: string;
             copied: Array<{ type: string; name: string }>;
             failed: Array<{ type: string; name: string; error: string }>;
+            notes?: DuplicatePackageNote[];
         }> {
         // [ADR-0131 D6] FIRST: an organization-scoped duplicate is refused.
         host.refuseOrganizationScopedWrite(
@@ -494,6 +496,9 @@ export class ProtocolPackageCommitsFacet {
 
         const copied: Array<{ type: string; name: string }> = [];
         const failed: Array<{ type: string; name: string; error: string }> = [];
+        // [#43598] What the copy does not carry over, and the name its app takes.
+        const notes: DuplicatePackageNote[] = [];
+        const nameApp = copiedAppNaming({ rows, targetName: request.targetName, copyName: rename.copyName });
         // [#32369] The object rows this copy wrote, judged as one unit once the
         // loop is done (see the settle below the loop).
         const writtenObjects: Array<WrittenBatchRow & { source: { type: string; name: string } }> = [];
@@ -646,6 +651,10 @@ export class ProtocolPackageCommitsFacet {
             // The stored seam yields no item of this row (ADR-0160 D7: a stored
             // action row of the retired type): the copy carries nothing for it.
             if (item === undefined) continue;
+            // [#43598] Off the SOURCE body, before the rename: the rename follows an
+            // object's name into any text, so a link spelled with it would be
+            // noted as an address the source form does not hold.
+            const closed = withoutPublicLink({ type: row.type, name: newName, body: item });
             // [#39358] A seed is data: its records are copied as stored, and
             // only its `object` and `dependsOn` follow the copied objects
             // (`rewriteSeed`), as the unmanaged import copies one. The
@@ -655,12 +664,12 @@ export class ProtocolPackageCommitsFacet {
             // stamped on the copy (#39341): `SeedSchema` refuses one.
             const outcome: { item: unknown } | { refusal: string } = singular === 'seed'
                 ? { item: rename.rewriteSeed(item) }
-                : rename.rewrite(row.type, row.name, item);
+                : rename.rewrite(row.type, row.name, closed?.body ?? item);
             if ('refusal' in outcome) {
                 failed.push({ type: row.type, name: row.name, error: outcome.refusal });
                 continue;
             }
-            const rewritten: any = outcome.item;
+            const rewritten: any = nameApp(row.type, newName, outcome.item);
             if (rewritten && typeof rewritten === 'object' && !Array.isArray(rewritten)) {
                 // [ADR-0086 D3] A permission set that declares its SOURCE
                 // package as its owner is copied declaring the target, the
@@ -759,6 +768,7 @@ export class ProtocolPackageCommitsFacet {
                     });
                 }
                 copied.push({ type: row.type, name: newName });
+                if (closed) notes.push(closed.note);
             } catch (e: any) {
                 // [#8333 · P10] `failed[].error` is copy-response DATA.
                 // Measured on `origin/main` by failing the `sys_metadata`
@@ -895,6 +905,8 @@ export class ProtocolPackageCommitsFacet {
                 + `${out.refusal.message}`,
             );
         }
+        // A copy taken back above is in `failed[]`, and nothing is noted of it.
+        const standing = notes.filter((note) => copied.some((c) => c.type === note.type && c.name === note.name));
         return {
             success: failed.length === 0 && copied.length > 0,
             copiedCount: copied.length,
@@ -902,6 +914,7 @@ export class ProtocolPackageCommitsFacet {
             targetPackageId: request.targetPackageId,
             copied,
             failed,
+            ...(standing.length > 0 ? { notes: standing } : {}),
         };
     }
 

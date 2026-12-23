@@ -61,7 +61,7 @@ import { StudioAiDraftNotice, aiDraftDiscardConfirmUnsaved } from './StudioAiDra
 import { isAgentDraftSurface } from './StudioDraftMark.js';
 import type { StudioItemStatus } from './StudioItemHeader.js';
 import { customizationPairBaseOf } from './StudioRailCustomizations.js';
-import { fetchListedPackageManifests } from './packages-io.js';
+import { fetchListedPackageSummaries } from './packageSummaryRead.js';
 import { useMetadataRefreshNonce } from './useMetadataRefreshNonce.js';
 import { accessSuggestionStrings } from './accessSuggestionStrings.js';
 import {
@@ -256,7 +256,7 @@ export function StudioPermissionSetPage({
   // The status place: what a save does here, or, read-only, the link that
   // says why nothing is saved. A set of a base's pair lists the base's objects
   // too (objectstack#29674), so its note names the base, by its label once the
-  // package list (one shared read, `packages-io.ts`) has said it. A caller the
+  // package list (one shared read, `packageSummaryRead.ts`) has said it. A caller the
   // door refuses a save (objectstack-ai/objectstack#41230: the author answer,
   // Studio's entry set) is told nothing about what a save does.
   const pairBase = customizationPairBaseOf(packageId);
@@ -264,7 +264,7 @@ export function StudioPermissionSetPage({
   React.useEffect(() => {
     if (pairBase === null) return undefined;
     let cancelled = false;
-    fetchListedPackageManifests().then(
+    fetchListedPackageSummaries().then(
       (manifests) => {
         const label = manifests.get(pairBase)?.name;
         if (!cancelled && label) setPairBaseLabel({ id: pairBase, label });

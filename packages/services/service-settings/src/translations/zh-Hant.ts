@@ -369,7 +369,7 @@ export const zhHant: PlatformTranslationData = {
           description: '開啟每個可使用其模型的提供者。預設提供者一律開啟。' },
         structured_output: { title: '結構化輸出',
           description: '需要以固定資料格式回答的呼叫所用的模型。留空則使用預設模型。' },
-        gateway: { title: 'Vercel AI Gateway', description: '多提供者路由器。模型寫成 provider/model，例如 openai/gpt-4o。' },
+        gateway: { title: 'Vercel AI Gateway', description: '多提供者路由器。模型寫成 provider/model，例如 anthropic/claude-sonnet-4.6。' },
         openai: { title: 'OpenAI' },
         anthropic: { title: 'Anthropic' },
         google: { title: 'Google' },
@@ -380,7 +380,7 @@ export const zhHant: PlatformTranslationData = {
         },
         cloudflare: {
           title: 'Cloudflare AI Gateway',
-          description: '使用 /compat 端點，因此模型寫成 provider/model（例如 openai/gpt-4o-mini、anthropic/claude-3-5-sonnet、deepseek/deepseek-chat）。注意：Cloudflare /compat 不支援 alibaba/qwen*——Qwen 請使用 DashScope 提供者。',
+          description: '使用 /compat 端點，因此模型寫成 provider/model（例如 openai/gpt-4o-mini、anthropic/claude-sonnet-4.6）。注意：Cloudflare /compat 不支援 alibaba/qwen*——Qwen 請使用 DashScope 提供者。',
         },
         siliconflow: {
           title: '矽基流動 SiliconFlow',
@@ -408,7 +408,7 @@ export const zhHant: PlatformTranslationData = {
             openrouter: 'OpenRouter（OpenAI 相容）',
           },
         },
-        gateway_model: { label: 'Gateway 模型', help: '取代伺服器設定中的模型。範例：openai/gpt-4o' },
+        gateway_model: { label: 'Gateway 模型', help: '取代伺服器設定中的模型。範例：anthropic/claude-sonnet-4.6' },
         gateway_api_key: { label: 'Gateway API 金鑰', help: '選填——僅在 Gateway 強制驗證時需要。' },
         openai_api_key: { label: 'OpenAI API 金鑰', help: '取代伺服器設定中的金鑰。加密儲存。' },
         openai_model: { label: '模型', help: '預設模型 ID。各 Agent 的覆寫值優先。' },
@@ -418,9 +418,9 @@ export const zhHant: PlatformTranslationData = {
         google_api_key: { label: 'Google API 金鑰', help: '取代伺服器設定中的金鑰。加密儲存。' },
         google_model: { label: '模型' },
         deepseek_api_key: { label: 'DeepSeek API 金鑰', help: 'sk-...——由 platform.deepseek.com 核發。' },
-        deepseek_model: { label: '模型', help: '範例：deepseek-chat（V3）、deepseek-reasoner（R1 推理）。' },
+        deepseek_model: { label: '模型', help: '範例：deepseek-flash、deepseek-v4-pro。' },
         dashscope_api_key: { label: 'DashScope API 金鑰', help: 'sk-...——由 dashscope.console.aliyun.com 核發。' },
-        dashscope_model: { label: '模型', help: '範例：qwen-plus、qwen-max、qwen3-max、qwen-turbo。' },
+        dashscope_model: { label: '模型', help: '範例：qwen3.7-plus、qwen4-max、qwen3.8-flash。' },
         cloudflare_account_id: { label: 'Cloudflare 帳戶 ID', help: 'Cloudflare 主控台網址中 32 個字元的十六進位 ID。' },
         cloudflare_gateway_id: { label: 'Gateway ID', help: '在 Cloudflare → AI Gateway 中設定的閘道名稱。預設為「default」。' },
         cloudflare_api_key: {
@@ -434,12 +434,12 @@ export const zhHant: PlatformTranslationData = {
         siliconflow_api_key: { label: 'SiliconFlow API 金鑰' },
         siliconflow_model: {
           label: '模型',
-          help: '範例：Qwen/Qwen2.5-72B-Instruct、deepseek-ai/DeepSeek-V3、meta-llama/Meta-Llama-3.1-8B-Instruct。',
+          help: '範例：Qwen/Qwen3.8-27B、deepseek-ai/DeepSeek-V4.1-Flash、zai-org/GLM-5.3。',
         },
         openrouter_api_key: { label: 'OpenRouter API 金鑰', help: 'sk-or-...' },
         openrouter_model: {
           label: '模型',
-          help: '格式：provider/model（例如 anthropic/claude-3.5-sonnet、deepseek/deepseek-chat）。',
+          help: '格式：provider/model（例如 anthropic/claude-sonnet-4.6、google/gemini-3.6-flash）。',
         },
         title_generation_enabled: { label: '自動為對話產生摘要標題', help: '開啟後，助理首次回覆後會讓 LLM 產生一個簡短標題。關閉可節省 token，或將標題留空，由使用者手動為對話命名。' },
         title_max_length: { label: '標題最大長度（字元）', help: '產生標題的硬性上限。超過的部分會在伺服器端截斷。' },

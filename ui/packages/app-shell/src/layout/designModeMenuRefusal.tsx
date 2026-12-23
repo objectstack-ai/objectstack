@@ -27,11 +27,8 @@ import { useObjectTranslation } from '@object-ui/i18n';
 import { useMetadataClient } from '../views/metadata-admin/useMetadata.js';
 import { unwrapDraftBody } from '../views/runtime-metadata-persistence.js';
 import { useCustomizeDoorWalled } from '../views/studio-design/customizeOverride.js';
-import {
-  fetchListedPackageManifests,
-  listedCustomizationPairOf,
-  type ListedPackageManifest,
-} from '../views/studio-design/packages-io.js';
+import { listedCustomizationPairOf, type ListedPackageSummary } from '../views/studio-design/packages-io.js';
+import { fetchListedPackageSummaries } from '../views/studio-design/packageSummaryRead.js';
 import { designModeItemKey, useDesignModeRefusal, type DesignModeRefusal } from './designMode.js';
 
 /** The sentences a menu refused at selection is said with, in the viewer's language. */
@@ -48,7 +45,7 @@ export interface AppMenuSelectionTexts {
 
 /** The reads {@link appMenuSelectionRefusal} makes; the defaults are the console's own. */
 export interface AppMenuSelectionDoors {
-  readonly listPackages: () => Promise<ReadonlyMap<string, Pick<ListedPackageManifest, 'writable'>>>;
+  readonly listPackages: () => Promise<ReadonlyMap<string, Pick<ListedPackageSummary, 'writable'>>>;
   readonly client: {
     /** The app's pending draft at a package (`MetadataClient.getDraft`); absent, no draft is looked for. */
     readonly getDraft?: (type: string, name: string, options: { packageId?: string }) => Promise<unknown>;
@@ -73,7 +70,7 @@ export async function appMenuSelectionRefusal(
   if (!listed) return texts.notListed;
   if (listed.writable) return (await pendingAt(packageId)) ? texts.pendingDraft : null;
   if (walled) return texts.walled;
-  const pair = listedCustomizationPairOf(manifests as ReadonlyMap<string, ListedPackageManifest>, packageId);
+  const pair = listedCustomizationPairOf(manifests as ReadonlyMap<string, ListedPackageSummary>, packageId);
   if (!pair) return null;
   if (!manifests.get(pair)?.writable) return texts.pairNotWritable;
   return (await pendingAt(pair)) ? texts.pendingDraft : null;
@@ -108,7 +105,7 @@ export function useAppMenuRefusal(app: { readonly name: string; readonly _packag
             defaultValue: "This app's customization package cannot be written, so its menu cannot be changed here.",
           }),
         },
-        { listPackages: fetchListedPackageManifests, client: client as unknown as AppMenuSelectionDoors['client'] },
+        { listPackages: fetchListedPackageSummaries, client: client as unknown as AppMenuSelectionDoors['client'] },
       ),
     [appName, packageId, walled, t, client],
   );

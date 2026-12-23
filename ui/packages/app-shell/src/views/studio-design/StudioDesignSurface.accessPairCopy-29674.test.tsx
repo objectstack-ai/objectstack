@@ -45,6 +45,10 @@ import '@object-ui/plugin-detail';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+// First loads of the source's dynamic imports, paid here at collection (`check:test-source-alias`).
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/eval-permissions';
 
 const BASE = 'com.example.showcase';
 const PAIR = 'com.example.showcase.custom';
@@ -164,7 +168,7 @@ beforeEach(() => {
       const method = init?.method ?? 'GET';
       const pkg = url.searchParams.get('package') ?? url.searchParams.get('packageId');
       if (method === 'GET') srv.reads.push(`${path}${url.search}`);
-      if (path === '/api/v1/packages') return json({ success: true, data: PACKAGES });
+      if (path === '/api/v1/packages/summary') return json({ success: true, data: PACKAGES });
       if (path === `/api/v1/packages/${BASE}/customizations`) return json({ success: true, data: READ });
       // The type registry: a permission set is written at runtime (the matrix's type gate).
       if (path === '/api/v1/meta') return json([{ type: 'permission', allowRuntimeCreate: true }, { type: 'object' }]);
