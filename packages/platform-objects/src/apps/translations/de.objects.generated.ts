@@ -1402,11 +1402,11 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       effective_from: {
         label: "Gültig ab",
-        help: "Ab wann diese Mitgliedschaft für den Datensatzzugriff nach Einheit zählt (der Einheitenbereich eines Berechtigungssatzes, Enterprise-Edition). Leer lassen, wenn sie bereits zählt."
+        help: "Ab wann diese Mitgliedschaft zählt. Vorher gibt sie nichts: keinen Datensatzzugriff nach Einheit, keine mit der Einheit geteilten Datensätze, keinen Platz in den Warteschlangen oder Genehmigungsschritten der Einheit. Leer lassen, wenn sie bereits zählt."
       },
       effective_to: {
         label: "Gültig bis",
-        help: "Ab wann diese Mitgliedschaft für den Datensatzzugriff nach Einheit nicht mehr zählt: Von da an erreicht die Person die Datensätze der Einheit nicht mehr über sie, und ihre eigenen Datensätze gehören nicht mehr zur Einheit. Übergeben Sie zuerst ihre Datensätze. Um alles zu entziehen, was die Einheit gibt, entfernen Sie die Mitgliedschaft."
+        help: "Ab wann diese Mitgliedschaft nicht mehr zählt. Von da an gibt sie nichts mehr: keinen Datensatzzugriff nach Einheit, keine mit der Einheit geteilten Datensätze, keinen Platz in den Warteschlangen oder neuen Genehmigungsanfragen der Einheit. Durch eine Regel geteilte Datensätze folgen innerhalb weniger Minuten, und eine bereits eröffnete Anfrage bleibt bei ihrem Genehmiger. Übergeben Sie zuerst die Datensätze der Person: Sie gehören dann nicht mehr zur Einheit."
       },
       created_at: {
         label: "Erstellt am"

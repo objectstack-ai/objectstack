@@ -1402,11 +1402,11 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       effective_from: {
         label: "Vigente desde",
-        help: "Quando esta participação começa a contar para o acesso a registros por unidade (o escopo de unidade de um conjunto de permissões, edição Enterprise). Deixe em branco se ela já conta."
+        help: "Quando esta participação começa a contar. Antes dessa data ela não dá nada: nem acesso a registros por unidade, nem registros compartilhados com a unidade, nem lugar nas filas ou etapas de aprovação da unidade. Deixe em branco se ela já conta."
       },
       effective_to: {
         label: "Vigente até",
-        help: "Quando esta participação deixa de contar para o acesso a registros por unidade: a partir daí, a pessoa não alcança os registros da unidade por meio dela, e os próprios registros da pessoa não são da unidade. Transfira antes os registros dela. Para retirar tudo o que a unidade dá, remova a participação."
+        help: "Quando esta participação deixa de contar. A partir daí ela não dá mais nada: nem acesso a registros por unidade, nem registros compartilhados com a unidade, nem lugar nas filas ou em novas solicitações de aprovação da unidade. Os registros compartilhados por uma regra acompanham em alguns minutos, e uma solicitação já aberta continua com o aprovador dela. Transfira antes os registros da pessoa: eles deixam de ser da unidade."
       },
       created_at: {
         label: "Criado em"

@@ -1402,11 +1402,11 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       effective_from: {
         label: "Effective From",
-        help: "When this membership starts to count for record access by unit (a permission set's unit scope, enterprise edition). Leave it empty if it counts already."
+        help: "When this membership starts to count. Before this date it gives nothing: no record access by unit, no records shared with the unit, no place in the unit's queues or approval steps. Leave it empty if it counts already."
       },
       effective_to: {
         label: "Effective To",
-        help: "When this membership stops counting for record access by unit: from then on the person does not reach the unit's records through it, and their own records are not the unit's. Hand their records over first. To take away everything the unit gives, remove the membership."
+        help: "When this membership stops counting. From then on it gives nothing: no record access by unit, no records shared with the unit, no place in the unit's queues or new approval requests. Records shared by a rule follow within a few minutes, and a request already opened stays with its approver. Hand the person's records over first: they stop being the unit's."
       },
       created_at: {
         label: "Created At"

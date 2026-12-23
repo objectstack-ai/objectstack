@@ -100,14 +100,17 @@ export const SysBusinessUnitMember = ObjectSchema.create({
       group: 'Assignment',
     }),
 
-    // The dates decide record access by unit (`readScope` / `writeScope` `unit`
-    // and `unit_and_below`), both ways: what the person reaches through the unit,
-    // and whether their records are the unit's. The help claims that and no more.
+    // A membership counts within its dates (`isUnitMembershipActive`,
+    // `@objectstack/core`), for every reader: record access by unit, sharing to a
+    // unit, queues and approval steps naming it, delegated administration, the
+    // primary unit. Ending it by its date takes away what removing the row
+    // does; what is stored per person (shares, the primary unit) follows a date
+    // that passes within minutes (plugin-sharing's `passed-date-recompute.ts`).
     effective_from: Field.datetime({
       label: 'Effective From',
       required: false,
       description:
-        'When this membership starts to count for record access by unit (a permission set\'s unit scope, enterprise edition). Leave it empty if it counts already.',
+        "When this membership starts to count. Before this date it gives nothing: no record access by unit, no records shared with the unit, no place in the unit's queues or approval steps. Leave it empty if it counts already.",
       group: 'Lifecycle',
     }),
 
@@ -115,7 +118,7 @@ export const SysBusinessUnitMember = ObjectSchema.create({
       label: 'Effective To',
       required: false,
       description:
-        'When this membership stops counting for record access by unit: from then on the person does not reach the unit\'s records through it, and their own records are not the unit\'s. Hand their records over first. To take away everything the unit gives, remove the membership.',
+        "When this membership stops counting. From then on it gives nothing: no record access by unit, no records shared with the unit, no place in the unit's queues or new approval requests. Records shared by a rule follow within a few minutes, and a request already opened stays with its approver. Hand the person's records over first: they stop being the unit's.",
       group: 'Lifecycle',
     }),
 

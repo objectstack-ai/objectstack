@@ -1402,11 +1402,11 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       effective_from: {
         label: "Vigente desde",
-        help: "Cuándo empieza a contar esta pertenencia para el acceso a registros por unidad (el alcance de unidad de un conjunto de permisos, edición Enterprise). Déjelo vacío si ya cuenta."
+        help: "Cuándo empieza a contar esta pertenencia. Antes de esa fecha no da nada: ni acceso a registros por unidad, ni registros compartidos con la unidad, ni lugar en las colas o los pasos de aprobación de la unidad. Déjelo vacío si ya cuenta."
       },
       effective_to: {
         label: "Vigente hasta",
-        help: "Cuándo deja de contar esta pertenencia para el acceso a registros por unidad: a partir de entonces la persona no llega a los registros de la unidad a través de ella, y sus propios registros no son de la unidad. Traspase antes sus registros. Para retirar todo lo que da la unidad, elimine la pertenencia."
+        help: "Cuándo deja de contar esta pertenencia. A partir de entonces no da nada: ni acceso a registros por unidad, ni registros compartidos con la unidad, ni lugar en las colas o las nuevas solicitudes de aprobación de la unidad. Los registros compartidos por una regla se actualizan en unos minutos, y una solicitud ya abierta sigue con su aprobador. Traspase antes los registros de la persona: dejan de ser de la unidad."
       },
       created_at: {
         label: "Creado el"

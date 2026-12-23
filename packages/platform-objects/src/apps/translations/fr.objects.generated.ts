@@ -1402,11 +1402,11 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       effective_from: {
         label: "En vigueur depuis le",
-        help: "Date à partir de laquelle cette appartenance compte pour l’accès aux enregistrements par unité (la portée d’unité d’un ensemble d’autorisations, édition Entreprise). Laissez vide si elle compte déjà."
+        help: "Date à partir de laquelle cette appartenance compte. Avant cette date, elle ne donne rien : ni accès aux enregistrements par unité, ni enregistrements partagés avec l’unité, ni place dans les files d’attente ou les étapes d’approbation de l’unité. Laissez vide si elle compte déjà."
       },
       effective_to: {
         label: "En vigueur jusqu’au",
-        help: "Date à laquelle cette appartenance cesse de compter pour l’accès aux enregistrements par unité : dès lors, la personne n’atteint plus les enregistrements de l’unité par elle, et ses propres enregistrements ne sont plus ceux de l’unité. Transférez d’abord ses enregistrements. Pour retirer tout ce que donne l’unité, supprimez l’appartenance."
+        help: "Date à laquelle cette appartenance cesse de compter. Dès lors, elle ne donne plus rien : ni accès aux enregistrements par unité, ni enregistrements partagés avec l’unité, ni place dans les files d’attente ou les nouvelles demandes d’approbation de l’unité. Les enregistrements partagés par une règle suivent en quelques minutes, et une demande déjà ouverte reste chez son approbateur. Transférez d’abord les enregistrements de la personne : ils ne sont plus ceux de l’unité."
       },
       created_at: {
         label: "Créé le"
