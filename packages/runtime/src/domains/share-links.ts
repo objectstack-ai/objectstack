@@ -93,6 +93,7 @@ import {
 import type { HttpProtocolContext, HttpDispatcherResult } from '../http-dispatcher.js';
 import type { DomainHandlerDeps, DomainRoute } from '../domain-handler-registry.js';
 import { catalogNotImplemented } from './own-door-bridge.js';
+import { decodePathSegment } from '../path-segment.js';
 
 export function createShareLinksDomain(deps: DomainHandlerDeps): DomainRoute {
     return {
@@ -319,7 +320,7 @@ async function handleShareLinksRequestBody(
     try {
         // ── PUBLIC: resolve a token → record ──────────────────────────
         if (parts.length === 2 && parts[1] === 'resolve' && m === 'GET') {
-            const token = decodeURIComponent(parts[0]);
+            const token = decodePathSegment(parts[0], 'share link token');
             const signedInUserId = ec?.userId;
             const recipientEmail = typeof query?.email === 'string' ? query.email : undefined;
             const presented = presentedPassword();
@@ -461,7 +462,7 @@ async function handleShareLinksRequestBody(
 
         // ── PUBLIC: ai_conversations messages for a resolved token ────
         if (parts.length === 2 && parts[1] === 'messages' && m === 'GET') {
-            const token = decodeURIComponent(parts[0]);
+            const token = decodePathSegment(parts[0], 'share link token');
             // [#23371] Every audience input the resolve arm above passes, from
             // the same sources: the signed-in user off the envelope the
             // dispatcher already resolved, the recipient email off `?email=`.
@@ -545,7 +546,7 @@ async function handleShareLinksRequestBody(
 
         // DELETE /share-links/:idOrToken → revoke
         if (parts.length === 1 && m === 'DELETE') {
-            await svc.revokeLink(decodeURIComponent(parts[0]), ec);
+            await svc.revokeLink(decodePathSegment(parts[0], 'share link id or token'), ec);
             return { handled: true, response: deps.success({ ok: true }) };
         }
 

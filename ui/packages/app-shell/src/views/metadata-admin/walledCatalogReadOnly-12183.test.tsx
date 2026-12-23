@@ -116,7 +116,6 @@ const CLIENT = {
   // objectstack#26840 — the Access matrix reads its objects through the draft-overlaid door.
   withPreviewDrafts() { return this; },
   list: vi.fn(async (type: string) => {
-    if (type === 'package') return [{ manifest: { id: PACKAGE, scope: 'project', name: 'Showcase' } }];
     if (type === 'object') return [{ item: { name: 'a_account', label: 'Account' } }];
     return [{ name: ITEM, label: 'Environment Item', _packageId: PACKAGE, _provenance: 'package' }];
   }),
@@ -129,6 +128,11 @@ const CLIENT = {
   /** One saved version, so the History sheet has a row to offer a rollback on. */
   history: vi.fn(async () => [{ seq: 3, version: 7, op: 'save', ts: '2026-10-01T00:00:00Z' }]),
 };
+
+/** The package summary the page takes its scope from (objectstack#43259). */
+vi.mock('../studio-design/packageSummaryRead', () => ({
+  fetchPackageSummaries: async () => [{ id: PACKAGE, name: 'Showcase', writable: true, namespace: null }],
+}));
 
 vi.mock('./useMetadata', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./useMetadata')>()),
