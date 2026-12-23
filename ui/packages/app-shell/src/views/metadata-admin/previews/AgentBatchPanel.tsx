@@ -60,6 +60,7 @@ import { isZhLocale } from '../schema-field-label.js';
 import { useMetadataClient } from '../useMetadata.js';
 import {
   AGENT_BATCH_MAX_RECORDS,
+  AGENT_BATCH_POLL_MS,
   batchNotStarted,
   isBatchLive,
   previewAgentBatch,
@@ -129,7 +130,7 @@ function timeEstimateText({ minSeconds, maxSeconds }: AiAgentBatchPreview['timeE
 /** What a preview or a start that gave no answer says; the start's lost answers are the caller's. */
 function refusalText(result: Exclude<AgentBatchCallResult<unknown>, { kind: 'ok' }>, locale?: string): string {
   if (result.kind === 'not_configured') {
-    return tFormat('engine.agentBatch.refused', locale, { reason: tr('engine.agentBatch.reason.notConfigured', locale) });
+    return tFormat('engine.agentBatch.refused', locale, { reason: batchRefusalText('not_configured', locale) });
   }
   if (result.kind !== 'refused') return tr('engine.agentBatch.previewUnread', locale);
   const reason = result.error.details?.reason;
@@ -169,7 +170,17 @@ function useObjectSchema(adapter: PickerDataSource | null, object: string): Batc
   return read?.object === object ? read.schema : undefined;
 }
 
-/** The names of the records a batch reports, each asked for once; a record that cannot be read keeps its id. */
+/** The most record names one request asks for: 500 ids in one URL are past what many proxies allow. */
+const NAMES_PER_READ = 50;
+
+/** How many reads in a row may fail before the ids stay on screen for good. */
+const NAME_READ_FAILURES = 3;
+
+/**
+ * The names of the records a batch reports, each asked for once and in chunks.
+ * The ids of a chunk that could not be read are asked for again a little
+ * later; a record that cannot be read keeps its id.
+ */
 function useRecordNames(
   adapter: PickerDataSource | null,
   object: string,
@@ -178,14 +189,19 @@ function useRecordNames(
 ): ReadonlyMap<string, string> {
   const [names, setNames] = React.useState<ReadonlyMap<string, string>>(() => new Map());
   const asked = React.useRef(new Set<string>());
+  const failures = React.useRef(0);
+  const retry = React.useRef<ReturnType<typeof setTimeout>>(undefined);
+  const [retryKey, setRetryKey] = React.useState(0);
+  React.useEffect(() => () => clearTimeout(retry.current), []);
   React.useEffect(() => {
     if (!adapter || !object || schema === undefined) return;
     const missing = ids.filter((id) => !asked.current.has(id));
     if (missing.length === 0) return;
     for (const id of missing) asked.current.add(id);
-    void (async () => {
+    const unread: string[] = [];
+    const read = async (chunk: string[]) => {
       try {
-        const { data } = await adapter.find(object, { $filter: { id: { $in: missing } }, $top: missing.length });
+        const { data } = await adapter.find(object, { $filter: { id: { $in: chunk } }, $top: chunk.length });
         setNames((prev) => {
           const next = new Map(prev);
           for (const record of data as Array<{ id?: unknown }>) {
@@ -195,10 +211,23 @@ function useRecordNames(
           return next;
         });
       } catch {
-        // The ids stay on screen.
+        unread.push(...chunk);
       }
-    })();
-  }, [adapter, object, ids, schema]);
+    };
+    const chunks: string[][] = [];
+    for (let i = 0; i < missing.length; i += NAMES_PER_READ) chunks.push(missing.slice(i, i + NAMES_PER_READ));
+    void Promise.all(chunks.map(read)).then(() => {
+      if (unread.length === 0) {
+        failures.current = 0;
+        return;
+      }
+      failures.current += 1;
+      if (failures.current >= NAME_READ_FAILURES) return;
+      for (const id of unread) asked.current.delete(id);
+      clearTimeout(retry.current);
+      retry.current = setTimeout(() => setRetryKey((k) => k + 1), AGENT_BATCH_POLL_MS);
+    });
+  }, [adapter, object, ids, schema, retryKey]);
   return names;
 }
 
@@ -283,7 +312,8 @@ export function AgentBatchPanel({ agentName, writeBack, published, background, o
     return { columns, filterColumns: deriveFilterColumns(filterable.filter((c) => c.type !== 'datetime')) };
   }, [schema]);
 
-  if (state.status === 'hidden') return null;
+  // Until the list answers, nobody knows whether this caller may see the section.
+  if (state.status === 'hidden' || state.status === 'loading') return null;
 
   const account = background.status === 'ready' ? background.data.account : null;
   const idleReason =
@@ -439,11 +469,6 @@ export function AgentBatchPanel({ agentName, writeBack, published, background, o
         </p>
       )}
 
-      {state.status === 'loading' && (
-        <div className="flex items-center gap-2 border-t px-4 py-3 text-xs text-muted-foreground sm:px-5" data-testid="agent-batch-loading">
-          <Loader2 className="h-3.5 w-3.5 animate-spin" /> {tr('engine.agentBatch.loading', locale)}
-        </div>
-      )}
       {state.status === 'unreadable' && (
         <div
           className="flex flex-wrap items-center gap-2 border-t px-4 py-3 text-xs text-muted-foreground sm:px-5"

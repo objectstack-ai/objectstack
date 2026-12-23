@@ -23,6 +23,7 @@ import {
 } from '@objectstack/spec/api';
 import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
 import { AdapterCtx } from '@object-ui/react';
+import { AGENT_BATCH_POLL_MS } from './agent-batch-api.js';
 import { AgentBatchPanel, batchDurationText, batchProblemText, batchRefusalText } from './AgentBatchPanel';
 import type { AgentBackgroundState } from './agent-run-state';
 
@@ -106,7 +107,7 @@ const refused = (status: number, code: string, message: string, reason?: string)
 
 /** The host: what each route answers now, and what it was asked. */
 let host: {
-  list: () => Response;
+  list: () => Response | Promise<Response>;
   one: (id: string) => Response;
   preview: () => Response;
   start: () => Response;
@@ -277,6 +278,59 @@ describe('#42990 AgentBatchPanel', () => {
       'Nothing was started: the published version now writes to another object; reload the page and pick again.',
     );
     expect(screen.queryByTestId('agent-batch-start')).toBeNull();
+  });
+
+  it('says in words that the routes went away between the list and the preview', async () => {
+    host.preview = () => json(501, {});
+    open();
+    await pickAll();
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Nothing was started: this environment does not run AI agents in the background.',
+    );
+  });
+
+  it('draws nothing until the list has answered', async () => {
+    let answer!: (list: Response) => void;
+    host.list = () => new Promise<Response>((resolve) => (answer = resolve));
+    const { container } = open();
+    await waitFor(() => expect(calls).toContainEqual({ method: 'GET', tail: '' }));
+    expect(container.textContent).toBe('');
+    answer(listed()());
+    expect(await pickButton()).toBeTruthy();
+  });
+
+  it('reads the names of many records in chunks, and asks again for the ones a failed read left out', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const tickets = Array.from({ length: 120 }, (_, i) => ({ id: `T-${i}`, subject: `Ticket number ${i}`, status: 'open' }));
+    const ended = batch({
+      status: 'completed',
+      endReason: 'paused',
+      total: 120,
+      skipped: 120,
+      remaining: 0,
+      running: 0,
+      endedAt: '2026-12-22T06:58:00.000Z',
+      problems: tickets.map((t) => ({ runId: `r-${t.id}`, recordId: t.id, status: 'skipped', reason: 'paused' })),
+    });
+    host.list = listed(ended);
+    host.one = () => ok(AiAgentBatchSchema, ended);
+    open({}, tickets);
+    const answerNames = find.getMockImplementation()!;
+    let down = true;
+    find.mockImplementation(async (object: string, query?: { $filter?: { id?: { $in?: string[] } } }) => {
+      if (down && query?.$filter?.id?.$in?.includes('T-60')) throw new Error('network');
+      return answerNames(object, query);
+    });
+    const table = await screen.findByTestId('agent-batch-problems');
+    await within(table).findByText('Ticket number 0');
+    const asked = () => find.mock.calls.map(([, query]) => query?.$filter?.id?.$in).filter(Boolean) as string[][];
+    expect(asked().map((ids) => ids.length)).toEqual([50, 50, 20]);
+    expect(within(table).queryByText('Ticket number 60')).toBeNull();
+
+    down = false;
+    await vi.advanceTimersByTimeAsync(AGENT_BATCH_POLL_MS);
+    await within(table).findByText('Ticket number 60');
+    expect(asked().slice(3).map((ids) => [ids.length, ids[0]])).toEqual([[50, 'T-50']]);
   });
 
   it('names each failed or skipped record with its reason, and lists the earlier batches', async () => {

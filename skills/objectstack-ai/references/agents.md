@@ -46,23 +46,25 @@ export default defineAgent({
   chain; one by API key keeps it. Each agent an edit triggers starts its own
   chain: two agents triggered by updates of one object make up to ten runs.
   No bound here stops a chain that spreads across records (the rate on one
-  record and any budget are the host's ☁️). Give each agent a `condition` the other's answer leaves false.
+  record and any budget are the host's ☁️). Give each agent a `condition` the
+  other's answer leaves false.
 - **A background run needs an account and the switch** ☁️. Where the host
   serves `GET` / `PUT /api/v1/ai/agents/:agentName/background`, an
   organization administrator binds an AI service account (kind `agent`, never
-  a person) on the agent's **Background** tab and turns the switch
-  on; it starts off, and a save made while off never runs. Binding grants nothing. `notRunningReason` names the first blocker, in
-  fixing order: `not_configured` (also where the route is not served),
-  `free_plan`, `agent_disabled`, `agent_inactive`, `no_trigger` (none
-  published), `no_account`, `account_suspended`, `account_retired`,
-  `no_seat`, `paused`; `free_plan` and `no_seat` are the host's.
+  a person) on the agent's **Background** tab and turns the switch on; it
+  starts off, and a save made while off never runs. Binding grants nothing.
+  `notRunningReason` names the first blocker, in fixing order:
+  `not_configured` (also where the route is not served), `free_plan`,
+  `agent_disabled`, `agent_inactive`, `no_trigger` (none published),
+  `no_account`, `account_suspended`, `account_retired`, `no_seat`, `paused`;
+  `free_plan` and `no_seat` are the host's.
 - **Records saved earlier** ☁️: on that tab an administrator picks up to 500
   and the published agent runs once on each. This needs no `trigger`.
-- **The Runs tab** ☁️ shows each run's `trigger`: `record_create`,
-  `record_update`, or `batch` for picked records. A run a check
-  stopped is `skipped`, called no model and carries a `skipReason`; for a
-  bound that is `same_agent`, `chain_cap` or `rate`, and `chainRootRunId`
-  names the chain's first run.
+- **The Runs tab** ☁️ shows each run's `trigger`: `test_panel`,
+  `record_create`, `record_update` or `batch`. A run a check stopped is
+  `skipped`, called no model and carries a `skipReason`; for a bound that is
+  `same_agent`, `chain_cap` or `rate`, and `chainRootRunId` names the chain's
+  first run.
 - **`skills`** take `surface` `'ask'` or `'both'`. Publish refuses a name no
   skill carries (install too); one switched off in the agent's package or its
   pair (an app and the `<app>.custom` that customizes it), or the environment
@@ -74,12 +76,12 @@ export default defineAgent({
   (`agent-authoring-withdrawn`): a platform name (`ask`, `build`, their retired
   aliases), `surface: 'build'`, a `trigger` with no `writeBack` and a
   `trigger.condition` that is not valid CEL.
-- **`access` and `permissions` are removed** (19.1.0). No key names who may run
-  an agent or a user to run as: it acts as the person who runs it, under
+- **`access` and `permissions` are removed** (19.1.0). No key names who may
+  run an agent or a user to run as: it acts as the person who runs it, under
   their permission sets; a background run acts as the bound AI service
-  account. The parse refuses each; `os migrate meta --from 18 --write`
-  deletes both. A package whose `engines.protocol` floor is below 19.1.0 still installs, with both deleted
-  from its top-level `agents`.
+  account. The parse refuses each; `os migrate meta --from 18 --write` deletes
+  both. A package whose `engines.protocol` floor is below 19.1.0 still
+  installs, with both deleted from its top-level `agents`.
 - **Never overridden** by a package or environment: edit an agent in the
   package that wrote it, or add one under a new name.
 - **Not offered in chat**: `app.defaultAgent` takes `ask` or `build` only. No

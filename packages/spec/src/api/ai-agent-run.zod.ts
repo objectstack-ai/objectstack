@@ -144,8 +144,9 @@ export const AiAgentRunQuerySchema = lazySchema(() => z.strictObject({
 
 /**
  * How a run ended. `skipped` is a background run the host recorded and never
- * started (ADR-0165 D3 and D6): it met the trigger, a check said no, and the
- * model was not called; {@link AiAgentRunSkipReasonSchema} says which check.
+ * started (ADR-0165 D3 and D6): its record met the trigger or is one of a
+ * batch, a check said no, and the model was not called;
+ * {@link AiAgentRunSkipReasonSchema} says which check.
  */
 export const AiAgentRunStatusSchema = lazySchema(() => z.enum(['running', 'succeeded', 'failed', 'skipped']).describe(
   'running: not ended yet (a list read while it runs); succeeded: the model answered and, unless preview only, '
@@ -173,8 +174,9 @@ export const AiAgentRunTriggerSchema = lazySchema(() => z.enum(['test_panel', 'r
  * Why a background run was skipped (ADR-0165 D3, "The cases a skipped run can
  * name"; the list and its spelling are this contract's). A skipped run called
  * no model and costs nothing. The host records one at the start of a run when
- * a check it owes says no, and in place of a run when the record-change
- * trigger hands it a refusal (`IAgentRunDispatcher.refuse`).
+ * a check it owes says no, in place of a run when the record-change trigger
+ * hands it a refusal (`IAgentRunDispatcher.refuse`), and for each record left
+ * when it ends a batch early.
  *
  * The cases the decision names:
  *
@@ -184,8 +186,8 @@ export const AiAgentRunTriggerSchema = lazySchema(() => z.enum(['test_panel', 'r
  * - `agent_disabled`: the disable switch for every customer agent is off
  *   (ADR-0164 point 4); it stops every entry.
  * - `agent_inactive`: the published definition says `active: false`.
- * - `agent_changed`: the agent is gone, or its published definition no longer
- *   has the trigger that started this run.
+ * - `agent_changed`: the agent is gone, or, on a run a save started, its
+ *   published definition no longer has that trigger.
  * - `paused`: the agent's background switch is off (D3, "Two switches"); the
  *   test panel still runs. A save made while it was off is not replayed.
  * - `record_not_readable`: the record is gone, or the account may not read it.

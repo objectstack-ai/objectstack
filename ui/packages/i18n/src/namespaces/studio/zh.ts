@@ -5233,7 +5233,6 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.agentBatch.nameShared': '另一个应用包里也有叫「{name}」的 AI 员工，批量运行还分不清是哪一个',
   'engine.agentBatch.blocked': '现在不能选择记录：{reason}。',
   'engine.agentBatch.tooMany': '选了 {count} 条，一次最多 {max} 条：请重新打开列表，去掉一些。',
-  'engine.agentBatch.loading': '正在读取批次…',
   'engine.agentBatch.unreadable': '批次读取失败。{message}',
   'engine.agentBatch.retry': '重试',
   'engine.agentBatch.confirm.title': '对 {count} 条{object}运行？',

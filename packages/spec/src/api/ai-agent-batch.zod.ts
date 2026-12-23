@@ -158,10 +158,10 @@ export const AiAgentBatchSchema = lazySchema(() => z.object({
   fields: z.array(z.string()).min(1).describe('The writeBack fields the runs write'),
   status: AiAgentBatchStatusSchema.describe('running, completed or stopped'),
   endReason: z.string().optional().describe(
-    'The one cause for which the host ended a completed batch early, skipping every record left: not_configured, '
-    + 'or a word of the skip reasons (paused, no_account, budget_exhausted, agent_changed; expired when its time ran out). Absent on a batch that '
-    + 'ran every record and on one a person stopped, which has stoppedBy. A client that does not know the word '
-    + 'shows status alone',
+    'The one cause for which the host ended a completed batch early, skipping every record left: a word of the skip '
+    + 'reasons (not_configured, paused, no_account, budget_exhausted, agent_changed; expired when its time ran out). '
+    + 'Absent on a batch that ran every record and on one a person stopped, which has stoppedBy. A client that does '
+    + 'not know the word shows status alone',
   ),
   startedBy: z.object({
     id: z.string().describe('User id of the administrator who started it'),

@@ -70,7 +70,7 @@ const result = AiAgentBatchSchema.parse(data);
 | **object** | `string` | ✅ | Object of the records |
 | **fields** | `string[]` | ✅ | The writeBack fields the runs write |
 | **status** | `Enum<'running' \| 'completed' \| 'stopped'>` | ✅ | running, completed or stopped |
-| **endReason** | `string` | optional | The one cause for which the host ended a completed batch early, skipping every record left: not_configured, or a word of the skip reasons (paused, no_account, budget_exhausted, agent_changed; expired when its time ran out). Absent on a batch that ran every record and on one a person stopped, which has stoppedBy. A client that does not know the word shows status alone |
+| **endReason** | `string` | optional | The one cause for which the host ended a completed batch early, skipping every record left: a word of the skip reasons (not_configured, paused, no_account, budget_exhausted, agent_changed; expired when its time ran out). Absent on a batch that ran every record and on one a person stopped, which has stoppedBy. A client that does not know the word shows status alone |
 | **startedBy** | `{ id: string; name?: string }` | optional | Who started the batch; absent when the host has no starter on record |
 | **startedAt** | `string` | ✅ | Start time (ISO 8601) |
 | **expiresAt** | `string` | ✅ | When the batch stops starting runs (ISO 8601); a record not started by then is skipped, unless an administrator stopped the batch before |
@@ -374,7 +374,7 @@ Allowed Values: `ROUTE_NOT_FOUND`
 | **object** | `string` | ✅ | Object of the records |
 | **fields** | `string[]` | ✅ | The writeBack fields the runs write |
 | **status** | `Enum<'running' \| 'completed' \| 'stopped'>` | ✅ | running, completed or stopped |
-| **endReason** | `string` | optional | The one cause for which the host ended a completed batch early, skipping every record left: not_configured, or a word of the skip reasons (paused, no_account, budget_exhausted, agent_changed; expired when its time ran out). Absent on a batch that ran every record and on one a person stopped, which has stoppedBy. A client that does not know the word shows status alone |
+| **endReason** | `string` | optional | The one cause for which the host ended a completed batch early, skipping every record left: a word of the skip reasons (not_configured, paused, no_account, budget_exhausted, agent_changed; expired when its time ran out). Absent on a batch that ran every record and on one a person stopped, which has stoppedBy. A client that does not know the word shows status alone |
 | **startedBy** | `{ id: string; name?: string }` | optional | Who started the batch; absent when the host has no starter on record |
 | **startedAt** | `string` | ✅ | Start time (ISO 8601) |
 | **expiresAt** | `string` | ✅ | When the batch stops starting runs (ISO 8601); a record not started by then is skipped, unless an administrator stopped the batch before |

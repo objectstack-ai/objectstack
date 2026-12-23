@@ -5773,7 +5773,6 @@ const STUDIO_EN: Record<string, string> = {
   'engine.agentBatch.nameShared': 'another package also has an agent named “{name}”, and a batch cannot tell the two apart yet',
   'engine.agentBatch.blocked': 'Records cannot be picked now: {reason}.',
   'engine.agentBatch.tooMany': 'You picked {count} records. One batch takes at most {max}: open the list again and clear some.',
-  'engine.agentBatch.loading': 'Loading batches…',
   'engine.agentBatch.unreadable': 'The batches could not be read. {message}',
   'engine.agentBatch.retry': 'Try again',
   'engine.agentBatch.confirm.title': 'Run on {count} {object} records?',
