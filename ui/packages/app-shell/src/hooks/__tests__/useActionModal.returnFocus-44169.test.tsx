@@ -14,7 +14,7 @@
  */
 
 import * as React from 'react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom';
@@ -24,10 +24,15 @@ import { useActionModal } from '../useActionModal';
 
 afterEach(cleanup);
 
-type Row = 'here' | 'gone after the run' | 'gone';
+type Row = 'here' | 'gone';
 
 /** An action button as the console draws one: disabled while its action runs, the time its dialog is open included. */
-function Host({ descriptor, row = 'here' }: { descriptor: Record<string, unknown>; row?: Row }) {
+function Host({ descriptor, row = 'here', settled }: {
+  descriptor: Record<string, unknown>;
+  row?: Row;
+  /** The rest of the run, after the dialog closed: the button leaves the page when it ends. */
+  settled?: Promise<void>;
+}) {
   const { modalHandler, modalElement } = useActionModal();
   const [running, setRunning] = React.useState(false);
   const [ran, setRan] = React.useState(false);
@@ -35,8 +40,10 @@ function Host({ descriptor, row = 'here' }: { descriptor: Record<string, unknown
     event.currentTarget.blur(); // a browser blurs a button that turns disabled; jsdom does not
     setRunning(true);
     await modalHandler({ title: 'Summary', content: { type: 'text', content: 'Two lines.' }, ...descriptor });
-    if (row === 'gone after the run') setRan(true);
-    else setRunning(false);
+    if (settled) {
+      await settled;
+      setRan(true);
+    } else setRunning(false);
   };
   return (
     <>
@@ -104,10 +111,16 @@ describe('useActionModal: closing returns focus to the opener (objectstack#44169
 
   it('the opener leaves as the run settles, after the dialog closed: the control after it has focus', async () => {
     const user = userEvent.setup();
-    render(<Host descriptor={CENTER} row="gone after the run" />);
+    let settle!: () => void;
+    const settled = new Promise<void>((resolve) => { settle = resolve; });
+    render(<Host descriptor={CENTER} settled={settled} />);
     await open(user);
+    // The closed dialog tries the opener, which is disabled, and waits for it.
+    const tried = vi.spyOn(screen.getByText('Open'), 'focus');
     await escape(user);
     await closed();
+    await waitFor(() => expect(tried).toHaveBeenCalled());
+    await act(async () => settle());
     await waitFor(() => expect(button('After')).toHaveFocus());
   });
 });

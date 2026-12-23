@@ -115,6 +115,30 @@ describe('an authored overlay returns focus to its opener (objectstack#44169)', 
   });
 });
 
+it('a dialog and the one inside it close together: focus returns to the outer opener (objectstack#44169)', async () => {
+  const user = userEvent.setup();
+  const inner = node('sheet', { title: 'Inner', trigger: [{ type: 'button', label: 'More' }] });
+  const Host = () => {
+    const [open, setOpen] = React.useState(false);
+    return (
+      <>
+        <button onClick={() => setOpen(true)}>Start</button>
+        <button>After</button>
+        <SchemaRenderer schema={node('dialog', { trigger: undefined, content: [inner] })} open={open} onOpenChange={setOpen} />
+        <div data-testid="finish" onClick={() => setOpen(false)} />
+      </>
+    );
+  };
+  render(<Host />);
+  await user.click(button('Start'));
+  await opened();
+  await user.click(button('More'));
+  await screen.findByText('Inner');
+  act(() => screen.getByTestId('finish').click());
+  await closed();
+  await waitFor(() => expect(button('Start')).toHaveFocus());
+});
+
 describe('the opener is gone when the overlay closes (objectstack#44169)', () => {
   const rows = (gone: 'none' | 'row', last: boolean) => (
     <main>
