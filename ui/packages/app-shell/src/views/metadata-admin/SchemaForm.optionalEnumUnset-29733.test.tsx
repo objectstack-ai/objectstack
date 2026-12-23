@@ -28,6 +28,10 @@
 
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, screen, cleanup, fireEvent, waitFor, within } from '@testing-library/react';
+// The form's own lazy loads, paid at collection rather than inside a clocked case.
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
 import { SchemaForm } from './SchemaForm';
 import type { FormViewSpec } from './form-spec';
 import { t } from './i18n';
