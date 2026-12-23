@@ -1120,14 +1120,15 @@ function heldStepLog(steps: SuspendedRun['steps']): SuspendedRun['steps'] {
 }
 
 /** The body of `SuspendedRunsModule#loadSuspendedRunStrict`, moved unedited; that method's docblock is its contract. */
-export async function loadSuspendedRunStrict(this: Pick<RunResumeHost, 'store' | 'suspendedRuns' | 'cacheOnlySuspensions' | 'evictConsumedSuspension' | 'logger'>, runId: string): Promise<SuspendedRun | null> {
+export async function loadSuspendedRunStrict(this: Pick<RunResumeHost, 'store' | 'suspendedRuns' | 'cacheOnlySuspensions' | 'evictConsumedSuspension' | 'logger'>, runId: string, answered?: SuspendedRun | null): Promise<SuspendedRun | null> {
     // With no durable answer the in-memory entry IS the run, and it is handed
     // out as a store hands a row: with variables of its own
     // (`heldSuspensionCopy`), so a resume — or any reader — that writes into
     // them changes neither the held pause nor a value it shares with the run
     // that parked (the trigger's record, the paused log entry).
     if (!this.store) return heldSuspensionCopy(this.suspendedRuns.get(runId), this.logger);
-    const stored = await this.store.load(runId);
+    // [#43126] A caller that asked the store about many runs at once hands in its answer for this one.
+    const stored = answered === undefined ? await this.store.load(runId) : answered;
     if (stored) {
         // The store holds a pause of this run, so the store answers for it from here on.
         this.cacheOnlySuspensions.delete(runId);

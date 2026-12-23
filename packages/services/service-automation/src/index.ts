@@ -122,6 +122,8 @@ export type { FlowPrecedenceWinner } from './flow-precedence.js';
 // packages hold is filed under (`PACKAGE/NAME`).
 export { qualifiedFlowKey } from './flow-slots.js';
 export type { FlowSlot } from './flow-slots.js';
+// [#43126] What `AutomationEngine.suspendedRunFlows` answers per waiting run.
+export type { SuspendedRunFlowRead } from './suspended-run-flows.js';
 // [ADR-0162 Execution item 7] The root run and the record run every run of a
 // tree is handed (`AutomationEngine.rootRunOf` / `recordRunOf`), for a node
 // executor that records them.

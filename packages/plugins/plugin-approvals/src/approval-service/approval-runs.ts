@@ -64,6 +64,7 @@ import { RejectPathNotice } from './reject-path-notice.js';
 import { BranchMissingError, branchesNotNaming, WAITING_REQUEST_FLOW } from './decision-branch.js';
 import { VOIDED_RUN_CHAIN_MAX_HOPS } from './limits.js';
 import { REQUEST_ID_PREFIX } from './request-transition.js';
+import { type PageRunFlows, readPageRunFlows } from './page-run-flows.js';
 
 /** What `ApprovalService` hands its one {@link ApprovalRuns}. */
 export interface ApprovalRunsDeps {
@@ -88,6 +89,18 @@ export interface ApprovalRunsDeps {
  * recalled from its revise window, which has no such branch to go down.
  */
 export type RecallEndingRuns = BranchMissingError | 'revise-window';
+
+/**
+ * [#43127] Who can recall a request whose run cannot be moved on. Every action
+ * but a resubmit is on a `pending` request, which an administrator can recall
+ * too; a resubmit is on a `returned` one, which only its submitter can
+ * (`ApprovalService.recall`).
+ */
+function recallWayOut(decision: string | undefined): string {
+  return decision === 'resubmit'
+    ? 'Only its submitter can recall the request.'
+    : 'An administrator can recall the request to release the record.';
+}
 
 export class ApprovalRuns {
   private readonly automationSlot: () => ApprovalResumeSurface | undefined;
@@ -221,6 +234,7 @@ export class ApprovalRuns {
   async requestFlowSlot(
     name: string,
     request: { packageId?: unknown; runId?: unknown; runKey?: string },
+    page?: PageRunFlows,
   ): Promise<{ packageId: string | null; key: string } | WithdrawnRequestFlow | undefined> {
     const automation = this.automation;
     if (typeof automation?.getFlowSlots !== 'function' || typeof automation.flowSlotKey !== 'function') return undefined;
@@ -236,7 +250,8 @@ export class ApprovalRuns {
       const lone = await this.lonePackagelessSlot(name, slots);
       if (lone) return lone;
       try {
-        key = (await automation.suspensionOf?.(request.runId))?.flowName ?? (await automation.getRun?.(request.runId))?.flowName;
+        const parked = page ? page.of(request.runId) : await automation.suspensionOf?.(request.runId);
+        key = (parked && 'flowName' in parked ? parked.flowName : undefined) ?? (await automation.getRun?.(request.runId))?.flowName;
       } catch { /* unread: the bare name decides */ }
     }
     const filed = slots.filter((slot) => slot.key === key);
@@ -280,8 +295,8 @@ export class ApprovalRuns {
    * the name either, the answer the bare read gives a deleted flow; else
    * refused, `409 RESOURCE_CONFLICT` naming every holder, and nothing read.
    */
-  async requestFlow(raw: any, name: string): Promise<any | null> {
-    const slot = await this.requestFlowSlot(name, { packageId: raw?.process_package, runId: raw?.flow_run_id });
+  async requestFlow(raw: any, name: string, page?: PageRunFlows): Promise<any | null> {
+    const slot = await this.requestFlowSlot(name, { packageId: raw?.process_package, runId: raw?.flow_run_id }, page);
     if (isWithdrawnRequestFlow(slot)) {
       if (slot.holders.length === 0) return null;
       throw new PackageScopedNameRefusedError(withdrawnRequestFlowRefusal(name, slot));
@@ -304,10 +319,16 @@ export class ApprovalRuns {
    *
    * FAIL-CLOSED: a run whose body cannot be read is refused, `409
    * INVALID_STATE`, before its caller has written anything.
+   *
+   * [#43126] `page` is a list's one read of its rows' runs
+   * ({@link readPageRunFlows}), which has already told what it could not read.
    */
-  private async resumedFlow(raw: any, name: string): Promise<any | null> {
-    const named = await this.requestFlow(raw, name);
+  private async resumedFlow(raw: any, name: string, page?: PageRunFlows): Promise<any | null> {
     const runId = raw?.flow_run_id;
+    const paged = page && typeof runId === 'string' && runId !== '' ? page.of(runId) : undefined;
+    if (paged?.state === 'unread') throw this.runFlowUnread(raw);
+    const named = await this.requestFlow(raw, name, page);
+    if (paged) return (paged.state === 'waiting' ? paged.flow : undefined) ?? named;
     if (typeof runId !== 'string' || runId === '' || !this.automation) return named;
     if (typeof this.automation.suspendedRunFlow !== 'function') {
       if (!this.saidEngineLacksRunFlow) {
@@ -327,6 +348,11 @@ export class ApprovalRuns {
       });
       throw this.runFlowUnread(raw);
     }
+  }
+
+  /** [#43126] One read of the runs behind a page of requests, for each row's {@link assertReviseEdge}. */
+  readPage(raws: readonly any[]): Promise<PageRunFlows | undefined> {
+    return readPageRunFlows(this.automation, raws, this.logger);
   }
 
   /** The refusal of an action that needs the flow a waiting run goes on in while it cannot be read, before any write. */
@@ -457,15 +483,16 @@ export class ApprovalRuns {
    * [#42272] Both flow refusals carry the approver's sentence as `userMessage`
    * (in the reader's language with `render`; `send-back-offer.ts`), beside the
    * English `message`, unchanged. The served `viewer.can_send_back` asks this
-   * same check, so Send back is hidden wherever it refuses.
+   * same check, so Send back is hidden wherever it refuses. A list hands in
+   * `page`, its one read of the runs behind its rows ({@link readPage}).
    */
-  async assertReviseEdge(raw: any, nodeId: string | null, render?: ApprovalSentenceRender): Promise<void> {
+  async assertReviseEdge(raw: any, nodeId: string | null, render?: ApprovalSentenceRender, page?: PageRunFlows): Promise<void> {
     const processName = String(raw.process_name ?? '');
     const flowName = processName.startsWith('flow:') ? processName.slice('flow:'.length) : undefined;
     if (!flowName || !nodeId || typeof this.automation?.getFlow !== 'function') {
       throw new Error('VALIDATION_FAILED: send-back requires the owning flow definition (automation engine unavailable)');
     }
-    const flow: any = await this.resumedFlow(raw, flowName);
+    const flow: any = await this.resumedFlow(raw, flowName, page);
     const reviseEdges = Array.isArray(flow?.edges)
       ? flow.edges.filter((e: any) => e?.source === nodeId && e?.label === APPROVAL_BRANCH_LABELS.revise)
       : [];
@@ -772,7 +799,7 @@ export class ApprovalRuns {
    *    every decision in the tenant; the post-resume check still catches a real
    *    failure and reports it loudly.
    */
-  async assertRunResumable(runId: string | null | undefined, requestId: string): Promise<void> {
+  async assertRunResumable(runId: string | null | undefined, requestId: string, decision?: string): Promise<void> {
     if (!runId) return;
     if (typeof this.automation?.resume !== 'function') return;
     if (typeof this.automation?.hasSuspendedRun !== 'function') return;
@@ -793,14 +820,14 @@ export class ApprovalRuns {
       throw new Error(
         `RESUME_TARGET_LOST: the flow run '${runId}' behind request ${requestId} no longer exists ` +
         `(it was cancelled, or it paused in a process that did not persist suspended runs). ` +
-        `Nothing was recorded. An administrator can recall the request to release the record.`,
+        `Nothing was recorded. ${recallWayOut(decision)}`,
       );
     }
     if (lostCause !== undefined) {
       throw new Error(
         `RESUME_TARGET_LOST: the flow run '${runId}' behind request ${requestId} can never be resumed: ` +
         `${lostCause}. ` +
-        `Nothing was recorded. An administrator can recall the request to release the record.`,
+        `Nothing was recorded. ${recallWayOut(decision)}`,
       );
     }
   }
@@ -839,7 +866,7 @@ export class ApprovalRuns {
     if (other === undefined) return;
     throw new Error(
       `INVALID_STATE: the flow run '${runId}' does not wait on this request (${requestId}). `
-      + `Nothing was recorded. An administrator can recall the request to release the record.`,
+      + `Nothing was recorded. ${recallWayOut(decision)}`,
     );
   }
 

@@ -57,6 +57,8 @@ export function flowSlotRunStore(inner: SuspendedRunStore, coordinates: FlowSlot
     const views: Partial<Record<keyof SuspendedRunStore, (store: SuspendedRunStore) => unknown>> = {
         save: (store) => (run: SuspendedRun) => store.save(toStored(run, coordinates)),
         load: (store) => async (runId: string) => read(await store.load(runId)),
+        loadMany: (store) => async (runIds: readonly string[]) =>
+            (await store.loadMany!(runIds)).map((run) => fromStored(run, coordinates)),
         list: (store) => async () => (await store.list()).map((run) => fromStored(run, coordinates)),
         listByFlow: (store) => async (keys: readonly string[]) => {
             const wanted = new Set(keys);
