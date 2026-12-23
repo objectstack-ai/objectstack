@@ -577,7 +577,8 @@ describe('a pending draft whose refusal spells the rule by its name (objectstack
   it('shows at that rule\'s condition once, and at no other rule', async () => {
     const { message } = await open(script(LABEL), 'validations.amount_cap.condition');
     // The row says it, as a refusal, with the fix beside it.
-    expect(await refusedRow()).toHaveTextContent(t('engine.inspector.condition.optionUseValue', 'en').replace('{value}', 'open'));
+    const fix = tFormat('engine.inspector.condition.optionUseValue', 'en', { value: 'open' });
+    await waitFor(() => expect(screen.getByTestId('condition-option-literal-refused')).toHaveTextContent(fix));
     expect(refusals()).toHaveLength(1);
     // The raw editor has no row to say it: the served sentence does, once.
     await rawGuard();
@@ -613,7 +614,7 @@ describe('a pending draft whose refusal spells the rule by its name (objectstack
     mount(draft);
     await openRule();
     // Only the row's own advice, as on a draft nothing refuses.
-    expect((await screen.findAllByTestId('condition-option-literal-warning'))).toHaveLength(1);
+    await waitFor(() => expect(screen.getAllByTestId('condition-option-literal-warning')).toHaveLength(1));
     expect(refusals()).toHaveLength(1);
   });
 
@@ -648,7 +649,7 @@ describe('a pending draft whose refusal spells the rule by its name (objectstack
 
   it('a condition in its branch shows at the branch', async () => {
     const { message } = await open(conditional('record.amount != null', LABEL), 'validations.amount_cap.then.inner.condition');
-    expect(await screen.findByTestId('rule-server-error')).toHaveTextContent(message);
+    await waitFor(() => expect(screen.getByTestId('rule-server-error')).toHaveTextContent(message));
     expect(screen.queryByTestId('cel-server-error')).toBeNull();
   });
 });

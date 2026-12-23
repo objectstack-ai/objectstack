@@ -16,6 +16,10 @@ import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
+// The CEL authoring code loads these lazily; paid at import, not inside a test's clock.
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@object-ui/core';
 
 const state = vi.hoisted(() => ({
   metadataClient: { get: vi.fn(async () => undefined), list: vi.fn(async () => [] as unknown[]), withPreviewDrafts() { return this; } },
