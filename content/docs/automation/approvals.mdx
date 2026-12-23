@@ -1587,11 +1587,23 @@ WHERE a.status = 'paused'
 It leaves out a request that waits for a decision or in its revise window, and a
 run that went on to a later step. A decision being taken at that moment can show
 for an instant, so act on a row only when a second run of the query, a few
-minutes later, still lists it. On an object that declares `closedStates`, the
-platform itself ends most `approved` and `rejected` ones about an hour after the
-decision, as [an abandoned approval](#what-an-abandoned-approval-leaves): it
-cancels the run, and the submitter submits again. Act there on what the query
-lists after that.
+minutes later, still lists it.
+
+On an object that declares `closedStates`, wait for the platform first. It acts by
+itself on an `approved` or `rejected` request that carries a mark
+(`unjudged_since`), about an hour after the mark was set
+([what an abandoned approval leaves](#what-an-abandoned-approval-leaves)):
+
+- **A later approval step could follow.** The platform abandons the approval and
+  cancels the run, and the submitter submits again. The row leaves the list.
+- **The decided step was the last one.** The platform writes the decision on the
+  record, tells the organization's administrators (`approval.flow_not_continued`)
+  and leaves the run paused. The row stays on the list with its status field
+  already right. Go on from the recorded decision, the second way below: to start
+  again would ask once more for what was decided.
+- **The request has no mark**, as when it was in flight while its object first
+  declared `closedStates`. The platform does not end it. It is the operator's, in
+  either way below.
 
 **End the run and start again.** This works for every row:
 
@@ -1626,10 +1638,22 @@ request, and a run that waits in the revise window (`node_id` names the
 **A run that another run waits on.** When a `subflow` or a `map` started the run,
 the run that called it is paused as well, and the query does not list it: it is
 the paused `sys_automation_run` row whose `correlation` is `subflow:` or `map:`
-followed by the listed run's id. A cancel ends only the run it names, so cancel
-the calling run too, and any run that waits on that one. Cancelling the calling
-run of a `map` also gives up the items it had not reached. Continuing the listed
-run needs no such step: the calling run goes on with it.
+followed by the listed run's id. A cancel ends only the run it names. Once the
+listed run is cancelled, let the calling run go on by resuming it:
+`POST /api/v1/automation/:name/runs/:runId/resume`, with the calling run's own
+`flow_name` and id
+([who may resume](/docs/automation/flows#who-may-resume--the-caller-then-the-suspended-node)).
+
+- A `map` moves on to its next item, and the cancelled item's slot holds the
+  cancelled marker
+  ([a cancelled item keeps its slot](/docs/automation/flows#batch-approval--a-map-node-one-item-at-a-time)).
+- A run paused at a `subflow` goes on along the way its flow has for no result
+  ([a child that ended with no result gives none](/docs/automation/flows#nested-pause--pausing-inside-a-subflow)).
+
+Where the calling run should not go on, cancel it too, and any run that waits on
+that one. Cancelling the run of a `map` gives up the items it had not reached.
+Continuing the listed run from its recorded decision needs neither: the calling
+run goes on with it.
 
 ### Best practices
 
