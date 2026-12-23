@@ -708,16 +708,30 @@ package is fixed:
 
 | What the server finds | What it does |
 |:---|:---|
-| The field has no column in the database yet | The field is not loaded, and neither are the rules, indexes and placements that read it. Where a `beforeInsert` hook runs for the object, the field is loaded without the setting, because the hook may write it, and it stays when the hook is gone |
+| The field has no column in the database yet | The field is not loaded, and neither are the rules, indexes and placements that read it. Three cases below are different |
 | The field has a column | The field, its data and its pages stay. Only the setting is ignored: `required`, `requiredWhen`, `storage.notNull` or the default. A `unique` field with a fixed default loses the default, or loses `unique` if it is also `storage.notNull` |
 | A unique index over the object's own fields, or a validation rule that refuses every new row | Only the index or the rule is ignored |
 | A validation rule that refuses the row the server tries, and reads something that differs between new rows: one of the object's own fields, a record a field points to, the signed-in user, the time, or an added field while a `beforeInsert` hook of any package runs for the object | The rule is kept, with a warning, because it may be there to decide who can sign up. If nobody can, change the rule |
 | `required` (its `visibleWhen`), `requiredWhen`, or a default of a demanded field, that reads something that differs from one sign-up to the next, such as `email` | The setting is kept, with a warning, because it may stop only some people |
 | One of the object's own fields declared again | Served as declared, unless that stops every sign-up. Then only its display properties apply. A narrower limit, such as a shorter `maxLength`, may stop only some people, so it is kept, with a warning |
 
+A field with no column yet is loaded all the same, without the setting, in three cases:
+
+- A `beforeInsert` hook other than the platform's own runs for the object, because the hook may
+  write the field. The field stays when the hook is gone.
+- The database driver cannot list a table's columns, so the server cannot tell whether the
+  column exists.
+- The package registers after the server's data engine has started. A package installed from the
+  marketplace does, on every later start too.
+
 Two things an earlier version may have left in the database are yours to clear, and the error
-names both: a `NOT NULL` column (`os migrate plan`, then `os migrate apply`), and a unique index
-over the object's own fields or on a field that is `unique` and `storage.notNull` (drop it by hand; on PostgreSQL it is a constraint, so `ALTER TABLE … DROP CONSTRAINT`).
+names both:
+
+- A `NOT NULL` column: run `os migrate plan`, then `os migrate apply`.
+- A unique index over the object's own fields, or on a field that is `unique` and
+  `storage.notNull`: drop it by hand. `os migrate plan` lists an index your package named, with
+  the statement that removes it. On PostgreSQL it can be a constraint, and then it is
+  `ALTER TABLE … DROP CONSTRAINT`.
 
 Validation rules are tried when the server starts. A package installed while it runs is judged by its
 settings at once, and its rules at the next start. A `beforeInsert` hook your code registers is
