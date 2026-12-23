@@ -59,6 +59,7 @@ import {
   type InboxPageTab,
 } from './inboxPageModel.js';
 import { useInboxPageApprovals } from './useInboxPageApprovals.js';
+import { useStartEmbeddedRecordReads, useStartObjectsReferencing } from '../../console/appObjectScope.js';
 import { InboxListNote, InboxListRow } from './InboxPageList.js';
 import {
   APPROVAL_REQUEST_OBJECT,
@@ -70,7 +71,6 @@ import {
 
 export interface InboxPageProps {
   dataSource: unknown;
-  objects: unknown[];
 }
 
 /** One page of older notifications per «Load earlier». */
@@ -78,7 +78,7 @@ const EARLIER_PAGE = 50;
 
 const NO_IDS: ReadonlySet<string> = new Set<string>();
 
-export function InboxPage({ dataSource, objects }: InboxPageProps) {
+export function InboxPage({ dataSource }: InboxPageProps) {
   const { t } = useObjectTranslation();
   const navigate = useNavigate();
   const isMobile = useIsMobile();
@@ -179,6 +179,14 @@ export function InboxPage({ dataSource, objects }: InboxPageProps) {
     if (tab === 'activity') return activityRows.map((a) => a.id);
     return groups.map((g) => g.items[0].id);
   }, [tab, approvalRows, activityRows, groups]);
+  // objectstack#42692 — an item on the approvals tab is a request's page, so what
+  // that page reads is asked beside the list; and what points at the submitted
+  // record's object, which the row names, before the request's page asks for it.
+  // On a phone the list stands alone until a row is picked.
+  const requestShown = tab === 'approvals' && (!isMobile || selectedId !== null);
+  const submittedObject = requestShown ? approvalRows.find((r) => r.id === selectedId)?.row?.object_name : undefined;
+  useStartEmbeddedRecordReads(requestShown ? APPROVAL_REQUEST_OBJECT : null);
+  useStartObjectsReferencing(typeof submittedObject === 'string' && submittedObject !== '' ? submittedObject : null);
   const listAnswered =
     tab === 'approvals' ? approvals.status !== 'loading' : tab === 'activity' ? activity.status !== 'idle' && activity.status !== 'loading' : bell.status !== 'idle' && bell.status !== 'loading';
 
@@ -455,7 +463,7 @@ export function InboxPage({ dataSource, objects }: InboxPageProps) {
             body={t('inboxPage.nextHint', { defaultValue: 'Moves to the next once decided · J / K to move' }) as string}
             onBack={back}
           />
-          <InboxEmbeddedRecord objectName={APPROVAL_REQUEST_OBJECT} recordId={r.id} dataSource={dataSource} objects={objects} />
+          <InboxEmbeddedRecord objectName={APPROVAL_REQUEST_OBJECT} recordId={r.id} dataSource={dataSource} />
         </>
       );
     }
@@ -472,7 +480,7 @@ export function InboxPage({ dataSource, objects }: InboxPageProps) {
             onBack={back}
           />
           {a.recordId && (
-            <InboxEmbeddedRecord objectName={a.objectName} recordId={a.recordId} dataSource={dataSource} objects={objects} />
+            <InboxEmbeddedRecord objectName={a.objectName} recordId={a.recordId} dataSource={dataSource} />
           )}
         </>
       );
@@ -525,10 +533,10 @@ export function InboxPage({ dataSource, objects }: InboxPageProps) {
         </InboxDetailHeader>
         {g.items.length > 1 && <InboxGroupOccurrences items={g.items} />}
         {subject?.kind === 'record' && (
-          <InboxEmbeddedRecord objectName={subject.objectName} recordId={subject.recordId} dataSource={dataSource} objects={objects} />
+          <InboxEmbeddedRecord objectName={subject.objectName} recordId={subject.recordId} dataSource={dataSource} />
         )}
         {subject?.kind === 'approval' && (
-          <InboxEmbeddedRecord objectName={APPROVAL_REQUEST_OBJECT} recordId={subject.requestId} dataSource={dataSource} objects={objects} />
+          <InboxEmbeddedRecord objectName={APPROVAL_REQUEST_OBJECT} recordId={subject.requestId} dataSource={dataSource} />
         )}
       </>
     );

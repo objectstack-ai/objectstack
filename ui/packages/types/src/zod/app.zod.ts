@@ -299,7 +299,7 @@ const NavigationItemObject = z.looseObject({
   // Type-specific target fields
   objectName: z.string().optional().describe('Target object name (type: object)'),
   viewName: z.string().optional().describe('Target view name (type: object) — named list view e.g. calendar, pipeline'),
-  recordId: z.string().optional().describe('Target record id (type: object) — opens a single record. Supports template variables {current_user_id}, {current_org_id}.'),
+  recordId: z.string().optional().describe('Target record id (type: object) — opens a single record. Supports template variables {current_user_id}, {current_org_id}, and {data}, the value the entry\'s own `dataSource` selects.'),
   recordMode: z.enum(['view', 'edit']).optional().describe('Record opening mode when recordId is set (default: view)'),
   filters: z.record(z.string(), z.string()).optional().describe('URL filter conditions (type: object) — targets the /:objectName/data bare surface via filter[<field>]=<value> params instead of a saved view. Values support {current_user_id}/{current_org_id}. Mutually exclusive with recordId/viewName.'),
   // Declared here for the same reason `requiresObject` / `actionDef` are: this
@@ -336,7 +336,7 @@ const NavigationItemObject = z.looseObject({
   // console reads it (objectui#13029): the shell's navigation `visible`
   // evaluator (`useNavVisibility` in `@object-ui/app-shell`) reads the binding
   // and hides the entry until it answers.
-  dataSource: stripImportedDefaults(SpecElementApiDataSourceSchema).optional().describe("One API data source whose bound value the entry's `visible` reads as `data` (`@objectstack/spec` `ElementApiDataSourceSchema`). The console reads it with the signed-in fetch; the entry stays hidden while the read is pending or after it fails. Only `visible` reads `data`; the label, the target and `children` do not"),
+  dataSource: stripImportedDefaults(SpecElementApiDataSourceSchema).optional().describe("One API data source whose bound value the entry's `visible` reads as `data` (`@objectstack/spec` `ElementApiDataSourceSchema`). The console reads it with the signed-in fetch; the entry stays hidden while the read is pending or after it fails. An `object` entry's `recordId` reads the same value as `{data}`; the label, the other target keys and `children` do not"),
   requiredPermissions: z.array(z.string()).optional().describe('Required permissions'),
   // Runtime capability gates. `NavigationRenderer` has always honoured these
   // and `NavigationItem` has always declared them — only this schema lagged,
