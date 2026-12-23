@@ -277,7 +277,7 @@ describe('Automations page — a condition the Save\'s publish refuses (objectst
 
     await pressStudioSave();
     expect(server.log).toEqual(REFUSED_SAVE);
-    expect(await aside().findByTestId('cel-server-error')).toHaveTextContent(REASON);
+    await waitFor(() => expect(aside().getByTestId('cel-server-error')).toHaveTextContent(REASON));
     expect(aside().queryByText(t('perm.cel.valid', 'en'))).toBeNull();
     // One fault, one strip: the refusal's own, no "Not ready to save" beside it.
     expect(screen.queryByText(/has an error to fix in its inspector/)).toBeNull();
@@ -303,7 +303,7 @@ describe('Automations page — a condition the Save\'s publish refuses (objectst
     fireEvent.click(screen.getByRole('button', { name: 'select start' }));
     patch({ nodes: steps({ condition: NULLABLE }) });
     await pressStudioSave();
-    expect(await aside().findByTestId('flow-condition-server-error')).toHaveTextContent(REASON);
+    await waitFor(() => expect(aside().getByTestId('flow-condition-server-error')).toHaveTextContent(REASON));
     await pressStudioSave();
     expect(server.log).toEqual(REFUSED_SAVE);
   }, 40_000);
@@ -322,7 +322,7 @@ describe('Automations page — a condition the Save\'s publish refuses (objectst
     fireEvent.click(screen.getByRole('button', { name: 'select e2' }));
     patch({ edges: edges(NULLABLE) });
     await pressStudioSave();
-    expect(await screen.findByTestId('flow-edge-server-error')).toHaveTextContent(REASON);
+    await waitFor(() => expect(screen.getByTestId('flow-edge-server-error')).toHaveTextContent(REASON));
 
     await pressStudioSave();
     expect(server.log).toEqual(REFUSED_SAVE);
