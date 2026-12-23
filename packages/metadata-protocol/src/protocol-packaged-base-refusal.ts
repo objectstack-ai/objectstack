@@ -39,6 +39,7 @@ import { pairToolRecordRoute } from './protocol-pair-tool-record-route.js';
 import { projectViewForms } from '@objectstack/spec/ui';
 import type { ObjectStackProtocolImplementation } from './protocol.js';
 import {
+    isOpenOverrideType,
     isOriginGatedType,
     managedItemSealedSentence,
     packagedBaseRegimePrescription,
@@ -746,54 +747,6 @@ export function namedBaseCloseSubject(
 // ─────────────────────────────────────────────────────────────────────────
 // ADR-0146 D2 — the override write gate (ruling A on decision card #28390)
 // ─────────────────────────────────────────────────────────────────────────
-
-/**
- * [#28412, ADR-0146 D9] The behavioural types whose D9 conditions this runtime
- * delivers, so the gate admits their declared override:
- *
- *  - `flow` — all four. Served over the code package and rebound in one reload
- *    (`@objectstack/service-automation`'s flow precedence and the flow view of
- *    this package, which admit exactly the `.custom` row
- *    `isServedOverrideRowOf` names); ledger identity inherited (the
- *    override keeps the base's name, so `packagedFlowOwner`, the toggle door,
- *    the §7.3 subflow guard and the `FLOW_DISABLED` consult key it as the
- *    base); version pinning (#28405: a suspended run finishes on the body it
- *    started on).
- *
- *  - [#30065] `action` — conditions 1–3 (D9's `action` paragraph; condition 4
- *    does not apply, an action has no suspended run). Served over the code
- *    package's name: every read that serves the name — the by-name and
- *    execution reads, the lists, the layered read's `effective`, and the
- *    object read's `actions` the console draws the list toolbar, row menu and
- *    record header from — serves the `.custom` row `isServedOverrideRowOf`
- *    names, under the base's envelope, and the run doors resolve that
- *    declaration. Rebound in one reload: `@objectstack/objectql`'s authored
- *    action resync binds the override's body over the base's handler and
- *    restores the base's when the override is removed, in one step. One
- *    ledger row for the name: the activation ledger keys an action by name
- *    alone, and the served override carries the base's envelope, so the
- *    switch and its row's package are the base's whichever definition is
- *    armed. Its declaration may not widen who may run it
- *    ({@link actionOverrideWidening}).
- *
- * A type joins this set in the change that delivers its conditions, never
- * ahead of it.
- */
-const CONDITIONS_DELIVERED: ReadonlySet<string> = new Set(['flow', 'action']);
-
-/**
- * Whether a declared override of `type` is admitted today: the closed list's
- * disposition is `overridable` AND the type waits for no ADR-0146 D9
- * condition this runtime has not delivered ({@link CONDITIONS_DELIVERED}).
- * `flow` and `action` carry `conditions` and are delivered. The disposition
- * and the conditions are read from
- * `OVERRIDE_TYPE_CLASSIFICATION`, never re-derived.
- */
-function isOpenOverrideType(singular: string): boolean {
-    const row = getOverrideTypeClassification(singular);
-    if (row?.disposition !== 'overridable') return false;
-    return (row.conditions?.length ?? 0) === 0 || CONDITIONS_DELIVERED.has(singular);
-}
 
 /**
  * [#28412, ADR-0146 D9 item 1] Whether a removal addressed to `packageId`

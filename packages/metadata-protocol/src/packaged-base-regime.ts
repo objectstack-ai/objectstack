@@ -50,14 +50,17 @@
  *    `:object` segment spelled `global` for an object-less action. ⛔ No clone:
  *    the action-clone half is not chartered, so a clone route named here would
  *    advertise one that does not exist;
- *  - `permission` — the clone only (§8 item 3, the landed lock-and-clone
+ *  - `permission` — two. The adjustment in place (ADR-0168 D3.3): Setup's own
+ *    door, `PUT /security/permission-sets/:name/adjustment`, changes cells of
+ *    an installed app's set and refuses a platform set, and the sentence says
+ *    so. And the clone (§8 item 3, the landed lock-and-clone
  *    machinery): the "Save as new" action on the permission set — the label
  *    the console draws on that control in Studio's Access pillar and in Setup
  *    (`perm.clone.action`) — which posts the copy to the catalog's clone door,
- *    `POST /security/permission-sets/:name/clone`, under a new name. Spelled as
- *    `plugin-security`'s own lock refusal spells that same path
- *    (`packaged-permission-set-lock.ts`), so one condition reads one way at
- *    every door;
+ *    `POST /security/permission-sets/:name/clone`, under a new name. ⛔ Never a
+ *    `permission_extension` through `/meta`: every generic item door refuses
+ *    one (D3.3). An adjustment removes nothing, so a removal names the clone
+ *    alone;
  *  - `sharing_rule` — both (ADR-0131 D6 charts it under regime C): the clone is
  *    an organization rule under a new name, `POST /sharing/rules`, and the
  *    switch is the activation ledger's row, `POST /security/_activation/sharing_rule/:name`,
@@ -66,35 +69,57 @@
  * The switch routes are gated by the ONE §5 write-authority gate
  * (`packages/runtime/src/domains/activation-gate.ts`), so both carry the same
  * operator-only clause. Still absent: ADR-0126 §3's pre-charted `tool` /
- * `skill` / `position` — no sanctioned path is built for them, and a row with no
- * route does not compile ({@link PackagedBaseRegimeCRoutes}).
+ * `skill` — no sanctioned path is built for them, and a row with no route does
+ * not compile ({@link PackagedBaseRegimeCRoutes}). `position`, pre-charted
+ * beside them, has its path outside the table (next section).
  *
- * ## The extended type
+ * ## The types changed by a second item, never in place
  *
- * [ADR-0126 §3 Regime E, ADR-0146 D10] An installed app's `object` is neither
- * cloned nor switched off: another package extends it, and the base is never
- * edited. {@link PACKAGED_BASE_EXTENSION} holds that remedy, apart from the
- * table, because a row's sentence is spoken for a save AND a removal, and an
- * extension removes nothing. Its one reader is {@link
- * packagedBaseRegimePrescription}, so it speaks at the named-base `ITEM_LOCKED`
- * limb, which only a save reaches: that limb told an administrator to edit the
- * source artifact and redeploy, which the administrator of an installed app
- * cannot do. An object's package-less write, and its removal, keep {@link
- * managedItemSealedSentence}'s own sentences.
+ * [#43449, #43562] An installed app's item of these types is neither cloned nor
+ * switched off here: the administrator stores a second item in the app's paired
+ * `.custom` package, and the base is never edited. Their remedies are kept
+ * apart from the table, because a row's sentence is spoken for a save AND a
+ * removal, and none of these removes anything: a removal keeps the managed seal
+ * ({@link managedItemSealedSentence}). Before, a save that named the app's
+ * package was told to edit the source artifact and redeploy, which the
+ * administrator of an installed app cannot do.
  *
- * The route is an `object_extension` saved under the object's name, through
- * `PUT /meta/object_extension/:name`: it adds fields, validation rules and
- * indexes and patches the base's display properties (`ObjectExtensionSchema`).
- * The door admits it into any writable package whose dependencies reach the
- * object; the paired `.custom` is the one an administrator has, and there the
- * fields and rules it adds end in `__c`. A kernel package's object takes none
- * (`objectExtensionItemRefusal`, step 5a), and the limb is told the package and
- * not its scope, so the sentence says so.
+ * {@link PACKAGED_BASE_EXTENSION} — the item is extended or adjusted:
  *
- * It keeps what that limb's own sentence says about the `OS_METADATA_WRITABLE`
- * hatch, that it does not open a managed item: an operator who set it reads why
- * it did nothing. It cites no ADR, which would not fit the REST door's bound
- * beside that.
+ *  - `object` (ADR-0126 §3 Regime E, ADR-0146 D10) — an `object_extension`
+ *    saved under the object's name, `PUT /meta/object_extension/:name`: it adds
+ *    fields, validation rules and indexes and patches the base's display
+ *    properties (`ObjectExtensionSchema`). The door admits it into any writable
+ *    package whose dependencies reach the object; the paired `.custom` is the
+ *    one an administrator has, and there the fields and rules it adds end in
+ *    `__c`. A kernel package's object takes none (`objectExtensionItemRefusal`,
+ *    step 5a);
+ *  - `picklist` (ADR-0146 D10) — its twin: a `picklist_extension` under the
+ *    list's name, whose added values end in `__c`. A kernel package has no pair
+ *    to save one in (`kernelPackageScopeOf`);
+ *  - `position` (ADR-0168 D3.2) — Setup's own door,
+ *    `PUT /security/positions/:name/adjustment`. ⛔ Never a
+ *    `position_extension` through `/meta`: every generic item door refuses one.
+ *    An audience, a built-in identity position and a platform position take
+ *    none (`adjustablePositionOwner`).
+ *
+ * {@link declaredOverrideRemedy} — the item is replaced whole by the pair's
+ * declared override (ADR-0146 D2), on every type {@link isOpenOverrideType}
+ * answers for that has no row above. Read from that predicate, never from a
+ * list of types here.
+ *
+ * The doors are told the package, or nothing, and never its scope, so each
+ * sentence says itself which items take none. Two doors speak them:
+ *
+ *  - the named-base `ITEM_LOCKED` limb ({@link packagedBaseRegimePrescription}),
+ *    followed by what that limb's own sentence says about the
+ *    `OS_METADATA_WRITABLE` hatch, that it does not open a managed item: an
+ *    operator who set it reads why it did nothing. No ADR is cited, which would
+ *    not fit the REST door's bound beside that;
+ *  - the sealed write ({@link managedItemSealedSentence}): a write naming no
+ *    package, the pair, or any other package. {@link PACKAGED_BASE_EXTENSION}
+ *    only: a declared override is offered there by the package door, which
+ *    knows the base and the writer (`sealedDeclareOrRenameTail`).
  *
  * ## The one origin-gated row
  *
@@ -148,7 +173,9 @@
  * [#23577] A write over a sealed name, on a type with no regime row, reads ONE
  * sentence, whatever the write meant to do: the name is provided by a managed
  * package, it is sealed, it cannot be written here, and the type's own `/meta`
- * listing is where the names in use are read. The door cannot tell a create
+ * listing is where the names in use are read. ([#43562] A type of {@link
+ * PACKAGED_BASE_EXTENSION} adds what changes the item, "To … an installed app's
+ * …": a condition the reader judges, not a guess at what the write was.) The door cannot tell a create
  * from an edit — no request it serves declares which it is, and the one fact it
  * used to read as a create, the first-write pin (`If-None-Match: *`), is also
  * what a first draft of the item already under the name sends — so a sentence
@@ -163,6 +190,7 @@
  * so it names none, and no lookup is added to find one.
  */
 
+import { getOverrideTypeClassification } from '@objectstack/spec/kernel';
 import { pluralToSingular } from '@objectstack/spec/shared';
 
 /**
@@ -177,11 +205,13 @@ export type PackagedBaseRegime = 'C' | 'origin-gated';
  * reach that type's clone-as-sibling, and how to reach its enable/disable
  * switch — each spelled as the route a client calls (and its body), never as
  * prose about the type. A row declares the primitives its type HAS and only
- * those: the union refuses a row naming neither.
+ * those: the union refuses a row naming neither. `adjust` is the change in
+ * place of an installed app's item (ADR-0168 D3.3), offered on a save alone.
  */
-export type PackagedBaseRegimeCRoutes =
+export type PackagedBaseRegimeCRoutes = { readonly adjust?: string } & (
     | { readonly clone: string; readonly switchOff?: string }
-    | { readonly clone?: string; readonly switchOff: string };
+    | { readonly clone?: string; readonly switchOff: string }
+);
 
 /**
  * One type's row: its regime, and what that regime names for it — a Regime C
@@ -230,8 +260,9 @@ export const PACKAGED_BASE_REGIME: Readonly<Record<string, PackagedBaseRegimeRow
     permission: {
         regime: 'C',
         routes: {
+            adjust: 'PUT /api/v1/security/permission-sets/:name/adjustment; not a platform set',
             clone: 'the "Save as new" action on the permission set, '
-                + 'or POST /api/v1/security/permission-sets/:name/clone with a new name',
+                + 'or POST /api/v1/security/permission-sets/:name/clone',
         },
     },
     sharing_rule: {
@@ -259,16 +290,95 @@ export const PACKAGED_BASE_REGIME: Readonly<Record<string, PackagedBaseRegimeRow
 };
 
 /**
- * [ADR-0126 §3 Regime E] The remedy of a type that is extended (module header),
- * keyed by the canonical type. No type is in both this and {@link
- * PACKAGED_BASE_REGIME}.
+ * The remedy of a type whose installed item is extended or adjusted by a second
+ * item (module header, "The types changed by a second item"), keyed by the
+ * canonical type. No type is in both this and {@link PACKAGED_BASE_REGIME}, and
+ * none of them takes a declared override ({@link isOpenOverrideType}).
  */
 const PACKAGED_BASE_EXTENSION: Readonly<Record<string, string>> = {
     object: "To add fields or validation rules (named `…__c`) to an installed app's object, or relabel it, "
         + "save an `object_extension` under its name in the app's paired `.custom` package "
-        + '(PUT /api/v1/meta/object_extension/:name, {extend, fields}). Kernel objects take none. '
-        + 'OS_METADATA_WRITABLE does not open a managed item.',
+        + '(PUT /api/v1/meta/object_extension/:name, {extend, fields}). Kernel objects take none.',
+    picklist: "To add values (named `…__c`) to an installed app's picklist, "
+        + "save a `picklist_extension` under its name in the app's paired `.custom` package "
+        + '(PUT /api/v1/meta/picklist_extension/:name, {extend, options}). A kernel package has no such pair.',
+    position: "To change which permission sets an installed app's position grants, adjust it in Setup, "
+        + 'or PUT /api/v1/security/positions/:name/adjustment, {addSets, removeSets}. '
+        + 'An audience, built-in or platform position takes no adjustment.',
 };
+
+/**
+ * [#43562] The remedy {@link PACKAGED_BASE_EXTENSION} holds for `type`, or
+ * `undefined` for every other type. Read by the two sentences built here and by
+ * the code-only door (`codeOnlyOverrideError`), so a `picklist` reads the one
+ * sentence at every door.
+ */
+export function packagedBaseExtensionRemedy(type: string): string | undefined {
+    const singular = pluralToSingular(type);
+    return Object.prototype.hasOwnProperty.call(PACKAGED_BASE_EXTENSION, singular)
+        ? PACKAGED_BASE_EXTENSION[singular]
+        : undefined;
+}
+
+/**
+ * [#28412, ADR-0146 D9] The behavioural types whose D9 conditions this runtime
+ * delivers, so the gate admits their declared override:
+ *
+ *  - `flow` — all four. Served over the code package and rebound in one reload
+ *    (`@objectstack/service-automation`'s flow precedence and the flow view of
+ *    this package, which admit exactly the `.custom` row
+ *    `isServedOverrideRowOf` names); ledger identity inherited (the
+ *    override keeps the base's name, so `packagedFlowOwner`, the toggle door,
+ *    the §7.3 subflow guard and the `FLOW_DISABLED` consult key it as the
+ *    base); version pinning (#28405: a suspended run finishes on the body it
+ *    started on).
+ *
+ *  - [#30065] `action` — conditions 1–3 (D9's `action` paragraph; condition 4
+ *    does not apply, an action has no suspended run). Served over the code
+ *    package's name: every read that serves the name — the by-name and
+ *    execution reads, the lists, the layered read's `effective`, and the
+ *    object read's `actions` the console draws the list toolbar, row menu and
+ *    record header from — serves the `.custom` row `isServedOverrideRowOf`
+ *    names, under the base's envelope, and the run doors resolve that
+ *    declaration. Rebound in one reload: `@objectstack/objectql`'s authored
+ *    action resync binds the override's body over the base's handler and
+ *    restores the base's when the override is removed, in one step. One
+ *    ledger row for the name: the activation ledger keys an action by name
+ *    alone, and the served override carries the base's envelope, so the
+ *    switch and its row's package are the base's whichever definition is
+ *    armed. Its declaration may not widen who may run it
+ *    (`actionOverrideWidening`).
+ *
+ * A type joins this set in the change that delivers its conditions, never
+ * ahead of it.
+ */
+const CONDITIONS_DELIVERED: ReadonlySet<string> = new Set(['flow', 'action']);
+
+/**
+ * Whether a declared override of `type` is admitted today: the closed list's
+ * disposition is `overridable` AND the type waits for no ADR-0146 D9
+ * condition this runtime has not delivered ({@link CONDITIONS_DELIVERED}).
+ * `flow` and `action` carry `conditions` and are delivered. The disposition
+ * and the conditions are read from
+ * `OVERRIDE_TYPE_CLASSIFICATION`, never re-derived.
+ */
+export function isOpenOverrideType(singular: string): boolean {
+    const row = getOverrideTypeClassification(singular);
+    if (row?.disposition !== 'overridable') return false;
+    return (row.conditions?.length ?? 0) === 0 || CONDITIONS_DELIVERED.has(singular);
+}
+
+/**
+ * [#43562, ADR-0146 D2] The remedy of a type a declared override replaces, at
+ * the named-base limb: "this package" is the read-only base the limb's opener
+ * names. The override replaces the item whole, so it is saved whole; a kernel
+ * package has no pair, so its items take none.
+ */
+function declaredOverrideRemedy(singular: string): string {
+    return `To change an installed app's \`${singular}\`, save the whole item under its name in the app's paired `
+        + '`.custom` package, with `overrides: {package, basedOn}` naming this package and its version '
+        + `(PUT /api/v1/meta/${singular}/:name). A kernel package has no such pair.`;
+}
 
 /** The type's row, read on the canonical type, or `undefined` when it declares no regime. */
 export function packagedBaseRegimeRow(type: string): PackagedBaseRegimeRow | undefined {
@@ -279,15 +389,17 @@ export function packagedBaseRegimeRow(type: string): PackagedBaseRegimeRow | und
 }
 
 /**
- * A Regime C row's prescription: its sanctioned paths in one fixed order —
- * clone first, then the switch — and the citation of the ADR that decided them.
+ * A Regime C row's prescription: its sanctioned paths in one fixed order — the
+ * adjustment in place (a save alone: it removes nothing), then the clone, then
+ * the switch — and the citation of the ADR that decided them.
  * Nothing in it reads the type: a flow reads "Clone it …, or switch it off …"
  * because its row has both, an action reads only the switch and a permission set
- * only the clone because theirs have one.
+ * the adjustment and the clone because theirs have those.
  */
-function regimeCPrescription(routes: PackagedBaseRegimeCRoutes): string {
+function regimeCPrescription(routes: PackagedBaseRegimeCRoutes, operation: SealedItemOperation): string {
     // [verb opening the sentence, verb after "or", the rest of the path]
     const paths: Array<readonly [string, string, string]> = [
+        ...(operation === 'save' && routes.adjust ? [['Adjust', 'adjust', ` it in Setup (${routes.adjust})`] as const] : []),
         ...(routes.clone
             ? [['Clone', 'clone', ` it under a new name to customize it (${routes.clone})`] as const]
             : []),
@@ -308,10 +420,10 @@ const REGIME_C_ADR = 'docs/adr/0126-packaged-metadata-customization-model.md';
  * origin-gated row's owning source — the only remedy such a type has — and the
  * row's citation.
  */
-function rowPrescription(row: PackagedBaseRegimeRow, name?: string): string {
+function rowPrescription(row: PackagedBaseRegimeRow, operation: SealedItemOperation, name?: string): string {
     switch (row.regime) {
         case 'C':
-            return regimeCPrescription(row.routes);
+            return regimeCPrescription(row.routes, operation);
         case 'origin-gated': {
             const host = name !== undefined && row.hostOwned !== undefined
                 && Object.prototype.hasOwnProperty.call(row.hostOwned, name)
@@ -325,21 +437,21 @@ function rowPrescription(row: PackagedBaseRegimeRow, name?: string): string {
 }
 
 /**
- * The regime prescription for `type` — the row's remedy and its citation, one
- * sentence pair, no opener — or, for an extended type, that
- * remedy ({@link PACKAGED_BASE_EXTENSION}), or `undefined` when the type has
- * neither and the emitter keeps its own remedy.
+ * What a refused SAVE of an installed `type` is told to do instead, no opener:
+ * the row's remedy and its citation, or, for a type changed by a second item
+ * (module header), that remedy and the hatch it does not open, or `undefined`
+ * when the type has neither and the emitter keeps its own remedy.
  *
  * Under the REST door's 500-character bound with the `ITEM_LOCKED` limb's
  * opener and an ordinary package id (pinned with a 60-character one).
  */
 export function packagedBaseRegimePrescription(type: string): string | undefined {
     const row = packagedBaseRegimeRow(type);
-    if (row) return rowPrescription(row);
+    if (row) return rowPrescription(row, 'save');
     const singular = pluralToSingular(type);
-    return Object.prototype.hasOwnProperty.call(PACKAGED_BASE_EXTENSION, singular)
-        ? PACKAGED_BASE_EXTENSION[singular]
-        : undefined;
+    const remedy = packagedBaseExtensionRemedy(singular)
+        ?? (isOpenOverrideType(singular) ? declaredOverrideRemedy(singular) : undefined);
+    return remedy === undefined ? undefined : `${remedy} OS_METADATA_WRITABLE does not open a managed item.`;
 }
 
 /**
@@ -357,7 +469,7 @@ export function isOriginGatedType(type: string): boolean {
 
 /**
  * The whole regime sentence for a packaged item `type/name` refused on save or
- * on removal — the lock, then {@link packagedBaseRegimePrescription} — or
+ * on removal — the lock, then the row's prescription for that operation — or
  * `undefined` when the type declares no regime and the emitter keeps its own
  * sentence. Read on the canonical type, and spoken with it.
  *
@@ -372,7 +484,7 @@ export function isOriginGatedType(type: string): boolean {
  * (`truncateClientMessage`, `packages/rest/src/error-response.ts`), past which
  * the tail is truncated. Characters outside the item's name, save / removal:
  * `flow` 395 / 388, `action` 315 / 308 ([#30065] its declared-override save 398
- * with a 22-character pair id), `permission` 301 / 294,
+ * with a 22-character pair id), `permission` 393 / 286 ([#43562] the save names the adjustment too),
  * `datasource` 192 / 193, `sharing_rule` 390 / 383 — so a name of up to 88
  * characters arrives whole for every row (pinned). [#21944] A row's `hostOwned` name is a fixed, short name
  * with its own remedy (`default`: under 300 characters whole).
@@ -388,7 +500,7 @@ export function packagedBaseRegimeSentence(
             + (operation === 'delete' ? 'removed' : 'edited') + ' at runtime: it is read-only. '
         : `Metadata item '${singular}/${name}' is provided by a managed package and is sealed `
             + (operation === 'delete' ? `against removal. ` : `against in-place edits. `);
-    return lock + rowPrescription(row, name);
+    return lock + rowPrescription(row, operation, name);
 }
 
 /**
@@ -440,7 +552,8 @@ export type SealedItemOperation = 'save' | 'delete';
  * write over a sealed name states what the door knows"): the item is provided by
  * a managed package and sealed, it cannot be written here, and the type's
  * listing route names the names in use. No create advice and no source-artifact
- * advice: the door cannot tell which act the write was.
+ * advice: the door cannot tell which act the write was. [#43562] A type of
+ * {@link PACKAGED_BASE_EXTENSION} then reads what changes such an item.
  *
  * Every other type's REMOVAL reads the managed seal itself: the item is sealed
  * against removal, its type takes no environment overlay, and the
@@ -450,15 +563,18 @@ export type SealedItemOperation = 'save' | 'delete';
  * refusal from the regime-O overlay it is not.
  *
  * Kept under the REST door's 500-character client-message bound: the sentence
- * outside the item's type and name is 113 / 275 characters, write / removal (measured).
+ * outside the item's type and name is 113 / 275 characters, write / removal, and
+ * with its remedy a write of an `object`, a `picklist` and a `position` is 381,
+ * 361 and 347 (measured, pinned for an 88-character name).
  */
 export function managedItemSealedSentence(type: string, name: string, operation: SealedItemOperation): string {
     const singular = pluralToSingular(type);
     const regime = packagedBaseRegimeSentence(singular, name, operation);
     if (regime !== undefined) return regime;
     if (operation === 'save') {
+        const remedy = packagedBaseExtensionRemedy(singular);
         return `'${singular}/${name}' is provided by a managed package and is sealed: it cannot be written here. `
-            + `GET /api/v1/meta/${singular} lists the names in use.`;
+            + `GET /api/v1/meta/${singular} lists the names in use.${remedy === undefined ? '' : ` ${remedy}`}`;
     }
     return `Metadata item '${singular}/${name}' is provided by a managed package and is sealed against removal: `
         + `its type takes no environment overlay (allowEnvironmentOverlay=false), and OS_METADATA_WRITABLE does not `
