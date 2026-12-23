@@ -3788,7 +3788,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.packageMenu.duplicateEmpty': '「{name}」已创建，但里面是空的，没有复制任何内容。',
   'engine.studio.packageMenu.duplicateLinksRemoved': '以下表单已复制，但公开链接仍留在原软件包：{forms}。如需让访客填写，请在副本中为表单设置新地址。',
   'engine.studio.packageMenu.duplicateWebhooksOff': '以下 Webhook 在副本中保存为关闭状态：{webhooks}。如需从副本发送，请在副本的「{place}」中打开该 Webhook 并启用。',
-  'engine.studio.packageMenu.duplicateFlowsOff': '以下流程会自动运行，因此在副本中保存为关闭状态：{flows}。如需在副本中运行，请在副本的「{place}」中打开该流程并启用。',
+  'engine.studio.packageMenu.duplicateFlowsOff': '以下流程会自动运行，因此在副本中保存为关闭状态：{flows}。如需运行，请在副本的「{place}」中打开该流程并启用。',
   'engine.studio.packageMenu.duplicateListSeparator': '、',
   'engine.studio.packageMenu.duplicateOpen': '打开副本',
   'engine.studio.packageMenu.duplicateClose': '关闭',

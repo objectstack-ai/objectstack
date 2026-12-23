@@ -68,8 +68,8 @@ describe('DuplicatePackageOutcome', () => {
   });
 
   it.each([
-    ['zh-CN', '以下流程会自动运行，因此在副本中保存为关闭状态：通知负责人、desk_nightly。如需在副本中运行，请在副本的「自动化 › 流程」中打开该流程并启用。'],
-    ['en', 'These flows start by themselves, so they were saved switched off in the copy: Tell the owner, desk_nightly. To run one in the copy as well, open it in the copy, under Automation › Flow, and switch it on.'],
+    ['zh-CN', '以下流程会自动运行，因此在副本中保存为关闭状态：通知负责人、desk_nightly。如需运行，请在副本的「自动化 › 流程」中打开该流程并启用。'],
+    ['en', 'These flows start by themselves, so they were saved switched off in the copy: Tell the owner, desk_nightly. To run one as well, open it in the copy, under Automation › Flow, and switch it on.'],
   ])('names every flow that arrived switched off, and the step that switches one on (%s)', (locale, sentence) => {
     draw({ ...WHOLE, notes: [flow('desk_notify', { en: 'Tell the owner', 'zh-CN': '通知负责人' }), webhook('desk_hook'), flow('desk_nightly')] }, locale);
     expect(screen.getByTestId('studio-package-menu-duplicate-flows').textContent).toBe(sentence);
