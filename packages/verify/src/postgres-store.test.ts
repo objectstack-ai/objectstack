@@ -20,6 +20,8 @@ import { randomBytes } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { defineStack } from '@objectstack/spec';
 import { createDefaultDatasourceDriverFactory } from '@objectstack/service-datasource';
+// Paid at collection: the harness's boot loads it lazily (check:test-source-alias).
+import '@objectstack/service-automation';
 
 import { bootStack, type BootOptions, type VerifyStack } from './harness.js';
 import { resolvePostgresStore, VERIFY_SCHEMA_PREFIX } from './postgres-store.js';
@@ -186,8 +188,7 @@ describe.skipIf(!SERVER_URL)('bootStack databaseDriver postgres: on a server (OS
 
     beforeAll(async () => {
       stack = await boot();
-      users = [];
-      for (let i = 0; i < 40; i++) users.push(await stack.signUp(`clerk${i}@verify.test`));
+      users = await Promise.all(Array.from({ length: 40 }, (_, i) => stack.signUp(`clerk${i}@verify.test`)));
     }, BOOT_TIMEOUT);
     afterAll(() => stack?.stop(), BOOT_TIMEOUT);
 
