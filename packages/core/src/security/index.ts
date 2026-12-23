@@ -380,6 +380,8 @@ export {
   type DefaultOrganizationRead,
   type DefaultOrganizationAnswer,
 } from './default-organization.js';
+// The boot-long memory of that answer, for the readers a boot asks many times.
+export { armDefaultOrganizationBootMemo, readOncePerBoot } from './default-organization-boot-memo.js';
 
 // [ADR-0131 D5] The ONE anchor rule for platform standing: which
 // `admin_full_access` grant anchors it, with the posture and the Default
