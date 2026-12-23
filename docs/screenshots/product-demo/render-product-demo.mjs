@@ -21,7 +21,7 @@
 
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { createServer } from 'node:net';
 import { homedir, tmpdir } from 'node:os';
@@ -51,17 +51,30 @@ const log = (line) => console.log(line);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const stripAnsi = (s) => s.replace(/\u001b\[[0-9;?]*[ -/]*[@-~]/g, '');
 
+const children = new Set();
+
+/** Run a program to its end and give back its output. Asynchronous, so a signal can stop it. */
 function run(cmd, argv, { code = 6, what = cmd, ...options } = {}) {
-  const r = spawnSync(cmd, argv, { encoding: 'utf8', maxBuffer: 1 << 28, ...options });
-  if (r.error || r.status !== 0) {
-    throw new Refusal(code, `${what} failed: ${(r.error?.message ?? `${r.stdout ?? ''}\n${r.stderr ?? ''}`).trim().split('\n').slice(-15).join('\n')}`);
-  }
-  return r.stdout;
+  return new Promise((ok, fail) => {
+    const child = spawn(cmd, argv, { stdio: ['ignore', 'pipe', 'pipe'], ...options });
+    children.add(child);
+    let stdout = '';
+    let all = '';
+    child.stdout.on('data', (d) => { stdout += d; all += d; });
+    child.stderr.on('data', (d) => { all += d; });
+    const stop = (why) => fail(new Refusal(code, `${what} failed (${why}): ${all.trim().split('\n').slice(-15).join('\n')}`));
+    child.on('error', (e) => { children.delete(child); stop(e.message); });
+    child.on('close', (status, signal) => {
+      children.delete(child);
+      if (status === 0) ok(stdout);
+      else stop(signal ?? `exit ${status}`);
+    });
+  });
 }
 
 // ── what the run needs ───────────────────────────────────────────────────────
 
-function preflight(storyboard) {
+async function preflight(storyboard) {
   const out = opt('--out');
   if (!out) throw new Refusal(2, 'say where the film goes: --out <dir>');
   const hotcrm = resolve(opt('--hotcrm') ?? join(REPO, '..', 'hotcrm'));
@@ -76,7 +89,7 @@ function preflight(storyboard) {
   for (const tool of ['ffmpeg', 'ffprobe', 'python3', 'npm', 'tar']) {
     if (spawnSync(tool, [tool.startsWith('ff') ? '-version' : '--version']).status !== 0) throw new Refusal(2, `no ${tool} on PATH`);
   }
-  const version = run('python3', ['-c', 'import sys; print("%d.%d" % sys.version_info[:2])'], { code: 2 }).trim();
+  const version = (await run('python3', ['-c', 'import sys; print("%d.%d" % sys.version_info[:2])'], { code: 2 })).trim();
   if (!['3.12', '3.13'].includes(version)) throw new Refusal(2, `python3 is ${version}; the speech packages need 3.12 or 3.13`);
   mkdirSync(out, { recursive: true });
   return { out: resolve(out), hotcrm, executablePath };
@@ -85,18 +98,18 @@ function preflight(storyboard) {
 const cache = join(process.env.XDG_CACHE_HOME ?? join(homedir(), '.cache'), 'objectstack-product-demo');
 
 /** Fetch one pinned npm tarball, check it, and unpack it into a directory of its own. */
-function fetchPackage({ spec, sha512 }) {
+async function fetchPackage({ spec, sha512 }) {
   const dir = join(cache, `${spec.replace(/[^\w.-]+/g, '_')}-${createHash('sha256').update(sha512).digest('hex').slice(0, 8)}`);
   if (existsSync(dir)) return join(dir, 'package');
   mkdirSync(cache, { recursive: true });
   const temp = mkdtempSync(join(cache, 'fetch-'));
   try {
     log(`  fetching ${spec}`);
-    const [{ filename }] = JSON.parse(run('npm', ['pack', spec, '--json', '--ignore-scripts'], { cwd: temp, code: 3, what: `npm pack ${spec}` }));
+    const [{ filename }] = JSON.parse(await run('npm', ['pack', spec, '--json', '--ignore-scripts'], { cwd: temp, code: 3, what: `npm pack ${spec}` }));
     const tarball = join(temp, basename(filename));
     const got = createHash('sha512').update(readFileSync(tarball)).digest('base64');
     if (got !== sha512) throw new Refusal(3, `${spec} is not the pinned tarball (sha512 ${got})`);
-    run('tar', ['-xzf', tarball, '-C', temp], { code: 3 });
+    await run('tar', ['-xzf', tarball, '-C', temp], { code: 3 });
     rmSync(tarball);
     renameSync(temp, dir);
   } finally {
@@ -105,14 +118,14 @@ function fetchPackage({ spec, sha512 }) {
   return join(dir, 'package');
 }
 
-function pythonEnv() {
+async function pythonEnv() {
   const requirements = join(HERE, 'requirements.txt');
   const dir = join(cache, `python-${createHash('sha256').update(readFileSync(requirements)).digest('hex').slice(0, 12)}`);
   const python = join(dir, 'bin', 'python');
   if (!existsSync(join(dir, 'ready'))) {
     log('  installing the Python packages');
-    run('python3', ['-m', 'venv', '--clear', dir], { code: 3, what: 'python3 -m venv' });
-    run(python, ['-m', 'pip', 'install', '--quiet', '--disable-pip-version-check', '--only-binary', ':all:', '-r', requirements], { code: 3, what: 'pip install' });
+    await run('python3', ['-m', 'venv', '--clear', dir], { code: 3, what: 'python3 -m venv' });
+    await run(python, ['-m', 'pip', 'install', '--quiet', '--disable-pip-version-check', '--only-binary', ':all:', '-r', requirements], { code: 3, what: 'pip install' });
     writeFileSync(join(dir, 'ready'), '');
   }
   return python;
@@ -120,8 +133,9 @@ function pythonEnv() {
 
 // ── HotCRM ───────────────────────────────────────────────────────────────────
 
+let work;
 let server;
-let serverOutput = '';
+let serverLog = '';
 let serverExited = false;
 
 function killServer(signal) {
@@ -135,7 +149,11 @@ async function stopServer() {
   killServer('SIGKILL');
 }
 
-process.on('exit', () => killServer('SIGKILL'));
+process.on('exit', () => {
+  for (const child of children) child.kill('SIGTERM');
+  killServer('SIGKILL');
+  if (work && !args.includes('--keep')) rmSync(work, { recursive: true, force: true });
+});
 for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => process.exit(130));
 
 function freePort() {
@@ -147,21 +165,21 @@ function freePort() {
 }
 
 /** Boot a copy of the app, so neither its local state nor this run's touches the other. */
-async function bootHotcrm(hotcrm, work) {
+async function bootHotcrm(hotcrm) {
   const app = join(work, 'app');
   const skip = new Set(['node_modules', '.git', '.objectstack', 'dist'].map((n) => join(hotcrm, n)));
   cpSync(hotcrm, app, { recursive: true, filter: (p) => !skip.has(p) });
   symlinkSync(join(hotcrm, 'node_modules'), join(app, 'node_modules'));
   const port = await freePort();
   const base = `http://localhost:${port}`;
+  serverLog = join(work, 'server.log');
+  const output = openSync(serverLog, 'w');
   server = spawn(join(app, 'node_modules', '.bin', 'objectstack'), ['dev', '-p', String(port), '--no-watch', '-d', `file:${join(work, 'demo.sqlite')}`], {
     cwd: app,
     detached: true, // its own process group, so teardown reaches the serve child too
-    stdio: ['ignore', 'pipe', 'pipe'],
+    stdio: ['ignore', output, output], // a file, not a pipe: this process blocks while it runs demo-staff, and a full pipe would stall the server
     env: { ...process.env, NODE_ENV: 'development', OS_HOME: join(work, 'home'), FORCE_COLOR: '0', NO_COLOR: '1' },
   });
-  server.stdout.on('data', (d) => { serverOutput += d; });
-  server.stderr.on('data', (d) => { serverOutput += d; });
   server.on('exit', () => { serverExited = true; });
   const deadline = Date.now() + 300_000;
   while (Date.now() < deadline && !serverExited) {
@@ -170,19 +188,19 @@ async function bootHotcrm(hotcrm, work) {
     await sleep(500);
   }
   if (serverExited || Date.now() >= deadline) {
-    throw new Refusal(4, `HotCRM did not come up on :${port}:\n${stripAnsi(serverOutput).split('\n').slice(-25).join('\n')}`);
+    throw new Refusal(4, `HotCRM did not come up on :${port}:\n${stripAnsi(readFileSync(serverLog, 'utf8')).split('\n').slice(-25).join('\n')}`);
   }
   log(`  HotCRM is up on :${port}, on a new database; staffing the demo organisation`);
-  run(join(app, 'node_modules', '.bin', 'tsx'), ['scripts/demo-staff.ts', '--url', base, '--seed-wait', '400'], { cwd: app, code: 4, what: 'demo-staff', timeout: 600_000 });
+  await run(join(app, 'node_modules', '.bin', 'tsx'), ['scripts/demo-staff.ts', '--url', base, '--seed-wait', '400'], { cwd: app, code: 4, what: 'demo-staff', timeout: 600_000 });
   return base;
 }
 
 // ── the film ─────────────────────────────────────────────────────────────────
 
-const duration = (file) => Number(run('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', file]));
+const duration = async (file) => Number(await run('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', file]));
 
-function checkFilm(file, total) {
-  const { streams, format } = JSON.parse(run('ffprobe', ['-v', 'error', '-show_streams', '-show_format', '-of', 'json', file]));
+async function checkFilm(file, total) {
+  const { streams, format } = JSON.parse(await run('ffprobe', ['-v', 'error', '-show_streams', '-show_format', '-of', 'json', file]));
   const video = streams.find((s) => s.codec_type === 'video');
   const audio = streams.find((s) => s.codec_type === 'audio');
   const seconds = Number(format.duration);
@@ -194,19 +212,19 @@ function checkFilm(file, total) {
 
 async function main() {
   const storyboard = JSON.parse(readFileSync(join(HERE, 'storyboard.json'), 'utf8'));
-  const { out, hotcrm, executablePath } = preflight(storyboard);
+  const { out, hotcrm, executablePath } = await preflight(storyboard);
   log('→ tools');
-  const [model, voices, font] = [PACKAGES.model, PACKAGES.voices, PACKAGES.font].map(fetchPackage);
-  const python = pythonEnv();
+  const [model, voices, font] = await Promise.all([PACKAGES.model, PACKAGES.voices, PACKAGES.font].map(fetchPackage));
+  const python = await pythonEnv();
 
   const { chromium } = createRequire(join(hotcrm, 'package.json'))('@playwright/test');
-  const work = mkdtempSync(join(tmpdir(), 'product-demo-'));
+  work = mkdtempSync(join(tmpdir(), 'product-demo-'));
   let browser;
   try {
     browser = await chromium.launch({ executablePath, args: ['--font-render-hinting=none', '--disable-gpu'] });
 
     log('→ HotCRM');
-    const base = await bootHotcrm(hotcrm, work);
+    const base = await bootHotcrm(hotcrm);
     const language = storyboard.languages[LANG];
     const shots = await captureStory({ browser, base, app: storyboard.app, persona: storyboard.persona, text: { id: LANG, ...language }, dir: work, log });
     await stopServer();
@@ -215,8 +233,8 @@ async function main() {
     const lines = join(work, 'lines.json');
     writeFileSync(lines, JSON.stringify(storyboard.scenes.map((s) => s.text[LANG].say)));
     const spoken = join(work, 'voice');
-    run(python, ['-I', join(HERE, 'narrate.py'), lines, spoken, '--shards', model, '--voices', join(voices, 'voices')], { what: 'narrate.py' });
-    const takes = storyboard.scenes.map((_, i) => { const file = join(spoken, `line-${i}.wav`); return { file, seconds: duration(file) }; });
+    await run(python, ['-I', join(HERE, 'narrate.py'), lines, spoken, '--shards', model, '--voices', join(voices, 'voices')], { what: 'narrate.py' });
+    const takes = await Promise.all(storyboard.scenes.map(async (_, i) => { const file = join(spoken, `line-${i}.wav`); return { file, seconds: await duration(file) }; }));
     await drawTitles({
       browser, scenes: storyboard.scenes, lang: LANG, dir: work,
       font: join(font, 'files', 'inter-latin-opsz-normal.woff2'), icon: join(hotcrm, 'assets', 'icon.svg'),
@@ -227,19 +245,18 @@ async function main() {
     const timelineFile = join(work, 'timeline.json');
     writeFileSync(timelineFile, JSON.stringify(timeline));
     const mix = join(work, 'mix.wav');
-    run(python, ['-I', join(HERE, 'soundtrack.py'), timelineFile, mix], { what: 'soundtrack.py' });
+    await run(python, ['-I', join(HERE, 'soundtrack.py'), timelineFile, mix], { what: 'soundtrack.py' });
     const mastered = join(work, 'mastered.wav');
-    run('ffmpeg', ['-v', 'error', '-y', '-i', mix, '-af', 'loudnorm=I=-15:TP=-1.5:LRA=9', '-ar', '48000', mastered]);
+    await run('ffmpeg', ['-v', 'error', '-y', '-i', mix, '-af', 'loudnorm=I=-15:TP=-1.5:LRA=9', '-ar', '48000', mastered]);
     const film = join(work, 'film.mp4');
-    run(python, ['-I', join(HERE, 'compose.py'), timelineFile, film, '--audio', mastered, '--size', String(SIZE.width), '--fps', String(SIZE.fps)], { what: 'compose.py' });
+    await run(python, ['-I', join(HERE, 'compose.py'), timelineFile, film, '--audio', mastered, '--size', String(SIZE.width), '--fps', String(SIZE.fps)], { what: 'compose.py' });
     const target = join(out, `hotcrm-overview-${LANG}.mp4`);
     cpSync(film, target);
-    checkFilm(target, timeline.total);
+    await checkFilm(target, timeline.total);
   } finally {
     await stopServer();
     await browser?.close();
     if (args.includes('--keep')) log(`work files kept in ${work}`);
-    else rmSync(work, { recursive: true, force: true });
   }
 }
 

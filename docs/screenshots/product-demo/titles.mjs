@@ -26,7 +26,7 @@ const CSS = (font) => `
   .u { display: inline-block; padding: 0 4px; }
   .headline { font-size: 136px; font-weight: 700; letter-spacing: -0.035em; line-height: 1.2; }
   .line { font-size: 62px; font-weight: 500; letter-spacing: -0.01em; line-height: 1.3; color: #d6d3e0; }
-  .brand { font-size: 400px; font-weight: 800; letter-spacing: -0.055em; line-height: 1.15; }
+  .brand { font-size: 400px; font-weight: 800; letter-spacing: -0.03em; line-height: 1.15; }
   .brand .mark { display: inline-block; vertical-align: -0.07em; margin-right: 90px; }
   .brand .mark svg { width: 330px; height: 330px; display: block; }
   .tagline { font-size: 128px; font-weight: 600; letter-spacing: -0.03em; line-height: 1.25; }

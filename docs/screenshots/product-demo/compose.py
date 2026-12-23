@@ -472,7 +472,7 @@ def encode_part(args):
     film = Film(json.load(open(path)), width, fps)
     p = subprocess.Popen(
         ['ffmpeg', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{film.W}x{film.H}', '-r', str(fps), '-i', '-',
-         '-vf', 'scale=out_color_matrix=bt709:out_range=tv', '-c:v', 'libx264', '-preset', 'faster', '-crf', '17', '-threads', '1', '-pix_fmt', 'yuv420p',
+         '-vf', 'scale=out_color_matrix=bt709:out_range=tv', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '16', '-threads', '1', '-pix_fmt', 'yuv420p',
          '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-bf', '2', '-g', str(fps * 2), out],
         stdin=subprocess.PIPE)
     for n in range(first, last):
@@ -511,7 +511,9 @@ def main():
     cmd = ['ffmpeg', '-v', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', listing]
     if a.audio:
         cmd += ['-i', a.audio, '-c:a', 'aac', '-b:a', '256k', '-ar', '48000', '-shortest']
-    code = subprocess.call(cmd + ['-c:v', 'copy', '-movflags', '+faststart', a.out])
+    # The parts are near lossless and fast to write; this pass brings the film to a size a browser can stream.
+    code = subprocess.call(cmd + ['-c:v', 'libx264', '-preset', 'faster', '-crf', '22', '-colorspace', 'bt709', '-color_primaries', 'bt709',
+                                  '-color_trc', 'bt709', '-movflags', '+faststart', a.out])
     for p in [*files, listing]:
         os.unlink(p)
     sys.exit(code)
