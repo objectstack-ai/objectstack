@@ -87,7 +87,7 @@ function OptionText({ option }: { option: ChoiceOption }) {
   return (
     <>
       {option.label}
-      {option.label !== option.value && <span className="ml-1.5 font-mono text-[10px] text-muted-foreground">{option.value}</span>}
+      {option.label !== option.value && <span className="ml-1.5 font-mono text-3xs text-muted-foreground">{option.value}</span>}
     </>
   );
 }
@@ -193,7 +193,7 @@ export function OptionLiteralNotice({ verdict, message, onUseValue, disabled, te
 }) {
   const locale = useMetadataLocale();
   return (
-    <div className="flex items-start gap-1.5 text-[11px] text-amber-700 dark:text-amber-400" role="status" data-testid={testId}>
+    <div className="flex items-start gap-1.5 text-2xs text-warning" role="status" data-testid={testId}>
       <AlertTriangle className="mt-[1px] h-3 w-3 shrink-0" />
       <span className="min-w-0 flex-1">{message}</span>
       {verdict.kind === 'label' && !disabled && (
