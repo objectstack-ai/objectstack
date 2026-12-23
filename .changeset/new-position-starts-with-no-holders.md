@@ -17,7 +17,7 @@ Metadata-protocol: narrowed
 - a position: any `sys_user_position` row that names it, in every organization, and any pending, unexpired invitation that would assign it on acceptance;
 - a permission set: the `sys_user_permission_set` rows that would read the new set. A grant another package's set answers does not count, and neither does a position that names the set, so a position can still be declared before its sets.
 
-Installing the organization customization package's export writes its items through the same live save, so it stops at such an item and names it; the items before it stay published, as for any refused item.
+Installing the organization customization package's export asks the same live save about every item before it writes one. Such an item is listed, with this refusal's own code and sentence, in `details.refused` of the one `422 INVALID_METADATA` the install then answers, beside every other item it refuses, and none of the file's items is written.
 
 The refusal names up to five holders the caller may read, and gives the number when the caller's own read reaches every row. A draft is stored as before, and its publish verdict (the draft read's `_diagnostics`, the MCP draft tools) states the refusal, without a number, before anyone publishes.
 

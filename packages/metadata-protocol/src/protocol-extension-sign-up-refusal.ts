@@ -14,10 +14,12 @@
  * This module is the ONE judge. `os validate` and `os build` (`@objectstack/cli`)
  * ask it about every extension the stack carries, and the marketplace install
  * door (`@objectstack/cloud-connection`) asks it about the package it is
- * handed. The setting decides, never the package: rules 1 to 5 read no id,
- * namespace or field suffix, rule 6 reads the id only to leave an owner's
- * extension of its own object alone, and the platform's own extension of
- * `sys_sso_provider` is judged like any other.
+ * handed. The boot asks it too, and never refuses to start: it leaves the
+ * setting out of what it serves (`ExtensionSignUpBoot`, `@objectstack/objectql`).
+ * The setting decides, never the package: rules 1 to 5 read no id, namespace or
+ * field suffix, rule 6 reads the id only to leave an owner's extension of its
+ * own object alone, and the platform's own extension of `sys_sso_provider` is
+ * judged like any other.
  *
  * ## What is refused
  *
@@ -58,7 +60,7 @@
  *
  * Not judged here: a validation rule (`validations`), a default that only a
  * neighbouring package breaks, and what code registers at start. Those take a
- * server.
+ * server, and the boot tries them there.
  *
  * Pure: no I/O, no throw.
  */

@@ -1432,6 +1432,8 @@ export const PACK_NAMESPACE_FRAMES = Object.freeze({
   // objectstack#39920: `calendarSubscription.*`, read only by
   // `views/CalendarSubscribeDialog.tsx`, under the dialog's own namespace frame.
   'packages/i18n/src/namespaces/calendar-subscription/': Object.freeze(['packages/app-shell/src/views/']),
+  // `grid.import.*`, read under `ImportWizard`'s own namespace frame.
+  'packages/i18n/src/namespaces/grid-import/': Object.freeze(['packages/plugin-grid/src/']),
 });
 
 /** The pack-shaped namespace directories: the keys of {@link PACK_NAMESPACE_FRAMES}. */

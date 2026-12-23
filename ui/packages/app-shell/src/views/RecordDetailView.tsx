@@ -46,7 +46,7 @@ import { FlowRunner, type ScreenSpec } from './FlowRunner.js';
 import { useScreenFlowQueue } from '../hooks/useScreenFlowQueue.js';
 import { FlowRefusalNotice, type FlowRefusalState } from './FlowRefusalNotice.js';
 import { RelatedRecordActionsBridge } from './RelatedRecordActionsBridge.js';
-import { PublishRecordEditCommand, type RecordHeaderEditEntry } from './recordPaletteEdit.js';
+import { palettePageActions } from '../chrome/palettePageActions.js';
 import { RecordEditStateController, bodyTablesSaveTogether, isMasterDetailChild, withDetailWritesWithheld, type RecordEditStateControl, type RecordEditStateEntry } from './recordEditState.js';
 import { isRecordPagePushed, useRecordPageScrollMemory } from './recordPagePush.js';
 import { phoneRecordHeader } from './recordPhoneHeader.js';
@@ -112,6 +112,7 @@ import type { ActionContext, ActionDef, ActionParamDef, ActionResult, Confirmati
 import type { ConsoleActionDispatch } from '../consoleActionDispatch.js';
 import { useRecordApprovals, openApprovalOf, isSubmitterOf, recordClosedByLock } from '../hooks/useRecordApprovals.js';
 import { recordDeleteRefusedByLock } from './recordDeleteHeldByMaster.js';
+import { useRecordDuplicate } from './recordDuplicateHost.js';
 import { RecordAttachmentsPanel } from './RecordAttachmentsPanel.js';
 import { RecordApprovalsPanel, adminRescueTagParts, adminRescueTagText, stepDisplayText } from './RecordApprovalsPanel.js';
 import { ApprovalBandOnceScope, RecordStageMenu, RelatedListConditionsSlotContext } from '@object-ui/plugin-detail';
@@ -2688,6 +2689,8 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   // the record page's one read below (`explain: ['transfer']`).
   const changeOwnerOffer = useRecordChangeOwnerOffer(objectDef, pureRecordId, pageRecord);
   const [changeOwnerOpen, setChangeOwnerOpen] = useState(false);
+  // objectstack#43804 — Duplicate, offered where New is and the object lets its records be copied.
+  const recordDuplicate = useRecordDuplicate({ object: objectDef, recordId: pureRecordId, dataSource, perms });
 
   // ─── The record page payload (objectstack#27627) ─────────────────────
   // Everything this page asks of the server when it opens, in ONE read
@@ -4682,6 +4685,30 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         onClick: handleToggleRecordFavorite,
       } as any);
     }
+    // objectstack#43804 — Duplicate, just ahead of Share: the object's create
+    // form, filled from this record. A closed or approval-locked record offers
+    // it too, since the copy is a new record and this one is only read.
+    if (recordDuplicate.offered && readablePageRecord) {
+      items.push({
+        name: 'sys_duplicate',
+        label: t('detail.duplicate', { defaultValue: 'Duplicate' }),
+        icon: 'copy',
+        type: 'script',
+        locations: ['record_page'],
+        variant: 'outline',
+        order: 108,
+        component: 'action:menu',
+        ...(recordDuplicate.disabled ? { disabled: true, disabledReason: predicateDisabledReason } : {}),
+        // The lists drawn as this record's related lists hold records of their
+        // own, and attachments belong to this record: neither is copied.
+        // Nothing is returned: a menu entry that answers a promise keeps the
+        // menu open while it runs, and the form would open over it.
+        onClick: () => void recordDuplicate.duplicate([
+          ...new Set((synthParts.related ?? []).map((list) => list.title).filter((title): title is string => !!title)),
+          ...(filesEnabled ? [t('detail.attachments', { defaultValue: 'Attachments' })] : []),
+        ]),
+      } as any);
+    }
     items.push({
       name: 'sys_share',
       label: t('detail.share', { defaultValue: 'Share' }),
@@ -4896,11 +4923,6 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
     }
     return items;
   })();
-  // objectstack#36286 — the header's Edit, offered by the ⌘K palette on the
-  // record's own page (not a drawer or a pane over a list).
-  const paletteEdit = embedded
-    ? undefined
-    : (synthSystemActions.find((action) => action.name === 'sys_edit') as RecordHeaderEditEntry | undefined);
   // objectstack#40011 — a row the page cannot edit in place (a credential or a
   // container) offers "Edit in form": the record form the header's Edit opens,
   // at that field. Offered exactly while that Edit is offered and pressable,
@@ -4908,7 +4930,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   // instead: the edit state draws no input for these rows, so the form is
   // their one way in there as well.
   const headerEdit = synthSystemActions.find((action) => action.name === 'sys_edit') as
-    | RecordHeaderEditEntry
+    | { disabled?: boolean }
     | undefined;
   const recordFormOpener: RecordFormOpener | null =
     headerEdit && !headerEdit.disabled && objectName && pureRecordId
@@ -5435,6 +5457,9 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
     // objectstack#35415 — an approval request's page is named by the record
     // it asks a decision on, linked to it; else by the request's own title.
     title: objectName === SYS_APPROVAL_REQUEST_OBJECT ? approvalSubjectTitle(readablePageRecord, isRecordRead) : undefined,
+    // objectstack#43809 — the ⌘K palette lists every entry the header of the
+    // record's own page draws (not of a drawer or a pane over another page).
+    drawnActions: embedded ? undefined : palettePageActions,
   };
   const sharedChrome = (
     <>
@@ -5570,7 +5595,6 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
             defaultValue: 'This record has a pending approval request; editing is locked',
           })}
         >
-        <PublishRecordEditCommand edit={paletteEdit} />
         <RecordFormOpenerContext.Provider value={recordFormOpener}>
         <RecordEditStateController
           active={recordEditState}

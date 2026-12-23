@@ -38,6 +38,7 @@ import { buildAppSkeleton } from './skeletons.js';
 import { publishCreated, publishSavedItem } from './studioSaveBar.js';
 import { draftReceiptVersion, isDraftVersionConflict } from '../metadata-admin/DraftConflictDialog.js';
 import { translateMetadataType } from '../metadata-admin/i18n.js';
+import { withHeldSaveAdvisories } from '../../providers/saveAdvisoryToast.js';
 
 /** What `reserve` answers: a free app name, or the app holding the first candidate. */
 export type AppNameReservation = { name: string } | { taken: { name: string; label: string } };
@@ -102,40 +103,43 @@ export function newAppStep(
       }
       return { taken: first ?? { name: namespace, label: namespace } };
     },
-    async create(packageId, name, label, description) {
-      // The first-write pin refuses a draft that landed since `reserve`;
-      // objectstack#40125 — and the save states it is a create
-      // (`createOnly`), so a name the package holds PUBLISHED is refused too,
-      // not overwritten by the skeleton's publish below. Said in the
-      // translated taken-name sentence, never the door's wire text.
-      let receipt: unknown;
-      try {
-        const text = description?.trim();
-        const body = { ...buildAppSkeleton(name, label), ...(text ? { description: text } : {}) };
-        receipt = await client.save('app', name, body, {
-          mode: 'draft',
-          packageId,
-          ifNoneMatch: '*',
-          createOnly: true,
-          surface: 'studio',
-        });
-      } catch (err) {
-        throw (await appNameTakenRefusal(client, err, name, packageId, locale)) ?? err;
-      }
-      // objectstack#37440 — the publish is pinned to the draft this create wrote (its receipt);
-      // objectstack#36963 — and `If-None-Match: *`, so an app published under the name
-      // since the draft write is refused, not replaced. Refused, the create's own
-      // draft is taken back (the discard pinned to the same receipt).
-      const live = await publishSavedItem(
-        client,
-        { type: 'app', name, packageId, draftVersion: draftReceiptVersion(receipt) },
-        false,
-        publishCreated,
-      );
-      if (!live.ok) {
-        const error = 'error' in live ? live.error : new Error(`app/${name}: not published`);
-        throw (await appNameTakenRefusal(client, error, name, packageId, locale)) ?? error;
-      }
-    },
+    // objectstack#43060 — the draft's advisory findings wait for the publish: a
+    // refusal (thrown) drops them, never "Saved" beside it.
+    create: (packageId, name, label, description) =>
+      withHeldSaveAdvisories({ type: 'app', name }, async () => {
+        // The first-write pin refuses a draft that landed since `reserve`;
+        // objectstack#40125 — and the save states it is a create
+        // (`createOnly`), so a name the package holds PUBLISHED is refused too,
+        // not overwritten by the skeleton's publish below. Said in the
+        // translated taken-name sentence, never the door's wire text.
+        let receipt: unknown;
+        try {
+          const text = description?.trim();
+          const body = { ...buildAppSkeleton(name, label), ...(text ? { description: text } : {}) };
+          receipt = await client.save('app', name, body, {
+            mode: 'draft',
+            packageId,
+            ifNoneMatch: '*',
+            createOnly: true,
+            surface: 'studio',
+          });
+        } catch (err) {
+          throw (await appNameTakenRefusal(client, err, name, packageId, locale)) ?? err;
+        }
+        // objectstack#37440 — the publish is pinned to the draft this create wrote (its receipt);
+        // objectstack#36963 — and `If-None-Match: *`, so an app published under the name
+        // since the draft write is refused, not replaced. Refused, the create's own
+        // draft is taken back (the discard pinned to the same receipt).
+        const live = await publishSavedItem(
+          client,
+          { type: 'app', name, packageId, draftVersion: draftReceiptVersion(receipt) },
+          false,
+          publishCreated,
+        );
+        if (!live.ok) {
+          const error = 'error' in live ? live.error : new Error(`app/${name}: not published`);
+          throw (await appNameTakenRefusal(client, error, name, packageId, locale)) ?? error;
+        }
+      }, () => true),
   };
 }

@@ -56,6 +56,7 @@ import { getCellRenderer, resolveCellRendererType, RecordPickerDialog, deriveLoo
 import {
   fieldStaticallyReadOnlyByHand,
   buildExpandFields,
+  columnRequestField,
   collectPredicateFieldRefs,
   columnIdentity,
   columnHeader,
@@ -70,6 +71,8 @@ import {
   isUnmaterializedFieldType,
   listViewPredicates,
   parentRelationshipFieldDef,
+  parseRelatedColumn,
+  type FieldContainerLike,
   PLATFORM_RECORD_COLUMNS,
   shownQuantityUnitReads,
   declaresQuantityUnit,
@@ -461,6 +464,17 @@ function drawnColumnKey(c: unknown): string | undefined {
   return key ? String(key) : undefined;
 }
 
+/**
+ * The field of the related object a drawn column reads, which is what the gates
+ * below judge. A column's own key, except for a column showing a field of a
+ * further record (`<lookup>.<field>`): that one stands and falls with its
+ * lookup.
+ */
+function readColumnKey(c: unknown, fields: FieldContainerLike): string | undefined {
+  const key = drawnColumnKey(c);
+  return columnRequestField(key, fields) ?? key;
+}
+
 /** The column keys a content key from `unmaskedColumnKeysKey` lists (objectui#10728). */
 function readColumnKeys(contentKey: string): string[] {
   return JSON.parse(contentKey) as string[];
@@ -475,25 +489,31 @@ function readColumnKeys(contentKey: string): string[] {
  * FLS: drop the columns the principal cannot read on the related object. An
  * unanswered policy (`isLoaded` false) filters nothing.
  */
-function keepReadableColumns<T>(cols: T[], perms: FieldReadPolicy, objectName: string): T[] {
+function keepReadableColumns<T>(
+  cols: T[], perms: FieldReadPolicy, objectName: string, fields: FieldContainerLike,
+): T[] {
   if (!perms?.isLoaded || !objectName) return cols;
   return cols.filter((c) => {
-    const key = drawnColumnKey(c);
+    const key = readColumnKey(c, fields);
     if (!key) return true;
     return perms.checkField(objectName, key, 'read');
   });
 }
 
-/** Drop the parent foreign key: the parent record is already the context. */
-function dropParentKeyColumn<T>(cols: T[], referenceField: string | undefined): T[] {
-  return referenceField ? cols.filter((c) => drawnColumnKey(c) !== referenceField) : cols;
+/**
+ * Drop the parent foreign key: the parent record is already the context. A
+ * column showing a field of the parent THROUGH that key goes with it: it could
+ * only repeat, on every row, a value of the record the page is about.
+ */
+function dropParentKeyColumn<T>(cols: T[], referenceField: string | undefined, fields: FieldContainerLike): T[] {
+  return referenceField ? cols.filter((c) => readColumnKey(c, fields) !== referenceField) : cols;
 }
 
 /** Drop the columns the block redacts (objectui#9053) — an authoring preference. */
-function dropRedactedColumns<T>(cols: T[], redacted: ReadonlySet<string>): T[] {
+function dropRedactedColumns<T>(cols: T[], redacted: ReadonlySet<string>, fields: FieldContainerLike): T[] {
   if (redacted.size === 0) return cols;
   return cols.filter((c) => {
-    const key = drawnColumnKey(c);
+    const key = readColumnKey(c, fields);
     return !(key && redacted.has(key));
   });
 }
@@ -1923,17 +1943,18 @@ export const RelatedList: React.FC<RelatedListProps> = ({
    * "no restriction" — the widening objectui#7215 measured on `$expand`.
    */
   const selectFields = React.useMemo((): string[] | undefined => {
-    const authored = dropRedactedColumns(Array.isArray(columns) ? columns : [], redactedFields);
+    const authored = dropRedactedColumns(Array.isArray(columns) ? columns : [], redactedFields, objectSchema?.fields);
     if (authored.length === 0) return undefined;
     const relatedObjectName = objectName || api || '';
     const projection = new Set<string>(['id']);
     const drawnKeys: string[] = [];
-    for (const col of keepReadableColumns(dropParentKeyColumn(authored, referenceField), perms, relatedObjectName)) {
+    for (const col of keepReadableColumns(
+      dropParentKeyColumn(authored, referenceField, objectSchema?.fields), perms, relatedObjectName, objectSchema?.fields,
+    )) {
       const key = drawnColumnKey(col);
-      if (key) {
-        projection.add(key);
-        drawnKeys.push(key);
-      }
+      const requested = columnRequestField(key, objectSchema?.fields);
+      if (requested) projection.add(requested);
+      if (key) drawnKeys.push(key);
     }
     for (const root of expandFields) projection.add(root);
     const fields = objectSchema?.fields;
@@ -2047,7 +2068,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
       const type = (parentRelationshipFieldDef(fields, key) as { type?: unknown } | undefined)?.type;
       return type === 'date' || type === 'datetime';
     };
-    const authored = dropRedactedColumns(Array.isArray(columns) ? columns : [], redactedFields)
+    const authored = dropRedactedColumns(Array.isArray(columns) ? columns : [], redactedFields, objectSchema?.fields)
       .map(drawnColumnKey)
       .filter((key): key is string => !!key);
     const statusField = detectStatusField(objectSchema as any) ?? undefined;
@@ -2087,7 +2108,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
     const nameField = resolveNameField(objectSchema);
     const relatedObjectName = objectName || api || '';
     const authoredColumns = Array.isArray(columns) ? columns : [];
-    const authored = dropRedactedColumns(authoredColumns, redactedFields)
+    const authored = dropRedactedColumns(authoredColumns, redactedFields, objectSchema?.fields)
       .map(drawnColumnKey)
       .filter((key): key is string => !!key);
     const fields = objectSchema.fields;
@@ -2139,6 +2160,9 @@ export const RelatedList: React.FC<RelatedListProps> = ({
     }
     return Array.from(projection);
   }, [compact, objectSchema, objectName, api, perms, redactedFields, compactChipField, compactNameField]);
+  /** The field that names a row of this list: the compact card's stand-in, else the child's own name field, unless redacted. */
+  const childNameField = compactNameField ?? resolveNameField(objectSchema);
+  const rowNameField = childNameField && !redactedFields.has(childNameField) ? childNameField : undefined;
   // What goes on the wire: the card's projection, and the reference roots it
   // names, when it has one; the list's own otherwise.
   const wireSelect = compactSelect ?? selectFields;
@@ -2657,6 +2681,11 @@ export const RelatedList: React.FC<RelatedListProps> = ({
   // this is. It was the one lookup a seeded or self-read row always left bare
   // (the expansion above leaves it out for that reason), so each card paid a
   // `?$top=1` read of the page's own record after its rows arrived.
+  //
+  // objectstack#43151 — nor a lookup nothing here draws. The rows of the record
+  // page's one request are whole records with only the drawn lookups expanded,
+  // so without this every other lookup on them would cost a read of its own.
+  // Drawn: the roots this list expands, and the field a row is named by.
   React.useEffect(() => {
     if (!dataSource?.find || !objectSchema?.fields || !relatedData.length) return;
     const fields = objectSchema.fields as Record<string, any>;
@@ -2664,6 +2693,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
     for (const [fieldName, def] of Object.entries(fields)) {
       if (!isExpandableFieldType(def)) continue;
       if (fieldName === referenceField) continue;
+      if (!expandFields.includes(fieldName) && fieldName !== rowNameField) continue;
       // objectui#6837 half 2 — maintainer 2026-08-31: protocol normalization
       // belongs on the SERVER, the front end just executes the protocol.
       // `reference` is the only target spelling `@objectstack/spec`'s
@@ -2729,8 +2759,9 @@ export const RelatedList: React.FC<RelatedListProps> = ({
     };
     // Intentionally exclude `lookupLabels` from deps: we add to the cache and
     // would otherwise loop. We dedupe via the `missing` check.
+    // `expandKey` is the content of `expandFields`, as for the fetch above.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dataSource, objectSchema, relatedData, referenceField]);
+  }, [dataSource, objectSchema, relatedData, referenceField, expandKey, rowNameField]);
 
   // Confirm-delete dialog state. Replaces window.confirm() so the related
   // list matches the rest of the app's Shadcn AlertDialog UX.
@@ -2994,8 +3025,8 @@ export const RelatedList: React.FC<RelatedListProps> = ({
     const relatedObjectName = objectName || api || '';
     // FLS: drop columns the current user cannot read on the related object.
     // The gate is shared with the `$select` projection (objectui#10186).
-    const filterFLS = (cols: any[]): any[] => keepReadableColumns(cols, perms, relatedObjectName);
-    const filterFK = (cols: any[]): any[] => dropParentKeyColumn(cols, referenceField);
+    const filterFLS = (cols: any[]): any[] => keepReadableColumns(cols, perms, relatedObjectName, objectSchema?.fields);
+    const filterFK = (cols: any[]): any[] => dropParentKeyColumn(cols, referenceField, objectSchema?.fields);
 
     /**
      * [objectui#9053] Redaction — the block-level authoring preference, asked
@@ -3013,7 +3044,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
      */
     const isRedacted = (key: unknown): boolean =>
       redactedFields.size > 0 && !!key && redactedFields.has(String(key));
-    const filterRedacted = (cols: any[]): any[] => dropRedactedColumns(cols, redactedFields);
+    const filterRedacted = (cols: any[]): any[] => dropRedactedColumns(cols, redactedFields, objectSchema?.fields);
 
     /**
      * Does this cell have nothing to show? **THE** definition of emptiness on
@@ -3520,10 +3551,12 @@ export const RelatedList: React.FC<RelatedListProps> = ({
   const withheldFromServerSort = React.useCallback(
     (field: string | undefined, fieldDef: unknown) => {
       if (isExpandableFieldType(fieldDef)) return true;
+      // A field of a further record: no server sort reaches through a lookup.
+      if (parseRelatedColumn(field, objectSchema?.fields)) return true;
       if (platformSortability) return !isPlatformSortableField(platformSortability, field);
       return isUnmaterializedFieldType(fieldDef);
     },
-    [platformSortability],
+    [platformSortability, objectSchema],
   );
 
   /**
@@ -4660,7 +4693,10 @@ export const RelatedList: React.FC<RelatedListProps> = ({
           <div className="border-t border-border px-3 py-2 text-xs text-muted-foreground">{t('detail.noRelatedRecords')}</div>
         ) : (
           rows.map((row: any, index: number) => {
+            // A row named by a lookup its columns leave out holds a bare id there.
+            const resolvedName = rowNameField ? lookupLabels[rowNameField]?.[String(row?.[rowNameField])] : undefined;
             const name =
+              resolvedName ||
               (compactNameField ? recordDisplayValueAt(row, compactNameField) : getRecordDisplayName(objectSchema, row)) ||
               String(row?.id ?? '');
             return (

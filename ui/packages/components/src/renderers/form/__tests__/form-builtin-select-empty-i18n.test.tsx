@@ -28,6 +28,7 @@ import { describe, it, expect } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { ComponentRegistry } from '@object-ui/core';
 import { I18nProvider } from '@object-ui/i18n';
+import '@object-ui/react-runtime';
 // Registers the renderers at module scope, NOT inside a `beforeAll` — there the
 // cold transform is billed to `hookTimeout`. See
 // object-ui/no-dynamic-import-in-test-hook (objectui#3010/#3021).
@@ -77,7 +78,7 @@ describe('form renderer — built-in select empty state speaks the session local
     renderFormIn('zh', gatedSelect);
 
     // `Select {{fields}} first` with the controlling field's label interpolated.
-    expect(screen.getByText('请先选择Country')).toBeInTheDocument();
+    expect(screen.getByText('请先选择 Country')).toBeInTheDocument();
     expect(screen.queryByText(/select .* first/i)).not.toBeInTheDocument();
   });
 
@@ -87,7 +88,7 @@ describe('form renderer — built-in select empty state speaks the session local
     // flip to English mid-interaction, in the same widget, same session).
     renderFormIn('zh', gatedSelect);
 
-    expect(screen.getByText('请先选择Country')).toBeInTheDocument();
+    expect(screen.getByText('请先选择 Country')).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText(/country/i), { target: { value: 'jp' } });
 

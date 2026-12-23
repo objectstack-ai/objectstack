@@ -76,6 +76,8 @@ export * from './caller-identity.js';
 // [ADR-0160 D3] The one envelope a record-material tool answer is built in
 // (`get_record_context`, `@objectstack/service-record-context`).
 export * from './record-material-envelope.js';
+// The one place a plugin hands a boot report that no request waits for.
+export * from './after-boot.js';
 export * from './lite-kernel.js';
 export * from './types.js';
 export * from './logger.js';

@@ -124,6 +124,12 @@ vi.mock('./studio-design/customizeOverride', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   useCustomizeDoorWalled: () => gate.walled,
 }));
+/** objectstack#43802 — the deployment's languages (`GET /i18n/locales`), read where a name is typed for an installed app. */
+const languages = vi.hoisted(() => ({ source: 'en' }));
+vi.mock('../layout/designModeMenuSave', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  fetchDeploymentLocales: async () => ({ codes: ['en', 'zh-CN'], defaultLocale: languages.source, sourceLocale: languages.source }),
+}));
 vi.mock('sonner', () => ({
   toast: {
     success: (...a: unknown[]) => toasts.success.push(a),
@@ -275,6 +281,7 @@ const barSave = () => screen.getByTestId('design-mode-save');
 const barCancel = () => screen.getByTestId('design-mode-cancel');
 
 beforeEach(() => {
+  languages.source = 'en';
   gate.entry = { path: '/studio/crm', posture: 'edit' };
   gate.walled = false;
   gate.reading = false;
@@ -418,6 +425,36 @@ describe('DashboardView in-page edit (objectstack#36372)', () => {
     // objectstack#39372 — no pair was listed when the dashboard was opened, so nothing was published
     // there: the publish lands only where that still holds.
     expect(client.value.publish).toHaveBeenCalledWith('dashboard', 'ops_board', { packageId: 'crm.custom', ifNoneMatch: '*' });
+  });
+
+  it('a name typed outside the source language is saved as that language\'s translation, and the stored name stays (objectstack#43802)', async () => {
+    languages.source = 'zh-CN';
+    packages.listed = new Map([['crm', { id: 'crm', writable: false, manifest: { id: 'crm', version: '1.4.0' } }]]);
+    gate.entry = { path: '/studio/crm', posture: 'view' };
+    client.value = makeClient({
+      layered: vi.fn(async (type: string, _n: string, o: { packageId?: string }) =>
+        type === 'dashboard' && o.packageId === 'crm'
+          ? { code: stored, overlay: null, effective: stored }
+          : { code: null, overlay: null, effective: null },
+      ),
+    });
+    mount();
+    await openEdit();
+    await waitFor(() => expect(screen.getByTestId('dashboard-edit-language-note')).toHaveTextContent('Shown only in English'));
+    fireEvent.click(screen.getByText('stub-rename'));
+    await act(async () => {
+      fireEvent.click(barSave());
+    });
+
+    await waitFor(() => expect(client.value.save).toHaveBeenCalledTimes(2));
+    const [translation, dashboard] = client.value.save.mock.calls;
+    expect(translation).toEqual([
+      'translation',
+      'ops_board_dashboard_en',
+      { name: 'ops_board_dashboard_en', locale: 'en', dashboards: { ops_board: { label: 'Renamed (36372)' } } },
+      { mode: 'draft', packageId: 'crm.custom', ifNoneMatch: '*' },
+    ]);
+    expect(dashboard[2]).toMatchObject({ label: 'Operations (stored)', overrides: { package: 'crm', basedOn: '1.4.0' } });
   });
 
   it('an edit then the bar\'s Cancel on an installed app creates no customization package and writes nothing', async () => {
