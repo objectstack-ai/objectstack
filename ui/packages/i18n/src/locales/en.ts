@@ -1052,6 +1052,11 @@ const en = {
     yes: 'Yes',
     no: 'No',
     systemFields: 'System',
+    // A column that shows a field of the related record.
+    relatedColumn: {
+      noAccess: 'No access',
+      sortUnsupported: 'Sorting by a related field isn\'t supported yet',
+    },
     // objectui#10881 — the grouped grid's two refusals: over a data source
     // that cannot answer the group header query, and over rows a host
     // handed in while declaring them one page of more. `queryGroupHeaders`

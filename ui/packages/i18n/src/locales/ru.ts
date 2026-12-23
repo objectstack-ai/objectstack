@@ -821,6 +821,11 @@ const ru = {
     yes: "Да",
     no: "Нет",
     systemFields: "Система",
+    // A column that shows a field of the related record.
+    relatedColumn: {
+      noAccess: "Нет доступа",
+      sortUnsupported: "Сортировка по полю связанной записи пока не поддерживается",
+    },
     // objectui#10881 — the grouped grid's two refusals: over a data source
     // that cannot answer the group header query, and over rows a host
     // handed in while declaring them one page of more. `queryGroupHeaders`
