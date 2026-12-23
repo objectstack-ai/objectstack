@@ -10,6 +10,7 @@
 import { describe, expect, it } from 'vitest';
 import { SysUser } from './sys-user.object.js';
 import { BAN_USER_OUTCOME_MESSAGES } from './ban-outcome-messages.js';
+import { SetupAppTranslations } from '../apps/translations/index.js';
 
 type ActionLike = {
   name: string;
@@ -43,4 +44,19 @@ describe('#41342 — a deferred deactivation is told on both ban actions', () =>
     expect(BAN_USER_OUTCOME_MESSAGES.host_deferred).toMatch(/^Deactivated in this system\./);
     expect(BAN_USER_OUTCOME_MESSAGES.host_deferred).toMatch(/updated when it can be reached/);
   });
+
+  // Read off the served bundle: a leaf left at its source text, or one whose
+  // translation went stale, is served in English and fails here.
+  it.each(Object.keys(SetupAppTranslations).filter((locale) => locale !== 'en'))(
+    '%s: both actions serve the sentence translated, in one spelling',
+    (locale) => {
+      const actions = SetupAppTranslations[locale]?.objects?.sys_user?._actions;
+      const served = ['ban_user', 'deactivate_managed_user'].map(
+        (name) => actions?.[name]?.outcomeMessages?.host_deferred,
+      );
+      expect(served[0]).toBeTruthy();
+      expect(served[0]).not.toBe(BAN_USER_OUTCOME_MESSAGES.host_deferred);
+      expect(served[1]).toBe(served[0]);
+    },
+  );
 });

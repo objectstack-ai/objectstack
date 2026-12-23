@@ -30,7 +30,7 @@ const { ADAPTER, translate, auth } = vi.hoisted(() => ({
   ),
   auth: {
     hasPassword: true,
-    changePassword: async (_current: string, _next: string): Promise<void> => {},
+    changePassword: async (_current: string, _next: string, _options?: { revokeOtherSessions?: boolean }): Promise<void> => {},
     setInitialPassword: async (_next: string): Promise<void> => {},
     // The public auth config the password length rule reads (objectstack#40443).
     servedConfig: {} as Record<string, unknown>,
@@ -51,7 +51,8 @@ vi.mock('@object-ui/auth', async (importOriginal) => {
       user: { id: 'usr_1', name: 'Ada', email: 'ada@example.com' },
       updateUser: async () => {},
       isLoading: false,
-      changePassword: (current: string, next: string) => auth.changePassword(current, next),
+      changePassword: (current: string, next: string, options?: { revokeOtherSessions?: boolean }) =>
+        auth.changePassword(current, next, options),
       setInitialPassword: (next: string) => auth.setInitialPassword(next),
       hasLocalPassword: async () => auth.hasPassword,
     }),
@@ -233,5 +234,48 @@ describe('profile password card — a default password is refused by its cause (
     fireEvent.change(document.getElementById('confirm-password')!, { target: { value: 'a'.repeat(12) } });
     fireEvent.click(button);
     expect(await screen.findByText(shown)).toBeInTheDocument();
+  });
+});
+
+describe('profile password card — a change ends the other sessions unless the person keeps them', () => {
+  const OTHERS = { name: 'Sign out other devices' };
+
+  async function fill() {
+    const button = await screen.findByRole('button', { name: 'Change password' });
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.change(screen.getByLabelText('Current password'), { target: { value: 'old-password-1' } });
+    fireEvent.change(document.getElementById('new-password')!, { target: { value: 'new-password-1' } });
+    fireEvent.change(document.getElementById('confirm-password')!, { target: { value: 'new-password-1' } });
+    return button;
+  }
+
+  it('the box is ticked to start with, and the change ends them', async () => {
+    const changePassword = vi.fn(async () => {});
+    auth.changePassword = changePassword;
+    render(<ProfilePage />);
+    const button = await fill();
+    expect(screen.getByRole('checkbox', OTHERS)).toBeChecked();
+    fireEvent.click(button);
+    expect(await screen.findByText('Password changed.')).toBeInTheDocument();
+    expect(changePassword).toHaveBeenCalledWith('old-password-1', 'new-password-1', { revokeOtherSessions: true });
+  });
+
+  it('clearing the box keeps them, for that change only', async () => {
+    const changePassword = vi.fn(async () => {});
+    auth.changePassword = changePassword;
+    render(<ProfilePage />);
+    const button = await fill();
+    fireEvent.click(screen.getByRole('checkbox', OTHERS));
+    fireEvent.click(button);
+    expect(await screen.findByText('Password changed.')).toBeInTheDocument();
+    expect(changePassword).toHaveBeenCalledWith('old-password-1', 'new-password-1', { revokeOtherSessions: false });
+    expect(screen.getByRole('checkbox', OTHERS)).toBeChecked();
+  });
+
+  it('setting a first password offers no such choice', async () => {
+    auth.hasPassword = false;
+    render(<ProfilePage />);
+    await screen.findByRole('button', { name: 'Set password' });
+    expect(screen.queryByRole('checkbox', OTHERS)).not.toBeInTheDocument();
   });
 });

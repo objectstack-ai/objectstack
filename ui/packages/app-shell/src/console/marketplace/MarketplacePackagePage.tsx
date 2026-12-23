@@ -56,6 +56,7 @@ import {
 } from '@object-ui/components';
 import { ArrowLeft, ExternalLink, Download, AlertCircle, Package, Trash2, MoreHorizontal, CheckCircle2, Database, Loader2 } from 'lucide-react';
 import { useWorkspaceAdminStatus } from '@object-ui/auth';
+import { formatDate } from '@object-ui/core';
 import { useObjectLabel, useObjectTranslation } from '@object-ui/i18n';
 import { useDisplayLocale } from '@object-ui/i18n';
 import { useServedAppLabel } from '../../hooks/useServedAppLabel.js';
@@ -2304,7 +2305,7 @@ function MarketplacePackagePageBody() {
                           )}
                         </span>
                         <span className="text-xs text-muted-foreground">
-                          {v.published_at ? new Date(v.published_at).toLocaleDateString(displayLocale) : '\u2014'}
+                          {v.published_at ? formatDate(v.published_at, undefined, { locale: displayLocale, alwaysShowYear: true }) : '\u2014'}
                         </span>
                       </div>
                       {codePluginsRefused && v.contains_code && (

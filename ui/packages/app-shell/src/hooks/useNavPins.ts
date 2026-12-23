@@ -37,7 +37,9 @@ const MAX_PINS = 20;
  * to live nav tree". Template variables on `recordId` are NOT resolved
  * here (no auth context at pin-storage time) — the pinned href will
  * gracefully degrade to the list view in that case, matching what
- * `resolveHref` does when its templateContext is missing.
+ * `resolveHref` does when its templateContext is missing. An entry whose
+ * `recordId` reads its own `dataSource` (`{data}`, objectstack#41604) has no
+ * list to degrade to: `resolveHref` answers `#`, so its stored href is empty.
  */
 function deriveHref(item: NavigationItem, basePath = ''): string {
   const { href, external } = resolveHref(item, basePath);

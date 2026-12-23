@@ -38,7 +38,7 @@
  */
 
 import type { ExecutionContext } from '@objectstack/spec/kernel';
-import { isVirtualSearchField, referenceTargetOf } from '@objectstack/spec/data';
+import { referenceTargetOf, resolveDisplayField, type DisplayNameObjectMeta } from '@objectstack/spec/data';
 import { bucketDateKey, bucketKeyToCalendarRange, isBucketGranularity } from '@objectstack/core';
 
 /** The minimal field shape this resolver needs. */
@@ -556,39 +556,32 @@ export async function resolveDimensionLabels(
 
 /**
  * Pick the display field a reference dimension's label is read from, on the
- * TARGET object.
+ * TARGET object: the record's title, by the rule every other surface reads it
+ * by (ADR-0079, `resolveDisplayField` in `@objectstack/spec/data`).
  *
- * 1. The object's declared `nameField` (ADR-0079: "the stored field used as
- *    the record display name") — the title every other surface shows for the
- *    record — when the field map declares it and it is stored. The registry
- *    designates one on every owned object that has a title-eligible field,
- *    and an author may point it at any stored field (an `autonumber` order
- *    number is the common case). A `formula` title (the spec's
- *    `isVirtualSearchField`) has no column the label read can group by, so it
- *    falls through to the convention below, as before.
- * 2. Otherwise, by convention: an explicit `name`/`title`/`label` field, else
- *    the first text-like field.
+ * 1. The object's declared `nameField`, when the field map declares it. The
+ *    registry designates one on every owned object that has a title-eligible
+ *    field, and an author may point it at any field.
+ * 2. Otherwise the field that rule derives: a name-ish field, else the first
+ *    title-eligible one. A platform-injected column (the ownership `queue`,
+ *    empty on most records) is never derived.
+ * 3. Otherwise a `name`/`title`/`label` field of a type no title is derived
+ *    from, such as an `autonumber`.
  *
- * Returns `undefined` when nothing suitable exists. Before step 1, a target
- * titled by an `autonumber` with no `name`/`title`/`label` field was read
- * through its first text field — on most objects the platform-injected
- * ownership `queue`, null on every row — so no label came back and the stored
- * id was served.
+ * The answer may be a `formula` (the spec's `isVirtualSearchField`), which has
+ * no column a label read can group by: a caller that reads the title by
+ * grouping checks for one. `undefined` when nothing suitable exists.
+ *
+ * The console's dashboard filter searches a list of these labels by the same
+ * field (`displayFieldOf`, `ui/packages/plugin-dashboard/src/filterOptionQuery.ts`).
  */
 export function pickDisplayField(
   fields: Record<string, FieldMetaLite> | undefined,
   nameField?: string,
 ): string | undefined {
   if (!fields) return undefined;
-  if (typeof nameField === 'string' && nameField !== '') {
-    const declared = fields[nameField];
-    if (declared && !isVirtualSearchField(declared)) return nameField;
-  }
-  for (const preferred of ['name', 'title', 'label']) {
-    if (fields[preferred]) return preferred;
-  }
-  for (const [name, meta] of Object.entries(fields)) {
-    if (meta.type === 'text' || meta.type === 'string') return name;
-  }
-  return undefined;
+  return resolveDisplayField({
+    nameField: nameField && fields[nameField] ? nameField : undefined,
+    fields: fields as DisplayNameObjectMeta['fields'],
+  }) ?? ['name', 'title', 'label'].find((name) => fields[name]);
 }

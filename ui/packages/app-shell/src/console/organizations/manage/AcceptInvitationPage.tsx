@@ -23,6 +23,7 @@ import {
   usePasswordLengthRule,
 } from '@object-ui/auth';
 import type { AuthInvitation, AuthInvitationPreview } from '@object-ui/auth';
+import { formatDate } from '@object-ui/core';
 import { useDisplayLocale, useObjectTranslation } from '@object-ui/i18n';
 import { Loader2, Building2, CheckCircle, XCircle } from 'lucide-react';
 import { toast } from 'sonner';
@@ -651,7 +652,8 @@ function AcceptInvitationPageBody() {
                     {t('organization.accept.expiresAt', { defaultValue: 'Expires' })}
                   </span>
                   <span className="font-medium">
-                    {new Date(invitation.expiresAt).toLocaleDateString(displayLocale)}
+                    {/* No workspace is known yet, so this is the browser's day (objectstack#43356). */}
+                    {formatDate(invitation.expiresAt, undefined, { locale: displayLocale, alwaysShowYear: true })}
                   </span>
                 </div>
               )}
