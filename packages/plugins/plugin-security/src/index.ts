@@ -179,3 +179,13 @@ export type {
   AccessUpgradeCheckResult,
   AccessUpgradeCheckSources,
 } from './access-upgrade-check.js';
+export { buildRecordReachReport, RECORD_REACH_NOT_COVERED } from './record-reach-report.js';
+export type {
+  RecordReachChange,
+  RecordReachInput,
+  RecordReachPerson,
+  RecordReachRepair,
+  RecordReachReport,
+  RecordReachSource,
+  RecordReachUnit,
+} from './record-reach-report.js';

@@ -57,6 +57,7 @@ const CARRIERS: Readonly<Record<string, Role>> = {
   'packages/plugins/plugin-security/src/app-automation-organization-wall.ts': 'drops',
   'packages/plugins/plugin-security/src/explain-engine.ts': 'reads',
   'packages/plugins/plugin-security/src/record-depth.ts': 'reads',
+  'packages/plugins/plugin-security/src/record-reach-report.ts': 'reads',
   'packages/plugins/plugin-security/src/security-plugin-authz-middleware.ts': 'forwards',
   'packages/plugins/plugin-security/src/security-plugin-permission-sets.ts': 'reads',
   'packages/runtime/src/domains/mcp-authoring.ts': 'forwards',
