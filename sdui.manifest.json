@@ -669,7 +669,7 @@
         {
           "name": "resetOnSuccess",
           "type": "boolean",
-          "description": "Clear the form after a successful submit instead of keeping the saved values."
+          "description": "Clear a create form after a successful save, for another entry. Left out, a `mode: \"create\"` form placed in a page clears as well and shows a line that links to the new record, unless it declares `submitBehavior` or `navigateOnSuccess`, or is laid out as tabs, as a wizard or with child rows; a form in a dialog or drawer is unchanged. `false` keeps the saved values."
         },
         {
           "name": "mobile",
