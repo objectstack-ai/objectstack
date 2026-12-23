@@ -73,7 +73,7 @@ function isString(value: unknown): boolean {
 /**
  * The closed set of screen-field `type` members that are VALUE domains, each
  * with the predicate a present value must meet and the sentence a value that
- * fails it is refused with. Every other member is a widget hint and constrains
+ * fails it is refused with. Every other member names a control and constrains
  * nothing — see {@link validateScreenInputs} for why the set is closed.
  */
 const SCREEN_FIELD_VALUE_DOMAINS: ReadonlyMap<string, { admits: (value: unknown) => boolean; expected: string }> =
@@ -159,10 +159,10 @@ export function screenDeclaresInputContract(screen: ScreenSpec | undefined): boo
  *
  * Value SHAPE (`type`) is out of scope here except for one closed set, and
  * every member of it is a maintainer's ruling (`SCREEN_FIELD_VALUE_DOMAINS`):
- * a screen field's `type` is an open widget hint, so no member of it
- * constrains a value — EXCEPT the numeric kinds, `'file'` and the five string
- * kinds, whose meaning is not a rendering preference but a value domain. The
- * numeric kinds came first (ruling A′, 2026-09-13): their domain is the one
+ * a screen field's `type` names the control it draws (the closed
+ * `SCREEN_FIELD_TYPES`), so no member of it constrains a value — EXCEPT the
+ * numeric kinds, `'file'` and the five string kinds, whose meaning is not a
+ * rendering preference but a value domain. The numeric kinds came first (ruling A′, 2026-09-13): their domain is the one
  * the bound pair beside them already assumes. Ruling A′ named
  * `'number'`; `'currency'` and `'percent'` joined it under the same rule by a
  * later ruling (#30178), so the three numeric kinds the object protocol groups
@@ -220,9 +220,10 @@ export function screenDeclaresInputContract(screen: ScreenSpec | undefined): boo
  * reason (a length, an option, uniqueness) still ends the run; its exit is the
  * shape-4 operator restore, not this door.
  *
- * No other widget hint is read as a value domain — `rating`, `slider` and
- * `progress` included, which the console has no numeric input for: the set is
- * {@link SCREEN_FIELD_VALUE_DOMAINS}, and a member joins it by ruling.
+ * No other type is read as a value domain: the set is
+ * {@link SCREEN_FIELD_VALUE_DOMAINS}, and a member joins it by ruling. A word
+ * outside `SCREEN_FIELD_TYPES` (a run paused before that set was closed can
+ * still carry one) constrains nothing either.
  *
  * `'record_link'` is the one member that takes NO value (ruling B on the
  * screen-flow result screen). The field shows a record — the id its

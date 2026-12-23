@@ -210,6 +210,33 @@ export function isOwnPackageItemRow(
 }
 
 /**
+ * [#43714] Does a stored row take its OWN package's slot in the registry: the
+ * hydration's one question of a bound row? It does when it is that package's
+ * own item ({@link isOwnPackageItemRow}), and, for a `flow`, also when no
+ * package ships the name (#42773, ADR-0150 D4): two packages may each store
+ * one, and in the one bare slot the last row read dropped the other, so one
+ * of the two flows never ran. A row declaring `overrides` is no own item.
+ *
+ * The flow arm is kept out of {@link isOwnPackageItem}: with no shipper there
+ * is nothing the seal or a delete could spare, and those doors keep the
+ * verdict they had. It does not ask whether the package is installed: the flow
+ * of a package that is not has always run while it is the name's one holder,
+ * and an `action` or a `permission` set of one takes its package's slot too.
+ */
+export function takesOwnPackageSlot(
+    engine: unknown,
+    type: string,
+    name: unknown,
+    row: { package_id?: unknown; metadata?: unknown } | null | undefined,
+    shippers: ReadonlySet<string>,
+): boolean {
+    if (isOwnPackageItemRow(engine, type, name, row, shippers)) return true;
+    return ownPackageItemType(type) === 'flow' && shippers.size === 0
+        && typeof row?.package_id === 'string' && row.package_id !== ''
+        && !declaresOverride(row.metadata);
+}
+
+/**
  * The packages that ship `(type, name)`, every one, a disabled package's
  * included: the set {@link isOwnPackageItem} judges a writer against. A door
  * that judges several rows of one name reads it once and passes it to each

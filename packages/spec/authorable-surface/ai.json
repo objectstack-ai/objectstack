@@ -191,6 +191,7 @@
     "ai/ConversationSummary:summary",
     "ai/ConversationSummary:summaryTokens",
     "ai/ConversationSummary:tokensSaved",
+    "ai/ConversationWindow:firstMessageId",
     "ai/DatasetNextStep:decision",
     "ai/DatasetNextStep:note",
     "ai/DatasetNextStep:terms",

@@ -30,9 +30,9 @@
  *
  * Every row's `done` is computed from what the server answers: the resolved
  * settings values, the organization's name, its members and invitations. The
- * checklist keeps no record of which rows were "ticked". The one thing it does
- * keep is whether this administrator HID it, on this device; see
- * {@link dismissRecordKey}.
+ * checklist keeps no record of which rows were "ticked". What it keeps, on this
+ * device, is whether this administrator HID it ({@link dismissRecordKey}) and
+ * what the server last answered ({@link ANSWERS_RECORD_PREFIX}).
  *
  * ## Required and optional rows
  *
@@ -222,7 +222,7 @@ export function dismissRecordKey(orgId: string, userId: string): string {
   return `${DISMISS_RECORD_PREFIX}:${orgId}:${userId}`;
 }
 
-export type ChecklistStorage = Pick<Storage, 'getItem' | 'setItem'> & Partial<Pick<Storage, 'removeItem'>>;
+export type ChecklistStorage = Pick<Storage, 'getItem' | 'setItem'> & Partial<Pick<Storage, 'removeItem' | 'length' | 'key'>>;
 
 /** The device's `localStorage`, or `undefined` where reading it throws (a private window). */
 export function deviceStorage(): ChecklistStorage | undefined {
@@ -289,9 +289,9 @@ export function markDismissed(storage: ChecklistStorage | undefined, key: string
  *   manifest's `writePermission` changed by an upgrade) is followed within a
  *   day.
  *
- * Only a server's ANSWER is remembered: a read that failed, and an
- * administrator's checklist, are not, so the administrator's reads are exactly
- * what they were. The record fails toward reading again: storage that cannot
+ * Only a server's ANSWER is remembered, never a read that failed; what an
+ * administrator's checklist read is kept in its own record
+ * ({@link ANSWERS_RECORD_PREFIX}). The record fails toward reading again: storage that cannot
  * be read, a record that does not parse, or one dated in the future, all read.
  */
 export const NOT_SHOWN_RECORD_PREFIX = 'os:first-run-checklist-not-shown';
@@ -361,7 +361,8 @@ export function markAnsweredNotShown(
  *   record);
  * - with no expiry: a row that stops being done (a provider removed) shows
  *   again when the administrator reopens the checklist, which reads every
- *   row; nothing else reads it.
+ *   row but a first record that was created ({@link ANSWERS_RECORD_PREFIX});
+ *   nothing else reads it.
  *
  * Written only from a read the administrator was shown: an answer, never a
  * failure. The record fails toward reading again: storage that cannot be
@@ -412,6 +413,175 @@ export function clearStoodAside(storage: ChecklistStorage | undefined, key: stri
     storage.removeItem(key);
   } catch {
     // Unwritable: the next read finds the same answer and clears it again.
+  }
+}
+
+/**
+ * Where the checklist's last answers live, per workspace and per user:
+ * `os:first-run-checklist-answers:<orgId>:<userId>` (objectstack#42699).
+ *
+ * While the checklist is unfinished its entry is drawn in every app, so every
+ * full page load asked every row's question again: about ten requests, for a
+ * count that had not moved. So each answer is remembered on the device, beside
+ * the records above and for the same reason, and the next load draws from it.
+ *
+ * The answers are kept apart, one per question ({@link ChecklistAnswers}), so a
+ * write to one row's source has that row read again and no other. Each is kept
+ * with the capability set it was read for and the time it was read, and is
+ * asked again:
+ *
+ * - when the administrator opens the list (the provider's `readNow`);
+ * - after a write to its source made in this browser
+ *   ({@link forgetAnswers}, {@link CHECKLIST_SETTINGS_NAMESPACES}), also one
+ *   made on a page where no checklist is mounted: an organization's members
+ *   page, or an assistant's consent page ({@link forgetAnswersOfSource});
+ * - after {@link KEPT_ANSWER_TTL_MS}, for what changes elsewhere: a colleague
+ *   who joins, another administrator's save, an assistant authorized from its
+ *   own side.
+ *
+ * One answer has no age: a first record that WAS created. Every other row can
+ * be undone (a provider removed, a member removed, a key revoked), that one
+ * cannot.
+ *
+ * Only an answer is kept, never a failure. The record fails toward reading:
+ * storage that cannot be read, a record that does not parse, one of another
+ * capability set, or an answer dated in the future, all read.
+ */
+export const ANSWERS_RECORD_PREFIX = 'os:first-run-checklist-answers';
+
+/** How long a kept answer stands before the provider asks again: ten minutes. */
+export const KEPT_ANSWER_TTL_MS = 10 * 60 * 1000;
+
+/** What each of the checklist's questions answered. */
+export interface ChecklistAnswers {
+  settings: ChecklistSettingsState;
+  colleagues: { invited: boolean; actions: ColleagueAction[] };
+  assistant: { connected: boolean };
+  /** `objects`: the own apps' objects it was asked about. */
+  firstRecord: { objects: string; created: boolean };
+}
+
+export type ChecklistAnswerPart = keyof ChecklistAnswers;
+
+/** The settings namespaces whose saved values decide a row. */
+export const CHECKLIST_SETTINGS_NAMESPACES: ReadonlySet<string> = new Set([
+  LOCALIZATION_NAMESPACE,
+  MAIL_NAMESPACE,
+  AI_NAMESPACE,
+]);
+
+/** The objects whose records decide the invite row; its actions are run on the first. */
+export const COLLEAGUE_SOURCE_OBJECTS = ['sys_user', 'sys_member', 'sys_invitation'] as const;
+
+/** The objects whose records decide the Connect an AI Assistant row (`useConnectedAccess`). */
+export const ASSISTANT_SOURCE_OBJECTS = ['sys_oauth_consent', 'sys_api_key'] as const;
+
+export function answersRecordKey(orgId: string, userId: string): string {
+  return `${ANSWERS_RECORD_PREFIX}:${orgId}:${userId}`;
+}
+
+type KeptParts = { [Part in ChecklistAnswerPart]?: { at: number; answer: ChecklistAnswers[Part] } };
+
+function readKeptParts(storage: ChecklistStorage, key: string, held: string): KeptParts {
+  const raw = storage.getItem(key);
+  const record = raw === null ? null : (JSON.parse(raw) as { held?: unknown; parts?: unknown } | null);
+  if (!record || record.held !== held || typeof record.parts !== 'object' || record.parts === null) return {};
+  return record.parts as KeptParts;
+}
+
+/**
+ * The answers kept for this user in this workspace, holding exactly `held` (the
+ * capability list, newline-joined), that still stand.
+ */
+export function keptAnswers(
+  storage: ChecklistStorage | undefined,
+  key: string,
+  held: string,
+  now: number = Date.now(),
+): Partial<ChecklistAnswers> {
+  if (!storage) return {};
+  try {
+    const parts = readKeptParts(storage, key, held);
+    const stands = (part: ChecklistAnswerPart): boolean => {
+      const at = parts[part]?.at;
+      if (typeof at !== 'number' || at > now || !parts[part]?.answer) return false;
+      return now - at < KEPT_ANSWER_TTL_MS || (part === 'firstRecord' && parts.firstRecord?.answer.created === true);
+    };
+    return {
+      ...(stands('settings') ? { settings: parts.settings?.answer } : {}),
+      ...(stands('colleagues') ? { colleagues: parts.colleagues?.answer } : {}),
+      ...(stands('assistant') ? { assistant: parts.assistant?.answer } : {}),
+      ...(stands('firstRecord') ? { firstRecord: parts.firstRecord?.answer } : {}),
+    };
+  } catch {
+    return {};
+  }
+}
+
+/** Keep one question's answer for `held`. Returns `false` when it could not be written. */
+export function keepAnswer<Part extends ChecklistAnswerPart>(
+  storage: ChecklistStorage | undefined,
+  key: string,
+  held: string,
+  part: Part,
+  answer: ChecklistAnswers[Part],
+  now: number = Date.now(),
+): boolean {
+  if (!storage) return false;
+  let parts: KeptParts = {};
+  try {
+    parts = readKeptParts(storage, key, held);
+  } catch {
+    // Unreadable: written over.
+  }
+  try {
+    storage.setItem(key, JSON.stringify({ held, parts: { ...parts, [part]: { at: now, answer } } }));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Forget these answers, whatever they were read for: their source was written, or nothing draws them. */
+export function forgetAnswers(
+  storage: ChecklistStorage | undefined,
+  key: string,
+  forgotten: readonly ChecklistAnswerPart[],
+): void {
+  if (!storage) return;
+  try {
+    const raw = storage.getItem(key);
+    if (raw === null) return;
+    const record = JSON.parse(raw) as { held?: unknown; parts?: KeptParts } | null;
+    const parts: KeptParts = { ...record?.parts };
+    for (const part of forgotten) delete parts[part];
+    storage.setItem(key, JSON.stringify({ held: record?.held, parts }));
+  } catch {
+    // Unreadable is read again anyway; unwritable, the age bounds it.
+  }
+}
+
+/**
+ * Forget, for every user and workspace this device holds answers for, what a
+ * write to `objectName` can have changed. Whoever hears of the write need not
+ * know whose checklist it moves: the members page names its organization by
+ * the address, not by the active one, and forgetting an answer that still held
+ * costs one read. `'*'` is a write that names no object.
+ */
+export function forgetAnswersOfSource(storage: ChecklistStorage | undefined, objectName: string): void {
+  const written = (objects: readonly string[]) => objectName === '*' || objects.includes(objectName);
+  const parts: ChecklistAnswerPart[] = [
+    ...(written(COLLEAGUE_SOURCE_OBJECTS) ? (['colleagues'] as const) : []),
+    ...(written(ASSISTANT_SOURCE_OBJECTS) ? (['assistant'] as const) : []),
+  ];
+  if (parts.length === 0 || !storage?.key) return;
+  try {
+    for (let i = 0; i < (storage.length ?? 0); i++) {
+      const key = storage.key(i);
+      if (key?.startsWith(`${ANSWERS_RECORD_PREFIX}:`)) forgetAnswers(storage, key, parts);
+    }
+  } catch {
+    // Unreadable is read again anyway.
   }
 }
 
@@ -873,6 +1043,8 @@ export interface ChecklistSettingsState {
    * server states no provider ({@link aiProviderState}).
    */
   ai?: AiProviderState;
+  /** The mail or `ai` read failed: this answer stands for this load and is not kept. */
+  partial?: true;
 }
 
 /**
@@ -911,6 +1083,7 @@ export async function readChecklistSettings(
     } catch {
       // A mail read that fails leaves the row out: the checklist says nothing
       // about a setting it could not read, rather than "not set".
+      state.partial = true;
     }
   }
   const aiListed = manifests.find((m) => m.namespace === AI_NAMESPACE);
@@ -920,6 +1093,7 @@ export async function readChecklistSettings(
       if (ai) state.ai = ai;
     } catch {
       // Unreadable: the row is left out, as for mail.
+      state.partial = true;
     }
   }
   return state;
