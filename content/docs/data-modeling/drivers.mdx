@@ -515,14 +515,16 @@ into one bucket that is unique among itself.
 
 MySQL/MariaDB has no partial indexes at any version, so the `sys_metadata`
 indexes are never built there. The `sys_setting` index is not partial: MySQL
-8.0.13 and later build it, in a spelling of its own. MySQL before 8.0.13 and
-MariaDB have no functional key parts, so they do not. Where an index is not
-built, the guarantee it backs is not enforced by the database:
+8.0.13 and later build it, in a spelling of its own. MariaDB has no functional
+key parts, so MariaDB 10.3 and later keep the declared index and get a second
+unique index beside it, `uniq_sys_setting_userless`, over the rows with no
+`user_id`. MySQL before 8.0.13 and MariaDB before 10.3 can build neither. Where
+an index is not built, the guarantee it backs is not enforced by the database:
 
 | Table | Not enforced on | The guarantee |
 | :--- | :--- | :--- |
 | `sys_metadata` | MySQL and MariaDB, every version | ADR-0005 overlay uniqueness. Package-less rows (`package_id` NULL) stay NULL-distinct and can duplicate, and `getMetaItem` then has no defined answer for which row wins. |
-| `sys_setting` | MySQL before 8.0.13, and MariaDB | NULL-safe row identity. `user_id` is NULL on every row that is not `scope='user'`, so two tenant-scope rows for one `(namespace, key)` in one organization — or two platform defaults on the global layer — can coexist, and `SettingsService` has no defined answer for which one wins. |
+| `sys_setting` | MySQL before 8.0.13, and MariaDB before 10.3 | NULL-safe row identity. `user_id` is NULL on every row that is not `scope='user'`, so two tenant-scope rows for one `(namespace, key)` in one organization — or two platform defaults on the global layer — can coexist, and `SettingsService` has no defined answer for which one wins. |
 
 What happens instead is the same in both cases, and it is deliberate. Each
 migration proves the new index is possible under a throwaway probe name *before*
@@ -535,10 +537,10 @@ lists any rows already violating the guarantee.
 **For `sys_metadata` there is no in-dialect fix**, and none is planned: MySQL and
 MariaDB have no partial indexes. If you need that guarantee enforced by the
 database, run the platform on SQLite or PostgreSQL. For `sys_setting`, MySQL
-8.0.13 or later is enough. Where an index cannot be built, treat the boot's
-`[metadata-protocol] this database cannot build …` lines as expected rather than
-as a failure, and run the duplicate-listing query each one prints to find out
-whether the gap has actually been hit in your data.
+8.0.13 or later, or MariaDB 10.3 or later, is enough. Where an index cannot be
+built, treat the boot's `[metadata-protocol] this database cannot build …` lines
+as expected rather than as a failure, and run the duplicate-listing query each
+one prints to find out whether the gap has actually been hit in your data.
 </Callout>
 
 ### Concurrent metadata creates of one name
