@@ -50,6 +50,7 @@ import {
   PERSON_APPROVER_TYPES,
 } from './approver-directory.js';
 import type { ApproverHolders } from './approver-holders.js';
+import type { SlateMembership } from './current-members.js';
 import { organizationNamed } from './ids.js';
 import { csvSplit } from './rows.js';
 
@@ -261,8 +262,9 @@ export class ApproverResolver {
       // warns and adds no slot, so a slate it leaves empty reaches the node's
       // onEmptyApprovers; a failed read keeps the slot.
       const slots: Array<{ id: string }> = [];
+      const membership = await this.membershipOf(raw, organizationId);
       for (const id of raw) {
-        const routed = await this.applyOooDelegation(id, now, organizationId, substitutions);
+        const routed = await this.applyOooDelegation(id, now, organizationId, substitutions, membership);
         if (routed.length === 1 && routed[0] === id && !id.includes(':') && await this.namesNoAccount(id)) {
           this.logger?.warn?.(
             `[approvals] approver 'expression' id '${id}' expanded to nobody — the slot names no one, so no `
@@ -359,15 +361,35 @@ export class ApproverResolver {
    * The chain (A out → B, B out → C, …) is bounded by {@link OOO_MAX_CHAIN} and
    * stops on a self-reference or a cycle, so a mis-declared loop degrades to the
    * last reachable delegate rather than hanging.
+   *
+   * Whoever decides on a request is a member of its organization, on both sides
+   * of every hop. A `userId` who is not a current member opens no slot, and a
+   * delegation they declared hands nothing on: the answer is EMPTY. A chain
+   * that meets a delegate who is not one is broken: the slot stays with the
+   * original approver, as for a delegate no account carries.
+   * `membership` is the slate's one reading (`current-members.ts`), which says
+   * when nobody is judged; a caller that resolves several people primes it with
+   * all of them first ({@link ApproverResolver.membershipOf}).
    */
   async applyOooDelegation(
     userId: string,
     now: number,
     organizationId?: string | null,
     collector?: OooSubstitution[],
+    membership: SlateMembership = this.holders.slateMembership(organizationId),
   ): Promise<string[]> {
     const start = String(userId ?? '').trim();
     if (!start) return [];
+    if (await this.isOutsideSlateOrganization(start, membership)) {
+      this.logger?.warn?.(
+        `[approvals] approver '${start}' expanded to nobody — they hold no current membership in the request's `
+        + `organization '${organizationId}', and whoever decides on a request is a member of its organization. `
+        + `Grant them a membership in it, or re-point the approver; a slate left naming no one is decided by the `
+        + `node's onEmptyApprovers.`,
+        { userId: start, requestOrganizationId: organizationId ?? null },
+      );
+      return [];
+    }
     const mark = collector?.length ?? 0;
     let current = start;
     const visited = new Set<string>([current]);
@@ -376,6 +398,16 @@ export class ApproverResolver {
       if (!del) break;
       const to = String(del.delegate_id ?? '').trim();
       if (!to || to === current || visited.has(to)) break; // no-op / self / cycle
+      if (!readsAsPlatformAdminAddress(to) && await this.isOutsideSlateOrganization(to, membership)) {
+        this.logger?.warn?.(
+          `[approvals] out-of-office delegate '${to}' of '${start}' holds no current membership in the request's `
+          + `organization '${organizationId}', so the slot stays with '${start}'. Point the delegation at a member `
+          + `of that organization, or delete it.`,
+          { delegatorId: start, delegateId: to, requestOrganizationId: organizationId ?? null },
+        );
+        if (collector) collector.length = mark;
+        return [start];
+      }
       collector?.push({ from: current, to, reason: del.reason != null ? String(del.reason) : null });
       visited.add(to);
       current = to;
@@ -410,6 +442,29 @@ export class ApproverResolver {
       return [start];
     }
     return [current];
+  }
+
+  /**
+   * The membership reading of a slate built in `organizationId`, primed with
+   * the people `ids` names in ONE read. An address (`kind:value`) names no
+   * person and an email is read as the account carrying it, so neither is
+   * asked here.
+   */
+  private async membershipOf(ids: readonly string[], organizationId: string | null | undefined): Promise<SlateMembership> {
+    const membership = this.holders.slateMembership(organizationId);
+    await membership.prime(ids.filter((id) => !id.includes(':') && !id.includes('@')));
+    return membership;
+  }
+
+  /**
+   * Is the person `value` names (a user id, or the email an account carries)
+   * outside the organization the slate is built in? An address, and an email
+   * no account carries, name no person to judge.
+   */
+  private async isOutsideSlateOrganization(value: string, membership: SlateMembership): Promise<boolean> {
+    if (!membership.organizationId || value.includes(':')) return false;
+    const person = value.includes('@') ? await this.accountIdForEmail(value) : value;
+    return person !== undefined && membership.isOutside(person);
   }
 
   /**
@@ -738,14 +793,14 @@ export class ApproverResolver {
       // through the ONE "does this address resolve to a person" predicate the
       // reassign door asks ({@link ApproverHolders.reassignTargetRefusal}): a `sys_user` row
       // carries the id (or the email, as stored). Asked with NO organization,
-      // so the predicate's tenancy screen does not run: `user` is
-      // directory-less and ADR-0105 D9 leaves it untouched — a person of
-      // another organization's directory named outright stays named. A banned
-      // account still resolves, as a banned team or unit member does (neither
-      // expansion reads the flag). What is asked is the slot the route ENDS
-      // on: an out-of-office hop that carries the request to a delegate has
-      // named someone (a removed account's delegation still routes, #24065;
-      // a delegate no account carries routes back here, #27752).
+      // so it asks about the account alone: whether that person is a current
+      // member of the request's organization is judged with the hop, in
+      // {@link ApproverResolver.applyOooDelegation}, for this type as for every
+      // other. A banned account still resolves, as a banned team or unit member
+      // does (neither expansion reads the flag). What is asked is the slot the
+      // route ENDS on: an out-of-office hop that carries the request to a
+      // delegate has named someone (a delegate no account carries routes back
+      // here, #27752).
       // One that resolves to no one falls through to the graph types'
       // "expanded to nobody" warning below and adds no slot, so a slate it
       // leaves empty reaches the node's onEmptyApprovers. A failed read proves
@@ -774,8 +829,10 @@ export class ApproverResolver {
       // `user` does and adds no slot, so a slate it leaves empty reaches the
       // node's onEmptyApprovers; a failed read keeps the slot.
       const out: string[] = [];
-      for (const id of csvSplit((record as any)[a.value])) {
-        const routed = await this.applyOooDelegation(id, now, organizationId, substitutions);
+      const ids = csvSplit((record as any)[a.value]);
+      const membership = await this.membershipOf(ids, organizationId);
+      for (const id of ids) {
+        const routed = await this.applyOooDelegation(id, now, organizationId, substitutions, membership);
         if (routed.length === 1 && routed[0] === id && !id.includes(':') && await this.namesNoAccount(id)) {
           this.logger?.warn?.(
             `[approvals] approver 'field:${a.value}' id '${id}' expanded to nobody — the slot names no one, so no `

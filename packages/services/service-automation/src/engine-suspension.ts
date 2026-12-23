@@ -460,6 +460,11 @@ export class SuspensionModule {
         return this.parked.suspendedRunDelegation(runId);
     }
 
+    /** `SuspendedRunsModule#suspendedRunOrganization`; the method's docblock there is its contract. */
+    suspendedRunOrganization(runId: string): ReturnType<SuspendedRunsModule['suspendedRunOrganization']> {
+        return this.parked.suspendedRunOrganization(runId);
+    }
+
     /** `SuspendedRunsModule#getSuspendedScreen`; the method's docblock there is its contract. */
     getSuspendedScreen(runId: string): Promise<ScreenSpec | null> {
         return this.parked.getSuspendedScreen(runId);

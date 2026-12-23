@@ -19,7 +19,12 @@
  */
 
 import type { Logger, ScreenSpec } from '@objectstack/spec/contracts';
-import { suspendedRunDelegation, type SuspendedRunDelegation } from './run-resume-delegation.js';
+import {
+    suspendedRunDelegation,
+    suspendedRunOrganization,
+    type SuspendedRunDelegation,
+    type SuspendedRunOrganization,
+} from './run-resume-delegation.js';
 import { runDelegatedClientOf, runPersonOf } from './run-parent-delegation.js';
 import {
     loadSuspendedRun,
@@ -160,6 +165,20 @@ export class SuspendedRunsModule {
      */
     async suspendedRunDelegation(runId: string): Promise<SuspendedRunDelegation | null> {
         return suspendedRunDelegation((id) => this.loadSuspendedRunStrict(id), runId);
+    }
+
+    /**
+     * [ADR-0093 D8.1] The body of `AutomationEngine#suspendedRunOrganization`:
+     * the organization the suspension behind `runId` belongs to, as the
+     * attached store stamps it (the acting tenant with no store, or one that
+     * stamps none), `null` when no run is suspended under that id. Read for
+     * the doors that continue a run on a caller's request. Reads the store
+     * strictly: an outage throws. See ./run-resume-delegation.ts.
+     */
+    async suspendedRunOrganization(runId: string): Promise<SuspendedRunOrganization | null> {
+        const store = this.store;
+        const stamp = typeof store?.organizationOf === 'function' ? (run: SuspendedRun) => store.organizationOf!(run) : undefined;
+        return suspendedRunOrganization((id) => this.loadSuspendedRunStrict(id), stamp, runId);
     }
 
     /** The body of `AutomationEngine#suspendedMapParentOf`; the method's docblock there is its contract. */

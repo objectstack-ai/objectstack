@@ -1,0 +1,168 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+// Which of the people a slate names are current members of the organization it
+// is built in. One directory read per batch of people, asked by every expansion
+// in `ApproverHolders` and, for the people an approver names one by one, by
+// `ApproverResolver`. A module of the service: it imports nothing from
+// `../approval-service.ts` and declares no execution context of its own; its
+// reads are the system's, made with the one system context the host hands it.
+
+import { hasPlatformAdminStanding } from '@objectstack/core';
+import type { EngineQueryOptions } from '@objectstack/spec/data';
+import type { ExecutionContext } from '@objectstack/spec/kernel';
+import { isObjectAbsentError } from '@objectstack/types';
+import type { ApprovalEngine, ApprovalServiceOptions } from './options.js';
+import { MEMBER_SCREEN_READ_LIMIT } from './approver-directory.js';
+
+/** What a membership reading is made with. */
+export interface CurrentMembersDeps {
+  readonly engine: ApprovalEngine;
+  readonly logger?: ApprovalServiceOptions['logger'];
+  /** The host's one system context, which every read here is made with. */
+  readonly systemContext: ExecutionContext;
+}
+
+/** How many platform-standing resolutions run at a time. */
+const STANDING_BATCH = 8;
+
+/**
+ * [ADR-0093 D8.1, as amended] The people of `userIds` who are NOT current
+ * members of `organizationId`, each with the other organizations their
+ * membership rows name (empty when they hold none). Whoever decides on a
+ * request is a member of its organization, so a slate is built from the people
+ * this leaves out of its answer.
+ *
+ * Nobody is reported, so the slate is left as it was resolved, when:
+ *
+ *  - there is no organization to be a member of (a request that carries none);
+ *  - the organization keeps no memberships: the deployment has no `sys_member`
+ *    object, or no row of it names this organization. A person whose own rows
+ *    name other organizations only is still reported there, because those rows
+ *    are the tenancy fact by themselves;
+ *  - the read failed, or came back at {@link MEMBER_SCREEN_READ_LIMIT} and may
+ *    be missing the very row that proves a membership. A live slate is never
+ *    emptied on evidence nobody could read; it is logged, and each door judges
+ *    the person again when they act. A caller that decides a person's ACT here,
+ *    and not a slate, passes `onUnread: 'throw'` and is told instead.
+ *
+ * A person in platform-administrator standing is not reported: that standing is
+ * the deployment's, not a membership (`hasPlatformAdminStanding`, the one
+ * per-user predicate).
+ *
+ * One read for the whole batch, never one per person. One more, of a single
+ * row, only when nobody in the batch is a member here and somebody holds no row
+ * at all: it tells an organization that keeps memberships from one that does
+ * not. The standing is asked only of the people the reads found outside.
+ */
+export async function peopleOutsideOrganization(
+  deps: CurrentMembersDeps,
+  userIds: Iterable<string>,
+  organizationId: string | null | undefined,
+  onUnread: 'keep' | 'throw' = 'keep',
+): Promise<ReadonlyMap<string, readonly string[]>> {
+  const nobody: ReadonlyMap<string, readonly string[]> = new Map();
+  const org = organizationId ? String(organizationId) : '';
+  const people = [...new Set([...userIds].map(String).filter(Boolean))];
+  if (!org || !people.length) return nobody;
+
+  const outside = new Map<string, readonly string[]>();
+  try {
+    const rows = await deps.engine.find('sys_member', {
+      where: { user_id: people.length === 1 ? people[0] : { $in: people } },
+      fields: ['user_id', 'organization_id'],
+      limit: MEMBER_SCREEN_READ_LIMIT,
+      context: deps.systemContext,
+    } satisfies EngineQueryOptions);
+    const list = Array.isArray(rows) ? rows : [];
+    if (list.length >= MEMBER_SCREEN_READ_LIMIT) {
+      if (onUnread === 'throw') throw new Error(`the memberships of ${people.length} person(s) could not be read to completion`);
+      deps.logger?.warn?.(
+        `[approvals] the membership read behind an approver slate returned ${list.length} 'sys_member' rows, at or `
+        + `above its ${MEMBER_SCREEN_READ_LIMIT}-row cap, so it may be truncated. The slate is left as it was `
+        + `resolved rather than risk dropping a person whose membership fell outside the read.`,
+        { requestOrganizationId: org, rowsRead: list.length },
+      );
+      return nobody;
+    }
+    const organizationsOf = new Map<string, string[]>();
+    for (const row of list as Array<Record<string, unknown>>) {
+      const named = String(row?.organization_id ?? '');
+      if (!named) continue;
+      const user = String(row?.user_id ?? '');
+      const seen = organizationsOf.get(user);
+      if (seen) seen.push(named); else organizationsOf.set(user, [named]);
+    }
+    for (const person of people) {
+      const held = organizationsOf.get(person) ?? [];
+      if (!held.includes(org)) outside.set(person, held);
+    }
+    const nobodyIsAMember = outside.size === people.length;
+    if (nobodyIsAMember && [...outside.values()].some((held) => !held.length)
+      && !await organizationKeepsMemberships(deps, org)) {
+      for (const [person, held] of [...outside]) if (!held.length) outside.delete(person);
+    }
+  } catch (err) {
+    if (!isObjectAbsentError(err, 'sys_member')) {
+      if (onUnread === 'throw') throw err;
+      deps.logger?.warn?.(
+        '[approvals] who is a member of the request\'s organization could not be read, so the approver slate is left '
+        + 'as it was resolved; each approver\'s membership is judged again when they act. Fix the read (see error).',
+        { requestOrganizationId: org, error: err instanceof Error ? err.message : String(err) },
+      );
+    }
+    return nobody;
+  }
+
+  const absent = [...outside.keys()];
+  for (let at = 0; at < absent.length; at += STANDING_BATCH) {
+    const batch = absent.slice(at, at + STANDING_BATCH);
+    const standings = await Promise.all(batch.map((person) => hasPlatformAdminStanding(deps.engine, person)));
+    batch.forEach((person, i) => { if (standings[i]) outside.delete(person); });
+  }
+  return outside;
+}
+
+/**
+ * Does `organizationId` keep memberships at all: does one `sys_member` row name
+ * it? `false` for a deployment without the object. A failed read throws.
+ */
+export async function organizationKeepsMemberships(deps: CurrentMembersDeps, organizationId: string): Promise<boolean> {
+  try {
+    const rows = await deps.engine.find('sys_member', {
+      where: { organization_id: organizationId }, fields: ['id'], limit: 1, context: deps.systemContext,
+    } satisfies EngineQueryOptions);
+    return Array.isArray(rows) && rows.length > 0;
+  } catch (err) {
+    if (isObjectAbsentError(err, 'sys_member')) return false;
+    throw err;
+  }
+}
+
+/**
+ * {@link peopleOutsideOrganization} for one slate built person by person: the
+ * answers are kept for the slate, so a batch asked ahead ({@link prime}) is one
+ * read however many people it names, and a person met again costs none.
+ */
+export class SlateMembership {
+  private readonly verdicts = new Map<string, boolean>();
+
+  constructor(
+    private readonly deps: CurrentMembersDeps,
+    readonly organizationId: string | null | undefined,
+  ) {}
+
+  /** Read the membership of every person in `userIds` not read yet, in one batch. */
+  async prime(userIds: Iterable<string>): Promise<void> {
+    const unread = [...new Set(userIds)].filter((id) => id && !this.verdicts.has(id));
+    if (!unread.length) return;
+    const outside = await peopleOutsideOrganization(this.deps, unread, this.organizationId);
+    for (const id of unread) this.verdicts.set(id, outside.has(id));
+  }
+
+  /** Is `userId` outside the slate's organization, so no slot opens for them? */
+  async isOutside(userId: string): Promise<boolean> {
+    if (!userId) return false;
+    await this.prime([userId]);
+    return this.verdicts.get(userId) === true;
+  }
+}

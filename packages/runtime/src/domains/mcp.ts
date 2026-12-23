@@ -9,6 +9,7 @@
  */
 
 import { DELEGATED_RESUME_DENY_STATUS, delegatedResumeRefusal } from '../delegated-resume-admission.js';
+import { admitsPausedRunOrganization } from '../paused-run-organization-admission.js';
 import { isMcpServerEnabled, resolveQueryReadPageCap } from '@objectstack/types';
 import { MCP_OAUTH_SCOPES, MCP_OAUTH_SCOPE_DATA_READ, deriveAiFaceName } from '@objectstack/spec/ai';
 import type { ErrorCode, MetadataProtocol } from '@objectstack/spec/api';
@@ -2631,6 +2632,9 @@ function notResumableRunMessage(runId: string): string {
  *     get the same code, status and message. This is the existence
  *     non-disclosure #16370 used for records: an agent learns nothing about a
  *     run id it did not start.
+ *     [ADR-0093 D8.1] The caller must also be a current member of the run's
+ *     organization (`paused-run-organization-admission.ts`); one who is not
+ *     gets this same answer.
  *     [ADR-0090 D10] A caller that is an OAuth-delegated agent is admitted
  *     only to a run whose stored context carries its own delegation (the
  *     same delegator and the same agent client); any other run is refused
@@ -2754,6 +2758,11 @@ export async function resumeActionRun(
     const run: any = await automation.getRun(runId);
     const trigger = run?.trigger;
     if (!run || run.status !== 'paused' || !callerId || trigger?.userId !== callerId) {
+        throw resumeDoorError(deps, notResumableRunMessage(runId), 404);
+    }
+    // [ADR-0093 D8.1] Who continues a run of an organization is a member of it:
+    // the same one answer, so nothing about the run is told apart.
+    if (!(await admitsPausedRunOrganization(automation, runId, ec))) {
         throw resumeDoorError(deps, notResumableRunMessage(runId), 404);
     }
     // [ADR-0090 D10] A delegated agent resumes only a run that carries its

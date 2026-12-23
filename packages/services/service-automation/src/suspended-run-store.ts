@@ -1103,8 +1103,8 @@ export class ObjectStoreSuspendedRunStore implements SuspendedRunStore {
     };
   }
 
-  /** Flatten a run into a `sys_automation_run` row (state columns JSON-encoded). */
-  private serialize(run: SuspendedRun): Record<string, unknown> {
+  /** The organization a paused run's row is stamped with; {@link serialize} writes this very answer. */
+  organizationOf(run: SuspendedRun): string | null {
     const ctx = (run.context ?? {}) as Record<string, unknown>;
     // [cloud#1395] `tenantId` is the ONLY spelling — it is the field
     // `AutomationContext` declares for the triggering identity's organization,
@@ -1141,7 +1141,13 @@ export class ObjectStoreSuspendedRunStore implements SuspendedRunStore {
     // subject — fabricating an acting organization stays vetoed, Option C),
     // and an engine double with no `getSchema` all resolve `null` here and
     // keep the acting context's answer.
-    const org = this.recordOrgResolver.organizationOf(String(ctx.object ?? ''), ctx.record) ?? ctx.tenantId ?? null;
+    return this.recordOrgResolver.organizationOf(String(ctx.object ?? ''), ctx.record)
+      ?? (ctx.tenantId as string | undefined) ?? null;
+  }
+
+  /** Flatten a run into a `sys_automation_run` row (state columns JSON-encoded). */
+  private serialize(run: SuspendedRun): Record<string, unknown> {
+    const ctx = (run.context ?? {}) as Record<string, unknown>;
     // #7533 — the same three trigger columns the terminal path writes. A paused
     // row is a `sys_automation_run` row too, and leaving them null here would
     // make "which runs did this record provoke?" answer for finished runs while
@@ -1151,7 +1157,7 @@ export class ObjectStoreSuspendedRunStore implements SuspendedRunStore {
     const rawRecordId = (ctx.record as Record<string, unknown> | undefined)?.id;
     return {
       id: run.runId,
-      organization_id: org,
+      organization_id: this.organizationOf(run),
       flow_name: run.flowName,
       // [ADR-0150 D8 row R8, #31696] The flow's package, beside its name.
       ...(run.flowPackage ? { flow_package: run.flowPackage } : {}),
