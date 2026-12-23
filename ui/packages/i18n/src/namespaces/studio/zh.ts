@@ -379,6 +379,7 @@ const STUDIO_ZH: Record<string, string> = {
   'designer.field.lookup.filterN': '筛选条件 {n}',
   'designer.field.lookup.removeFilter': '移除筛选条件',
   'designer.field.lookup.filterField': '字段',
+  'designer.field.lookup.filterStoredNoField': '此筛选条件保存时没有选字段，所以没有人能在这里选到记录。请选择字段，或移除此条件。',
   'designer.field.lookup.filterOperator': '运算符',
   'designer.field.lookup.filterValue': '值',
   'designer.field.lookup.dependsOn': '依赖字段（同记录字段）',
