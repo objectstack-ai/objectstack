@@ -214,8 +214,8 @@ const de = {
     noPermissionToEdit: "Sie haben keine Berechtigung, „{{object}}“-Datensätze zu bearbeiten. Die Felder sind schreibgeschützt.",
     noPermissionToEditRecord: "Sie haben keine Berechtigung, diesen Datensatz zu bearbeiten. Die Felder sind schreibgeschützt.",
     submitFailed: "Speichern fehlgeschlagen. Bitte versuchen Sie es erneut.",
-    environmentStarting: "Die Umgebung wird gerade gestartet, daher wurde dieser Speichervorgang nicht übermittelt. Alle Ihre Eingaben sind noch da. Klicken Sie in Kürze erneut auf „{{button}}“.",
-    environmentStartingNoButton: "Die Umgebung wird gerade gestartet, daher wurde dieser Speichervorgang nicht übermittelt. Ihre Eingabe ist noch da. Versuchen Sie es in Kürze erneut.",
+    environmentStarting: "Das System wird gerade gestartet, daher wurde dieser Speichervorgang nicht übermittelt. Alle Ihre Eingaben sind noch da. Klicken Sie in Kürze erneut auf „{{button}}“.",
+    environmentStartingNoButton: "Das System wird gerade gestartet, daher wurde dieser Speichervorgang nicht übermittelt. Ihre Eingabe ist noch da. Versuchen Sie es in Kürze erneut.",
     noPermissionToOpenRecord: "Sie haben keinen Zugriff auf diesen Datensatz.",
     recordNotFoundOrHidden: "Dieser Datensatz existiert nicht, oder Sie haben keinen Zugriff darauf.",
     openRecordFailed: "Der Datensatz konnte nicht geöffnet werden. Bitte versuchen Sie es erneut.",
@@ -2511,7 +2511,8 @@ const de = {
       },
     },
     initializing: "Ihre Konsole wird geöffnet…",
-    wakingEnvironment: "Ihre Umgebung wird aufgeweckt – das erste Öffnen kann etwa eine halbe Minute dauern…",
+    wakingEnvironment: "Ihr System wird aufgeweckt – das erste Öffnen kann etwa eine halbe Minute dauern…",
+    environmentUnreachable: "Das System ist derzeit nicht erreichbar",
     skipToContent: "Zum Inhalt springen",
     breadcrumb: {
       system: "System",
@@ -2723,7 +2724,7 @@ const de = {
     },
     commandPalette: {
       title: "Befehlspalette",
-      placeholder: "Befehl eingeben oder suchen…",
+      placeholder: "Suchen oder eingeben, was Sie tun möchten…",
       noResults: "Keine Ergebnisse gefunden.",
       objects: "Objekte",
       packages: "Pakete",
@@ -2748,6 +2749,12 @@ const de = {
       enterApplyTheme: "Design anwenden",
       enterOpen: "Öffnen",
       currentPage: "Aktuelle Seite",
+      thisRecord: "Dieser Datensatz",
+      currentView: "Aktuelle Ansicht",
+      selectedRows: "Ausgewählt ({{n}})",
+      onSelectedRows: "für {{n}} ausgewählte",
+      selectionChip: "{{n}} ausgewählt: {{object}}",
+      moveHint: "Auswählen",
       formerName: "Früher {{keyword}}",
       navActions: "Aktion ausführen",
       runsMarker: "Führt aus",
@@ -2823,6 +2830,9 @@ const de = {
         truncated: 'Nicht alle Benutzerfelder wurden gezählt; dieses KI-Dienstkonto kann weitere halten.',
         report: 'Übergeben: {{updated}}, nicht verschiebbar: {{failed}}, noch gehalten: {{remaining}}.',
       },
+    },
+    banDialog: {
+      agentDescription: 'Dieses KI-Dienstkonto sperren? Seine API-Schlüssel werden sofort abgelehnt, bis das Konto wieder aktiviert wird. Nach dieser Sperre kann nur ein Plattformadministrator es wieder aktivieren, und die verantwortliche Person muss aktives Mitglied seiner Organisation sein. Danach funktionieren dieselben Schlüssel wieder.',
     },
     // objectstack#35403 — the Change Owner action, its dialog and its bulk report.
     changeOwner: {

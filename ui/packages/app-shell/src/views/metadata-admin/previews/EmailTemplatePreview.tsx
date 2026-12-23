@@ -23,6 +23,7 @@ import { Mail, RefreshCw } from 'lucide-react';
 import { EmptyDescription, cn } from '@object-ui/components';
 import type { MetadataPreviewProps } from '../preview-registry.js';
 import { useMetadataAreaHost } from '../metadataAreaHost.js';
+import { subscribeMetadataRefresh } from '../../../assistant/assistantBus.js';
 import { t as tr, tFormat } from '../i18n.js';
 import { PreviewShell, PreviewMessage, PreviewErrorBoundary } from './PreviewShell.js';
 import { withNodes } from './row-nodes.js';
@@ -56,6 +57,8 @@ export function EmailTemplatePreview({ name, draft, locale }: MetadataPreviewPro
 
   const [scope, setScope] = React.useState<Record<string, string>>({});
   const [refreshNonce, setRefreshNonce] = React.useState(0);
+  // A publish or a discard changes which version the door renders.
+  React.useEffect(() => subscribeMetadataRefresh(() => setRefreshNonce((n) => n + 1)), []);
   const [answer, setState] = React.useState<RenderState>({ kind: 'idle' });
 
   // Only the inputs the rail shows reach the door, keyed on their text so an
