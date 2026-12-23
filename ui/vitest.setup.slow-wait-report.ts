@@ -41,7 +41,7 @@ function slowWaitLine(kind: string, ms: number, oldLimitMs: number, where: strin
   return `[slow-wait] ${kind} ${Math.round(ms)}ms (old limit ${oldLimitMs}ms): ${where.join(' > ')}`;
 }
 
-type AsyncWrapper = (cb: (...args: any[]) => any) => Promise<any>;
+type AsyncWrapper = (cb: () => unknown) => Promise<unknown>;
 
 interface TestingLibrary {
   getConfig(): { asyncWrapper: AsyncWrapper };
