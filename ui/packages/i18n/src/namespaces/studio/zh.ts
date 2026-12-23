@@ -1609,6 +1609,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.edit.destructiveHint': '该修改会破坏现有引用关系。请检查问题清单后确认强制保存。',
   'engine.edit.forceSave': '强制保存',
   'engine.form.selectEllipsis': '请选择…',
+  'engine.form.enumDefault': '{value}（默认）',
   'engine.form.add': '添加',
   'engine.form.addItem': '添加项',
   'engine.form.addRow': '添加行',

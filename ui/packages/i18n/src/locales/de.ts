@@ -2749,7 +2749,7 @@ const de = {
     },
     commandPalette: {
       title: "Befehlspalette",
-      placeholder: "Befehl eingeben oder suchen…",
+      placeholder: "Suchen oder eingeben, was Sie tun möchten…",
       noResults: "Keine Ergebnisse gefunden.",
       objects: "Objekte",
       packages: "Pakete",
@@ -2774,6 +2774,12 @@ const de = {
       enterApplyTheme: "Design anwenden",
       enterOpen: "Öffnen",
       currentPage: "Aktuelle Seite",
+      thisRecord: "Dieser Datensatz",
+      currentView: "Aktuelle Ansicht",
+      selectedRows: "Ausgewählt ({{n}})",
+      onSelectedRows: "für {{n}} ausgewählte",
+      selectionChip: "{{n}} ausgewählt: {{object}}",
+      moveHint: "Auswählen",
       formerName: "Früher {{keyword}}",
       navActions: "Aktion ausführen",
       runsMarker: "Führt aus",
@@ -2849,6 +2855,9 @@ const de = {
         truncated: 'Nicht alle Benutzerfelder wurden gezählt; dieses KI-Dienstkonto kann weitere halten.',
         report: 'Übergeben: {{updated}}, nicht verschiebbar: {{failed}}, noch gehalten: {{remaining}}.',
       },
+    },
+    banDialog: {
+      agentDescription: 'Dieses KI-Dienstkonto sperren? Seine API-Schlüssel werden sofort abgelehnt, bis das Konto wieder aktiviert wird. Nach dieser Sperre kann nur ein Plattformadministrator es wieder aktivieren, und die verantwortliche Person muss aktives Mitglied seiner Organisation sein. Danach funktionieren dieselben Schlüssel wieder.',
     },
     // objectstack#35403 — the Change Owner action, its dialog and its bulk report.
     changeOwner: {

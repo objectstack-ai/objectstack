@@ -2599,7 +2599,7 @@ const zhHant = {
     },
     commandPalette: {
       title: '命令面板',
-      placeholder: '輸入命令或搜尋…',
+      placeholder: '搜尋，或輸入要做的事…',
       noResults: '未找到結果。',
       searching: '搜尋中…',
       records: '記錄',
@@ -2627,6 +2627,12 @@ const zhHant = {
       enterApplyTheme: '應用主題',
       enterOpen: '開啟',
       currentPage: '當前頁面',
+      thisRecord: '這條記錄',
+      currentView: '當前檢視',
+      selectedRows: '已選的 {{n}} 條',
+      onSelectedRows: '對 {{n}} 條',
+      selectionChip: '已選 {{n}} 條{{object}}',
+      moveHint: '選擇',
       formerName: '原名 {{keyword}}',
       navActions: '執行操作',
       runsMarker: '執行',
@@ -2999,6 +3005,9 @@ const zhHant = {
         truncated: '並非所有使用者欄位都已統計，此 AI 服務賬號手上可能還有更多記錄。',
         report: '已交接 {{updated}} 條，{{failed}} 條未能移交，仍有 {{remaining}} 條在此 AI 服務賬號手上。',
       },
+    },
+    banDialog: {
+      agentDescription: '封禁此 AI 服務賬號？它的 API 金鑰會立即被拒絕，直到賬號被恢復。這樣封禁後，只有平台管理員才能恢復它，而且其負責人必須是所屬組織中的有效成員。恢復後，原來的金鑰可以繼續使用。',
     },
     // objectstack#35403 — the Change Owner action, its dialog and its bulk report.
     changeOwner: {

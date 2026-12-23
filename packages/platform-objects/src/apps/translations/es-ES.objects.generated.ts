@@ -3617,6 +3617,92 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       }
     }
   },
+  sys_identity_email: {
+    label: "Correo de cuenta",
+    pluralLabel: "Correos de cuenta",
+    description: "Registro de correos de cuenta salientes: correos de verificación, restablecimiento de contraseña e inicio de sesión sobre una persona, no sobre una organización",
+    fields: {
+      id: {
+        label: "ID de correo"
+      },
+      message_id: {
+        label: "Message-ID",
+        help: "Message-ID RFC-5322 asignado por el transporte."
+      },
+      from_address: {
+        label: "De"
+      },
+      to_addresses: {
+        label: "Para",
+        help: "Direcciones de destinatarios separadas por comas."
+      },
+      cc_addresses: {
+        label: "Cc"
+      },
+      bcc_addresses: {
+        label: "Cco"
+      },
+      reply_to: {
+        label: "Responder a"
+      },
+      subject: {
+        label: "Asunto"
+      },
+      body_text: {
+        label: "Contenido (texto)"
+      },
+      body_html: {
+        label: "Contenido (HTML)"
+      },
+      headers_json: {
+        label: "Cabeceras (JSON)",
+        help: "Cabeceras personalizadas facilitadas con el mensaje al enviarlo, como un objeto JSON de nombre → valor. Se escriben en ambos modos de entrega (son tanto evidencia de auditoría como entrada de la entrega). Ausentes en las filas escritas antes de que existiera esta columna, que se leen como «sin cabeceras personalizadas»."
+      },
+      attachments_json: {
+        label: "Adjuntos (JSON)",
+        help: "Adjuntos como un array JSON de { filename, contentType?, size, hash, cid?, contentForm, inline?, storageKey?, contentReclaimedAt? }. El contenido que cabe en el presupuesto de plugin-email (SYS_EMAIL_ATTACHMENT_LIMIT_BYTES, 256 KiB brutos combinados — ~350 KB de base64 en el peor caso) va en base64 en `inline`; el contenido mayor se guarda en la capacidad file-storage y el elemento lleva `storageKey` en su lugar, de modo que la fila permanece acotada en ambos casos. filename/contentType/size/hash son evidencia de auditoría PERMANENTE; el contenido fuera de la fila es un artefacto de entrega y se elimina tras un periodo de gracia una vez que la fila alcanza un estado terminal, momento en el que `storageKey` se sustituye por `contentReclaimedAt`."
+      },
+      status: {
+        label: "Estado",
+        help: "Estado del ciclo de vida; queda en cola al solicitarse el envío del mensaje, antes del primer intento de entrega.",
+        options: {
+          queued: "En cola",
+          sent: "Enviado",
+          logged: "Solo registrado (no entregado)",
+          failed: "Fallido"
+        }
+      },
+      error: {
+        label: "Error",
+        help: "Mensaje de error del transporte cuando status=failed."
+      },
+      attempt_count: {
+        label: "Intentos",
+        help: "Número de intentos de entrega realizados por el servicio."
+      },
+      sent_at: {
+        label: "Enviado el",
+        help: "Se establece cuando el estado pasa a \"sent\"."
+      },
+      related_object: {
+        label: "Objeto relacionado",
+        help: "Nombre del objeto del registro relacionado (p. ej. lead, opportunity)."
+      },
+      related_id: {
+        label: "Registro relacionado",
+        help: "ID del registro dentro de related_object."
+      },
+      sent_by: {
+        label: "Enviado por"
+      },
+      created_at: {
+        label: "Creado el"
+      },
+      updated_at: {
+        label: "Actualizado el"
+      }
+    }
+  },
   sys_email_template: {
     label: "Plantilla de correo",
     pluralLabel: "Plantillas de correo",
@@ -4656,6 +4742,149 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       updated_at: {
         label: "Actualizado el"
+      }
+    }
+  },
+  sys_migration_journal: {
+    label: "Entrada del diario de migraciones",
+    pluralLabel: "Diario de migraciones",
+    description: "Registro de solo adición de las ejecuciones de migración: qué bloques se confirmaron, cuáles se compensaron y dónde se detuvo una ejecución interrumpida.",
+    fields: {
+      id: {
+        label: "ID"
+      },
+      run_id: {
+        label: "ID de ejecución",
+        help: "Identifica una ejecución de un plan. Cada fila es única por (run_id, seq)."
+      },
+      seq: {
+        label: "N.º de secuencia",
+        help: "Número creciente dentro de cada ejecución, desde 0. Es el que determina el orden: created_at puede coincidir si el reloj es poco preciso y puede desviarse, por lo que la recuperación nunca ordena por él."
+      },
+      kind: {
+        label: "Tipo",
+        help: "Clase de evento. Consulte MIGRATION_JOURNAL_KINDS en @objectstack/spec/system.",
+        options: {
+          run_started: "Ejecución iniciada",
+          chunk_started: "Bloque iniciado",
+          chunk_done: "Bloque completado",
+          compensated: "Compensado",
+          run_done: "Ejecución completada",
+          run_failed: "Ejecución fallida"
+        }
+      },
+      migration_id: {
+        label: "ID de migración",
+        help: "La migración con nombre a la que pertenece esta ejecución, si la tiene; enlaza con sys_migration.id."
+      },
+      plan_hash: {
+        label: "Hash del plan",
+        help: "En «Ejecución iniciada»: hash de la estructura del plan. Si el hash del plan es distinto, la reanudación se rechaza, porque reanudar un plan modificado con un diario antiguo aplicaría límites de bloque que el diario nunca describió."
+      },
+      chunk_index: {
+        label: "Índice de bloque",
+        help: "En «Bloque iniciado», «Bloque completado» y «Compensado»: el índice del bloque dentro de toda la ejecución."
+      },
+      attempt: {
+        label: "Intento",
+        help: "Intento que produjo este evento. Un valor mayor que 1 significa que se desconocía un resultado anterior y se pidió a la función de retorno que lo comprobara por la clave natural antes de volver a escribir."
+      },
+      detail: {
+        label: "Detalle (JSON)",
+        help: "Contenido JSON: el plan de bloques en «Ejecución iniciada», el error en «Ejecución fallida» o en una compensación fallida."
+      },
+      created_at: {
+        label: "Creado el",
+        help: "Hora del reloj, para quien lea el registro. Nunca determina el orden: eso lo hace seq."
+      }
+    },
+    _views: {
+      recent: {
+        label: "Recientes"
+      }
+    }
+  },
+  sys_metadata_activation: {
+    label: "Activación de metadatos",
+    pluralLabel: "Activaciones de metadatos",
+    description: "Registro de activación de los elementos de metadatos: una fila por cada elemento cuya activación se ha cambiado respecto al valor predeterminado. Sin fila se aplica el valor predeterminado, es decir, activo. Aquí se registran tanto los elementos de paquetes como los puestos y conjuntos de permisos creados en este sistema.",
+    fields: {
+      id: {
+        label: "ID"
+      },
+      metadata_type: {
+        label: "Tipo de metadatos",
+        help: "Tipo de registro del elemento ('flow', 'action', 'position', 'permission', 'sharing_rule', 'webhook', 'queue', 'assignment_rule', 'agent')."
+      },
+      name: {
+        label: "Nombre",
+        help: "El nombre técnico del elemento."
+      },
+      package_id: {
+        label: "Paquete",
+        help: "El paquete que incluye el elemento. Vacío si no lo incluye ningún paquete, es decir, si se creó en este sistema."
+      },
+      active: {
+        label: "Activo",
+        help: "Indica si el elemento está activo en este ámbito."
+      }
+    }
+  },
+  sys_trusted_key: {
+    label: "Clave de confianza",
+    pluralLabel: "Claves de confianza",
+    description: "Claves públicas de editores cuya firma acepta este entorno en los artefactos de plugin. Solo claves públicas; las escribe `os plugin trust`.",
+    fields: {
+      id: {
+        label: "ID"
+      },
+      key_id: {
+        label: "ID de clave",
+        help: "El ID de clave que indica una firma (`ed25519:KEYID:SIG`, establecido con `os plugin sign --key-id`). Único en el entorno y nunca reutilizado, incluidas las filas revocadas."
+      },
+      public_key: {
+        label: "Clave pública",
+        help: "La clave pública Ed25519, en SPKI PEM. Nunca una clave privada."
+      },
+      fingerprint: {
+        label: "Huella digital",
+        help: "sha256 de los bytes SPKI DER de la clave: `sha256:` y 64 dígitos hexadecimales en minúsculas."
+      },
+      source: {
+        label: "Origen",
+        help: "Procedencia de la clave. `local`: añadida en este host con `os plugin trust add`. `platform` y `cloud` están reservados para las claves que se guarden en caché desde la cadena de firma del marketplace; todavía nada las escribe.",
+        options: {
+          local: "Local",
+          platform: "Plataforma",
+          cloud: "Nube"
+        }
+      },
+      status: {
+        label: "Estado",
+        help: "Las claves activas (`active`) verifican las firmas de plugins; una clave revocada (`revoked`) se rechaza por su nombre y nunca se reactiva.",
+        options: {
+          active: "Activa",
+          revoked: "Revocada"
+        }
+      },
+      added_by: {
+        label: "Añadida por",
+        help: "Quién añadió la clave: en una clave `local`, la cuenta del sistema operativo que ejecutó `os plugin trust add`."
+      },
+      added_at: {
+        label: "Añadida el",
+        help: "Cuándo se añadió la clave a este entorno."
+      },
+      created_at: {
+        label: "Creado el"
+      },
+      updated_at: {
+        label: "Actualizado el"
+      }
+    },
+    _views: {
+      all: {
+        label: "Todas las claves de confianza"
       }
     }
   },

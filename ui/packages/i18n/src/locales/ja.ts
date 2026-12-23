@@ -2751,7 +2751,7 @@ const ja = {
     },
     commandPalette: {
       title: "コマンドパレット",
-      placeholder: "コマンドを入力または検索…",
+      placeholder: "検索、または実行したいことを入力…",
       noResults: "結果が見つかりません。",
       objects: "オブジェクト",
       packages: "パッケージ",
@@ -2776,6 +2776,12 @@ const ja = {
       enterApplyTheme: "テーマを適用",
       enterOpen: "開く",
       currentPage: "現在のページ",
+      thisRecord: "このレコード",
+      currentView: "現在のビュー",
+      selectedRows: "選択中の {{n}} 件",
+      onSelectedRows: "{{n}} 件に実行",
+      selectionChip: "{{object}} {{n}} 件を選択中",
+      moveHint: "選択",
       formerName: "旧名 {{keyword}}",
       navActions: "アクションを実行",
       runsMarker: "実行",
@@ -2851,6 +2857,9 @@ const ja = {
         truncated: 'すべてのユーザー項目は数えていません。この AI サービスアカウントの担当レコードはさらにある可能性があります。',
         report: '{{updated}} 件を引き継ぎました。{{failed}} 件は移せませんでした。まだ {{remaining}} 件を担当しています。',
       },
+    },
+    banDialog: {
+      agentDescription: 'この AI サービスアカウントを利用停止にしますか？API キーはただちに拒否され、アカウントが再開されるまで使えません。この操作のあと再開できるのはプラットフォーム管理者だけで、責任者が所属組織の有効なメンバーである必要があります。再開すると、同じキーが再び使えます。',
     },
     // objectstack#35403 — the Change Owner action, its dialog and its bulk report.
     changeOwner: {
