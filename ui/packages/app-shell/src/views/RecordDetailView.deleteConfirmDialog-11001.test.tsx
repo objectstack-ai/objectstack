@@ -80,6 +80,7 @@ vi.mock('./MetadataInspector', () => ({
 
 import { toast } from 'sonner';
 import { I18nProvider, interpolateNames } from '@object-ui/i18n';
+import '@objectstack/formula/eval-permissions';
 import { MetadataCtx, useMutationInvalidationBridge } from '@object-ui/react';
 import { RecordDetailView } from './RecordDetailView';
 import { MePermissionsProvider, type MePermissionsAuthenticatedResponse } from '@object-ui/permissions';

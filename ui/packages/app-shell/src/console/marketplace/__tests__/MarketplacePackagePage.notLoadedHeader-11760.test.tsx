@@ -35,6 +35,7 @@ import '@testing-library/jest-dom/vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { I18nProvider, interpolateNames } from '@object-ui/i18n';
+import '@objectstack/formula/eval-permissions';
 import { en, zh } from '@object-ui/i18n/locales';
 
 vi.mock('react-router-dom', () => {
