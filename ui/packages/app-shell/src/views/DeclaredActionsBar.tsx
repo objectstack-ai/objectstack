@@ -58,7 +58,7 @@ import {
   usePredicateRecordContext,
   useActionTextLocalizer,
 } from '@object-ui/react';
-import { isActionSwitchedOff, type ActionDef } from '@object-ui/core';
+import { asksBeforeRunning, isActionSwitchedOff, type ActionDef } from '@object-ui/core';
 import { actionRendersAt, type ActionLocation } from '@object-ui/types';
 import type { ConsoleActionDispatch } from '../consoleActionDispatch.js';
 import { useObjectTranslation } from '@object-ui/i18n';
@@ -227,6 +227,18 @@ const APPROVAL_ROUTE_VERB = /\/(approve|reject|reassign|recall|remind|resubmit)$
 function approvalRouteVerb(action: ActionDef): ApprovalRouteVerb | undefined {
   const match = APPROVAL_ROUTE_VERB.exec(String(action.target ?? ''));
   return match ? (match[1] as ApprovalRouteVerb) : undefined;
+}
+
+/**
+ * Does a lever's run put a dialog in front of the person, judged on its
+ * declaration: a confirmation or a param dialog (`asksBeforeRunning`, the
+ * runner's own test), a declared result dialog, or a flow or modal launch.
+ * The decide levers' per-request decision outputs are added at the call site,
+ * which reads the record (objectstack#42907).
+ */
+function leverOpensDialog(action: ActionDef): boolean {
+  const type = action.type ?? (action as { actionType?: unknown }).actionType;
+  return type === 'flow' || type === 'modal' || action.resultDialog != null || asksBeforeRunning(action);
 }
 
 /**
@@ -713,18 +725,23 @@ const DeclaredActionButton: React.FC<{
 
   if (asMenuItem) {
     // The menu form of the same lever (objectstack#25877). Shaped like the
-    // page header's overflow items (`PageHeaderActions`): `preventDefault` on
-    // select keeps the menu mounted while the action's own dialog takes over,
-    // and a disabled item states its reason as a visible second line, because
-    // a tooltip inside a menu is unreachable from the keyboard (a disabled
-    // item is skipped by arrow-key focus).
+    // page header's overflow items (`PageHeaderActions`): a run that opens a
+    // dialog closes the menu on select, which kept open stayed behind the
+    // dialog (objectstack#42907); a run with no dialog keeps it open, its row
+    // busy, until it settles (`preventDefault`). A disabled item states its
+    // reason as a visible second line, because a tooltip inside a menu is
+    // unreachable from the keyboard (a disabled item is skipped by arrow-key
+    // focus).
+    const routeVerb = approvalRouteVerb(action);
+    const opensDialog = leverOpensDialog(action)
+      || ((routeVerb === 'approve' || routeVerb === 'reject') && decisionOutputDefs(recordData).length > 0);
     return (
       <DropdownMenuItem
         disabled={disabledByPredicate || loading}
         aria-labelledby={disabledReason ? labelId : undefined}
         aria-describedby={disabledReason ? reasonId : undefined}
         onSelect={(event) => {
-          event.preventDefault();
+          if (!opensDialog) event.preventDefault();
           void handleClick();
         }}
         className={cn(

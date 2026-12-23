@@ -8,7 +8,7 @@ import type { EngineSchemaRegistryView, IDataEngine, IPrintDoorService } from '@
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { defaultRecordPageObject } from '@objectstack/spec/ui';
 import type { PrintLocale } from './caller-locale.js';
-import type { ChromiumDriver } from './chromium-driver.js';
+import { isPrintEngineUnreachable, type ChromiumDriver } from './chromium-driver.js';
 import { describeEndpoint, type PrintPlacement, type PrintPlacementResolution } from './config.js';
 import type { PrincipalSessionMinter, PrintSession } from './principal-session.js';
 
@@ -57,7 +57,14 @@ import type { PrincipalSessionMinter, PrintSession } from './principal-session.j
  * Then the caller's language and time zone are read (`caller-locale.ts`; a
  * failed read never refuses the print), the session is minted for the caller's
  * own principal, the page is rendered with both, and the session is revoked in a `finally` — after a failed
- * render as much as after a success. A revoke that itself fails never replaces
+ * render as much as after a success. A render whose browser cannot be opened
+ * (the driver's `PrintEngineUnreachableError`: an endpoint that answered an
+ * earlier probe and has gone away, an executable that no longer launches) is
+ * the engine becoming unavailable, not a failed print: it is recorded as the
+ * engine's last probe, so {@link PrintService.status} reads `unavailable` with
+ * the reason (redacted as a probe's is), and the print answers
+ * `SERVICE_UNAVAILABLE` / `503`. The next print re-probes it as step ② says,
+ * so the engine is `ready` again, with no restart, once the browser answers. A revoke that itself fails never replaces
  * the print's outcome: it is logged at `error` by a fingerprint of the session
  * (never its token), and the session's 60 s TTL ends it. The rendered bytes go
  * back to the caller ({@link PrintedRecordPdf}); the HTTP door answers them as
@@ -109,8 +116,8 @@ export interface PrintedRecordPdf {
  *    every service a print needs is registered.
  *  - `unconfigured` — no placement is configured. Printing is off.
  *  - `misconfigured` — a placement is configured but cannot be used as given.
- *  - `unavailable` — configured, but the engine did not answer its probe or a
- *    service a print needs is missing.
+ *  - `unavailable` — configured, but the engine did not answer its probe, a
+ *    render could not open the browser, or a service a print needs is missing.
  */
 export interface PrintEngineStatus {
   state: 'ready' | 'unconfigured' | 'misconfigured' | 'unavailable';
@@ -384,31 +391,40 @@ export class PrintService implements IPrintService, IPrintDoorService {
         const { version } = await driver.probe(PRINT_PROBE_TIMEOUT_MS);
         this.lastProbe = { ok: true, version };
       } catch (err) {
-        // The driver redacts its own errors; this is the second line, so the
-        // reason `status()` answers can never carry the endpoint or the token.
-        const { placement } = this.deps;
-        // A local executable's path is no secret, and the driver names it on
-        // purpose. A remote endpoint is secret only beyond its scheme and host:
-        // the driver's own prefix names it by exactly that, so an endpoint that
-        // IS scheme and host (`ws://chrome:9222`) is left in place, or the
-        // reason would lose the one fact an operator needs.
-        const secrets =
-          placement.state === 'configured' && placement.resolved.placement === 'remote'
-            ? [
-                placement.resolved.target === describeEndpoint(placement.resolved.target)
-                  ? undefined
-                  : placement.resolved.target,
-                placement.resolved.token,
-              ]
-            : [];
-        const reason = secrets.reduce<string>(
-          (text, secret) => (secret ? text.split(secret).join('[redacted]') : text),
-          String((err as Error)?.message ?? err),
-        );
-        this.lastProbe = { ok: false, reason };
+        this.recordUnreachable(err);
       }
     }
     return this.status();
+  }
+
+  /**
+   * Record that the engine could not be reached — by a probe, or by a render
+   * whose browser could not be opened — so {@link status} reads `unavailable`
+   * with the reason, and the next print re-probes it.
+   */
+  private recordUnreachable(err: unknown): void {
+    // The driver redacts its own errors; this is the second line, so the
+    // reason `status()` answers can never carry the endpoint or the token.
+    const { placement } = this.deps;
+    // A local executable's path is no secret, and the driver names it on
+    // purpose. A remote endpoint is secret only beyond its scheme and host:
+    // the driver's own prefix names it by exactly that, so an endpoint that
+    // IS scheme and host (`ws://chrome:9222`) is left in place, or the
+    // reason would lose the one fact an operator needs.
+    const secrets =
+      placement.state === 'configured' && placement.resolved.placement === 'remote'
+        ? [
+            placement.resolved.target === describeEndpoint(placement.resolved.target)
+              ? undefined
+              : placement.resolved.target,
+            placement.resolved.token,
+          ]
+        : [];
+    const reason = secrets.reduce<string>(
+      (text, secret) => (secret ? text.split(secret).join('[redacted]') : text),
+      String((err as Error)?.message ?? err),
+    );
+    this.lastProbe = { ok: false, reason };
   }
 
   status(): PrintEngineStatus {
@@ -486,6 +502,14 @@ export class PrintService implements IPrintService, IPrintDoorService {
     try {
       const pdf = await driver.renderPdf({ url, cookie: session.cookie, ...locale, timeoutMs: PRINT_RENDER_TIMEOUT_MS });
       return { pdf, size: pdf.byteLength, filename, contentType: PDF_MIME_TYPE };
+    } catch (err) {
+      // The browser could not be opened: the engine has gone away since it
+      // last answered. Recorded, and answered as any unavailable engine is.
+      // Every other failure is the print's own, passed on unchanged.
+      if (!isPrintEngineUnreachable(err)) throw err;
+      this.recordUnreachable(err);
+      const unavailable = this.status();
+      printRefusal('SERVICE_UNAVAILABLE', 503, `Records cannot be printed to a PDF: ${unavailable.reason}`);
     } finally {
       await this.revokeQuietly(session, context);
     }

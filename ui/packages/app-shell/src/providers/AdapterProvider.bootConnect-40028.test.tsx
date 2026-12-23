@@ -13,6 +13,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import type { ComponentType, ReactNode } from 'react';
+import { I18nProvider } from '@object-ui/i18n';
+// Loaded here so that no test's clock pays for it; the case that needs it imports it again, fresh.
+import '@object-ui/i18n/locales';
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
@@ -215,6 +218,25 @@ describe('the boot while the environment wakes (objectstack#42717)', () => {
       expect(server.discoveryReads).toBe(10);
       await advance(500);
       expect(errorBlock()).toBeTruthy();
+    });
+
+    it("writes the failure in the reader's language", async () => {
+      vi.spyOn(navigator, 'language', 'get').mockReturnValue('zh-CN');
+      // The frames were imported fresh: their pack registry holds `en` alone until this.
+      const { registerBuiltInLocales, zh } = await import('@object-ui/i18n/locales');
+      registerBuiltInLocales();
+      server.discovery = 403;
+      const View = view();
+      render(
+        <I18nProvider persistLanguage={false}>
+          <AdapterProvider>
+            <View />
+          </AdapterProvider>
+        </I18nProvider>,
+      );
+      await advance(500);
+      expect(screen.getByText(zh.console.error.connectionFailed)).toBeTruthy();
+      expect(screen.getByText('服务器拒绝了请求（HTTP 403）。')).toBeTruthy();
     });
 
     it('a 403 shows the error at once, after one request', async () => {

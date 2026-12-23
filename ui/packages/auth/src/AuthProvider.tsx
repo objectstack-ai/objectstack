@@ -8,6 +8,7 @@
 
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { authGateEvents } from './auth-gate-events.js';
+import { readBootSession } from './bootSession.js';
 import { sessionEndEvents } from './session-end-events.js';
 import { keepSameUser, useServerOrganizationAdoption } from './useServerOrganizationAdoption.js';
 import { runBeforeSignOut } from './beforeSignOut.js';
@@ -214,11 +215,17 @@ export function AuthProvider({
    * `isCancelled` mirrors `refreshOrganizations` further down: an unmount or a
    * superseding call must not write state, and must not clear the loading flag
    * on behalf of a newer load.
+   *
+   * `atBoot` marks the mount's load: while a stored token waits for a server
+   * that cannot answer yet, it keeps asking and `isLoading` stays up, so the
+   * loading frame shows and not the sign-in page (objectstack#43338).
    */
-  const loadSession = useCallback(async (isCancelled?: () => boolean) => {
+  const loadSession = useCallback(async (isCancelled?: () => boolean, atBoot = false) => {
     sessionLoadInFlight.current = true;
     try {
-      const result = await client.getSession();
+      const result = atBoot
+        ? await readBootSession(client, () => isCancelled?.() ?? false)
+        : await client.getSession();
       if (isCancelled?.()) return;
       if (result) {
         // objectstack#42904 — a renewed session token re-reads the session at
@@ -404,7 +411,7 @@ export function AuthProvider({
     }
 
     let cancelled = false;
-    loadSession(() => cancelled);
+    loadSession(() => cancelled, true);
     return () => { cancelled = true; };
   }, [client, enabled, isPreviewMode, previewMode, loadSession, authUrl, externalClient, bootSession]);
 
